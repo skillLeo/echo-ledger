@@ -20,6 +20,8 @@ use super::ring::{self, Cutter};
 use super::ticket::{CallClaims, CallVerifier, Right};
 use super::wire::Wire;
 use crate::auth::{AuthError, LEEWAY_SECS, MAX_TTL_SECS};
+use crate::checks::run::Kit;
+use crate::checks::used::Kinds;
 use crate::config::{CallsConfig, RelayConfig, Shared};
 use crate::internal::InternalApi;
 use crate::session::close;
@@ -42,8 +44,6 @@ const CONNECT_EVERY: Duration = Duration::from_secs(1);
 /// it, and that one brings no second amount.
 const MONEY_LASTS: i64 = 24 * 3600;
 
-/// What the server can take away beside the rights: all that a call knows from the person's file.
-const FILE: &str = "file";
 /// Calls the server took something from, whether they run here or not: as long as a ticket from before may still come (it
 /// may be signed, and end, a leeway later than this relay's clock says), and never more of them than this. The server
 /// names only calls it was asked about.
@@ -132,6 +132,8 @@ struct Known {
     tries: Limit,
     /// What its tickets let everything but the captions cost.
     money: Money,
+    /// And how much of that each kind of question to a model has used.
+    kinds: Kinds,
     running: Option<Running>,
 }
 
@@ -192,11 +194,21 @@ impl Until {
     }
 }
 
+/// What a call has at the moment the server is asked about it. An answer is about this, whatever has come since.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Asked {
+    /// The number of its newest ticket.
+    pub n: u64,
+    /// The choice of a file in it. 0: it has none.
+    pub file_v: u64,
+}
+
 /// What the server took from a call, and from which of its tickets.
 #[derive(Debug, Default, Clone)]
 struct Taken {
     call: Until,
-    file: Until,
+    /// Every choice of a file up to this one (`file_v` of a ticket). 0: none.
+    file: u64,
     rights: [Until; Right::ALL.len()],
     /// After this, in seconds since 1970, no ticket from before can come any more.
     until: i64,
@@ -274,6 +286,10 @@ pub struct Calls {
     /// Somebody came with a ticket whose key is not known here.
     keys_wanted: Notify,
     pub(super) ears: Arc<dyn Ears>,
+    /// What the checks of all calls share.
+    pub(super) checks: Arc<Kit>,
+    /// Where an agreement is saved.
+    pub(super) agreements: OnceLock<Arc<InternalApi>>,
     /// The bytes of sound all calls hold together.
     pub(super) held: Arc<Meter>,
     pub(super) cuts: Arc<Semaphore>,
@@ -298,11 +314,32 @@ impl Calls {
         Self::with_cutter(config, issuer, ears, ring::cut)
     }
 
+    /// The same with the model of the checks at another place.
+    pub fn with_checks(
+        config: Arc<Shared<RelayConfig>>,
+        issuer: impl Into<String>,
+        ears: Arc<dyn Ears>,
+        checks: Arc<Kit>,
+    ) -> Arc<Self> {
+        Self::made_of(config, issuer, ears, ring::cut, checks)
+    }
+
     pub(super) fn with_cutter(
         config: Arc<Shared<RelayConfig>>,
         issuer: impl Into<String>,
         ears: Arc<dyn Ears>,
         cutter: Cutter,
+    ) -> Arc<Self> {
+        let checks = Arc::new(Kit::new(config.clone()));
+        Self::made_of(config, issuer, ears, cutter, checks)
+    }
+
+    fn made_of(
+        config: Arc<Shared<RelayConfig>>,
+        issuer: impl Into<String>,
+        ears: Arc<dyn Ears>,
+        cutter: Cutter,
+        checks: Arc<Kit>,
     ) -> Arc<Self> {
         let limits = config.get().calls.clone();
         let purse = Purse::new(&config.get().again);
@@ -313,6 +350,8 @@ impl Calls {
             tickets,
             keys_wanted: Notify::new(),
             ears,
+            checks,
+            agreements: OnceLock::new(),
             held: Meter::for_all(limits.all_calls_bytes),
             cuts: Arc::new(Semaphore::new(limits.cuts_at_once)),
             cutter,
@@ -322,6 +361,16 @@ impl Calls {
             server: OnceLock::new(),
             ended: Notify::new(),
         })
+    }
+
+    /// The server that gives the call packs.
+    pub fn fetch_packs(&self, server: Arc<InternalApi>) {
+        self.checks.packs_from(server);
+    }
+
+    /// The server that saves what both sides agreed. The first one counts.
+    pub fn save_agreements(&self, server: Arc<InternalApi>) {
+        let _ = self.agreements.set(server);
     }
 
     /// Whether this relay takes calls: the server can switch it at any time.
@@ -401,6 +450,7 @@ impl Calls {
             clips_ms: Arc::default(),
             tries: self.purse.for_call(&claims.sub, &self.config().again),
             money: Money::of(claims.cents.unwrap_or(0)),
+            kinds: Kinds::default(),
             running: None,
         };
         list.known.insert(claims.sid, new);
@@ -432,19 +482,15 @@ impl Calls {
         }
     }
 
-    /// The server took one right away from these tickets of this call, or the person's file (`file`). A name that stands for
-    /// nothing here changes nothing. A call with no right left stops.
+    /// The server took one right away from these tickets of this call. A name that stands for nothing here changes nothing. A
+    /// call with no right left stops.
     pub fn take_right(&self, id: &str, tickets: Until, right: &str) {
-        let at = Right::ALL.iter().position(|known| known.as_str() == right);
-        if at.is_none() && right != FILE {
+        let Some(at) = Right::ALL.iter().position(|known| known.as_str() == right) else {
             return;
-        }
+        };
         let mut list = self.list();
         let taken = list.mark(id);
-        let before = match at {
-            Some(at) => taken.rights[at].raise(tickets),
-            None => taken.file.raise(tickets),
-        };
+        let before = taken.rights[at].raise(tickets);
         let taken = taken.clone();
         // The server says the same again and again. Once is enough.
         let Some(call) = list
@@ -453,9 +499,6 @@ impl Calls {
             .filter(|call| !before.takes(&call.claims) && tickets.takes(&call.claims))
         else {
             return;
-        };
-        let Some(at) = at else {
-            return call.tell(Control::NoFile);
         };
         if !call.claims.allows(Right::ALL[at]) {
             return;
@@ -466,22 +509,51 @@ impl Calls {
         }
     }
 
-    /// Whether a call may have the person's file with this ticket. A part that brings a file into a call asks first.
-    pub fn may_have_file(&self, claims: &CallClaims) -> bool {
-        let list = self.list();
-        let taken = list.taken.get(&claims.sid);
-        taken.is_none_or(|taken| !taken.file.takes(claims))
+    /// The server has no file for this call: it was deleted, or our user chose none. `file_v`: the choice that the call had
+    /// when the server was asked. It counts for that one and those before it, whatever ticket brings them.
+    ///
+    /// It does not go by the time, as a right does. Our user may pick the next person right after the server has said it, and
+    /// that is another choice. Should that person be gone too, the server says so again, and gives no pack for them.
+    pub fn take_file(&self, id: &str, file_v: u64) {
+        if file_v == 0 {
+            return;
+        }
+        let mut list = self.list();
+        let taken = list.mark(id);
+        let before = taken.file;
+        taken.file = before.max(file_v);
+        // The server says the same again and again. Once is enough.
+        if let Some(call) = list.known.get(id)
+            && let Some((_, now)) = call.claims.file()
+            && before < now
+            && now <= file_v
+        {
+            call.tell(Control::NoFile);
+        }
     }
 
-    /// The calls that run, each with the number of its newest ticket.
-    pub(super) fn running(&self) -> Vec<(String, u64)> {
+    /// Whether this ticket has a file that the server has not taken away. A part that brings a file into a call asks first.
+    pub fn may_have_file(&self, claims: &CallClaims) -> bool {
+        let list = self.list();
+        let gone = list.taken.get(&claims.sid).map_or(0, |taken| taken.file);
+        claims.file().is_some_and(|(_, file_v)| file_v > gone)
+    }
+
+    /// The calls that run, each with what the server is asked about.
+    pub(super) fn running(&self) -> Vec<(String, Asked)> {
         let list = self.list();
         let running = list.known.iter().filter(|(id, call)| {
             let stopped = list.taken.get(*id).map(|taken| taken.call);
             call.running.is_some() && !stopped.is_some_and(|until| until.takes(&call.claims))
         });
         running
-            .map(|(id, call)| (id.clone(), call.claims.n))
+            .map(|(id, call)| {
+                let asked = Asked {
+                    n: call.claims.n,
+                    file_v: call.claims.file().map_or(0, |(_, file_v)| file_v),
+                };
+                (id.clone(), asked)
+            })
             .collect()
     }
 
@@ -634,7 +706,7 @@ impl Calls {
             number,
         });
         let (clips_ms, tries) = (call.clips_ms.clone(), call.tries.clone());
-        let money = call.money.clone();
+        let (money, kinds) = (call.money.clone(), call.kinds.clone());
         drop(list);
         let place = Place {
             calls: self.clone(),
@@ -643,6 +715,7 @@ impl Calls {
             clips_ms,
             tries,
             money,
+            kinds,
         };
         tokio::spawn(Call::new(place, claims, orders).run());
     }
@@ -666,6 +739,7 @@ pub(super) struct Place {
     pub tries: Limit,
     /// And what everything but its captions may cost.
     pub money: Money,
+    pub kinds: Kinds,
     number: u64,
 }
 

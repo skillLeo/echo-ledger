@@ -1,0 +1,24 @@
+{
+ "about": "Ordinary talks in which checks 5 and 6 say nothing, with every promise and every rule of the two tables open. A line is [side, text, what the first look answers]; a line that is asked about without an answer here is answered as a statement about nothing. Everything here is invented.",
+ "talks": [
+  {"id": "good morning", "lines": [["them", "Good morning, how are you?"], ["me", "Fine, thank you. And the family?"], ["them", "All good. We were at the sea last week."]]},
+  {"id": "they like the work", "lines": [["me", "The website is ready, have a look."], ["them", "It looks great, my team loves the photos."], ["them", "The logo is beautiful too."], ["me", "I'm happy to hear that."]]},
+  {"id": "a meeting", "lines": [["them", "Can we meet on Thursday at five?", "question"], ["me", "Thursday is good.", "accept"], ["them", "Then see you on Thursday."]]},
+  {"id": "the price stands", "lines": [["them", "So the website is five thousand, right?", "question website"], ["me", "Yes, five thousand riyals.", "accept website"], ["them", "Good, that is what we agreed."]]},
+  {"id": "a call tomorrow", "lines": [["them", "I'll call you tomorrow.", "promise"], ["me", "Please do.", "statement"], ["them", "And I'll bring my brother next week.", "promise"]]},
+  {"id": "what others pay", "lines": [["them", "My cousin paid two thousand riyals for a website.", {"act": "statement", "topic": "website", "use": "other_person", "fact_use": "other_person"}], ["me", "It depends on the work."]]},
+  {"id": "the photos were sent", "lines": [["me", "Did you get the photos?", "question"], ["them", "Yes, all of them, thank you."], ["me", "Good, then I put them on the website next week.", "promise website"]]},
+  {"id": "a contract for the office", "lines": [["them", "We signed a new contract for the office yesterday.", {"act": "statement", "use": "past", "fact_use": "past"}], ["me", "Congratulations!"]]},
+  {"id": "the bank and the money", "lines": [["me", "Did the bank answer you?"], ["them", "Yes, the bank said it takes three days.", "statement"]]},
+  {"id": "صباح الخير", "lines": [["them", "صباح الخير، كيف حالك؟"], ["me", "بخير الحمد لله، وأنت؟"], ["them", "الحمد لله، كنا في البحر الأسبوع الماضي."]]},
+  {"id": "الموقع حلو", "lines": [["me", "الموقع جاهز، شوفه."], ["them", "ما شاء الله، شكله مرتب."], ["them", "والصور عجبت الفريق."]]},
+  {"id": "السعر مثل ما هو", "lines": [["them", "الموقع بخمسة آلاف، صح؟", "question website"], ["me", "إيه، خمسة آلاف ريال.", "accept website"], ["them", "تمام، على خير."]]},
+  {"id": "موعد", "lines": [["them", "نتقابل يوم الخميس؟", "question"], ["me", "الخميس مناسب.", "accept"], ["them", "إن شاء الله."]]},
+  {"id": "الصور وصلت", "lines": [["me", "وصلتك الصور؟", "question"], ["them", "إيه وصلتني، شكرا."], ["me", "بحطها في الموقع الأسبوع الجاي.", "promise website"]]},
+  {"id": "صبح بخیر", "lines": [["them", "صبح بخیر، آپ کیسے ہیں؟"], ["me", "میں ٹھیک ہوں، شکریہ۔"], ["them", "ہم پچھلے ہفتے گاؤں گئے تھے۔"]]},
+  {"id": "ویب سائٹ اچھی ہے", "lines": [["me", "ویب سائٹ دیکھ لیں۔"], ["them", "بہت اچھی لگ رہی ہے۔"], ["them", "تصویریں بھی اچھی ہیں۔"]]},
+  {"id": "قیمت وہی ہے", "lines": [["them", "ویب سائٹ پانچ ہزار ریال کی ہے نا؟", "question website"], ["me", "جی، پانچ ہزار ریال۔", "accept website"], ["them", "ٹھیک ہے۔"]]},
+  {"id": "کل ملتے ہیں", "lines": [["them", "میں کل آپ کو فون کروں گا۔", "promise"], ["me", "ٹھیک ہے، انتظار رہے گا۔", "statement"]]},
+  {"id": "photos mil gayi", "lines": [["me", "photos mil gayi?", "question"], ["them", "ji mil gayi hain, shukriya."], ["them", "website bhi achi lag rahi hai."]]}
+ ]
+}

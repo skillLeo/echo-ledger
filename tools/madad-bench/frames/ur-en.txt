@@ -28,6 +28,13 @@ ticket {en:amount} کی ہے اور hotel {amount2} کا۔ | ticket {en:amount} 
 driver کو {amount} دیتے ہیں اور translator کو {amount2}۔ | driver को {amount} देते हैं और translator को {amount2}। | We pay the driver {amount} and the translator {amount2}.
 آپ کا share {en:amount} ہے اور ہمارا commission {en:amount2}۔ | आपका share {en:amount} है और हमारा commission {en:amount2}। | Your share is {amount} and our commission is {amount2}.
 چھوٹی machine {amount} کی ہے، بڑی {amount2} کی۔ | छोटी machine {amount} की है, बड़ी {amount2} की। | The small machine is {amount}, the big one is {amount2}.
+invoice {name} کو send کر دیں۔ | invoice {name} को send कर दें। | Please send the invoice to {name}.
+{name} کی meeting {weekday} کو ہے۔ | {name} की meeting {weekday} को है। | The meeting of {name} is on {weekday}.
+{en:company} کا project {name} دیکھیں گے۔ | {en:company} का project {name} देखेंगे। | {name} will look after the project of {company}.
+{name} کو email کریں، {name2} کو [نہیں|not]۔ | {name} को email करें, {name2} को [नहीं|not]। | Send the email to {name}, [not|not] to {name2}.
+{name} نے {en:amount} کا quote دیا ہے۔ | {name} ने {en:amount} का quote दिया है। | {name} gave a quote of {amount}.
+office {place} میں ہے۔ | office {place} में है। | The office is in {place}.
+contract {en:company} کے ساتھ sign ہوا ہے۔ | contract {en:company} के साथ sign हुआ है। | The contract is signed with {company}.
 # ordinary
 design بہت اچھا ہے۔ | design बहुत अच्छा है। | The design is very good.
 screen share کر دیں please۔ | screen share कर दें please। | Please share the screen.

@@ -15,6 +15,51 @@ return [
     // `php artisan route:cache` again (the deploy does both).
     'open' => filter_var(env('MADAD_OPEN', false), FILTER_VALIDATE_BOOL),
 
+    // The engines, judges and models calls are checked with (App\Services\Madad\Engines). Nothing is switched on here: that
+    // is Admin › Engines for calls, and only for a row in which nothing is missing.
+    'MA-14a' => [
+        // What each engine says about itself: its own print, never edited by hand (the command stands in Engines.php).
+        'engines' => resource_path('madad/engines.jsonl'),
+        // How many relays share the accounts at the companies: each gets its part of the room.
+        'relays' => 1,
+        // The models that get words of a call. Their prices are those of assist.models; without one there the row is not
+        // complete. Read on 2026-12-25: it deletes what it got within 30 days and not earlier when we ask
+        // (https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data), and does not train
+        // on it (https://www.anthropic.com/legal/commercial-terms).
+        'models' => [
+            'claude-haiku-5-5' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
+            'claude-sonnet-5-6' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
+            'claude-opus-5-5' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
+        ],
+        // What a company allows our whole account on its lowest paid plan, as its own page says, with the day it was read.
+        // `streams` are live connections: a call with translation takes two. Calls stay under half of each number
+        // (CompanyRoom). What a company's page does not name is not here.
+        'limits' => [
+            'soniox' => ['at_once' => 100, 'streams' => 10, 'pages' => ['https://docs.soniox.com/stt/async/limits-and-quotas', 'https://docs.soniox.com/stt/rt/limits-and-quotas'], 'read_on' => '2026-12-25'],
+            'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-25'],
+            'elevenlabs' => ['at_once' => 8, 'streams' => 6, 'pages' => ['https://elevenlabs.io/docs/overview/models'], 'read_on' => '2026-12-25'],
+            'assemblyai' => ['a_minute' => 200, 'pages' => ['https://www.assemblyai.com/docs/llms-full/sync-stt-1.txt'], 'read_on' => '2026-12-25'],
+            'azure_mai' => ['a_minute' => 600, 'pages' => ['https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits'], 'read_on' => '2026-12-25'],
+            'openai' => ['a_minute' => 5000, 'pages' => ['https://developers.openai.com/api/docs/models/gpt-transcribe'], 'read_on' => '2026-12-25'],
+            'echonova' => ['a_minute' => 100, 'pages' => ['https://echonova.ai/docs/developers/rate-limits'], 'read_on' => '2026-12-25'],
+            'munsit' => ['streams' => 5, 'pages' => ['https://docs.munsit.com/rate-limits'], 'read_on' => '2026-12-25'],
+            'anthropic' => ['a_minute' => 4000, 'pages' => ['https://platform.claude.com/docs/en/api/rate-limits'], 'read_on' => '2026-12-25'],
+        ],
+        // What must be done at a company before it gets anything of a customer's call, as the page shows it. Take a line out
+        // only when it is done; every company in MA-04d.engines_not_allowed has one.
+        'to_do' => [
+            'soniox' => ['Accept its data processing terms in its console.'],
+            'groq' => ['Our privacy page has to say that it can keep what it gets for up to 30 days.'],
+            'anthropic' => ['Our privacy page has to say that it keeps what it gets for up to 30 days.'],
+            'assemblyai' => ['Take a paid plan there: only then can training be switched off.'],
+            'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.'],
+            'elevenlabs' => ['Decide about people under 18: its terms do not allow them.', 'Our privacy page says that it never gets live sound. That sentence has to change first.'],
+            'openai' => ['Our privacy page has to name it, with the 30 days for which it may keep a clip it decides about.'],
+            'echonova' => ['Only made-up voices for now. Our privacy page has to name it, with the up to 65 days for which it keeps a deleted clip.'],
+            'munsit' => ['It has to allow in writing that paying customers use it.', 'It has to say in writing that it does not train on what it gets.', 'It has to name in writing the call that deletes a clip.'],
+        ],
+    ],
+
     // The companies' keys for calls (App\Services\Madad\EngineKeys): nothing to set here, they are typed in Admin › Keys
     // for calls. Which company may be used stands in MA-04d.
     'MA-14b' => [
@@ -27,14 +72,15 @@ return [
         'month_cents' => 300,
         'ticket_cents' => 50,
         'tickets_per_minute' => 30,
-        // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one of its engines open.
+        // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one row open of these kinds at
+        // one of these companies (MA-14a).
         'rights' => [
-            'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq']],
-            'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq', 'gemini']],
-            'checks' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic']],
-            'sentences' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic']],
-            'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic']],
-            'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic']],
+            'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq'], 'kinds' => ['engine']],
+            'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq', 'gemini'], 'kinds' => ['engine', 'judge']],
+            'checks' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
+            'sentences' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
+            'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
+            'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
         ],
         // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, or a
         // switch in our account is not set. Take one out only when all of that is done.
@@ -69,8 +115,15 @@ return [
             'fr' => 'French', 'gu' => 'Gujarati', 'he' => 'Hebrew', 'hi' => 'Hindi', 'id' => 'Indonesian', 'it' => 'Italian', 'ja' => 'Japanese', 'ko' => 'Korean',
             'ml' => 'Malayalam', 'mr' => 'Marathi', 'ms' => 'Malay', 'ne' => 'Nepali', 'nl' => 'Dutch', 'pa' => 'Punjabi', 'pl' => 'Polish', 'pt' => 'Portuguese',
             'ru' => 'Russian', 'sw' => 'Swahili', 'ta' => 'Tamil', 'te' => 'Telugu', 'tr' => 'Turkish', 'uk' => 'Ukrainian', 'vi' => 'Vietnamese', 'zh' => 'Chinese',
+            // One the relay knows and this list does not: its numbers and its money still count.
+            'other' => 'Other languages',
         ],
-        'jobs' => ['ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation'],
+        // `checks` asks whether an advice is proven, `answers` is What to say and the short answers, `missed` the button "What
+        // did I miss?". These three have no facts that are right or wrong.
+        'jobs' => [
+            'ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation',
+            'checks' => 'Is it proven', 'answers' => 'What to say', 'missed' => 'What did I miss?',
+        ],
         // The ids of services/madad-engines, the live ear and the translators; `provider` is the usage ledger's name for the
         // company that is paid.
         'engines' => [
@@ -109,6 +162,25 @@ return [
 
     // The card, the link and the client's page.
     'MM-13a' => [
+    ],
+
+    // What a call may ask a model for (App\Services\Madad\AiSteps). Nothing is switched on here: that is Admin › AI in calls.
+    'MM-14b' => [
+        // The models of each kind, the second only when the first has no answer that can be used, and the numbers its row
+        // begins with: about three times what the made-up hour of `php artisan echoledger:call-costs` takes. A kind that
+        // is not here cannot be switched on.
+        'asks' => [
+            'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
+            'first_look' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1200, 'most_asks' => 1000, 'most_cents' => 15],
+            'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130],
+            'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 200],
+            'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
+            'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 20000, 'most_asks' => 3, 'most_cents' => 30],
+            'missed' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1500, 'most_asks' => 20, 'most_cents' => 5],
+            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 180000, 'most_asks' => 3, 'most_cents' => 65],
+            // One small question for each model whose cache is kept.
+            'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 30],
+        ],
     ],
 
     // Teach Madad: add, check, try.

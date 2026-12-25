@@ -25,15 +25,19 @@
 //! A fact that two ears heard differently is listened to again ([`again`]), with a longer clip of the same line. When our user
 //! asks for it on a line whose sound is gone, the app hands over that one line once more ([`piece`]).
 //!
+//! What both sides agreed is decided here too, from the lines this relay heard itself ([`agreed`]).
+//!
 //! What all of this cost, how fast it was and how often it was right goes to the server as plain counts ([`numbers`]).
 
 pub mod again;
+pub mod agreed;
 mod call;
 mod calls;
 pub mod compare;
 mod early;
 pub mod ears;
 pub mod keys;
+pub mod file;
 mod limits;
 pub mod lines;
 pub mod money;

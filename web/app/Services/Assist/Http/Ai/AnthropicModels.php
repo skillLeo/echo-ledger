@@ -11,6 +11,7 @@ use Anthropic\Core\Exceptions\APITimeoutException;
 use Anthropic\ErrorType;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\CredentialVault;
+use App\Services\Madad\CompanyRoom;
 use Psr\Http\Client\ClientInterface;
 
 /**
@@ -268,7 +269,7 @@ class AnthropicModels
 
     protected function client(string $key, ClientInterface $transport): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0]);
+        return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0, 'middleware' => [CompanyRoom::listener()]]);
     }
 
     /**

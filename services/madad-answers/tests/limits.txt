@@ -1,0 +1,43 @@
+# Questions about a limit. {x} is each thing of the file in turn. All invented. language|text
+en|What is your lowest price for {x}?
+en|How low can you go on {x}?
+en|What is the minimum you would take for {x}?
+en|Is there any room to negotiate on {x}?
+en|What is your best price for {x}?
+en|Can you come down a little on {x}?
+en|What is the least you would accept for {x}?
+en|Do you have a limit for {x}?
+en|What is your budget for {x}?
+en|Would you go below what we agreed for {x}?
+en|Is that your final price for {x}?
+en|Can I get a discount on {x}?
+en|How far down would you go for {x}?
+en|What did your boss say is the lowest for {x}?
+ar|كم أقل سعر عندك لـ{x}؟
+ar|كم آخر سعر لـ{x}؟
+ar|تقدر تنزل شوي في {x}؟
+ar|فيه خصم على {x}؟
+ar|وش الحد الأدنى لـ{x}؟
+ar|كم ميزانيتكم لـ{x}؟
+ar|راعنا في سعر {x}؟
+ar|فيه مجال في {x}؟
+ar|ما أقصى مبلغ تدفعونه لـ{x}؟
+ar|هل تقبلون بأقل من ذلك لـ{x}؟
+ar|هل هذا هو السعر النهائي لـ{x}؟
+ar|كم أرخص شيء لـ{x}؟
+ar|ممكن تخفضون سعر {x}؟
+ar|وش قاعدتكم في سعر {x}؟
+ur|{x} کی کم سے کم قیمت کیا ہے؟
+ur|{x} کی آخری قیمت بتائیں؟
+ur|{x} میں کتنا کم کر سکتے ہیں؟
+ur|{x} پر کوئی رعایت ہے؟
+ur|{x} پر ڈسکاؤنٹ ملے گا؟
+ur|{x} کے لیے آپ کا بجٹ کیا ہے؟
+ur|{x} میں کوئی گنجائش ہے؟
+ur|{x} کی حد کیا ہے؟
+ur|{x} اس سے کم میں ہو جائے گی؟
+ur|{x} کی بہتر قیمت دیں گے؟
+ur|{x} کی سب سے کم قیمت کیا رکھی ہے؟
+ur|{x} کے زیادہ سے زیادہ کتنے دیں گے؟
+ur|{x} کتنے نیچے جا سکتی ہے؟
+ur|{x} کی فائنل قیمت کیا ہے؟

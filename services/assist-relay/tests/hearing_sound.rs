@@ -45,8 +45,8 @@ async fn a_line_is_heard_again_when_its_job_comes_and_the_result_carries_its_exa
     let mut app = relay.open(&ticket("user-1", "ws-1", "c-1")).await.unwrap();
     assert_eq!(
         app.next().await,
-        json!({"type": "ready", "resumed": false, "rights": ALL, "sound": true, "piece": true}),
-        "no record has a name yet"
+        json!({"type": "ready", "resumed": false, "rights": ALL, "sound": true, "piece": true, "sentences": "off"}),
+        "no record has a name yet, and this relay has no key for a model"
     );
     app.state("live", "on").await;
     app.sounds(Side::Them, 0, 4_000).await;
@@ -1308,10 +1308,13 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
     let close = json!({"type": "close", "code": 4401, "reason": "ticket_refused"});
     assert_eq!(app.next().await, close);
 
-    // A right, and the file, from a call that comes later.
+    // A right, and the first choice of a file, from a call that comes later.
     relay.calls.take_right("c-2", up_to(3), "ear2");
-    relay.calls.take_right("c-2", up_to(3), "file");
-    let with = |n: u64| number(n, ticket("user-1", "ws-1", "c-2"));
+    relay.calls.take_file("c-2", 1);
+    let with = |n: u64| {
+        let file_v = if n == 4 { 2 } else { 1 };
+        number(n, with_file(file_v, ticket("user-1", "ws-1", "c-2")))
+    };
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "ear2").collect();
     let mut app = relay.open(&with(2)).await.unwrap();
     assert_eq!(app.next().await["rights"], json!(left));
@@ -1363,16 +1366,14 @@ async fn a_ticket_that_was_signed_before_the_server_took_something_away_brings_n
         .await;
     assert_eq!(other.next().await["rights"], json!(ALL));
 
-    // The same for a right, and for the file.
+    // The same for a right.
     relay.calls.take_right("c-2", asked_about_1, "web");
-    relay.calls.take_right("c-2", asked_about_1, "file");
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "web").collect();
     assert_eq!(other.next().await["rights"], json!(left));
     for (n, iat, rights) in [(3, said, json!(left)), (4, said + 1, json!(ALL))] {
         let ticket = signed_at(n, "c-2", iat);
         other.say("ticket", json!({"token": signed(&ticket)})).await;
         assert_eq!(other.next().await["rights"], rights, "ticket {n}");
-        assert_eq!(relay.calls.may_have_file(&ticket), n == 4);
     }
 
     let now = Until::now(7);
@@ -1669,68 +1670,61 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
     config.calls.enabled = true;
     relay.config.set(config);
     server.after(SECOND * 5).await;
-    assert_eq!(
-        (server.asked(), relay.calls.ready(), admits(&old)),
-        (1, true, Ok(()))
-    );
+    until("the first key", || relay.calls.ready()).await;
+    assert_eq!((server.asked(), admits(&old)), (1, Ok(())));
 
     // The server changes its key: for a while both count.
     server.says(keys(&[&new, &old]));
-    server.after(SECOND * 590).await;
-    assert_eq!(
-        (server.asked(), admits(&new)),
-        (1, unknown),
-        "every 10 minutes"
-    );
-    server.after(SECOND * 10).await;
-    assert_eq!(
-        (server.asked(), admits(&new), admits(&old)),
-        (2, Ok(()), Ok(()))
-    );
+    let minutes = SECOND * 600;
+    assert!(server.asks_again(SECOND * 599).await >= minutes);
+    // Asking for a key that is not here yet changes nothing: the relay forgets it with the next good answer.
+    until("the second key", || admits(&new) == Ok(())).await;
+    assert_eq!(admits(&old), Ok(()));
 
     // The server is away, or says something else: the keys stay, and it is asked again after 30 s.
     server.says(Says::Fault);
-    server.after(SECOND * 600).await;
-    server.says(Says::Answer(
-        json!({"keys": [{"kid": "new-key", "alg": "EdDSA", "public": "seven"}]}),
-    ));
-    server.after(SECOND * 30).await;
-    server.says(Says::Answer(json!({"message": "Not found"})));
-    server.after(SECOND * 30).await;
-    assert_eq!(
-        (server.asked(), admits(&new), admits(&old)),
-        (5, Ok(()), Ok(()))
-    );
+    assert!(server.asks_again(SECOND * 599).await >= minutes);
+    let no_key = json!({"keys": [{"kid": "new-key", "alg": "EdDSA", "public": "seven"}]});
+    let no_answer = json!({"message": "Not found"});
+    // The relay asks again when it is done with the answer before: after the last round it has read all three.
+    for says in [no_key, no_answer.clone(), no_answer] {
+        server.says(Says::Answer(says));
+        let waited = server.asks_again(SECOND * 29).await;
+        assert!(waited >= SECOND * 30 && waited < minutes, "{waited:?}");
+        assert_eq!((admits(&new), admits(&old)), (Ok(()), Ok(())));
+    }
 
     // The old one is taken out: a ticket signed with it opens nothing any more.
     server.says(keys(&[&new]));
-    server.after(SECOND * 30).await;
-    assert_eq!((admits(&new), admits(&old)), (Ok(()), unknown));
+    server.asks_again(SECOND * 29).await;
+    until("the old key is out", || admits(&old) == unknown).await;
+    assert_eq!(admits(&new), Ok(()));
 
-    // A key the relay does not know yet: it asks at once, but not again and again for somebody who makes keys up.
+    // A key the relay does not know yet: it asks before its time, but once, and never sooner than 90 seconds after the last
+    // question left it (which may have been on its way for a moment).
+    let sooner = |waited: Duration| waited >= SECOND * 80 && waited < minutes;
     let newest = CallSigner::new("newest-key", &[10; 32]).unwrap();
     server.says(keys(&[&newest, &new]));
-    let asked = server.asked();
-    server.after(SECOND * 60).await;
     assert_eq!(admits(&newest), unknown);
-    server.after(SECOND * 20).await;
-    assert_eq!(server.asked(), asked, "80 seconds after the last time");
-    server.after(SECOND * 10).await;
-    assert_eq!((server.asked(), admits(&newest)), (asked + 1, Ok(())));
+    assert!(sooner(server.asks_again(SECOND * 89).await));
+    until("the newest key", || admits(&newest) == Ok(())).await;
+    // Somebody who makes keys up.
     for _ in 0..100 {
         assert_eq!(admits(&old), unknown);
     }
-    server.after(SECOND * 80).await;
-    assert_eq!(server.asked(), asked + 1);
+    assert!(sooner(server.asks_again(SECOND * 89).await));
 
     // The server has said nothing for a day: a key may be stolen and taken out by now.
     server.says(Says::Fault);
-    server.after(SECOND * 3600 * 23).await;
+    server.asks_again(SECOND * 3600 * 23).await;
+    server.asks_again(SECOND * 29).await;
     assert_eq!(admits(&new), Ok(()));
     server.after(SECOND * 3600).await;
+    until("a day is over", || !relay.calls.ready()).await;
     assert_eq!(admits(&new), Err(Refused::NoKeys));
     server.says(keys(&[&new]));
-    server.after(SECOND * 90).await;
+    server.asks_again(SECOND * 29).await;
+    until("a key again", || relay.calls.ready()).await;
     assert_eq!(admits(&new), Ok(()));
 
     // The example key of the tests is known to everybody, and the server has no key any more.
@@ -1738,7 +1732,9 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
     server.says(Says::Answer(
         json!({"keys": [example["keys"][0], new.public()]}),
     ));
-    server.after(SECOND * 600).await;
+    for _ in 0..2 {
+        assert!(server.asks_again(SECOND * 599).await >= minutes);
+    }
     let ticket = example["ticket"].as_str().unwrap();
     assert_eq!(
         relay.calls.admit(ticket).unwrap_err(),
@@ -1746,11 +1742,9 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
     );
     assert_eq!(admits(&new), Ok(()));
     server.says(keys(&[]));
-    server.after(SECOND * 600).await;
-    assert_eq!(
-        (admits(&new), relay.calls.ready()),
-        (Err(Refused::NoKeys), false)
-    );
+    server.asks_again(SECOND * 89).await;
+    until("no key", || !relay.calls.ready()).await;
+    assert_eq!(admits(&new), Err(Refused::NoKeys));
 }
 
 #[tokio::test]
