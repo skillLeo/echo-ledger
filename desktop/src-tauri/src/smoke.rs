@@ -492,6 +492,7 @@ pub fn drive(app: tauri::AppHandle) {
         {
             let mut labels = vec![MAIN];
             labels.extend(overlay::WINDOWS);
+            use tauri::Manager;
             use crate::privacy::win::Affinity;
             let (build, session, composed) = (crate::privacy::win::System.build(), crate::privacy::win::session_id(), crate::privacy::win::composition_enabled());
             let supported = crate::privacy::win::flags_supported(build, session, composed);
