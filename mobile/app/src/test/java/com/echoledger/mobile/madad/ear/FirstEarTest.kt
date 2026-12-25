@@ -93,6 +93,8 @@ class FirstEarTest {
         return ByteArray(3_200) { if (it % 2 == 0) value.toByte() else (value shr 8).toByte() }
     }
 
+    private fun pieces(which: IntRange): ByteArray = which.flatMap { piece(it * 100L, true).toList() }.toByteArray()
+
     /** All sound of [side] that the streams got, one after the other. */
     private fun got(side: EarSide): ByteArray = streams.filter { it.side == side }.flatMap { it.got }.toByteArray()
 
@@ -295,8 +297,8 @@ class FirstEarTest {
         assertEquals(listOf("heard ME 1 from 5200: m", "heard THEM 1 from 4900: t"), rules.steps().takeLast(2))
         assertEquals("a new start for the rules too", 2, rules.steps().count { it == "start" })
         ear.speak(1_000)
-        val pieces = (0 until 50) + (52 until (thread.nowMs - START).toInt() / 100)
-        val expected = pieces.flatMap { piece(it * 100L, true).toList() }.toByteArray()
+        // Nothing was recorded for 200 ms after the break: silence there, so that no word stands too early.
+        val expected = pieces(0 until 50) + ByteArray(6_400) + pieces(52 until (thread.nowMs - START).toInt() / 100)
         assertArrayEquals("each piece once", expected, got(EarSide.THEM))
         newMe.begins()
         newThem.begins()
@@ -372,7 +374,7 @@ class FirstEarTest {
     }
 
     @Test
-    fun `sound that waits begins anew after a hole`() {
+    fun `a hole in the sound that waits is silence, and moves no word`() {
         val ear = ear()
         val late = CompletableDeferred<SttTokenResponse?>()
         answer = { late.await() }
@@ -382,9 +384,24 @@ class FirstEarTest {
         thread.pass(2_000)
         ear.speak(1_000)
         late.complete(ticket("g"))
-        assertArrayEquals((30 until 40).flatMap { piece(it * 100L, true).toList() }.toByteArray(), got(EarSide.ME))
+        assertArrayEquals(pieces(0 until 10) + ByteArray(64_000) + pieces(30 until 40), got(EarSide.ME))
         streams[0].says("m")
-        assertEquals("heard ME 0 from 3000: m", rules.steps().last())
+        assertEquals("heard ME 0 from 0: m", rules.steps().last())
+    }
+
+    @Test
+    fun `sound that waits begins anew after a hole longer than all that is kept`() {
+        val ear = ear()
+        val late = CompletableDeferred<SttTokenResponse?>()
+        answer = { late.await() }
+        ear.start()
+        ear.speak(1_000)
+        thread.pass(11_000)
+        ear.speak(1_000)
+        late.complete(ticket("g"))
+        assertArrayEquals(pieces(120 until 130), got(EarSide.ME))
+        streams[0].says("m")
+        assertEquals("heard ME 0 from 12000: m", rules.steps().last())
     }
 
     @Test
