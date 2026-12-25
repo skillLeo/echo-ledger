@@ -1385,7 +1385,7 @@ impl Call {
     /// Tells the app how many web pages follow, and asks it for the whole call when one of them needs it.
     async fn tell_of_viewers(&mut self, now: Instant) {
         // Before its first message nobody knows which record this connection is about.
-        if self.wire.is_none() || self.names == 0 {
+        if self.wire.is_none() || self.named == 0 {
             return;
         }
         if let Some(Asked { count, whole }) = self.viewers.ask(now) {
