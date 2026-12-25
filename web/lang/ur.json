@@ -4251,5 +4251,22 @@
     "All the limits below together: :all for one call at the most. The kinds that are on now: :on. What the engines that listen cost is not in it.": "نیچے کی تمام حدیں مل کر: ایک کال کے لیے زیادہ سے زیادہ :all۔ جو قسمیں ابھی آن ہیں: :on۔ سننے والے انجنوں کا خرچ اس میں شامل نہیں۔",
     "It was saved as on, but calls do not ask it, because what is saved is out of its range (:fields): the usual number stands there now.": "یہ آن محفوظ ہے، مگر کالز اس سے کچھ نہیں پوچھتیں، کیونکہ محفوظ کی گئی قدر اپنی حد سے باہر ہے (:fields): اب وہاں معمول کا نمبر ہے۔",
     "The translation and the checks are turned off for now, but everything else in your call goes on.": "ترجمہ اور جانچ ابھی بند ہیں، مگر آپ کی کال میں باقی سب کچھ چلتا رہے گا۔",
-    "This switch stops more than the ones below: the translated captions and the checks by code too. Off: no call starts with them, and none of the questions below is asked. Calls that run now lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.": "یہ سوئچ نیچے والوں سے زیادہ کچھ بند کرتا ہے: ترجمے والے کیپشنز اور کوڈ سے ہونے والی جانچ بھی۔ آف: کوئی کال ان کے ساتھ شروع نہیں ہوتی، اور نیچے کا کوئی سوال نہیں پوچھا جاتا۔ جو کالز ابھی جاری ہیں ان میں جانچ ایک منٹ کے اندر بند ہو جاتی ہے اور ترجمے والے کیپشنز زیادہ سے زیادہ 15 منٹ میں۔ عام کیپشنز اور ریکارڈنگ چلتی رہتی ہیں۔"
+    "This switch stops more than the ones below: the translated captions and the checks by code too. Off: no call starts with them, and none of the questions below is asked. Calls that run now lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.": "یہ سوئچ نیچے والوں سے زیادہ کچھ بند کرتا ہے: ترجمے والے کیپشنز اور کوڈ سے ہونے والی جانچ بھی۔ آف: کوئی کال ان کے ساتھ شروع نہیں ہوتی، اور نیچے کا کوئی سوال نہیں پوچھا جاتا۔ جو کالز ابھی جاری ہیں ان میں جانچ ایک منٹ کے اندر بند ہو جاتی ہے اور ترجمے والے کیپشنز زیادہ سے زیادہ 15 منٹ میں۔ عام کیپشنز اور ریکارڈنگ چلتی رہتی ہیں۔",
+    "Which one is right?": "کون سا درست ہے؟",
+    ":count place to listen to again. Press the one that is right.|:count places to listen to again. Press the one that is right.": ":count جگہ دوبارہ سن لیں۔ جو درست ہے اسے دبائیں۔|:count جگہیں دوبارہ سن لیں۔ جو درست ہے اسے دبائیں۔",
+    "The numbers and dates are being compared. They come here by themselves.": "نمبروں اور تاریخوں کا موازنہ ہو رہا ہے۔ وہ خود یہاں آ جائیں گے۔",
+    "Everything here is checked": "یہاں سب کچھ دیکھ لیا گیا",
+    "Thank you. Nothing in the transcript was changed.": "شکریہ۔ ٹرانسکرپٹ میں کچھ نہیں بدلا گیا۔",
+    "Neither": "دونوں نہیں",
+    "The captions were right": "کیپشنز درست تھے",
+    "The transcript was right": "ٹرانسکرپٹ درست تھا",
+    "Neither was right": "دونوں درست نہیں تھے",
+    "This list was made anew meanwhile. Please look again.": "اس دوران یہ فہرست نئے سرے سے بنی ہے۔ دوبارہ دیکھ لیں۔",
+    "How often it is paid": "ادائیگی کتنی بار",
+    "Percent": "فیصد",
+    "Time": "وقت",
+    "Prayer time": "نماز کا وقت",
+    "How long": "کتنی دیر",
+    "A “not”": "“نہیں”",
+    "Number": "نمبر"
 }
