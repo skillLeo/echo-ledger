@@ -23,6 +23,9 @@ final class Words
     /** The words of a long call stay: the same few thousand come again and again. */
     private const WORDS_KEPT = 5000;
 
+    /** The gates ask the same of one line again and again: so many answers stay. */
+    private const SPANS_KEPT = 20000;
+
     /** @var array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>, weekdays: array{before: list<string>, names: array<string, string>}}|null */
     private static ?array $table = null;
 
@@ -31,6 +34,11 @@ final class Words
 
     /** @var array<string, list<string>> */
     private static array $forms = [];
+
+    /** @var array<string, array<string, array<string, list<array{0: int, 1: int}>>>> where a list stands, by text, language and list */
+    private static array $spans = [];
+
+    private static int $kept = 0;
 
     public static function has(string $list, string $text, string $lang): bool
     {
@@ -64,10 +72,23 @@ final class Words
      */
     public static function spans(string $list, string $text, string $lang): array
     {
+        if (isset(self::$spans[$text][$lang][$list])) {
+            return self::$spans[$text][$lang][$list];
+        }
+        if (++self::$kept > self::SPANS_KEPT) {
+            [self::$spans, self::$kept] = [[], 1];
+        }
+
+        return self::$spans[$text][$lang][$list] = self::look($list, $text, $lang);
+    }
+
+    /** @return list<array{0: int, 1: int}> */
+    private static function look(string $list, string $text, string $lang): array
+    {
         [$all, $arabic] = self::phrases($list, $lang);
         $tokens = Text::tokens($text, $lang);
         $spans = [];
-        for ($i = 0; $i < count($tokens); $i++) {
+        for ($i = 0, $count = count($tokens); $i < $count; $i++) {
             $best = 0;
             foreach (self::forms($tokens[$i]->word, $lang) as $n => $first) {
                 foreach (($n === 0 ? $all : $arabic)[$first] ?? [] as $phrase) {

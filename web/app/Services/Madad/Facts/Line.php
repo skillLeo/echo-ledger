@@ -19,6 +19,12 @@ final class Line
 
     private ?string $lang = null;
 
+    /** Whether the side of this line is the one that sells; null: nobody can tell. Found out from the whole source (Seller). */
+    public ?bool $sells = null;
+
+    /** The other side's line right before this one, in a call: "And the fitting?" – "That's included." */
+    public ?self $answers = null;
+
     /**
      * @param  string  $ref  what the model points with: "L12" in a call, "P2:L14" on a page
      * @param  string|null  $side  me | them; null when it is not known who speaks
