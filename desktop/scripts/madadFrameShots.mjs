@@ -138,6 +138,8 @@ function measure() {
   for (const place of document.querySelectorAll(".mdf:not([data-side]) .mds-place")) {
     const { bottom } = place.getBoundingClientRect();
     const under = [...place.querySelectorAll("*")].filter((el) => seen(el) && !el.closest(".mdf-tip") && el.getBoundingClientRect().bottom > bottom + 0.5);
+    // Neither at its side: there nobody can scroll.
+    for (const card of place.querySelectorAll(".mdc, .mds-good, .mds-ask")) if (card.scrollWidth > card.clientWidth + 1) problems.push(`a card of the strip is wider than its place by ${card.scrollWidth - card.clientWidth}`);
     if (under.length > 0) problems.push(`the strip cuts "${under[0].textContent.trim().slice(0, 40)}" by ${Math.round(Math.max(...under.map((el) => el.getBoundingClientRect().bottom)) - bottom)}`);
   }
   // The one line of a low window: nothing higher than it.
