@@ -37,7 +37,6 @@ use App\Services\Workspaces\Workspaces;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
 use App\Stt\LanguageRouter;
-use App\Stt\SttManager;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Illuminate\Http\Client\Request;
@@ -215,9 +214,10 @@ it('starts the second version when the first one ends by webhook', function () {
     [$first, $second] = runsStart($this, 'elevenlabs:scribe_v2', 'elevenlabs:scribe_v3');
     $first->forceFill(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-1', 'attempts' => 1, 'submitted_at' => now()])->save();
     $event = WebhookEvent::query()->create(['provider' => 'elevenlabs', 'idempotency_key' => 'k1', 'transcript_id' => $first->id, 'status' => 'received',
-        'payload' => ['data' => ['transcription' => ['transcription_id' => 't1', 'text' => 'the invoice', 'language_code' => 'en', 'words' => []]]]]);
+        'payload' => ['data' => ['transcription' => ['transcription_id' => 't1', 'text' => 'the invoice', 'language_code' => 'en',
+            'words' => [['text' => 'the invoice', 'start' => 0.0, 'end' => 0.9, 'type' => 'word']]]]]]);
 
-    (new ProcessSttWebhookJob($event->id))->handle(app(SttManager::class), app(TranscriptStore::class));
+    app()->call([new ProcessSttWebhookJob($event->id), 'handle']);
 
     expect($this->session->engineRuns()->sole()->id)->toBe($first->id)
         ->and($this->session->trials()->sole()->id)->toBe($second->id);
