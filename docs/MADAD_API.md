@@ -291,8 +291,8 @@ and opens WhatsApp or the share sheet, and a person presses send.
   answer asks again with the same `request_id` and gets the same address for 15 minutes; a new `request_id` makes a second
   link, and the first goes on.
 - `409` from `POST`: `newer_version` (a newer version was sent, send that one), `agreement_taken_back`, `link_taken_back`
-  (the link of this `request_id` was taken back or ended: press again), `busy` (it is being made, try again). `403`: this
-  person may only watch in the workspace; they can still take a link back.
+  (the link of this `request_id` was taken back or ended: press again), `busy` (it is being made, try again). `POST` and
+  `DELETE` answer `403` to somebody who may only watch in the workspace; their links do not open meanwhile.
 - For each answer the person's bell rings once: `kind` `agreement_answered` in `GET /api/activity`, with `agreement_id` and
   `client_id`. At most one email an hour goes out for an agreement, and none when emails about sharing are off. Neither says
   a name, a price, a topic, the client's words or whether it was a yes.

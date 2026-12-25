@@ -180,14 +180,15 @@ it('sends no version that was taken back, and none older than the one the client
         ->and(linkCall($this, $w, 'GET')->json('data'))->toMatchArray(['state' => 'taken_back', 'open' => 0]);
 });
 
-it('lets somebody who may only watch take a link back, and make none', function () {
+it('makes and takes back nothing for somebody who may only watch, whose links do not open either', function () {
     $w = linkWorld();
     $token = linkMade($this, $w, 'press-1');
     DB::table('workspace_user')->where('user_id', $w['user']->id)->where('workspace_id', $w['device']->workspace_id)->update(['role' => 'viewer']);
 
     linkCall($this, $w, 'POST', ['request_id' => 'press-2'])->assertForbidden();
-    linkCall($this, $w, 'DELETE')->assertNoContent();
-    expect(ClientAgreementLink::query()->withoutGlobalScopes()->whereNull('withdrawn_at')->count())->toBe(0);
+    linkCall($this, $w, 'DELETE')->assertForbidden();
+    linkCall($this, $w, 'GET')->assertOk();
+    expect(ClientAgreementLink::query()->withoutGlobalScopes()->whereNull('withdrawn_at')->count())->toBe(1);
     $this->api(json: false)->get("/m/a/{$token}")->assertNotFound();
 });
 
