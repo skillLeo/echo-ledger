@@ -137,6 +137,15 @@ final class InterfaceFlags
     public const PROJECTS_V2 = 'projects_v2';
 
     /**
+     * Since 2.0.0-ce: labels v2 (docs/API.md "Labels v2"): the suggested labels and Restore default labels, the label
+     * editor with an icon and more colours, names of at most 30 characters, at most 100 labels, and Undo after a
+     * delete from any device. Off (the admin's lists) or everyone, like V21, and off until the admin turns it on: off,
+     * lists work as since 2.0.0-m. New accounts get the default labels at sign-up once it is on for everyone. The design
+     * choice does not change it.
+     */
+    public const LABELS_V2 = 'labels_v2';
+
+    /**
      * Card payments (Freemius, the merchant of record): the console's "Pay by card" on an upgrade request's Pay step and
      * the checkout behind it. Off (the admin's lists) or everyone, like V21, and off until the admin turns it on; the
      * design choice does not change it. Only the server reads it: it is not in `ui_flags` (SERVER_ONLY), so the apps'
@@ -206,6 +215,8 @@ final class InterfaceFlags
         'row_menu_v2' => 'Desktop: rows with one menu (an arrow and a right-click), kept inside the window, and selection mode',
         // Since 2.0.0-cj (in Urdu too, lang/ur.json).
         'projects_v2' => 'Apps and console: the redesigned Projects (the sidebar list, All projects, the project page and the New project dialog)',
+        // Since 2.0.0-ce (in Urdu too, lang/ur.json).
+        'labels_v2' => 'Labels: suggested labels, the label editor with icons and more colours, at most 100 labels, and Undo after a delete',
         // Since 2.0.0-bq.
         'export_proof' => 'Apps: Export my data asks for the password or a code first (on after the app release that sends it)',
         // Since 2.0.0-cc (in Urdu too, lang/ur.json).
@@ -223,7 +234,7 @@ final class InterfaceFlags
     public static function names(): array
     {
         return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
-            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::REQUEST_MESSAGES, self::ROW_MENU_V2, self::SIDEBAR_CUSTOM, self::PROJECTS_V2];
+            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::REQUEST_MESSAGES, self::ROW_MENU_V2, self::SIDEBAR_CUSTOM, self::PROJECTS_V2, self::LABELS_V2];
     }
 
     /** @return list<string> every flag: the apps' ones (names()), then the ones only the server reads (SERVER_ONLY) */
