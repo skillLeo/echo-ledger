@@ -204,7 +204,7 @@
     "L.knows": {
       "en": "What {assistant} knows about {name}",
       "ar": "ما يعرفه {assistant} عن {name}",
-      "ur": "{assistant} {name} کے بارے میں کیا جانتا ہے"
+      "ur": "{name} کے بارے میں {assistant} کیا جانتا ہے"
     },
     "L.openFile": {
       "en": "Open the full file",
@@ -219,7 +219,7 @@
     "L.agNote": {
       "en": "Tap Read back when you are ready. It becomes Agreed only after both sides say yes.",
       "ar": "اضغط «راجع الاتفاق» عندما تكون جاهزًا. لا يصبح اتفاقًا إلا بعد موافقة الطرفين.",
-      "ur": "تیار ہوں تو «دہرائیں» دبائیں۔ دونوں کی ہاں کے بعد ہی بات پکی ہوتی ہے۔"
+      "ur": "تیار ہوں تو ”دہرائیں“ دبائیں۔ دونوں کی ہاں کے بعد ہی بات پکی ہوتی ہے۔"
     },
     "L.back": {
       "en": "Back to the file",
@@ -650,8 +650,8 @@
       "note": "The design's words (W.agreedOn) with any day"
     },
     "strip.noChecks": {
-      "en": "No checks right now. The captions go on.",
-      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
+      "en": "Checks are off right now. The captions go on.",
+      "ar": "التنبيهات متوقفة الآن. الترجمة مستمرة.",
       "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
       "note": "New text, not in the design: the checks are paused or off for this call"
     },
@@ -667,9 +667,8 @@
     },
     "X.learned": {
       "en": "{assistant} learned {count} new things. Are they right?",
-      "ar": "تعلّم {assistant} {count} أشياء جديدة. هل هي صحيحة؟",
-      "ur": "{assistant} نے {count} نئی باتیں سیکھیں۔ کیا یہ درست ہیں؟",
-      "note": "Arabic plural forms needed for {count}"
+      "ar": "أشياء جديدة تعلّمها {assistant}: {count}. هل هي صحيحة؟",
+      "ur": "{assistant} نے {count} نئی باتیں سیکھیں۔ کیا یہ درست ہیں؟"
     },
     "W.agreed": {
       "en": "Agreed",
@@ -760,7 +759,7 @@
     },
     "card.yourRule": {
       "en": "This is against your rule",
-      "ar": "هذا يخالف تعليمتك",
+      "ar": "هذا يخالف تعليماتك",
       "ur": "یہ آپ کی ہدایت کے خلاف ہے",
       "note": "Check 6. en and ar from the design (Client-file); ur is new"
     },
@@ -1255,7 +1254,7 @@
     },
     "before.pickWhy": {
       "en": "Pick a person or project. {assistant} then shows what you agreed last time and what is still open.",
-      "ar": "اختر شخصًا أو مشروعًا. عندها يعرض {assistant} آخر اتفاق وما زال مفتوحًا.",
+      "ar": "اختر شخصًا أو مشروعًا. عندها يعرض {assistant} آخر اتفاق وما لا يزال مفتوحًا.",
       "ur": "شخص یا پروجیکٹ چنیں۔ پھر {assistant} دکھائے گا کہ پچھلی بار کیا طے ہوا اور کیا باقی ہے۔",
       "note": "New text, not in the design"
     },
@@ -1322,7 +1321,7 @@
     "after.step2": {
       "en": "{name} taps “Yes, this is right”",
       "ar": "يضغط {name} «نعم، هذا صحيح»",
-      "ur": "{name} «ہاں، یہ درست ہے» دباتے ہیں",
+      "ur": "{name} ”ہاں، یہ درست ہے“ دباتے ہیں",
       "note": "The design's own words"
     },
     "after.step3": {
@@ -1393,7 +1392,7 @@
     },
     "after.leftOut": {
       "en": "Left out",
-      "ar": "تُرك",
+      "ar": "استُبعد",
       "ur": "چھوڑ دیا گیا",
       "note": "New text, not in the design"
     },
@@ -1517,14 +1516,14 @@
     },
     "card.youPromised": {
       "en": "You promised “{what}” by {day}.",
-      "ar": "وعدتَ: «{what}» حتى {day}.",
-      "ur": "آپ کا وعدہ: «{what}»، {day} تک۔",
+      "ar": "وعدتَ: «{what}». الموعد: {day}.",
+      "ur": "آپ کا وعدہ: ”{what}“، {day} تک۔",
       "note": "New text, not in the design"
     },
     "card.theyPromised": {
       "en": "{name} promised “{what}” by {day}.",
-      "ar": "وعد {name}: «{what}» حتى {day}.",
-      "ur": "{name} کا وعدہ: «{what}»، {day} تک۔",
+      "ar": "وعد {name}: «{what}». الموعد: {day}.",
+      "ur": "{name} کا وعدہ: ”{what}“، {day} تک۔",
       "note": "New text, not in the design"
     },
     "card.newDay": {
@@ -1541,19 +1540,19 @@
     },
     "card.ruleAtLeast": {
       "en": "Your rule: not below {value}.",
-      "ar": "تعليمتك: لا يقل عن {value}.",
+      "ar": "تعليماتك: لا يقل عن {value}.",
       "ur": "آپ کی ہدایت: {value} سے کم نہیں۔",
       "note": "New text, not in the design"
     },
     "card.ruleAtMost": {
       "en": "Your rule: not above {value}.",
-      "ar": "تعليمتك: لا يزيد على {value}.",
+      "ar": "تعليماتك: لا يزيد على {value}.",
       "ur": "آپ کی ہدایت: {value} سے زیادہ نہیں۔",
       "note": "New text, not in the design"
     },
     "card.ruleNever": {
       "en": "Your rule says never: {value}.",
-      "ar": "تعليمتك تمنع هذا: {value}.",
+      "ar": "تعليماتك تمنع هذا: {value}.",
       "ur": "آپ کی ہدایت اس سے منع کرتی ہے: {value}۔",
       "note": "New text, not in the design"
     },
@@ -1590,13 +1589,13 @@
     "card.clock": {
       "en": "“{said}” is {mine} in {here} and {theirs} in {there}.",
       "ar": "«{said}»: الساعة {mine} في {here} و{theirs} في {there}.",
-      "ur": "«{said}»: {here} میں {mine} اور {there} میں {theirs}۔",
+      "ur": "”{said}“: {here} میں {mine} اور {there} میں {theirs}۔",
       "note": "New text, not in the design"
     },
     "card.number": {
       "en": "“{said}” is {value}.",
       "ar": "«{said}» يعني {value}.",
-      "ur": "«{said}» یعنی {value}۔",
+      "ur": "”{said}“ یعنی {value}۔",
       "note": "New text, not in the design"
     },
     "card.said": {
@@ -1607,7 +1606,7 @@
     },
     "proof.rule": {
       "en": "Your rule",
-      "ar": "تعليمتك",
+      "ar": "تعليماتك",
       "ur": "آپ کی ہدایت",
       "note": "New text, not in the design"
     },
@@ -1827,7 +1826,7 @@
     },
     "before.due": {
       "en": "by {day}",
-      "ar": "حتى {day}",
+      "ar": "الموعد: {day}",
       "ur": "{day} تک",
       "note": "New text, not in the design"
     },
@@ -1863,7 +1862,7 @@
     },
     "before.plusTax": {
       "en": "{value} plus VAT",
-      "ar": "{value} دون الضريبة",
+      "ar": "{value} غير شامل الضريبة",
       "ur": "{value}، VAT الگ",
       "note": "New text, not in the design"
     },
@@ -2122,18 +2121,18 @@
     "agreed.message": {
       "en": "This is what we agreed on {day}. Please open it and tap “Yes, this is right”.",
       "ar": "هذا ما اتفقنا عليه يوم {day}. افتحه من فضلك واضغط «نعم، هذا صحيح».",
-      "ur": "{day} کو ہماری یہ بات طے ہوئی۔ براہ کرم اسے کھولیں اور «ہاں، یہ درست ہے» دبائیں۔",
+      "ur": "{day} کو ہماری یہ بات طے ہوئی۔ براہ کرم اسے کھولیں اور ”ہاں، یہ درست ہے“ دبائیں۔",
       "note": "The design's own words, with the day in place of 'today'"
     },
     "agreed.messageNow": {
       "en": "These are the points of our call. Please open it and tap “Yes, this is right” if they are right.",
       "ar": "هذه نقاط مكالمتنا. افتحها من فضلك واضغط «نعم، هذا صحيح» إن كانت صحيحة.",
-      "ur": "یہ ہماری کال کی باتیں ہیں۔ براہ کرم اسے کھولیں، اور اگر یہ درست ہوں تو «ہاں، یہ درست ہے» دبائیں۔",
+      "ur": "یہ ہماری کال کی باتیں ہیں۔ براہ کرم اسے کھولیں، اور اگر یہ درست ہوں تو ”ہاں، یہ درست ہے“ دبائیں۔",
       "note": "New text, not in the design: the card sent during the read back, before both said yes"
     },
     "agreed.picture": {
       "en": "The agreement card as a picture",
-      "ar": "بطاقة الاتفاق كصورة",
+      "ar": "صورة بطاقة الاتفاق",
       "ur": "اتفاق کا کارڈ بطور تصویر",
       "note": "New text, not in the design"
     },
@@ -2164,7 +2163,7 @@
     "yes.first": {
       "en": "It starts when you press “Everybody said yes”.",
       "ar": "يبدأ عندما تضغط «وافق الجميع».",
-      "ur": "یہ تب شروع ہو گا جب آپ «سب نے ہاں کہا» دبائیں گے۔",
+      "ur": "یہ تب شروع ہو گا جب آپ ”سب نے ہاں کہا“ دبائیں گے۔",
       "note": "Draft for Hassam and the lawyer"
     },
     "yes.send": {
@@ -2260,7 +2259,7 @@
     "yes.stopped.recording": {
       "en": "Someone said no. What was recorded of this call is deleted.",
       "ar": "رفض أحدهم. حُذِف ما سُجِّل من هذه المكالمة.",
-      "ur": "کسی نے منع کیا۔ اس کال کی جو ریکارڈنگ ہوئی تھی، وہ ڈیلیٹ کر دی گئی ہے۔",
+      "ur": "کسی نے منع کیا۔ اس کال کی جو ریکارڈنگ ہوئی تھی، وہ حذف کر دی گئی ہے۔",
       "note": "Draft for Hassam and the lawyer; after a no in the middle of the call"
     },
     "yes.stopped.read_only": {
@@ -2296,7 +2295,7 @@
     "yes.pressed": {
       "en": "You pressed “Everybody said yes” at {time}.",
       "ar": "ضغطتَ «وافق الجميع» الساعة {time}.",
-      "ur": "آپ نے {time} پر «سب نے ہاں کہا» دبایا۔",
+      "ur": "آپ نے {time} پر ”سب نے ہاں کہا“ دبایا۔",
       "note": "Draft for Hassam and the lawyer: what the user pressed, never that anybody agreed"
     },
     "yes.joined": {
@@ -2308,19 +2307,19 @@
     "yes.stop.recording": {
       "en": "Stop and delete this recording?",
       "ar": "إيقاف هذا التسجيل وحذفه؟",
-      "ur": "یہ ریکارڈنگ روک کر ڈیلیٹ کریں؟",
+      "ur": "یہ ریکارڈنگ روک کر حذف کریں؟",
       "note": "Draft for Hassam and the lawyer"
     },
     "yes.stop.recording.more": {
       "en": "The sound and the text of this call are deleted. You cannot bring them back.",
       "ar": "يُحذف صوت هذه المكالمة ونصها، ولا يمكنك استرجاعهما.",
-      "ur": "اس کال کی آواز اور متن ڈیلیٹ ہو جائیں گے۔ آپ انہیں واپس نہیں لا سکتے۔",
+      "ur": "اس کال کی آواز اور متن حذف ہو جائیں گے۔ آپ انہیں واپس نہیں لا سکتے۔",
       "note": "Draft for Hassam and the lawyer"
     },
     "yes.stop.recording.do": {
       "en": "Stop and delete",
       "ar": "إيقاف وحذف",
-      "ur": "روکیں اور ڈیلیٹ کریں",
+      "ur": "روکیں اور حذف کریں",
       "note": "Draft for Hassam and the lawyer"
     },
     "yes.stop.read_only": {
@@ -2350,7 +2349,7 @@
     "yes.mark": {
       "en": "You pressed “Everybody said yes”",
       "ar": "ضغطتَ «وافق الجميع»",
-      "ur": "آپ نے «سب نے ہاں کہا» دبایا",
+      "ur": "آپ نے ”سب نے ہاں کہا“ دبایا",
       "note": "Draft for Hassam and the lawyer: the mark at 0:00 of a recording, at most 40 letters"
     },
     "brand.assistant": {
@@ -2410,7 +2409,7 @@
     "readOnly.off": {
       "en": "Off in this call: checks, answers to say, Agreed, Ask, marks and Look at screen.",
       "ar": "متوقف في هذه المكالمة: التنبيهات والردود المقترحة و«اتفقنا» و«اسأل» والعلامات و«انظر للشاشة».",
-      "ur": "اس کال میں بند: تنبیہات، تجویز کردہ جواب، «بات پکی»، «پوچھیں»، نشان اور «اسکرین دیکھیں»۔",
+      "ur": "اس کال میں بند: تنبیہات، تجویز کردہ جواب، ”بات پکی“، ”پوچھیں“، نشان اور ”اسکرین دیکھیں“۔",
       "note": "Draft for Hassam and the lawyer"
     },
     "readOnly.offHere": {
@@ -2464,7 +2463,7 @@
     "readOnly.why.recording": {
       "en": "This call is being recorded, so it can’t be “Read only”.",
       "ar": "هذه المكالمة تُسجَّل، فلا يمكن أن تكون «قراءة فقط».",
-      "ur": "یہ کال ریکارڈ ہو رہی ہے، اس لیے «صرف پڑھیں» نہیں چل سکتا۔",
+      "ur": "یہ کال ریکارڈ ہو رہی ہے، اس لیے ”صرف پڑھیں“ نہیں چل سکتا۔",
       "note": "Draft for Hassam and the lawyer"
     },
     "readOnly.why.assistant_on": {
@@ -2476,13 +2475,13 @@
     "readOnly.why.turned_off": {
       "en": "“Read only” is turned off for your account.",
       "ar": "«قراءة فقط» متوقفة في حسابك.",
-      "ur": "آپ کے اکاؤنٹ میں «صرف پڑھیں» بند ہے۔",
+      "ur": "آپ کے اکاؤنٹ میں ”صرف پڑھیں“ بند ہے۔",
       "note": "Draft for Hassam and the lawyer"
     },
     "readOnly.why.server_too_old": {
       "en": "“Read only” is not ready yet. Nothing was heard.",
       "ar": "«قراءة فقط» ليست جاهزة بعد. لم يُسمَع شيء.",
-      "ur": "«صرف پڑھیں» ابھی تیار نہیں۔ کچھ سنا نہیں گیا۔",
+      "ur": "”صرف پڑھیں“ ابھی تیار نہیں۔ کچھ سنا نہیں گیا۔",
       "note": "Draft for Hassam and the lawyer"
     },
     "readOnly.why.no_connection": {
@@ -2583,7 +2582,7 @@
     },
     "pick.why.name": {
       "en": "Same name as in this call. Is it them?",
-      "ar": "الاسم نفسه في هذه المكالمة. هل هو؟",
+      "ar": "الاسم نفسه في هذه المكالمة. هل هو الشخص نفسه؟",
       "ur": "اس کال والا ہی نام۔ کیا یہ وہی ہیں؟",
       "note": "New text, not in the design: why somebody may be on the call: anybody can take any name"
     },
