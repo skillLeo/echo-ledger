@@ -223,7 +223,7 @@ internal class KeptCall(
         Phase.RUNS -> null
 
         // Without a relay nothing more can come once every line is done.
-        Phase.AFTER -> phaseSinceMs + if (away && dueMs == null || !hasRules) LAST_WORDS_MS else LAST_RESULTS_MS
+        Phase.AFTER -> phaseSinceMs + if ((away && dueMs == null) || !hasRules) LAST_WORDS_MS else LAST_RESULTS_MS
 
         Phase.OVER -> phaseSinceMs + KEPT_MS
     }
