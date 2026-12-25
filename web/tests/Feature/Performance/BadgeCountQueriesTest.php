@@ -73,7 +73,7 @@ it('shows a notification read within the request in the number', function () {
     app(ActivityFeed::class)->post($user, 'missed_recording', 'Call not recorded', 'x', null, 'heroicon-o-phone');
     expect($badge->count($user, 0))->toBe(2);
 
-    $user->unreadNotifications()->latest()->first()->delete();
+    $user->unreadNotifications()->get()->first(fn ($n): bool => ActivityFeed::kindOf($n) === 'missed_recording')->delete();
     expect($badge->count($user, 0))->toBe(1);
     app()->forgetInstance(ActionBadge::class);
 });
