@@ -21,6 +21,7 @@ use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Carbon;
@@ -72,7 +73,7 @@ class CallAiSteps extends Page
 
     protected static ?string $slug = 'ai-in-calls';
 
-    protected ?string $subheading = 'What a call may ask an AI model for. A switch counts from the next question on, for running calls too. The captions, the live translation and the checks by code go on without any of it.';
+    protected ?string $subheading = 'What a call may ask an AI model for. A switch counts within seconds, for running calls too. The captions, the live translation and the checks by code go on without any of it.';
 
     /** @var array<string, mixed>|null */
     public ?array $data = [];
@@ -122,7 +123,7 @@ class CallAiSteps extends Page
         $state = $this->form->getState();
         ConfirmItsYou::confirm($state, $this->form);
 
-        $rows = [];
+        $rows = $were = [];
         app(SettingsRepository::class)->flush();
         foreach ($this->shown as $id => $before) {
             $before = self::typed($before); // the browser gives 2.0 back as 2
@@ -132,10 +133,11 @@ class CallAiSteps extends Page
             $saved = self::saved($id, $steps);
             $row = array_replace($saved, array_diff_assoc($now, $before));
             if ($row !== $saved) {
-                $rows[$id] = $row;
+                [$rows[$id], $were[$id]] = [$row, $saved];
             }
         }
-        $shut = array_keys(array_filter($rows, fn (array $row, string $id): bool => $row['on'] && self::needs($id, $steps) !== null, ARRAY_FILTER_USE_BOTH));
+        // One that is on already asks nothing while its model is off, and must not keep the others from being switched off.
+        $shut = array_keys(array_filter($rows, fn (array $row, string $id): bool => $row['on'] && ! $were[$id]['on'] && self::needs($id, $steps) !== null, ARRAY_FILTER_USE_BOTH));
         if ($shut !== []) {
             foreach ($shut as $id) {
                 $this->addError("data.asks.{$id}.on", 'It cannot be switched on: something is still missing.');
@@ -146,29 +148,27 @@ class CallAiSteps extends Page
         }
 
         $by = (int) auth()->id();
-        $log = [];
         $calls = app(CallSwitch::class);
         $inCalls = (bool) ($state['in_calls'] ?? $this->inCalls);
         // Only when it was changed here, and somebody else has not done the same since.
-        if ($inCalls !== $this->inCalls && $inCalls !== $calls->on()) {
+        $switched = $inCalls !== $this->inCalls && $inCalls !== $calls->on();
+        if ($switched) {
             $calls->set($inCalls, $by);
-            $log[] = self::IN_CALLS['name'].' '.($inCalls ? 'on' : 'off');
+            app(AuditLog::class)->record('settings_changed', $by, null, 'AI in calls: '.self::IN_CALLS['name'].($inCalls ? ' off → on' : ' on → off'));
         }
         foreach ($rows as $id => $row) {
             $steps->set($id, $row['on'], (int) round($row['seconds'] * 1000), (int) $row['asks'], (int) $row['cents'], $by);
-            $log[] = ($steps->row($id)['name'] ?? $id).' '.($row['on'] ? 'on' : 'off').", {$row['seconds']} s, {$row['asks']} questions, {$row['cents']} cents";
-        }
-        if ($log !== []) {
-            app(AuditLog::class)->record('settings_changed', $by, null, 'AI in calls: '.implode(' · ', $log));
+            // A line for each kind, right after it is saved: all of them in one are longer than a line of the log can be.
+            app(AuditLog::class)->record('settings_changed', $by, null, 'AI in calls: '.($steps->row($id)['name'] ?? $id).' '.self::change($were[$id], $row));
         }
         $this->fillForm($steps);
-        Notification::make()->title($log === [] ? 'Nothing to save' : 'Saved')->success()->send();
+        Notification::make()->title($rows === [] && ! $switched ? 'Nothing to save' : 'Saved')->success()->send();
     }
 
     private function inCallsRow(): Section
     {
         return Section::make(__(self::IN_CALLS['name']))->description(__(self::IN_CALLS['about']))->schema([
-            Toggle::make('in_calls')->label(__('On'))->helperText(__(self::IN_CALLS['help'])),
+            Toggle::make('in_calls')->label(fn (Get $get): string => $get('in_calls') ? __('On') : __('Off'))->live()->helperText(__(self::IN_CALLS['help'])),
             Text::make(fn (CallSwitch $calls): string => self::changed($calls->row()))->visible(fn (CallSwitch $calls): bool => $calls->row()['at'] !== null),
         ]);
     }
@@ -181,10 +181,10 @@ class CallAiSteps extends Page
         }
 
         return Section::make((string) $row['name'])->description(self::ABOUT[$id] ?? null)->columns(['default' => 1, 'sm' => 3])->schema([
-            Toggle::make("asks.{$id}.on")->label('On')->columnSpanFull()
+            Toggle::make("asks.{$id}.on")->label(fn (Get $get): string => $get("asks.{$id}.on") ? 'On' : 'Off')->live()->columnSpanFull()
                 // Off and with something missing: it cannot be switched on. One that is on can always be switched off.
                 ->disabled(fn (AiSteps $steps): bool => ! ($this->shown[$id]['on'] ?? false) && self::needs($id, $steps) !== null)
-                ->helperText(fn (AiSteps $steps): string => self::needs($id, $steps) ?? 'Asks '.implode(', then ', $row['models']).'.'),
+                ->helperText(fn (AiSteps $steps): string => self::needs($id, $steps) ?? self::asks($id, $steps->openModels($row['models']))),
             TextInput::make("asks.{$id}.seconds")->label(in_array($id, AiSteps::FIRST_WORDS, true) ? 'Time to the first words' : 'Time limit')
                 ->suffix('seconds')->numeric()->step(0.1)->required()->minValue(AiSteps::MIN_MS / 1000)->maxValue(AiSteps::longest($id) / 1000),
             TextInput::make("asks.{$id}.asks")->label('Most questions in one call')->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_ASKS),
@@ -192,6 +192,34 @@ class CallAiSteps extends Page
             Text::make(fn (AiSteps $steps): string => self::changed($steps->row($id) ?? []))
                 ->visible(fn (AiSteps $steps): bool => ($steps->row($id)['at'] ?? null) !== null)->columnSpanFull(),
         ]);
+    }
+
+    /**
+     * Which models a kind asks: those that are open, never the others of its list.
+     *
+     * @param  list<string>  $open
+     */
+    private static function asks(string $id, array $open): string
+    {
+        return $id === 'keep_warm' ? 'Keeps the file ready at '.implode(', ', $open).', each only while a kind that asks it is on.' : 'Asks '.implode(', then ', $open).'.';
+    }
+
+    /**
+     * What a row was and what it is now, for the log: "on → off, 1.2 s, 1000 → 800 questions, 15 cents".
+     *
+     * @param  array{on: bool, seconds: float|null, asks: int|null, cents: int|null}  $was
+     * @param  array{on: bool, seconds: float|null, asks: int|null, cents: int|null}  $is
+     */
+    private static function change(array $was, array $is): string
+    {
+        $said = static fn (array $row): array => ['on' => $row['on'] ? 'on' : 'off', 'seconds' => $row['seconds'] ?? 'none', 'asks' => $row['asks'] ?? 'none', 'cents' => $row['cents'] ?? 'none'];
+        [$was, $is] = [$said($was), $said($is)];
+        $parts = [];
+        foreach (['on' => '', 'seconds' => ' s', 'asks' => ' questions', 'cents' => ' cents'] as $field => $unit) {
+            $parts[] = ($was[$field] === $is[$field] ? '' : "{$was[$field]} → ").$is[$field].$unit;
+        }
+
+        return implode(', ', $parts);
     }
 
     /** What must be done elsewhere before [$id] can be switched on; null when nothing. */

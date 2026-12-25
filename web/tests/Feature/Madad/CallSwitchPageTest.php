@@ -6,7 +6,6 @@ use App\Filament\Admin\Pages\CallAiSteps;
 use App\Models\AuditEvent;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\CallSwitch;
-use App\Services\Madad\Engines;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\App;
@@ -51,16 +50,16 @@ it('is switched on and off, and says who did it and when, also in the log', func
         ->and(($this->text)($page))->toContain('Changed by Ada Admin on ');
 
     ($this->openPage)()->assertSet('data.in_calls', true)->fillForm(['in_calls' => false])->call('save')->assertHasNoFormErrors()->assertNotified('Saved');
-    expect(app(CallSwitch::class)->on())->toBeFalse()->and(($this->logged)())->toBe(['AI in calls: Madad in calls on', 'AI in calls: Madad in calls off']);
+    expect(app(CallSwitch::class)->on())->toBeFalse()->and(($this->logged)())->toBe(['AI in calls: Madad in calls off → on', 'AI in calls: Madad in calls on → off']);
 });
 
-it('stands in one line of the log with what else was changed, and leaves the rows as they are', function () {
+it('has a line of its own in the log beside what else was changed, and leaves the rows as they are', function () {
     openEngines();
     app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
     $this->signInAsAdmin();
 
     ($this->openPage)()->fillForm(['in_calls' => true, 'asks' => ['first_look' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
-    expect(($this->logged)())->toBe(['AI in calls: Madad in calls on · First look on, 1.2 s, 1000 questions, 15 cents']);
+    expect(($this->logged)())->toBe(['AI in calls: Madad in calls off → on', 'AI in calls: First look off → on, 1.2 s, 1000 questions, 15 cents']);
 
     ($this->openPage)()->fillForm(['in_calls' => false])->call('save')->assertHasNoFormErrors();
     expect(app(AiSteps::class)->row('sentence')['on'])->toBeTrue()->and(app(AiSteps::class)->row('first_look')['on'])->toBeTrue();
@@ -98,14 +97,12 @@ it('is never switched back by an old page on which something else is changed', f
     $old->assertSet('data.in_calls', $now);
 })->with(['switched off in the meantime' => [false], 'switched on in the meantime' => [true]]);
 
-it('is not switched when a row beside it cannot be saved: the page says that nothing was', function () {
+it('is not switched when a row beside it cannot be saved', function () {
     openEngines();
-    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
-    app(Engines::class)->set('claude-opus-5-5', false, 4000, 0);
     $this->signInAsAdmin();
 
-    ($this->openPage)()->fillForm(['in_calls' => true, 'asks' => ['sentence' => ['seconds' => 2]]])->call('save')
-        ->assertHasErrors(['data.asks.sentence.on'])->assertNotified('Nothing saved')->assertNotNotified('Saved');
+    ($this->openPage)()->fillForm(['in_calls' => true, 'asks' => ['first_look' => ['cents' => 0]]])->call('save')
+        ->assertHasFormErrors(['asks.first_look.cents'])->assertNotNotified('Saved');
 
     expect(app(CallSwitch::class)->on())->toBeFalse()->and(($this->logged)())->toBe([]);
 });
