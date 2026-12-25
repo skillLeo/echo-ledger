@@ -442,17 +442,17 @@ describe("a v* tag's build starts from no cache; main and v1.1 keep theirs (SN-0
   for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
     it(`${name}: npm's and Rust's caches are neither restored nor saved on a v* tag`, () => {
       const workflow = read(`workflows/${name}`);
-      expect(workflow).toContain("      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}\n");
+      // Known in both jobs that install packages: the front end's tests and the build.
+      expect(workflow.split("\n      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}\n")).toHaveLength(3);
       const all = steps(workflow);
-      // Every step that restores a cache, whatever action does it, is one of these two.
+      // Every step that restores a cache, whatever action does it, is one of these three.
       const caching = all.filter((s) => /actions\/cache@|rust-cache@|\n {10}cache: /.test(`\n${s.text}`));
-      expect(caching.map((s) => s.name.split("@")[0])).toEqual(["actions/setup-node", "Swatinem/rust-cache"]);
-      const node = caching[0];
-      expect(node.text).toContain("cache: ${{ env.RELEASE_TAG != 'true' && 'npm' || '' }}\n");
+      expect(caching.map((s) => s.name.split("@")[0])).toEqual(["actions/setup-node", "actions/setup-node", "Swatinem/rust-cache"]);
+      for (const node of caching.slice(0, 2)) expect(node.text).toContain("cache: ${{ env.RELEASE_TAG != 'true' && 'npm' || '' }}\n");
       // GitHub's && and || keep the operand, as JavaScript's do.
       const npmCache = (tag: string) => (tag !== "true" && "npm") || "";
       expect([npmCache("true"), npmCache("false")]).toEqual(["", "npm"]);
-      const rust = caching[1];
+      const rust = caching[2];
       expect(runs(rust.guard, { RELEASE_TAG: "true" })).toBe(false);
       expect(runs(rust.guard, { RELEASE_TAG: "false" })).toBe(true);
     });
@@ -460,7 +460,7 @@ describe("a v* tag's build starts from no cache; main and v1.1 keep theirs (SN-0
 });
 
 describe("a branch runs the heavy jobs only when it changed what they check since it left v1.1 (CI-QUEUE)", () => {
-  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests", "money"], "relay.yml": ["relay"] };
+  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["front", "build"], "desktop-windows.yml": ["front", "build"], "web.yml": ["tests", "money"], "relay.yml": ["relay"] };
   const ALWAYS = "ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}";
   /** The workflow's jobs, each name with its own lines. */
   const jobs = (workflow: string) =>
@@ -754,6 +754,23 @@ describe("a push tests only the Madad crates it changes, several on one machine 
   });
 });
 
+describe("the front end's tests run beside the build, not before it (CI-BESIDE)", () => {
+  // Their three modes took the first 24 to 30 minutes of every build, and what the core's tests say was known only after them.
+  for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
+    it(`${name}: on the build's machines, every mode whatever the one before it found, and no release without them`, () => {
+      const job = (key: string) => read(`workflows/${name}`).split(`\n  ${key}:\n`)[1].split(/\n {2}[\w-]+:\n/)[0];
+      const modes = (text: string) => [...text.matchAll(/npx vitest run (?:--config vitest\.([\w-]+)\.config\.ts )?--maxWorkers=2 --testTimeout=30000/g)].map((m) => m[1]);
+      expect(modes(job("front"))).toEqual([undefined, "ca-flags-on", "launch-flags"]);
+      expect(modes(job("build"))).toEqual([]);
+      expect(job("front")).toContain("npx tsc --noEmit");
+      for (const step of steps(read(`workflows/${name}`)).filter((one) => one.name.startsWith("Front end tests with"))) expect(step.guard, step.name).toBe("${{ !cancelled() }}");
+      const matrix = (text: string) => text.match(/\n {8}include: >-\n[\s\S]*?\n(?= {4}\w)/)![0];
+      expect(matrix(job("front"))).toBe(matrix(job("build")));
+      expect(job("release")).toMatch(/\n {4}needs: \[front, build, smoke\]\n/);
+    });
+  }
+});
+
 describe("a test that never ends gives its machine back after minutes and is named (CI-HANG)", () => {
   // One test of the core waited for ever on 25 Dec 2026: every run held a machine for the job's 45 minutes, and the builds
   // for Mac and Windows had no limit but GitHub's six hours.
@@ -766,8 +783,9 @@ describe("a test that never ends gives its machine back after minutes and is nam
     expect(minutes(step("desktop-tests.yml", "Its tests").text)).toBeLessThanOrEqual(15);
     for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
       expect(minutes(step(name, "Rust tests and clippy").text), name).toBeLessThanOrEqual(45);
-      const build = read(`workflows/${name}`).split("\n  build:\n")[1].split("\n    steps:\n")[0];
-      expect(minutes(build), name).toBeLessThanOrEqual(150);
+      const limit = (job: string) => minutes(read(`workflows/${name}`).split(`\n  ${job}:\n`)[1].split("\n    steps:\n")[0]);
+      expect(limit("build"), name).toBeLessThanOrEqual(150);
+      expect(limit("front"), name).toBeLessThanOrEqual(45);
     }
   });
 
@@ -811,7 +829,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     // only, a run by hand follows its box, and a release (a v* tag) builds Intel however it started.
     const mac = read("workflows/desktop-mac.yml");
     const intel = "(startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.intel) || (github.event_name != 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1')))";
-    expect(mac.split(intel), "the build and the smoke matrices, one rule").toHaveLength(3);
+    expect(mac.split(intel), "the front end's, the build's and the smoke matrices, one rule").toHaveLength(4);
     expect(mac).not.toContain("inputs.intel) || github.ref == 'refs/heads/main'");
   });
 
