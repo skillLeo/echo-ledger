@@ -350,4 +350,28 @@ mod tests {
         assert_eq!(with_extension(PathBuf::from("C:/out/call.txt"), Some("docx")), PathBuf::from("C:/out/call.txt"));
         assert_eq!(with_extension(PathBuf::from("C:/out/call"), None), PathBuf::from("C:/out/call"));
     }
+
+    #[test]
+    fn a_file_name_loses_dots_and_spaces_at_both_ends_in_any_mix() {
+        // ". .x" is "x", never the hidden ".x"; trimmed again it stays the same.
+        for (text, safe) in [(". .x", "x"), (" . .. notes . . ", "notes"), ("Budget. .", "Budget"), ("..\u{00A0}notes.txt", "notes.txt"), ("a . b.txt", "a . b.txt")] {
+            assert_eq!(safe_file_name(text, "Recording"), safe, "{text:?}");
+            assert_eq!(safe_file_name(&safe_file_name(text, "Recording"), "Recording"), safe, "{text:?} again");
+        }
+        for empty in ["", ".", "..", "...", ". ..", " . . ", "\u{00A0}.\u{00A0}"] {
+            assert_eq!(safe_file_name(empty, "Recording"), "Recording", "{empty:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_name_keeps_nothing_windows_refuses() {
+        assert_eq!(safe_file_name("Invoice: \"March\" <final>|v2?*.txt. . ", "Recording"), "Invoice March finalv2.txt");
+        for (text, safe) in [("con", "_con"), ("CON.txt", "_CON.txt"), ("nul. ", "_nul"), ("Com1.docx", "_Com1.docx"), ("lpt9", "_lpt9"), ("aux.tar.gz", "_aux.tar.gz"), ("prn", "_prn")] {
+            assert_eq!(safe_file_name(text, "Recording"), safe, "{text}");
+        }
+        for text in ["console", "com10", "conference.txt", "auxiliary", "nully", "lpt"] {
+            assert_eq!(safe_file_name(text, "Recording"), text);
+        }
+        assert_eq!(audio_file_name(&json!({"title": "con", "started_at": "2026-10-24T09:00:00Z", "recordings": [{"role": "primary", "mime": "audio/flac"}]})), "_con 2026-10-24.flac");
+    }
 }
