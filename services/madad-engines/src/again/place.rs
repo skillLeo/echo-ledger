@@ -97,6 +97,9 @@ pub fn sound_alike(first: Option<&Fact>, second: Option<&Fact>, lang: &str) -> b
 /// The sound around a line that ear 2 heard; the longer clip has [`MORE_MS`] more on both sides.
 const AROUND_MS: i64 = 300;
 const MORE_MS: i64 = 1_500;
+/// The longest clip that leaves, with the sound around it. Somebody who speaks for minutes without a pause makes one long
+/// line, and nobody may hear all of that for one price.
+const LONGEST_MS: i64 = 30_000;
 
 impl Place {
     /// The same line at the place of `doubt`: what each ear heard there.
@@ -113,6 +116,11 @@ impl Place {
     pub(super) fn sound(&self, longer: bool) -> (i64, i64) {
         let around = if longer { AROUND_MS + MORE_MS } else { AROUND_MS };
         (self.start_ms.saturating_sub(around).max(0), self.end_ms.saturating_add(around))
+    }
+
+    pub(super) fn is_too_long(&self) -> bool {
+        let (from, to) = self.sound(true);
+        to.saturating_sub(from) > LONGEST_MS
     }
 
     /// An ordinary word is no fact: when it stays open there is no question.
