@@ -25,7 +25,7 @@ const run = promisify(execFile);
 
 /** The rules of the lines read their tables with the first line of a call. Built without this it takes them 0.4 s, and that
  * line is over before its second ear is back. The app that people get is built like this in all its parts. */
-const QUICK = ['madad-core', 'madad-record'].flatMap((name) => ['--config', `profile.dev.package.${name}.opt-level=3`]);
+const QUICK = ['madad-core', 'madad-record', 'serde_json', 'indexmap', 'hashbrown', 'memchr', 'unicode-normalization'].flatMap((name) => ['--config', `profile.dev.package.${name}.opt-level=3`]);
 
 async function freePort() {
   const server = createServer();

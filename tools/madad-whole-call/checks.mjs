@@ -224,7 +224,10 @@ export function checksOf({ call, bytes, report, server, page, requests, holding,
     .map(({ line, row }) => `line ${line.n}: ${JSON.stringify(row?.line?.translation)}`), `${theirs.length} lines`);
 
   const doubts = said.filter(({ line }) => line.ends);
-  if (doubts.length) add('every doubt ends in its own way', doubts.flatMap(endOf), doubts.map(({ line, row }) => `line ${line.n} ${line.ends.as} after ${seconds((row?.reds.at(-1)?.at ?? NaN) - row?.final_at)} s`).join());
+  if (doubts.length) add('every doubt ends in its own way', doubts.flatMap(endOf), doubts.map(({ line, row }) => {
+    const red = row?.reds.at(-1);
+    return `line ${line.n} ${line.ends.as}${red ? ` after ${seconds(red.at - row.final_at)} s` : ''}`;
+  }).join(', '));
 
   const reds = said.flatMap(({ line, row }) => {
     if (line.ends) return [];
@@ -290,6 +293,7 @@ export function checksOf({ call, bytes, report, server, page, requests, holding,
 
   if (!happens.length && !mutes.length) add('a line the relay could not hear again', way?.unheard ? [`${way.unheard} lines`] : [], 'none in this call');
   add('the recording is whole', Math.abs(report.recording_ms - call.duration_ms) > 100 ? [`${report.recording_ms} ms of ${call.duration_ms}`] : [], `${seconds(report.recording_ms)} s`);
+  add('it is the same as with all switched off', report.recording_differs, 'both sides and the upload, byte for byte');
 
   const ledger = (useCase) => server.usage_ledger.filter((row) => row.use_case === useCase && row.capture_session_id === report.session);
   const captions = ledger('live_captions');

@@ -58,12 +58,13 @@ export function tapeOf(call, side) {
 
 /**
  * What the pretend checking model says of a line, by the words the line begins with: up to its number, which the relay may
- * write in digits. A line without a `look` is small talk to it.
+ * write in digits. A line without a `look` is small talk to it. A `new_topic` is one that no fact of the file is about yet: it
+ * has the name that was spoken.
  */
 function looksOf(call) {
-  const answer = (look = {}) => JSON.stringify({
-    act: look.act ?? 'small_talk', use: 'now', facts: look.topic ? [{ f: 'f1', topic: look.topic, is: 'total', use: 'now', covers: [] }] : [],
-    includes: [], new_topics: [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
+  const answer = ({ topic, new_topic, ...look } = {}) => JSON.stringify({
+    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
+    includes: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { en: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
   });
   const about = call.lines.filter((line) => line.look).map((line) => ({
     engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${line.text.split(NUMBER)[0]}`, writes: answer(line.look),

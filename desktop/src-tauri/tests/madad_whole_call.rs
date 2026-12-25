@@ -10,13 +10,13 @@
 mod common;
 
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock, mpsc as blocking};
 use std::time::{Duration, Instant};
 
 use desktop_lib::assist::client::RelayGrant;
-use desktop_lib::audio::recorder::{CheckSink, Recorder};
+use desktop_lib::audio::recorder::{CheckSink, Recorder, RecordingOutput};
 use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use desktop_lib::audio::{RecorderLink, recorder_loop};
 use desktop_lib::hearing::app::ticket;
@@ -194,7 +194,7 @@ async fn a_whole_call() {
         }
     });
     let (playing, muting, mutes) = (app.clone(), calls.clone(), plan.clone());
-    let recorded = tokio::task::spawn_blocking(move || {
+    let (recorded, recording_differs) = tokio::task::spawn_blocking(move || {
         let (device, packets) = blocking::channel();
         let recorder = Recorder::create(&dir, false).unwrap();
         let writing = std::thread::spawn(move || recorder_loop(recorder, packets, &recorder_link).unwrap());
@@ -207,7 +207,9 @@ async fn a_whole_call() {
             }
         });
         drop(device);
-        writing.join().unwrap()
+        let recorded = writing.join().unwrap();
+        let differs = differ(&recorded, &sound.with_all_off(&dir.with_file_name("recording-all-off")));
+        (recorded, differs)
     })
     .await
     .unwrap();
@@ -233,6 +235,7 @@ async fn a_whole_call() {
         "session": session,
         "streams": streams,
         "recording_ms": recorded.duration_ms,
+        "recording_differs": recording_differs,
     });
     std::fs::write(&plan.report, report.to_string()).unwrap();
 }
@@ -275,12 +278,58 @@ impl Tapes {
             let stood = if late > ASLEEP { late } else { Duration::ZERO };
             began += stood;
             before(at.as_millis() as u64);
-            for (channel, samples) in CHANNELS.into_iter().zip([me, them]) {
-                let ts_ns = Some(1_000_000_000 + at.as_nanos() as u64);
-                device.send(AudioChunk { channel, samples: samples.to_vec(), ts_ns, discontinuity: false }).unwrap();
-            }
+            give(device, at, [me, them]);
         }
     }
+
+    /// The same packets to a recorder that nobody listens to: no captions, no translation, no checks.
+    fn with_all_off(&self, dir: &Path) -> RecordingOutput {
+        let (device, packets) = blocking::channel();
+        for (n, (me, them)) in self.me.chunks(SAMPLES).zip(self.them.chunks(SAMPLES)).enumerate() {
+            give(&device, Duration::from_millis(n as u64 * PACKET_MS), [me, them]);
+        }
+        drop(device);
+        recorder_loop(Recorder::create(dir, false).unwrap(), packets, &RecorderLink::default()).unwrap()
+    }
+}
+
+fn give(device: &blocking::Sender<AudioChunk>, at: Duration, sides: [&[f32]; 2]) {
+    for (channel, samples) in CHANNELS.into_iter().zip(sides) {
+        let ts_ns = Some(1_000_000_000 + at.as_nanos() as u64);
+        device.send(AudioChunk { channel, samples: samples.to_vec(), ts_ns, discontinuity: false }).unwrap();
+    }
+}
+
+/// Which files of two recordings are not the same, byte for byte, and where that begins.
+fn differ(one: &RecordingOutput, two: &RecordingOutput) -> Vec<String> {
+    let read = |file: &Path| std::fs::read(file).unwrap();
+    let wav = |side: fn(&RecordingOutput) -> &Path| (read(side(one)), read(side(two)));
+    let files = [
+        ("mic.wav", wav(|of| &of.mic_wav)),
+        ("system.wav", wav(|of| &of.system_wav)),
+        ("the upload", (without_its_path(read(&one.primary)), without_its_path(read(&two.primary)))),
+    ];
+    let differs = files.into_iter().filter(|(_, (one, two))| one != two);
+    differs
+        .map(|(name, (one, two))| {
+            let at = one.iter().zip(&two).position(|(a, b)| a != b);
+            format!("{name}: {} and {} bytes, the first other one at {at:?}", one.len(), two.len())
+        })
+        .collect()
+}
+
+/// An Ogg file without what comes from its place on the disk: its stream number is made from its path, and the checksum of
+/// each page covers that.
+fn without_its_path(mut ogg: Vec<u8>) -> Vec<u8> {
+    let mut page = 0;
+    while page < ogg.len() {
+        assert_eq!(&ogg[page..page + 4], b"OggS", "a page at {page}");
+        ogg[page + 14..page + 18].fill(0);
+        ogg[page + 22..page + 26].fill(0);
+        let sizes = usize::from(ogg[page + 26]);
+        page += 27 + sizes + ogg[page + 27..page + 27 + sizes].iter().map(|&size| usize::from(size)).sum::<usize>();
+    }
+    ogg
 }
 
 // ---- ear 1 -----------------------------------------------------------------------------------------------------------
