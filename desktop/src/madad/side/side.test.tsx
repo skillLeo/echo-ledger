@@ -202,7 +202,7 @@ describe("words from outside", () => {
       open({ ...of("document"), name: bad, quote: bad });
       expect(seen()).toContain(bad);
       cleanup();
-      render(<AskPanel lang="en" assistant="Madad" privacy="private" text="" onText={() => {}} onAsk={() => true} onHear={() => {}} onOpen={() => {}} questions={[{ id: "q", text: bad, state: "answered", say: { id: "s", purpose: "answer", why: { line_id: "l" }, lang: "en", text: bad, meaning: { lang: "ar", text: bad }, note: { lang: "en", text: bad } } }]} />);
+      render(<AskPanel lang="en" assistant="Madad" privacy="private" why="" text="" onText={() => {}} onAsk={() => true} onHear={() => {}} onOpen={() => {}} questions={[{ id: "q", text: bad, state: "answered", say: { id: "s", purpose: "answer", why: { line_id: "l" }, lang: "en", text: bad, meaning: { lang: "ar", text: bad }, note: { lang: "en", text: bad } } }]} />);
       expect([...document.querySelectorAll(".mdx-asked > span:last-child, .mdx-hint > p, .mdx-say > p")].map((el) => el.textContent)).toEqual([bad, bad, bad, bad]);
       expect(document.querySelectorAll("script, img, iframe, a, h1, style, svg[onload]").length).toBe(0);
       cleanup();
@@ -481,7 +481,7 @@ describe("Ask", () => {
 
   const Panel = ({ questions = [], onAsk = () => true, ...more }: Partial<Parameters<typeof AskPanel>[0]>) => {
     const [words, setWords] = useState("");
-    return <AskPanel lang="en" assistant="Madad" privacy="private" questions={questions} text={words} onText={setWords} onAsk={onAsk} onHear={() => {}} onOpen={() => {}} {...more} />;
+    return <AskPanel lang="en" assistant="Madad" privacy="private" why="" questions={questions} text={words} onText={setWords} onAsk={onAsk} onHear={() => {}} onOpen={() => {}} {...more} />;
   };
   const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Ask Madad. Only you see it." });
   const write = (words: string) => { fireEvent.change(field(), { target: { value: words } }); fireEvent.submit(field()); };
@@ -515,9 +515,9 @@ describe("Ask", () => {
     write("And then?");
     expect(field().value).toBe("And then?");
     waiting.unmount();
-    render(<Panel onAsk={null} />);
+    render(<Panel onAsk={null} why="Recording is paused." />);
     expect(field().disabled).toBe(true);
-    expect(text()).toContain("This does not work yet");
+    expect(document.getElementById(field().getAttribute("aria-describedby")!)!.textContent).toBe("Recording is paused.");
   });
 
   it("keeps what to say apart from what is only for the user, shows every source, and never a rule", () => {

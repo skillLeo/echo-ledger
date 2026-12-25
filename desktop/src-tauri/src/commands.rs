@@ -1607,7 +1607,8 @@ pub async fn toggle_captions(app: AppHandle) -> AppResult<AppStatus> {
 
 #[tauri::command]
 pub async fn start_recording(app: AppHandle, source_app: Option<String>) -> AppResult<AppStatus> {
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::start_call_recording(&app, source_app.as_deref().unwrap_or("other"), false)).await?;
+    let meeting = app.state::<AppState>().detect.meeting().map(|m| m.app.as_str());
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::start_call_recording(&app, source_app.as_deref().or(meeting).unwrap_or("other"), false)).await?;
     Ok(status(&app))
 }
 
@@ -2085,7 +2086,8 @@ pub struct NavigatePayload {
     /// A share, project or request link of the server to open in place (an `echoledger://open` link, since v1.5);
     /// the page resolves it with `links_resolve`.
     pub link: Option<String>,
-    /// A Settings page or setting to open ("share_privacy.check", since v1.8.1: the privacy badge opens Share Check).
+    /// A Settings page or setting to open ("share_privacy.check", since v1.8.1: the privacy badge opens Share Check). With the
+    /// view "project": which one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
 }

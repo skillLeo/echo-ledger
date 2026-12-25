@@ -13,6 +13,7 @@ import { menuProps } from "./menuText";
 import { PopUp } from "./PopUp";
 import { PRIVACY, type PrivacyKind } from "./privacy";
 import { frameSize, sameSize, type FrameSize } from "./size";
+import { SwitchedOff, type VoicesOff } from "./SwitchedOff";
 
 /** The core's call.state, with "after" and "ended" shown alike. */
 export type Moment = "before" | "live" | "paused" | "after";
@@ -24,6 +25,13 @@ export type FrameAction =
   | "file" | "adjust" | "small_bar" | "bigger" | "whole_window" | "close"
   | "your_voice" | "their_voice" | "languages" | "captions" | "look_at_screen" | "mark" | "read_back"
   | "start" | "pause" | "resume" | "stop" | "open_recording" | "done";
+
+/** What came of a press in the bottom bar, in a line over it. */
+export interface Said {
+  text: string;
+  /** It did not work. */
+  bad?: boolean;
+}
 
 export interface FrameViewProps {
   lang: WindowLang;
@@ -41,6 +49,9 @@ export interface FrameViewProps {
   onAction: (action: FrameAction) => void;
   /** The presses that do something so far. The others stay in their place, grey, and say that they do not work yet. Left out: all do. */
   works?: readonly FrameAction[];
+  /** The press that nothing has answered yet. */
+  busy?: FrameAction | null;
+  said?: Said | null;
   /** Why the call cannot start yet, when that is up to the people in it. Null or left out: nothing stands in its way. */
   startReason?: string | null;
   /** The call is read only: nothing of it is saved. Then nothing here says that it is recorded, and what needs a saved call is off. */
@@ -48,6 +59,8 @@ export interface FrameViewProps {
   /** After a call: it has no recording that could be opened, so there is no button for one. */
   noRecording?: boolean;
   captionsOn: boolean;
+  /** Null or left out: not known, or nobody can switch a voice here. */
+  voicesOff?: VoicesOff | null;
   /** Who speaks now, for the bars beside the voices. */
   talking?: "me" | "them" | null;
   /** Back after a crash, before the lines are here again. */
@@ -208,6 +221,9 @@ export function FrameView(props: FrameViewProps) {
             {typeof children === "function" ? children(size, () => setOpen("file")) : children}
             {props.catchingUp && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}
           </main>
+          {(moment === "live" || moment === "paused") && props.foot === undefined && (
+            <SwitchedOff lang={lang} them={props.them || w("before.they")} voicesOff={props.voicesOff ?? null} captionsOff={moment === "live" && !props.captionsOn && !notYet("captions", props)} recorded={moment === "live" && !props.keepsNothing} onTurnOn={onAction} />
+          )}
           {(stripOpen || !size.side) && !waits && (
             <section className="mdf-strip" aria-label={assistant}>
               {!size.side && (
@@ -430,13 +446,16 @@ function TopBar({ lang, moment, keepsNothing, time, file, app, privacy, layout, 
   );
 }
 
-function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, captionsOn, onAction, works, startReason, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
+function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, captionsOn, voicesOff, onAction, works, busy, said, startReason, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
   const [more, setMore] = useState(false);
   const moreId = useId();
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const why = moment === "before" ? w("L.needCall") : null;
   const cannot = (action: FrameAction) => notYet(action, { works, lang, keepsNothing });
   const noStart = startReason || cannot("start");
+  const heard = <p className="mdf-said" role="status" data-bad={said?.bad || undefined}>{said && <><FrameIcon name={said.bad ? "warn" : "check"} /><span>{said.text}</span></>}</p>;
+  /** A pause ends the captions, and going on brings them back by itself. */
+  const noCaptions = moment === "paused" ? w(keepsNothing ? "readOnly.paused" : "window.pausedStrip") : null;
   const talks = moment === "live" ? talking : null;
   const press = (action: FrameAction) => () => { setMore(false); onAction(action); };
   const tools = useMemo(() => [
@@ -448,8 +467,12 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
   ] as const, [captionsOn]);
   const [languages, , , , readBack] = tools;
   const button = (t: (typeof tools)[number]) => (
-    <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={(keepsNothing && NEEDS_SAVED.includes(t.action) ? cannot(t.action) : null) ?? (t.needsCall ? why : null) ?? cannot(t.action)} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} />
+    <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={(keepsNothing && NEEDS_SAVED.includes(t.action) ? cannot(t.action) : null) ?? (t.needsCall ? why : null) ?? cannot(t.action) ?? (t.action === "captions" ? noCaptions : null)} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} busy={busy === t.action} />
   );
+  const voice = (side: "me" | "them") => {
+    const [action, isOff] = [side === "me" ? "your_voice" : "their_voice", voicesOff?.[side]] as const;
+    return <BarButton icon={side === "me" ? (isOff ? "micOff" : "mic") : isOff ? "speakerOff" : "speaker"} look="voice" label={side === "me" ? w("bar.0") : w("bar.1", { name: them || w("before.they") })} beside={isOff ? undefined : <Bars side={side} on={talks === side} />} on={voicesOff ? !isOff : undefined} reason={why ?? cannot(action)} busy={busy === action} onPress={press(action)} />;
+  };
   if (moment === "after") {
     return (
       <footer className="mdf-bottom">
@@ -458,15 +481,16 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
       </footer>
     );
   }
-  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={noStart ? "plain" : keepsNothing ? "main" : "record"} reason={noStart} onPress={press("start")} /> : (
+  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={noStart ? "plain" : keepsNothing ? "main" : "record"} reason={noStart} busy={busy === "start"} onPress={press("start")} /> : (
     <>
-      {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} onPress={press("pause")} />}
-      <BarButton icon="stop" label={w(keepsNothing ? "readOnly.stop" : "bar.9")} look={cannot("stop") ? "plain" : keepsNothing ? "outlined" : "record"} reason={cannot("stop")} onPress={press("stop")} />
+      {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} busy={busy === "resume"} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} busy={busy === "pause"} onPress={press("pause")} />}
+      <BarButton icon="stop" label={w(keepsNothing ? "readOnly.stop" : "bar.9")} look={cannot("stop") ? "plain" : keepsNothing ? "outlined" : "record"} reason={cannot("stop")} busy={busy === "stop"} onPress={press("stop")} />
     </>
   );
   if (side) {
     return (
       <footer className="mdf-bottom">
+        {heard}
         {button(languages)}
         <span ref={adjustFrom} className="mdf-holder"><BarButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={press("adjust")} /></span>
         {button(readBack)}
@@ -477,11 +501,14 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
   if (stacked) {
     return (
       <footer className="mdf-bottom">
+        {heard}
         {ends}
         <span ref={adjustFrom} className="mdf-more-place">
           <BarButton icon="more" label={w("window.more")} expanded={more} onPress={() => setMore(!more)} />
           {more && (
             <PopUp id={moreId} label={w("window.more")} from={adjustFrom} onClose={() => setMore(false)} className="mdf-more">
+              {voice("me")}
+              {voice("them")}
               {tools.map(button)}
               <BarButton icon="adjust" label={w("L.adjust")} onPress={press("adjust")} />
             </PopUp>
@@ -492,8 +519,9 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
   }
   return (
     <footer className="mdf-bottom">
-      <BarButton icon="mic" label={w("bar.0")} beside={<Bars side="me" on={talks === "me"} />} reason={cannot("your_voice")} onPress={press("your_voice")} />
-      <BarButton icon="speaker" label={w("bar.1", { name: them || w("before.they") })} beside={<Bars side="them" on={talks === "them"} />} reason={cannot("their_voice")} onPress={press("their_voice")} />
+      {heard}
+      {voice("me")}
+      {voice("them")}
       <span className="mdf-rule" aria-hidden="true" />
       {tools.map(button)}
       <span className="mdf-rule" aria-hidden="true" />
