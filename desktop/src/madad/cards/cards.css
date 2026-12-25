@@ -29,6 +29,8 @@
 /* One line: the title and the sentence, which ends in "…". Whoever shows it opens the whole card on a press. */
 .mdc[data-row] { justify-content: center; padding-block: 0; border: 0; border-radius: var(--el-radius-lg); }
 .mdc-line { flex: 1; min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-primary); text-overflow: ellipsis; white-space: nowrap; }
+/* The "…" stands before a number that has no room, never inside of it. */
+:is(.mdc-line, .mdc-source-from) .mdc-whole { display: inline-block; }
 
 .mdc-body { display: flex; flex: 1; gap: var(--el-space-16); min-block-size: 0; }
 .mdc-main { display: flex; flex: 1; flex-direction: column; gap: var(--mdc-gap); min-inline-size: 0; min-block-size: 0; }

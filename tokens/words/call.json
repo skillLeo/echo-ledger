@@ -643,6 +643,12 @@
       "ur": "کاپی ہو گیا",
       "note": "New text, not in the design: for a moment after Copy"
     },
+    "strip.document": {
+      "en": "Document",
+      "ar": "مستند",
+      "ur": "دستاویز",
+      "note": "New text, not in the design: \"From a document\" in a tile, where it does not fit"
+    },
     "strip.agreedOn": {
       "en": "Agreed {date}",
       "ar": "اتفقنا {date}",
@@ -1101,6 +1107,132 @@
       "en": "Pick a person or project",
       "ar": "اختر شخصًا أو مشروعًا",
       "ur": "شخص یا پروجیکٹ چنیں",
+      "note": "New text, not in the design"
+    },
+    "before.there": {
+      "en": "{place}, {time} there",
+      "ar": "{place}، الساعة هناك {time}",
+      "ur": "{place}، وہاں {time}",
+      "note": "New text, not in the design"
+    },
+    "before.whereIs": {
+      "en": "Is {name} in {place}?",
+      "ar": "هل {name} في {place}؟",
+      "ur": "کیا {name} {place} میں ہیں؟",
+      "note": "New text, not in the design"
+    },
+    "before.whereAny": {
+      "en": "Where is {name}?",
+      "ar": "أين {name} الآن؟",
+      "ur": "{name} کہاں ہیں؟",
+      "note": "New text, not in the design"
+    },
+    "before.whereWhy": {
+      "en": "Then days off and times are right for both of you.",
+      "ar": "حتى تكون أيام العطل والأوقات صحيحة للطرفين.",
+      "ur": "تاکہ چھٹیاں اور وقت دونوں کے لیے درست ہوں۔",
+      "note": "New text, not in the design"
+    },
+    "before.whereYes": {
+      "en": "Yes",
+      "ar": "نعم",
+      "ur": "ہاں",
+      "note": "New text, not in the design"
+    },
+    "before.whereOther": {
+      "en": "Another place",
+      "ar": "مكان آخر",
+      "ur": "کوئی اور جگہ",
+      "note": "New text, not in the design"
+    },
+    "before.whereSkip": {
+      "en": "Skip",
+      "ar": "تخطي",
+      "ur": "رہنے دیں",
+      "note": "New text, not in the design"
+    },
+    "before.whereFind": {
+      "en": "Search for a city",
+      "ar": "ابحث عن مدينة",
+      "ur": "شہر تلاش کریں",
+      "note": "New text, not in the design"
+    },
+    "before.whereNone": {
+      "en": "No city found for “{name}”. Try a bigger one nearby.",
+      "ar": "لا توجد مدينة باسم «{name}». جرّب مدينة أكبر قريبة.",
+      "ur": "”{name}“ نام کا شہر نہیں ملا۔ قریب کا بڑا شہر آزمائیں۔",
+      "note": "New text, not in the design"
+    },
+    "before.mePromised": {
+      "en": "you promised it",
+      "ar": "وعدتَ به",
+      "ur": "آپ کا وعدہ",
+      "note": "New text, not in the design"
+    },
+    "before.theyPromised": {
+      "en": "{name} promised it",
+      "ar": "وعد به {name}",
+      "ur": "{name} کا وعدہ",
+      "note": "New text, not in the design"
+    },
+    "before.promised": {
+      "en": "promised",
+      "ar": "وعد",
+      "ur": "وعدہ",
+      "note": "New text, not in the design"
+    },
+    "before.times": {
+      "en": "{n} times",
+      "ar": "عدد المرات: {n}",
+      "ur": "{n} بار",
+      "note": "New text, not in the design"
+    },
+    "before.due": {
+      "en": "by {day}",
+      "ar": "حتى {day}",
+      "ur": "{day} تک",
+      "note": "New text, not in the design"
+    },
+    "before.late": {
+      "en": "it was due {day}",
+      "ar": "كان موعده {day}",
+      "ur": "وقت {day} تک تھا",
+      "note": "New text, not in the design"
+    },
+    "before.meYes": {
+      "en": "{topic}: {value}. You said yes. Right?",
+      "ar": "{topic}: {value}. قلتَ نعم. صحيح؟",
+      "ur": "{topic}: {value}۔ آپ نے ہاں کہا۔ درست ہے؟",
+      "note": "New text, not in the design"
+    },
+    "before.theyYes": {
+      "en": "{topic}: {value}. {name} said yes. Right?",
+      "ar": "{topic}: {value}. قال {name} نعم. صحيح؟",
+      "ur": "{topic}: {value}۔ {name} نے ہاں کہا۔ درست ہے؟",
+      "note": "New text, not in the design"
+    },
+    "before.meOffered": {
+      "en": "{topic}: you offered {value}. No answer yet",
+      "ar": "{topic}: عرضتَ {value}. لا رد بعد",
+      "ur": "{topic}: آپ نے {value} کی پیشکش کی۔ جواب باقی ہے",
+      "note": "New text, not in the design"
+    },
+    "before.theyOffered": {
+      "en": "{topic}: {name} offered {value}. No answer yet",
+      "ar": "{topic}: عرض {name} {value}. لا رد بعد",
+      "ur": "{topic}: {name} نے {value} کی پیشکش کی۔ جواب باقی ہے",
+      "note": "New text, not in the design"
+    },
+    "before.plusTax": {
+      "en": "{value} plus VAT",
+      "ar": "{value} دون الضريبة",
+      "ur": "{value}، VAT الگ",
+      "note": "New text, not in the design"
+    },
+    "before.withTax": {
+      "en": "{value} with VAT",
+      "ar": "{value} شامل الضريبة",
+      "ur": "{value}، VAT شامل",
       "note": "New text, not in the design"
     },
     "before.stop": {

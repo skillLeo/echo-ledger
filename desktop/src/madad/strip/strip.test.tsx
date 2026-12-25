@@ -65,17 +65,22 @@ describe("a rule of the user", () => {
     }
   });
 
-  it("never stands among the sources of a sentence, and the others keep their own buttons", () => {
+  it("never stands among the sources of a sentence, and takes the sentence with it where somebody else may see the window", () => {
     const [rule] = inProof.proof!;
     const heard = cardOf(1).proof!.find((proof) => proof.kind === "call")!;
     const onHear = vi.fn();
     for (const privacy of KINDS) {
       for (const as of ["cards", "row", "stack"] as const) {
         draw({ privacy, as, actions: { ...NO_ACTIONS, onHear }, call: { state, say: { ...say, sources: [rule, heard] } } });
-        if (as === "row") fireEvent.click(button(/keep fifty percent/));
+        const isMine = privacy === "private";
+        // Its words may say the rule, so for others there is no sentence at all, also not for a screen reader.
+        expect(/fifty percent/i.test(text()), `${privacy} ${as}`).toBe(isMine);
+        if (isMine && as === "row") fireEvent.click(button(/keep fifty percent/));
         expect(text(), `${privacy} ${as}`).not.toMatch(/4,?500|Never under/);
-        fireEvent.click(button(/^Hear it: /));
-        expect(onHear).toHaveBeenLastCalledWith(heard);
+        if (isMine) {
+          fireEvent.click(button(/^Hear it: /));
+          expect(onHear).toHaveBeenLastCalledWith(heard);
+        }
         cleanup();
       }
     }
@@ -122,6 +127,12 @@ describe("while no card is open", () => {
     draw({ lang: "ar", choices: { ...base.choices, digits: "local" }, call: { state, agreed: { state: "draft", items: items.slice(0, 1) } } });
     expect(screen.getByRole("listitem").textContent).toContain("٥٬٠٠٠");
   });
+});
+
+it("calls a point that only stands in a document by its document, not by who wrote it", () => {
+  const items: AgreedItem[] = [{ id: "1", version: 0, topic: { id: "app", names: { en: "Mobile app", ar: "التطبيق", ur: "موبائل ایپ" } }, offer: { value: { kind: "text", names: { en: "Separate price", ar: "سعر منفصل", ur: "الگ قیمت" } }, by: "me", state: "proposed", proof: [{ kind: "document", file_id: "f", name: "Quotation-v2.pdf", page: 2, quote: "Mobile app: separate price.", quote_lang: "en" }] } }];
+  draw({ call: { state, agreed: { state: "draft", items } } });
+  expect(screen.getByRole("listitem").textContent).toBe("Mobile appSeparate priceDocument");
 });
 
 it("writes a day in a tile short enough to be read whole, without its year", () => {
