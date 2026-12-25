@@ -274,7 +274,7 @@ impl Relay {
     /// Everything a window gets when it connects again.
     fn connects(&mut self) {
         self.is_connected = true;
-        let waiting: Vec<_> = self.waiting.drain(..).collect();
+        let waiting = std::mem::take(&mut self.waiting);
         for made in waiting {
             self.screen.extend(self.file.open(made));
         }
