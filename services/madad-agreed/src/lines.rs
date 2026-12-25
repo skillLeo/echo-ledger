@@ -1,8 +1,12 @@
 //! The lines of the call as they stand now, in the order they were spoken.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use madad_record::record::{Fact, Line, Side, State};
+
+/// A record of a line can be late by a few lines, never by so many. The ids before these are forgotten: however many lines a
+/// program takes back, they need no more memory.
+const MOST_GONE: usize = 256;
 
 /// A place in the call: when a line starts, and its id.
 pub type Place = (u64, String);
@@ -11,7 +15,8 @@ pub type Place = (u64, String);
 pub struct Lines {
     by_time: BTreeSet<Place>,
     by_id: HashMap<String, Line>,
-    gone: HashSet<String>,
+    /// The newest lines that went away.
+    gone: VecDeque<String>,
 }
 
 impl Lines {
@@ -19,7 +24,7 @@ impl Lines {
     /// or a line that is gone: nothing changed.
     pub fn put(&mut self, line: &Line) -> Option<Place> {
         let is_old = self.get(&line.id).is_some_and(|known| known.rev > line.rev);
-        if is_old || self.gone.contains(&line.id) {
+        if is_old || self.is_gone(&line.id) {
             return None;
         }
         let before = self.take(&line.id);
@@ -34,8 +39,17 @@ impl Lines {
 
     /// The line never comes back.
     pub fn remove(&mut self, id: &str) -> Option<Place> {
-        self.gone.insert(id.to_string());
+        if !self.is_gone(id) {
+            if self.gone.len() == MOST_GONE {
+                self.gone.pop_front();
+            }
+            self.gone.push_back(id.to_string());
+        }
         self.take(id)
+    }
+
+    fn is_gone(&self, id: &str) -> bool {
+        self.gone.iter().any(|gone| gone == id)
     }
 
     fn take(&mut self, id: &str) -> Option<Place> {
@@ -99,5 +113,35 @@ pub fn fact_in_use<'a>(line: &'a Line, fact_id: Option<&str>) -> Option<Option<&
                     .all(|fact| fact.state == State::Clear || minor(fact)))
             .then_some(None)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn lines_that_come_and_go_need_no_more_memory_and_a_late_record_brings_none_back() {
+        let a_line = |n: u64| -> Line {
+            let line = json!({"id": format!("them-{n}"), "side": "them", "n": 1, "rev": 1, "state": "clear", "start_ms": n * 1_000,
+                "end_ms": n * 1_000 + 900, "ears": 2, "shown": {"text": "Hello.", "from": "ear1"}, "facts": []});
+            serde_json::from_value(line).expect("a line")
+        };
+        let mut lines = Lines::default();
+        assert!(lines.put(&a_line(0)).is_some());
+        for n in 1..=5_000 {
+            assert!(lines.put(&a_line(n)).is_some());
+            assert!(lines.remove(&format!("them-{n}")).is_some());
+            assert!(lines.put(&a_line(n)).is_none(), "it went away");
+            // Said twice: it takes one place.
+            lines.remove(&format!("them-{n}"));
+        }
+        assert_eq!(
+            (lines.by_id.len(), lines.by_time.len(), lines.gone.len()),
+            (1, 1, MOST_GONE)
+        );
+        assert!(lines.put(&a_line(4_900)).is_none());
     }
 }
