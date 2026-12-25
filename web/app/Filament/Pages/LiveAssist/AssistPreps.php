@@ -6,6 +6,7 @@ namespace App\Filament\Pages\LiveAssist;
 
 use App\Filament\Concerns\LiveAssistOnly;
 use App\Filament\Support\ConsoleDates;
+use App\Filament\Support\HintLine;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\Shell;
 use App\Models\AssistPrep;
@@ -199,13 +200,15 @@ class AssistPreps extends Page implements HasTable
                         }
                     }),
                 TextInput::make('title')->label(__('Title'))->placeholder(__('Interview at Acme'))->maxLength(200),
-                TextInput::make('counterpart')->label(__('assist_context.with_person'))->placeholder(__('Sara Khan'))->maxLength(200),
+                TextInput::make('counterpart')->label(__('assist_context.with_person'))->placeholder(__('Sara Khan'))->maxLength(200)
+                    ->live(onBlur: true)->helperText(fn (?string $state): ?string => HintLine::for($state)),
                 DateTimePicker::make('scheduled_at')->label(__('When'))->seconds(false)->timezone(app(SettingsRepository::class)->consoleTimezone())
                     ->helperText(__('Leave empty to start it whenever you like.')),
             ]),
             Section::make(__('More options'))->compact()->collapsible()->collapsed()->schema([
                 Grid::make(2)->schema([
-                    TextInput::make('company')->label(__('Company'))->maxLength(200),
+                    TextInput::make('company')->label(__('Company'))->maxLength(200)
+                        ->live(onBlur: true)->helperText(fn (?string $state): ?string => HintLine::for($state)),
                     Select::make('client_id')->label(__('Project'))->placeholder(__('None'))->searchable()->live()
                         ->options(fn (): array => self::projects()->pluck('name', 'id')->all())
                         ->afterStateUpdated(fn (Set $set) => $set('file_ids', [])),

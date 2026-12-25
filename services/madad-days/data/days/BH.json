@@ -1,0 +1,39 @@
+{
+  "country": "BH",
+  "name": {"en": "Bahrain", "ar": "البحرين", "ur": "بحرین"},
+  "years": [2027, 2028],
+  "weekend": [{"from": "2006-09-01", "days": ["fri", "sat"], "by_law": [], "sources": ["bh-hours"]}],
+  "moved": {"given_back": "yes", "says": "a holiday on a Friday, a Saturday (public offices) or another holiday is given back with one more day", "sources": ["bh-private", "bh-hours"]},
+  "days": {
+    "new_year": {"en": "New Year's Day", "ar": "رأس السنة الميلادية", "ur": "نیا سال"},
+    "eid_al_fitr": {"en": "Eid al-Fitr", "ar": "عيد الفطر", "ur": "عید الفطر"},
+    "labour": {"en": "Labour Day", "ar": "يوم العمال العالمي", "ur": "یومِ مزدور"},
+    "eid_al_adha": {"en": "Eid al-Adha", "ar": "عيد الأضحى", "ur": "عید الاضحیٰ"},
+    "pledge": {"en": "Day of Pledge and Loyalty", "ar": "يوم العهد والولاء", "ur": "یومِ عہد و وفا"},
+    "hijri_year": {"en": "Islamic New Year", "ar": "رأس السنة الهجرية", "ur": "اسلامی نیا سال"},
+    "ashura": {"en": "Ashura", "ar": "عاشوراء", "ur": "عاشورہ"},
+    "prophet": {"en": "The Prophet's birthday", "ar": "المولد النبوي الشريف", "ur": "عید میلاد النبی ﷺ"},
+    "national_day": {"en": "National Day", "ar": "اليوم الوطني", "ur": "قومی دن"}
+  },
+  "needs_native_check": ["ur"],
+  "rows": [
+    {"from": "2027-01-01", "to": "2027-01-01", "day": "new_year", "who": ["everyone"], "state": "fixed", "why": "1 January every year", "sources": ["bh-private", "bh-public"]},
+    {"from": "2027-03-09", "to": "2027-03-11", "day": "eid_al_fitr", "who": ["everyone"], "state": "expected", "why": "1 to 3 Shawwal", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2027-05-01", "to": "2027-05-01", "day": "labour", "who": ["private"], "state": "fixed", "why": "1 May every year", "sources": ["bh-private"]},
+    {"from": "2027-05-16", "to": "2027-05-18", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "10 to 12 Dhu al-Hijjah", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2027-06-01", "to": "2027-06-01", "day": "pledge", "who": ["government"], "state": "fixed", "why": "1 June every year since 2026", "sources": ["bh-pledge"]},
+    {"from": "2027-06-06", "to": "2027-06-06", "day": "hijri_year", "who": ["everyone"], "state": "expected", "why": "1 Muharram", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2027-06-14", "to": "2027-06-15", "day": "ashura", "who": ["everyone"], "state": "expected", "why": "9 and 10 Muharram", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2027-08-14", "to": "2027-08-14", "day": "prophet", "who": ["everyone"], "state": "expected", "why": "12 Rabi al-Awwal", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2027-12-16", "to": "2027-12-17", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "16 and 17 December every year", "sources": ["bh-private", "bh-public"]},
+    {"from": "2028-01-01", "to": "2028-01-01", "day": "new_year", "who": ["everyone"], "state": "fixed", "why": "1 January every year", "sources": ["bh-private", "bh-public"]},
+    {"from": "2028-02-26", "to": "2028-02-28", "day": "eid_al_fitr", "who": ["everyone"], "state": "expected", "why": "1 to 3 Shawwal", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2028-05-01", "to": "2028-05-01", "day": "labour", "who": ["private"], "state": "fixed", "why": "1 May every year", "sources": ["bh-private"]},
+    {"from": "2028-05-05", "to": "2028-05-07", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "10 to 12 Dhu al-Hijjah", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2028-05-25", "to": "2028-05-25", "day": "hijri_year", "who": ["everyone"], "state": "expected", "why": "1 Muharram", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2028-06-01", "to": "2028-06-01", "day": "pledge", "who": ["government"], "state": "fixed", "why": "1 June every year since 2026", "sources": ["bh-pledge"]},
+    {"from": "2028-06-02", "to": "2028-06-03", "day": "ashura", "who": ["everyone"], "state": "expected", "why": "9 and 10 Muharram", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2028-08-03", "to": "2028-08-03", "day": "prophet", "who": ["everyone"], "state": "expected", "why": "12 Rabi al-Awwal", "sources": ["bh-private", "bh-public", "moon-uq"]},
+    {"from": "2028-12-16", "to": "2028-12-17", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "16 and 17 December every year", "sources": ["bh-private", "bh-public"]}
+  ]
+}
