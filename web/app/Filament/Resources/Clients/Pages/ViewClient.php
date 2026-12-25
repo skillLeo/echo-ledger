@@ -625,7 +625,7 @@ class ViewClient extends ViewRecord
         ], [], self::fieldNames(['memoryText' => 'line', 'memoryKind' => 'kind']));
         $client = $this->client();
         if (! app(PlanLimits::class)->allows($client->workspace_id, 'ai_notes')) {
-            Notification::make()->title(Entitlements::lockedMessage('ai_notes'))->url(EditProfile::settingsUrl('plan'))->warning()->send();
+            Notification::make()->title(Refusal::words(Entitlements::locked('ai_notes')))->url(EditProfile::settingsUrl('plan'))->warning()->send();
 
             return;
         }
@@ -833,6 +833,16 @@ class ViewClient extends ViewRecord
         ]]), navigate: true);
     }
 
+    /**
+     * The apps a filing rule can name, in the page's language; a brand is called the same in every one.
+     *
+     * @return array<string, string>
+     */
+    private static function ruleApps(): array
+    {
+        return collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $app): array => [$app->value => __((string) $app->getLabel())])->all();
+    }
+
     /** @return array<string, mixed> */
     private function workspaceData(): array
     {
@@ -875,7 +885,7 @@ class ViewClient extends ViewRecord
         if (ConsoleV2::projectsV2() && $this->tab === 'settings') {
             return $data + [
                 'rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
-                'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all(),
+                'apps' => self::ruleApps(),
                 'editUrl' => ClientResource::canEdit($client) ? ClientResource::getUrl('edit', ['record' => $client->id]) : null,
                 'readOnly' => ConsoleAccess::readOnly(),
             ];
@@ -897,7 +907,7 @@ class ViewClient extends ViewRecord
                 'sorts' => self::SORTS,
                 'libraryUrl' => CaptureSessionResource::getUrl('index', ['tableFilters' => ['client' => ['value' => $client->id]]])],
             'rules' => ['rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
-                'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all()],
+                'apps' => self::ruleApps()],
             'files' => ['files' => $files = ClientFile::query()->where('client_id', $client->id)->latest()->get(),
                 'fresh' => $this->freshRows($files->map(fn (ClientFile $f): string => (string) $f->id)->all())],
             'members' => ['members' => $this->members()],

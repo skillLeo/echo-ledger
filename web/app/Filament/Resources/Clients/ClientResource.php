@@ -135,7 +135,7 @@ class ClientResource extends Resource
                             $tree = app(ProjectTree::class);
                             $tree->assertCanPlace($record, $tree->parentFor((int) CurrentWorkspace::id(), $value));
                         } catch (ApiError $e) {
-                            $fail(__($e->getMessage()));
+                            $fail($e->said());
                         }
                     }),
                 // Devices parse this as #RRGGBB, so anything else is refused on the server too.

@@ -9,9 +9,9 @@ use App\Exceptions\ApiError;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PersonAvatar;
 use App\Filament\Support\PlanLock;
+use App\Filament\Support\Refusal;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
@@ -244,7 +244,7 @@ class WorkspaceSettings extends Page implements HasTable
                         ['url' => $this->newInviteLink] = app(InviteLinks::class)->create($this->workspaceOrFail(), $this->user(), $role, (int) $data['days'],
                             filled($data['max_uses'] ?? null) ? (int) $data['max_uses'] : null);
                     } catch (ApiError $e) {
-                        Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                        Refusal::notice($e)->send();
 
                         return;
                     }
@@ -452,7 +452,7 @@ class WorkspaceSettings extends Page implements HasTable
             app(PlanLimits::class)->assertFeature($workspace->id, 'team', $this->user()->id);
             app(PlanLimits::class)->assertSeat($workspace->id, null, $this->user()->id);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }
@@ -473,7 +473,7 @@ class WorkspaceSettings extends Page implements HasTable
         try {
             $change();
         } catch (InvalidArgumentException|ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return false;
         }

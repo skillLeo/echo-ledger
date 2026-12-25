@@ -111,6 +111,12 @@
     <string name="v2_rec_detail_device">ڈیوائس</string>
     <string name="v2_rec_detail_created">ریکارڈ ہوئی</string>
     <string name="v2_rec_detail_labels">لیبل</string>
+    <string name="v2_rec_detail_filed_by">کیسے رکھی گئی</string>
+    <string name="v2_rec_filed_contact">رابطہ: کال کرنے والا %1$s کے رابطوں میں سے ہے</string>
+    <string name="v2_rec_filed_title">قاعدہ: عنوان میں %1$s ہو</string>
+    <string name="v2_rec_filed_app">قاعدہ: %1$s سے</string>
+    <string name="v2_rec_filed_rule">ایک قاعدہ</string>
+    <string name="v2_rec_detail_engine">ٹرانسکرپشن انجن</string>
     <string name="v2_rec_detail_size">فائل کا سائز</string>
     <string name="v2_rec_detail_kept">رکھی گئی</string>
     <string name="v2_rec_detail_kept_forever">ہمیشہ کے لیے</string>
@@ -158,6 +164,7 @@
     <string name="v2_rec_retry">دوبارہ کوشش کریں</string>
     <string name="v2_rec_retrying">دوبارہ کوشش ہو رہی ہے…</string>
     <string name="v2_rec_check_key">اپنی کی چیک کریں</string>
+    <string name="v2_rec_saved_after_close">یہ ریکارڈنگ ایپ بند ہونے کے بعد محفوظ ہوئی۔</string>
     <string name="v2_rec_empty">ٹرانسکرپٹ خالی ہے: کوئی بات نہیں سنی گئی۔</string>
     <string name="v2_rec_quick">یہ فوری ٹرانسکرپٹ ہے۔ بہتر ٹرانسکرپٹ بنائیں؟</string>
     <string name="v2_rec_improve">بہتر بنائیں</string>

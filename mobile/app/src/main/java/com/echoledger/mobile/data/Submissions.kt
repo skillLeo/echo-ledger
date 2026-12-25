@@ -5,7 +5,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * One send through a request link (contract 2.0.0-cc "A submission", flag request_messages): who sent it, the message
- * (the server's cleaned HTML and its plain-text copy) and its parts, each where it is now.
+ * (the server's cleaned HTML and its plain-text copy) and its parts, each where it is now. Both texts are null when
+ * only files were sent and once the message was removed; a list may also leave the HTML of a very long message out.
  */
 @Serializable
 data class SubmissionDto(
@@ -14,8 +15,8 @@ data class SubmissionDto(
     @SerialName("request_link_title") val requestLinkTitle: String? = null,
     @SerialName("client_id") val clientId: String? = null,
     val sender: SubmissionSender = SubmissionSender(),
-    @SerialName("message_html") val messageHtml: String = "",
-    @SerialName("message_text") val messageText: String = "",
+    @SerialName("message_html") val messageHtml: String? = null,
+    @SerialName("message_text") val messageText: String? = null,
     @SerialName("message_chars") val messageChars: Int = 0,
     val counts: SubmissionCounts = SubmissionCounts(),
     val parts: List<SubmissionPartDto> = emptyList(),

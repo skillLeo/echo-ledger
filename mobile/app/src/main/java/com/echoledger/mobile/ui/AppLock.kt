@@ -2,6 +2,9 @@ package com.echoledger.mobile.ui
 
 import androidx.biometric.BiometricManager
 import java.util.UUID
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 /** Whether the app content may be shown. `Unknown` until the stored settings have loaded (the splash is shown). */
 enum class LockState { Unknown, Locked, Unlocked }
@@ -17,15 +20,32 @@ object LockAfter {
     const val IMMEDIATELY = 0L
     const val ONE_MINUTE = 60_000L
     const val FIVE_MINUTES = 300_000L
+    const val FIFTEEN_MINUTES = 900_000L
+    const val ONE_HOUR = 3_600_000L
 
     val choices: List<Pair<Long, String>> = listOf(
         IMMEDIATELY to "Immediately",
         ONE_MINUTE to "After 1 minute",
-        FIVE_MINUTES to "After 5 minutes"
+        FIVE_MINUTES to "After 5 minutes",
+        FIFTEEN_MINUTES to "After 15 minutes",
+        ONE_HOUR to "After 1 hour"
     )
 
     /** Any stored value other than the offered ones counts as Immediately. */
-    fun normalize(ms: Long): Long = if (ms == ONE_MINUTE || ms == FIVE_MINUTES) ms else IMMEDIATELY
+    fun normalize(ms: Long): Long = if (choices.any { it.first == ms }) ms else IMMEDIATELY
+}
+
+/**
+ * Lock now (App lock's row, as on the desktop): the open app covers itself at once, until the next unlock. The settings
+ * page asks; MainActivity, which holds the lock, answers.
+ */
+object LockNow {
+    private val asked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val asks: SharedFlow<Unit> = asked.asSharedFlow()
+
+    fun ask() {
+        asked.tryEmit(Unit)
+    }
 }
 
 /**
@@ -81,6 +101,11 @@ class AppLockMachine(private val clock: () -> Long) {
                 noteNoScreenLock()
             }
         }
+    }
+
+    /** Lock now: an open app with the lock on is covered at once (the cover offers Unlock). */
+    fun lockNow(input: LockInput) {
+        if (state == LockState.Unlocked && input.applies) state = LockState.Locked
     }
 
     fun onUnlockSucceeded() {

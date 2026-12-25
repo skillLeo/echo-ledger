@@ -134,6 +134,36 @@ class AppLockMachineTest {
     }
 
     @Test
+    fun `with After 15 minutes and After 1 hour the lock waits that long, as on the desktop`() {
+        for (wait in listOf(LockAfter.FIFTEEN_MINUTES, LockAfter.ONE_HOUR)) {
+            val input = on(wait)
+            unlocked(input)
+
+            trip(input, awayMs = wait - 1_000)
+            assertEquals("$wait ms", LockState.Unlocked, machine.state)
+
+            trip(input, awayMs = wait)
+            assertEquals("$wait ms", LockState.Locked, machine.state)
+            machine.onUnlockSucceeded()
+        }
+        assertEquals(listOf(0L, 60_000L, 300_000L, 900_000L, 3_600_000L), LockAfter.choices.map { it.first })
+    }
+
+    @Test
+    fun `Lock now covers an open app only while the lock is on`() {
+        unlocked(on(LockAfter.ONE_HOUR))
+        machine.lockNow(off)
+        assertEquals(LockState.Unlocked, machine.state)
+        machine.lockNow(noScreenLock)
+        assertEquals("nothing on the phone could unlock it", LockState.Unlocked, machine.state)
+
+        machine.lockNow(on(LockAfter.ONE_HOUR))
+        assertEquals(LockState.Locked, machine.state)
+        machine.onUnlockSucceeded()
+        assertEquals(LockState.Unlocked, machine.state)
+    }
+
+    @Test
     fun `an unknown grace period counts as Immediately`() {
         unlocked(on(lockAfterMs = 12_345))
 

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.input.ImeAction
@@ -31,6 +32,7 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
+import com.echoledger.mobile.ui.v2.components.LabelIcons
 import com.echoledger.mobile.ui.v2.components.LabelLook
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
@@ -38,6 +40,7 @@ import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.workspace.ProjectLook
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -53,7 +56,8 @@ import org.junit.Test
  * at once; a colour of one's own takes only `#rrggbb`; an older name over 30 letters is kept while unchanged, a new one is
  * refused, and only what changed is sent; Delete says how many recordings have it, and Undo brings it back. The title
  * menu shows each label's icon, one Edit label…, Add suggested labels while some are missing, and what labels are for
- * when there are none.
+ * when there are none. The icon picker offers the shared list's 201 icons in their groups, finds one by its English or
+ * Urdu words, marks the chosen one and sends the name of the one picked.
  */
 class LabelEditorTest : ScreenTest() {
     private val icon = ProjectLook.ICONS.keys.first()
@@ -130,6 +134,16 @@ class LabelEditorTest : ScreenTest() {
 
     private fun body(method: String, path: String) = Json.parseToJsonElement(server.requestsTo(method, path).last().bodyText()).jsonObject
 
+    /** The icon picker's grid: lazy, so an icon further down is scrolled to. */
+    private fun grid() = compose.onNode(hasTestTag("label-icons"))
+
+    /** The icons' search (the Library's own search field is behind the sheet). */
+    private fun searchIcons() = compose.onNode(hasSetTextAction() and hasTestTag("label-icons-search"))
+
+    private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun chosen(selected: Boolean = true) = SemanticsMatcher.expectValue(SemanticsProperties.Selected, selected)
+
     @Test
     fun newLabelSendsItsNameColourAndIconAtOnce() {
         seed()
@@ -169,7 +183,8 @@ class LabelEditorTest : ScreenTest() {
         nameField().performTextInput("Suppliers")
         tap("label-colour-custom")
         awaitText("Colour code (#rrggbb)")
-        val code = compose.onAllNodes(hasSetTextAction()).onLast()
+        // The last field before the icons' search.
+        val code = compose.onAllNodes(hasSetTextAction() and !hasImeAction(ImeAction.Search)).onLast()
         code.performTextReplacement("#12ab")
         button("Create").performScrollTo().assert(isNotEnabled())
         code.performTextReplacement("#12AB34")
@@ -282,6 +297,75 @@ class LabelEditorTest : ScreenTest() {
         menu()
         compose.onNodeWithText("Labels help you sort recordings.").performScrollTo().assertExists()
         compose.onNode(hasContentDescription("Add suggested labels") and hasClickAction()).assertExists()
+    }
+
+    @Test
+    fun theIconPickerOffersEverySharedIconInItsGroupsMarksTheChosenOneAndSendsTheOnePicked() {
+        seed()
+        server.on(
+            "PATCH",
+            "/api/lists/lahore",
+            FakeServer.json(200, """{"data":{"key":"lahore","name":"$older","color":"#458cde","position":1,"count":0,"icon":"flame"}}""")
+        )
+        menuOf(older)
+        compose.onNodeWithText("Edit label…").performClick()
+        awaitText("Edit label")
+        // Its icon is the chosen one; No icon, first, is not.
+        compose.onNode(hasTestTag("label-icon-none")).assert(chosen(false))
+        grid().performScrollToNode(hasTestTag("label-icon-$icon"))
+        compose.onNode(hasTestTag("label-icon-$icon")).assert(chosen())
+        // Each of the 11 groups under its name, from its first icon to its last: all 201, not only the projects' 30.
+        val list = LabelIcons.parse(File("src/main/assets/label_icons.json").readText())
+        assertEquals(201, list.icons.size)
+        list.groups.forEach { group ->
+            grid().performScrollToNode(hasText(group.name))
+            grid().performScrollToNode(hasTestTag("label-icon-${group.icons.first().name}"))
+            grid().performScrollToNode(hasTestTag("label-icon-${group.icons.last().name}"))
+        }
+        // Urgent's flame is not one a project may take; picking it sends its name.
+        assertFalse("flame" in ProjectLook.ICONS)
+        grid().performScrollToNode(hasTestTag("label-icon-flame"))
+        tap("label-icon-flame")
+        compose.onNode(hasTestTag("label-icon-flame")).assert(chosen())
+        button("Save").performScrollTo().performClick()
+        pumpUntil("changed") { server.requestsTo("PATCH", "/api/lists/lahore").isNotEmpty() }
+        assertEquals("flame", body("PATCH", "/api/lists/lahore")["icon"]?.jsonPrimitive?.content)
+        pumpUntil("its new icon") { vm.lists.value.any { it.key == "lahore" && it.icon == "flame" } }
+    }
+
+    @Test
+    fun searchingFindsAnIconByItsEnglishOrUrduWordsAndPickingOneSendsItsName() {
+        seed()
+        server.on(
+            "POST",
+            "/api/lists",
+            FakeServer.json(
+                201,
+                """{"data":{"key":"suppliers","name":"Suppliers","color":"#1d93b8","position":2,"count":0,"icon":"brand-whatsapp"}}"""
+            )
+        )
+        newLabel()
+        nameField().performTextInput("Suppliers")
+        // An English word in any capitals: only the icons it finds, under Matches, and no No icon.
+        searchIcons().performTextInput("URGENT")
+        pumpUntil("found") { !shown("label-icon-briefcase") }
+        compose.onNode(hasText("Matches") and hasAnyAncestor(hasTestTag("label-icons"))).assertExists()
+        assertTrue(shown("label-icon-flame"))
+        assertFalse(shown("label-icon-none"))
+        // An Urdu word finds its icon too.
+        searchIcons().performTextReplacement("ستارہ")
+        pumpUntil("the star") { shown("label-icon-star") && !shown("label-icon-flame") }
+        searchIcons().performTextReplacement("qwxz")
+        awaitText("No icon matches")
+        // Picking one sends its name with the new label.
+        searchIcons().performTextReplacement("whatsapp")
+        pumpUntil("WhatsApp") { shown("label-icon-brand-whatsapp") }
+        tap("label-icon-brand-whatsapp")
+        compose.onNode(hasTestTag("label-icon-brand-whatsapp")).assert(chosen())
+        button("Create").performScrollTo().performClick()
+        pumpUntil("created") { server.requestsTo("POST", "/api/lists").isNotEmpty() }
+        assertEquals("brand-whatsapp", body("POST", "/api/lists")["icon"]?.jsonPrimitive?.content)
+        pumpUntil("the new label has it") { vm.lists.value.any { it.key == "suppliers" && it.icon == "brand-whatsapp" } }
     }
 
     @Test

@@ -32,14 +32,28 @@ it('has no view that gives dir="auto" to an element holding only a bdi', functio
 
 it('keeps a name at the right edge in right to left, so it sits beside its icon or dot', function () {
     expect(rtlConsoleCss())->toContain("html[dir='rtl'] :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, "
-        .".v2-ap-tile-description, .v2-po-rec-title, .v2-ps-value)[dir='auto'] { text-align: right; }");
+        .".v2-ap-tile-description, .v2-po-rec-title, .v2-ps-value, .v2-pv2-name, .v2-pv2-rec-title)[dir='auto'] { text-align: right; }");
 });
 
 it('keeps a name at the left edge on an English page, so an Urdu name sits beside its icon or mark too (BW-93)', function () {
     // dir="auto" gives an Urdu name or description its own right to left, whose start is the right: on an English page it sat at
     // the far end of its box (a project card's name 10-35 px in, All projects' list row, a project's Recent), away from its icon.
     expect(rtlConsoleCss())->toContain("html:not([dir='rtl']) :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, "
-        .".v2-ap-tile-description, .v2-po-rec-title, .v2-ps-value)[dir='auto'] { text-align: left; }");
+        .".v2-ap-tile-description, .v2-po-rec-title, .v2-ps-value, .v2-pv2-name, .v2-pv2-rec-title)[dir='auto'] { text-align: left; }");
+});
+
+it('cuts a long English name at its end in Urdu, never at its start: the Projects panel, a project\'s files, a submission\'s parts (BW-140)', function () {
+    // Without a direction of its own a name was cut where the Urdu line ends, over its first letters: "…ge from Ahmed Raza.txt".
+    foreach (['filament/v2/projects-panel-row' => '<span class="v2-pv2-name" dir="auto">{{ $name }}</span>',
+        'filament/v2/frame-panel-projects-v2' => '<span class="v2-pv2-name" dir="auto" x-text="match.name"></span>',
+        'livewire/submissions' => '<span class="el-row-title" dir="auto">{{ $part[\'name\'] }}</span>',
+        'filament/clients/tab-files' => '<span class="el-row-title" dir="auto">{{ $file->name }}</span>',
+        'filament/clients/row' => '<span class="el-row-title" dir="auto">{{ $client->name }}</span>'] as $view => $name) {
+        expect((string) file_get_contents(resource_path('views/'.$view.'.blade.php')))->toContain($name);
+    }
+    $theme = (string) preg_replace('/\s+/', ' ', (string) file_get_contents(resource_path('css/filament/admin/theme.css')));
+    expect($theme)->toContain("html[dir='rtl'] .el-row-title[dir='auto'] { text-align: right; }")
+        ->toContain("html:not([dir='rtl']) .el-row-title[dir='auto'] { text-align: left; }");
 });
 
 it('keeps an Urdu row title or Library line at the list\'s left edge on an English page (BW-93)', function () {
@@ -71,6 +85,10 @@ it('cuts a one-line name or label sideways only in Urdu, so its tallest letters 
     }
 
     expect($missing)->toBe([]);
+});
+
+it('keeps the upper stroke of an Urdu initial in a project\'s mark (BW-107)', function () {
+    expect(rtlConsoleCss())->toContain('.v2-project-icon-letters { overflow-x: clip; overflow-y: visible; white-space: nowrap; }');
 });
 
 it('leaves room for the tall letters between a rail place\'s icon and its Urdu name (BW-94)', function () {

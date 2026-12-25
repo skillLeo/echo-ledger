@@ -36,6 +36,7 @@ import com.echoledger.mobile.data.LimitDto
 import com.echoledger.mobile.data.StorageDto
 import com.echoledger.mobile.ui.LocalUnlockPrompter
 import com.echoledger.mobile.ui.LockAfter
+import com.echoledger.mobile.ui.LockNow
 import com.echoledger.mobile.ui.Method
 import com.echoledger.mobile.ui.REASON_NO_SCREEN_LOCK
 import com.echoledger.mobile.ui.REASON_SECURITY_UPDATE
@@ -126,6 +127,8 @@ fun AppLockPage(
             )
             // Off with a screen lock set: the widget's switch comes straight after, in the same card.
             if (!on && available) widgetTitles()
+            // On: Lock now covers the app at once (as the desktop's), until the next unlock.
+            if (on) EchoSettingRow(stringResource(R.string.v2_priv_lock_lock_now), icon = EchoIcons.Lock, onClick = LockNow::ask)
         }
         if (!available) {
             // A reason this page doesn't know yet reads as the common one: set a screen lock.
@@ -144,7 +147,9 @@ fun AppLockPage(
             val words = mapOf(
                 LockAfter.IMMEDIATELY to R.string.v2_priv_lock_now,
                 LockAfter.ONE_MINUTE to R.string.v2_priv_lock_1min,
-                LockAfter.FIVE_MINUTES to R.string.v2_priv_lock_5min
+                LockAfter.FIVE_MINUTES to R.string.v2_priv_lock_5min,
+                LockAfter.FIFTEEN_MINUTES to R.string.v2_priv_lock_15min,
+                LockAfter.ONE_HOUR to R.string.v2_priv_lock_1h
             )
             EchoGroupCard {
                 LockAfter.choices.forEach { (ms, _) ->

@@ -111,6 +111,12 @@
     <string name="v2_rec_detail_device">Device</string>
     <string name="v2_rec_detail_created">Recorded</string>
     <string name="v2_rec_detail_labels">Labels</string>
+    <string name="v2_rec_detail_filed_by">Filed by</string>
+    <string name="v2_rec_filed_contact">Contact: the caller is one of %1$s\'s contacts</string>
+    <string name="v2_rec_filed_title">Rule: title contains %1$s</string>
+    <string name="v2_rec_filed_app">Rule: from %1$s</string>
+    <string name="v2_rec_filed_rule">A filing rule</string>
+    <string name="v2_rec_detail_engine">Transcribed in</string>
     <string name="v2_rec_detail_size">File size</string>
     <string name="v2_rec_detail_kept">Kept</string>
     <string name="v2_rec_detail_kept_forever">Forever</string>
@@ -158,6 +164,7 @@
     <string name="v2_rec_retry">Retry</string>
     <string name="v2_rec_retrying">Retrying…</string>
     <string name="v2_rec_check_key">Check your key</string>
+    <string name="v2_rec_saved_after_close">This recording was saved after the app closed.</string>
     <string name="v2_rec_empty">The transcript is empty: no speech was detected.</string>
     <!-- Improve a transcript (RTX-01): the banner, its sheet and the versions. -->
     <string name="v2_rec_quick">This is a quick transcript. Make a better one?</string>

@@ -49,8 +49,10 @@ return [
 
     // MA-01 (API 2.0.0-ck): from this moment Soniox refuses a live connection whose key is only in its first message.
     // After it, Soniox's fallback streams go only to apps that send the key with the connection, and Live Translate
-    // answers an older app `403 app_update_required` (App\Stt\SonioxKey). Moved only if Soniox names another time.
-    'soniox_key_in_message_until' => env('ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL', '2027-01-15T00:00:00Z'),
+    // answers an older app `403 not_allowed` (App\Stt\SonioxKey). Soniox names a day and no time zone: this is that
+    // day's first moment anywhere. Moved only if Soniox names another time; a whole date, time and time zone, or it is
+    // not taken.
+    'soniox_key_in_message_until' => env('ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL', '2027-01-14T10:00:00Z'),
 
     // CA-A9, launch day: AssemblyAI starts only so many new live sessions a minute (Admin › Settings › AssemblyAI, 5 on
     // its Free plan). A start past them, from an app that speaks Soniox's stream (`protocols: ["soniox_rt"]`, or
@@ -88,8 +90,10 @@ return [
     'desktop_media_link_minutes' => 30,
 
     // Console and admin actions (Livewire's update route) a minute: per signed-in person, and per network for guests.
-    'livewire_updates_per_minute' => 600,
-    'livewire_guest_updates_per_minute' => 300,
+    // An empty or mistyped line in .env counts as none, and never below 60: too few would keep everybody out, also of
+    // signing in.
+    'livewire_updates_per_minute' => max(60, (int) env('ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE') ?: 600),
+    'livewire_guest_updates_per_minute' => max(60, (int) env('ECHOLEDGER_CONSOLE_GUEST_ACTIONS_PER_MINUTE') ?: 300),
 
     // Plaintext temp files (decrypt for provider upload) live here and are deleted in `finally`.
     'tmp_dir' => storage_path('app/private/tmp'),

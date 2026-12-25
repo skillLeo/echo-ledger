@@ -76,7 +76,9 @@ it('picks the new names and numbers an edit brought in, as the apps do, at most 
         ->and(TranscriptEditor::newTerms('see you', 'see you, Ali, Sana, Omar and 12 more'))->toBe(['Ali', 'Sana', 'Omar'])
         // Words already there (in any case), short ones and plain lower-case words are not offered.
         ->and(TranscriptEditor::newTerms('Bilal sent it', 'bilal sent it to me'))->toBe([])
-        ->and(TranscriptEditor::newTerms('call', 'call A'))->toBe([]);
+        ->and(TranscriptEditor::newTerms('call', 'call A'))->toBe([])
+        // A bare number, date or time never: the engine would hear it where another one was said.
+        ->and(TranscriptEditor::newTerms('he paid 4,000 in May at 3pm', 'he paid 5,000 in March at 4pm for Q3'))->toBe(['Q3']);
 });
 
 it('offers the words an edit brought in for the project\'s vocabulary, and one click adds each once', function () {
