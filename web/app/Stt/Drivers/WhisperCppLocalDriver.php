@@ -214,6 +214,11 @@ final class WhisperCppLocalDriver implements SttProvider
         return null;
     }
 
+    public function keepsCopy(): bool
+    {
+        return false;
+    }
+
     public function deleteRemote(Transcript $transcript): void
     {
         // Self-hosted: whisper-server keeps nothing.

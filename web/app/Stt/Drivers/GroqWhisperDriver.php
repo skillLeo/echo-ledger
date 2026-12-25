@@ -543,6 +543,11 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         return null; // sync: results are stored by TranscribeFinalJob directly
     }
 
+    public function keepsCopy(): bool
+    {
+        return false;
+    }
+
     public function deleteRemote(Transcript $transcript): void
     {
         // Groq keeps no file from a transcription request to delete (the audio is sent with the request).
