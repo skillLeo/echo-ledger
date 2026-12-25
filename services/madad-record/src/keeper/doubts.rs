@@ -374,12 +374,13 @@ impl Keeper {
     }
 
     /// "5000 and 600 dirhams" were two numbers of this line until the late ear heard 5,600: now they are one, on the words of both. Only
-    /// while the pieces are `held`, so nobody has used one. `ids`: the facts that ear 2's answer still has. True when it is done.
+    /// while the pieces are `held`, so nobody has used one, and never on a line with bad sound: there two ears wait for the quiet check, and
+    /// the pieces end unused. `ids`: the facts that ear 2's answer still has. True when it is done.
     fn heard_as_one(&mut self, i: usize, fact: &Fact, ids: &[String], heard_by: &Option<(u32, Option<Ear2>)>) -> bool {
         let line = &self.lines[i].line;
         let is_of_it = |old: &&Fact| old.id == fact.id || (is_piece(old, fact) && !ids.contains(&old.id));
         let pieces: Vec<&Fact> = line.facts.iter().filter(is_of_it).collect();
-        if pieces.len() < 2 || fact.readings.len() != 1 || !pieces.iter().all(|old| old.state == State::Held && old.range.is_none()) {
+        if has_bad_sound(line) || pieces.len() < 2 || fact.readings.len() != 1 || !pieces.iter().all(|old| old.state == State::Held && old.range.is_none()) {
             return false;
         }
         let place = fact.in_heard.and_then(|place| in_shown(line, place));
