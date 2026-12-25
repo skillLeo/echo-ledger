@@ -93,6 +93,7 @@ import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
 import { isMicNote } from "../../lib/controls";
+import { placeEnglish, placeText, setPeopleNames } from "../../lib/placeNames";
 import { retryAllWords } from "../../lib/retryWords";
 import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
@@ -166,7 +167,7 @@ const HELP_GROUP = (() => {
 const PLACE_KEYS: Readonly<Record<string, string>> = { waiting: "palette_context.waiting", inbox: "palette_context.no_project" };
 
 /** The pages in words, for a Back link that returns to one ("Library"); Record's page is Home (one name). */
-const TAB_NAMES: Record<Tab, string> = { record: "Home", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
+const TAB_NAMES: Record<Exclude<Tab, "projects">, string> = { record: "Home", library: "Library", activity: "Activity", shared: "Shared", settings: "Settings" };
 /** How long after the library changed the sidebar's project counts are read again (changes come in bursts). */
 const RELOAD_AFTER_CHANGE_MS = 800;
 
@@ -225,6 +226,8 @@ export default function MainApp() {
   const [ui, setUi, flagsReadFor, flagsWaiting] = useUiFlags(!!status?.paired, tab, !!status?.recording);
   // V23-02: the Call Assistant's names in this window while `ca_names` is on, before its page draws.
   setNewNames(!!ui.flags.ca_names);
+  // The projects' place by its new name while `md_people` is on (lib/placeNames.ts), before the page draws too.
+  setPeopleNames(!!ui.flags.md_people);
   // UX-07 (v21_zoom): zoom like Chrome, in this window only. Off, the window is at 100% (main.tsx may have put a kept
   // zoom back before the flags were known). On: the kept zoom, the keys (⌘+ ⌘= ⌘− ⌘0, Ctrl elsewhere, the number pad's
   // too; the menu bar's own on a Mac), Ctrl + the wheel, and the menu bar's View items.
@@ -1271,7 +1274,7 @@ export default function MainApp() {
     },
     archive: async (id, archived) => {
       const name = projects?.find((p) => p.id === id)?.name ?? t("a project");
-      await run(() => api.archiveClient(id, archived), () => (archived ? t(":name archived", { name }) : t(":name is back in Projects", { name })), { kind: "project", id });
+      await run(() => api.archiveClient(id, archived), () => (archived ? t(":name archived", { name }) : placeText("restored", { name })), { kind: "project", id });
       await loadProjects();
     },
   };
@@ -1339,8 +1342,8 @@ export default function MainApp() {
     { id: "library", ...named("Library"), keywords: "recordings transcripts all", open: () => openFolder(null) },
     // The new design says no "Inbox": recordings in no project are Project › No project.
     ...places.filter((p) => p.key !== "all").map((p) => ({ id: `place-${p.key}`, ...named(placeWords(p), PLACE_KEYS[p.key] ?? placeWords(p)), group: t("Library"), keywords: `smart folder recordings${p.key === "inbox" ? " inbox" : ""}`, open: () => openPlace(p) })),
-    { id: "projects", ...named("Projects"), keywords: "clients folders", open: () => openProject(null) },
-    ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, label: p.name, name: p.name, group: t("Projects"), keywords: "project client", open: () => openProject(p.id) })),
+    { id: "projects", label: placeText("name"), name: placeEnglish("name"), keywords: "clients folders", open: () => openProject(null) },
+    ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, label: p.name, name: p.name, group: placeText("name"), keywords: "project client", open: () => openProject(p.id) })),
     { id: "activity", ...named("Activity"), keywords: "notifications bell", open: () => goTo("activity") },
     // UX-05: the new design's Shared has two places, With me and By me; My links and Request links are still found by
     // name and open By me at their section. Classic keeps its three tabs.
@@ -1549,7 +1552,7 @@ export default function MainApp() {
                   ? <HelpV2 platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} screenHelp={ui.flags.ca_screen_help} compactFloating={ui.flags.ui_compact_floating} onMacCheck={() => setSettingsSection({ id: deviceCheckSection(status.platform), seq: ++navigations.current })}
                     start={helpStart} onSettings={openAccount}
                     {...(helpStart?.from && settingsSection?.seq === helpStart.seq
-                      ? { onBack: () => setTab(helpStart.from!), backLabel: t(TAB_NAMES[helpStart.from]) }
+                      ? { onBack: () => setTab(helpStart.from!), backLabel: (helpStart.from === "projects" ? placeText("name") : t(TAB_NAMES[helpStart.from])) }
                       // Two levels: back to its group's page (About & help), never to "Settings".
                       : ui.flags["ui_v2.library"] ? { onBack: () => openAccount(HELP_GROUP.entry), backLabel: t(HELP_GROUP.title) } : { onBack: onHome })} />
                   : hasV2Page(section.id, ui.flags["ui_v2.library"])
