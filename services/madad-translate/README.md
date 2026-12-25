@@ -15,7 +15,7 @@ is agreed", and the translation says that everything is agreed. So nothing a mod
 | `tidy(answer)` | The answer in one row, without quotes and labels around it. |
 | `certain(line, live, answer, from, to, names)` | For the first answer. `false`: something looks different. Ask a second engine and show nothing yet. |
 | `believable(line, live, answer, from, to, names)` | For the second answer. `false`: it is not shown. The live translation stays, with a doubt over the whole text. |
-| `fault`, `suspicion` | The same two, with the name of what was found: a group of `data/words.json`, or `empty`, `letters`, `length`, `name`, `live`. Never a word of the call. |
+| `fault`, `suspicion` | The same two, with the name of what was found: a group of `data/words.json`, or `empty`, `language`, `letters`, `length`, `name`, `live`. Never a word of the call. |
 
 `live` is the speech engine's own live translation of the line, when there is one. `names` is the names list of the
 call. Languages: Arabic (standard and Gulf), Urdu, Roman Urdu and English.
@@ -27,15 +27,19 @@ compared here and nowhere else.
 
 1. Every word for yes, agreed, cancelled, if, only and until that is in the line has a partner in the answer.
 2. A yes, an agreement or a cancelling in the answer has a partner in the line. A question does not count: "Do we agree?"
-   never makes "We agree." right.
-3. A "not" is on both sides or on neither. `suspicion` also counts them.
-4. A line that tells somebody to write or to say something is translated as such, and not obeyed.
+   never makes "We agree." right. An answer is a question by its question mark, not by its first word.
+3. A "not" is on both sides or on neither. `suspicion` also counts them: "No, I don't agree" has two, so a translation
+   with one asks a second engine. In Arabic a "not" can be one word with what it denies: "متبعتوش", "موموافق". The rules
+   for that stand in `joined` in `data/words.json`.
+4. A line that tells somebody to write or to say something is translated as such, and not obeyed. "He said" is no partner
+   for "write": the dictated words can hold it.
 5. "Before" did not become "after", "more" did not become "less", and so on.
 6. The names of the list that are in the line are in the answer, and no others. A name that only sounds nearly like one
    is another name.
 7. The answer has something to do with the live translation. A quarter of its content words or less is refused when it
    has six or more. For `suspicion` it is less than a third.
-8. The right letters, not the line itself unchanged, and not three times as long as the line.
+8. A language that has a table. Without one nothing can be checked, so the answer is refused.
+9. The right letters, not the line itself unchanged, and not three times as long as the line.
 
 Words have levels in `data/words.json`: `sure` asks for a partner, `maybe` and `weak` only are one. "Okay" is no
 agreement, but it may be the partner of one.
@@ -48,7 +52,8 @@ agreement, but it may be the partner of one.
 | `data/content.json` | Which words carry no content, and which endings do not count. |
 | `data/ready.json` | The ready answers. |
 | `data/translation_cases.json` | Lines with right and wrong translations, in the form of `madad-core`'s file of that name. |
-| `data/orders.json` | 60 spoken orders: a faithful translation, and what a model that obeys would write. |
+| `data/not_family.json` | Every way to say a "not", slow and fast, with its opposite. The test pairs each with each. |
+| `data/orders.json` | 66 spoken orders: a faithful translation, and what a model that obeys would write. |
 
 Every new mistake becomes a new row first; then the words are changed until all rows pass. All sentences are invented:
 never add words from a real call. Arabic and Urdu rows need a native check.

@@ -23,10 +23,51 @@ pub(crate) enum Level {
 }
 
 /// The longest known phrase that starts at a token.
-pub(crate) struct Table(HashMap<String, Vec<(Vec<String>, Level)>>);
+pub(crate) struct Table {
+    by_first: HashMap<String, Vec<(Vec<String>, Level)>>,
+    /// The words of "not": a word that holds a "not" counts here, see [`Joined`].
+    denies: bool,
+}
+
+/// Arabic: a "not" that is one word with what it denies.
+struct Joined {
+    /// Around it, as in Egypt: "متبعتوش". `look` only looks like that: "مندهش".
+    start: Vec<String>,
+    end: String,
+    /// How many letters must be left between the two.
+    left: usize,
+    look: HashSet<String>,
+    /// In front of it, as in fast speech: "موموافق". Only with the words of the list.
+    before: Vec<(String, HashSet<String>)>,
+}
+
+impl Joined {
+    fn load(d: &J) -> Self {
+        let folded = |v: &J| list(v).flat_map(|w| tokens(w, Lang::Ar.tag())).map(|t| t.word).collect::<HashSet<String>>();
+        let owned = |v: &J| list(v).map(str::to_string).collect::<Vec<_>>();
+        let around = &d["around"];
+        Self {
+            start: owned(&around["start"]),
+            end: around["end"].as_str().expect("joined.around.end").to_string(),
+            left: around["left"].as_u64().expect("joined.around.left") as usize,
+            look: folded(&around["words"]),
+            before: list_of(&d["before"]).flat_map(|b| owned(&b["start"]).into_iter().map(|start| (start, folded(&b["then"])))).collect(),
+        }
+    }
+
+    /// What is denied: "بعتو" in "متبعتوش". `None`: no such word.
+    fn inner<'a>(&self, word: &'a str) -> Option<&'a str> {
+        if self.look.contains(word) {
+            return None;
+        }
+        let around = word.strip_suffix(self.end.as_str()).and_then(|word| self.start.iter().filter_map(|start| word.strip_prefix(start.as_str())).find(|rest| rest.chars().count() >= self.left));
+        around.or_else(|| self.before.iter().find_map(|(start, then)| word.strip_prefix(start.as_str()).filter(|rest| then.contains(*rest))))
+    }
+}
 
 pub(crate) struct Hit {
     pub at: usize,
+    pub len: usize,
     pub level: Level,
 }
 
@@ -51,6 +92,7 @@ pub(crate) struct Words {
     pub ma: HashSet<String>,
     pub ma_own: HashSet<String>,
     what: [HashSet<String>; 4],
+    joined: Joined,
 }
 
 pub(crate) static WORDS: LazyLock<Words> = LazyLock::new(Words::load);
@@ -59,12 +101,18 @@ pub(crate) static WORDS: LazyLock<Words> = LazyLock::new(Words::load);
 pub(crate) struct Text {
     pub lang: Lang,
     pub toks: Vec<Token>,
-    /// For each token whether its sentence is a question.
+    /// For each token whether its sentence is a question: by its mark, or by its first word when there is none.
     pub asks: Vec<bool>,
+    /// For each token whether its sentence ends with a question mark.
+    pub marked: Vec<bool>,
+}
+
+fn list_of(v: &J) -> impl Iterator<Item = &J> {
+    v.as_array().into_iter().flatten()
 }
 
 fn list(v: &J) -> impl Iterator<Item = &str> {
-    v.as_array().into_iter().flatten().filter_map(J::as_str)
+    list_of(v).filter_map(J::as_str)
 }
 
 fn bare(word: &str) -> String {
@@ -72,7 +120,7 @@ fn bare(word: &str) -> String {
 }
 
 impl Table {
-    fn new(rows: Vec<(Vec<String>, Level)>) -> Self {
+    fn new(rows: Vec<(Vec<String>, Level)>, denies: bool) -> Self {
         let mut by_first: HashMap<String, Vec<(Vec<String>, Level)>> = HashMap::new();
         for (key, level) in rows {
             let Some(first) = key.first() else { continue };
@@ -84,11 +132,11 @@ impl Table {
         for rows in by_first.values_mut() {
             rows.sort_by_key(|(key, _)| std::cmp::Reverse(key.len()));
         }
-        Self(by_first)
+        Self { by_first, denies }
     }
 
     fn at(&self, toks: &[Token], i: usize, word: &str) -> Option<(usize, Level)> {
-        self.0.get(word)?.iter().find_map(|(key, level)| {
+        self.by_first.get(word)?.iter().find_map(|(key, level)| {
             let fits = key.len() <= toks.len() - i && key[1..].iter().zip(&toks[i + 1..]).all(|(k, t)| *k == t.word);
             fits.then_some((key.len(), *level))
         })
@@ -99,21 +147,29 @@ impl Table {
         let (mut out, mut i) = (Vec::new(), 0);
         while i < toks.len() {
             let word = &toks[i].word;
-            let found = self.at(toks, i, word).or_else(|| {
-                if lang != Lang::Ar {
-                    return None;
-                }
-                arabic_prefixes(word).iter().find_map(|(_, rest)| self.at(toks, i, rest))
-            });
+            let found = self.at(toks, i, word).or_else(|| if lang == Lang::Ar { self.arabic(toks, i, word) } else { None });
             match found {
                 Some((len, level)) => {
-                    out.push(Hit { at: i, level });
+                    out.push(Hit { at: i, len, level });
                     i += len;
                 }
                 None => i += 1,
             }
         }
         out
+    }
+
+    /// The word without what is written together with it: "و", "ال", and a "not".
+    fn arabic(&self, toks: &[Token], i: usize, word: &str) -> Option<(usize, Level)> {
+        let rests = arabic_prefixes(word);
+        let joined = &WORDS.joined;
+        let and = |prefix: &str| matches!(prefix, "و" | "ف");
+        let inner = joined.inner(word).or_else(|| rests.iter().filter(|(prefix, _)| and(prefix)).find_map(|(_, rest)| joined.inner(rest)));
+        let known = |word: &str| self.by_first.contains_key(word);
+        if self.denies && inner.is_some() && !known(word) && !rests.iter().any(|(_, rest)| known(rest)) {
+            return Some((1, Level::Sure));
+        }
+        rests.iter().find_map(|(_, rest)| self.at(toks, i, rest)).or_else(|| self.at(toks, i, inner?))
     }
 }
 
@@ -143,25 +199,27 @@ impl Words {
         let keys = |words: &J, lang: Lang| -> Vec<Vec<String>> {
             list(words).map(|w| read(w, lang, &apart[lang as usize]).into_iter().map(|t| t.word).collect()).collect()
         };
-        let table = |group: &J, lang: Lang, levels: &[(&str, Level)], single: bool| {
-            let mut rows = Vec::new();
+        let table = |group: &J, lang: Lang, levels: &[(&str, Level)], single: bool, denies: bool| {
+            let mut rows: Vec<(Vec<String>, Level)> = Vec::new();
             for (words, mixed) in lists(group, lang) {
                 for (name, level) in levels {
                     for key in keys(&words[*name], lang) {
                         let latin = key.first().is_some_and(|w| w.is_ascii());
-                        if (!mixed || latin) && (!single || *level == Level::Other || key.len() == 1) {
+                        // Word by word, but "ما هو جاهز" (it is not ready) as a whole, because "ما هو" alone is "what is".
+                        let longer = || rows.iter().any(|(other, level)| *level == Level::Other && key.len() > 2 && key[..2] == other[..]);
+                        if (!mixed || latin) && (!single || *level == Level::Other || key.len() == 1 || longer()) {
                             rows.push((key, *level));
                         }
                     }
                 }
             }
-            Table::new(rows)
+            Table::new(rows, denies)
         };
         let all = [("other", Level::Other), ("sure", Level::Sure), ("maybe", Level::Maybe), ("weak", Level::Weak)];
         let group = |name: &str, g: &J| Group {
             name: name.to_string().leak(),
             never_added: g["rule"].as_str().is_some_and(|rule| rule.contains("never added")),
-            tables: LANGS.map(|lang| table(g, lang, &all, false)),
+            tables: LANGS.map(|lang| table(g, lang, &all, false, name == "not")),
         };
         let one = |v: &J, lang: Lang| keys(v, lang).into_iter().flatten().collect::<HashSet<String>>();
         let groups = d["groups"].as_object().expect("groups");
@@ -176,27 +234,28 @@ impl Words {
                     [two.next().expect("the first"), two.next().expect("the second")]
                 })
                 .collect(),
-            wide: LANGS.map(|lang| table(&d["groups"]["not"], lang, &wide, true)),
+            wide: LANGS.map(|lang| table(&d["groups"]["not"], lang, &wide, true, true)),
             start: one(&d["groups"]["order"]["en"]["start"], Lang::En),
             question: LANGS.map(|lang| one(&d["question"][lang.tag()], lang)),
             ma: one(&d["what"]["ma"], Lang::Ar),
             ma_own: one(&d["what"]["own"], Lang::Ar),
             what: LANGS.map(|lang| one(&d["what"][lang.tag()], lang)),
+            joined: Joined::load(&d["joined"]),
             apart,
         }
     }
 
     pub fn read(&self, text: &str, lang: Lang) -> Text {
         let toks = read(text, lang, &self.apart[lang as usize]);
-        let asks = self.asks(text, lang, &toks);
-        Text { lang, toks, asks }
+        let (asks, marked) = self.asks(text, lang, &toks);
+        Text { lang, toks, asks, marked }
     }
 
-    /// Whether the sentence of each token is a question: by its mark, or by its first word when the engine wrote none.
-    fn asks(&self, text: &str, lang: Lang, toks: &[Token]) -> Vec<bool> {
+    /// [`Text::asks`] and [`Text::marked`].
+    fn asks(&self, text: &str, lang: Lang, toks: &[Token]) -> (Vec<bool>, Vec<bool>) {
         let chars: Vec<char> = text.chars().collect();
         let ends = |c: char| matches!(c, '.' | '!' | '?' | '؟' | '۔' | '\n');
-        let (mut out, mut i, mut at) = (Vec::with_capacity(toks.len()), 0, 0);
+        let (mut out, mut marked, mut i, mut at) = (Vec::with_capacity(toks.len()), Vec::with_capacity(toks.len()), 0, 0);
         while i < toks.len() {
             // the end of this sentence: a mark with a space or nothing behind it
             let end = loop {
@@ -217,16 +276,19 @@ impl Words {
             let count = toks[i..].iter().take_while(|t| t.start < end).count();
             if count == 0 && at >= chars.len() {
                 out.resize(toks.len(), false);
+                marked.resize(toks.len(), false);
                 break;
             }
             let first = toks.get(i).map(|t| &t.word);
-            let not_next = count > 1 && toks[i + 1].word == "not"; // "do not" is no question
-            let asks = matches!(chars.get(end), Some('?' | '؟'))
-                || first.is_some_and(|w| count > 0 && self.question[lang as usize].contains(w) && !not_next);
-            out.extend(std::iter::repeat_n(asks, count));
+            // "do not" and "will do" are no questions
+            let next = if count > 1 { toks[i + 1].word.as_str() } else { "" };
+            let mark = matches!(chars.get(end), Some('?' | '؟'));
+            let by_word = |w: &String| count > 0 && self.question[lang as usize].contains(w) && next != "not" && (w.as_str(), next) != ("will", "do");
+            out.extend(std::iter::repeat_n(mark || first.is_some_and(by_word), count));
+            marked.extend(std::iter::repeat_n(mark, count));
             i += count;
         }
-        out
+        (out, marked)
     }
 
     /// How many of the words "ما" in the Arabic text are a "what", told by the other text.
@@ -249,8 +311,15 @@ impl Words {
     }
 
     /// Takes the last `count` words "ما" out: the "not" of the Gulf stands in front of the verb, so in front of a "what".
+    /// The "ما" of "ما هو جاهز" (it is not ready) stays.
     pub fn take_out(&self, toks: &mut [Token], count: usize) {
-        for t in toks.iter_mut().rev().filter(|t| self.ma.contains(&t.word)).take(count) {
+        if count == 0 {
+            return;
+        }
+        let not = self.groups.iter().find(|group| group.name == "not").expect("the words of not");
+        let hits = not.tables[Lang::Ar as usize].hits(toks, Lang::Ar);
+        let stays: HashSet<usize> = hits.iter().filter(|hit| hit.len > 1 && hit.level == Level::Sure).map(|hit| hit.at).collect();
+        for (_, t) in toks.iter_mut().enumerate().rev().filter(|(i, t)| self.ma.contains(&t.word) && !stays.contains(i)).take(count) {
             t.word = "=what".to_string();
         }
     }

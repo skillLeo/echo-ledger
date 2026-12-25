@@ -43,7 +43,7 @@ fn random_texts() {
             assert!(bad.is_none(), "an answer that is certain is believable");
         }
         // what is reported is a word of this crate, never one of the call
-        let known = ["empty", "letters", "length", "name", "live"];
+        let known = ["empty", "language", "letters", "length", "name", "live"];
         if let Some(what) = suspicion(&line, live, &answer, from, to, &names) {
             assert!(known.contains(&what) || (what.is_ascii() && what.len() < 12));
         }

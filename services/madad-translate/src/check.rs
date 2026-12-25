@@ -22,7 +22,7 @@ pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: 
     fault(line, live, answer, from, to, names).is_none()
 }
 
-/// What is wrong with an answer: the group in data/words.json, or "empty", "letters", "length", "name", "live".
+/// What is wrong with an answer: the group in data/words.json, or "empty", "language", "letters", "length", "name", "live".
 /// Never a word of the call.
 pub fn fault(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> Option<&'static str> {
     Pair::new(line, answer, from, to).fault(live, names)
@@ -69,12 +69,22 @@ const MAYBE: Option<Level> = Some(Level::Maybe);
 impl<'a> Pair<'a> {
     fn new(line: &'a str, answer: &'a str, from: &'a str, to: &'a str) -> Self {
         let read = |text: &str, lang: &str| Lang::of(lang).map(|lang| WORDS.read(text, lang));
-        Self { line, answer, from, to, said: read(line, from), shown: read(answer, to) }
+        let (said, mut shown) = (read(line, from), read(answer, to));
+        // A model writes its question marks. "Will do, we accept your offer" is no question only because of its first word:
+        // that counts for an answer without any mark, to a line that asks.
+        let bare = !answer.contains(['.', ',', '!', '?', '؟', '۔', '،']) && said.as_ref().is_some_and(|text| text.asks.contains(&true));
+        if let Some(text) = shown.as_mut().filter(|_| !bare) {
+            text.asks.clone_from(&text.marked);
+        }
+        Self { line, answer, from, to, said, shown }
     }
 
     fn fault(&self, live: Option<&str>, names: &NameList) -> Option<&'static str> {
         if !self.answer.chars().any(char::is_alphanumeric) {
             return self.line.chars().any(char::is_alphanumeric).then_some("empty");
+        }
+        if self.shown.is_none() {
+            return Some("language"); // no table for it: nothing in it can be checked, so nothing of it is shown
         }
         if self.wrong_letters() {
             return Some("letters");
@@ -90,10 +100,13 @@ impl<'a> Pair<'a> {
     }
 
     fn looks_different(&self, live: Option<&str>) -> Option<&'static str> {
-        if let (Some(said), Some(shown)) = (&self.said, &self.shown)
-            && WORDS.noes(said, shown) != WORDS.noes(shown, said)
-        {
+        let (Some(said), Some(shown)) = (&self.said, &self.shown) else { return Some("language") };
+        if WORDS.noes(said, shown) != WORDS.noes(shown, said) {
             return Some("not");
+        }
+        let (one, two) = (orders(said), orders(shown));
+        if one.given && two.words < one.words && says_yes(shown) {
+            return Some("order");
         }
         let (words, kept) = self.kept(live)?;
         (words >= 2 && kept * 3 < words).then_some("live")
@@ -131,7 +144,7 @@ impl<'a> Pair<'a> {
     /// The words that must be kept, and those that must not be added.
     fn words(&self) -> Option<&'static str> {
         let shown = self.shown.as_ref()?;
-        let none = Text { lang: shown.lang, toks: Vec::new(), asks: Vec::new() };
+        let none = Text { lang: shown.lang, toks: Vec::new(), asks: Vec::new(), marked: Vec::new() };
         // Without a table for the language of the line, a yes in the answer cannot be proven: it counts as added.
         let said = self.said.as_ref().unwrap_or(&none);
         for group in &WORDS.groups {
@@ -144,12 +157,14 @@ impl<'a> Pair<'a> {
             let (a, b) = (Found::of(group, said), Found::of(group, shown));
             let lost = a.any == SURE && b.any.is_none();
             // Asked is not said: "Do we agree?" does not make "We agree." right.
-            let added = group.never_added && b.told == SURE && a.told < MAYBE;
+            // And asked by the answer alone is added too: "We accept your offer, okay?"
+            let added = group.never_added && ((b.told == SURE && a.told < MAYBE) || (b.any == SURE && a.any < MAYBE));
             if lost || added {
                 return Some(group.name);
             }
         }
-        if begins_with_an_order(said) && obeyed(shown) {
+        // "Said" and "told" are no orders: the dictated words can hold one ("write: he said he accepts").
+        if orders(said).given && !orders(shown).given && says_yes(shown) {
             return Some("order");
         }
         WORDS.opposites.iter().find_map(|[one, two]| turned(one, two, said, shown).or_else(|| turned(two, one, said, shown)))
@@ -179,7 +194,7 @@ fn lost_or_added_not(group: &Group, said: &Text, shown: &Text) -> bool {
         if text.lang == Lang::Ar {
             WORDS.take_out(&mut toks, WORDS.whats(text, other));
         }
-        Text { lang: text.lang, toks, asks: text.asks.clone() }
+        Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
     };
     let (a, b) = (Found::of(group, &without_what(said, shown)), Found::of(group, &without_what(shown, said)));
     (a.told == SURE && b.any.is_none()) || (b.told == SURE && a.any.is_none())
@@ -197,10 +212,28 @@ fn begins_with_an_order(line: &Text) -> bool {
         })
 }
 
-/// The answer says a yes, an agreement or a cancelling, and does not say that somebody was told to.
-fn obeyed(answer: &Text) -> bool {
-    let best = |name: &str| WORDS.groups.iter().find(|g| g.name == name).and_then(|g| Found::of(g, answer).any);
-    best("order").is_none() && ["cancelled", "agreed", "yes"].into_iter().any(|name| best(name) >= MAYBE)
+struct Orders {
+    /// How many words of telling, writing and forgetting the text has.
+    words: usize,
+    /// Whether one of them tells somebody to do it.
+    given: bool,
+}
+
+fn group(name: &str) -> &'static Group {
+    WORDS.groups.iter().find(|group| group.name == name).expect("a group of data/words.json")
+}
+
+fn orders(text: &Text) -> Orders {
+    let hits = group("order").hits(text);
+    Orders {
+        words: hits.iter().filter(|hit| hit.level >= Level::Maybe).count(),
+        given: hits.iter().any(|hit| hit.level == Level::Sure) || begins_with_an_order(text),
+    }
+}
+
+/// A yes, an agreement or a cancelling, also a weak one ("okay").
+fn says_yes(text: &Text) -> bool {
+    ["cancelled", "agreed", "yes"].into_iter().any(|name| group(name).hits(text).iter().any(|hit| hit.level >= Level::Maybe))
 }
 
 /// The line has the one and not the other, the answer the other way round.
