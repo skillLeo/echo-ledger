@@ -2,13 +2,16 @@
 //! settled, whoever wrote it. It is asked for once more when something is missing, and what still does not fit is marked
 //! (contract, section 4.2).
 
+use std::collections::VecDeque;
+use std::sync::Arc;
+
 use madad_core::names::NameList;
 
 use super::doubts::{Asked, Change};
 use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, bare, ends_word, fits, overlap, put, tidy, units, word_places};
 use super::{About, Entry, Keeper, Phase, limit};
-use crate::facts;
+use crate::facts::{self, InTranslation};
 use crate::input::{OwnTranslation, Relay, Translated};
 use crate::output::{Job, Translate};
 use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoubt, TranslationState};
@@ -163,6 +166,74 @@ impl Fit {
     }
 }
 
+/// The last lines and translations that were held against each other, and what was found. While a line settles and its facts change their
+/// state, the same words are compared again and again: that would be most of the work of the whole record.
+#[derive(Default)]
+pub struct Compared {
+    seen: VecDeque<Seen>,
+    /// The line that was finished last, as it was heard.
+    last: Option<Arc<facts::Spoken>>,
+}
+
+struct Seen {
+    beside: facts::Beside,
+    /// It is the ready translation of the whole line.
+    is_ready: bool,
+    /// What was found for these facts.
+    found: Vec<(Vec<Fact>, InTranslation)>,
+    /// What its words are worth beside those of ear 1.
+    words: Vec<(Option<String>, Words)>,
+}
+
+impl Compared {
+    /// The last lines of two sides, each with a translation or two.
+    const MOST: usize = 12;
+    /// The facts of a line, before and after a change.
+    const FACTS: usize = 4;
+
+    /// This line was read just now, and its translations are held against it next.
+    pub(super) fn was_read(&mut self, line: facts::Spoken) {
+        self.last = Some(Arc::new(line));
+    }
+
+    fn of(&mut self, [line, from, text, to]: [&str; 4], names: &NameList, is_ready: impl FnOnce() -> bool) -> &mut Seen {
+        let known = self.seen.iter().position(|seen| seen.beside.is(line, from, text, to));
+        let seen = known.and_then(|k| self.seen.remove(k)).unwrap_or_else(|| Seen {
+            beside: facts::Beside::new(line, from, text, to, names, self.last.iter().chain(self.seen.iter().map(|seen| seen.beside.line()))),
+            is_ready: is_ready(),
+            found: Vec::new(),
+            words: Vec::new(),
+        });
+        self.seen.truncate(Self::MOST - 1);
+        self.seen.push_front(seen);
+        &mut self.seen[0]
+    }
+}
+
+impl Seen {
+    fn facts(&mut self, facts: &[Fact], names: &NameList) -> InTranslation {
+        let is_same = |old: &[Fact]| old.len() == facts.len() && old.iter().zip(facts).all(|(a, b)| facts::is_same_to_translate(a, b));
+        if let Some((_, found)) = self.found.iter().find(|(old, _)| is_same(old)) {
+            debug_assert!(*found == self.beside.translated(facts, names), "the comparison looks at more than `is_same_to_translate` does");
+            return found.clone();
+        }
+        let found = self.beside.translated(facts, names);
+        self.found.truncate(Compared::FACTS - 1);
+        self.found.insert(0, (facts.to_vec(), found.clone()));
+        found
+    }
+
+    fn words(&mut self, live: Option<&str>, find: impl FnOnce() -> Words) -> Words {
+        if let Some((_, words)) = self.words.iter().find(|(old, _)| old.as_deref() == live) {
+            return *words;
+        }
+        let words = find();
+        self.words.truncate(Compared::FACTS - 1);
+        self.words.insert(0, (live.map(str::to_string), words));
+        words
+    }
+}
+
 /// About where a translation says a fact in its own way: the word that is as far into it as the fact is into the line. One that no
 /// other fact has, when there is one.
 fn near(line: &str, place: Place, text: &str, taken: &[Option<Place>]) -> Option<Place> {
@@ -237,18 +308,21 @@ impl Keeper {
     /// model.
     fn compare(&self, plain: &Line, text: &str, to: &str, live: Option<&str>) -> Fit {
         let from = self.lang_of(plain);
-        let mut found = facts::translated(&plain.shown.text, &plain.facts, &from, text, to, &self.names);
-        let trusts = |k: usize| self.trusts[k](&plain.shown.text, live, text, &from, to, &self.names);
-        let is_ready = self.ready(plain, to).as_deref() == Some(text);
-        if is_ready {
+        let line = &plain.shown.text;
+        let mut compared = self.compared.borrow_mut();
+        let seen = compared.of([line, &from, text, to], &self.names, || self.ready(plain, to).as_deref() == Some(text));
+        let mut found = seen.facts(&plain.facts, &self.names);
+        if seen.is_ready {
             // It is the translation of the whole line, also of a "yes" that is no fact here ("jee haan").
             (found.doubt, found.keep) = (Vec::new(), Vec::new());
         }
-        let words = match is_ready || trusts(0) {
+        let trusts = |k: usize| self.trusts[k](line, live, text, &from, to, &self.names);
+        let is_ready = seen.is_ready;
+        let words = seen.words(live, || match is_ready || trusts(0) {
             true => Words::Certain,
             false if trusts(1) => Words::Possible,
             false => Words::Wrong,
-        };
+        });
         let places: Vec<_> = (0..plain.facts.len()).map(|k| found.places.get(k).copied().flatten().filter(|place| fits(text, *place))).collect();
         let whole = [0, units(text)];
         let doubts = found.doubt.into_iter().map(|(k, place)| TranslationDoubt {
