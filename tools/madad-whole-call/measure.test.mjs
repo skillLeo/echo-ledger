@@ -110,6 +110,11 @@ describe('with the bench', { skip: process.env.MADAD_STARTER ? false : 'MADAD_ST
     assert.deepEqual(await names('Thank you very much.'), { said: 1, right: 0, marked: 0, wrong: 0, gone: 1 });
     assert.deepEqual(await names('Thank you Bilal, very much, Tariq.'), { said: 1, right: 1, marked: 0, wrong: 1, gone: 0 });
   });
+  test('a line that is heard wrong on purpose is right once the true value stands there', async () => {
+    const call = { ...CALL, lines: CALL.lines.map((line) => (line.n === 3 ? { ...line, again: 'I pay fifty percent today.', red: { value: 50 }, facts: null } : line)) };
+    const { kinds, facts } = await measure({ call, bytes: messagesOf(but(3, { text: 'I pay 50% today.', facts: [{ value: 50, state: 'clear', in_shown: [6, 9] }] })), count: byTheBench });
+    assert.deepEqual([kinds['prices and numbers'], facts.wrong], [{ said: 1, right: 1, marked: 0, wrong: 0, gone: 0 }, []]);
+  });
   test('each fact is in one kind, and together they are all of them', async () => {
     const { kinds, facts } = await of(HEARD, byTheBench);
     assert.deepEqual([kinds['prices and numbers'].right, Object.values(kinds).reduce((sum, { said }) => sum + said, 0)], [1, facts.said]);

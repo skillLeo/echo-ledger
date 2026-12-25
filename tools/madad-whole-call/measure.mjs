@@ -65,6 +65,9 @@ export function spread(values) {
   return { n: sorted.length, middle: at(0.5), most: at(0.95) };
 }
 
+/** What was said. A practice has lines that the first ear is made to hear wrong: there the call itself says which value is true. */
+const truthOf = ({ text, again, red }) => (red?.value !== undefined && again ? again : text);
+
 /** One group as a row of the bench (without facts when the script has none: then the reader of the bench finds them): what was said, what stands there, and where it is red. */
 function rowOf({ lines, rows }, call) {
   const [marked, texts] = [[], []];
@@ -74,7 +77,7 @@ function rowOf({ lines, rows }, call) {
     texts.push(line.shown.text);
     at += line.shown.text.length + 1;
   }
-  return { lang: call.sides[lines[0].side].speaks, truth: lines.map(({ text }) => text).join(' '), facts: lines.every(({ facts }) => facts) ? lines.flatMap(({ facts }) => facts) : null, heard: texts.join(' '), marked };
+  return { lang: call.sides[lines[0].side].speaks, truth: lines.map(truthOf).join(' '), facts: lines.every(({ facts }) => facts) ? lines.flatMap(({ facts }) => facts) : null, heard: texts.join(' '), marked };
 }
 
 /** The bench's count of these rows; an empty list tells whether the bench can be asked at all. */
