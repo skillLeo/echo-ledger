@@ -418,7 +418,8 @@ impl Keeper {
 
     // ---- sentences
 
-    /// The points of "What did I miss?" that may be shown, with the line of the newest one.
+    /// The points of "What did I miss?" that may be shown, with the line of the newest one. `false`: there is none, or the
+    /// sentence carries more than points. A source could bring one of our user's own rules.
     fn missed(&self, say: &mut Say, made_from: &[MadeFrom]) -> bool {
         let line_of = |id: &str| self.by_id.get(id).map(|i| &self.lines[*i]).filter(|entry| entry.phase == Phase::Settled).map(|entry| &entry.line);
         say.points.retain(|point| {
@@ -430,7 +431,8 @@ impl Keeper {
         say.points.sort_by_key(|point| line_of(&point.line_id).map(|line| line.start_ms));
         let Some(newest) = say.points.last() else { return false };
         say.why = Why { line_id: newest.line_id.clone(), fact_id: None };
-        say.text.is_none() && say.note.is_none() && say.lang.is_some() && say.points.len() <= MISSED_POINTS && say.points.iter().all(|point| !point.text.trim().is_empty())
+        let has_more = say.text.is_some() || say.meaning.is_some() || say.note.is_some() || say.card_id.is_some() || !say.sources.is_empty();
+        !has_more && say.lang.is_some() && say.points.len() <= MISSED_POINTS && say.points.iter().all(|point| !point.text.trim().is_empty())
     }
 
     /// A sentence to say, whole and checked.
@@ -998,9 +1000,36 @@ mod tests {
     }
 
     fn missed(call: &mut Call, at: u64, id: &str, points: &[(&str, &str)]) {
+        missed_with(call, at, id, points, json!({}));
+    }
+
+    fn missed_with(call: &mut Call, at: u64, id: &str, points: &[(&str, &str)], more: Value) {
         let points: Vec<Value> = points.iter().map(|(line, text)| json!({"line_id": line, "text": text})).collect();
-        let say = json!({"id": id, "purpose": "missed", "lang": "en", "points": points, "why": {"line_id": "them-1"}});
+        let mut say = json!({"id": id, "purpose": "missed", "lang": "en", "points": points, "why": {"line_id": "them-1"}});
+        say.as_object_mut().expect("an object").extend(more.as_object().expect("an object").clone());
         call.put(at, "say", json!({"made_from": [{"line_id": "them-2", "text": "Now it is 4,000 riyals."}], "item": say}));
+    }
+
+    #[test]
+    fn what_was_missed_carries_nothing_but_its_points() {
+        let mut call = call();
+        let more = [
+            json!({"sources": [rule()]}),
+            json!({"sources": [quote(1, 1_000, "It is 5,000 riyals.")]}),
+            json!({"text": "They said 4,000 riyals."}),
+            json!({"note": {"lang": "en", "text": "James agrees."}}),
+            json!({"meaning": {"lang": "ar", "text": "نعم"}}),
+            json!({"card_id": "card-1"}),
+            json!({"lang": null}),
+        ];
+        for (k, more) in more.into_iter().enumerate() {
+            missed_with(&mut call, 6_000, &format!("say-{k}"), &[("them-2", "The price is 4,000 riyals now.")], more);
+        }
+        assert!(!call.kinds(0).contains(&"say.text"));
+        // And the points only stand in a sentence of their own.
+        say(&mut call, 6_100, "say-9", json!({"text": "That is fine.", "points": [{"line_id": "them-2", "text": "The price is 4,000 riyals now."}]}));
+        assert!(!call.kinds(0).contains(&"say.text"));
+        assert!(call.sent.iter().map(Value::to_string).all(|message| !message.contains(RULE)));
     }
 
     #[test]
