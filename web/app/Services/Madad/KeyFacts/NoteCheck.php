@@ -273,7 +273,8 @@ final class NoteCheck
             $fact->kind === 'date' && preg_match('/^(\d{1,2})-(\d{1,2})$/', Text::str($fact->value), $m) === 1 => [(int) $m[1],
                 static fn (Fact $f): bool => ($f->kind === 'date' && str_ends_with(Text::str($f->value), '-'.$m[2])) || ($f->kind === 'month' && Text::str($f->value) === $m[2])],
             in_array($fact->kind, ['amount', 'number'], true) && $value !== null && $value >= 1000 && fmod((float) $value, 1000.0) === 0.0 && $value < 1_000_000 => [$value / 1000,
-                static fn (Fact $f): bool => in_array($f->kind, ['amount', 'number'], true) && Text::number($f->value) >= 1000 && Text::number($f->value) < 1_000_000],
+                // "Thousand" alone is no price: "bring fifteen" and "thousand things to do" are not fifteen thousand.
+                static fn (Fact $f): bool => in_array($f->kind, ['amount', 'number'], true) && Text::number($f->value) > 1000 && Text::number($f->value) < 1_000_000],
             default => [null, null],
         };
         if ($bare === null || $nearby === null) {
