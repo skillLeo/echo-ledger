@@ -92,6 +92,24 @@ pub(crate) struct Row {
     pub text: Tri<String>,
 }
 
+/// The sentences of a read back. `points` has for each kind of value the form for a name in the letters of the language, and behind it
+/// the one for a name in Latin letters.
+#[derive(Deserialize)]
+pub(crate) struct ReadBackForms {
+    pub needs_native_check: String,
+    pub start: Tri<String>,
+    pub end: Tri<String>,
+    /// The English name "Go live" inside a sentence.
+    pub go_live: String,
+    pub is: Tri<Count>,
+    pub points: BTreeMap<String, Tri<Vec<String>>>,
+    /// For a name that says itself what its value is: "Delivery date".
+    pub itself: Tri<String>,
+    pub itself_words: String,
+    /// "Included", "not included" and "separate price" as people write them, in all three languages.
+    pub sorts: BTreeMap<String, Vec<String>>,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct Sentences {
     pub money: BTreeMap<String, Forms>,
@@ -113,6 +131,7 @@ pub(crate) struct Sentences {
     pub deal_only: Tri<String>,
     pub set: Count,
     pub own_price: Count,
+    pub read_back: ReadBackForms,
     pub sentences: Vec<Row>,
 }
 
@@ -237,6 +256,7 @@ macro_rules! words_of_the_check {
             /// First, second, third and so on, as they stand in a date.
             pub ordinal: Forms,
             pub generic: HashSet<String>,
+            pub in_order: HashSet<String>,
             /// What people count: pages, pictures. And English words behind a number that end with s and are none.
             pub counted: HashSet<String>,
             pub counted_fine: HashSet<String>,
@@ -269,6 +289,7 @@ macro_rules! words_of_the_check {
                     one_unit: d["one_unit"].as_object().into_iter().flatten().map(|(lang, t)| (lang.clone(), by_word(t))).collect(),
                     ordinal: Tri { en: strings(&d["ordinal"]["en"]), ar: strings(&d["ordinal"]["ar"]), ur: strings(&d["ordinal"]["ur"]) },
                     generic: set(&d["generic"]).iter().map(|w| bare(w).to_string()).collect(),
+                    in_order: set(&d["in_order"]),
                     counted: set(&d["counted"]).iter().map(|w| bare(w).to_string()).collect(),
                     counted_fine: set(&d["counted_fine"]),
                     things: things(d),
@@ -290,8 +311,8 @@ macro_rules! words_of_the_check {
 
 words_of_the_check!(
     limit, undo, gives_in, gives_in_fine, about_fine, today_fine, yes_first, yes_alone, praise_first, praise_alone, yes_any, yes_day, promise, promise_fine, promise_calm, can, can_fine, tone,
-    about_us, agreed, you_said, keep, earlier, off, less, more, less_than, more_than, gap, everything, settled, ahead, tax, soft_before, soft_after, day_before, day_after, long_before, long_after, your_time, my_time, include,
-    apart, without, or, and, not_a_not, what, not_sure, not_heard, not_clear, maybe, asks, vague_day, title, title_after, title_free, per_piece, tag, link, offers
+    about_us, agreed, you_said, wants, others, keep, earlier, off, less, more, less_than, more_than, gap, everything, both_fine, settled, ahead, tax, soft_before, soft_after, day_before, day_after, long_before, long_after, your_time, my_time, include,
+    apart, without, or, and, not_a_not, what, not_sure, not_heard, not_clear, doubt, maybe, asks, vague_day, title, title_after, title_free, per_piece, tag, link, offers
 );
 
 pub(crate) fn words() -> &'static Words {

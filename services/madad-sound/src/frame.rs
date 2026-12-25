@@ -1,4 +1,5 @@
-//! One binary message for a piece of sound. [`write`] and [`read`] are the only two places that know its layout.
+//! One binary message for a piece of sound. [`write`] and [`read`] are the only two places that know its layout, with
+//! [`write_piece`] and [`read_piece`] for the sound of an older line.
 //!
 //! | Bytes | What |
 //! |---|---|
@@ -11,6 +12,10 @@
 //! The packets of a message follow each other without a break. The start counts the samples of the recording (16 for
 //! each millisecond), it is not read from a wall clock: so the next message starts exactly where this one ends, and any
 //! other start means that a piece is missing.
+//!
+//! A line that is older than what the relay keeps is handed over once more, for one job (services/assist-relay/PROTOCOL.md,
+//! "An older line"). Its messages have the same layout and 0x10 more in byte 0: 0x11 = Opus, 0x12 = plain samples. [`read`]
+//! refuses them, so nobody can take them for the sound that runs, and [`read_piece`] refuses everything else.
 
 use std::fmt;
 
@@ -27,6 +32,8 @@ pub const MAX_START_MS: u64 = (1 << 53) - 1;
 
 const HEAD: usize = 10;
 const LENGTH: usize = 2;
+/// So much is on top of the version in a message of an older line.
+const PIECE: u8 = 0x10;
 
 /// Whose sound it is. The two sides are never mixed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -148,6 +155,15 @@ impl Message {
 
 /// One message from 1 to 5 packets of the same format. `start_ms` is where the first one starts.
 pub fn write(side: Side, start_ms: u64, packets: &[Packet]) -> Result<Sound, Broken> {
+    written(0, side, start_ms, packets)
+}
+
+/// The same for the sound of an older line.
+pub fn write_piece(side: Side, start_ms: u64, packets: &[Packet]) -> Result<Sound, Broken> {
+    written(PIECE, side, start_ms, packets)
+}
+
+fn written(kind: u8, side: Side, start_ms: u64, packets: &[Packet]) -> Result<Sound, Broken> {
     let format = packets.first().ok_or(Broken::Count)?.format;
     if packets.len() > PACKETS {
         return Err(Broken::Count);
@@ -168,7 +184,7 @@ pub fn write(side: Side, start_ms: u64, packets: &[Packet]) -> Result<Sound, Bro
         Side::Me => 0,
         Side::Them => 1,
     };
-    let head = [version, side];
+    let head = [kind + version, side];
     let mut parts: Vec<&[u8]> = vec![&head, &start];
     for (length, packet) in lengths.iter().zip(packets) {
         parts.push(length);
@@ -179,11 +195,25 @@ pub fn write(side: Side, start_ms: u64, packets: &[Packet]) -> Result<Sound, Bro
 
 /// Reads one message. It is whole and every packet is 20 ms of one channel, or it is refused as a whole.
 pub fn read(bytes: &[u8]) -> Result<Message, Broken> {
+    read_as(0, bytes)
+}
+
+/// Whether a message says that it is sound of an older line. It may be broken all the same.
+pub fn is_piece(bytes: &[u8]) -> bool {
+    bytes.first().is_some_and(|first| first & 0xf0 == PIECE)
+}
+
+/// Reads one message of an older line, as [`read`] reads one of the sound that runs.
+pub fn read_piece(bytes: &[u8]) -> Result<Message, Broken> {
+    read_as(PIECE, bytes)
+}
+
+fn read_as(kind: u8, bytes: &[u8]) -> Result<Message, Broken> {
     let (head, body) = bytes.split_at_checked(HEAD).ok_or(Broken::Short)?;
-    let format = match head[0] {
-        1 => Format::Opus,
-        2 => Format::Plain,
-        version => return Err(Broken::Version(version)),
+    let format = match head[0].checked_sub(kind) {
+        Some(1) => Format::Opus,
+        Some(2) => Format::Plain,
+        _ => return Err(Broken::Version(head[0])),
     };
     let side = match head[1] {
         0 => Side::Me,

@@ -9,12 +9,13 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-use super::handover::BYTES_PER_MS;
+use super::handover::{BYTES_PER_MS, Timeline};
 use super::stream::voiced;
+use crate::audio::live_feed::LiveSink;
 use crate::audio::types::Channel;
 
 /// The most kept of one side: the stream's tries after a drop take this long together (`one_stream::BACKOFF`), and an
@@ -26,28 +27,35 @@ const BEFORE_A_WORD: Duration = Duration::from_millis(500);
 
 /// After the end an engine gave a line, its last word may sound on: the new stream starts in the pause after it, when there
 /// is one so near.
-const LAST_WORD_RINGS: u64 = 300;
+const LAST_WORD_RINGS: Duration = Duration::from_millis(300);
 
 fn bytes_of(length: Duration) -> usize {
     length.as_millis() as usize * BYTES_PER_MS as usize
 }
 
-/// The sound of one side.
+/// The sound of one side. All places are bytes on the recording's clock: a piece of a device's sound is no whole number of
+/// milliseconds, and hundreds of thousands of them come in a call.
 #[derive(Default)]
 struct Side {
-    /// Where the kept sound starts on the recording's clock, or the next would.
-    from_ms: u64,
+    /// Where the kept sound starts, or the next would.
+    from: usize,
     sound: VecDeque<Vec<u8>>,
     bytes: usize,
     /// Kept chunks loud enough to be speech.
     voiced: usize,
     /// The run that hears it.
     to: Option<UnboundedSender<Vec<u8>>>,
+    /// What the words of that run are timed by.
+    clock: Option<Arc<Timeline>>,
 }
 
 impl Side {
-    fn end_ms(&self) -> u64 {
-        self.from_ms + self.bytes as u64 / BYTES_PER_MS
+    fn starts_ms(&self) -> u64 {
+        self.from as u64 / BYTES_PER_MS
+    }
+
+    fn end(&self) -> usize {
+        self.from + self.bytes
     }
 
     fn keep(&mut self, chunk: Vec<u8>) {
@@ -64,16 +72,16 @@ impl Side {
         let Some(chunk) = self.sound.pop_front() else { return };
         self.bytes -= chunk.len();
         self.voiced -= usize::from(voiced(&chunk));
-        self.from_ms += chunk.len() as u64 / BYTES_PER_MS;
+        self.from += chunk.len();
     }
 
-    /// Nothing before `ms` is needed any more.
-    fn forget_before(&mut self, ms: u64) {
-        while self.sound.front().is_some_and(|chunk| self.from_ms + chunk.len() as u64 / BYTES_PER_MS <= ms) {
+    /// Nothing before `place` is needed any more.
+    fn forget_before(&mut self, place: usize) {
+        while self.sound.front().is_some_and(|chunk| self.from + chunk.len() <= place) {
             self.forget_one();
         }
-        // The rest of the chunk the moment lies in: whole samples of it.
-        let into = (ms.saturating_sub(self.from_ms) * BYTES_PER_MS) as usize;
+        // The rest of the chunk the place lies in: whole samples of it.
+        let into = place.saturating_sub(self.from) & !1;
         if into > 0
             && let Some(first) = self.sound.front_mut()
         {
@@ -81,7 +89,7 @@ impl Side {
             first.drain(..into);
             self.voiced = self.voiced + usize::from(voiced(first)) - usize::from(was);
             self.bytes -= into;
-            self.from_ms = ms;
+            self.from += into;
         }
     }
 }
@@ -95,7 +103,7 @@ pub struct Kept {
 impl Kept {
     /// For `recording`, `at_ms` into it.
     pub fn new(recording: &str, at_ms: u64) -> Self {
-        let side = || Side { from_ms: at_ms, ..Side::default() };
+        let side = || Side { from: bytes_of(Duration::from_millis(at_ms)), ..Side::default() };
         Self { recording: recording.to_string(), sides: Mutex::new([side(), side()]) }
     }
 
@@ -116,6 +124,21 @@ impl Kept {
         input
     }
 
+    /// `input` ([`Self::feed`]) as the capture takes it. A side that has been quiet, or a recorder that is behind, begins
+    /// later than it was asked for: the recorder says where, before the first sound.
+    pub fn sink(self: &Arc<Self>, channel: Channel, input: UnboundedSender<Vec<u8>>) -> LiveSink {
+        let kept = self.clone();
+        LiveSink { to: input, begins: Some(Arc::new(move |ms| kept.begins_at(channel, ms))) }
+    }
+
+    fn begins_at(&self, channel: Channel, ms: u64) {
+        let side = &mut self.sides()[channel.index()];
+        side.from = bytes_of(Duration::from_millis(ms));
+        if let Some(clock) = &side.clock {
+            clock.begins_at(ms);
+        }
+    }
+
     fn sides(&self) -> MutexGuard<'_, [Side; 2]> {
         self.sides.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -132,7 +155,7 @@ impl Kept {
         }
         side.keep(chunk);
         if !listening {
-            let end = side.end_ms();
+            let end = side.end();
             side.forget_before(end);
         }
     }
@@ -145,42 +168,53 @@ impl Kept {
             let _ = to.send(chunk.clone());
         }
         side.to = Some(to);
-        side.from_ms
+        side.starts_ms()
+    }
+
+    /// The words of the run that has `channel` since [`Self::hand`] are timed by `clock`.
+    pub fn timed_by(&self, channel: Channel, clock: Arc<Timeline>) {
+        let side = &mut self.sides()[channel.index()];
+        let (now, kept) = (Instant::now(), Duration::from_millis(side.bytes as u64 / BYTES_PER_MS));
+        clock.set(side.starts_ms(), now.checked_sub(kept).unwrap_or(now));
+        side.clock = Some(clock);
     }
 
     /// The runs end: their sound ends here, and what comes waits for the next.
     pub fn park(&self) {
-        self.sides().iter_mut().for_each(|side| side.to = None);
+        for side in self.sides().iter_mut() {
+            side.to = None;
+            side.clock = None;
+        }
     }
 
     /// The line that ended at `ms` is finished: the new stream never hears it again.
     pub fn finished(&self, channel: Channel, ms: u64) {
         let side = &mut self.sides()[channel.index()];
-        let ms = ms.min(side.end_ms());
-        side.forget_before(ms);
+        let place = bytes_of(Duration::from_millis(ms)).min(side.end());
+        side.forget_before(place);
         // Its last word may still sound a moment.
-        let mut at = side.from_ms;
+        let mut at = side.from;
         for chunk in &side.sound {
-            if at > ms + LAST_WORD_RINGS {
+            if at > place + bytes_of(LAST_WORD_RINGS) {
                 break;
             }
             if !voiced(chunk) {
                 side.forget_before(at);
                 break;
             }
-            at += chunk.len() as u64 / BYTES_PER_MS;
+            at += chunk.len();
         }
     }
 
     /// A line of an engine that says no times is finished: nothing before the last pause is needed any more.
     pub fn finished_before_the_pause(&self, channel: Channel) {
         let side = &mut self.sides()[channel.index()];
-        let (mut at, mut pause) = (side.from_ms, None);
+        let (mut at, mut pause) = (side.from, None);
         for chunk in &side.sound {
             if !voiced(chunk) {
                 pause = Some(at);
             }
-            at += chunk.len() as u64 / BYTES_PER_MS;
+            at += chunk.len();
         }
         if let Some(pause) = pause {
             side.forget_before(pause);
@@ -269,6 +303,35 @@ mod tests {
         (0..3_000).for_each(|_| kept.push(Channel::Mic, voice(1), true));
         assert_eq!(kept.kept(Channel::Mic), KEPT_MAX);
         assert_eq!(kept.hand(Channel::Mic, unbounded_channel().0), 10_000 + 300_000 - 120_000);
+    }
+
+    /// 512 frames of a device at 48 kHz are 170 or 171 samples here: 10.67 ms.
+    #[test]
+    fn ten_minutes_of_a_device_s_own_pieces_stand_where_they_were_said() {
+        for loud in [0, 0x10] {
+            let kept = Kept::new("call", 5_000);
+            let (mut said, mut finished) = (0, 0);
+            for n in 0.. {
+                let samples = (n + 1) * 512 / 3 - n * 512 / 3;
+                said += samples as u64 * 2;
+                kept.push(Channel::Mic, vec![loud; samples * 2], true);
+                let now = said / BYTES_PER_MS;
+                // A line every 7 seconds; the engine says a second later that it is finished.
+                if loud > 0 && now >= finished + 8_000 {
+                    finished += 7_000;
+                    kept.finished(Channel::Mic, 5_000 + finished);
+                }
+                if now >= 600_000 {
+                    break;
+                }
+            }
+            let there = kept.kept(Channel::Mic).as_millis() as u64;
+            let starts = kept.hand(Channel::Mic, unbounded_channel().0);
+            assert!((starts + there).abs_diff(5_000 + said / BYTES_PER_MS) <= 1, "{starts} + {there}");
+            if loud > 0 {
+                assert!(starts.abs_diff(5_000 + finished) <= 1, "{starts}: all of the line that is not finished");
+            }
+        }
     }
 
     #[test]

@@ -89,7 +89,7 @@ const reads = (id: "tab" | "over") => plain(screen.getByTestId(id).textContent);
 const why = (id: "tab" | "over") => plain(screen.getByTestId(id).querySelector(".mdg-why")?.textContent) ?? "";
 const stands = () => screen.getByTestId("over").dataset.id;
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-const button = () => tab().getByRole("button", { name: "Send on WhatsApp" });
+const button = (lang: "en" | "ar" | "ur" = "en") => tab().getByRole("button", { name: word("L.wa", lang) });
 /** What a greyed button says about itself. */
 const reason = (of: HTMLElement) => document.getElementById(of.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
 
@@ -321,11 +321,12 @@ describe("the card for the client", () => {
     expect(atob(picture)).toBe("a picture");
     expect([day, text]).toEqual(["2026-12-25", `Hi James. This is what we agreed on Friday 25 December. Please open it and tap “Yes, this is right”.\n${URL_OF_CARD}`]);
     await waitFor(() => expect(reads("tab")).toContain("WhatsApp is open with the text. Press ⌘V there to add the picture, then send it."));
-    // Our user still has to press send there.
+    // Our user still has to press send there, and nobody ever knows whether they did.
+    expect(tab().getByText("The link is ready. No answer yet.")).toBeTruthy();
     expect(tab().queryByText(/The card is sent/)).toBeNull();
   });
 
-  it("says after a while that it was sent, and at once when the system says so", async () => {
+  it("says that it was sent only when the system says so, and never because time went by", async () => {
     respond("madad_card", saved());
     respond("madad_card_link", URL_OF_CARD);
     respond("madad_card_share", { kind: "text" });
@@ -339,7 +340,8 @@ describe("the card for the client", () => {
     expect(tab().getByText(/Pick the chat and press send there/)).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(WENT_MS); });
     expect(tab().queryByText(/Pick the chat/)).toBeNull();
-    expect(tab().getByText("The card is sent. No answer yet.")).toBeTruthy();
+    expect(tab().queryByText(/The card is sent/)).toBeNull();
+    expect(tab().getByText("The link is ready. No answer yet.")).toBeTruthy();
     respond("madad_card_share", { kind: "shared" });
     await act(async () => { fireEvent.click(button()); await flushAsync(); });
     expect(tab().getByText("The card is sent. No answer yet.")).toBeTruthy();
@@ -353,6 +355,8 @@ describe("the card for the client", () => {
     await agreed();
     await act(async () => { fireEvent.click(button()); await flushAsync(); });
     expect(tab().queryByText(/The card is sent/)).toBeNull();
+    // The link is open all the same, so it can be taken back.
+    expect(tab().getByRole("button", { name: "Take the link back" })).toBeTruthy();
     respond("madad_card_share", { kind: "shared" });
     await act(async () => { fireEvent.click(button()); await flushAsync(); });
     expect(callsOf("madad_card_link")).toHaveLength(1);
@@ -361,6 +365,34 @@ describe("the card for the client", () => {
     // That one is out: the next press makes its own.
     await act(async () => { fireEvent.click(button()); await flushAsync(); });
     expect(callsOf("madad_card_link")).toHaveLength(2);
+  });
+
+  const SENT_WORDS = { en: "The card is sent", ar: "أُرسلت البطاقة", ur: "کارڈ بھیج دیا گیا" } as const;
+  it.each(["en", "ar", "ur"] as const)("never says that a card was sent when nobody knows it: %s", async (lang) => {
+    vi.mocked(drawCard).mockResolvedValue(null);
+    const now = () => reads("tab") ?? "";
+    const ready = word("agreed.pageReady", lang);
+    expect(word("agreed.pageSent", lang)).toContain(SENT_WORDS[lang]);
+    // After a new start of the app: a link was made for this version, and the share was closed before.
+    respond("madad_card", saved({}, SENT));
+    respond("madad_card_link", URL_OF_CARD);
+    const { say, unmount } = await agreed({ lang });
+    expect([now().includes(ready), now().includes(SENT_WORDS[lang])]).toEqual([true, false]);
+    // The first version is out for sure, and the share of the next card is closed: the second version, and then a new agreement after
+    // that one was taken back, which is version 1 again.
+    respond("madad_card_share", { kind: "shared" });
+    await act(async () => { fireEvent.click(button(lang)); await flushAsync(); });
+    expect(now()).toContain(SENT_WORDS[lang]);
+    respond("madad_card_share", { kind: "cancelled" });
+    for (const [minute, value, card, version] of [["14", 4500, {}, 2], ["16", 4700, { agreement: "01JGAGREEMENTTWO0000000000" }, 1]] as const) {
+      respond("madad_card", saved({ ...card, version, agreed_at: `2026-12-25T08:${minute}:00.000000Z` }, { ...SENT, sent: { ...SENT.sent, version } }));
+      say("agreed.changed", { ...deals.agreed, agreed_at: `2026-12-25T11:${minute}:00+03:00`, items: [item(value, "deal")] });
+      await act(flushAsync);
+      await act(async () => { fireEvent.click(button(lang)); await flushAsync(); });
+      expect([minute, now().includes(ready), now().includes(SENT_WORDS[lang])]).toEqual([minute, true, false]);
+    }
+    expect(callsOf("madad_card_share")).toHaveLength(3);
+    unmount();
   });
 
   it("says that it did not work, and the button can be pressed again", async () => {
@@ -465,11 +497,11 @@ describe("what the client's page says", () => {
   it("is of the version that was sent, the newest answer first, and a yes keeps its first time", () => {
     expect(pageAnswer(saved())).toBeNull();
     expect(pageAnswer(saved({}, { ...SENT, state: "ended" }))).toEqual({ state: "ended" });
-    expect(pageAnswer(saved({}, { ...SENT, answers: [answer(9, "yes", "x")] }))).toEqual({ state: "sent", version: 1, at: SENT.sent.at });
+    expect(pageAnswer(saved({}, { ...SENT, answers: [answer(9, "yes", "x")] }))).toEqual({ state: "ready", version: 1, at: SENT.sent.at });
     const both = [answer(1, "yes", "c"), answer(1, "different", "b"), answer(1, "yes", "a")];
     expect(pageAnswer(saved({}, { ...SENT, first_yes: { version: 1, at: "a" }, answers: both }))).toEqual({ state: "yes", version: 1, at: "a" });
     expect(pageAnswer(saved({}, { ...SENT, first_yes: { version: 1, at: "a" }, answers: both.slice(1) }))).toEqual({ state: "different", version: 1, at: "b", words: "No" });
     // An answer of a newer server is none that this app can show.
-    expect(pageAnswer(saved({}, { ...SENT, answers: [{ version: 1, answer: "maybe", words: null, at: "d" }] }))).toMatchObject({ state: "sent" });
+    expect(pageAnswer(saved({}, { ...SENT, answers: [{ version: 1, answer: "maybe", words: null, at: "d" }] }))).toMatchObject({ state: "ready" });
   });
 });

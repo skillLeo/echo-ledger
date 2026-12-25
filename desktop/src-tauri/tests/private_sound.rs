@@ -512,6 +512,8 @@ fn while_proofs_are_off_nothing_plays_and_a_recording_opens_as_it_always_did() {
     };
     guard(module, "pub fn play(", "if !ON {\n        return done(End::TextOnly(Why::Off));\n    }");
     guard(module, "pub fn could_play(", "if !ON {\n        return Err(Why::Off);\n    }");
+    // Settings ask nothing about a device either.
+    guard(include_str!("../src/madad/hear.rs"), "pub async fn madad_headsets(", "if !play::ON {\n        return None;\n    }");
 
     // The warm-up stands behind one question, and a stream's opening goes through it.
     let mac = include_str!("../src/audio/platform/macos.rs");

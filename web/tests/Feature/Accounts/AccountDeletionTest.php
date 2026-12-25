@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Exceptions\ApiError;
 use App\Filament\Pages\AccountBeingDeleted;
 use App\Mail\DeletionScheduledMail;
 use App\Models\AccountExport;
@@ -17,8 +18,11 @@ use App\Models\Screen;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\AccountDeletion;
 use App\Services\Accounts\GoogleSignIn;
+use App\Services\Accounts\Invitations;
+use App\Services\Accounts\InviteLinks;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Retention\RetentionChoice;
 use App\Services\Screens\ScreenStore;
@@ -46,6 +50,28 @@ beforeEach(function () {
     Filament::setCurrentPanel('app');
     Mail::fake();
 });
+
+/** Erases [$owner]'s account, with [$meanwhile] right after their first recording is gone; what it threw, or null. */
+function whileErasing(User $owner, Closure $meanwhile): ?Throwable
+{
+    unscoped(fn () => CaptureSession::factory()->create(['user_id' => $owner->id, 'workspace_id' => $owner->current_workspace_id]));
+    $owner->forceFill(['deletes_at' => now()->subMinute(), 'deletion_requested_at' => now()->subDays(7)])->save();
+    [$ran, $threw] = [false, null];
+    CaptureSession::forceDeleted(function () use ($meanwhile, &$ran, &$threw): void {
+        if ($ran) {
+            return;
+        }
+        $ran = true;
+        try {
+            $meanwhile();
+        } catch (Throwable $e) {
+            $threw = $e;
+        }
+    });
+    expect(Artisan::call('echoledger:erase-accounts'))->toBe(0)->and($ran)->toBeTrue();
+
+    return $threw;
+}
 
 describe('GET /api/account', function () {
     it('describes the device\'s person and the workspace it acts in', function () {
@@ -365,6 +391,36 @@ describe('echoledger:erase-accounts', function () {
 
         expect(User::query()->find($owner->id))->toBeNull()
             ->and(Workspace::query()->findOrFail($team->id)->roleOf($member))->toBe(WorkspaceRole::Owner)
+            ->and(unscoped(fn () => CaptureSession::query()->find($kept->id)))->not->toBeNull();
+    });
+
+    it('lets nobody join on the word of an account while it is being erased', function (string $with) {
+        $owner = Fx::user();
+        $team = Workspace::query()->findOrFail($owner->current_workspace_id);
+        $late = Fx::user();
+        $own = $late->current_workspace_id;
+        $link = app(InviteLinks::class)->create($team, $owner, WorkspaceRole::Member, 7, null)['link'];
+        app(Invitations::class)->invite($team, $owner, $late->email, WorkspaceRole::Member);
+        $invitation = WorkspaceInvitation::query()->where('email', $late->email)->sole();
+        $refused = whileErasing($owner, fn () => $with === 'link' ? app(InviteLinks::class)->join($link, $late) : app(Invitations::class)->accept($invitation, $late));
+
+        expect($refused)->toBeInstanceOf(ApiError::class)->and($refused->getStatusCode())->toBe(410)
+            ->and(User::query()->find($owner->id))->toBeNull()->and(Workspace::query()->find($team->id))->toBeNull()
+            ->and($late->fresh()->current_workspace_id)->toBe($own)->and($late->workspaces()->count())->toBe(1);
+    })->with(['link', 'invitation']);
+
+    it('never deletes a workspace somebody else is in by the time it is reached', function () {
+        $owner = Fx::user();
+        $team = Workspace::query()->findOrFail($owner->current_workspace_id);
+        $late = Fx::user();
+        $kept = null;
+        $failed = whileErasing($owner, function () use ($team, $late, &$kept): void {
+            app(Workspaces::class)->addMember($team, $late);
+            $kept = unscoped(fn () => CaptureSession::factory()->create(['user_id' => $late->id, 'workspace_id' => $team->id]));
+        });
+
+        expect($failed)->toBeNull()->and(User::query()->find($owner->id))->toBeNull()
+            ->and(Workspace::query()->findOrFail($team->id)->roleOf($late))->toBe(WorkspaceRole::Owner)
             ->and(unscoped(fn () => CaptureSession::query()->find($kept->id)))->not->toBeNull();
     });
 

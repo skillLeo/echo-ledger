@@ -5,7 +5,7 @@ import type { CallState, LineRecord, TextRange } from "../store/events";
 import type { StoredLine } from "../store/lineStore";
 
 /** The relay keeps the last 90 seconds of sound. A line that began longer ago than this is not offered, so that its sound is
- *  still there when the wish arrives. */
+ *  still there when the wish arrives, unless the app can hand it over (madad/piece.rs counts with the same number). */
 export const STILL_HEARD_MS = 80_000;
 
 /** One of its facts is being listened to at this moment. */
@@ -16,11 +16,11 @@ export const isListening = ({ facts }: LineRecord) => facts.some(({ state }) => 
 export const standsBeside = (note: Note | undefined) => note?.kind === "notHeard";
 
 /** `now_ms`: the time of the call. `note`: what stands under the line now; the button has its place, so with any other note
- *  than that one there is none. */
-export function canAskAgain({ record, gone }: StoredLine, note: Note | undefined, call: CallState | undefined, now_ms: number): boolean {
+ *  than that one there is none. `older`: this app can hand an older line over once more, so its age does not matter. */
+export function canAskAgain({ record, gone }: StoredLine, note: Note | undefined, call: CallState | undefined, now_ms: number, older = false): boolean {
   if (gone || (note && !standsBeside(note)) || record.state === "moving" || isListening(record)) return false;
   if (call?.state !== "live" || call.checks !== "on") return false;
-  return now_ms - record.start_ms <= STILL_HEARD_MS;
+  return older || now_ms - record.start_ms <= STILL_HEARD_MS;
 }
 
 const WORD = /\S+/gu;

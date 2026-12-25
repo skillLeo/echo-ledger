@@ -1,8 +1,9 @@
 //! The sound of a call on its way to the relay: one task, one connection for both sides, opened as the Call
 //! Assistant's is (`assist::client`: the ticket with the connection, the relay's pinned key).
 //!
-//! - It fetches its tickets itself: the first one, a new one before the old one ends, and one whenever the relay wants
-//!   another. When the server says no, it is over.
+//! - It fetches its tickets itself: the first one, a new one before the old one ends, one whenever the relay wants another,
+//!   and one when something else has to stand in it ([`Sender::wants_another`]). When the server says no, it is over; only a
+//!   no to the last kind leaves the ticket that is still good.
 //! - Nothing goes out before the relay's `ready`. Then a message for each 100 ms of a side, the oldest sound first.
 //! - The same connection carries text both ways ([`Talk`]). Sound and text take turns, so neither waits for more than one
 //!   message of the other. Of the whole call for a web page one part is on its way at a time ([`Next::Part`]): the next one
@@ -70,6 +71,10 @@ pub trait Talk: Send + Sync {
     fn next(&self) -> Next;
     /// Takes the text that [`Self::next`] spoke of.
     fn take(&self) -> Option<String>;
+    /// When it is the turn of a text and there is a message with sound of an older line instead: that one (`madad::piece`).
+    fn piece(&self) -> Option<madad_sound::Sound> {
+        None
+    }
     /// Told whenever one of the three above can have another answer.
     fn news(&self) -> &Notify;
     /// The relay's `ready`: a connection is open. What has to go first is there when this returns.
@@ -145,6 +150,8 @@ enum End {
 pub struct Sender {
     pieces: CheckSink,
     stop: watch::Sender<End>,
+    /// How often something else had to stand in the ticket.
+    wanted: watch::Sender<u64>,
     counts: Arc<Mutex<Counts>>,
 }
 
@@ -156,6 +163,12 @@ impl Sender {
 
     pub fn counts(&self) -> Counts {
         *self.counts.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Something else has to stand in the ticket from now on: the next one is fetched at once, for the connection that is
+    /// open. One that was asked for before this does not count.
+    pub fn wants_another(&self) {
+        self.wanted.send_modify(|times| *times += 1);
     }
 
     /// Sends what is still here and closes the connection (1000: the call is over).
@@ -179,17 +192,21 @@ impl Sender {
 pub fn spawn(tickets: Tickets, talk: Arc<dyn Talk>, policy: Policy, on_event: OnEvent) -> Sender {
     let (pieces, waiting) = mpsc::channel(QUEUE);
     let (stop, stopped) = watch::channel(End::NotYet);
+    let (wanted, wants) = watch::channel(0);
     let counts = Arc::new(Mutex::new(Counts::default()));
     let lines = [Line::new(Side::Me, policy.format), Line::new(Side::Them, policy.format)];
     let last = [Instant::now(); 2];
-    let task = Task { grant: None, tickets, talk, policy, pieces: waiting, stop: stopped, on_event, counts: counts.clone(), lines, last, paused: false, ready: false, text_went: false, pings: 0, part: None };
+    let task = Task { grant: None, wanted: wants, has: 0, tickets, talk, policy, pieces: waiting, stop: stopped, on_event, counts: counts.clone(), lines, last, paused: false, ready: false, text_went: false, pings: 0, part: None };
     tokio::spawn(task.run());
-    Sender { pieces, stop, counts }
+    Sender { pieces, stop, wanted, counts }
 }
 
 struct Task {
     /// The newest ticket.
     grant: Option<RelayGrant>,
+    /// [`Sender::wants_another`], and how often it had been said when the newest ticket was asked for.
+    wanted: watch::Receiver<u64>,
+    has: u64,
     tickets: Tickets,
     talk: Arc<dyn Talk>,
     policy: Policy,
@@ -277,11 +294,12 @@ impl Task {
                 fresh = needs_ticket && self.grant.as_ref().is_some_and(|newest| newest.token != grant.token);
             }
             if needs_ticket && !fresh {
-                let (is_first, asked) = (self.grant.is_none(), (self.tickets)());
+                let (is_first, wanted) = (self.grant.is_none(), *self.wanted.borrow());
+                let asked = (self.tickets)();
                 match self.meanwhile(asked).await {
                     None => return EndReason::Closed,
                     Some(Ok(next)) => {
-                        (self.grant, fresh) = (Some(next), true);
+                        (self.grant, self.has, fresh) = (Some(next), wanted, true);
                         if is_first {
                             continue;
                         }
@@ -393,7 +411,10 @@ impl Task {
         }
         match turn {
             Some(side) => self.of_side(side, all || self.talk.next() == Next::AfterSound),
-            None => self.talk.take().map(|text| Message::Text(text.into())),
+            None => match self.talk.piece() {
+                Some(sound) => Some(Message::Binary(sound.as_ref().to_vec().into())),
+                None => self.talk.take().map(|text| Message::Text(text.into())),
+            },
         }
     }
 
@@ -441,7 +462,9 @@ impl Task {
         let mut seen = opened;
         let mut ping = tokio::time::interval_at(opened + self.policy.ping_every, self.policy.ping_every);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut ticket_at = opened + self.ticket_in();
+        // When the ticket has to be a newer one, and when the next is asked for: earlier when something else has to stand in it.
+        let mut renew_at = opened + self.ticket_in();
+        let mut ticket_at = renew_at;
         let (mut ticket, mut ping_due) = (None, false);
         let talk = self.talk.clone();
         loop {
@@ -461,6 +484,9 @@ impl Task {
                             } else if serde_json::from_str::<Kind>(&text).is_ok_and(|message| message.kind == "ready") {
                                 (self.ready, self.text_went) = (true, false);
                                 talk.ready(&text);
+                                if self.is_outdated() {
+                                    ticket_at = Instant::now();
+                                }
                             }
                         }
                         Some(Ok(Message::Close(frame))) => return Served::Lost { code: frame.map(|f| f.code.into()) },
@@ -478,17 +504,34 @@ impl Task {
                     Some(piece) => self.take_in(piece),
                     None => return Served::Stopped,
                 },
-                () = sleep_until(ticket_at), if ticket.is_none() => ticket = Some((self.tickets)()),
-                fetched = async { ticket.as_mut().expect("asked for above").await }, if ticket.is_some() => {
+                Ok(()) = self.wanted.changed(), if self.ready => {
+                    if self.is_outdated() {
+                        ticket_at = Instant::now();
+                    }
+                }
+                () = sleep_until(ticket_at), if ticket.is_none() => {
+                    let wanted = *self.wanted.borrow();
+                    ticket = Some(((self.tickets)(), wanted));
+                }
+                (fetched, wanted) = async {
+                    let (asked, wanted) = ticket.as_mut().expect("asked for above");
+                    (asked.await, *wanted)
+                }, if ticket.is_some() => {
                     ticket = None;
+                    let now = Instant::now();
                     ticket_at = match fetched {
                         Ok(next) => {
                             talk.ticket(&next.token);
-                            self.grant = Some(next);
-                            Instant::now() + self.ticket_in()
+                            (self.grant, self.has) = (Some(next), wanted);
+                            renew_at = now + self.ticket_in();
+                            // One that was asked for too early is no loss: the relay takes the newest.
+                            if self.is_outdated() { now } else { renew_at }
                         }
+                        // The ticket that is there is still good. Before its end it is asked for once more, and at once when
+                        // something else again was wanted meanwhile.
+                        Err(NoTicket::Never) if now < renew_at => if wanted != *self.wanted.borrow() { now } else { renew_at },
                         Err(NoTicket::Never) => return Served::Refused,
-                        Err(NoTicket::NotYet | NoTicket::Later) => Instant::now() + self.policy.connection.refresh_retry,
+                        Err(NoTicket::NotYet | NoTicket::Later) => now + self.policy.connection.refresh_retry,
                     };
                 }
                 slot = out.reserve(), if ping_due || turn.is_some() => {
@@ -507,6 +550,11 @@ impl Task {
                 () = async { sleep_until(quiet_at.expect("set")).await }, if quiet_at.is_some() => {}
             }
         }
+    }
+
+    /// Something else has to stand in the ticket than in the newest one.
+    fn is_outdated(&self) -> bool {
+        self.has != *self.wanted.borrow()
     }
 
     /// How long until a new ticket is fetched; never at once again, however short the server makes them.

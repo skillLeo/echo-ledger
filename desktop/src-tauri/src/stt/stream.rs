@@ -22,6 +22,7 @@ use super::protocol::{
     elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs, provider_error_text,
 };
 use super::resume::{Due, NOT_RESUMED_ERROR, Read, Resume, ResumeTiming, Resumed};
+use super::sounds::{self, Sounds};
 use crate::net::models::Grant;
 use crate::net::pinning::public_tls_config;
 
@@ -250,11 +251,6 @@ impl SessionOptions {
         Self { resume, ..self }
     }
 
-    /// Whether audio may go to the provider now.
-    fn audio_open(&self) -> bool {
-        self.audio.as_ref().is_none_or(|gate| gate.load(std::sync::atomic::Ordering::SeqCst))
-    }
-
     /// The options for a token's use case (pure): `dictation` keeps its first words, everything else is live.
     pub fn for_use_case(use_case: &str) -> Self {
         if use_case == "dictation" { Self::DICTATION } else { Self::LIVE }
@@ -300,16 +296,20 @@ pub async fn run_session_with_usage(
 /// and opens again before anything is said; with none it ends as a dropped connection ([`TOKEN_RAN_OUT_ERROR`]).
 pub async fn run_session_into(
     grant: Grant,
-    mut pcm: UnboundedReceiver<Vec<u8>>,
+    pcm: UnboundedReceiver<Vec<u8>>,
     stop: watch::Receiver<bool>,
     on_event: impl Fn(SttEvent) + Send + 'static,
     options: SessionOptions,
     usage: &mut SessionUsage,
 ) -> Result<(), String> {
+    let mut sounds = Sounds::new(pcm, options.audio.clone(), options.words);
     let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let on_event = {
-        let started = started.clone();
-        move |event: SttEvent| {
+        let (started, clock) = (started.clone(), options.words.then(|| sounds.clock()));
+        move |mut event: SttEvent| {
+            if let Some(clock) = &clock {
+                sounds::place(clock, &mut event);
+            }
             if matches!(event, SttEvent::Started) {
                 started.store(true, std::sync::atomic::Ordering::SeqCst);
             }
@@ -319,7 +319,8 @@ pub async fn run_session_into(
     let mut grant = grant;
     let mut asked_again = false;
     loop {
-        let result = run_grant(&grant, &mut pcm, stop.clone(), &on_event, options.clone(), usage).await;
+        sounds.begin();
+        let result = run_grant(&grant, &mut sounds, stop.clone(), &on_event, options.clone(), usage).await;
         let Err(error) = &result else { return result };
         // Only a stream that never started, whose token's time to open has passed, and that is still wanted.
         if started.load(std::sync::atomic::Ordering::SeqCst) || !ran_out(grant.redeem_by.as_deref(), chrono::Utc::now()) || *stop.borrow() {
@@ -343,7 +344,7 @@ pub async fn run_session_into(
 /// One grant's socket: connect, stream until a stop or the provider's end, its usage written on every way out.
 async fn run_grant(
     grant: &Grant,
-    pcm: &mut UnboundedReceiver<Vec<u8>>,
+    sounds: &mut Sounds,
     stop: watch::Receiver<bool>,
     on_event: &(impl Fn(SttEvent) + Send + 'static),
     options: SessionOptions,
@@ -383,7 +384,7 @@ async fn run_grant(
     let mut provider_seconds: Option<u64> = None;
     // The provider bills open time: the grant's limit counts from here, and ends the socket as a stop does.
     let (stop, limit_hit) = stop_at_limit(stop, session_limit(protocol, grant.max_session_seconds));
-    let result = stream_socket(ws, grant, protocol, pcm, stop, on_event, options, resume, &mut provider_seconds).await;
+    let result = stream_socket(ws, grant, protocol, sounds, stop, on_event, options, resume, &mut provider_seconds).await;
     usage.open_ms = (connected.elapsed().as_millis() as u64).max(1);
     usage.provider_session_s = provider_seconds;
     // At its limit the run has dropped (its user asks for a new token, as after AssemblyAI's own end there).
@@ -460,7 +461,7 @@ async fn stream_socket(
     ws: Socket,
     grant: &Grant,
     protocol: Protocol,
-    pcm: &mut UnboundedReceiver<Vec<u8>>,
+    sounds: &mut Sounds,
     mut stop: watch::Receiver<bool>,
     on_event: &(impl Fn(SttEvent) + Send + 'static),
     options: SessionOptions,
@@ -513,7 +514,7 @@ async fn stream_socket(
 
     loop {
         // The connection dropped under a stream that goes on: its next one, and what the last one didn't bring. The sound
-        // of the meantime waits in `pcm`.
+        // of the meantime waits in `sounds`.
         if tx.lost {
             rx = tx.go_on(&stop, terminate_deadline).await.ok_or(NOT_RESUMED_ERROR)?;
             continue;
@@ -523,10 +524,8 @@ async fn stream_socket(
                 if changed.is_err() || *stop.borrow() {
                     terminating = true;
                     // What was said while the connection was gone is still on its way here.
-                    while tx.goes_on() && let Ok(bytes) = pcm.try_recv() {
-                        if options.audio_open() {
-                            pending.extend_from_slice(&bytes);
-                        }
+                    if tx.goes_on() {
+                        pending.extend(sounds.waiting().await.into_iter().flatten());
                     }
                     if started {
                         let _ = flush_remainder(&mut tx, protocol, &mut pending, frame_bytes).await;
@@ -659,10 +658,9 @@ async fn stream_socket(
                     Some(Err(e)) => return Err(format!("websocket: {e}")),
                 }
             }
-            audio = pcm.recv(), if !terminating => {
+            // While no feature listens the audio stays on this computer (KeepAlive keeps the session).
+            audio = sounds.recv(), if !terminating => {
                 match audio {
-                    // No feature listens: the audio stays on this computer (KeepAlive keeps the session).
-                    Some(_) if !options.audio_open() => {}
                     Some(bytes) => {
                         pending.extend_from_slice(&bytes);
                         if started {
@@ -676,6 +674,7 @@ async fn stream_socket(
                         } else if pending.len() > max_buffer {
                             let excess = pending.len() - max_buffer;
                             pending.drain(..excess);
+                            sounds.skip(excess);
                         }
                     }
                     None => {

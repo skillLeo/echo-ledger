@@ -457,6 +457,66 @@ describe("in a low window", () => {
   });
 });
 
+describe("when the suggested answers of the call are used up", () => {
+  const used: CallState = { ...state, sentences: "off", sentences_why: "used_up" };
+  const WORDS = { en: "Suggested answers are used up for this call. Captions and checks go on.", ar: "نفدت الردود المقترحة لهذه المكالمة. الترجمة والتنبيهات مستمرة.", ur: "اس کال کے تجویز کردہ جواب ختم ہو گئے ہیں۔ ترجمہ اور تنبیہات جاری ہیں۔" };
+  const place = () => document.querySelector(".mds-place--say, .mds-over")!;
+
+  it("says it calmly in the person's language, in place of the field and the button", () => {
+    for (const lang of LANGS) {
+      for (const as of ["cards", "row", "stack"] as const) {
+        const { rerender } = draw({ lang, as, actions: all() });
+        if (as === "row") fireEvent.click(button(word("L.whatT", lang)));
+        expect(within(place() as HTMLElement).getByRole("textbox"), `${lang} ${as}`).toBeTruthy();
+        rerender(strip({ lang, as, actions: all(), call: { state: used } }));
+        expect(place().querySelector("section")!.textContent, `${lang} ${as}`).toBe(word("L.whatT", lang) + WORDS[lang]);
+        // Nothing to press or to write that would wait, no alarm, and nothing to buy.
+        expect(place().querySelectorAll("input, button, [role=alert], a, [data-tone]").length, `${lang} ${as}`).toBe(0);
+        cleanup();
+      }
+    }
+  });
+
+  it("is told to a screen reader once, also while the last sentence still stands there", () => {
+    const { rerender } = draw({ call: { state, say } });
+    const told = () => screen.getAllByRole("status").map((el) => el.textContent).filter((text) => text?.includes("used up"));
+    expect(told()).toEqual([]);
+    rerender(strip({ call: { state: used, say } }));
+    const said = word("strip.usedUp", "en");
+    expect(told()).toEqual([said]);
+    expect(text()).toContain("Shall we keep fifty percent?");
+    const [node] = screen.getAllByRole("status").filter((el) => el.textContent === said);
+    // Nothing that changes later says it again: another message, checks that stop for a moment, a pause.
+    for (const change of [{ wall: "2026-12-25T11:12:00+03:00" }, { checks: "paused" }, { state: "paused" }] as Partial<CallState>[]) {
+      rerender(strip({ call: { state: { ...used, ...change } } }));
+      expect(told()).toEqual([said]);
+    }
+    expect(node.isConnected).toBe(true);
+  });
+
+  it("gives the reason on the button for another sentence", () => {
+    draw({ call: { state: used, say }, actions: { ...all(), onAnother: null } });
+    const again = button("Say it another way");
+    expect([again.getAttribute("aria-disabled"), document.getElementById(again.getAttribute("aria-describedby")!)!.textContent]).toEqual(["true", "Suggested answers are used up for this call."]);
+  });
+
+  it("says that captions and checks go on only while they do, and nothing of it once the call is over", () => {
+    const says = (change: Partial<CallState>) => { draw({ call: { state: { ...used, ...change }, say: change.state ? say : undefined } }); const is = [text().includes("used up"), text().includes("Captions and checks go on")]; cleanup(); return is; };
+    expect([says({}), says({ checks: "paused" }), says({ captions: "off" }), says({ captions: "reconnecting" }), says({ state: "paused" })]).toEqual([[true, true], [true, false], [true, false], [true, true], [true, false]]);
+    expect([says({ state: "after" }), says({ state: "ended" })]).toEqual([[false, false], [false, false]]);
+    // Off for another reason: these words would be wrong.
+    expect(says({ sentences_why: undefined })).toEqual([false, false]);
+    expect(says({ sentences: "on" })).toEqual([false, false]);
+  });
+
+  it("keeps the keyboard at its place when the field goes", () => {
+    const { rerender } = draw({ actions: all() });
+    screen.getByRole("textbox").focus();
+    rerender(strip({ actions: all(), call: { state: used } }));
+    expect(document.activeElement).toBe(place());
+  });
+});
+
 it("tells a screen reader the card and the sentence, each once, without the buttons", () => {
   const { rerender } = draw({ call: { state, card: cardOf(1) } });
   const told = () => screen.getAllByRole("status").map((el) => el.textContent);

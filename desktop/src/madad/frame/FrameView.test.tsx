@@ -47,6 +47,26 @@ describe("the call window's frame", () => {
     expect(strip()).toBe(false);
   });
 
+  it("keeps the keyboard when the call begins while somebody writes on the page before it, and takes it from no other place", () => {
+    const page = <label>Goal<input /></label>;
+    const lines = <><div role="region" aria-label="You" tabIndex={0} /><div role="region" aria-label="James" tabIndex={0} /></>;
+    const { rerender } = draw({ moment: "before", children: page });
+    screen.getByLabelText("Goal").focus();
+    rerender(<FrameView {...base} moment="live">{lines}</FrameView>);
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "James" }));
+    // The page of the next call: nobody wrote in it.
+    rerender(<FrameView {...base} moment="before">{page}</FrameView>);
+    const adjust = button("Languages");
+    adjust.focus();
+    rerender(<FrameView {...base} moment="live">{lines}</FrameView>);
+    expect(document.activeElement).toBe(button("Languages"));
+    // Nothing to stand at yet: the middle itself.
+    rerender(<FrameView {...base} moment="before">{page}</FrameView>);
+    screen.getByLabelText("Goal").focus();
+    rerender(<FrameView {...base} moment="live"><p>nothing yet</p></FrameView>);
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
   it("says why the call cannot start, before it says that a press does nothing yet, and starts nothing", () => {
     const onAction = vi.fn();
     const start = () => button("Start");

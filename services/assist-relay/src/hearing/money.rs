@@ -748,6 +748,7 @@ mod tests {
                 cached_input_tokens: 7 * n,
                 cache_write_tokens: n,
                 output_tokens: n / 2,
+                ..Usage::default()
             };
             match n % 5 {
                 0 => {

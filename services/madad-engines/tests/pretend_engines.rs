@@ -20,6 +20,8 @@ use tokio::task::JoinSet;
 /// The loudness of the tone that `clip` makes: the row of an answer finds the clip by it.
 const TONE: u32 = 400;
 const SAID: &str = "we agreed on Sunday";
+/// Longer than anything here takes. Without it a program that never answers would hold the whole run.
+const PATIENCE: Duration = Duration::from_secs(30);
 
 struct Case {
     /// In the registry, and in the pretend engines.
@@ -70,11 +72,18 @@ impl Pretend {
                 return None;
             }
         };
-        let mut line = String::new();
-        BufReader::new(program.stdout.take().unwrap()).read_line(&mut line).unwrap();
-        let ready: Value = serde_json::from_str(&line).expect("the pretend engines say when they are ready (Node 22 or newer)");
-        let port = u16::try_from(ready["port"].as_u64().unwrap()).unwrap();
-        let pretend = Pretend { program, port, http: reqwest::Client::builder().no_proxy().build().unwrap() };
+        let mut told = BufReader::new(program.stdout.take().unwrap());
+        let http = reqwest::Client::builder().no_proxy().timeout(PATIENCE).build().unwrap();
+        // From here on the program ends with this value, also when it never says a word.
+        let mut pretend = Pretend { program, port: 0, http };
+        let first_line = tokio::task::spawn_blocking(move || {
+            let mut line = String::new();
+            told.read_line(&mut line).map(|_| line)
+        });
+        let line = tokio::time::timeout(PATIENCE, first_line).await.expect("the pretend engines never said that they are ready");
+        let ready: Value =
+            serde_json::from_str(&line.unwrap().unwrap()).expect("the pretend engines say when they are ready (Node 22 or newer)");
+        pretend.port = u16::try_from(ready["port"].as_u64().unwrap()).unwrap();
         pretend.own("PUT", "answers", &answers).await;
         Some(pretend)
     }
@@ -126,11 +135,30 @@ fn within(ms: u64) -> Settings {
     Settings { timeout_ms: Some(ms), ..patient() }
 }
 
-/// No error says the key or a heard word.
-fn is_discreet(error: &EngineError) {
+/// No error says the key or a word of the question or of the answer.
+fn is_discreet(error: &EngineError, words: &[&str]) {
     let told = format!("{error} {error:?}");
-    for secret in [KEY, SAID, "Sunday", "Khalid"] {
+    for secret in words.iter().chain(&[KEY]) {
         assert!(!told.contains(secret), "{told}");
+    }
+}
+
+/// Every way in which a company says no.
+const FAULTS: [&str; 7] = ["no-key", "no-money", "busy", "down", "broken", "gone", "repeats"];
+
+/// Whether this is the error that belongs to the fault.
+fn fits(fault: &str, error: &EngineError) -> bool {
+    match fault {
+        "no-key" => *error == EngineError::Auth,
+        "busy" => matches!(error, EngineError::RateLimited { .. }),
+        "broken" => *error == EngineError::BadAnswer,
+        "gone" => *error == EngineError::Network,
+        "repeats" => matches!(error, EngineError::Refused(_)),
+        // A 503 that says when to come back is a "too many", not a plain "down".
+        "down" => matches!(error, EngineError::Refused(_) | EngineError::RateLimited { retry_after: Some(_) }),
+        // What a vendor sends for an empty account differs: 402, 403, 429 or 400.
+        "no-money" => matches!(error, EngineError::Refused(_) | EngineError::Auth | EngineError::RateLimited { .. }),
+        _ => false,
     }
 }
 
@@ -223,23 +251,12 @@ async fn every_engine_survives_every_fault() {
         let ask = Ask::new(language, &names);
         let sound = clip(1_200);
         let mut problems = Vec::new();
-        for fault in ["no-key", "no-money", "busy", "down", "broken", "gone", "repeats"] {
+        for fault in FAULTS {
             pretend.fail(plays, fault, json!({})).await;
             // Each fault meets an engine of its own: one that was told "too many" rests and asks nobody for a while.
             let error = engine_at(pretend.port, id, &patient()).hear(&sound, &ask).await.expect_err(fault);
-            is_discreet(&error);
-            let fits = match fault {
-                "no-key" => error == EngineError::Auth,
-                "busy" => matches!(error, EngineError::RateLimited { .. }),
-                "broken" => error == EngineError::BadAnswer,
-                "gone" => error == EngineError::Network,
-                "repeats" => matches!(error, EngineError::Refused(_)),
-                // A 503 that says when to come back is a "too many", not a plain "down".
-                "down" => matches!(error, EngineError::Refused(_) | EngineError::RateLimited { retry_after: Some(_) }),
-                // What a vendor sends for an empty account differs: 402, 403, 429 or 400.
-                _ => matches!(error, EngineError::Refused(_) | EngineError::Auth | EngineError::RateLimited { .. }),
-            };
-            if !fits {
+            is_discreet(&error, &[SAID, "Sunday", "Khalid"]);
+            if !fits(fault, &error) {
                 problems.push(format!("{fault}: {error:?}"));
             }
         }
@@ -305,12 +322,23 @@ async fn every_judge_decides_by_the_sound_and_leaves_nothing_behind() {
             let choice = choice().await;
             assert!(matches!(choice, Ok(Choice::CannotTell | Choice::Other(_))), "{id}, {fault}: {choice:?}");
         }
-        for fault in ["no-key", "no-money", "busy", "down", "broken", "gone", "repeats"] {
+        let mut problems = Vec::new();
+        for fault in FAULTS {
             pretend.fail(id, fault, json!({})).await;
-            is_discreet(&choice().await.expect_err(fault));
+            // A judge of its own for each, as for the engines.
+            let error = judge_at(pretend.port, id, &patient()).decide(&sound, &ask).await.expect_err(fault);
+            is_discreet(&error, &[ask.sentence, ask.a, ask.b]);
+            if !fits(fault, &error) {
+                problems.push(format!("{fault}: {error:?}"));
+            }
         }
-        pretend.fail(id, "never", json!({})).await;
-        let hurried = judge_at(pretend.port, id, &within(700));
-        assert_eq!(hurried.decide(&sound, &ask).await.expect_err("never"), EngineError::Timeout, "{id}");
+        for fault in ["never", "stalls"] {
+            pretend.fail(id, fault, json!({})).await;
+            let error = judge_at(pretend.port, id, &within(700)).decide(&sound, &ask).await.expect_err(fault);
+            if error != EngineError::Timeout {
+                problems.push(format!("{fault}: {error:?}"));
+            }
+        }
+        assert!(problems.is_empty(), "{id}: {problems:#?}");
     }
 }

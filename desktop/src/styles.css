@@ -1934,6 +1934,18 @@ button.state-main:hover { background: var(--surface-3); }
 .approved { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-4) 0; text-align: center; }
 .approved p { margin: 0; }
 .approved-mark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--success) 16%, var(--surface)); color: var(--success); }
+/* The upgrade sheet right to left: its lines start on the right, and what stands on the left in English (a heading's indent,
+   a row's line, the progress's line, a receipt's ×) stands on the right or its other side. English is as it was. */
+[dir="rtl"] .flow-sheet :is(.plan-radio, .set-row, .request-head) { text-align: right; }
+[dir="rtl"] .flow-head { padding-left: var(--space-3); padding-right: var(--space-5); }
+[dir="rtl"] .flow-body .set-head { margin-left: 0; margin-right: var(--space-4); }
+[dir="rtl"] .flow-body .set-row::before { left: 0; right: var(--space-4); }
+[dir="rtl"] .timeline-step:not(:last-child)::before { left: auto; right: 9px; }
+[dir="rtl"] .receipt-remove { left: 4px; right: auto; }
+/* In Urdu its words have the line Nastaliq needs, and its small lines the size, as the new design's captions. */
+:lang(ur) .flow-sheet, :lang(ur) .flow-sheet .input { line-height: 2; }
+:lang(ur) .flow-sheet :is(.small, .set-sub, .set-head, .set-foot, .set-tag, label.field) { font-size: var(--el-text-urdu-caption-size, 14px); line-height: var(--el-text-urdu-caption-line, 28px); }
+:lang(ur) .flow-sheet .set-tag { height: auto; min-height: 22px; }
 .confirm-sheet { width: min(420px, 100%); }
 
 /* The avatar menu's header and Appearance switch; the palette's field and groups. */

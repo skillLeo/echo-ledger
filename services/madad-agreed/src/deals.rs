@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use madad_core::text::tokens;
-use madad_record::input::{Away, FromChecks, MadeFrom, Reason};
+use madad_record::input::{Away, FromChecks, FromDeal, MadeFrom, Reason};
 use madad_record::record::{
     Agreed, AgreedItem, AgreedState as State, CallState, Card, CardLevel, Checks, Deal, Line,
     Names, Offer, OfferState, Proof, Side, Topic, Why, Worth,
@@ -18,12 +18,18 @@ use crate::lines::{Lines, Place, fact_in_use, is_open};
 use crate::proof::{by_hand, place, sentence, whole};
 use crate::value::{is_whole, same, stands};
 use crate::words;
-use crate::{FilePoint, News, Now, Out, ReadPoint, Said};
+use crate::{Changed, FilePoint, KnownPoint, News, Now, Out, ReadPoint, Said};
 
 /// What the same side says within this time after its yes belongs to the yes: "Yes." "But only with the app."
 const TAIL_MS: u64 = 4_000;
 /// As long as they go on without a break it still belongs to it, but not for more than so many lines.
 const TAIL_LINES: usize = 3;
+/// More points than this, or a higher number, is no deal of a call.
+const MOST_KNOWN: usize = 64;
+const HIGHEST: u32 = 10_000;
+/// The server takes no longer name of a topic, and no longer id.
+const LONGEST_NAME: usize = 80;
+const LONGEST_ID: usize = 40;
 
 /// What happens to the deal of the call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,8 +84,10 @@ pub fn next(from: State, event: Event) -> Option<State> {
 struct Point {
     id: String,
     topic: Topic,
+    /// How often both sides agreed on it. It only grows: a reader drops what has a lower one, also when a yes was taken back.
+    version: u32,
     from_file: bool,
-    file_deal: Option<(u32, Deal)>,
+    file_deal: Option<Deal>,
     file_offer: Option<Offer>,
     /// The agreements of this call about it, the newest last.
     made: Vec<Made>,
@@ -87,11 +95,15 @@ struct Point {
     shown: Option<Source>,
     /// Our user took it out. Only what is said later brings it back.
     removed_ms: Option<u64>,
+    /// What was said before this moment is history: both agreed on something newer, and not in front of us.
+    known_ms: Option<u64>,
 }
+
+/// The deal as the readers have it, which points they keep, and which topics the server keeps.
+type Sent = (Agreed, Vec<String>, Vec<Topic>);
 
 struct Made {
     round: u32,
-    version: u32,
     /// What was said before this moment is history.
     after_ms: u64,
 }
@@ -173,12 +185,15 @@ pub struct Deals {
     /// What the sides said, by point and line.
     said: BTreeMap<(usize, String), Kept>,
     points: Vec<Point>,
+    /// The points of the deal as the app has it that are not from here ([`Deals::goes_on`]).
+    known: Vec<KnownPoint>,
+    /// Those of them that the server has with an older value: our user confirmed a newer one by hand while this relay was away.
+    outdated: BTreeSet<String>,
     open: Option<Round>,
     closed: Vec<Closed>,
     last_point: u32,
     last_round: u32,
-    /// The deal as the readers have it.
-    sent: Agreed,
+    sent: Sent,
     /// The green card that is out.
     green: Option<String>,
 }
@@ -204,16 +219,22 @@ impl Deals {
             lines: Lines::default(),
             said: BTreeMap::new(),
             points: Vec::new(),
+            known: Vec::new(),
+            outdated: BTreeSet::new(),
             open: None,
             closed: Vec::new(),
             last_point: 0,
             last_round: 0,
-            sent: Agreed {
-                state: State::None,
-                agreed_at: None,
-                file_id: None,
-                items: Vec::new(),
-            },
+            sent: (
+                Agreed {
+                    state: State::None,
+                    agreed_at: None,
+                    file_id: None,
+                    items: Vec::new(),
+                },
+                Vec::new(),
+                Vec::new(),
+            ),
             green: None,
         }
     }
@@ -236,6 +257,8 @@ impl Deals {
             if old.is_some() {
                 self.said.clear();
                 self.points.clear();
+                self.known.clear();
+                self.outdated.clear();
                 self.closed.clear();
                 self.go(Event::OtherFile, Reason::FileChanged, &mut out);
             }
@@ -258,16 +281,116 @@ impl Deals {
         } in points
         {
             let k = self.point_or_new(&topic);
+            // What both agreed on later is not in it, or nobody here can tell.
+            let is_known = self.is_known(k);
             let point = &mut self.points[k];
             point.from_file = true;
-            point.file_deal = deal
-                .filter(|deal| !deal.proof.is_empty() && is_whole(&deal.value))
-                .map(|deal| (version, deal));
+            point.version = point.version.max(version);
+            point.file_deal =
+                deal.filter(|deal| !is_known && !deal.proof.is_empty() && is_whole(&deal.value));
             point.file_offer =
                 offer.filter(|offer| !offer.proof.is_empty() && is_whole(&offer.value));
         }
         self.settle(now, Reason::FactChanged, &mut out);
         out
+    }
+
+    /// The deal as the app has it, for the file that is open. What is from here changes nothing. A point is not from here when
+    /// both agreed on it before this relay was there, or when our user confirmed their yes by hand while it was away. Then the
+    /// readers keep what they have of it, and what is said from now on is counted on from there.
+    ///
+    /// An app can say anything here. So it says which points there are, and nothing of it is a value, a state or a yes.
+    pub fn goes_on(&mut self, now: Now, points: Vec<KnownPoint>) -> Vec<Out> {
+        let mut out = Vec::new();
+        if self.file_id.is_none() {
+            return out;
+        }
+        let mut is_new = false;
+        for known in points {
+            let n = known.id.strip_prefix("ag-").and_then(|n| n.parse().ok());
+            let Some(n) = n.filter(|n| (1..=HIGHEST).contains(n) && known.version <= HIGHEST)
+            else {
+                continue;
+            };
+            is_new |= self.know(now, n, known);
+        }
+        if !is_new {
+            return out;
+        }
+        let is_known = |offered: &Offered| self.is_known(offered.point);
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|round| round.frozen.iter().any(is_known))
+        {
+            self.go(Event::PointChanged, Reason::FactChanged, &mut out);
+        }
+        self.settle(now, Reason::FactChanged, &mut out);
+        out
+    }
+
+    /// Whether this says something new about the point.
+    fn know(&mut self, now: Now, n: u32, known: KnownPoint) -> bool {
+        if let Some(old) = self.known.iter_mut().find(|old| old.id == known.id) {
+            let is_later = known.version > old.version;
+            if is_later {
+                old.version = known.version;
+                self.outdated.insert(known.id.clone());
+                let point = self.points.iter_mut().find(|point| point.id == known.id);
+                if let Some(point) = point {
+                    (point.version, point.known_ms) = (known.version, Some(now.ms));
+                }
+            }
+            return is_later;
+        }
+        let Topic { id, names } = &known.topic;
+        let names = [&names.en, &names.ar, &names.ur];
+        if self.known.len() >= MOST_KNOWN
+            || id.chars().count() > LONGEST_ID
+            || names.iter().any(|name| name.chars().count() > LONGEST_NAME)
+        {
+            return false;
+        }
+        // A topic that came up in the call may have become one of the file since.
+        let is_it = |point: &Point| {
+            let is_named = point.topic.id == known.topic.id || is_of_call(&known.topic);
+            point.id == known.id && is_named
+        };
+        let k = self.points.iter().position(is_it).or_else(|| {
+            let mut points = self.points.iter();
+            points.position(|point| is_same_topic(&point.topic, &known.topic))
+        });
+        let is_ours = k.is_some_and(|k| {
+            let point = &self.points[k];
+            point.id == known.id && point.version >= known.version
+        });
+        if is_ours {
+            return false;
+        }
+        self.last_point = self.last_point.max(n);
+        // The app calls it so, and our user takes it out by that name.
+        let is_other = |(j, point): &(usize, &mut Point)| Some(*j) != k && point.id == known.id;
+        for (_, point) in self.points.iter_mut().enumerate().filter(is_other) {
+            self.last_point += 1;
+            point.id = format!("ag-{}", self.last_point);
+        }
+        if let Some(k) = k {
+            let point = &mut self.points[k];
+            (point.id, point.version) = (known.id.clone(), known.version);
+            (point.file_deal, point.file_offer, point.shown) = (None, None, None);
+            if !std::mem::take(&mut point.made).is_empty() {
+                self.outdated.insert(known.id.clone());
+            }
+            point.known_ms = Some(now.ms);
+        }
+        self.known.push(known);
+        true
+    }
+
+    /// Whether the readers know more of this point than there is here.
+    fn is_known(&self, k: usize) -> bool {
+        let id = &self.points[k].id;
+        self.known.iter().any(|known| known.id == *id)
     }
 
     /// What one step of the checks gave out, all of it together: a line that is taken back and given again changes nothing.
@@ -408,13 +531,19 @@ impl Deals {
     /// `agreed.remove`: takes a point out. It comes back when somebody says a value for it later.
     pub fn remove(&mut self, now: Now, item_id: &str) -> Vec<Out> {
         let mut out = Vec::new();
-        if let Some(point) = self.points.iter_mut().find(|point| point.id == item_id) {
+        let count = self.known.len();
+        self.known.retain(|known| known.id != item_id);
+        let is_known = self.known.len() < count;
+        let point = self.points.iter_mut().find(|point| point.id == item_id);
+        if let Some(point) = point {
             point.removed_ms = Some(now.ms);
             (point.file_deal, point.file_offer, point.shown) = (None, None, None);
             if !std::mem::take(&mut point.made).is_empty() {
                 self.take_card(Reason::Closed, &mut out);
             }
             self.settle(now, Reason::FactChanged, &mut out);
+        } else if is_known {
+            self.settle(now, Reason::Closed, &mut out);
         }
         out
     }
@@ -528,14 +657,14 @@ impl Deals {
             Yes::ByHand { ms, .. } => *ms,
         };
         for offered in &round.frozen {
-            let version = self.version(offered.point) + 1;
             let point = &mut self.points[offered.point];
+            point.version += 1;
             point.made.push(Made {
                 round: round.id,
-                version,
                 after_ms,
             });
             point.shown = None;
+            self.known.retain(|known| known.id != point.id);
         }
         self.closed.push(Closed {
             round,
@@ -575,22 +704,45 @@ impl Deals {
                 && share_a_name(&point.topic.names, &topic.names)
         };
         let k = self.points.iter().position(is_it)?;
-        self.points[k].topic = topic.clone();
+        let mut known = self.known.iter();
+        let known = known.position(|known| is_same_topic(&known.topic, topic));
+        let point = &mut self.points[k];
+        point.topic = topic.clone();
+        if let Some(j) = known {
+            (point.id, point.version) = (self.known[j].id.clone(), self.known[j].version);
+            // Agreed on here since: that is newer than what the app had when this relay began.
+            if !point.made.is_empty() {
+                point.version += 1;
+                self.known.remove(j);
+            }
+        }
         Some(k)
     }
 
     fn point_or_new(&mut self, topic: &Topic) -> usize {
         self.point_of(topic).unwrap_or_else(|| {
-            self.last_point += 1;
+            let known = self
+                .known
+                .iter()
+                .find(|known| is_same_topic(&known.topic, topic));
+            let (id, version) = known.map_or_else(
+                || {
+                    self.last_point += 1;
+                    (format!("ag-{}", self.last_point), 0)
+                },
+                |known| (known.id.clone(), known.version),
+            );
             self.points.push(Point {
-                id: format!("ag-{}", self.last_point),
+                id,
                 topic: topic.clone(),
+                version,
                 from_file: false,
                 file_deal: None,
                 file_offer: None,
                 made: Vec::new(),
                 shown: None,
                 removed_ms: None,
+                known_ms: None,
             });
             self.points.len() - 1
         })
@@ -610,7 +762,8 @@ impl Deals {
             .made
             .last()
             .map(|made| made.after_ms)
-            .max(point.removed_ms);
+            .max(point.removed_ms)
+            .max(point.known_ms);
         let counts = |(at_ms, said): &(u64, &Said)| {
             side.is_none_or(|side| said.side == side) && after.is_none_or(|after| *at_ms > after)
         };
@@ -700,17 +853,6 @@ impl Deals {
             || self.newest(k).is_some()
     }
 
-    fn version(&self, k: usize) -> u32 {
-        let point = &self.points[k];
-        let of_file = || point.file_deal.as_ref().map(|(version, _)| *version);
-        point
-            .made
-            .last()
-            .map(|made| made.version)
-            .or_else(of_file)
-            .unwrap_or(0)
-    }
-
     fn closed_as(&self, round: u32) -> Option<&Closed> {
         // Every new one has a higher number.
         let k = self
@@ -723,7 +865,7 @@ impl Deals {
     fn deal_value(&self, k: usize) -> Option<&Worth> {
         let point = &self.points[k];
         let Some(made) = point.made.last() else {
-            return point.file_deal.as_ref().map(|(_, deal)| &deal.value);
+            return point.file_deal.as_ref().map(|deal| &deal.value);
         };
         let closed = self.closed_as(made.round)?;
         closed
@@ -927,20 +1069,36 @@ impl Deals {
         if self.state != State::Agreed {
             self.take_card(reason, out);
         }
-        let is_empty = |deal: &Agreed| deal.state == State::None && deal.items.is_empty();
-        if item == self.sent || (is_empty(&item) && is_empty(&self.sent)) {
+        let keeps: Vec<String> = self.known.iter().map(|known| known.id.clone()).collect();
+        let is_there =
+            |known: &&KnownPoint| known.version > 0 && !self.outdated.contains(&known.id);
+        let before = self.known.iter().filter(is_there);
+        let before: Vec<Topic> = before.map(|known| known.topic.clone()).collect();
+        let is_empty = |(deal, keeps, _): &Sent| {
+            deal.state == State::None && deal.items.is_empty() && keeps.is_empty()
+        };
+        let whole = (item, keeps, before);
+        if whole == self.sent || (is_empty(&whole) && is_empty(&self.sent)) {
             return;
         }
-        self.sent = item.clone();
+        self.sent = whole.clone();
+        let (item, keeps, before) = whole;
         let proof = item.items.iter().flat_map(|item| {
             item.deal
                 .iter()
                 .flat_map(|deal| &deal.proof)
                 .chain(item.offer.iter().flat_map(|offer| &offer.proof))
         });
-        out.push(Out::Changed(FromChecks {
-            made_from: self.made_from(proof),
-            item,
+        let made_from = self.made_from(proof);
+        let made = self.points.iter().filter(|point| !point.made.is_empty());
+        out.push(Out::Changed(Changed {
+            made_here: made.map(|point| point.id.clone()).collect(),
+            before,
+            deal: FromDeal {
+                made_from,
+                item,
+                keeps,
+            },
         }));
     }
 
@@ -948,7 +1106,7 @@ impl Deals {
         let mut deals: Vec<Option<Deal>> = self
             .points
             .iter()
-            .map(|point| point.file_deal.as_ref().map(|(_, deal)| deal.clone()))
+            .map(|point| point.file_deal.clone())
             .collect();
         let is_last = |k: usize, round: &Round| {
             self.points[k]
@@ -1025,10 +1183,16 @@ impl Deals {
             .enumerate()
             .filter(|(k, _)| self.is_there(*k))
         {
-            let Point { id, topic, .. } = &self.points[k];
+            // Nothing new was said about it, so it stays as the readers have it.
+            if offer.is_none() && self.is_known(k) {
+                continue;
+            }
+            let Point {
+                id, topic, version, ..
+            } = &self.points[k];
             items.push(AgreedItem {
                 id: id.clone(),
-                version: self.version(k),
+                version: *version,
                 topic: topic.clone(),
                 deal,
                 offer,
@@ -1228,6 +1392,11 @@ fn why_of(proof: &Proof) -> Option<Why> {
 /// A topic that came up in this call has the id "c-1", "c-2", … (docs/MADAD_PACK.md).
 fn is_of_call(topic: &Topic) -> bool {
     topic.id.starts_with("c-")
+}
+
+/// Of the file, that is: the number of a topic that came up in the call says nothing to another relay.
+fn is_same_topic(a: &Topic, b: &Topic) -> bool {
+    a.id == b.id && !is_of_call(a)
 }
 
 fn share_a_name(a: &Names, b: &Names) -> bool {

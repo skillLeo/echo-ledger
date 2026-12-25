@@ -91,15 +91,16 @@ export function ProofButton({ proof, lang, onHear, onOpen }: { proof: Proof | un
   return <Act look="tint" icon="play" label={`${word("L.hear", lang)}: ${proof.quote}`} reason={notYet(onHear, lang)} onPress={() => onHear?.(proof)}>{word("L.hear", lang)}</Act>;
 }
 
-/** Another sentence, and this one copied. A note for the user alone is nothing to say, so it has neither. */
-export function SayButtons({ say, lang, onAnother, onCopy }: { say: Say; lang: WindowLang } & Pick<StripActions, "onAnother" | "onCopy">) {
+/** Another sentence, and this one copied. A note for the user alone is nothing to say, so it has neither. `used`: no other one can come in
+ *  this call. */
+export function SayButtons({ say, lang, used, onAnother, onCopy }: { say: Say; lang: WindowLang; used?: boolean } & Pick<StripActions, "onAnother" | "onCopy">) {
   const [asked, ask] = usePressed(say.id, PRESS_AGAIN_MS);
   const [copied, copy] = usePressed(say.id, COPIED_MS);
   const { text } = say;
   if (!text) return null;
   return (
     <>
-      <IconButton icon="again" label={word("L.another", lang)} reason={notYet(onAnother, lang)} busy={asked} onPress={() => { if (asked) return; ask(); onAnother?.(say); }} />
+      <IconButton icon="again" label={word("L.another", lang)} reason={used ? word("strip.usedUp", lang) : notYet(onAnother, lang)} busy={asked} onPress={() => { if (asked) return; ask(); onAnother?.(say); }} />
       <Act look="outlined" tip="below" icon={copied ? "check" : "copy"} reason={notYet(onCopy, lang)} onPress={() => { copy(); onCopy?.(text); }}>{word(copied ? "strip.copied" : "strip.copy", lang)}</Act>
     </>
   );

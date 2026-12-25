@@ -101,8 +101,9 @@ relay also posts to the web server, signed, from its one address (`/api/internal
 text of every answer shown, the call's facts and its summary, and it fetches the providers every 10 minutes. With 50
 sessions answering about twice a minute that is about 200 PHP requests a minute on the shared hosting, under the
 internal limit of 3,000 a minute per address. **Not tested yet:** whether the hosting's PHP processes keep up with that
-next to the website's own traffic. Until it is, watch hPanel's CPU and process counts during the first busy hour, and
-the Call Assistant stats page (Admin → Usage) for refused sessions and dropped reports.
+next to the website's own traffic. Until it is, watch three things during the first busy hour: hPanel's CPU and process
+counts, the refused sessions under Admin → Settings → Storage → Monthly limit → **Live sessions given and refused**, and
+the relay's journal for `report_dropped` and `report_queue_full` (services/assist-relay/DEPLOY.md §12, check 5).
 
 ## Results
 

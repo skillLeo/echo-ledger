@@ -92,6 +92,58 @@ describe("what goes to WhatsApp", () => {
   });
 });
 
+describe("drawing it while somebody speaks", () => {
+  /** A canvas whose work takes as long as it did in the Mac's engine the first time, and a page that paints when it is let. */
+  function slowCanvas() {
+    const took = { clock: 0, painted: 0, longest: 0, texts: [] as string[] };
+    const works = (ms: number) => {
+      took.clock += ms;
+      took.longest = Math.max(took.longest, took.clock - took.painted);
+    };
+    const pen = new Proxy({} as Record<string, unknown>, {
+      get: (own, name) => {
+        if (name === "measureText") return (text: string) => { works(0.1); return { width: width(text) }; };
+        if (name === "fillText") return (text: string) => { works(7); took.texts.push(text); };
+        return own[name as string] ?? (() => undefined);
+      },
+    });
+    vi.spyOn(performance, "now").mockImplementation(() => took.clock);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(pen as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => { works(25); done(new Blob(["picture"])); });
+    vi.stubGlobal("Path2D", class {});
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => setTimeout(() => { took.painted = took.clock; run(took.clock); }));
+    const look = document.createElement("style");
+    look.textContent = `:root { ${["success-default", "success-soft", "warning-default", "warning-soft", "bg-surface", "border-default", "text-primary", "text-secondary"].map((name) => `--el-role-${name}: #123456;`).join(" ")} }`;
+    document.head.append(look);
+    return { took, end: () => look.remove() };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("lets the captions paint between its pieces: none is longer than its longest step", async () => {
+    const { took, end } = slowCanvas();
+    try {
+      const card = cardOf(agreed, "ar", "en")!;
+      expect(await drawCard(card)).toBeInstanceOf(Blob);
+      expect(took.texts).toHaveLength(placeCard(card, width).texts.length);
+      expect(took.clock).toBeGreaterThan(100);
+      expect(took.longest).toBeLessThan(26);
+    } finally {
+      end();
+    }
+  });
+
+  it("is drawn in a hidden window too, which paints nothing", async () => {
+    const { end } = slowCanvas();
+    try {
+      vi.stubGlobal("requestAnimationFrame", () => 0);
+      vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      expect(await drawCard(cardOf(agreed, "ar", "en")!)).toBeInstanceOf(Blob);
+    } finally {
+      end();
+    }
+  });
+});
+
 describe("where everything stands in the picture", () => {
   const long: Agreed = { ...agreed, items: agreed.items.map((item, n) => (n ? item : { ...item, topic: { id: "t", names: { en: "The new website for all three shops together with the blog and the newsletter", ar: "الموقع", ur: "ویب سائٹ" } } })) };
 

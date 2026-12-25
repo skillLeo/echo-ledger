@@ -22,26 +22,28 @@ export const SAVE_EVERY_MS = 4000;
 /** Then, and for what the client answers. */
 export const LOOK_EVERY_MS = 60_000;
 const OFTEN = 15;
-/** What to do in WhatsApp stands so long; after it, that the card was sent. */
+/** What to do in WhatsApp stands so long. */
 export const WENT_MS = 60_000;
-/** An address that nobody got is used for the next press, for so long. */
+/** An address that surely nobody got is used for the next press, for so long. */
 const KEPT_MS = 10 * 60_000;
 /** The address stands at the end of the message, so a very long name must not push it out. */
 const NAME_ROOM = 60;
 
-/** The newest thing known about the card, from the client's page. */
+/** The newest thing known about the card, from the client's page. The server knows that a link was made, and never whether it was sent. */
 export function pageAnswer({ page: { state, sent, first_yes, answers } }: SavedCard): PageAnswer | null {
   if (state === "taken_back" || state === "ended") return { state };
   if (state !== "open" || !sent) return null;
   const { version } = sent;
   const newest = answers.find((one) => one.version === version && (one.answer === "yes" || one.answer === "different"));
-  if (!newest) return { state: "sent", version, at: sent.at ?? "" };
+  if (!newest) return { state: "ready", version, at: sent.at ?? "" };
   if (newest.answer === "different") return { state: "different", version, at: newest.at, words: newest.words ?? "" };
   return { state: "yes", version, at: (first_yes?.version === version && first_yes.at) || newest.at };
 }
 
 /** One moment, however it is written. NaN when there is none, and that is no other moment's. */
 const second = (at: string | null | undefined) => Math.floor(Date.parse(at ?? "") / 1000);
+/** One version of one agreement: the next agreement of a call counts its versions from 1 again. */
+const versionOf = (agreement: string, version: number) => `${agreement} ${version}`;
 const dealOf = ({ items }: Agreed) => JSON.stringify(items.map(({ id, topic, deal }) => [id, topic.names, deal?.value]));
 
 function base64(file: Blob): Promise<string> {
@@ -130,9 +132,9 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
     return () => { gone = true; };
   }, [toDraw]);
 
-  /** What this window did with the card of a call, so that an answer that comes late never stands at the next call. `nobody`: an address
-   *  was made, and it reached nobody. */
-  const [did, setDid] = useState<{ of?: string; busy?: boolean; went?: CardToSend["went"]; nobody?: boolean }>({});
+  /** What this window did with the card of a call, so that an answer that comes late never stands at the next call. `shared`: the version
+   *  that the system said was shared (`versionOf`). */
+  const [did, setDid] = useState<{ of?: string; busy?: boolean; went?: CardToSend["went"]; shared?: string }>({});
   const mineNow = did.of === of ? did : {};
   const now = useRef(of);
   now.current = of;
@@ -152,12 +154,11 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
   const send = useCallback(async () => {
     if (!deal || !card || !toDraw) return;
     const { agreement, version, page } = card;
+    const { shared } = mineNow;
     // Taken before anything is waited for: the picture, the words and the link are of one deal.
     const pressed = deals.current;
     const picture = drawn.current.card === toDraw ? drawn.current.picture : drawCard(toDraw).catch(() => null);
-    // Somebody has an address from before.
-    const others = page.state === "open" && !mineNow.nobody;
-    tell({ busy: true, nobody: mineNow.nobody });
+    tell({ busy: true, shared });
     try {
       const last = kept.current;
       const url = last && last.agreement === agreement && last.version === version && page.state === "open" && Date.now() - last.at < KEPT_MS ? last.url : await api.madadCardLink(agreement, uuidV4());
@@ -168,12 +169,12 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
       const went = await api.madadCardShare({ picture: png, day: deal.agreed_at?.slice(0, 10) ?? null, text: hand.text });
       const cancelled = went.kind === "cancelled";
       if (!cancelled) kept.current = null;
-      tell({ went: cancelled ? null : went, nobody: cancelled && !others });
+      tell({ went: cancelled ? null : went, shared: went.kind === "shared" ? versionOf(agreement, version) : shared });
     } catch {
-      tell({ went: { kind: "failed" }, nobody: !others });
+      tell({ went: { kind: "failed" }, shared });
     }
     look.current();
-  }, [tell, deal, card, toDraw, mine, theirs, name, mineNow.nobody]);
+  }, [tell, deal, card, toDraw, mine, theirs, name, mineNow.shared]);
 
   const takeBack = useCallback(async () => {
     if (!card) return;
@@ -189,8 +190,6 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
 
   if (!wants) return null;
   const known = card && pageAnswer(card);
-  // While somebody still has to press send in WhatsApp, nothing here says that it was sent.
-  const early = mineNow.nobody || mineNow.busy || (went !== null && went.kind !== "shared" && went.kind !== "failed");
   return {
     saved: isThis(card),
     send: ready && !mineNow.busy ? () => void send() : null,
@@ -198,7 +197,7 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
     busy: mineNow.busy ?? false,
     picture: picture?.card === toDraw ? picture?.blob : undefined,
     went,
-    answer: known?.state === "sent" && early ? null : known,
+    answer: card && known?.state === "ready" && versionOf(card.agreement, known.version) === mineNow.shared ? { ...known, state: "sent" } : known,
     takeBack: () => void takeBack(),
   };
 }

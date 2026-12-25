@@ -2596,6 +2596,24 @@ export interface CallBarNews {
   why: "closed" | "failed";
 }
 
+/** "Everybody said yes" in the call window, as the core keeps it (said_yes/gate.rs): the step while a start waits for it, the
+ *  sign while the recording it began runs, or neither. */
+export interface CallYes {
+  step: {
+    kind: "recording" | "read_only";
+    answers: { question: "record_and_translate" | "record" | "translate"; yes: boolean }[];
+    refused: boolean;
+    /** A recording ran and was deleted because of the no. */
+    stopped: boolean;
+    /** Why the start after the yes did not begin, in the core's English words. */
+    why: string | null;
+  } | null;
+  /** `pressedAt`: Unix time in ms. */
+  given: { kind: "recording" | "read_only"; pressedAt: number } | null;
+}
+/** What was pressed there. The last yes starts the call, "no" stops and deletes what runs. */
+export type CallYesPress = { yes: "record_and_translate" | "record" | "translate" } | "no" | "again";
+
 /** Events the core emits to the webviews and the payload each one carries (none = `null`). */
 export interface EventPayloads {
   /** The call window, the small bar: draw, or draw nothing (the window lets clicks through then). */
@@ -2603,8 +2621,11 @@ export interface EventPayloads {
   "call:bar": CallBarNews;
   /** Asked four times a second while the call window shows; a page that does not answer for a second is loaded again. */
   "call:ask": null;
+  /** Whether every finished line of the call can be heard again from now on (`madadHearsOlder`). */
+  "madad:older": boolean;
   /** Something in CallFacts may have changed: read them again. */
   "call:changed": null;
+  "call:yes": CallYes;
   "app:status": AppStatus;
   /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
   "floating:size": FloatingSizeNews;
@@ -2930,6 +2951,8 @@ export const api = {
   translateToggleLock: () => invoke<void>("translate_toggle_lock"),
   /** What the user does in the call window. No answer: what changes comes to `followCall`. */
   madadCommand: (command: CallCommand) => invoke<void>("madad_command", { command }),
+  /** Whether every finished line of this call can be heard again now, not only the last ones. `madad:older` says when that changes. */
+  madadHearsOlder: () => invoke<boolean>("madad_hears_older"),
   /** "Hear it": makes a proof ready without a sound, asked when its card comes. An old recording is fetched now. */
   madadHearReady: (proof: HearProof) => invoke<HearReady>("madad_hear_ready", { proof }),
   /** The core plays it into the headphones. Answers when it is over: null when it was heard or stopped. */
@@ -2937,8 +2960,8 @@ export const api = {
   madadHearStop: () => invoke<void>("madad_hear_stop"),
   /** "Is this a headset?" is answered: kept for this device on this computer. What plays stops. */
   madadHeadset: (device: string, headset: boolean) => invoke<void>("madad_headset", { device, headset }),
-  /** Every device that was asked about, with its answer. */
-  madadHeadsets: () => invoke<HeadsetAnswer[]>("madad_headsets"),
+  /** Every device that was asked about, with its answer. Null: this app does not play yet, so nobody is asked. */
+  madadHeadsets: () => invoke<HeadsetAnswer[] | null>("madad_headsets"),
   /** The saved agreement of a call and its client's page. Null: nothing is saved (yet). */
   madadCard: (call: string) => invoke<SavedCard | null>("madad_card", { call }),
   /** A new address for the client. `press`: one id for each press. */
@@ -2946,7 +2969,8 @@ export const api = {
   /** No address of this agreement opens from now on. */
   madadCardTakeBack: (agreement: string) => invoke<void>("madad_card_take_back", { agreement }),
   /** Opens WhatsApp or the system's share with the card. `picture`: a PNG in base64. The person picks the chat and presses send there. */
-  madadCardShare: (card: { picture: string | null; day: string | null; text: string }) => invoke<CardWent>("madad_card_share", card),
+  madadCardShare: ({ picture, day, text }: { picture: string | null; day: string | null; text: string }) =>
+    invoke<CardWent>("madad_card_share", { picture, day, text }),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
@@ -3544,6 +3568,8 @@ export const api = {
   callFacts: () => invoke<CallFacts>("call_facts"),
   /** The call window and its small bar in screen shares, or left out; the facts after it. */
   callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
+  /** How "Everybody said yes" stands, after `press` when something was pressed. The call window alone may ask. */
+  callYes: (press: CallYesPress | null = null) => invoke<CallYes>("call_yes", { press }),
   /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording.
    *  `call`: the call it is for, null on the page before one. */
   callGoal: (call: string | null) => invoke<string>("call_goal", { call }),
@@ -3571,6 +3597,8 @@ export const api = {
   /** Its one button; `ask` is the id of the question that stood there. False: the person filed it by hand meanwhile, and it stays there. `seen_changed`: other people can see that file than the
    *  page said, so it asks again. */
   madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
+  /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
+  madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
   /** The person's own files, by name only. */
   madadPeople: () => invoke<{ id: string; name: string; kind: string | null }[]>("madad_people"),
   /** "Add new" in that list. `validation_failed`: there is one with this name already. */

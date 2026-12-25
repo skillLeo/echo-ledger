@@ -4,21 +4,31 @@ import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.R
+import com.echoledger.mobile.testsupport.QuietMagnifier
 import com.echoledger.mobile.ui.v2.madad.RecordingNotice
 import com.echoledger.mobile.ui.v2.madad.RecordingNoticeText
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import java.util.Locale
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
@@ -76,6 +86,7 @@ class RecordingNoticeTest {
         compose.onNodeWithText(ar).assertIsDisplayed()
         // What it says, for a person who does not read Arabic.
         compose.onNodeWithText(en).assertIsDisplayed()
+        compose.onNodeWithText(ur).assertDoesNotExist()
         compose.onNodeWithText("Copy").performClick()
         assertEquals(ar, clip())
         compose.onNodeWithText("Copied. Paste it into your chat with them.").assertIsDisplayed()
@@ -128,5 +139,40 @@ class RecordingNoticeTest {
         compose.setContent { EchoV2Theme(darkTheme = false, language = EchoLanguage.Urdu) { RecordingNotice(theirLanguage = "en") } }
         compose.onNodeWithText(label).assertIsDisplayed()
         compose.onNodeWithText(en).assertIsDisplayed()
+    }
+
+    @Test
+    fun an_urdu_phone_says_in_urdu_what_the_sentence_means() {
+        compose.setContent { EchoV2Theme(darkTheme = false, language = EchoLanguage.Urdu) { RecordingNotice(theirLanguage = "ar") } }
+        compose.onNodeWithText(ar).assertIsDisplayed()
+        compose.onNodeWithText(ur).assertIsDisplayed()
+        compose.onNodeWithText(en).assertDoesNotExist()
+        // In Urdu it says itself what it means: once is enough.
+        compose.onNodeWithText("اردو").performClick()
+        compose.onNodeWithText(ur).assertIsDisplayed()
+        compose.onNodeWithText(ar).assertDoesNotExist()
+        compose.onNodeWithText(en).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(shadows = [QuietMagnifier::class])
+    fun the_sentence_can_be_copied_by_hand_when_the_button_cannot() {
+        var menu by mutableStateOf<TextContextMenuDataProvider?>(null)
+        val toolbar =
+            object : TextContextMenuProvider {
+                override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+                    menu = dataProvider
+                    awaitCancellation()
+                }
+            }
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) { RecordingNotice(theirLanguage = "ar") }
+            }
+        }
+        compose.onNodeWithText(ar).performTouchInput { longClick() }
+        compose.waitUntil(10_000) { menu != null }
+        val offered = menu!!.data().components.filterIsInstance<TextContextMenuItem>().map { it.key }
+        assert(TextContextMenuKeys.CopyKey in offered) { offered }
     }
 }

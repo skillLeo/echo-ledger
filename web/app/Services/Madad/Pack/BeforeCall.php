@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Madad\Pack;
 
 use App\Models\Client;
-use App\Services\Madad\OpenPoints;
+use App\Services\Madad\TwoValues;
 use App\Services\Madad\Where;
 use Illuminate\Support\Arr;
 
@@ -29,6 +29,11 @@ final class BeforeCall
         $deals = array_values($known->deals);
         usort($deals, static fn (array $a, array $b): int => $b['happened_at'] <=> $a['happened_at']);
         $counts = $known->door->counts();
+        $which = TwoValues::ask($known);
+        $open = $known->points()->all(now($known->zone)->toDateString());
+        // "Which one is right?" asks about that yes too, and "Later" puts both off for today: nothing is asked twice.
+        $open = array_filter($open, static fn (array $point): bool => $point['what'] !== 'yes_waits'
+            || ($point['fact']['topic_id'] !== ($which['topic_id'] ?? '') && ! TwoValues::isPutOff($known, $point['fact']['topic_id'])));
 
         return [
             'file' => ['id' => $file->id, 'name' => $file->name, 'kind' => $file->kind],
@@ -36,7 +41,8 @@ final class BeforeCall
             'read' => ['done' => $known->reading['done'], 'of' => $known->reading['of']],
             'counts' => [...Arr::only($counts, self::COUNTS), 'last_call_at' => $known->at($counts['last_call_at'])],
             'last_agreed' => $deals === [] ? null : [...$known->fact($deals[0]), 'closed_by' => $deals[0]['closed_by']],
-            'open' => array_map($known->open(...), array_slice((new OpenPoints($known->facts))->all(now($known->zone)->toDateString()), 0, self::MAX_OPEN)),
+            'which' => $which,
+            'open' => array_map($known->open(...), array_slice(array_values($open), 0, self::MAX_OPEN)),
         ];
     }
 }

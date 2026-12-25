@@ -70,6 +70,7 @@ final readonly class AfterCall
             'kind' => $fact['kind'],
             'by' => $fact['said_by'],
             'value' => $fact['value'] === null ? null : Known::value($fact['value']),
+            'soft' => ($fact['value']['soft'] ?? false) ?: null,
             'tax' => $fact['value']['tax'] ?? null,
             'status' => $fact['status'],
             'yes_by' => $saidYes,
@@ -118,7 +119,7 @@ final readonly class AfterCall
     {
         $newest = [];
         foreach ($this->known->facts as $fact) {
-            if ($fact['topic_id'] !== null && ($fact['value'] ?? []) !== []) {
+            if ($fact['topic_id'] !== null && $fact['kind'] !== 'promise' && ($fact['value'] ?? []) !== []) {
                 $newest[$fact['topic_id']] ??= $fact;
             }
         }

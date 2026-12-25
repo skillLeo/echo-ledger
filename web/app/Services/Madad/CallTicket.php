@@ -74,7 +74,7 @@ final class CallTicket
      * A ticket for the call [$callId] of [$device]. The order of the answers says nothing about anybody else's call:
      * first whose it is, then whether it runs, then what the person may do, then the money.
      *
-     * @param  array{file_id?: string|null, langs?: array{me?: string|null, them?: string|null}}  $asked
+     * @param  array{file_id?: string|null, file_v?: int, langs?: array{me?: string|null, them?: string|null}}  $asked
      * @return array{url: string, token: string, expires_at: string, rights: list<string>}
      */
     public function for(Device $device, string $callId, array $asked = []): array
@@ -98,7 +98,8 @@ final class CallTicket
             User::query()->whereKey($user->id)->lockForUpdate()->first();
             $row = MadadCall::query()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
             $cents = $this->mayStillSpend($user, $call->id);
-            if (array_key_exists('file_id', $asked) && $row->client_id !== $file) {
+            // A pick counts only on top of the choice the app knew: its own words may be older than a move on the website.
+            if (array_key_exists('file_id', $asked) && $row->client_id !== $file && (int) ($asked['file_v'] ?? 0) === (int) $row->file_version) {
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
             $now = now();
@@ -220,7 +221,7 @@ final class CallTicket
 
     /**
      * The rights that are on for the person and in their plan; with none, the reason. While Madad in calls is switched off,
-     * no plan has them.
+     * nobody hears a word about their plan.
      *
      * @return non-empty-list<string>
      */
@@ -230,7 +231,8 @@ final class CallTicket
         if ($on === []) {
             throw new ApiError(403, 'turned_off', 'Checks during calls are turned off for now. Captions keep working.', ['feature' => 'call_checks']);
         }
-        $planned = $this->calls->on() ? $this->rights->inPlan($on, $user, $workspaceId) : [];
+        $this->calls->check();
+        $planned = $this->rights->inPlan($on, $user, $workspaceId);
         if ($planned === []) {
             throw Entitlements::locked((string) config("madad.MA-04d.rights.{$on[0]}.feature"));
         }

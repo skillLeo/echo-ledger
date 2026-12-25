@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use madad_core::key_facts::{Fact as Core, answer, guess_lang, read, same};
+use madad_core::key_facts::{Fact as Core, answer, answer_at, guess_lang, read, same};
 use madad_record::record::{Fact, Line, State, Topic, Worth};
 
 use crate::lines::is_open;
@@ -89,8 +89,15 @@ impl Asked<'_> {
     /// "that works for me". And it is a whole answer: no question, not cut off, and not about one of several points only.
     pub fn is_only_yes(&self, text: &str, lang: Option<&str>) -> bool {
         let said = Said::new(text, lang);
-        let has_yes =
-            answer(text, Some(said.lang)) == Some("yes") || !said.hits(List::Yes).is_empty();
+        // The shared reader takes "great" alone for a yes. Here it is only polite.
+        let praise = said.hits(List::Praise);
+        let is_praise = |words: Range<usize>| {
+            let holds = |hit: &Range<usize>| hit.start <= words.start && words.end <= hit.end;
+            praise.iter().any(holds)
+        };
+        let has_yes = answer_at(text, Some(said.lang)).is_some_and(|(answer, from, to)| {
+            answer == "yes" && !is_praise(said.words_at(from..to))
+        }) || !said.hits(List::Yes).is_empty();
         let is_other = |lang| {
             answer(text, Some(lang)).is_some_and(|answer| answer != "yes")
                 || Said::new(text, Some(lang)).sounds_like_yes()
@@ -202,7 +209,7 @@ impl Asked<'_> {
                     &(0..again.words.len()),
                     &Known::new(&again, &[List::Yes, List::Filler]),
                 );
-            if is_no || asks || again.speaks_against(&against) {
+            if is_no || asks || again.speaks_against(&against, &self.named(&again)) {
                 return true;
             }
         }
@@ -222,6 +229,15 @@ impl Asked<'_> {
     pub fn asks_again(&self, line: &Line) -> bool {
         let said = Said::new(&line.shown.text, line.lang.as_deref());
         self.tags(&said).all(0..said.words.len())
+    }
+
+    /// Where the points are named.
+    fn named(&self, said: &Said) -> Vec<Range<usize>> {
+        self.points
+            .iter()
+            .flat_map(|(topic, _)| names(topic))
+            .flat_map(|name| said.places(name))
+            .collect()
     }
 
     fn tags(&self, said: &Said) -> Known {
@@ -309,7 +325,8 @@ impl Asked<'_> {
                 .flat_map(|lang| read(said.text, Some(lang)))
                 .any(|fact| fact.kind == "not" && !is_own(said.words_at(chars(&fact))))
         };
-        let is_against = said.speaks_against(&[List::Rejected, List::Condition, List::Maybe])
+        let against = [List::Rejected, List::Condition, List::Maybe];
+        let is_against = said.speaks_against(&against, &self.named(&said))
             || line.facts.iter().any(is_not)
             || has_not()
             || (0..used.len()).any(is_other);

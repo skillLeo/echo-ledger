@@ -130,16 +130,20 @@ pub fn made_up_recording() -> Option<Recorded> {
     })
 }
 
-/// What the page says of itself, as text: an object would come in another shape on each system. `cut` are the lines that stand
-/// partly outside its left or right edge, `newest` whether the end of the newest line stands in it.
+/// What the page says of itself, as text: an object would come in another shape on each system. The lines scroll in a list of
+/// their own, above the strip and the bottom bar: `cut` are those that stand partly outside its left or right edge, `newest`
+/// whether the end of the newest line of every list stands in it. verdict.test.mjs tries it.
 const PAGE: &str = r#"JSON.stringify((() => {
-  const lines = [...document.querySelectorAll(".mdw-line")].map((line) => line.getBoundingClientRect());
-  const last = lines.at(-1);
+  const lines = [...document.querySelectorAll(".mdw-line")].map((line) => ({ box: line.closest(".mdb-box"), at: line.getBoundingClientRect() }));
+  const lasts = [...new Set(lines.map(({ box }) => box))].map((box) => [box?.getBoundingClientRect(), lines.findLast((line) => line.box === box).at]);
   return {
     lines: lines.length, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
     beyond: document.documentElement.scrollWidth > innerWidth,
-    cut: lines.filter((line) => line.left < -1 || line.right > innerWidth + 1).length,
-    newest: !!last && last.height > 0 && last.bottom > 0 && last.bottom <= innerHeight + 1
+    cut: lines.filter(({ box, at }) => {
+      const list = box?.getBoundingClientRect();
+      return !list || at.left < Math.max(list.left, 0) - 1 || at.right > Math.min(list.right, innerWidth) + 1;
+    }).length,
+    newest: lasts.length > 0 && lasts.every(([list, at]) => !!list && at.height > 0 && at.bottom > Math.max(list.top, 0) && at.bottom <= Math.min(list.bottom, innerHeight) + 1)
   };
 })())"#;
 
