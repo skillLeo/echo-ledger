@@ -49,6 +49,22 @@ fn shown(card: &Value) -> Value {
     card
 }
 
+/// Whether this is the card that the story plans. The story knows when each word was said, the checks only when the facts of a line
+/// were. So a quote from this call may play a little more of its line than planned, and never less.
+pub fn is_the_planned(card: &Value, planned: &Value) -> bool {
+    let times = |proof: &Value| if proof["kind"] == "this_call" { proof["start_ms"].as_u64().zip(proof["end_ms"].as_u64()) } else { None };
+    let (mut card, proofs) = (card.clone(), planned["proof"].as_array().into_iter().flatten());
+    for (proof, planned) in card["proof"].as_array_mut().into_iter().flatten().zip(proofs) {
+        if let Some(((starts, ends), (from, to))) = times(proof).zip(times(planned))
+            && starts <= from
+            && to <= ends
+        {
+            (proof["start_ms"], proof["end_ms"]) = (json!(from), json!(to));
+        }
+    }
+    card == *planned
+}
+
 /// One call of the story, as it was planned and as the relay made it.
 pub struct Played {
     pub world: World,

@@ -138,6 +138,10 @@ async fn pack() -> String {
     let all: Value =
         serde_json::from_str(include_str!("../../madad-answers/tests/questions.json")).unwrap();
     let mut pack = all["pack"].clone();
+    // What a side only said is told when the server says that it was an offer.
+    let topics = pack["topics"].as_array_mut().unwrap();
+    let logo = topics.iter_mut().find(|topic| topic["id"] == "t-logo");
+    logo.unwrap()["last"]["status"] = json!("offered");
     (pack["workspace_id"], pack["user_id"], pack["file_id"]) =
         (json!("ws-1"), json!("user-1"), json!("p_1"));
     pack.to_string()
@@ -327,13 +331,19 @@ async fn ten_questions_to_the_call() {
             ("What did they say for the app?", "2,500", HERE),
             ("How much did they say for the app?", "2,500", HERE),
             ("What was their offer for the app?", "2,500", HERE),
-            ("What did James say for the app?", "2,500", HERE),
-            ("What price did they give for the app?", "2,500", HERE),
+            ("What did the client say for the app?", "2,500", HERE),
+            ("What was the price they gave for the app?", "2,500", HERE),
+            // Not understood to the last word: our user reads what the file has for it, and that nobody is sure.
+            (
+                "What did James say for the app?",
+                "Not sure. In the file",
+                FILE,
+            ),
             // The file goes on to be asked, and this call knows nothing of these.
             ("What did we agree for the website?", "5,000", FILE),
             ("What did they say about the video?", NOT_SURE, &[]),
-            // Our user named no price for it here: the paper says what it has.
-            ("What did I say for the app?", "own price", FILE),
+            // Our user named no price for it here.
+            ("What did I say for the app?", NOT_SURE, &[]),
             ("How many apps did they order?", NOT_SURE, &[]),
         ],
     )

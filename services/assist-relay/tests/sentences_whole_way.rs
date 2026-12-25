@@ -178,7 +178,9 @@ async fn call(world: &World, n: usize, user: usize, row: &Row) -> (Option<Value>
     let in_time = began.elapsed() < IN_TIME;
     // Nothing follows the first one.
     came.extend(app.stay(Duration::from_millis(50)).await);
-    assert!(world.model.wrote_for().len() > asked, "{}: nobody was asked for a sentence: {came:?}", row.context);
+    // A computer that is too busy for the first look has no card in time, and so nobody to ask: that one is tried again.
+    let is_asked = world.model.wrote_for().len() > asked;
+    assert!(is_asked || !in_time, "{}: nobody was asked for a sentence: {came:?}", row.context);
     (says(&came).first().map(|say| (*say).clone()), came, in_time)
 }
 

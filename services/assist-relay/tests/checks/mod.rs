@@ -243,9 +243,12 @@ impl World {
 
     /// Whether the app hears of this file when its pack comes: the pack has a deal, and the call may know of it.
     fn tells_the_file(&self, claims: &CallClaims, file_id: &str) -> bool {
-        let may = claims.rights.iter().flatten().any(|right| right == "agreed");
+        let may = |name: &str| claims.rights.iter().flatten().any(|right| right == name);
         let packs = self.files.packs.lock().unwrap();
-        may && packs.get(file_id).and_then(|pack| pack["topics"].as_array()).is_some_and(|topics| topics.iter().any(|topic| topic["deal"].is_object()))
+        // The file of somebody else is not used, and without the checks nobody asks for one.
+        let is_theirs = |pack: &&Value| pack["user_id"].to_string() == claims.sub && pack["workspace_id"].to_string() == claims.ws;
+        let topics = packs.get(file_id).filter(is_theirs).and_then(|pack| pack["topics"].as_array());
+        may("agreed") && may("checks") && topics.is_some_and(|topics| topics.iter().any(|topic| topic["deal"].is_object()))
     }
 }
 

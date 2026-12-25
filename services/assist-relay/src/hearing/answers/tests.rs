@@ -322,7 +322,7 @@ fn a_word_of_our_own_side_ends_the_price_of_the_file() {
     }
 }
 
-/// The hosting stands in a paper of the file, the website was priced in this call. The app holds an answer against its line and
+/// The hosting stands in a paper of the file, the website was agreed in this call. The app holds an answer against its line and
 /// value only when `why` names both, and here it goes as well when the line says something else.
 #[test]
 fn a_paper_and_a_price_of_this_call_in_one_answer_go_with_the_price() {
@@ -336,7 +336,16 @@ fn a_paper_and_a_price_of_this_call_in_one_answer_go_with_the_price() {
     let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_james", "kind": "client", "topics": topics, "names": [], "private": {"rules": []}});
     let mut talk = Talk::new();
     talk.answers.pack(&pack.to_string());
-    talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
+    let text = "The website is 5,000 riyals, agreed.";
+    talk.hears_a_line("them-1", Side::Them, text);
+    let line = json!({"kind": "this_call", "line_id": "them-1", "fact_id": "them-1/f1", "start_ms": talk.ms - 2_000, "end_ms": talk.ms,
+        "said_by": "them", "quote": text, "quote_lang": "en"});
+    let website =
+        json!({"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}});
+    let deal = json!({"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "proof": [line]});
+    let item = json!({"id": "ag-1", "version": 1, "topic": website, "deal": deal});
+    let now = json!({"state": "agreed", "file_id": "p_james", "items": [item]});
+    talk.answers.deal(&serde_json::from_value(now).unwrap());
     talk.asks("How much is the website and the hosting?");
     let say = talk.answer();
     let note = note(&say);
@@ -344,8 +353,10 @@ fn a_paper_and_a_price_of_this_call_in_one_answer_go_with_the_price() {
     let why = json!({"line_id": "them-1", "fact_id": "them-1/f1"});
     assert_eq!(say["item"]["why"], why);
     assert_eq!(say["item"]["sources"], json!([paper]));
-    let line = json!([{"line_id": "them-1", "text": "The website is 5,000 riyals."}]);
-    assert_eq!(say["made_from"], line);
+    assert_eq!(
+        say["made_from"],
+        json!([{"line_id": "them-1", "text": text}])
+    );
 
     talk.hears_a_line("them-1", Side::Them, "The website is 4,000 riyals.");
     let gone = json!({"id": say["item"]["id"], "reason": "fact_changed"});
