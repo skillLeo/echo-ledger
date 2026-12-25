@@ -273,6 +273,36 @@ fn what_was_recorded_before_comes_with_the_answer() {
     }
 }
 
+/// The hosting stands in a paper of the file, the website was priced in this call. The app holds an answer against its line and
+/// value only when `why` names both, and here it goes as well when the line says something else.
+#[test]
+fn a_paper_and_a_price_of_this_call_in_one_answer_go_with_the_price() {
+    let paper = json!({"kind": "document", "file_id": "f_cost", "name": "Offer.pdf", "page": 1, "quote": "Hosting: 300 SAR.", "quote_lang": "en"});
+    let deal = json!({"value": {"kind": "amount", "value": 300, "unit": "SAR"}, "at": "2026-12-20T15:12:00+03:00", "proof": [paper]});
+    let topic = |id: &str, en: &str, ar: &str, ur: &str, deal: &Value| json!({"id": id, "kind": "price", "names": {"en": en, "ar": ar, "ur": ur}, "words": {"en": [en.to_lowercase()]}, "deal": deal});
+    let topics = [
+        topic("t-website", "Website", "الموقع", "ویب سائٹ", &Value::Null),
+        topic("t-hosting", "Hosting", "الاستضافة", "ہوسٹنگ", &deal),
+    ];
+    let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_james", "kind": "client", "topics": topics, "names": [], "private": {"rules": []}});
+    let mut talk = Talk::new();
+    talk.answers.pack(&pack.to_string());
+    talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
+    talk.asks("How much is the website and the hosting?");
+    let say = talk.answer();
+    let note = note(&say);
+    assert!(note.contains("5,000") && note.contains("300"), "{note}");
+    let why = json!({"line_id": "them-1", "fact_id": "them-1/f1"});
+    assert_eq!(say["item"]["why"], why);
+    assert_eq!(say["item"]["sources"], json!([paper]));
+    let line = json!([{"line_id": "them-1", "text": "The website is 5,000 riyals."}]);
+    assert_eq!(say["made_from"], line);
+
+    talk.hears_a_line("them-1", Side::Them, "The website is 4,000 riyals.");
+    let gone = json!({"id": say["item"]["id"], "reason": "fact_changed"});
+    assert_eq!(talk.hears(), [("say_gone", gone)]);
+}
+
 /// What an app sends is held only as far as it is counted.
 #[test]
 fn an_id_that_is_too_long_is_held_nowhere() {
