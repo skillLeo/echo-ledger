@@ -5268,3 +5268,12 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
 .el-message [data-color="green"] { color: var(--el-msg-green); }
 .el-message [data-color="blue"] { color: var(--el-msg-blue); }
 .el-message [data-color="purple"] { color: var(--el-msg-purple); }
+
+/* A phone, held up or on its side: iPhone Safari zooms the page in when a field under 16 px is tapped, and leaves it
+   zoomed. So every field typed in is 16 px there (F53); with a mouse, or on a tablet, nothing changes. The class twice:
+   it outweighs each field's own size, in this sheet and in the redesign's (v2/console.css). */
+@media (pointer: coarse) and (max-width: 767.98px), (pointer: coarse) and (max-height: 499.98px) {
+    html .fi-body.fi-body :is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select, [contenteditable='true']) {
+        font-size: 16px;
+    }
+}
