@@ -1178,7 +1178,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `do` | `data` | What comes |
 |---|---|---|
 | `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
-| `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again | `result`s of `fact` with this `round` |
+| `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again. For a line older than 90 seconds also `start_ms`, `end_ms`, `heard`, `ear1` and `piece` ("An older line", below) | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
 | `translate` | `line_id`, and more | `not_here`: this relay does not do it yet, and the app ends it itself |
 
@@ -1201,6 +1201,35 @@ ordinary word). When nobody may or can listen (no right, switched off, no engine
 comes at once. News that is lost with the connection does not come again: the app ends the doubt itself after its six
 seconds. A clip goes out with the language and at most 100 names, to a judge without the names, and never with a word
 about who, which call or which file it is. relay.toml, `[again]`.
+
+**An older line.** After 90 seconds the relay has neither the line nor its sound, and it does not keep them longer for this.
+When our user wants an older line heard again, the app hands over that one line once more, out of the recording on the
+computer. It does so only when `ready` said `piece: true`, and only for a line that somebody asked for with a click.
+
+```json
+{"type": "job", "call": "…", "at_ms": 640000, "do": "listen_again", "data": {"line_id": "them-41", "fact_id": "them-41/f1", "round": 1, "side": "them", "lang": "en", "start_ms": 600000, "end_ms": 603400, "heard": "I can pay fifteen percent first.", "ear1": "soniox", "sound": [600000, 603400], "shown": "I can pay fifteen percent first.", "fact": {"id": "them-41/f1", "kind": "percent", "value": 15}, "piece": {"start_ms": 598200, "frames": 71}}}
+```
+
+- **The job comes first, then the sound.** `piece` says where the sound starts and how many messages of 100 ms follow, 200
+  at most (20 seconds). They come right after the job, in their order and without a hole, each as in the sound that runs,
+  but the first byte is `0x11` (Opus) instead of `0x01` (`madad_sound::frame`, `write_piece`).
+- **Only this line.** The sound starts at the line's start or at most 1.8 s before it, and ends at its end or at most 1.8 s
+  behind it (and up to 120 ms more, because the last message is a full one). Where the recording has nothing on one side,
+  or nobody was allowed to listen there, the margin is shorter and the app says so with `piece`. Anything outside of this
+  is not taken: `no_clip` `gap`, or `too_long`.
+- **It gets no place in the sound that runs** and takes nothing from it: it counts in what a connection may send and in the
+  sound held for the call, but not in what one side may send, so it never pauses the checks. When the call has no room for
+  it, the older line is the one that goes (`busy`).
+- **One line at a time.** A further fact of the same line is a job without `piece`: it is heard on the same sound. Another
+  line meanwhile gets `busy`, and its sound is thrown away.
+- **What comes** is what comes for a young line, with the same engines, the same limits and the same price. The words that
+  a second engine once had for this line are forgotten, so two engines have to agree anew. When it cannot be heard, the
+  `result` of `fact` has the question to our user and beside it `no_clip`, so that the app can say why.
+- **It is gone** at most 1 second after the last answer, 10 seconds after its first message, 5 seconds after the job when
+  no sound came, and at once when the doubt is closed (`stop_listening`), the line is taken back, the call pauses its
+  checks or ends, the connection is lost or the right `again` goes. After a lost connection it does not go on: our user asks
+  again. The log has how long the sound was and how it ended, and nothing else of it.
+- Sound with this first byte that no job announced is thrown away and never pauses anything.
 
 ### What the server is told
 
@@ -1231,7 +1260,9 @@ the call: the names of languages, engines and jobs are the relay's own, and a la
 Each has the `call` of its record, once the app has named one, and none has `seq`, `at_ms` or `rev`: the app numbers what
 it passes on.
 
-- `ready` `{"resumed", "rights", "sound"}`: `rights` are the ones that count, `sound` whether sound is wanted at all.
+- `ready` `{"resumed", "rights", "sound", "piece"?}`: `rights` are the ones that count, `sound` whether sound is wanted at
+  all. `piece: true`: this relay takes the sound of an older line with its job ("An older line", above). Without it the app
+  sends none.
 - `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
   else by now, the app drops the result.
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
@@ -1272,6 +1303,7 @@ it passes on.
 | Money for everything but the captions | the ticket's `cents`, counted for the call and not for each ticket; a ticket without `cents` gives none. With less than a fifth left, only lines with a fact are heard again | nothing leaves that is not paid for; the checks pause with `no_money`, once; the recording and the captions go on |
 | Money for listening again, inside that | 0.30 US dollars for a call, 2 for a person and 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
 | Early starts | 1 at a time, 2 for a line; their clips count as clips cut | the line is heard when it is finished |
+| An older line | 1 at a time, 20 s of sound, gone 10 s after its first message; its clip counts as a clip cut | `busy`, `too_long`; the question comes at once |
 | A frame | 3,220 bytes of sound, 64 KiB of text | the connection closes with `1009` before it is read |
 | A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |
 

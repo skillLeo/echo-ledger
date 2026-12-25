@@ -527,7 +527,10 @@ impl App {
         };
         if let Some(why) = data.get("no_clip") {
             self.no_clip.push(why.as_str().unwrap().to_owned());
-            return;
+            // News of a fact is news all the same: it stays open.
+            if name == "settled" {
+                return;
+            }
         }
         if name == "settled" {
             data["line_id"] = result["line_id"].clone();

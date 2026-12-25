@@ -22,7 +22,8 @@
 //! 5. When the sound is gone already (`too_old`), or is missing (`gap`, `not_yet`, `empty`, `too_long`, `busy`), it is not asked
 //!    at all: the app gets the result `{"no_clip": "too_old"}` at once.
 //!
-//! A fact that two ears heard differently is listened to again ([`again`]), with a longer clip of the same line.
+//! A fact that two ears heard differently is listened to again ([`again`]), with a longer clip of the same line. When our user
+//! asks for it on a line whose sound is gone, the app hands over that one line once more ([`piece`]).
 //!
 //! What all of this cost, how fast it was and how often it was right goes to the server as plain counts ([`numbers`]).
 
@@ -39,6 +40,7 @@ pub mod money;
 mod must_stop;
 pub mod numbers;
 pub mod pause;
+mod piece;
 pub mod ring;
 pub mod room;
 pub mod row;
