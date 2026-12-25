@@ -11,6 +11,7 @@ on:
     paths:
       - 'deploy/poppler/**'
       - '.github/workflows/poppler-static.yml'
+      - '.github/scripts/*-install.sh'
       - 'web/app/Services/Documents/P*.php'
       - 'web/tests/Feature/Madad/PageTextTest.php'
   workflow_dispatch:
@@ -51,16 +52,15 @@ jobs:
 
       - name: LibreOffice, the fonts and Pillow
         if: steps.built.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libreoffice-writer-nogui python3-pil qpdf \
-            fonts-noto-core fonts-hosny-amiri fonts-sil-scheherazade fonts-dejavu-core fonts-liberation
-          soffice --version | tee -a "$GITHUB_STEP_SUMMARY"
+        timeout-minutes: 10
+        run: bash .github/scripts/apt-install.sh libreoffice-writer-nogui python3-pil qpdf fonts-noto-core fonts-hosny-amiri fonts-sil-scheherazade fonts-dejavu-core fonts-liberation
           fc-list : family | grep -E 'Naskh Arabic|Nastaliq|Amiri|Scheherazade|DejaVu Sans$|Liberation S' | sort -u
 
       - name: Print the invented pages
         if: steps.built.outputs.cache-hit != 'true'
-        run: python3 deploy/poppler/samples.py web/tests/Fixtures/madad/pages/texts.json out/samples "$(ls "$PWD"/out/poppler-*/bin/pdftoppm)"
+        run: |
+          soffice --version | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 deploy/poppler/samples.py web/tests/Fixtures/madad/pages/texts.json out/samples "$(ls "$PWD"/out/poppler-*/bin/pdftoppm)"
 
       - name: Take their text, under the server's limits
         if: steps.built.outputs.cache-hit != 'true'
@@ -90,15 +90,25 @@ jobs:
           ini-values: memory_limit=-1
           coverage: none
 
+      - name: Composer packages
+        timeout-minutes: 15
+        working-directory: web
+        run: bash ../.github/scripts/composer-install.sh
+
       # The server's own code with the programs just built, then with Ubuntu's older ones, as the web tests use them.
-      - name: The page reader's tests, with these programs and with Ubuntu's
+      - name: The page reader's tests, with these programs
         working-directory: web
         run: |
-          composer install --no-interaction --no-progress --prefer-dist
           cp .env.example .env && php artisan key:generate
           MADAD_POPPLER_DIR=$(dirname "$(ls -d "$PWD"/../out/poppler-*/bin)") php vendor/bin/pest tests/Feature/Madad/PageTextTest.php
-          sudo apt-get install -y --no-install-recommends poppler-utils
-          php vendor/bin/pest tests/Feature/Madad/PageTextTest.php
+
+      - name: Ubuntu's own programs
+        timeout-minutes: 10
+        run: bash .github/scripts/apt-install.sh poppler-utils
+
+      - name: The page reader's tests, with Ubuntu's
+        working-directory: web
+        run: php vendor/bin/pest tests/Feature/Madad/PageTextTest.php
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
