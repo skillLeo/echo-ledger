@@ -91,9 +91,9 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
     private val density = context.resources.displayMetrics.density
     private var text: TranslateTextView? = null
     private var boxParams: WindowManager.LayoutParams? = null
-    private var grip: ComposeView? = null
+    private var grip: WindowHost? = null
     private var gripParams: WindowManager.LayoutParams? = null
-    private var toolbar: ComposeView? = null
+    private var toolbar: WindowHost? = null
     private val owner = OverlayOwner()
     private val gripFaded = mutableStateOf(false)
     private val paused = mutableStateOf(false)
@@ -127,7 +127,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
     }
 
     /** The grey dot while [private]. */
-    private var hiddenDot: ComposeView? = null
+    private var hiddenDot: WindowHost? = null
     private var hiddenDotParams: WindowManager.LayoutParams? = null
 
     private fun applyPrivate(on: Boolean) {
@@ -378,7 +378,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
 
     private fun addGrip() {
         val size = (GRIP_DP * density).toInt()
-        val view = ComposeView(context).apply {
+        val compose = ComposeView(context).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
@@ -403,6 +403,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
                 }
             }
         }
+        val view = WindowHost(compose, owner)
         val params = WindowManager.LayoutParams(
             size,
             size,
@@ -436,11 +437,12 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
     /** The grey dot at the box's top-right corner, where the grip sits (Watch mode has no grip). */
     private fun addHiddenDot() {
         if (hiddenDot != null || text == null) return
-        val view = ComposeView(context).apply {
+        val compose = ComposeView(context).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent { PrivateDot(onShow = ::showWindows) }
         }
+        val view = WindowHost(compose, owner)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -483,7 +485,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal fun showToolbar() {
         if (toolbar != null || private) return
-        val view = ComposeView(context).apply {
+        val compose = ComposeView(context).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
@@ -515,6 +517,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
                 }
             }
         }
+        val view = WindowHost(compose, owner, onOutside = ::hideToolbar)
         val (screenW, _) = screen()
         val margin = (8 * density).toInt()
         val width = minOf((TOOLBAR_DP * density).toInt(), screenW - 2 * margin)
@@ -530,10 +533,6 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
             x = ((bp?.x ?: 0) + (bp?.width ?: 0) - width).coerceIn(margin, (screenW - width - margin).coerceAtLeast(margin))
             y = (bp?.y ?: 0) + (bp?.height ?: 0) + margin
             title = FloatingWindow.LIVE_TRANSLATE_TOOLBAR.title
-        }
-        view.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) hideToolbar()
-            false
         }
         if (!PrivateWindows.add(wm, view, params)) return
         toolbar = view
