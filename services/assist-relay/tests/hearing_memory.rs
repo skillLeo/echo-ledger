@@ -26,6 +26,9 @@ use tokio::time::sleep;
 
 /// What the memory may grow by, however long it goes on.
 const MORE: f64 = 1.03;
+/// And the bytes one finished line may take for as long as its call goes on: the checks look back at every line of the call
+/// (`madad-checks`, up to 20 MB for one call). A short line takes about 2,400. Its sound, two seconds of it 64,000, has to go.
+const LINE: f64 = 2_600.0;
 /// The memory of this process is measured too: one test at a time.
 static ALONE: Mutex<()> = Mutex::const_new(());
 
@@ -55,7 +58,7 @@ impl Ears for Forgets {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes() {
+async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes_and_of_its_lines() {
     const MINUTE: u64 = 60;
     let _alone = ALONE.lock().await;
     let mut relay = relay();
@@ -64,6 +67,7 @@ async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes() {
     let mut claims = ticket("user-1", "ws-1", "c-1");
     let mut app = relay.live(&claims).await;
     let (mut asked, mut heard, mut too_old) = (0, 0, 0);
+    let mut lines = 0;
     let mut gone = String::new();
     let (mut early, mut late) = (0.0, 0.0);
     for second in 0..180 * MINUTE {
@@ -78,6 +82,7 @@ async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes() {
             let id = format!("{side}-{}", second / 10);
             app.finish(&id, now_ms - 3_000, now_ms - 1_000).await;
             asked += 1;
+            lines += 1;
         }
         // A job for an older line, as after a break: in time once, and once when its sound is gone.
         for (at, age) in [(3 * MINUTE, 86), (3 * MINUTE + 20, 95)] {
@@ -128,14 +133,18 @@ async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes() {
         }
     }
     println!(
-        "one call: {early:.1} MB after 10 minutes, {late:.1} MB after 3 hours; {asked} lines, {heard} heard again, {too_old} too old"
+        "one call: {early:.1} MB after 10 minutes, {late:.1} MB after 3 hours; {lines} lines finished, {asked} asked, {heard} heard again, {too_old} too old"
     );
     assert_eq!(
         (heard + too_old, too_old),
         (asked, 18),
         "every line has its answer"
     );
-    assert!(late <= early * MORE, "it grows: {early:.1} to {late:.1} MB");
+    let kept = f64::from(lines) * LINE / 1_048_576.0;
+    assert!(
+        late <= early * MORE + kept,
+        "it grows: {early:.1} to {late:.1} MB, and its lines may take {kept:.1}"
+    );
 }
 
 /// The relay's program.
