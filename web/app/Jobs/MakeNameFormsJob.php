@@ -18,13 +18,14 @@ final class MakeNameFormsJob implements ShouldQueue
 
     public int $timeout = 90;
 
-    public function __construct(public readonly string $projectId) {}
+    /** @param  int  $questions  how many may still follow: the 400 names of a call pack are ten */
+    public function __construct(public readonly string $projectId, public readonly int $questions = 10) {}
 
     public function handle(NameForms $forms): void
     {
         $file = Client::query()->withoutGlobalScopes()->find($this->projectId);
-        if ($file !== null && $forms->make($file) > 0 && NameForms::todo($file)['new'] !== []) {
-            self::dispatch($this->projectId); // a project with many names: the next question
+        if ($file !== null && $forms->make($file) > 0 && $this->questions > 1 && NameForms::todo($file)['new'] !== []) {
+            self::dispatch($this->projectId, $this->questions - 1); // a project with many names: the next question
         }
     }
 }

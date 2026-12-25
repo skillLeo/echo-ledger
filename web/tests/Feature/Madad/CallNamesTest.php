@@ -298,6 +298,22 @@ describe('the other alphabets', function (): void {
         MakeNameFormsJob::dispatchSync($file->id);
 
         expect(array_map(count(...), $writer->asked))->toBe([40, 40, 11])->and(array_unique(array_merge(...$writer->asked)))->toHaveCount(91);
+
+        // A question that brings nothing further has no other one behind it, and there is an end in any case.
+        $writer->asked = [];
+        $file = namesFile(namesMany(90, 'Ko'));
+        MakeNameFormsJob::dispatchSync($file->id, 2);
+        expect($writer->asked)->toHaveCount(2);
+    });
+
+    it('asks nobody again for two contacts that turn out to be one name', function (): void {
+        $writer = namesWriter(['Khalid' => ['ar' => 'خالد', 'ur' => 'خالد'], 'خالد' => ['en' => 'Khalid', 'ur' => 'خالد']]);
+        $file = namesFile(['Khalid', 'خالد']);
+        app(NameForms::class)->make($file);
+        app(NameForms::class)->make($file);
+
+        expect($writer->asked)->toHaveCount(1)->and(NameForms::todo($file))->toBe(['new' => [], 'gone' => []])
+            ->and(array_map(PackNames::words(...), LikelyNames::all($file)))->toHaveCount(2);
     });
 
     it('asks again later when the company was down', function (): void {
@@ -337,9 +353,9 @@ describe('which names, and in which order', function (): void {
         $called('07', ['caller_name' => 'Zainab', 'caller_source' => 'window_title', 'source_app' => 'whatsapp']);
         expect(namesOrder($file))->toBe(['Harbour Works', 'Zainab', 'Faisal']);
 
-        $called('08', ['caller_name' => 'Bilal', 'caller_source' => 'contacts', 'source_app' => 'phone_call']);
+        $called('08', ['caller_name' => 'Bilal, owes us money', 'caller_source' => 'contacts', 'source_app' => 'phone_call', 'speaker_names' => ['2' => 'Kamran (difficult)']]);
         $called('09', ['caller_name' => 'Stranger', 'caller_source' => 'contacts', 'source_app' => 'phone_call', 'user_id' => User::factory()->create()->id]);
-        expect(namesOrder($file))->toBe(['Harbour Works', 'Bilal', 'Zainab']);
+        expect(namesOrder($file))->toBe(['Harbour Works', 'Bilal', 'Kamran', 'Zainab']);
     });
 
     it('leaves out what the person noted beside a name', function (string $title, array $names): void {

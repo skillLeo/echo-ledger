@@ -50,7 +50,7 @@ final class PackNames
      */
     public static function of(Client $file, array $people, array $forms = [], array $promised = []): array
     {
-        $contacts = array_map(static fn ($contact): ?array => self::name("n-c{$contact->id}", 'person', self::withoutNote($contact->name), $contact->language), $file->contacts()->orderBy('id')->get()->all());
+        $contacts = array_map(static fn ($contact): ?array => self::name("n-c{$contact->id}", 'person', $contact->name, $contact->language), $file->contacts()->orderBy('id')->get()->all());
         $parts = self::titleNames($file->name);
         $names = [
             ...array_slice($contacts, 0, self::FIRST_CONTACTS),
@@ -175,7 +175,8 @@ final class PackNames
     /** @return Name|null */
     private static function name(string $id, string $kind, mixed $text, ?string $language = null): ?array
     {
-        $text = is_string($text) ? (KeytermPolicy::sanitize([$text])[0] ?? '') : '';
+        $text = is_string($text) ? ($kind === 'person' ? self::withoutNote($text) : $text) : '';
+        $text = KeytermPolicy::sanitize([$text])[0] ?? '';
         if ($text === '' || ! self::isSafe($text)) {
             return null;
         }

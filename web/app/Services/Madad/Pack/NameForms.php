@@ -61,7 +61,8 @@ final readonly class NameForms
         $new = $there = [];
         foreach (LikelyNames::all($file) as $name) {
             $id = self::idOf(PackNames::typed($name));
-            $there[$id] = true;
+            // Two contacts that turned out to be one name keep what was found for each: nobody is asked twice.
+            $there += array_fill_keys(array_map(self::idOf(...), array_values(PackNames::words($name))), true);
             if ($may && ! isset($asked[$id]) && count(PackNames::words($name)) < 3) {
                 $new[$id] = [(string) array_key_first(PackNames::words($name)), PackNames::typed($name)];
             }
