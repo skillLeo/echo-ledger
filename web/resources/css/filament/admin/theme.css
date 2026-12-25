@@ -5222,7 +5222,7 @@ html[lang='ur'] .el-auth-btn {
 .el-submission-head .el-row-meta { margin: 0; color: var(--text-muted); }
 /* The card a notice opened (#submission-…): clear of the top bar, and ringed like a focused one. */
 .el-submission { scroll-margin-top: calc(56px + var(--space-4)); }
-.el-submission:target { box-shadow: 0 0 0 2px var(--accent); }
+.el-submission:is(:target, .is-opened) { box-shadow: 0 0 0 2px var(--accent); }
 /* Right to left, each paragraph of a message keeps the side it was written from (dir="auto"), as the sender's page
    showed it: an English message reads from the left, an Urdu one from the right. */
 html[dir='rtl'] .fi-body .el-message :is(p, li, h2, h3, blockquote, td, th) { text-align: start; }

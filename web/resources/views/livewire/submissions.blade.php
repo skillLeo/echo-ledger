@@ -20,7 +20,10 @@
                 : __('What people send through this project\'s request links comes here: their message, voice notes, screenshots and files.') }}</p>
         </div>
     @else
-        <ul class="el-submission-list" role="list">
+        {{-- The card a notice opened (#submission-…) is marked and brought into view: the bell and Activity open the page
+             in place (wire:navigate), where the browser's own :target does not follow. --}}
+        <ul class="el-submission-list" role="list"
+            x-data x-init="$nextTick(() => { const on = location.hash.startsWith('#submission-') ? document.getElementById(location.hash.slice(1)) : null; if (on && $el.contains(on)) { on.classList.add('is-opened'); on.scrollIntoView({ block: 'start' }); } })">
             @foreach ($submissions as $submission)
                 @php
                     $sender = $submission['sender'];

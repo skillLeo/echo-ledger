@@ -118,7 +118,7 @@ it('shows a part\'s name in its own direction, the card\'s line muted, and a mes
     $css = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
     expect($css)->toContain('.el-submission-head .el-row-meta { margin: 0; color: var(--text-muted); }')
         ->toContain("html[dir='rtl'] .fi-body .el-message :is(p, li, h2, h3, blockquote, td, th) { text-align: start; }")
-        ->toContain('.el-submission:target { box-shadow: 0 0 0 2px var(--accent); }')
+        ->toContain('.el-submission:is(:target, .is-opened) { box-shadow: 0 0 0 2px var(--accent); }')
         ->toContain('.el-submission { scroll-margin-top: calc(56px + var(--space-4)); }');
 });
 
