@@ -16,6 +16,7 @@ use App\Services\TextReplacements;
 use App\Services\TranscriptEditor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 /** docs/API.md "Editing transcripts" (since v1.1): edits, find and replace, restore, revisions and speaker names. */
 final class TranscriptEditController extends Controller
@@ -100,7 +101,11 @@ final class TranscriptEditController extends Controller
         return response()->json(['data' => $revisions->map(fn (TranscriptRevision $r): array => $r->toApi())->values()]);
     }
 
-    /** PUT /api/sessions/{id}/speakers: rename speakers, optionally remembered for the session's client. */
+    /**
+     * PUT /api/sessions/{id}/speakers: rename speakers, optionally remembered for the session's client. An empty name
+     * removes the rename; null leaves that speaker as it is (BW-123): the desktop up to 2.2.0 sends every speaker, and null
+     * for each blank field, also when it had not read the names yet.
+     */
     public function speakers(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
@@ -114,9 +119,30 @@ final class TranscriptEditController extends Controller
             }
         }
         $session = $this->session($request, $id);
-        $names = $this->editor->renameSpeakers($session, $data['names'], (bool) ($data['remember_for_client'] ?? false));
+        $blank = self::sentAsNull($request);
+        $kept = count(array_intersect_key($this->editor->speakerNames($session), $blank));
+        if ($kept > 0) {
+            // How often this saves somebody's names: numbers only.
+            Log::warning('Speaker names left as they are, the app sent null for them', ['kept' => $kept, 'sent' => count($data['names']), 'app' => $request->user()?->app_version]);
+        }
+        $rename = array_diff_key($data['names'], $blank);
+        $names = $rename === [] ? $this->editor->speakerNames($session)
+            : $this->editor->renameSpeakers($session, $rename, (bool) ($data['remember_for_client'] ?? false));
 
         return response()->json(['speaker_names' => (object) $names]);
+    }
+
+    /**
+     * The speakers whose name came as null. Read from the body itself: the framework makes "" null before a controller
+     * runs. A form cannot send null, so there every blank name is an empty one.
+     *
+     * @return array<int|string, null>
+     */
+    private static function sentAsNull(Request $request): array
+    {
+        $names = $request->isJson() ? (json_decode($request->getContent(), true)['names'] ?? null) : null;
+
+        return is_array($names) ? array_filter($names, is_null(...)) : [];
     }
 
     private function transcript(Request $request, string $id): Transcript
