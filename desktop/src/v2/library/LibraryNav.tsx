@@ -93,6 +93,8 @@ export type LibraryNavProps = {
   say: Say;
   /** Labels changed (renamed, recoloured, deleted): the Library is synced once. */
   onLibraryChanged: () => void;
+  /** Labels v2 (flag labels_v2): the Labels section's icons, editor, drag to reorder and Undo. */
+  labelsV2?: boolean;
 };
 
 /** A row of the sidebar: icon, name, count; the current one has a quiet fill. */
@@ -110,7 +112,7 @@ function Row({ icon, label, count, strong, current, onClick, children, ...rest }
   );
 }
 
-export function LibraryNav({ current, counts, labelCounts, onScope, shared, submissions = null, onNewView, say, onLibraryChanged }: LibraryNavProps) {
+export function LibraryNav({ current, counts, labelCounts, onScope, shared, submissions = null, onNewView, say, onLibraryChanged, labelsV2 = false }: LibraryNavProps) {
   // Drawn again in the window's language when it changes (desktop Urdu, D1).
   useLanguage();
   const views = useMyViews();
@@ -181,7 +183,7 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, subm
       <MyViewsNav views={views} current={current?.startsWith("saved:") ? current.slice(6) : null} onOpen={(id) => onScope({ kind: "saved", id })}
         onGone={() => onScope({ kind: "view", view: "all" })} onNew={onNewView} say={say} shortcut={(id) => shortcut({ kind: "saved", id })} />
       <LabelsNav counts={labelCounts} current={currentLabel} onOpen={(k) => onScope({ kind: "label", key: k })} onGone={() => onScope({ kind: "view", view: "all" })}
-        say={say} onLibraryChanged={onLibraryChanged} />
+        say={say} onLibraryChanged={onLibraryChanged} labelsV2={labelsV2} />
     </div>
   );
 }

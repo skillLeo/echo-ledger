@@ -65,6 +65,8 @@ export interface SettingsContext {
   phoneView?: boolean;
   /** The captions and the card small by default (the ui_compact_floating flag, RD-1): their size keys. */
   compactFloating?: boolean;
+  /** Labels v2 (the labels_v2 flag): Settings › Labels. */
+  labelsV2?: boolean;
 }
 
 /** The person's own sidebar is on and read (sidebar_custom, 2.0.0-cg). */
@@ -88,6 +90,7 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.screenHelp && !ctx.screenHelp) return false;
     if (r?.phoneView && !ctx.phoneView) return false;
     if (r?.compactFloating && !ctx.compactFloating) return false;
+    if (r?.labelsV2 && !ctx.labelsV2) return false;
     if (r?.sidebar && !sidebarActive()) return false;
     switch (entry.id) {
       // The person's own sidebar has Show names under icons in its place (2.0.0-cg).

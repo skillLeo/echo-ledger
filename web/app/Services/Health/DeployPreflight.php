@@ -11,6 +11,7 @@ use App\Jobs\DoubleCheckJob;
 use App\Jobs\EngineFallbackJob;
 use App\Jobs\ExtractClientFileJob;
 use App\Jobs\FileRequestSubmissionJob;
+use App\Jobs\HoldRequestUploadJob;
 use App\Jobs\MakeAccountExportJob;
 use App\Jobs\MakeAiExportJob;
 use App\Jobs\MakeAssistReportJob;
@@ -81,6 +82,7 @@ final class DeployPreflight
         EngineFallbackJob::class => null,
         ExtractClientFileJob::class => null,
         FileRequestSubmissionJob::class => null,
+        HoldRequestUploadJob::class => null,
         MakeAccountExportJob::class => null,
         MakeAutoTitleJob::class => null,
         MakeCallNotesJob::class => null,

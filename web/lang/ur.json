@@ -1855,7 +1855,6 @@
     "Delete my account": "میرا اکاؤنٹ حذف کریں",
     "Questions": "سوالات",
     "How do I pay for Pro or Business?": "Pro یا Business کی ادائیگی کیسے کروں؟",
-    "Choose Upgrade, pick a plan and send the amount to our bank account. Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم ہمارے بینک اکاؤنٹ میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔",
     "How long does approval take?": "منظوری میں کتنا وقت لگتا ہے؟",
     "We check receipts every day. Most are done within a few hours.": "ہم ہر روز رسیدیں دیکھتے ہیں۔ زیادہ تر چند گھنٹوں میں ہو جاتی ہیں۔",
     "How do I send my payment screenshot?": "ادائیگی کا اسکرین شاٹ کیسے بھیجوں؟",
@@ -3773,7 +3772,7 @@
     "Notify me when ready": "تیار ہونے پر مجھے بتائیں",
     "Original from the engine": "انجن کا اصل متن",
     "Find and replace or vocabulary": "ڈھونڈیں اور بدلیں یا الفاظ کی فہرست",
-    "Original restored": "اصل واپس لایا گیا",
+    "Original restored": "اصل متن واپس لایا گیا",
     "by :name": ":name کی طرف سے",
     "This transcript has not been edited. Edits, find and replace and vocabulary corrections appear here, and the original can always be restored.": "اس ٹرانسکرپٹ میں کوئی ترمیم نہیں کی گئی۔ ترامیم، “ڈھونڈیں اور بدلیں” اور الفاظ کی فہرست والی درستیاں یہاں نظر آتی ہیں، اور اصل کو ہمیشہ واپس لایا جا سکتا ہے۔",
     "Show :name's recordings": ":name کی ریکارڈنگز دکھائیں",
@@ -3844,5 +3843,8 @@
     "Part not found.": "حصہ نہیں ملا۔",
     "Submission not found.": "موصول پیغام نہیں ملا۔",
     "Moved to Trash. You can restore it for :time.": "ردی میں منتقل کر دیا گیا۔ آپ اسے :time تک واپس لا سکتے ہیں۔",
-    "Choose a project": "پروجیکٹ منتخب کریں"
+    "Choose a project": "پروجیکٹ منتخب کریں",
+    "Writing the summary. This updates by itself.": "خلاصہ لکھا جا رہا ہے۔ یہ خود اپ ڈیٹ ہو جائے گا۔",
+    "Change icon": "آئیکن بدلیں",
+    "Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔"
 }
