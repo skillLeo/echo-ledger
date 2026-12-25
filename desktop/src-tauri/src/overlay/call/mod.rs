@@ -314,6 +314,7 @@ async fn follow(app: AppHandle) {
             keep_place(&app);
             if look {
                 keep_on_a_display(&app);
+                stand_bar(&app);
             }
         })
         .await;
@@ -364,6 +365,9 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>) {
     }
     for (label, now) in [(CALL, window), (BAR, bar)] {
         if let Some((wanted, drawn)) = now {
+            if wanted && label == BAR {
+                stand_bar(app);
+            }
             show(app, label, wanted, drawn);
         }
     }
@@ -909,7 +913,7 @@ fn put_on<R: Runtime>(window: &WebviewWindow<R>, area: WorkArea, scale: f64, bod
     let unit = unit_for(scale);
     let work = compact::local_work(area, unit);
     let body = if window.label() == BAR {
-        place::bar(work)
+        place::bar(work, captions_there(window.app_handle(), area, unit))
     } else {
         let mut inner = inner();
         let display = compact::display_key(area);
@@ -929,6 +933,30 @@ fn put_on<R: Runtime>(window: &WebviewWindow<R>, area: WorkArea, scale: f64, bod
     }
     let (at, size) = frame_on(body, area, unit);
     super::set_frame(window, at, place::page_of(size, edges_of(window)), Some(scale));
+}
+
+/// Where the captions stand on this display now; none when they are not on the screen, or on another one.
+fn captions_there<R: Runtime>(app: &AppHandle<R>, area: WorkArea, unit: f64) -> Option<Rect> {
+    let captions = app.get_webview_window(super::OVERLAY).filter(|captions| captions.is_visible().unwrap_or(false))?;
+    let (at, size) = super::frame_of(&captions)?;
+    super::geometry::contains(area, super::centre(at, size)).then(|| body_on(at, size, area, unit))
+}
+
+/// The small bar at its place as the captions stand now: as it comes on, and while it stands there. Moved only when that
+/// is another place.
+fn stand_bar<R: Runtime>(app: &AppHandle<R>) {
+    let (display, stands) = {
+        let inner = inner();
+        (inner.display, inner.call.bar().is_some())
+    };
+    let Some(bar) = app.get_webview_window(BAR).filter(|_| stands) else { return };
+    let (Some(desk), Some((at, size))) = (super::Desk::read(&bar), super::frame_of(&bar)) else { return };
+    let Some(&(area, scale)) = desk.areas.iter().find(|(area, _)| Some(compact::display_key(*area)) == display) else { return };
+    let unit = unit_for(scale);
+    let wanted = place::bar(compact::local_work(area, unit), captions_there(app, area, unit));
+    if !place::same(body_on(at, size, area, unit), wanted) {
+        put_on(&bar, area, scale, None);
+    }
 }
 
 /// What the system draws around the page, in CSS px: a Mac's title strip. A body is all of a window, a size set is the
