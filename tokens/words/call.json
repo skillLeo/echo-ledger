@@ -691,7 +691,7 @@
     },
     "card.madeClear": {
       "en": "Made clear for {name}",
-      "ar": "وضّحناها ل{name}",
+      "ar": "وضّحناها مع {name}",
       "ur": "{name} کے لیے واضح کر دیا"
     },
     "card.changedInCall": {
@@ -1431,6 +1431,345 @@
       "ar": "لا يمكن إخفاء صفحة ويب. إذا شاركت هذه الشاشة أو هذه النافذة فسيراها الآخرون. أما نافذة المكالمة على جهازك فيمكن إخفاؤها.",
       "ur": "ویب صفحہ چھپایا نہیں جا سکتا۔ یہ اسکرین یا یہ ونڈو شیئر کریں تو دوسرے اسے دیکھتے ہیں۔ کمپیوٹر کی کال ونڈو چھپائی جا سکتی ہے۔",
       "note": "New text, not in the design"
+    },
+    "strip.sayIdle": {
+      "en": "Tap for an answer, or write what you want to say.",
+      "ar": "اضغط لتحصل على رد، أو اكتب ما تريد قوله.",
+      "ur": "جواب کے لیے دبائیں، یا لکھیں کہ کیا کہنا ہے۔",
+      "note": "From the design: What to say while there is no sentence"
+    },
+    "strip.type": {
+      "en": "Write in {mine}, get polite {theirs}",
+      "ar": "اكتب ب{mine} لتحصل على رد مهذب ب{theirs}",
+      "ur": "{mine} میں لکھیں، اچھی {theirs} پائیں",
+      "note": "The design's words (L.type) with any two languages"
+    },
+    "strip.hearAgain": {
+      "en": "Hear it again",
+      "ar": "أعد الاستماع",
+      "ur": "دوبارہ سنیں",
+      "note": "From the design: beside the readings of an open question"
+    },
+    "strip.copy": {
+      "en": "Copy",
+      "ar": "نسخ",
+      "ur": "کاپی کریں",
+      "note": "New text, not in the design: copies the sentence to say"
+    },
+    "strip.copied": {
+      "en": "Copied",
+      "ar": "تم النسخ",
+      "ur": "کاپی ہو گیا",
+      "note": "New text, not in the design: for a moment after Copy"
+    },
+    "strip.agreedOn": {
+      "en": "Agreed {date}",
+      "ar": "اتفقنا {date}",
+      "ur": "طے شدہ {date}",
+      "note": "The design's words (W.agreedOn) with any day"
+    },
+    "strip.noChecks": {
+      "en": "No checks right now. The captions go on.",
+      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
+      "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
+      "note": "New text, not in the design: the checks are paused or off for this call"
+    },
+    "card.checkRule": {
+      "en": "Check your rule",
+      "ar": "راجع تعليماتك",
+      "ur": "اپنی ہدایت دیکھیں",
+      "note": "All that a card of your own rule says where others may see it (D-25)"
+    },
+    "card.madeClearThem": {
+      "en": "Made clear for the other side",
+      "ar": "وضّحناها للطرف الآخر",
+      "ur": "دوسری طرف کے لیے واضح کر دیا",
+      "note": "card.madeClear when no name is known"
+    },
+    "card.less": {
+      "en": "If you say yes: {value} less.",
+      "ar": "إذا قلت نعم: ينقص {value}.",
+      "ur": "ہاں کہنے کا مطلب: {value} کم۔",
+      "note": "The design's sentence (c3) with any value"
+    },
+    "card.more": {
+      "en": "If you say yes: {value} more.",
+      "ar": "إذا قلت نعم: يزيد {value}.",
+      "ur": "ہاں کہنے کا مطلب: {value} زیادہ۔",
+      "note": "New text, not in the design"
+    },
+    "card.covers": {
+      "en": "If you say yes: {value} covers {topics}.",
+      "ar": "إذا قلت نعم: {value} يشمل {topics}.",
+      "ur": "ہاں کہنے کا مطلب: {value} میں {topics} شامل۔",
+      "note": "New text, not in the design"
+    },
+    "card.wasNow": {
+      "en": "It was {before}, now it is {now}.",
+      "ar": "قبل ذلك {before}، والآن {now}.",
+      "ur": "پہلے {before}، اب {now}۔",
+      "note": "The design's sentence (c8) with any value"
+    },
+    "card.extra": {
+      "en": "{part} is not in the deal.",
+      "ar": "{part}: خارج الاتفاق.",
+      "ur": "{part} طے شدہ کام میں شامل نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "card.extraPrice": {
+      "en": "{part} is not in the deal. Its own price: {value}.",
+      "ar": "{part}: خارج الاتفاق. سعره المنفصل {value}.",
+      "ur": "{part} طے شدہ کام میں شامل نہیں۔ الگ قیمت: {value}۔",
+      "note": "New text, not in the design"
+    },
+    "card.weekend": {
+      "en": "{day} is the weekend in {country}.",
+      "ar": "{day} عطلة نهاية الأسبوع في {country}.",
+      "ur": "{day} کو {country} میں چھٹی ہے۔",
+      "note": "The design's sentence (c5) with any day"
+    },
+    "card.holiday": {
+      "en": "{day} is a public holiday in {country}.",
+      "ar": "{day} عطلة رسمية في {country}.",
+      "ur": "{day} کو {country} میں سرکاری چھٹی ہے۔",
+      "note": "New text, not in the design"
+    },
+    "card.holidayNamed": {
+      "en": "{day} is {holiday} in {country}.",
+      "ar": "{day} هو {holiday} في {country}.",
+      "ur": "{day} کو {country} میں {holiday} کی چھٹی ہے۔",
+      "note": "New text, not in the design"
+    },
+    "card.better": {
+      "en": "Better: {day}",
+      "ar": "الأنسب: {day}",
+      "ur": "بہتر: {day}",
+      "note": "New text, not in the design"
+    },
+    "card.isOff": {
+      "en": "day off",
+      "ar": "عطلة",
+      "ur": "چھٹی"
+    },
+    "card.isGood": {
+      "en": "good",
+      "ar": "مناسب",
+      "ur": "مناسب"
+    },
+    "card.youPromised": {
+      "en": "You promised “{what}” by {day}.",
+      "ar": "وعدتَ: «{what}» حتى {day}.",
+      "ur": "آپ کا وعدہ: «{what}»، {day} تک۔",
+      "note": "New text, not in the design"
+    },
+    "card.theyPromised": {
+      "en": "{name} promised “{what}” by {day}.",
+      "ar": "وعد {name}: «{what}» حتى {day}.",
+      "ur": "{name} کا وعدہ: «{what}»، {day} تک۔",
+      "note": "New text, not in the design"
+    },
+    "card.newDay": {
+      "en": "New day: {day}",
+      "ar": "الموعد الجديد: {day}",
+      "ur": "نیا دن: {day}",
+      "note": "New text, not in the design"
+    },
+    "card.times": {
+      "en": "Promised {count} times",
+      "ar": "عدد مرات الوعد: {count}",
+      "ur": "{count} بار وعدہ",
+      "note": "New text, not in the design"
+    },
+    "card.ruleAtLeast": {
+      "en": "Your rule: not below {value}.",
+      "ar": "تعليمتك: لا يقل عن {value}.",
+      "ur": "آپ کی ہدایت: {value} سے کم نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "card.ruleAtMost": {
+      "en": "Your rule: not above {value}.",
+      "ar": "تعليمتك: لا يزيد على {value}.",
+      "ur": "آپ کی ہدایت: {value} سے زیادہ نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "card.ruleNever": {
+      "en": "Your rule says never: {value}.",
+      "ar": "تعليمتك تمنع هذا: {value}.",
+      "ur": "آپ کی ہدایت اس سے منع کرتی ہے: {value}۔",
+      "note": "New text, not in the design"
+    },
+    "card.atLeast": {
+      "en": "Not below",
+      "ar": "لا يقل عن",
+      "ur": "اس سے کم نہیں",
+      "note": "New text, not in the design"
+    },
+    "card.atMost": {
+      "en": "Not above",
+      "ar": "لا يزيد على",
+      "ur": "اس سے زیادہ نہیں",
+      "note": "New text, not in the design"
+    },
+    "card.before": {
+      "en": "Before",
+      "ar": "قبل ذلك",
+      "ur": "پہلے",
+      "note": "New text, not in the design"
+    },
+    "card.wasIt": {
+      "en": "Was it {a} or {b}?",
+      "ar": "هل كانت {a} أم {b}؟",
+      "ur": "{a} تھا یا {b}؟",
+      "note": "The design's sentence (c4) with any two readings"
+    },
+    "card.unclear": {
+      "en": "One important word was not clear.",
+      "ar": "كلمة مهمة لم تكن واضحة.",
+      "ur": "ایک اہم لفظ صاف نہیں تھا۔",
+      "note": "New text, not in the design"
+    },
+    "card.clock": {
+      "en": "“{said}” is {mine} in {here} and {theirs} in {there}.",
+      "ar": "«{said}»: الساعة {mine} في {here} و{theirs} في {there}.",
+      "ur": "«{said}»: {here} میں {mine} اور {there} میں {theirs}۔",
+      "note": "New text, not in the design"
+    },
+    "card.number": {
+      "en": "“{said}” is {value}.",
+      "ar": "«{said}» يعني {value}.",
+      "ur": "«{said}» یعنی {value}۔",
+      "note": "New text, not in the design"
+    },
+    "card.said": {
+      "en": "Said",
+      "ar": "قيل",
+      "ur": "کہا گیا",
+      "note": "New text, not in the design"
+    },
+    "proof.rule": {
+      "en": "Your rule",
+      "ar": "تعليمتك",
+      "ur": "آپ کی ہدایت",
+      "note": "New text, not in the design"
+    },
+    "proof.you": {
+      "en": "You wrote this",
+      "ar": "كتبته أنت",
+      "ur": "آپ نے لکھا",
+      "note": "New text, not in the design"
+    },
+    "proof.checked": {
+      "en": "checked {when}",
+      "ar": "تم التحقق {when}",
+      "ur": "{when} کو دیکھا گیا",
+      "note": "New text, not in the design"
+    },
+    "card.dayOffExpected": {
+      "en": "That day may be a day off",
+      "ar": "قد يكون هذا اليوم عطلة",
+      "ur": "اس دن چھٹی ہو سکتی ہے",
+      "note": "New text, not in the design: a day the moon decides"
+    },
+    "card.holidayExpected": {
+      "en": "{holiday} in {country} is expected on {day}.",
+      "ar": "يُتوقع أن يكون {holiday} في {country} يوم {day}.",
+      "ur": "{country} میں {holiday} {day} کو متوقع ہے۔",
+      "note": "New text, not in the design: a day the moon decides"
+    },
+    "card.pickDay": {
+      "en": "Choose {day}",
+      "ar": "اختر {day}",
+      "ur": "{day} چنیں",
+      "note": "New text, not in the design"
+    },
+    "web.follows": {
+      "en": "Follows your computer",
+      "ar": "يتابع جهازك",
+      "ur": "آپ کے کمپیوٹر کے ساتھ"
+    },
+    "web.opening": {
+      "en": "Opening the call…",
+      "ar": "جارٍ فتح المكالمة…",
+      "ur": "کال کھل رہی ہے…",
+      "note": "New text, not in the design"
+    },
+    "web.notRecording": {
+      "en": "Your computer is not recording. This page starts by itself when it does.",
+      "ar": "جهازك لا يسجّل الآن. تبدأ هذه الصفحة وحدها عندما يبدأ التسجيل.",
+      "ur": "آپ کا کمپیوٹر ابھی ریکارڈ نہیں کر رہا۔ ریکارڈنگ شروع ہوتے ہی یہ صفحہ خود چل پڑے گا۔",
+      "note": "New text, not in the design"
+    },
+    "web.onComputer": {
+      "en": "Pause and stop on your computer. This page records nothing.",
+      "ar": "الإيقاف المؤقت والإنهاء من جهازك. هذه الصفحة لا تسجّل شيئًا.",
+      "ur": "روکنا اور ختم کرنا آپ کے کمپیوٹر پر ہے۔ یہ صفحہ کچھ ریکارڈ نہیں کرتا۔",
+      "note": "New text, not in the design"
+    },
+    "web.reconnecting": {
+      "en": "Reconnecting. Your call goes on.",
+      "ar": "جارٍ إعادة الاتصال. مكالمتك مستمرة.",
+      "ur": "دوبارہ جڑ رہا ہے۔ آپ کی کال جاری ہے۔",
+      "note": "New text, not in the design"
+    },
+    "web.over": {
+      "en": "The call is over.",
+      "ar": "انتهت المكالمة.",
+      "ur": "کال ختم ہو گئی۔",
+      "note": "New text, not in the design"
+    },
+    "web.fileThere": {
+      "en": "The file is open in the call window on your computer.",
+      "ar": "الملف مفتوح في نافذة المكالمة على جهازك.",
+      "ur": "فائل آپ کے کمپیوٹر کی کال ونڈو میں کھلی ہے۔",
+      "note": "New text, not in the design"
+    },
+    "web.refused": {
+      "en": "You cannot follow this call here any more.",
+      "ar": "لم يعد بإمكانك متابعة هذه المكالمة هنا.",
+      "ur": "آپ یہ کال یہاں مزید نہیں دیکھ سکتے۔",
+      "note": "New text, not in the design"
+    },
+    "web.broken": {
+      "en": "This page stopped. Your call goes on, on your computer.",
+      "ar": "توقفت هذه الصفحة. مكالمتك مستمرة على جهازك.",
+      "ur": "یہ صفحہ رک گیا۔ آپ کی کال کمپیوٹر پر جاری ہے۔",
+      "note": "New text, not in the design"
+    },
+    "web.again": {
+      "en": "Open it again",
+      "ar": "افتحها مجددًا",
+      "ur": "دوبارہ کھولیں",
+      "note": "New text, not in the design"
+    },
+    "web.home": {
+      "en": "Go to EchoLedger",
+      "ar": "الانتقال إلى EchoLedger",
+      "ur": "EchoLedger پر جائیں",
+      "note": "New text, not in the design"
+    },
+    "agreed.heardByYou": {
+      "en": "You heard the yes",
+      "ar": "أنت سمعت الموافقة",
+      "ur": "ہاں آپ نے خود سنی",
+      "note": "New text, not in the design: the second ear was off, and the user said that they heard the yes"
+    },
+    "phone.youReadIt": {
+      "en": "You read it aloud",
+      "ar": "قرأته بصوت عالٍ",
+      "ur": "آپ نے پڑھ کر سنایا",
+      "note": "New text: a proof of your own yes, given by hand (contract 1.3.0, said_by: me)"
+    },
+    "phone.missed": {
+      "en": "What did I miss?",
+      "ar": "ماذا فاتني؟",
+      "ur": "مجھ سے کیا رہ گیا؟",
+      "note": "New text: the last minute in at most three points (contract 1.3.0, say.missed)"
+    },
+    "missed.nothing": {
+      "en": "There is nothing to tell from the last minute.",
+      "ar": "لا شيء يُذكر من الدقيقة الأخيرة.",
+      "ur": "پچھلے ایک منٹ میں بتانے والی کوئی بات نہیں۔",
+      "note": "New text, not in the design: after 'What did I miss?', when nothing came within 5 seconds (contract 1.3.0). It is no error and looks like none"
     }
   }
 }

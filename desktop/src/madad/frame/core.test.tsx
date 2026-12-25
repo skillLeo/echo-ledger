@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CallFacts } from "../../lib/ipc";
 import { setZoom } from "../../lib/zoom";
-import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondAll } from "../../test/tauri";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondAll, respondWith } from "../../test/tauri";
 import { CallFrame, SmallBar } from "./index";
+import { ANSWER_MS } from "./useCallCore";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -47,6 +48,38 @@ describe("the frame and the core", () => {
   it("stays with 'Not checked yet' when the core does not answer", async () => {
     await open(null);
     expect(screen.getByRole("button", { name: "Not checked yet" })).toBeTruthy();
+  });
+
+  it("takes 'Only you can see this' back when the core fails to answer after a change, and keeps the window as it is", async () => {
+    await open(facts({ side: true }));
+    expect(screen.getByRole("button", { name: "Private. Only you can see this" })).toBeTruthy();
+    fail("call_facts", "gone");
+    await emitEvent("call:changed", null);
+    await flushAsync();
+    expect(screen.queryByText(/Only you can see this|^Private/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Not checked yet/ })).toBeTruthy();
+    expect(document.querySelector(".mdf")!.hasAttribute("data-side")).toBe(true);
+    respond("call_facts", facts({ side: true }));
+    await emitEvent("call:changed", null);
+    await flushAsync();
+    expect(screen.getByRole("button", { name: "Private. Only you can see this" })).toBeTruthy();
+  });
+
+  it("takes it back also when no answer comes at all, and a late answer still counts", async () => {
+    await open();
+    let answer = (_now: CallFacts) => {};
+    respondWith("call_facts", () => new Promise<CallFacts>((done) => { answer = done; }));
+    vi.useFakeTimers();
+    try {
+      await act(async () => { await emitEvent("call:changed", null); await vi.advanceTimersByTimeAsync(ANSWER_MS - 1); });
+      expect(screen.getByRole("button", { name: "Only you can see this" })).toBeTruthy();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(screen.getByRole("button", { name: "Not checked yet" })).toBeTruthy();
+      await act(async () => { answer(facts()); await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByRole("button", { name: "Only you can see this" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows in Adjust what the core reads back, never what was pressed", async () => {

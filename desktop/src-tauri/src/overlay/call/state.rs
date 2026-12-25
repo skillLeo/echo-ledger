@@ -45,6 +45,8 @@ pub enum Event {
     Open,
     /// The page was given up (`crash::Step::GiveUp`).
     Failed,
+    /// The window's switch went off (`super::FLAG`): both windows go, whatever is recorded.
+    TurnedOff,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -74,6 +76,7 @@ impl Call {
             Event::Open => Self { recording, shows: Shows::Window },
             Event::Close => self.without_window(Why::Closed),
             Event::Failed => self.without_window(Why::Failed),
+            Event::TurnedOff => Self::default(),
         }
     }
 
@@ -95,8 +98,16 @@ impl Call {
     }
 }
 
+/// Whether the window comes in front of the others with this (pure): a call starts, or it is asked for or comes back. Not
+/// kept on top it may stand behind the meeting, where only this brings it out again. It never takes the keyboard.
+pub fn comes_in_front(before: Call, event: Event, after: Call) -> bool {
+    let starts = before.recording == Recording::Off && after.recording != Recording::Off;
+    after.shows == Shows::Window && (event == Event::Open || starts || before.shows != Shows::Window)
+}
+
 /// The part of `recording:state` read here.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Told {
     active: bool,
     #[serde(default)]
@@ -106,20 +117,33 @@ struct Told {
     /// A voice note is being saved because a call starts: the call's own state follows.
     #[serde(default)]
     switching: bool,
+    #[serde(default)]
+    elapsed_ms: u64,
 }
 
-/// What a `recording:state` payload says of a call. A voice note, played or spoken, is no call: it never opens this
-/// window. None for a payload that cannot be read or says nothing yet: then everything stays as it is.
-pub fn heard(payload: &str) -> Option<Recording> {
+/// What a `recording:state` payload says of a call, and how long that has been recorded. A voice note, played or spoken,
+/// is no call: it never opens this window. None for a payload that cannot be read or says nothing yet: then everything
+/// stays as it is.
+pub fn heard(payload: &str) -> Option<(Recording, u64)> {
     let told: Told = serde_json::from_str(payload).ok()?;
     if told.switching {
         return None;
     }
-    Some(match (told.active && told.mode == Some(crate::audio::RecordingMode::Call), told.paused) {
+    let recording = match (told.active && told.mode == Some(crate::audio::RecordingMode::Call), told.paused) {
         (false, _) => Recording::Off,
         (true, false) => Recording::On,
         (true, true) => Recording::Paused,
-    })
+    };
+    Some((recording, told.elapsed_ms))
+}
+
+/// A call first heard of when it has run for this long began before anybody listened here.
+const BEGAN_BEFORE_MS: u64 = 5_000;
+
+/// Whether the first thing heard after the switch went on counts (pure). A call that runs already does not: the window
+/// comes with the next one, never in the middle of a call.
+pub fn counts_as_first((recording, elapsed_ms): (Recording, u64)) -> bool {
+    recording == Recording::Off || elapsed_ms < BEGAN_BEFORE_MS
 }
 
 #[cfg(test)]
@@ -192,14 +216,43 @@ mod tests {
     }
 
     #[test]
+    fn it_comes_in_front_when_it_is_asked_for_or_a_call_starts_and_never_by_itself() {
+        let front = |before: &[Event], event: Event| comes_in_front(play(before), event, play(before).after(event));
+        assert!(front(&[], START), "a call starts");
+        assert!(front(&[START], Event::Open), "it shows already, behind the meeting: brought out");
+        assert!(front(&[START, Event::Close], Event::Open));
+        assert!(front(&[START, Event::Recording(Recording::Off)], START), "open since the call before");
+        for (before, event) in [(&[START][..], START), (&[START], PAUSE), (&[START], Event::Close), (&[START], Event::Failed), (&[START, Event::Close], START), (&[START], Event::TurnedOff), (&[START], Event::Recording(Recording::Off))] {
+            assert!(!front(before, event), "{before:?} {event:?}");
+        }
+    }
+
+    #[test]
+    fn switched_off_nothing_is_left_and_switched_on_in_a_call_the_window_waits_for_the_next_one() {
+        for before in [&[][..], &[START], &[START, Event::Close], &[START, PAUSE, Event::Failed], &[Event::Open]] {
+            assert_eq!(play(before).after(Event::TurnedOff), Call::default(), "{before:?}");
+        }
+        assert!(counts_as_first((Recording::On, 0)) && counts_as_first((Recording::Paused, 4_999)), "a call that starts now");
+        assert!(!counts_as_first((Recording::On, 5_000)) && !counts_as_first((Recording::Paused, 3_600_000)), "one that runs already");
+        assert!(counts_as_first((Recording::Off, 3_600_000)), "it ended: the next one counts");
+    }
+
+    #[test]
     fn only_a_call_s_recording_counts_and_what_cannot_be_read_changes_nothing() {
-        let state = |active: bool, paused: bool, mode: &str| heard(&format!(r#"{{"active":{active},"paused":{paused},"mode":{mode},"elapsed_ms":5,"levels":[0.1,0.2]}}"#));
-        let call = serde_json::to_string(&crate::audio::RecordingMode::Call).unwrap();
-        assert_eq!(state(true, false, &call), Some(Recording::On));
-        assert_eq!(state(true, true, &call), Some(Recording::Paused));
-        assert_eq!(state(false, false, "null"), Some(Recording::Off));
-        for note in [crate::audio::RecordingMode::VoiceNote, crate::audio::RecordingMode::MicNote] {
-            assert_eq!(state(true, false, &serde_json::to_string(&note).unwrap()), Some(Recording::Off), "{note:?}");
+        // As the app says it, in its own type: a field spelled another way here would never be heard.
+        use crate::audio::RecordingMode::{Call as Meeting, MicNote, VoiceNote};
+        let state = |active: bool, paused: bool, mode| {
+            let now = crate::commands::RecordingState { active, paused, mode, elapsed_ms: 61_005, levels: [0.1, 0.2], ..Default::default() };
+            heard(&serde_json::to_string(&now).unwrap()).map(|(recording, elapsed_ms)| {
+                assert_eq!(elapsed_ms, 61_005);
+                recording
+            })
+        };
+        assert_eq!(state(true, false, Some(Meeting)), Some(Recording::On));
+        assert_eq!(state(true, true, Some(Meeting)), Some(Recording::Paused));
+        assert_eq!(state(false, false, None), Some(Recording::Off));
+        for note in [VoiceNote, MicNote] {
+            assert_eq!(state(true, false, Some(note)), Some(Recording::Off), "{note:?}");
         }
         assert_eq!(heard(r#"{"active":false,"switching":true}"#), None, "a note being saved for a call: wait for the call");
         for broken in ["", "null", "[]", r#"{"paused":true}"#, r#"{"active":true,"mode":"later"}"#] {

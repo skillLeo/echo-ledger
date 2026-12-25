@@ -41,6 +41,8 @@ export interface FrameViewProps {
   onAction: (action: FrameAction) => void;
   /** The presses that do something so far. The others stay in their place, grey, and say that they do not work yet. Left out: all do. */
   works?: readonly FrameAction[];
+  /** Why the call cannot start yet, when that is up to the people in it. Null or left out: nothing stands in its way. */
+  startReason?: string | null;
   captionsOn: boolean;
   /** Who speaks now, for the bars beside the voices. */
   talking?: "me" | "them" | null;
@@ -52,6 +54,8 @@ export interface FrameViewProps {
   children: ReactNode | ((size: FrameSize) => ReactNode);
   stripHead?: ReactNode;
   strip?: (as: FrameSize["strip"]) => ReactNode;
+  /** False when the user wants no help at all: the captions get the room. Never because nothing came, so no card moves a caption. */
+  stripOpen?: boolean;
   /** Null: nothing there yet, and the panel says what will stand here. */
   panel: (tab: PanelTab) => ReactNode;
   /** The panel's pages, when not all three: a page that only follows a call has nothing to ask with. */
@@ -148,6 +152,7 @@ export function FrameView(props: FrameViewProps) {
   const focus = props.layout === "focus" && moment !== "before";
   const beside = hasPanel && wide && !focus && props.panelShown !== false;
   const stacked = size.stacked && !size.side;
+  const stripOpen = props.stripOpen !== false;
   const onAction = (action: FrameAction) => {
     if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
     props.onAction(action);
@@ -177,17 +182,19 @@ export function FrameView(props: FrameViewProps) {
             {typeof children === "function" ? children(size) : children}
             {props.catchingUp && <p className="mdf-notice" role="status">{w("window.crashed")}</p>}
           </main>
-          <section className="mdf-strip" aria-label={assistant}>
-            {!size.side && (
-              <div className="mdf-strip-head">
-                <span className="mdf-assistant"><AssistantMark /><bdi>{assistant}</bdi></span>
-                {moment === "paused" ? <span className="mdf-strip-note" role="status">{w("window.pausedStrip")}</span> : null}
-                {stripHead}
-              </div>
-            )}
-            {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
-            <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>
-          </section>
+          {(stripOpen || !size.side) && (
+            <section className="mdf-strip" aria-label={assistant}>
+              {!size.side && (
+                <div className="mdf-strip-head">
+                  <span className="mdf-assistant"><AssistantMark /><bdi>{assistant}</bdi></span>
+                  {moment === "paused" ? <span className="mdf-strip-note" role="status">{w("window.pausedStrip")}</span> : null}
+                  {stripHead}
+                </div>
+              )}
+              {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
+              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
+            </section>
+          )}
         </div>
         {beside && <aside className="mdf-panel" aria-label={w("adjust.sidePanel")}>{body}</aside>}
         {!beside && hasPanel && panelOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => setPanelOpen(false)} className="mdf-panel mdf-panel--over">{body}</PopUp>}
@@ -208,13 +215,16 @@ export function EmptyStrip({ lang, as }: { lang: WindowLang; as: FrameSize["stri
     { icon: "warn", title: "switch.check", about: "strip.emptyCheck" },
     { icon: "say", title: "switch.say", about: "strip.emptySay" },
   ];
-  return (as === "row" ? holds.slice(0, 1) : holds).map((h) => (
-    <div key={h.title} className="mdf-hold">
-      <span className="mdf-hold-title"><FrameIcon name={h.icon} />{word(h.title, lang)}</span>
-      <span className="mdf-hold-about">{word(h.about, lang)}</span>
-    </div>
-  ));
+  return (as === "row" ? holds.slice(0, 1) : holds).map((h) => <Hold key={h.title} icon={h.icon} name={word(h.title, lang)} about={word(h.about, lang)} />);
 }
+
+/** A place that waits, and what will stand in it. */
+export const Hold = ({ icon, name, about }: { icon: FrameIconName; name: string; about: string }) => (
+  <div className="mdf-hold">
+    <span className="mdf-hold-title"><FrameIcon name={icon} />{name}</span>
+    <span className="mdf-hold-about">{about}</span>
+  </div>
+);
 
 /** What the bars get beside the frame's own props: which pop-up is open, and where each one opens from. */
 interface Opens {
@@ -342,12 +352,13 @@ function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAc
   );
 }
 
-function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
+function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, startReason, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
   const [more, setMore] = useState(false);
   const moreId = useId();
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const why = moment === "before" ? w("L.needCall") : null;
   const cannot = (action: FrameAction) => notYet(action, { works, lang });
+  const noStart = startReason || cannot("start");
   const talks = moment === "live" ? talking : null;
   const press = (action: FrameAction) => () => { setMore(false); onAction(action); };
   const tools = useMemo(() => [
@@ -369,7 +380,7 @@ function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, s
       </footer>
     );
   }
-  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={cannot("start") ? "plain" : "record"} reason={cannot("start")} onPress={press("start")} /> : (
+  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={noStart ? "plain" : "record"} reason={noStart} onPress={press("start")} /> : (
     <>
       {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} onPress={press("pause")} />}
       <BarButton icon="stop" label={w("bar.9")} look={cannot("stop") ? "plain" : "record"} reason={cannot("stop")} onPress={press("stop")} />

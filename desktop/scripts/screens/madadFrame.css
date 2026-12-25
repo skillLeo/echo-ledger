@@ -1,6 +1,7 @@
 /* Only for the pictures of the call window's frame: plain boxes where the captions, the cards and the file will be. */
 body { background: var(--el-role-bg-canvas); }
 .plain-middle { display: flex; flex: 1; min-block-size: 0; overflow: hidden; }
+.story-middle { display: flex; flex: 1; min-inline-size: 0; min-block-size: 0; }
 .plain-side { position: relative; display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
 .plain-lines { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; min-block-size: 0; padding: 0 var(--el-space-24); overflow: hidden; mask-image: linear-gradient(to bottom, transparent, black var(--el-space-32)); }
 .plain-card { flex: 1; border: 1px solid var(--el-role-border-strong); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }

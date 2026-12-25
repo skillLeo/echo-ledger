@@ -51,7 +51,7 @@ final class ProcessSttWebhookJob implements ShouldQueue
             $result = $driver->fetchResult($transcript, $event->payload);
         } catch (ProviderJobFailed $e) {
             $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected);
-            $this->deleteRemoteQuietly($stt, $event);
+            $this->deleteRemoteQuietly($event);
             $event->update(['status' => 'processed', 'processed_at' => now(), 'payload' => null]);
 
             return;
@@ -70,12 +70,12 @@ final class ProcessSttWebhookJob implements ShouldQueue
         }
 
         $store->complete($transcript, $result);
-        $this->deleteRemoteQuietly($stt, $event);
+        $this->deleteRemoteQuietly($event);
         // Drop the (encrypted) raw payload once normalized data is stored.
         $event->update(['status' => 'processed', 'processed_at' => now(), 'payload' => null]);
     }
 
-    private function deleteRemoteQuietly(SttManager $stt, WebhookEvent $event): void
+    private function deleteRemoteQuietly(WebhookEvent $event): void
     {
         $transcript = $event->transcript;
         // Pending again when it waits for this engine (EngineWait) or is re-run in another language: this job's copy is
@@ -83,12 +83,7 @@ final class ProcessSttWebhookJob implements ShouldQueue
         if ($transcript === null || $transcript->status === TranscriptStatus::Pending) {
             return;
         }
-        try {
-            $stt->driver(SttProviderKey::from($event->provider))->deleteRemote($transcript);
-            $transcript->update(['provider_deleted_at' => now()]);
-        } catch (Throwable $e) {
-            ProviderCopyEraser::noteFailure($e, $event->provider); // retried by stt:reconcile (provider_deleted_at stays null)
-        }
+        app(ProviderCopyEraser::class)->eraseAndMark($transcript); // A failed delete is queued for stt:reconcile.
     }
 
     public function failed(?Throwable $exception): void

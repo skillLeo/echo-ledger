@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Exceptions\ApiError;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Rules\CertificatePin;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\Assist\RelaySecret;
 use App\Services\CredentialVault;
+use App\Services\Madad\CallKeys;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
 use App\Stt\GroqPacer;
@@ -74,6 +76,46 @@ class ApiCredentials extends Page
             ->modalSubmitAction(false)
             ->modalCancelActionLabel('Done')
             ->modalWidth('lg');
+    }
+
+    /** The key of the calls' tickets (CallKeys): made here and never shown, as the relay reads its public half itself. */
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('newCallKey')->label('New key for calls')->icon(Heroicon::OutlinedSparkles)->color('gray')
+                ->visible(fn (): bool => config('madad.open') === true)
+                ->requiresConfirmation()
+                ->modalHeading('New key for calls')
+                ->modalDescription(fn (): string => ConfirmItsYou::withLine(app(CallKeys::class)->status().' It signs the tickets that let a call use checks. Making a new one stops no call, and there is nothing to copy.'))
+                ->modalSubmitActionLabel('Make the key')
+                ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+                ->schema([ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
+                    try {
+                        app(CallKeys::class)->rotate((int) auth()->id());
+                    } catch (ApiError $e) {
+                        Notification::make()->title('No new key made')->body($e->getMessage())->warning()->send();
+
+                        return;
+                    }
+                    Notification::make()->title('New key made')->body(app(CallKeys::class)->status())->success()->send();
+                }),
+            // Only while there is an old one: for a key somebody may have.
+            Action::make('endOldCallKey')->label('End the old key now')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+                ->visible(fn (): bool => config('madad.open') === true && app(CallKeys::class)->hasPrevious())
+                ->requiresConfirmation()
+                ->modalHeading('End the old key now')
+                ->modalDescription(fn (): string => ConfirmItsYou::withLine('Do this only when somebody may have the old key. Otherwise it ends by itself. Running calls lose their checks for up to 10 minutes; captions and recording go on.'))
+                ->modalSubmitActionLabel('End it now')
+                ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+                ->schema([ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
+                    app(CallKeys::class)->endPrevious();
+                    Notification::make()->title('The old key has ended')->success()->send();
+                }),
+        ];
     }
 
     public function mount(): void

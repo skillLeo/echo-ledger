@@ -1,0 +1,203 @@
+// The strip during a call: one check and one sentence to say, side by side, under each other in the side view, and in a low window as one
+// line that opens. Its places keep their size whatever stands in them. It decides nothing: the card, the sentence and the level are
+// the core's; the two switches and the digits are the user's.
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { CallChoices } from "../adjust/choices";
+import { CheckCardView, SayCard, sentenceOf, titleOf } from "../cards";
+import { FrameIcon } from "../frame/icons";
+import { Hold } from "../frame/FrameView";
+import { PopUp } from "../frame/PopUp";
+import type { PrivacyKind } from "../frame/privacy";
+import { languageName } from "../frame/SideHead";
+import type { FrameSize } from "../frame/size";
+import { Act } from "../pages/Act";
+import type { AgreedItem, Fact } from "../store/events";
+import type { CallView } from "../store/lineStore";
+import { word, type WindowLang } from "../words";
+import { Answers, MissedButton, NotImportant, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
+import { DealTiles, TILES } from "./DealTiles";
+import { answersOf, cardFor, inDigits, placesFor, sayFor, toldOf, type Card } from "./shown";
+
+/** So long an opened place waits for what comes after the card or the sentence that left. */
+const REPLACED_MS = 400;
+/** "What did I miss?" is not in the design: off until its look is agreed. */
+const MISSED_ON = false;
+/** The longest question or wish. */
+export const ASK_LETTERS = 300;
+
+export interface CallStripProps {
+  lang: WindowLang;
+  as: FrameSize["strip"];
+  /** The call around its lines, from the line store. */
+  call: CallView;
+  /** The fact the open card is about: the readings of an open question stand in it. */
+  fact: Fact | undefined;
+  choices: Pick<CallChoices, "check" | "say" | "digits">;
+  /** When a line began, in ms of the recording: a point of what was missed says where it is from. */
+  lineStart?: (line_id: string) => number | undefined;
+  /** What the system said about this window in screen shares. */
+  privacy: PrivacyKind;
+  actions: StripActions;
+  /** The button "What did I miss?". */
+  missed?: boolean;
+}
+
+/** False: the user wants no help at all, so the captions get the room. */
+export const stripOpen = (call: CallView, choices: Pick<CallChoices, "check" | "say">) => Object.values(placesFor(call.state?.level, choices)).some(Boolean);
+
+/** What a card needs beside its own message: the other side's name, and what was heard where the question is open. */
+interface Around {
+  name?: string;
+  readings: string[];
+}
+type Place = CallStripProps & { card: Card | undefined; around: Around };
+
+/** Its place keeps its height, so many words get smaller letters; only what does not fit even then can be scrolled. Nothing is cut off. */
+const FITS = ["", "small", "scroll"] as const;
+function fit(box: HTMLElement) {
+  for (const step of FITS) {
+    box.dataset.fit = step;
+    if (![...box.querySelectorAll(".mdc, .mdc-main, .mdc-pair, .mdc-points")].some((el) => el.scrollHeight > el.clientHeight + 1)) return;
+  }
+}
+
+/** A card or a sentence as it comes. When it goes while the keyboard is on one of its buttons, the keyboard stays at its place. */
+function Coming({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { fit(box.current!); });
+  useEffect(() => {
+    const own = box.current!;
+    let here = true;
+    // A font that is read for the first time comes after the first drawing, and is higher or wider than the one in its place.
+    void document.fonts?.ready.then(() => { if (here) fit(own); });
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => fit(own));
+    watch?.observe(own);
+    return () => { here = false; watch?.disconnect(); };
+  }, []);
+  useLayoutEffect(() => {
+    const own = box.current!;
+    const place = own.parentElement;
+    return () => { if (own.contains(document.activeElement)) place?.focus(); };
+  }, []);
+  return <div ref={box} className="mds-in">{children}</div>;
+}
+
+function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digits }, actions, around }: Place) {
+  const items = agreed?.items ?? [];
+  const tiles = (some: AgreedItem[]) => <DealTiles items={some} lang={lang} digits={digits} name={around.name ?? ""} />;
+  if (card) {
+    const { proof } = card;
+    const covered = card.check === 9 ? items.filter((item) => card.vars?.item_ids.includes(item.id)) : [];
+    return (
+      <Coming key={card.id}>
+        <CheckCardView card={card} lang={lang} digits={digits} {...around} deal={covered.length > 0 && tiles(covered)} actions={{
+          // The deal both said yes to, and help with a word, are not something to wave away.
+          end: card.level === "amber" || card.level === "red" ? <NotImportant card={card} lang={lang} onPress={actions.onNotImportant} /> : undefined,
+          choices: card.check === 7 ? <Answers card={card} fact={fact} lang={lang} digits={digits} {...actions} /> : undefined,
+          day: actions.onDay ? (date) => actions.onDay?.(card, date) : undefined,
+          proof: proof && ((n) => <ProofButton proof={proof[n]} lang={lang} {...actions} />),
+        }} />
+      </Coming>
+    );
+  }
+  if (state && state.checks !== "on") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.noChecks", lang)} />;
+  // Before the file is read nobody can say that nothing is wrong.
+  if (state?.pack?.state !== "ready") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.emptyCheck", lang)} />;
+  return (
+    <section className="mds-good">
+      <h2><FrameIcon name="check" />{word("L.okQuiet", lang)}</h2>
+      {items.length > 0 && (
+        <>
+          <p className="mds-quiet">{word("L.deal", lang)}{items.length > TILES && <bdi className="mds-count">{inDigits(`${TILES}/${items.length}`, lang, digits)}</bdi>}</p>
+          {tiles(items)}
+        </>
+      )}
+    </section>
+  );
+}
+
+interface Asking {
+  text: string;
+  onText: (text: string) => void;
+}
+
+function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = MISSED_ON, text, onText }: Place & Asking) {
+  const { now, ask } = useMissed(say, actions.onMissed);
+  if (say) {
+    return <Coming key={say.id}><SayCard say={say} lang={lang} digits={digits} name={around.name} lineStart={lineStart} actions={{ end: <SayButtons say={say} lang={lang} {...actions} />, source: say.sources && ((n) => <ProofButton proof={say.sources![n]} lang={lang} {...actions} />) }} /></Coming>;
+  }
+  const sides = state?.sides;
+  const hint = sides ? word("strip.type", lang, { mine: languageName(sides.me.lang, lang), theirs: languageName(sides.them.lang, lang) }) : word("switch.say", lang);
+  return (
+    <section className="mds-ask">
+      <div className="mds-ask-head">
+        <h2><FrameIcon name="say" />{word("L.whatT", lang)}</h2>
+        {missed && <MissedButton lang={lang} asked={now === "asked"} can={!!actions.onMissed} onPress={ask} />}
+      </div>
+      {now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
+      {missed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
+      <form className="mds-ask-row" onSubmit={(e) => { e.preventDefault(); if (!actions.onAsk) return; actions.onAsk(text.trim()); onText(""); }}>
+        <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
+        <Act look="tint" submit reason={actions.onAsk ? null : word("after.notYet", lang)}>{word("L.helpMe", lang)}</Act>
+      </form>
+    </section>
+  );
+}
+
+/** Low windows: what is there in one line, and the whole of it over the captions after a press. */
+function RowStrip(props: Place & Asking & { places: { check: boolean; say: boolean } }) {
+  const { lang, call: { state, say }, card, choices: { digits }, places, around } = props;
+  const [open, setOpen] = useState<"check" | "say" | null>(null);
+  const from = { check: useRef<HTMLSpanElement>(null), say: useRef<HTMLSpanElement>(null) };
+  const id = useId();
+  const good = state?.checks === "on" && state.pack?.state === "ready";
+  // What was opened closes when it goes, and what comes next never opens by itself over the captions. One that only takes the other's
+  // place ("Say it another way") is there again before that.
+  const has = open === "check" ? !!card : open === "say" && !!say;
+  const had = useRef(false);
+  useEffect(() => {
+    if (has || !open) had.current = has;
+    if (has || !had.current) return;
+    const end = setTimeout(() => setOpen(null), REPLACED_MS);
+    return () => clearTimeout(end);
+  }, [open, has]);
+  const line: Record<"check" | "say", { full: boolean; name: string; content: ReactNode }> = {
+    check: { full: !!card, name: word("switch.check", lang), content: card ? <CheckCardView row card={card} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-good={good || undefined}><FrameIcon name={good ? "check" : "warn"} /><span>{word(good ? "L.okQuiet" : "switch.check", lang)}</span></span> },
+    say: { full: !!say, name: word("L.whatT", lang), content: say ? <SayCard row say={say} lang={lang} digits={digits} /> : <span className="mds-line"><FrameIcon name="say" /><span>{word("L.whatT", lang)}</span></span> },
+  };
+  return (
+    <>
+      {(["check", "say"] as const).filter((what) => places[what]).map((what) => (
+        <span key={what} ref={from[what]} className="mds-row" data-full={line[what].full || undefined}>
+          <button type="button" aria-expanded={open === what} aria-controls={open === what ? id : undefined} onClick={() => setOpen(open === what ? null : what)}>{line[what].content}</button>
+        </span>
+      ))}
+      {open && <PopUp key={open} id={id} label={line[open].name} from={from[open]} onClose={() => setOpen(null)} className="mdf-over mds-over">{open === "check" ? <CheckPlace {...props} /> : <SayPlace {...props} />}</PopUp>}
+    </>
+  );
+}
+
+export function CallStrip(props: CallStripProps) {
+  const { lang, as, fact, privacy } = props;
+  // From here on there is only what this window may show.
+  const call = { ...props.call, card: cardFor(props.call.card, privacy), say: sayFor(props.call.say) };
+  // Kept while a card or a sentence takes the field's place, so nothing half written is lost.
+  const [text, setText] = useState("");
+  const { card } = call;
+  const places = placesFor(call.state?.level, props.choices);
+  const around = { name: call.state?.sides.them.name, readings: answersOf(fact, lang).map((answer) => answer.text) };
+  const all = { ...props, call, card, around, text, onText: setText };
+  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? toldOf(call.say) : ""];
+  return (
+    <>
+      {as === "row" ? <RowStrip {...all} places={places} /> : (
+        <>
+          {places.check && <div className="mds-place mds-place--check" tabIndex={-1}><CheckPlace {...all} /></div>}
+          {places.say && <div className="mds-place mds-place--say" tabIndex={-1}><SayPlace {...all} /></div>}
+        </>
+      )}
+      {/* A screen reader hears what a card says and the sentence, each once when it comes, and not their buttons. */}
+      {told.map((text, n) => <p key={n} className="mds-told" role="status">{text}</p>)}
+    </>
+  );
+}
