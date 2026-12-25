@@ -9,6 +9,35 @@
         ."                try { const result = await \$wire.addToVocabulary(term); if (result && result.error) this.error = result.error; }\n"
         ."                catch (e) { this.error = ".\Illuminate\Support\Js::from(__('The word could not be added. Try again.'))."; }\n"
         ."            },";
+    // Madad: a translated line whose number may not be what was said says "Check amount" beside it, with the original's
+    // words, and in every copy (App\Services\Views\CheckMarks has the words). The number itself is underlined.
+    $checkCopies = "\n                // A line to check says so in every copy too; for a machine without the marks that keep a direction.\n"
+        ."                const marked = this.markedLine, whole = this.transcriptText;\n"
+        ."                this.transcriptText = (withTimes, forAi = false) => { this.forAi = forAi; return whole.call(this, withTimes, forAi); };\n"
+        ."                this.markedLine = (i, style) => { const c = this.checkFor(i); return marked.call(this, i, style) + (c ? (this.forAi ? c.text.replace(/[\\u2068\\u2069]/g, '') : c.text) : ''); };";
+    $checkMethods = "\n            // What to check in a line of the view shown, or null (a map of line numbers for each view).\n"
+        ."            checkFor(i) { return this.view !== 'original' && this.viewReady(this.view) ? ((((this.d.views.check || {})[this.view] || {})[i]) || null) : null; },\n"
+        ."            // The parts of a line cut at the places to check. A marked word stands as [?word] in the line's own text.\n"
+        ."            checkParts(i, parts) {\n"
+        ."                const places = ((this.checkFor(i) || {}).at || []).slice().sort((a, b) => a[0] - b[0]);\n"
+        ."                if (!places.length) return parts;\n"
+        ."                const out = [];\n"
+        ."                let from = 0;\n"
+        ."                for (const p of parts) {\n"
+        ."                    const start = from + (p.u ? 2 : 0);\n"
+        ."                    let at = 0;\n"
+        ."                    for (const place of places) {\n"
+        ."                        const a = Math.max(at, place[0] - start), b = Math.min(p.t.length, place[1] - start);\n"
+        ."                        if (b <= a) continue;\n"
+        ."                        if (a > at) out.push({ ...p, t: p.t.slice(at, a) });\n"
+        ."                        out.push({ ...p, c: true, t: p.t.slice(a, b) });\n"
+        ."                        at = b;\n"
+        ."                    }\n"
+        ."                    if (at < p.t.length) out.push({ ...p, t: p.t.slice(at) });\n"
+        ."                    from = start + p.t.length + (p.u ? 1 : 0);\n"
+        ."                }\n"
+        ."                return out;\n"
+        ."            },";
 @endphp
 <x-dynamic-component :component="$getEntryWrapperView()" :entry="$entry">
     <div class="el-player" wire:ignore tabindex="0" role="group"
@@ -20,8 +49,8 @@
         x-data="{
             d: @js($data), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, skipSilence: false, follow: true,
             editing: false, saving: null, error: null, copied: null, view: 'original', find: '', hitAt: 0, peaks: null,
-            learn: [],{!! $offers ? ' vocab: [], vocabProject: null,' : '' !!} deciding: null, panel: 'transcript', shot: null, picked: false,
-            init() {
+            learn: [],{!! $offers ? ' vocab: [], vocabProject: null, forAi: false,' : '' !!} deciding: null, panel: 'transcript', shot: null, picked: false,
+            init() {{!! $offers ? $checkCopies : '' !!}
                 // Show as: open in the default view (Settings) when it is made for this recording.
                 if (this.d.views && this.d.views.status === 'ready' && this.d.views.default && this.d.views[this.d.views.default]) this.view = this.d.views.default;
                 // Since v1.6 (P5.5): Send to WhatsApp sends the view being read; the page learns it with its next request.
@@ -228,7 +257,7 @@
                     const m = /^\[\?([^\]]+)\]$/.exec(p);
                     return m ? { t: m[1], u: true } : { t: p, u: false };
                 });
-                for (const s of this.suggFor(i)) { parts = this.splitParts(parts, s.from, { s: s.id }); }
+{!! $offers ? "                parts = this.checkParts(i, parts);\n" : '' !!}                for (const s of this.suggFor(i)) { parts = this.splitParts(parts, s.from, { s: s.id }); }
                 const q = this.find.trim();
                 if (q.length > 1) parts = this.splitParts(parts, q, { f: true }, true);
                 return parts;
@@ -263,7 +292,7 @@
             viewOffered(v) { return !!(this.d.views && (this.d.views.available || []).includes(v)); },
             lineText(i) { return this.view !== 'original' && this.viewReady(this.view) ? (this.d.views[this.view][i] ?? this.d.segments[i].text) : this.d.segments[i].text; },
             // A line whose view failed the checks twice shows the original words, with a note (plan A3).
-            keptLine(i) { return this.view !== 'original' && this.viewReady(this.view) && ((this.d.views.kept || {})[this.view] || []).includes(i); },
+            keptLine(i) { return this.view !== 'original' && this.viewReady(this.view) && ((this.d.views.kept || {})[this.view] || []).includes(i); },{!! $offers ? $checkMethods : '' !!}
             useWords(i) { return this.d.segments[i].words.length && this.view === 'original' && !this.suggFor(i).length && !this.find.trim(); },
             // Screen moments (v1.5): each shows under the line it falls in (from that line's start to the next one's).
             screensAt(i) {
@@ -356,6 +385,12 @@
             .el-player .el-check { margin: 0 0 4px; font-size: 13px; color: var(--el-muted); unicode-bidi: plaintext; }
             .el-player .el-kept { font-size: 12px; color: var(--el-muted); }
             .el-player .el-check-who { font-weight: 600; }
+@if ($offers)
+            /* A number to check in a translated line: underlined where it stands, the words beside the line. */
+            .el-player .el-line span[data-c] { text-decoration: underline solid var(--el-unsure); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+            .el-player .el-check-mark { display: inline-block; font-family: {!! \App\Services\Views\CheckMarks::FACE !!}; font-size: 13px; font-weight: 600; color: var(--el-unsure); }
+            {!! \App\Services\Views\CheckMarks::faces('.el-player .el-check-mark bdi') !!}
+@endif
             .el-player textarea.el-edit { width: 100%; font: inherit; font-size: 15px; line-height: 24px; color: var(--el-text); background: var(--el-bg);
                 border: 1px solid var(--el-btn-border); border-radius: 12px; padding: 6px 10px; resize: vertical; unicode-bidi: plaintext; }
             .el-player .el-empty { color: var(--el-muted); font-size: 14px; padding: 12px 0; }
@@ -527,7 +562,7 @@
                                                 x-on:click="if (w.u) { $event.stopPropagation(); seekTo(w.s); }" x-text="w.t"></span> </span></template></span>
                                         </template>
                                         <template x-if="!useWords(i)"><span><template x-for="(p, pi) in lineParts(i)" :key="pi"><span :class="p.u || p.s !== undefined ? 'el-w' : null" :data-u="p.u ? '' : null"
-                                            :data-sugg="p.s !== undefined ? '' : null" :data-f="p.f ? '' : null" :title="p.s !== undefined ? {{ Js::from(__('A suggested fix: see below the line')) }} : null" x-text="p.t"></span></template><span class="el-kept" x-show="keptLine(i)" title="{{ __('This line could not be written in the view, so it shows the words as transcribed.') }}"> · original words</span></span></template>
+                                            :data-sugg="p.s !== undefined ? '' : null" :data-f="p.f ? '' : null"{!! $offers ? ' :data-c="p.c ? \'\' : null"' : '' !!} :title="p.s !== undefined ? {{ Js::from(__('A suggested fix: see below the line')) }} : null" x-text="p.t"></span></template><span class="el-kept" x-show="keptLine(i)" title="{{ __('This line could not be written in the view, so it shows the words as transcribed.') }}"> · original words</span>{!! $offers ? '<template x-for="(n, ni) in ((checkFor(i) || {}).notes || [])" :key="\'c\' + ni"><span> · <bdi class="el-check-mark"><span x-text="n.say"></span><template x-if="n.heard"><span>: <bdi :lang="d.language_code" x-text="n.heard"></bdi></span></template></bdi></span></template>' : '' !!}</span></template>
                                     </button>
                                 </template>
                                 <template x-for="s in suggFor(i)" :key="'sg' + s.id">
