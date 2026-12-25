@@ -4,6 +4,7 @@ import type { CallFacts } from "../../lib/ipc";
 import { setZoom } from "../../lib/zoom";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondAll, respondWith } from "../../test/tauri";
 import { CallFrame, SmallBar } from "./index";
+import { PRIVACY, privacyOfCards } from "./privacy";
 import { ANSWER_MS } from "./useCallCore";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -43,6 +44,14 @@ describe("the frame and the core", () => {
     await flushAsync();
     expect(screen.queryByText("Only you can see this")).toBeNull();
     expect(screen.getByRole("button", { name: "Others may see this" })).toBeTruthy();
+  });
+
+  it("lets a card that is only for the user stand only while nothing outside the window can show it to others", () => {
+    expect(privacyOfCards(facts({ staysPrivate: true }))).toBe("private");
+    // Private now, but the next call may show it; a core that does not say so; no answer.
+    for (const now of [facts({ staysPrivate: false }), facts(), null]) expect(privacyOfCards(now)).toBe("not_checked");
+    // Any other sign stays as it is, whatever else is said.
+    for (const line of Object.keys(PRIVACY).filter((kind) => kind !== "private" && kind !== "web") as CallFacts["line"][]) expect(privacyOfCards(facts({ line, staysPrivate: true }))).toBe(line);
   });
 
   it("stays with 'Not checked yet' when the core does not answer", async () => {
