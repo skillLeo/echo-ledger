@@ -27,6 +27,12 @@ final class Fact
         public int|float|null $size = null,
         /** "two" in "two or three days": kept only as the start of a range. */
         public bool $maybe = false,
+        /** A number word that is often an ordinary word ("one", ألف, دو) and stood alone: compared, never listed. */
+        public bool $weak = false,
+        /** It began with a scale and nothing in front of it ("thousand riyals"). */
+        public bool $bare = false,
+        /** A "no" that answers ("No, we can"), not a "not" inside the sentence. */
+        public bool $reply = false,
     ) {}
 
     /**

@@ -31,6 +31,9 @@ class ClientBrief extends Model
     /** The sections, in the order they are shown. */
     public const SECTIONS = ['goal', 'scope', 'constraints', 'deadlines', 'budget', 'people', 'glossary'];
 
+    /** The longest line, and the longest goal (characters). */
+    public const MAX_LINE = 300;
+
     protected $fillable = ['workspace_id', 'client_id', 'sections', 'edited', 'status', 'error', 'model', 'generated_at'];
 
     /** @return array<string, string> */
@@ -58,11 +61,11 @@ class ClientBrief extends Model
     {
         $sections = is_array($sections) ? $sections : [];
         $out = self::emptySections();
-        $out['goal'] = mb_substr(trim(is_string($sections['goal'] ?? null) ? $sections['goal'] : ''), 0, 300);
+        $out['goal'] = mb_substr(trim(is_string($sections['goal'] ?? null) ? $sections['goal'] : ''), 0, self::MAX_LINE);
         foreach (array_slice(self::SECTIONS, 1) as $key) {
             $lines = is_array($sections[$key] ?? null) ? $sections[$key] : [];
             $out[$key] = array_values(array_slice(array_filter(array_map(
-                fn (mixed $line): string => mb_substr(trim(is_string($line) ? $line : ''), 0, 300),
+                fn (mixed $line): string => mb_substr(trim(is_string($line) ? $line : ''), 0, self::MAX_LINE),
                 $lines,
             ), fn (string $line): bool => $line !== ''), 0, 20));
         }

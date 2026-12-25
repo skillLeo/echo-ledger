@@ -110,8 +110,7 @@ final class TitleBackfill
             return 'no_transcript';
         }
         // Since U19: a recording that opens in Roman Urdu takes its first words from that view when it is made.
-        $roman = AutoTitles::opensInRoman($final) ? AutoTitles::romanText($final) : '';
-        $title = AutoTitles::firstWords($roman !== '' ? $roman : AutoTitles::plainText($final));
+        $title = AutoTitles::fromFirstWords($final);
 
         return $title === '' ? 'no_words' : ['after' => $title, 'action' => 'titled'];
     }

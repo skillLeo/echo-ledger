@@ -13,6 +13,8 @@ use App\Models\Client;
 use App\Models\ClientMemoryItem;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use App\Services\Views\SaidNumbers;
+use App\Stt\LanguageChoice;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -80,7 +82,8 @@ final class AssistReport
             'seconds' => $session->seconds(),
             'turns' => $turns->count(),
             'ai' => $ai,
-            'summary' => $words['summary'] !== '' ? $words['summary'] : $session->summary,
+            // The summary written during the call stands in for one that is missing: it is checked like it.
+            'summary' => $words['summary'] !== '' ? $words['summary'] : ($session->summary === null ? null : self::readerOf($turns, $session->summary)->signed($session->summary)),
             'summary_translation' => $words['summary_translation'],
             'qa' => $qa,
             'mistakes' => $words['mistakes'],
@@ -307,7 +310,73 @@ final class AssistReport
         $runs++;
         $this->budget->settle($reservation, $model, $answer['model'], $answer['tokens']);
 
-        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::clean($answer['data'], $qa, $prep, $session->practice, $input)];
+        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::withDoubts(self::clean($answer['data'], $qa, $prep, $session->practice, $input), $turns, $input)];
+    }
+
+    /**
+     * The model's part with "(verify)" behind each sentence that has a number, price, date or time nobody said in the
+     * call. The email goes to somebody else: there such a sentence is left out, and `left_out` says which.
+     *
+     * @param  array<string, mixed>  $words
+     * @param  Collection<int, AssistTurn>  $turns
+     * @param  array<string, mixed>  $input  what the model read
+     * @return array<string, mixed>
+     */
+    private static function withDoubts(array $words, Collection $turns, array $input): array
+    {
+        $said = array_values($turns->map(fn (AssistTurn $t): string => $t->text)->all());
+        $spoken = self::spoken($turns->all());
+        $meeting = array_filter((array) ($input['meeting'] ?? []), 'is_string');
+        $hints = array_filter(array_column((array) ($input['questions'] ?? []), 'hint'), 'is_string');
+        $known = [...$said, ...array_values(array_map('strval', (array) ($input['facts'] ?? []))), ...array_values($meeting), ...array_values($hints)];
+        // One reader for all texts of a language: each line of the call is read once.
+        $readers = [];
+        $of = function (string $text, bool $prepared = false, bool $advice = false) use (&$readers, $said, $known, $spoken): SaidNumbers {
+            $reader = SaidNumbers::of([], $spoken, $text);
+
+            return $readers[$reader->written.($prepared ? '+' : '').($advice ? '?' : '')]
+                ??= SaidNumbers::of($prepared ? $known : $said, $spoken, $text, names: ['Me', 'Them'], advice: $advice);
+        };
+        $sign = fn (string $text, bool $prepared = false, bool $advice = false): string => $text === '' ? '' : $of($text, $prepared, $advice)->signed($text);
+
+        $words['summary'] = $sign($words['summary']);
+        if ($words['summary_translation'] !== null) {
+            $words['summary_translation']['text'] = $sign($words['summary_translation']['text']);
+        }
+        $words['promises'] = array_map($sign, $words['promises']);
+        $words['action_items'] = array_map($sign, $words['action_items']);
+        // What is right, and a better answer, may come from what the person prepared.
+        $words['mistakes'] = array_map(fn (array $m): array => ['said' => $sign($m['said']), 'fact' => $sign($m['fact'], true)], $words['mistakes']);
+        $words['qa'] = array_map(fn (array $v): array => [...$v, 'better_answer' => $sign($v['better_answer'], prepared: true, advice: true)], $words['qa']);
+        if ($words['follow_up_email'] !== null) {
+            $reader = $of($words['follow_up_email']['body']);
+            [$subject, $body] = [$reader->without($words['follow_up_email']['subject']), $reader->without($words['follow_up_email']['body'])];
+            $words['follow_up_email'] = preg_match('/\p{L}/u', $body['text']) !== 1 ? null : [
+                'subject' => $subject['text'] !== '' || $subject['left_out'] === [] ? $subject['text'] : 'Following up on our call',
+                'body' => $body['text'],
+                ...array_filter(['left_out' => [...$subject['left_out'], ...$body['left_out']]]),
+            ];
+        }
+
+        return $words;
+    }
+
+    /** @param  Collection<int, AssistTurn>  $turns */
+    private static function readerOf(Collection $turns, string $text): SaidNumbers
+    {
+        return SaidNumbers::of(array_values($turns->map(fn (AssistTurn $t): string => $t->text)->all()), self::spoken($turns->all()), $text, names: ['Me', 'Them']);
+    }
+
+    /**
+     * The language of the call, when all of it is in one.
+     *
+     * @param  array<int, AssistTurn>  $turns
+     */
+    public static function spoken(array $turns): ?string
+    {
+        $all = array_values(array_unique(array_filter(array_map(fn (AssistTurn $t): ?string => LanguageChoice::normalize($t->language), $turns))));
+
+        return count($all) === 1 ? $all[0] : null;
     }
 
     /** The report runs of [$session] so far: its report-<id>-N usage rows (pending, settled or lost). */
@@ -546,7 +615,8 @@ final class AssistReport
                     'workspace_id' => $session->workspace_id,
                     'client_id' => $project->id,
                     'kind' => 'decision',
-                    'text' => mb_substr('My action: '.$item, 0, 500),
+                    // The sign to check stays with it, always in the same letters: the project's memory reads it.
+                    'text' => mb_substr('My action: '.str_replace(SaidNumbers::VERIFY_URDU, SaidNumbers::VERIFY, $item), 0, 500),
                     'happened_on' => $day,
                     // The recording made with it, when there is one, is the call the line cites.
                     'source_type' => $session->capture_session_id !== null ? 'call' : 'user',
