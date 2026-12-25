@@ -658,7 +658,8 @@ fn known_digits(page: &str, facts: &[Fact], amounts: bool) -> Vec<Option<Known>>
         let what = match fact.kind.as_str() {
             "date" if count <= 8 => Known::When,
             "time" if count <= 4 => Known::When,
-            "percent" if count <= 5 && decimal(number, 0, 3, 3) => Known::Number(n),
+            // Above a hundred it is hardly a rate: "966%" may be the first part of a number.
+            "percent" if count <= 5 && (decimal(number, 0, 2, 3) || digits_of(number) == [1, 0, 0]) => Known::Number(n),
             "amount" if (amounts && count <= 7) || decimal(number, 1, 4, 3) || decimal(number, 1, 3, 4) => Known::Number(n),
             _ => continue,
         };
@@ -677,6 +678,10 @@ fn known_digits(page: &str, facts: &[Fact], amounts: bool) -> Vec<Option<Known>>
         start = end;
     }
     known
+}
+
+fn digits_of(signs: &[char]) -> Vec<u32> {
+    signs.iter().filter_map(|c| text::digit_value(*c)).collect()
 }
 
 /// The one number in these signs has at most `before` digits, and `least` to `behind` digits behind its point. It does not
@@ -725,7 +730,8 @@ fn has_number_to_call(page: &str, facts: &[Fact]) -> bool {
             }
             None => run.free += 1,
         }
-        if (run.all >= 7 && run.free > 0) || (run.numbers >= 7 && run.more) {
+        // Two numbers and years between them: "9%, 2001, 999%". "5% to 15%, 2020" has seven digits.
+        if (run.all >= 7 && run.free > 0) || (run.more && (run.numbers >= 7 || run.all >= 9)) {
             return true;
         }
     }

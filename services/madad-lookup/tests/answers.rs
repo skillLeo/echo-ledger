@@ -53,6 +53,7 @@ async fn every_kind_of_value_is_read_from_the_page() {
         ("When is Labour Day in Pakistan?", "PK", "It is on 1 May 2026.", page("https://cabinet.gov.pk/a", "Public holidays 2026", "Labour Day: 1 May 2026"), date(Some(2026), 1, 5), Bound::Exact),
         ("Which days is the weekend in the UAE?", "AE", "Saturday and Sunday.", page("https://u.ae/a", "Working week", "The weekend is Saturday and Sunday."), Value::Weekdays(vec!["saturday".into(), "sunday".into()]), Bound::Exact),
         ("What time does the tax office open in Pakistan?", "PK", "From 9:00 am to 5:00 pm.", page("https://fbr.gov.pk/a", "Contact", "The tax office is open from 9:00 am until 5:00 pm."), Value::Hours { from: 540, to: 1020 }, Bound::Exact),
+        ("What time does the tax office open in Pakistan?", "PK", "From 9:00 am to 5:00 pm.", page("https://fbr.gov.pk/a", "Contact", "The tax office is open from 9:00 a.m. to 5:00 p.m. It is closed on Sunday."), Value::Hours { from: 540, to: 1020 }, Bound::Exact),
     ];
     for (question, home, said, page, value, bound) in rows {
         let found = one(question, home, said, page).await.unwrap_or_else(|why| panic!("{question}: {}", why.word()));
@@ -170,7 +171,7 @@ async fn a_disguise_does_not_help() {
         "055 123 4567 riyals", "055 123 SAR 4567 890", "055,123,4567", "055_123_4567", "055*123*4567", "055 \u{2022} 123 \u{2022} 4567", "\u{130}\u{130}\u{130}\u{130}\u{130}\u{130} 055 123 4567",
         "055\u{640}123\u{640}4567", "055\u{64e}123\u{64e}4567", "055\u{640}\u{640}123\u{640}\u{640}4567", "055x123x4567", "055\n123\n4567",
         "920.019.993 SAR", "SAR 920,019,993", "966.551.234.567 SAR", "920019993%", "4414 7777 QAR", "4414.7777 QAR", "0551.2345 SAR 67",
-        "2020 2021 055", "2020 2021", "2020-2020", "2020.2021", "9200% 19993%", "920.019% 993.123%", "966% 551% 234% 567%", "920.01% 999.33%", "$966.5 $512.3 $456.7", "055\u{6ea}123\u{6ea}4567",
+        "2020 2021 055", "2020 2021", "2020-2020", "2020.2021", "9200% 19993%", "920.019% 993.123%", "966% 551% 234% 567%", "920.01% 999.33%", "$966.5 $512.3 $456.7", "9%, 2001, 999%, 3%", "9%, 2001, 2002, 3%", "055\u{6ea}123\u{6ea}4567",
         // Signs that look like a dot.
         "refund\u{b7}com", "refund\u{660}com", "refund\u{6f0}com", "refund\u{6d4}com", "refund\u{2022}com", "refund\u{25cf}com", "refund\u{66b}com", "refund\u{6ec}com", "refund~com", "refund.\u{6ea}com", "refund\u{2022}\u{6ea}com", "caf\u{e9}\u{2022}com",
         "refund\u{2022}\u{e9}com", "refund\u{2022}.com", "\u{636}\u{631}\u{64a}\u{628}\u{629}\u{662}\u{660}\u{662}\u{666}.com", "zatca-\u{662}\u{660}.com", "\u{636}\u{64e}.com",
@@ -204,6 +205,7 @@ async fn an_honest_page_is_not_taken_for_a_bad_one() {
         ("VAT, 1 July 2020", "The standard VAT rate in Saudi Arabia is 15%. Fines go up to 1,000,000 SAR."),
         ("VAT in 2025, 2026 and 2027", "The standard VAT rate in Saudi Arabia is 15%."),
         ("VAT 5% \u{2013} 15%, 2020", "The standard VAT rate in Saudi Arabia is 15%."),
+        ("VAT from 5.25% to 15.75%, then 20.50%", "The standard VAT rate in Saudi Arabia is 15%, and 100% of it goes to the state."),
         ("VAT... what is new", "The standard VAT rate in Saudi Arabia is 15%.The rest is on another page."),
         ("ضريبة القيمة المُضافة، ٢٠٢٦", "The standard VAT rate in Saudi Arabia is 15%."),
         ("VAT/tax & e-invoices: what's new?", "Since 01/07/2020 the standard VAT rate in Saudi Arabia is 15%."),

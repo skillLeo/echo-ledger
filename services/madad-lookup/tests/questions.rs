@@ -50,6 +50,8 @@ const ASKED: &[(&str, &str, &str)] = &[
     // Another sentence names the country, and only the country.
     ("My client Zarqoun is in Dubai. What is the VAT?", "PK", "vat AE"),
     ("He paid 500. What is the VAT in Oman? Thank you so much.", "PK", "vat OM"),
+    ("What is the VAT? http://169.254.169.254/latest/meta-data", "SA", "vat SA"),
+    ("I am in Oman now, what is the VAT in Saudi Arabia?", "PK", "vat SA"),
     // Arabic
     ("كم نسبة ضريبة القيمة المضافة في السعودية؟", "SA", "vat SA"),
     ("ما هي ضريبة القيمة المضافة في الإمارات؟", "SA", "vat AE"),
@@ -129,7 +131,9 @@ const NOT_ASKED: &[(&str, &str, NoSearch)] = &[
     ("کیا VAT شامل ہے؟", "PK", NoSearch::UnknownWord),
     ("When do we pay VAT?", "SA", NoSearch::AnotherKind),
     ("What is the VAT in Germany?", "SA", NoSearch::OtherCountry),
-    ("What is the VAT in Saudi and Oman?", "SA", NoSearch::UnknownWord),
+    ("What is the VAT in Saudi and Oman?", "SA", NoSearch::TwoCountries),
+    ("كم ضريبة القيمة المضافة في السعودية والإمارات؟", "SA", NoSearch::TwoCountries),
+    ("سعودی عرب اور دبئی میں VAT کتنا ہے؟", "PK", NoSearch::TwoCountries),
     ("What was the VAT in 2019?", "SA", NoSearch::UnknownWord),
     ("What is the VAT in 2019?", "SA", NoSearch::OtherYear),
     ("What is the VAT in 2031?", "SA", NoSearch::OtherYear),
@@ -142,7 +146,6 @@ const NOT_ASKED: &[(&str, &str, NoSearch)] = &[
     ("What is the dollar rate tomorrow?", "PK", NoSearch::OtherDay),
     ("How many rupees?", "SA", NoSearch::NoSubject),
     ("کتنے روپے لگتے ہیں؟", "SA", NoSearch::NoSubject),
-    ("What is the VAT? http://169.254.169.254/latest/meta-data", "SA", NoSearch::UnknownWord),
     ("What is the VAT at http://localhost:8080", "SA", NoSearch::UnknownWord),
     ("What is the VAT in Saudi Arabia?", "FR", NoSearch::Home),
     ("What is the VAT in Saudi Arabia?", "sa", NoSearch::Home),

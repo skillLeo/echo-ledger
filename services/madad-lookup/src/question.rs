@@ -331,8 +331,13 @@ impl Sentence {
         if !yes_no && self.hits.iter().all(bare) { Ok(()) } else { Err(NoSearch::NotAsked) }
     }
 
-    /// The country the sentence names. Of two, the one that stands nearer to the subject.
+    /// The country the sentence names. Of two, the one that stands nearer to the subject; two side by side ("in Saudi and
+    /// Oman") are both asked about, and one of them would be half an answer.
     fn country(&self, at: usize) -> Result<Option<usize>, NoSearch> {
+        let named: Vec<&Hit<What>> = self.hits.iter().filter(|h| matches!(h.what, What::Country(_))).collect();
+        if named.windows(2).any(|two| two[0].what != two[1].what && two[1].from <= two[0].to + 1) {
+            return Err(NoSearch::TwoCountries);
+        }
         let near = |c: usize| self.countries().filter(|(n, _)| *n == c).map(|(_, from)| from.abs_diff(at)).min();
         let Some(best) = self.countries().map(|(_, from)| from.abs_diff(at)).min() else { return Ok(None) };
         let mut nearest = self.countries().map(|(c, _)| c).filter(|c| near(*c) == Some(best));
