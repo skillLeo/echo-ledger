@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Client;
+use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
+use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestSends;
+use App\Services\Sharing\RequestSubmissionZip;
+use App\Services\Storage\RecordingFiles;
+use App\Stt\Audio\AudioPrep;
+use Illuminate\Support\Facades\Queue;
+use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+
+uses(InteractsWithDeviceApi::class);
+
+require_once __DIR__.'/Support/request_submission_helpers.php';
+
+/*
+ * docs/API.md "Request messages" (since 2.0.0-cc): GET /api/request-submissions/{id}/zip sends the message (message.html,
+ * message.txt) and the originals by folder in one ZIP, as it is made; parts taken out and audio in Trash are left out,
+ * names are safe, and more than 2 GB is 413 too_large.
+ */
+
+beforeEach(function () {
+    Queue::fake();
+    config(['echoledger.max_chunk_bytes' => 256 * 1024]);
+    [$this->device, $this->token] = $this->enroll(platform: 'android');
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], [$this->device->user_id]);
+    app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), fn (array $args): array => [0, 'time=00:00:12.00']));
+    $this->project = Client::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'name' => 'Acme']);
+});
+
+/**
+ * The submission's ZIP, read back: each entry's words by name, in the order written, each checked against its sum.
+ *
+ * @return array<string, string>
+ */
+function submissionZipEntries(object $test, RequestSubmission $submission, ?string &$name = null): array
+{
+    $response = ownerApi($test)->get("/api/request-submissions/{$submission->id}/zip")->assertOk()->assertHeader('Content-Type', 'application/zip');
+    $name = $response->headers->get('Content-Disposition');
+    $path = RecordingFiles::tempPath('test-zip');
+    file_put_contents($path, $response->streamedContent());
+    $zip = new ZipArchive;
+    expect($zip->open($path, ZipArchive::CHECKCONS))->toBeTrue();
+    $entries = [];
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $stat = $zip->statIndex($i);
+        $bytes = (string) $zip->getFromIndex($i);
+        expect($stat['crc'])->toBe(crc32($bytes))->and($stat['size'])->toBe(strlen($bytes));
+        $entries[$stat['name']] = $bytes;
+    }
+    $zip->close();
+    @unlink($path);
+
+    return $entries;
+}
+
+it('sends the message and the originals in one ZIP named from the sender and the day', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $voice = RequestUpload::query()->where('request_submission_id', $submission->id)->where('part', 'voice_note')->sole();
+
+    $entries = submissionZipEntries($this, $submission, $name);
+
+    expect(array_keys($entries))->toBe(['message.html', 'message.txt', 'voice-notes/Voice note 1.wav', 'files/scope.txt', 'screenshots/shot.png'])
+        ->and($name)->toContain('Ahmed '.$submission->created_at->format('Y-m-d').'.zip')
+        ->and($entries['message.html'])->toContain('<p>Here are the <strong>files</strong>.</p>')->toStartWith('<!DOCTYPE html>')
+        ->and($entries['message.txt'])->toBe((string) $submission->message_text)
+        ->and(strlen($entries['voice-notes/Voice note 1.wav']))->toBe($voice->size_bytes)
+        ->and($entries['files/scope.txt'])->toBe('Scope of work')
+        ->and($entries['screenshots/shot.png'])->toStartWith("\x89PNG");
+});
+
+it('leaves out parts taken out and audio in Trash', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    foreach (RequestUpload::query()->where('request_submission_id', $submission->id)->whereIn('name', ['note.wav', 'scope.txt'])->pluck('id') as $part) {
+        ownerApi($this)->deleteJson("/api/request-submissions/{$submission->id}/parts/{$part}")->assertOk();
+    }
+    ownerApi($this)->deleteJson("/api/request-submissions/{$submission->id}/parts/message")->assertOk();
+
+    expect(array_keys(submissionZipEntries($this, $submission)))->toBe(['screenshots/shot.png']);
+});
+
+it('reads what the submission keeps itself, with safe names kept apart', function () {
+    ownerLink($this, withProject: false);
+    app('auth')->forgetGuards();
+    $send = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($this->path.'/sends')->assertCreated()->json('data.send_token');
+    $ids = [ownerUpload($this, $send, 'First', 'notes.txt'), ownerUpload($this, $send, 'Second', 'notes.txt'), ownerUpload($this, $send, 'Third', 'NOTES.txt')];
+    app('auth')->forgetGuards();
+    $id = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => $send])->postJson($this->path.'/submissions', [
+        'sender_name' => "../Ali\u{202E} / Khan", 'upload_ids' => $ids,
+    ])->assertCreated()->json('data.id');
+    $submission = RequestSubmission::acrossPeople()->findOrFail($id);
+
+    $entries = submissionZipEntries($this, $submission, $name);
+
+    expect($entries)->toBe(['files/notes.txt' => 'First', 'files/notes (2).txt' => 'Second', 'files/NOTES (3).txt' => 'Third'])
+        ->and($name)->toContain('Ali Khan '.$submission->created_at->format('Y-m-d').'.zip');
+});
+
+it('refuses more than 2 GB of parts before sending anything', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->update(['size_bytes' => RequestSubmissionZip::MAX_BYTES]);
+
+    ownerApi($this)->get("/api/request-submissions/{$submission->id}/zip")->assertStatus(413)->assertJsonPath('code', 'too_large');
+});
+
+it('stops when the download stops, leaving no decrypted copy behind', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $zip = app(RequestSubmissionZip::class);
+    $left = fn (): array => glob(config('echoledger.tmp_dir').'/request-zip-*') ?: [];
+    $before = $left();
+    $out = fopen('php://memory', 'w+b');
+    $writes = 0;
+    // Gone while the voice note is written: the message's two entries take four writes, the voice note's header a fifth.
+    $zip->write($submission, $zip->plan($submission), $out, function () use (&$writes): bool {
+        return ++$writes >= 6;
+    });
+    rewind($out);
+    $bytes = (string) stream_get_contents($out);
+
+    expect($left())->toBe($before)
+        ->and($bytes)->toContain('voice-notes/Voice note 1.wav')->not->toContain('files/scope.txt')
+        ->and(substr($bytes, -22, 4))->not->toBe("PK\x05\x06");
+});

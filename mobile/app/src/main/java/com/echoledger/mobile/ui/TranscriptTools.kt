@@ -121,15 +121,15 @@ fun PlayerOptions(player: RecordingPlayerState) {
     }
 }
 
-/** Opens the system share sheet for an exported file. */
-fun shareFile(context: Context, file: File) {
+/** Opens the system share sheet for an exported file; [title] heads the sheet. */
+fun shareFile(context: Context, file: File, title: String = "Share transcript") {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", file)
     val send = Intent(Intent.ACTION_SEND)
         .setType(context.contentResolver.getType(uri) ?: "application/octet-stream")
         .putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     send.clipData = ClipData.newRawUri(file.name, uri)
-    context.startActivity(Intent.createChooser(send, "Share transcript").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** Prints the export's print page with the system print dialog ("Save as PDF" keeps Urdu and Hindi shaping right). */

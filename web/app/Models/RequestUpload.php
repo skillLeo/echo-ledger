@@ -62,6 +62,6 @@ class RequestUpload extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['size_bytes' => 'integer', 'chunk_size_bytes' => 'integer', 'total_chunks' => 'integer', 'received_chunks' => 'array'];
+        return ['size_bytes' => 'integer', 'chunk_size_bytes' => 'integer', 'total_chunks' => 'integer', 'received_chunks' => 'array', 'removed_at' => 'datetime'];
     }
 }

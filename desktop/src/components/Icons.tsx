@@ -22,6 +22,19 @@ export function IconSvg({ size = 18, children, ...rest }: IconProps & { children
   );
 }
 const Svg = IconSvg;
+/**
+ * An icon of the shared label and project list (tokens/icons/labels.json: Tabler's outline paths, taken once from one
+ * checked release) on this family's base: the same grid, stroke, round ends and colour, its dots filled. The drawings
+ * stay in that file; v2/labels/labelIcons.ts hands them here by name.
+ */
+export function SharedListIcon({ paths = [], fills = [], ...rest }: IconProps & { paths?: readonly string[]; fills?: readonly string[] }) {
+  return (
+    <Svg {...rest}>
+      {paths.map((d, i) => <path key={`p${i}`} d={d} />)}
+      {fills.map((d, i) => <path key={`f${i}`} d={d} fill="currentColor" stroke="none" />)}
+    </Svg>
+  );
+}
 /** A filled dot (the "more" dots, a grip, the palette's colours): a shape, not a thicker stroke. */
 const Dot = ({ x, y, r = 1.3 }: { x: number; y: number; r?: number }) => <circle cx={x} cy={y} r={r} fill="currentColor" stroke="none" />;
 const fill = (filled?: boolean) => (filled ? "currentColor" : "none");
