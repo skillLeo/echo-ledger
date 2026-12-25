@@ -1,5 +1,6 @@
 //! What the second hearing of a call needs of this app (`madad::call::Here`).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -42,6 +43,14 @@ impl Here for App {
     }
 
     fn translate(&self, _recording: Option<&str>) {}
+
+    fn folder(&self, recording: &str) -> Option<PathBuf> {
+        Some(self.0.state::<AppState>().data_dir.join("recordings").join(recording))
+    }
+
+    fn hears_older(&self, can: bool) {
+        crate::madad::hears_older(&self.0, can);
+    }
 }
 
 /// `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket with which this call goes to the relay.
