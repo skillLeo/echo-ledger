@@ -159,9 +159,10 @@ Route::get('/admin-export/sessions/{session}/ai/{format}', AdminAiExportControll
     ->name('admin.sessions.ai-export');
 
 // Download all on a request link's submission (since 2.0.0-cc): its message and originals, for the link's maker while
-// request_messages is on; one ZIP at a time for each person (AdminSubmissionZipController).
+// request_messages is on; one ZIP at a time for each person (AdminSubmissionZipController). Why there is none is said in the
+// account's language.
 Route::get('/admin-export/submissions/{submission}/zip', AdminSubmissionZipController::class)
-    ->whereUlid('submission')->middleware([...$console, 'throttle:console-export'])
+    ->whereUlid('submission')->middleware([...$console, AccountLanguage::class, 'throttle:console-export'])
     ->name('admin.submissions.zip');
 
 // Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session). Its

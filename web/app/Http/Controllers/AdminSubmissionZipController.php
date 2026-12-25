@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\Refusal;
 use App\Livewire\Submissions;
 use App\Models\RequestSubmission;
 use App\Services\Sharing\RequestSubmissionZip;
@@ -56,7 +57,7 @@ final class AdminSubmissionZipController extends Controller
         } catch (ApiError $e) {
             $turn?->release();
 
-            return $this->back($request, $model, __($e->getMessage()));
+            return $this->back($request, $model, Refusal::words($e));
         } catch (Throwable $e) {
             $turn?->release();
 
