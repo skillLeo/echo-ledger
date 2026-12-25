@@ -1106,6 +1106,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { graph.api()?.shares(sessionId)?.data.orEmpty() }.getOrDefault(emptyList())
     }
 
+    /** Shared › My links: every link the person made; null when it could not be read (the page offers Retry). */
+    suspend fun myLinks(): List<ShareLinkDto>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.allShares()?.data }.getOrNull()
+    }
+
     suspend fun revokeShare(id: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.revokeShare(id) }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The link could not be revoked.") }.isSuccess
