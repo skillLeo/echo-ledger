@@ -639,7 +639,7 @@ impl Lines {
 
     /// The line and what is known of who heard it, for a listen of a fact in it. `None`: its sound is gone, or it was taken
     /// back.
-    pub(super) fn to_listen(&mut self, id: &str) -> Option<(&Line, &Known)> {
+    pub(super) fn listen_to(&mut self, id: &str) -> Option<(&Line, &Known)> {
         self.find(id)
             .filter(|kept| kept.work != Work::Gone)
             .map(|kept| (&kept.line, &kept.known))
@@ -938,7 +938,7 @@ mod tests {
     #[test]
     fn a_job_to_listen_again_brings_the_fact_and_one_to_stop_names_it() {
         let fact = doubted("them-4/f1", "ears")["data"]["line"]["facts"][0].clone();
-        let asked = json!({"line_id": "them-4", "side": "them", "start_ms": 1000, "end_ms": 2500, "lang": "en", "shown": "I can pay fifteen percent first.",
+        let asked = json!({"line_id": "them-4", "side": "them", "sound": [1000, 2500], "lang": "en", "shown": "I can pay fifteen percent first.",
             "fact_id": "them-4/f1", "fact": fact, "round": 2});
         let Ok(Heard::ListenAgain(open)) = job(json!("listen_again"), asked.clone()) else {
             panic!("a job")
