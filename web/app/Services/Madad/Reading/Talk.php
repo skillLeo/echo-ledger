@@ -69,7 +69,7 @@ final class Talk
     private function isSaidFor(Span $quote, string $kind, NamedTopic $topic, int $at): bool
     {
         [$values, $others] = ValueGate::places($quote, $kind);
-        $names = $this->names($at, $topic);
+        $names = $this->names($at, $kind, $topic);
         $says = array_map(static fn (array $value): ?bool => WhatFor::tells(new Span($quote->line, ...$value), $kind, $names, $others, $topic), $values);
         if (in_array(false, $says, true)) {
             return false;
@@ -95,7 +95,7 @@ final class Talk
         $in = array_filter($roles, static fn (array $one): bool => $quote->holds($one[0]->from, $one[0]->to));
 
         return match (true) {
-            array_any($in, static fn (array $one): bool => $one[0]->is($topic) && ($one[1] === Role::Head || $here === $quote)) => true,
+            array_any($in, static fn (array $one): bool => $one[0]->is($topic) && ($one[1] === Role::Head || ($here === $quote && $one[1] !== Role::When))) => true,
             array_any($in, static fn (array $one): bool => $one[1] === Role::Head) => false,
             default => null,
         };
@@ -106,7 +106,7 @@ final class Talk
     {
         $line = $this->lines[$at];
         $own = $here->sentence(PHP_INT_MAX);
-        $names = $this->names($at, $topic);
+        $names = $this->names($at, $kind, $topic);
         $isEach = ValueGate::isValue($kind) && WhatFor::isEach($here);
         // The sentence itself, up to the value; then behind it, when nothing new begins there.
         $found = $this->last($line, array_values(array_filter($names, static fn (Named $one): bool => $one->from >= $own->from && $one->to <= $here->from)), $kind, $topic, $here, true);
@@ -129,7 +129,7 @@ final class Talk
             }
         }
         foreach ($this->sentences($at) as [$sentence, $named]) {
-            $found = $sentence->to <= $own->from ? $this->last($line, $this->without($named, $topic), $kind, $topic, isOwn: true, isEach: $isEach) : null;
+            $found = $sentence->to <= $own->from ? $this->last($line, $this->without($named, $kind, $topic), $kind, $topic, isOwn: true, isEach: $isEach) : null;
             if ($found !== null) {
                 return $found;
             }
@@ -138,7 +138,7 @@ final class Talk
         $isAside = in_array($topic->kind, self::ASIDE, true) && $kind !== $topic->kind;
         for ($n = $at - 1; ! $isAside && $n >= max(0, $at - self::REMEMBERED); $n--) {
             foreach ($this->sentences($n) as [, $named]) {
-                $found = $this->last($this->lines[$n], $this->without($named, $topic), $kind, $topic, isEach: $isEach);
+                $found = $this->last($this->lines[$n], $this->without($named, $kind, $topic), $kind, $topic, isEach: $isEach);
                 if ($found !== null) {
                     return $found;
                 }
@@ -184,19 +184,22 @@ final class Talk
         return ! $name->is($topic) && array_any($name->topics, fn (NamedTopic $one): bool => in_array($one, $this->having[$kind] ?? [], true));
     }
 
-    /** @return list<Named> what a line names, for a claim about [$topic] */
-    private function names(int $n, NamedTopic $topic): array
+    /** @return list<Named> what a line names, for a claim of [$kind] about [$topic] */
+    private function names(int $n, string $kind, NamedTopic $topic): array
     {
-        return $this->without($this->named[$n] ??= $this->names->in($this->lines[$n]), $topic);
+        return $this->without($this->named[$n] ??= $this->names->in($this->lines[$n]), $kind, $topic);
     }
 
     /**
      * @param  list<Named>  $names
-     * @return list<Named> without people and places, when the topic is none
+     * @return list<Named> without people and places, when the topic is none; and of what is paid without the word for it:
+     *                     "the deposit for the website is 2,000" is about both
      */
-    private function without(array $names, NamedTopic $topic): array
+    private function without(array $names, string $kind, NamedTopic $topic): array
     {
-        return in_array($topic->kind, self::ASIDE, true) ? $names : array_values(array_filter($names, static fn (Named $one): bool => ! $one->isOf(...self::ASIDE)));
+        $aside = [...(in_array($topic->kind, self::ASIDE, true) ? [] : self::ASIDE), ...($kind === 'payment' ? ['payment'] : [])];
+
+        return array_values(array_filter($names, static fn (Named $one): bool => $one->is($topic) || ! $one->isOf(...$aside)));
     }
 
     /** @return list<array{0: Span, 1: list<Named>}> */
