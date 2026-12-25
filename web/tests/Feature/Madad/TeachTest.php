@@ -208,6 +208,26 @@ it('keeps a name that looks like a file a name: pasted text stays pasted text, a
     expect(collect(teachSources($w)->json('data'))->pluck('kind', 'name')->all())->toEqual(['notes' => 'text', 'terms.txt' => 'document']);
 });
 
+it('takes a dot in the name of a pasted text for what it is, whether the person typed the name or it is the first line', function (string $words): void {
+    $w = teachFile();
+
+    expect(teachText($w, ['text' => "{$words}\nThe price is fine."])->assertCreated()->json('data'))->toMatchArray(['name' => $words, 'kind' => 'text'])
+        ->and(teachText($w, ['text' => 'Another text.', 'name' => $words])->assertCreated()->json('data'))->toMatchArray(['name' => $words, 'kind' => 'text'])
+        ->and(array_column(teachSources($w)->json('data'), 'kind'))->toBe(['text', 'text']);
+})->with(['Dear Mr. Smith, thanks', 'Offer v1.2', 'www.example.com', 'Rates in SAR.', 'محترم جناب۔ 5.20 پر']);
+
+it('leaves the end of a file\'s name out when it is the first line of the text', function (): void {
+    expect(teachText(teachFile(), ['text' => "notes.txt\nWe start on Monday."])->json('data'))->toMatchArray(['name' => 'notes', 'kind' => 'text']);
+});
+
+it('says of a text that is sent again how far it is read by now', function (): void {
+    $w = teachFile();
+    $first = teachText($w, ['text' => 'We start on Monday.'])->assertCreated()->json('data');
+    teachRead($w, 'read', file: ClientFile::query()->findOrFail($first['id']));
+
+    expect(teachText($w, ['text' => 'We start on Monday.'])->assertOk()->json('data'))->toMatchArray(['id' => $first['id'], 'state' => 'read']);
+});
+
 it('makes no rule, no deal, no fact, no memory and no instruction of pasted text, and asks no AI', function (): void {
     $w = teachFile();
     Http::fake();

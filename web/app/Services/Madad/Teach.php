@@ -37,6 +37,9 @@ final readonly class Teach
     /** Letters of the first line that name a pasted text without a name of its own. */
     private const NAME_LETTERS = 60;
 
+    /** The end of a text file's name. Only these: "Dear Mr. Smith" and "Offer v1.2" have a dot too and are no file. */
+    private const TEXT_FILE = '/\.(txt|text|md|markdown)$/i';
+
     private function __construct(private Client $file) {}
 
     /** The sources of [$file], for its own person only: the caller has checked who asks. */
@@ -49,7 +52,7 @@ final readonly class Teach
     public function sources(): array
     {
         $most = (int) config('madad.MM-15.sources');
-        $states = ProjectFacts::of($this->file->id, (int) $this->file->workspace_id, (int) $this->file->user_id)->sourceStates();
+        $states = $this->states();
         $calls = $this->calls()->latest('started_at')->latest('id')->limit($most)
             ->with('finalTranscript:id,capture_session_id,status,error_code')->get();
         $files = $this->files()->latest('created_at')->latest('id')->limit($most)
@@ -88,7 +91,7 @@ final readonly class Teach
             $file = $before ?? $this->store($text, self::named($name, $text));
             Cache::put($key, $file->id, now()->addMinutes((int) config('madad.MM-15.same_minutes')));
 
-            return ['source' => self::document($file, null), 'new' => $before === null];
+            return ['source' => self::document($file, $before === null ? null : ($this->states()['files'][$file->id] ?? null)), 'new' => $before === null];
         } finally {
             $saving->release();
         }
@@ -115,9 +118,16 @@ final readonly class Teach
     /** What the person called it, or its first line. Without the end of a file's name: by that a list knows it was pasted. */
     private static function named(?string $name, string $text): string
     {
-        $name = trim((string) preg_replace('/\.[A-Za-z]{2,5}$/', '', trim((string) $name)));
+        $bare = static fn (string $one): string => trim((string) preg_replace(self::TEXT_FILE, '', trim($one)));
+        $name = $bare((string) $name);
 
-        return $name !== '' ? $name : Str::limit(trim(Str::before($text, "\n")), self::NAME_LETTERS, '…');
+        return $name !== '' ? $name : ($bare(Str::limit(trim(Str::before($text, "\n")), self::NAME_LETTERS, '…')) ?: '…');
+    }
+
+    /** @return array{transcripts: array<string, string>, files: array<string, string>} how far each source is read */
+    private function states(): array
+    {
+        return ProjectFacts::of($this->file->id, (int) $this->file->workspace_id, (int) $this->file->user_id)->sourceStates();
     }
 
     /** @return Builder<CaptureSession> the calls and voice notes of the file that are over */
@@ -170,7 +180,7 @@ final readonly class Teach
         return [
             'id' => $file->id,
             'name' => $file->name,
-            'kind' => $file->mime === 'text/plain' && pathinfo($file->name, PATHINFO_EXTENSION) === '' ? 'text' : 'document',
+            'kind' => $file->mime === 'text/plain' && preg_match(self::TEXT_FILE, $file->name) !== 1 ? 'text' : 'document',
             'pages' => $file->pages,
             'messages' => null,
             'at' => $file->created_at->toIso8601String(),

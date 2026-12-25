@@ -511,7 +511,7 @@ from one app (`429`).
  "at": "2026-12-25T15:20:00+00:00", "ms": null, "state": "reading"}
 ```
 
-- **`kind`:** `call`, `voice_note`, `document` or `text` (pasted). `pages` is there for a document that has them, `ms` for a
+- **`kind`:** `call`, `voice_note`, `document` or `text` (pasted, or a message that came through a request link). `pages` is there for a document that has them, `ms` for a
   call and a voice note. `messages` is `null` for now.
 - **`state`:** `read`, `reading` (also while a call is still sent or written down) or `unread` (it could not be read: no words,
   sound only, a file that does not open, a picture). `null` when nobody has begun to read it: show no word for it, never "Read".
