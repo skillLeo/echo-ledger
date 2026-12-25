@@ -239,6 +239,17 @@ class ClientFact extends Model
     }
 
     /**
+     * What the person did not mark "Not important".
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeImportant(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNull($q->qualifyColumn('verdict'))->orWhere($q->qualifyColumn('verdict'), '!=', 'not_important'));
+    }
+
+    /**
      * What was closed, agreed or cancelled, and is not marked "Not important".
      *
      * @param  Builder<static>  $query
@@ -246,8 +257,7 @@ class ClientFact extends Model
      */
     public function scopeClosed(Builder $query): Builder
     {
-        return $query->whereIn($query->qualifyColumn('status'), self::DEAL_STATUSES)
-            ->where(fn (Builder $q) => $q->whereNull($q->qualifyColumn('verdict'))->orWhere($q->qualifyColumn('verdict'), '!=', 'not_important'));
+        return $query->important()->whereIn($query->qualifyColumn('status'), self::DEAL_STATUSES);
     }
 
     /**
