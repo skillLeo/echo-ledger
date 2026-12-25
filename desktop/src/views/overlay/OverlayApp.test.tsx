@@ -537,6 +537,18 @@ describe("caption overlay layout", () => {
     expect(lineStyle.paddingBottom).toBe("2px");
   });
 
+  it("in Urdu a row is taller, and the rows of every setting still fit the window the core makes", async () => {
+    const css = readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles.css`, "utf8");
+    const box = Number(css.match(/:lang\(ur\) \.overlay-root \{ --caption-line-height: calc\(var\(--caption-font\) \* ([\d.]+) \+ 4px\); \}/)?.[1]);
+    const pitch = Number(css.match(/:lang\(ur\) \.overlay-body \.caption-line \{ line-height: ([\d.]+); \}/)?.[1]);
+    expect(box, "room over the first row for its high letters").toBeGreaterThan(pitch);
+    expect(pitch).toBeGreaterThan(1.38);
+    // The height for the text in geometry.rs: 28 px a line, times 0.85 or 1.25 for the small and the large size.
+    for (const [size, scale] of [["small", 0.85], ["medium", 1], ["large", 1.25]] as const) {
+      for (const lines of [2, 3, 5]) expect(lines * (captionFontPx(size) * pitch + 4), `${size}, ${lines} lines`).toBeLessThanOrEqual(lines * 28 * scale);
+    }
+  });
+
   it("centres the dictation capsule, which shares the overlay styles, in its small window: one 40 px row", () => {
     document.documentElement.dataset.window = "dictation";
     const dictationRoot = document.createElement("div");

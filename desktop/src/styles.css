@@ -760,6 +760,11 @@ button.segment.active { background: var(--accent-soft); }
 /* New lines start at the bottom edge (auto margin keeps the top reachable when the body scrolls). */
 .overlay-body > :first-child { margin-top: auto; }
 .overlay-body .caption-line { margin: 0; padding: 2px 0; }
+/* Urdu rows use the height the window has to spare (geometry.rs, caption_overlay_size_for), and fade less at the top: the
+   Nastaliq's high letters stand where other scripts have nothing. Their box is a little taller than the rows, for the first. */
+:lang(ur) .overlay-root { --caption-line-height: calc(var(--caption-font) * 1.6 + 4px); }
+:lang(ur) .overlay-body { mask-image: linear-gradient(to bottom, transparent 0, #000 3px); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 3px); }
+:lang(ur) .overlay-body .caption-line { line-height: 1.5; }
 .overlay-jump { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); border: 0; background: var(--accent-strong); color: var(--on-accent); font-size: 11px; font-weight: 600; height: 26px; padding: 0 var(--space-3); border-radius: var(--radius-full); cursor: pointer; box-shadow: var(--shadow-2); white-space: nowrap; }
 .overlay-jump:hover { background: var(--accent-pressed); }
 /* The dictation capsule: the recording pill's sibling (its glass, height and radius), centred in a window that is only
@@ -1767,10 +1772,12 @@ body.dragging-recordings, body.dragging-recordings * { cursor: grabbing !importa
 .set-meters .set-meter-pair { gap: var(--space-2); max-width: 70%; }
 .set-meters .meter { width: 96px; }
 .set-preview { display: grid; place-items: center; margin-bottom: var(--space-4); padding: var(--space-5); border-radius: var(--radius-md); background: #1c2024; }
-.caption-sample { padding: 10px 14px; border-radius: var(--radius-field); color: #edeef0; max-width: 420px; line-height: 1.4; }
+.caption-sample { --caption-line: 1.4; padding: 10px 14px; border-radius: var(--radius-field); color: #edeef0; max-width: 420px; line-height: var(--caption-line); }
+/* Nastaliq stands far above its line: with this the first one keeps its high letters. */
+:lang(ur) .caption-sample { --caption-line: 2.2; }
 /* D-242: the newest lines, as the overlay shows them (lines x the line height, the newest at the bottom; the older ones
    go out of view at the top, inside the card's padding). In Urdu the card sits on the right, as the overlay's. */
-.caption-sample-lines { display: flex; flex-direction: column; justify-content: flex-end; max-height: calc(var(--caption-lines, 3) * 1.4em); overflow: hidden; }
+.caption-sample-lines { display: flex; flex-direction: column; justify-content: flex-end; max-height: calc(var(--caption-lines, 3) * var(--caption-line) * 1em); overflow: hidden; }
 .caption-sample-lines > div { flex: none; }
 [dir="rtl"] .caption-sample { justify-self: right; }
 .caption-sample span { font-weight: 600; white-space: pre; }

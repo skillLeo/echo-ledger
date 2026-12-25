@@ -128,7 +128,10 @@ describe("Captions › Style", () => {
     // The box is that many lines high and shows its newest ones: lines x the line height, bottom-aligned, the rest hidden.
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../styles.css"), "utf8");
     const rule = css.match(/\.caption-sample-lines\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(rule).toMatch(/max-height: calc\(var\(--caption-lines, 3\) \* 1\.4em\)/);
+    expect(rule).toMatch(/max-height: calc\(var\(--caption-lines, 3\) \* var\(--caption-line\) \* 1em\)/);
+    // One number for the lines and for the box: 1.4, and more in Urdu, whose first line lost its high letters at 1.4.
+    expect(css).toMatch(/\n\.caption-sample\s*\{ --caption-line: 1\.4;[^}]*line-height: var\(--caption-line\)/);
+    expect(css).toMatch(/:lang\(ur\) \.caption-sample\s*\{ --caption-line: 2\.2; \}/);
     expect(rule).toMatch(/justify-content: flex-end/);
     expect(rule).toMatch(/overflow: hidden/);
     expect(css).toMatch(/\.caption-sample-lines > div\s*\{[^}]*flex: none/);
