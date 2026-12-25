@@ -12,8 +12,11 @@ use std::time::{Duration, Instant};
 
 /// How often the page is asked.
 pub const ASK_EVERY: Duration = Duration::from_millis(250);
-/// A page that has not answered for this long hangs.
-pub const HUNG_AFTER: Duration = Duration::from_secs(1);
+/// A page that has not answered for this long hangs. Long, because a computer busy with the call may hold a healthy page
+/// back for a second or two, and loading it again would lose a sentence; a page whose process died is found without this.
+pub const HUNG_AFTER: Duration = Duration::from_secs(4);
+/// Nobody looked for this long: the computer slept or this task was held up, and that time is not the page's.
+pub const HELD_UP: Duration = Duration::from_secs(1);
 /// A page that has not drawn this long after it was loaded counts as failed too. A first web view start on a busy Intel
 /// Mac took 17 s (`overlay::SMOKE_INTEL_SHOW_FALLBACK`), so a slow start is never taken for a dead page.
 pub const LOAD_WITHIN: Duration = Duration::from_secs(20);
@@ -30,8 +33,32 @@ pub enum Step {
     Ask,
     /// Load the page again.
     Load,
+    /// Nothing is left that could load it: both windows are built anew.
+    Build,
     /// It failed too often: only the small bar from now on, until the person opens the window again.
     GiveUp,
+}
+
+/// What WebView2 says of its processes that concerns the window (Windows), the graver one later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Fault {
+    /// The page answers nothing. Said again every few seconds for as long as it does.
+    Hangs,
+    /// The process that draws the page is gone.
+    PageGone,
+    /// The browser process is gone, and with it every page: no page of it can be loaded again.
+    AllGone,
+}
+
+/// The fault in a `COREWEBVIEW2_PROCESS_FAILED_KIND` (pure). None for the processes that WebView2 starts again by itself
+/// (the graphics process, which fails most of all, helpers, a frame's), and for a kind not known yet.
+pub fn fault(kind: i32) -> Option<Fault> {
+    match kind {
+        0 => Some(Fault::AllGone),
+        1 => Some(Fault::PageGone),
+        2 => Some(Fault::Hangs),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +85,11 @@ impl Watch {
         Self { page: Page::Loading(now), looked: now, failures: VecDeque::new() }
     }
 
+    /// Its window is built anew: the page starts to load now, and what failed before still counts.
+    pub fn built_again(&mut self, now: Instant) {
+        (self.page, self.looked) = (Page::Loading(now), now);
+    }
+
     /// The page has drawn (`window_ready`).
     pub fn drawn(&mut self) {
         if self.page != Page::Unwatched {
@@ -80,13 +112,13 @@ impl Watch {
     /// The look every [`ASK_EVERY`]. `seen`: the window is on the screen; a hidden page is not asked, because the system
     /// may hold it back for as long as nobody sees it.
     pub fn tick(&mut self, now: Instant, seen: bool) -> Step {
-        let slept = now.saturating_duration_since(self.looked) >= HUNG_AFTER;
+        let slept = now.saturating_duration_since(self.looked) >= HELD_UP;
         self.looked = now;
         match self.page {
             Page::Unwatched => Step::Wait,
             Page::Loading(since) if slept => {
                 // The computer slept or this task was held up: that time is not the page's.
-                self.page = Page::Loading(since.max(now.checked_sub(HUNG_AFTER).unwrap_or(now)));
+                self.page = Page::Loading(since.max(now.checked_sub(HELD_UP).unwrap_or(now)));
                 Step::Wait
             }
             Page::Loading(since) if now.saturating_duration_since(since) >= LOAD_WITHIN => self.failed(now),
@@ -109,6 +141,18 @@ impl Watch {
             (Page::Unwatched, _) => Step::Wait,
             (_, Step::Load) if loading => Step::Wait,
             (_, step) => step,
+        }
+    }
+
+    /// WebView2 reports a fault. One long hang counts once: the page it is said of again is loading already.
+    pub fn told(&mut self, now: Instant, fault: Fault) -> Step {
+        match (fault, self.page) {
+            (Fault::Hangs, Page::Loading(_)) => Step::Wait,
+            (Fault::AllGone, _) => match self.died(now, false) {
+                Step::Load => Step::Build,
+                step => step,
+            },
+            _ => self.died(now, false),
         }
     }
 
@@ -161,13 +205,59 @@ mod tests {
     }
 
     #[test]
-    fn a_page_that_hangs_for_a_second_is_loaded_again() {
+    fn a_page_that_hangs_is_loaded_again_and_one_that_is_only_slow_is_not() {
         let t = Instant::now();
         let mut watch = Watch::new(t);
         watch.drawn();
         assert_eq!(look(&mut watch, t, ms(10_000), true, false), Some((Step::Load, HUNG_AFTER)));
         // Loading: not asked, not counted again.
-        assert_eq!(watch.tick(t + ms(1_250), true), Step::Wait);
+        assert_eq!(watch.tick(t + HUNG_AFTER + ASK_EVERY, true), Step::Wait);
+        // A busy computer: every answer comes only after three seconds, for five minutes.
+        let mut slow = Watch::new(t);
+        slow.drawn();
+        for look in 0..1_200u32 {
+            assert!(matches!(slow.tick(t + ASK_EVERY * look, true), Step::Ask), "look {look}");
+            if look % 12 == 11 {
+                slow.answered();
+            }
+        }
+    }
+
+    #[test]
+    fn only_what_takes_the_page_away_counts_and_a_long_hang_counts_once() {
+        // Microsoft's numbers: the browser, the page, the page hangs, a frame's, a helper's, the sandbox's, the graphics
+        // process, two for plug-ins, and one not known; then what a later version may add.
+        assert_eq!([0, 1, 2].map(fault), [Some(Fault::AllGone), Some(Fault::PageGone), Some(Fault::Hangs)]);
+        assert!((3..=40).chain([-1, i32::MAX]).all(|kind| fault(kind).is_none()), "the graphics process starts again by itself");
+        assert!(Fault::Hangs < Fault::PageGone && Fault::PageGone < Fault::AllGone, "the graver one wins");
+        let t = Instant::now();
+        let mut watch = Watch::new(t);
+        watch.drawn();
+        assert_eq!(watch.told(t, Fault::Hangs), Step::Load);
+        for again in 1..=5 {
+            assert_eq!(watch.told(t + Duration::from_secs(again * 3), Fault::Hangs), Step::Wait, "the same hang, said again");
+        }
+        watch.drawn();
+        assert_eq!(watch.told(t + Duration::from_secs(20), Fault::PageGone), Step::Load, "only the second failure");
+        // A page that dies while it loads counts.
+        assert_eq!(watch.told(t + Duration::from_secs(21), Fault::PageGone), Step::GiveUp);
+        assert_eq!(watch.told(t + Duration::from_secs(22), Fault::AllGone), Step::Wait, "given up: not watched");
+    }
+
+    #[test]
+    fn without_the_browser_process_both_windows_are_built_anew_and_that_counts_too() {
+        let t = Instant::now();
+        let mut watch = Watch::new(t);
+        watch.drawn();
+        for (at, wanted) in [(0, Step::Build), (10, Step::Build), (20, Step::GiveUp)] {
+            assert_eq!(watch.told(t + Duration::from_secs(at), Fault::AllGone), wanted, "at {at} s");
+            watch.built_again(t + Duration::from_secs(at + 1));
+            watch.drawn();
+        }
+        // Built anew it has its whole time to load.
+        let mut watch = Watch::new(t);
+        watch.built_again(t + Duration::from_secs(60));
+        assert_eq!(look(&mut watch, t + Duration::from_secs(60), LOAD_WITHIN - ASK_EVERY, true, false), None);
     }
 
     #[test]
@@ -178,7 +268,7 @@ mod tests {
         // Asked, then hidden before it answered.
         assert_eq!(watch.tick(t, true), Step::Ask);
         assert_eq!(look(&mut watch, t + ms(250), Duration::from_secs(600), false, false), None);
-        // Shown again: it gets its whole second from now on.
+        // Shown again: it gets its whole time from now on.
         let back = t + Duration::from_secs(601);
         assert_eq!(look(&mut watch, back, ms(10_000), true, false), Some((Step::Load, HUNG_AFTER)));
     }

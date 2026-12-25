@@ -164,6 +164,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         assistant: crate::assist::stop::said(),
         names: crate::assist::stop::names(app),
         share_windows: share_windows_now(app),
+        call_window: recording.as_ref().is_some_and(|r| r.mode == crate::audio::RecordingMode::Call) && crate::overlay::call::switched_on(),
     };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());

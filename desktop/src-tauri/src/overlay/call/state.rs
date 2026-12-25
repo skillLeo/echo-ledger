@@ -98,6 +98,13 @@ impl Call {
     }
 }
 
+/// Whether the window comes in front of the others with this (pure): a call starts, or it is asked for or comes back. Not
+/// kept on top it may stand behind the meeting, where only this brings it out again. It never takes the keyboard.
+pub fn comes_in_front(before: Call, event: Event, after: Call) -> bool {
+    let starts = before.recording == Recording::Off && after.recording != Recording::Off;
+    after.shows == Shows::Window && (event == Event::Open || starts || before.shows != Shows::Window)
+}
+
 /// The part of `recording:state` read here.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -205,6 +212,18 @@ mod tests {
             assert_eq!((call.recording, call.shows), (Recording::On, Shows::Bar(Why::Closed)));
             call = call.after(Event::Open);
             assert_eq!((call.recording, call.shows), (Recording::On, Shows::Window));
+        }
+    }
+
+    #[test]
+    fn it_comes_in_front_when_it_is_asked_for_or_a_call_starts_and_never_by_itself() {
+        let front = |before: &[Event], event: Event| comes_in_front(play(before), event, play(before).after(event));
+        assert!(front(&[], START), "a call starts");
+        assert!(front(&[START], Event::Open), "it shows already, behind the meeting: brought out");
+        assert!(front(&[START, Event::Close], Event::Open));
+        assert!(front(&[START, Event::Recording(Recording::Off)], START), "open since the call before");
+        for (before, event) in [(&[START][..], START), (&[START], PAUSE), (&[START], Event::Close), (&[START], Event::Failed), (&[START, Event::Close], START), (&[START], Event::TurnedOff), (&[START], Event::Recording(Recording::Off))] {
+            assert!(!front(before, event), "{before:?} {event:?}");
         }
     }
 
