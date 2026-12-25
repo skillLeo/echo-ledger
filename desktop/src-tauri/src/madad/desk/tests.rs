@@ -75,12 +75,16 @@ struct Seen {
     all: Vec<Value>,
     call: String,
     last: u64,
+    /// It asked for a number of a call that is over, and got one of another call: it has to ask again, from 1.
+    lost: bool,
 }
 
 #[derive(Clone, Default)]
 struct Window {
     seen: Arc<Mutex<Seen>>,
     gone: Arc<AtomicBool>,
+    /// It may ask for a number of the call before.
+    may_be_lost: bool,
 }
 
 impl Reader for Window {
@@ -99,6 +103,11 @@ impl Reader for Window {
             value["call"].as_str().expect("a call").to_string(),
             value["seq"].as_u64().expect("a number"),
         );
+        let is_first = seq == 1 || value["type"] == "call.snapshot";
+        seen.lost = !is_first && (seen.lost || (self.may_be_lost && call != seen.call));
+        if seen.lost {
+            return true;
+        }
         if value["type"] == "call.snapshot" {
             seen.last = seq;
         } else {
@@ -125,6 +134,12 @@ impl Window {
 
     fn count(&self) -> usize {
         lock(&self.seen).all.len()
+    }
+
+    /// The call it is at, and the newest number it has of it.
+    fn place(&self) -> (String, u64) {
+        let seen = lock(&self.seen);
+        (seen.call.clone(), seen.last)
     }
 
     /// The types of everything from message `from` of this window on, `call.state` with its state.
@@ -169,6 +184,9 @@ impl Window {
             {
                 call = message["call"].as_str().unwrap_or_default().to_string();
                 lines.clear();
+            }
+            if message["type"] == "line.gone" {
+                lines.retain(|(id, _)| data["line_id"] != id.as_str());
             }
             for line in data["lines"]
                 .as_array()
@@ -1259,4 +1277,298 @@ fn a_worker_that_breaks_itself_takes_nobody_with_it() {
     }
     let (door, ..) = real(Box::new(Breaks));
     wait_for("the end of the worker", || !door.put(words(1)));
+}
+
+// ---- anything, in any order
+
+/// Numbers that look thrown, and are the same in every run.
+struct Dice(u64);
+
+impl Dice {
+    fn throw(&mut self, sides: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % sides
+    }
+
+    fn one<T: Copy>(&mut self, of: &[T]) -> T {
+        of[self.throw(of.len() as u64) as usize]
+    }
+}
+
+/// Ear 1 of a pretend call: at most one open line of each side.
+#[derive(Default)]
+struct Ear {
+    newest: u64,
+    open: [Option<(u64, u64, Vec<&'static str>)>; 2],
+}
+
+impl Ear {
+    /// The next thing it says. `None`: it lost the end of a line.
+    fn next(&mut self, dice: &mut Dice, now: u64) -> Option<Input> {
+        const SAID: [&str; 12] = [
+            "we", "can", "pay", "fifteen", "percent", "not", "today", "the", "price", "is", "yes",
+            "tomorrow",
+        ];
+        let k = dice.throw(2) as usize;
+        let side = ["me", "them"][k];
+        let is_over = self.open[k].is_some() && dice.throw(5) == 0;
+        if is_over {
+            let (line, start, words) = self.open[k].take()?;
+            let of = json!({"side": side, "ear_line": line, "start_ms": start, "end_ms": now.max(start + 1), "text": words.join(" "), "lang": "en"});
+            return match dice.throw(5) {
+                0 => None,
+                1 => Some(input(
+                    "gone",
+                    json!({"side": side, "ear_line": line, "reason": "echo"}),
+                )),
+                _ => Some(input("end", of)),
+            };
+        }
+        let newest = &mut self.newest;
+        let (line, start, words) = self.open[k].get_or_insert_with(|| {
+            *newest += 1;
+            (*newest, now, Vec::new())
+        });
+        words.push(dice.one(&SAID));
+        let (fixed, moving) = words.split_at(words.len() - 1);
+        Some(input(
+            "words",
+            json!({"side": side, "ear_line": line, "start_ms": start, "fixed": fixed, "moving": moving, "lang": "en"}),
+        ))
+    }
+}
+
+/// One call after another in which anything happens at any time. `Window` itself fails on every gap and every repeat.
+fn anything(seed: u64) {
+    let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut rig = Rig::new();
+    let first = rig.follow(0, "first", None);
+    let (mut windows, mut ear) = (Vec::<Window>::new(), Ear::default());
+    let (mut at, mut recordings) = (0, 0);
+    for step in 0..150 {
+        at += dice.one(&[0, 5, 60, 200, 400, 900, 4_000]);
+        let running = lock(&rig.app).news();
+        let name = format!("r{recordings}");
+        match (dice.throw(24), running) {
+            (0..=2, None) => {
+                recordings += 1;
+                ear.open = Default::default();
+                rig.record(at, &format!("r{recordings}"));
+                at += FIRST_NEWS;
+            }
+            (0, Some(_)) => rig.end(at),
+            (1 | 2, Some(now)) => rig.change(at, |change| change.paused = !now.paused),
+            (3, Some(_)) => {
+                let captions = dice.one(&[Captions::On, Captions::Reconnecting, Captions::Off]);
+                rig.change(at, |change| change.captions = captions);
+            }
+            (4, Some(_)) if dice.throw(3) == 0 => {
+                // The recording ends, and its news is lost.
+                rig.until(at);
+                lock(&rig.app).recording = None;
+            }
+            (5, _) => {
+                let mut far = lock(&rig.far);
+                far.is_away = !far.is_away;
+            }
+            (6, _) => {
+                lock(&rig.far).is_away = false;
+                let call = lock(&rig.far).calls.last().cloned();
+                if let Some(call) = call {
+                    let says = FromRelay::Is(dice.one(&[Relay::On, Relay::New]));
+                    rig.put(at, Order::Relay { call, says });
+                }
+            }
+            (7, _) if dice.throw(3) == 0 => {
+                lock(&rig.far).breaks_on =
+                    Some((dice.one(&["pay", "is", "ended", "after", "live"]).into(), 1));
+            }
+            (8, _) => {
+                // A window comes, with or without something of this call.
+                let window = Window {
+                    may_be_lost: true,
+                    ..Window::default()
+                };
+                let label = format!("window-{}", windows.len());
+                rig.put(
+                    at,
+                    Order::Follow {
+                        label,
+                        from: None,
+                        lines: None,
+                        reader: Box::new(window.clone()),
+                    },
+                );
+                windows.push(window);
+            }
+            (9, _) if !windows.is_empty() => {
+                let k = dice.throw(windows.len() as u64) as usize;
+                windows[k].gone.store(true, Ordering::SeqCst);
+            }
+            (10, _) if !windows.is_empty() => {
+                // Its page is there again and asks for what it missed.
+                let k = dice.throw(windows.len() as u64) as usize;
+                rig.until(at);
+                windows[k].gone.store(false, Ordering::SeqCst);
+                let from = Some(lock(&windows[k].seen).last + 1);
+                let reader = Box::new(windows[k].clone());
+                rig.put(
+                    at,
+                    Order::Follow {
+                        label: format!("window-{k}"),
+                        from,
+                        lines: None,
+                        reader,
+                    },
+                );
+            }
+            (11, _) => {
+                let call = lock(&rig.far)
+                    .calls
+                    .last()
+                    .map_or("c_none".to_string(), |call| call.to_string());
+                let level = dice.one(&["captions", "needed", "every_line"]);
+                rig.put(
+                    at,
+                    command(
+                        &call,
+                        &format!("k-{step}"),
+                        "level.set",
+                        json!({"level": level}),
+                    ),
+                );
+            }
+            (12, _) if dice.throw(4) == 0 => rig.slept += dice.one(&[300, 5_000, 3_600_000]),
+            (13, _) => {
+                rig.until(at);
+                let time = rig.time();
+                rig.desk.missed(time, 2);
+            }
+            (14, _) => {
+                rig.until(at);
+                let switching = dice.throw(2) == 0;
+                lock(&rig.app).switching = switching;
+            }
+            (_, now) => {
+                let said = ear.next(&mut dice, now.map_or(0, |now| now.elapsed_ms));
+                if let Some(said) = said {
+                    rig.hear(at, &name, said);
+                }
+            }
+        }
+        // Who got a number of another call asks again from the first one, as a reader does.
+        for (k, window) in windows.iter().enumerate() {
+            if lock(&window.seen).lost {
+                let reader = Box::new(window.clone());
+                rig.put(
+                    at,
+                    Order::Follow {
+                        label: format!("window-{k}"),
+                        from: Some(1),
+                        lines: None,
+                        reader,
+                    },
+                );
+            }
+        }
+    }
+    lock(&rig.app).switching = false;
+    at += 100;
+    if lock(&rig.app).recording.is_some() {
+        rig.end(at);
+    }
+    rig.until(at + 30_000);
+
+    // Each call goes the way of the contract, and nothing comes behind its last message.
+    let all = first.all();
+    for call in first.calls() {
+        let of_it: Vec<&Value> = all
+            .iter()
+            .filter(|message| message["call"] == call.as_str())
+            .collect();
+        let states: Vec<&str> = of_it
+            .iter()
+            .filter_map(|message| {
+                message["data"]["state"]
+                    .as_str()
+                    .filter(|_| message["type"] == "call.state")
+            })
+            .collect();
+        for pair in states.windows(2) {
+            let is_right = matches!(
+                pair,
+                ["live" | "paused", "live" | "paused" | "after"] | ["after", "after" | "ended"]
+            );
+            assert!(is_right, "{pair:?} in {states:?}");
+        }
+        assert!(
+            !states.contains(&"ended")
+                || of_it
+                    .last()
+                    .is_some_and(|last| last["data"]["state"] == "ended")
+        );
+        // The relay has every message too, but for the one it broke on.
+        let far: Vec<u64> = lock(&rig.far)
+            .got
+            .iter()
+            .filter(|got| got["call"] == call.as_str())
+            .filter_map(|got| got["seq"].as_u64())
+            .collect();
+        assert!(
+            far.iter().copied().eq(1..=far.len() as u64) && far.len() >= of_it.len(),
+            "{} of {}",
+            far.len(),
+            of_it.len()
+        );
+    }
+    // It is over, and nothing is left open.
+    if let Some(call) = &rig.desk.call {
+        assert!(
+            call.record.is_none() || first.state()["state"] == "ended",
+            "{}",
+            first.state()
+        );
+        if call.record.is_some() {
+            for (id, line) in first.lines() {
+                assert_ne!(line["state"], "moving", "{id}");
+                let facts = line["facts"].as_array().cloned().unwrap_or_default();
+                assert!(
+                    facts
+                        .iter()
+                        .all(|fact| fact["state"] != "held" && fact["state"] != "checking"),
+                    "{id}"
+                );
+            }
+        }
+    }
+    // Everybody who is there and follows sees the same.
+    for (k, window) in windows.iter().enumerate() {
+        let label = format!("window-{k}");
+        let follows = rig.desk.readers.iter().any(|(name, _)| *name == label);
+        if follows && window.is_there() && window.count() > 0 {
+            assert_eq!(window.place(), first.place(), "{label}");
+            assert_eq!(window.lines(), first.lines(), "{label}");
+        }
+    }
+    // And when nobody is there any more, it sleeps for good.
+    for window in windows.iter().chain([&first]) {
+        window.gone.store(true, Ordering::SeqCst);
+    }
+    rig.until(at + 3 * KEPT_MS);
+    assert!(rig.desk.call.is_none() && rig.desk.due().is_none());
+}
+
+/// More of them by hand: `RANDOM_CALLS=20000`.
+#[test]
+fn whatever_happens_every_window_sees_true_calls_without_a_gap() {
+    let rounds = std::env::var("RANDOM_CALLS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(12);
+    for seed in 1..=rounds {
+        println!("round {seed}");
+        anything(seed);
+    }
 }
