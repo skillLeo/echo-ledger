@@ -84,7 +84,7 @@ async function walk(browser, lang, size) {
   const press = async (css, name, by = "Enter") => { await did(); if (!(await reach(css, name))) return []; await key(by); return did(); };
   const step = async (what, run) => { const before = wrong.length; await run(); steps.push({ what, right: wrong.length === before }); };
   /** In a low window a card is one line, and the whole of it opens over the captions. */
-  const openCard = async () => { if (row) { await reach(".mds-row > button", ""); await key("Enter"); } };
+  const openCard = async () => { if (row) { await reach(".mds-row:first-of-type > button", ""); await key("Enter"); } };
   const inCard = row ? ".mds-over " : "";
 
   try {
