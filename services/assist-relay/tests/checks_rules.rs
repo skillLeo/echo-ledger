@@ -251,7 +251,7 @@ fn without_times(mut told: Value) -> Value {
     fn clean(value: &mut Value) {
         match value {
             Value::Object(fields) => {
-                fields.retain(|name, _| !(name.ends_with("_at") || name == "at" || name.starts_with("within_") || name.ends_with("_ms")));
+                fields.retain(|name, _| !(name.ends_with("_at") || name == "at" || name.starts_with("within_") || name.ends_with("_ms") || name == "part"));
                 fields.values_mut().for_each(clean);
             }
             Value::Array(all) => all.iter_mut().for_each(clean),

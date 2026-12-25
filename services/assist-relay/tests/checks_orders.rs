@@ -158,6 +158,9 @@ async fn an_order_in_a_text_puts_no_number_and_no_word_on_a_card_even_when_the_m
             // Behind a card stands the place in the file it comes from, with the words and the name that it has there.
             for mut message in came {
                 if own_rule(&message["data"]["item"]) {
+                    // The line it is about is told with it, as it was heard; the price on the card is that line's.
+                    assert_eq!(message["data"]["made_from"], json!([{"line_id": "them-1", "text": order}]), "{about}");
+                    message["data"]["made_from"] = Value::Null;
                     message["data"]["item"]["vars"]["now"] = Value::Null;
                 }
                 message["data"]["item"]["proof"] = Value::Null;
