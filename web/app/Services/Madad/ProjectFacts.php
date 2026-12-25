@@ -17,6 +17,7 @@ use App\Models\ClientFactSource;
 use App\Models\ClientFile;
 use App\Models\ClientPlace;
 use App\Models\ClientRule;
+use App\Models\ClientSentences;
 use App\Models\ClientTopic;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
@@ -27,6 +28,7 @@ use App\Services\Deletions\DeletedStep;
 use App\Services\Deletions\DeletionLine;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
+use App\Services\Madad\Pack\SentenceCheck;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use Carbon\CarbonInterface;
@@ -71,10 +73,12 @@ use LogicException;
  * @phpstan-type Unread array{from: Carbon, to: Carbon}
  * @phpstan-type CardPoint array{what: 'agreed'|'promise'|'yes_waits'|'offer', id: string, topic: array{id: string, kind: string, names: array<string, string>}|null, by: ?string, yes_by: ?string, value: ?array<string, mixed>, at: ?Carbon, due: ?string, late: bool, times: int}
  * @phpstan-type Counts array{calls: int, voice_notes: int, documents: int, last_call_at: ?Carbon, read: array{done: int, of: int}, knows: int, agreed: int, open: int, last_agreed: list<CardPoint>, to_settle: list<CardPoint>, private: array{rules: int}}
+ * @phpstan-type SentencesRow array{mark: string, state: string, items: list<Sentence>|null, asked_at: Carbon}
  * @phpstan-type Rule array{kind: string, op: string, text: string, value?: array<string, mixed>|null, topic_id?: string|null, language?: string|null, reader?: string|null}
  *
  * @phpstan-import-type Shown from AgreementOnPage
  * @phpstan-import-type Point from ClientAgreement
+ * @phpstan-import-type Sentence from SentenceCheck
  *
  * @phpstan-type AgreementRow array{id: string, root_id: ?string, version: int, status: string, shown: Shown, points: list<Point>, fingerprint: string, lines: ?array<string, mixed>, recording_id: ?string, agreed_at: ?Carbon, sent_at: ?Carbon, withdrawn_at: ?Carbon, client_answer: ?string, client_note: ?string, client_answered_at: ?Carbon}
  */
@@ -698,6 +702,75 @@ final class ProjectFacts
         foreach ($later === null ? $closed->whereNull('replaced_at') : [$new] as $old) {
             $old->update(['replaced_at' => now(), 'replaced_by' => ($later ?? $new)->id]);
         }
+    }
+
+    // ---- The sentences before a call -------------------------------------------------------------------------------
+
+    /**
+     * What was asked for the page before a call (Pack\Sentences) and what was kept of it, the newest question first. `mark`
+     * says which facts it was made from; `items` is null while nobody has answered.
+     *
+     * @return list<SentencesRow>
+     */
+    public function sentences(): array
+    {
+        return array_values($this->rows(ClientSentences::class)->orderByDesc('id')->get()->map(static fn (ClientSentences $asked): array => [
+            'mark' => $asked->mark, 'state' => $asked->state, 'items' => $asked->items, 'asked_at' => $asked->created_at,
+        ])->all());
+    }
+
+    /**
+     * Takes the one question for [$mark], before it is sent. Not when it was asked before, whatever came of it, and not while
+     * another one of this project is on its way, which is at most [$seconds] old. [$may] counts what was spent and says
+     * whether one more may be asked: nobody else can take one here meanwhile.
+     *
+     * @param  Closure(): bool  $may
+     * @return bool true: it is the caller's to ask
+     */
+    public function takeSentences(string $mark, int $seconds, Closure $may): bool
+    {
+        return $this->saving(function () use ($mark, $seconds, $may): bool {
+            $asked = $this->rows(ClientSentences::class)->lockForUpdate()->get(['id', 'mark', 'state', 'created_at']);
+            $since = now()->subSeconds($seconds);
+            if ($asked->contains(static fn (ClientSentences $one): bool => $one->mark === $mark || ($one->state === 'writing' && $one->created_at->gt($since))) || ! $may()) {
+                return false;
+            }
+            ClientSentences::query()->create([...$this->keys(), 'mark' => $mark, 'state' => 'writing']);
+
+            return true;
+        });
+    }
+
+    /**
+     * What is kept of the answer: nothing at all is an answer too, and the question is not asked again.
+     *
+     * @param  list<Sentence>  $items
+     */
+    public function keepSentences(string $mark, array $items): void
+    {
+        $this->saving(fn () => $this->rows(ClientSentences::class)->where('mark', $mark)->lockForUpdate()->first()?->forceFill(['state' => 'written', 'items' => $items])->save());
+    }
+
+    /** The question for [$mark] was never worked on: as if nobody had asked. */
+    public function dropSentences(string $mark): void
+    {
+        $this->saving(fn () => $this->rows(ClientSentences::class)->where('mark', $mark)->delete());
+    }
+
+    /** What was made from facts that are not those of the page any more goes. */
+    public function keepOnlySentences(string $mark): void
+    {
+        $this->saving(fn () => $this->rows(ClientSentences::class)->where('mark', '!=', $mark)->delete());
+    }
+
+    /**
+     * The projects that keep any, for the night that drops old ones. Ids only.
+     *
+     * @return list<string>
+     */
+    public static function withSentences(): array
+    {
+        return ClientSentences::query()->withoutGlobalScopes()->distinct()->orderBy('client_id')->pluck('client_id')->all();
     }
 
     // ---- The person's own rules: for their screen "Your rules" and the checks of their own call --------------------

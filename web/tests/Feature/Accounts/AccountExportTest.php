@@ -9,6 +9,7 @@ use App\Models\AppFeedback;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientSentences;
 use App\Models\Screen;
 use App\Models\Transcript;
 use App\Services\Accounts\AccountExporter;
@@ -77,7 +78,10 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
     $user = Fx::user(['email' => 'keeper@example.test']);
     [$device, $token] = $this->enroll($user);
     $made = exportLibrary($this, $device);
-    Where::say(Client::query()->withoutGlobalScopes()->where('user_id', $user->id)->sole(), ['country' => 'PK', 'city' => 'karachi']);
+    $project = Client::query()->withoutGlobalScopes()->where('user_id', $user->id)->sole();
+    Where::say($project, ['country' => 'PK', 'city' => 'karachi']);
+    $sentence = ['en' => 'Will the logo payment come?', 'ar' => 'هل ستصل دفعة الشعار؟', 'ur' => 'کیا لوگو کی ادائیگی آ جائے گی؟'];
+    ClientSentences::query()->create(['workspace_id' => $project->workspace_id, 'user_id' => $user->id, 'client_id' => $project->id, 'mark' => str_repeat('a', 64), 'state' => 'written', 'items' => [['n' => 0, ...$sentence]]]);
     $other = Fx::user();
     CaptureSession::factory()->create(['user_id' => $other->id, 'title' => 'SOMEONE-ELSES-CALL']);
 
@@ -119,7 +123,9 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
         ->and($manifest['recordings'])->toHaveCount(1)
         ->and($manifest['recordings'][0]['project'])->toBe('Acme Builders')
         ->and($manifest['projects'][0]['name'])->toBe('Acme Builders')
-        ->and($manifest['projects'][0]['where'])->toBe(['country' => 'PK', 'city' => 'karachi', 'tz' => 'Asia/Karachi']);
+        ->and($manifest['projects'][0]['where'])->toBe(['country' => 'PK', 'city' => 'karachi', 'tz' => 'Asia/Karachi'])
+        // The sentences before a call, as they are kept.
+        ->and($manifest['projects'][0]['sentences'])->toBe([$sentence]);
     $all = '';
     foreach ($names as $name) {
         $all .= (string) $zip->getFromName($name);

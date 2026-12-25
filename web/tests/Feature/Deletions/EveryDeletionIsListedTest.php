@@ -19,6 +19,7 @@ use App\Models\ClientBrief;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\ClientRule;
+use App\Models\ClientSentences;
 use App\Models\ClientTopic;
 use App\Models\ConnectedApp;
 use App\Models\Credential;
@@ -99,6 +100,7 @@ function modelsWithoutAKind(): array
         ClientAgreementAnswer::class => $sameContent.' (what a client answered through a link)',
         ClientBrief::class => $sameContent,
         ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
+        ClientSentences::class => $sameContent.' (what to begin a call with, made from the facts of the project)',
         EngineRun::class => $sameContent.' (a run of “Compare engines”, beside its recording)',
         Recording::class => $sameContent.' (its audio alone is the kind `audio`)',
         Transcript::class => $sameContent.' (a second version holds the same words again)',

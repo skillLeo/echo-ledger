@@ -692,6 +692,10 @@ it('locks before it reads in everything it saves, from the top down', function (
         'saveTopic' => fn () => $door->saveTopic('x', 'price', ['en' => 'x'], 'code'),
         'holdTopic' => fn () => $door->holdTopic($topic, $topic),
         'dropNameForms' => fn () => $door->dropNameForms([NameForms::idOf('x')]),
+        'takeSentences' => fn () => $door->takeSentences('x', 120, fn (): bool => true),
+        'keepSentences' => fn () => $door->keepSentences('x', []),
+        'dropSentences' => fn () => $door->dropSentences('x'),
+        'keepOnlySentences' => fn () => $door->keepOnlySentences('x'),
         'addFact' => fn () => $door->addFact($call),
         'confirm' => fn () => $door->confirm('x'),
         'fix' => fn () => $door->fix('x', 'x'),
@@ -713,7 +717,7 @@ it('locks before it reads in everything it saves, from the top down', function (
         'wasRead' => fn () => $door->wasRead(['id' => 'x', 'text_hash' => 'x', 'try' => 1, 'my_speaker' => null, 'links' => Arr::only($call, ['capture_session_id', 'transcript_id'])], 'read'),
     ];
     // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other.
-    $reads = ['topics', 'nameForms', 'withNameForms', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall',
+    $reads = ['topics', 'nameForms', 'withNameForms', 'sentences', 'withSentences', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall',
         'nextToRead', 'whereCallsWait', 'unreadCalls', 'toLookAt', 'mySpeaker', 'askWho'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));

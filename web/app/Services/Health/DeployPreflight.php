@@ -18,6 +18,7 @@ use App\Jobs\MakeAiExportJob;
 use App\Jobs\MakeAssistReportJob;
 use App\Jobs\MakeAutoTitleJob;
 use App\Jobs\MakeCallNotesJob;
+use App\Jobs\MakeNameFormsJob;
 use App\Jobs\MakeSuggestedFixesJob;
 use App\Jobs\MakeTranscriptViewsJob;
 use App\Jobs\ProcessFreemiusWebhookJob;
@@ -30,6 +31,7 @@ use App\Jobs\ShortNoteCheckJob;
 use App\Jobs\TranscribeFinalJob;
 use App\Jobs\UpdateLiveFactsJob;
 use App\Jobs\UpdateLiveSummaryJob;
+use App\Jobs\WriteSentencesJob;
 use App\Services\Accounts\Turnstile;
 use App\Services\Assist\PrepVoice;
 use App\Services\Assist\PromptPack;
@@ -96,6 +98,7 @@ final class DeployPreflight
         MakeAccountExportJob::class => null,
         MakeAutoTitleJob::class => null,
         MakeCallNotesJob::class => null,
+        MakeNameFormsJob::class => null,
         MakeSuggestedFixesJob::class => null,
         ProcessFreemiusWebhookJob::class => null,
         ProcessSttWebhookJob::class => null,
@@ -105,6 +108,7 @@ final class DeployPreflight
         TranscribeFinalJob::class => null,
         UpdateLiveFactsJob::class => null,
         UpdateLiveSummaryJob::class => null,
+        WriteSentencesJob::class => null,
         MakeAssistReportJob::class => MakeAssistReportJob::QUEUE,
         BuildAssistPrepJob::class => BuildAssistPrepJob::QUEUE,
         ReadAssistPrepItemJob::class => BuildAssistPrepJob::QUEUE,

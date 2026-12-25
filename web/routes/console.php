@@ -9,6 +9,7 @@ use App\Services\Deletions\DeletionCopies;
 use App\Services\Madad\CallNumbers;
 use App\Services\Madad\CheckSwitches;
 use App\Services\Madad\Pack\NameForms;
+use App\Services\Madad\Pack\Sentences;
 use App\Services\Madad\Reading\ReadForFacts;
 use Illuminate\Support\Facades\Schedule;
 
@@ -151,6 +152,8 @@ Schedule::call(static fn () => app(CheckSwitches::class)->look())->daily()->name
 Schedule::call(static fn () => CallNumbers::forgetMarks())->daily()->name('madad-forget-check-marks')->withoutOverlapping(30);
 // A name that was deleted is not kept in other letters either (NameForms).
 Schedule::call(static fn () => NameForms::forgetGone())->dailyAt('03:50')->name('madad-forget-old-names')->withoutOverlapping(60);
+// The sentences before a call go when the facts they were made from are not the ones of the page any more.
+Schedule::call(static fn () => Sentences::forgetOld())->dailyAt('03:55')->name('madad-forget-old-sentences')->withoutOverlapping(60);
 
 // A call that still waits to be read for facts (no money yesterday, a job that never came back), and one no job was told about.
 Schedule::call(static fn () => app(ReadForFacts::class)->nightly())->dailyAt('02:40')->name('madad-read-waiting-calls')->withoutOverlapping(60)
