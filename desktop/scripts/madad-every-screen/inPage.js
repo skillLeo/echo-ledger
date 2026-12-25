@@ -350,7 +350,9 @@ window.madadMeasures = (() => {
     const found = [];
     const root = document.scrollingElement;
     if (root.scrollWidth > root.clientWidth + 1) found.push(finding(root, `the page scrolls sideways by ${root.scrollWidth - root.clientWidth}`));
-    if (whole && root.scrollHeight > root.clientHeight + 1) found.push(finding(root, `the page is higher than the window by ${root.scrollHeight - root.clientHeight}`));
+    // A window that never scrolls shows nothing of it: a hidden field far down makes the page higher, and nobody sees that.
+    const neverScrolls = [root, document.body].some((el) => /hidden|clip/.test(getComputedStyle(el).overflowY));
+    if (whole && !neverScrolls && root.scrollHeight > root.clientHeight + 1) found.push(finding(root, `the page is higher than the window by ${root.scrollHeight - root.clientHeight}`));
     const shortened = [];
     const all = pieces(rows);
     for (const piece of all) {
@@ -643,7 +645,7 @@ window.madadMeasures = (() => {
   }
 
   /** What is said or read out: Urdu stands in Nastaliq there. All other words are the window's own, in the plain face (menuText.ts). */
-  const SAID = ".mdw-big, .mdw-small, .mdc-quote, .mdc-say, .mdc-meaning, .mdc-point-says, .mdp-say, .mdp-meaning, .mdp-message > :last-child, .mdp-card-side, .mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-their-words, .mdw-ask-q, .el-people-said";
+  const SAID = ".mdw-big, .mdw-small, .mdc-quote, .mdc-say, .mdc-meaning, .mdc-point-says, .mdp-say, .mdp-meaning, .mdp-message > :last-child, .mdp-card-side, .mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-their-words, .mdw-ask-q, .mdy-say, .mdy-meaning, .el-people-said";
   /** A value is a word that was said ("after Maghrib") or one of ours ("Not said yet"). */
   const EITHER = ".mdc-tile-value, .mdg-value, .mdc-line, .mdx-line, .mdx-quiet, .mdb-face, .mdb-who";
   /** "said", "own", or "" where it can be both. A proof without quote marks is a date or a title, not words of the call. */

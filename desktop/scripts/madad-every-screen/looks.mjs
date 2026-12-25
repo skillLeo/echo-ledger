@@ -14,6 +14,11 @@ export const SIZES = [
   { name: "418", width: 418, height: 860 },
 ];
 export const ZOOMS = [1, 1.5, 2];
+/**
+ * How much bigger the letters of a look get. The Mac engine: only the middle window, and only twice as big. A look says `zooms` itself when it
+ * is never in a smaller window: a picture that is sent, or a place that the frame gives up there (frame/size.ts).
+ */
+export const zoomsOf = (look, { quick = false, engine = "chromium", middle = true } = {}) => (quick ? [1] : engine === "webkit" ? (middle ? [1, 2] : [1]) : ZOOMS).filter((zoom) => look.zooms?.includes(zoom) ?? true);
 /** The side view is never narrower than this: with bigger letters its window is wider. */
 export const NARROWEST = 256;
 
@@ -110,8 +115,8 @@ export const PAGES = {
     ready: ".mdwl, .mdc",
     looks: [
       { name: "page", query: "board=page", with: source, widths: { 418: 390 } },
-      { name: "cards in the strip", query: "board=cards&buttons=1", sizes: ["1440", "1024"] },
-      { name: "cards in a column", query: "board=cards&place=side&buttons=1", sizes: ["418"] },
+      { name: "cards in the strip", query: "board=cards&buttons=1", sizes: ["1440", "1024"], zooms: [1] },
+      { name: "cards in a column", query: "board=cards&place=side&buttons=1", sizes: ["418"], free: '.mdt[data-place="side"]' },
       { name: "cards in one line", query: "board=cards&place=row", sizes: ["1024"] },
     ],
   },
@@ -122,7 +127,7 @@ export const PAGES = {
       // Its captions stand here as in a wide window; the narrow one is measured in the frame ("agreed").
       { name: "window, agreed", query: "board=window", with: saved("agreed"), whole: true, sizes: ["1440", "1024"] },
       { name: "window, read back", query: "board=window", with: saved("readBack"), whole: true, sizes: ["1440"] },
-      { name: "picture for a chat", query: "board=picture", with: saved("agreed"), sizes: ["1440"] },
+      { name: "picture for a chat", query: "board=picture", with: saved("agreed"), sizes: ["1440"], zooms: [1] },
     ],
   },
   madadPeople: {

@@ -17,7 +17,7 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { endServed, NARROWEST, PAGES, SIZES, standIns, ZOOMS } from "./madad-every-screen/looks.mjs";
+import { endServed, NARROWEST, PAGES, SIZES, standIns, zoomsOf } from "./madad-every-screen/looks.mjs";
 import { fit, measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
 import { book, Findings, write } from "./madad-every-screen/report.mjs";
 
@@ -99,6 +99,8 @@ async function measure(browser, engine, name, look, lang, theme) {
     if (given) await page.addInitScript((all) => Object.assign(window, all), given);
     await page.goto(`${base}scripts/screens/${name}.html?${query}`);
     await page.waitForSelector(spec.ready ?? "#root > *", { timeout: 30_000 });
+    // A place that the trial page gives a width of its own takes the window's here, as it does in the frame.
+    if (look.free) await page.addStyleTag({ content: `${look.free} { inline-size: auto !important; }` });
     await prepare(page);
     for (const what of look.open ?? []) await page.locator(what.replace(/^\?/, "")).first().click({ timeout: 1500 }).catch(() => { if (!what.startsWith("?")) unanswered.add(`could not be pressed in this look: ${what}`); });
     if (look.open) await settle(page);
@@ -130,7 +132,7 @@ async function measure(browser, engine, name, look, lang, theme) {
         looks++;
         continue;
       }
-      for (const zoom of quick ? [1] : engine === "webkit" ? (size === sizes[Math.min(1, sizes.length - 1)] ? [1, 2] : [1]) : ZOOMS) {
+      for (const zoom of zoomsOf(look, { quick, engine, middle: size === sizes[Math.min(1, sizes.length - 1)] })) {
         await fit(page, { width: Math.max(NARROWEST, Math.round(size.width / zoom)), height: Math.round(size.height / zoom), whole });
         const { found: places, shortened } = await measurePlaces(page, { whole });
         await tell(places, size, zoom);

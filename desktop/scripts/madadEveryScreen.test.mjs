@@ -10,7 +10,7 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright";
 import { fit, measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
-import { standIns } from "./madad-every-screen/looks.mjs";
+import { PAGES, standIns, zoomsOf } from "./madad-every-screen/looks.mjs";
 import { book, Findings, ownerOf } from "./madad-every-screen/report.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -63,7 +63,7 @@ describe("a page without a mistake", { concurrency: 3 }, () => {
     assert.deepEqual(await everything(lang, "", { engine: "webkit" }), []);
   });
 
-  const HARMLESS = ["window-turns-itself", "cut-by-the-page-around", "proof-is-a-date", "closes-when-left", "card-shows-it", "words-at-the-windows-edge", "two-people-side-by-side", "wave-under-a-word", "teal-card", "field-with-words", "opened-over-a-button", "a-name-of-three-words", "a-ring-of-shadow", "busy", "said-or-own"];
+  const HARMLESS = ["window-turns-itself", "cut-by-the-page-around", "hidden-field-below-a-window-that-never-scrolls", "said-to-everybody", "proof-is-a-date", "closes-when-left", "card-shows-it", "words-at-the-windows-edge", "two-people-side-by-side", "wave-under-a-word", "teal-card", "field-with-words", "opened-over-a-button", "a-name-of-three-words", "a-ring-of-shadow", "busy", "said-or-own"];
   for (const harmless of HARMLESS) it(`gives nothing for "${harmless}", which only looks like a mistake`, async () => {
     for (const lang of ["en", "ur"]) assert.deepEqual(await everything(lang, harmless, { keys: ["closes-when-left", "card-shows-it", "a-ring-of-shadow"].includes(harmless) }), []);
   });
@@ -157,6 +157,13 @@ describe("the list", () => {
   it("leaves out what only the page around our parts says", async () => {
     const names = await standIns("madadWeb");
     assert.deepEqual([names.has("mdt-button"), names.has("mdc-small"), names.has("mdf-top")], [true, false, false]);
+  });
+  it("measures bigger letters only where the look can be in such a window", () => {
+    assert.deepEqual(zoomsOf({}), [1, 1.5, 2]);
+    assert.deepEqual([zoomsOf({}, { engine: "webkit" }), zoomsOf({}, { engine: "webkit", middle: false }), zoomsOf({}, { quick: true })], [[1, 2], [1], [1]]);
+    assert.deepEqual([zoomsOf({ zooms: [1] }), zoomsOf({ zooms: [1] }, { engine: "webkit" })], [[1], [1]]);
+    const only = (name) => PAGES[name].looks.filter((look) => look.zooms || look.free).map((look) => look.name);
+    assert.deepEqual([only("madadWeb"), only("madadAgreed")], [["cards in the strip", "cards in a column"], ["picture for a chat"]]);
   });
   it("puts the pictures of one look side by side, in the order of the languages", async () => {
     const out = await mkdtemp(join(tmpdir(), "madad-book-"));
