@@ -29,7 +29,7 @@ export interface SmallBarProps {
 
 
 /** What is connected so far. Everything else is grey and says so. */
-const WORKS: readonly FrameAction[] = ["adjust", "small_bar", "bigger", "whole_window", "close"];
+const WORKS: readonly FrameAction[] = ["adjust", "small_bar", "bigger", "whole_window", "close", "read_back"];
 
 /** A Mac has the system's own three buttons above the page. */
 const drawsButtons = () => document.documentElement.dataset.platform !== "macos";
@@ -52,9 +52,9 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
     <LiveCall>
       {({ call, fact, lineStart, captionLang, actions, onLevel, send, ...live }) => (
         <SideOf lang={lang} digits={choices.digits} assistant={word("brand.assistant", lang)} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} privacy={privacyOfCards(facts)}
-          ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
+          send={send} ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
         <FrameView {...live} lang={lang} assistant={word("brand.assistant", lang)} file={call.state?.file_id ? { name: live.them || word("before.they", lang) } : null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
-          onAction={act} works={WORKS} ownButtons={drawsButtons()} panelShown={choices.panel}
+          onAction={(action) => (action === "read_back" ? side.readBack?.() : act(action))} works={WORKS} ownButtons={drawsButtons()} panelShown={choices.panel}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
           proof={side.proof && { ...side.proof, body: <Guard of={side.proof.id} instead={null}>{side.proof.body}</Guard> }}
           stripHead={live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}

@@ -3,7 +3,7 @@
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
 //   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
-//     --looks=before,proof: only these of "side", or --looks=check8 of "strip" · --sizes=1280x640: only these of "strip"
+//     --looks=before,proof: only these of "side" (readback, waiting, agreed, sent, different: the deal), or --looks=check8 of "strip" · --sizes=1280x640: only these of "strip"
 //     --minutes=11: how long "long" watches the memory (a call of three hours, played faster; not in a run without --only)
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
@@ -62,6 +62,7 @@ const found = (engine, what, good, more = "") => { results.push({ engine, what, 
 
 /** The words of the window itself. */
 const OURS = new Set(Object.values(JSON.parse(await readFile(join(desktop, "../tokens/words/call.json"), "utf8")).words).flatMap(({ en, ar, ur }) => `${en} ${ar} ${ur}`.toLowerCase().split(/[^\p{L}\p{N}]+/u)));
+const WORDS = JSON.parse(await readFile(join(desktop, "../tokens/words/call.json"), "utf8")).words;
 const wordsOf = (messages) => new Set(messages.flatMap(({ text }) => { const { data } = JSON.parse(text); return [data.line?.heard?.text, data.line?.shown?.text, data.line?.translation?.text, data.sides?.them?.name].filter(Boolean).flatMap((t) => t.split(/[^\p{L}\p{N}]+/u)); }).filter((w) => w.length > 3 && !OURS.has(w.toLowerCase())));
 
 async function open(browser, core, { width = 1440, height = 900, theme = "dark", lang = "en", platform = "macos", more = "" } = {}) {
@@ -216,6 +217,20 @@ async function faults(view) {
 async function side(browser, engine) {
   const platform = engine === "webkit" ? "macos" : "windows";
   const tab = (page, n) => page.locator(".mdf-tab").nth(n).click();
+  const press = async (page, key) => {
+    const button = page.getByRole("button", { name: WORDS[key][page.lang], exact: true });
+    // In a low window the last buttons of the bar stand behind "More".
+    if (!(await button.count())) await page.locator(".mdf-bottom button[aria-expanded]").last().click();
+    await button.first().click();
+  };
+  /** The page of the deal, with what the server has of it. */
+  const deal = async (page, now) => {
+    await press(page, "bar.7");
+    await page.waitForSelector(".mdf-proof .mdg-send");
+    await page.evaluate((now) => window.madadLive.saved(now), now);
+    await page.waitForSelector(".mdf-proof .mdg-send .mdp-act:not([aria-disabled])");
+    await page.waitForSelector(".mdf-proof .mdg-picture");
+  };
   const parts = [
     // Nobody ever answers: there is no call.
     ["nocall", null, async () => {}],
@@ -237,6 +252,16 @@ async function side(browser, engine) {
       await page.locator(".mdf-strip-cards").getByRole("button", { name: { en: "Hear it", ur: "سنیں" }[page.lang] }).first().click();
       await page.waitForSelector(".mdf-proof");
     }],
+    ["draft", 547_800, async (page) => {
+      await press(page, "bar.7");
+      await page.waitForSelector(".mdf-proof .mdg-points");
+      if ((await page.evaluate(() => window.madadLive.told.map(({ command }) => command).join())) !== "agreed.read_back") throw new Error("the read back was not asked for");
+    }],
+    ["readback", 551_000, (page) => page.waitForSelector(".mdf-proof .mdg-sentence")],
+    ["waiting", 561_000, (page) => page.waitForSelector(".mdf-proof .mdg-say[data-waiting]")],
+    ["agreed", 575_000, (page) => deal(page)],
+    ["sent", 575_000, async (page) => { await deal(page); await press(page, "L.wa"); await page.waitForSelector(".mdg-went:not(:empty)"); }],
+    ["different", 575_000, (page) => deal(page, { state: "open", sent: { version: 1, at: "2026-12-22T08:12:00+00:00" }, answers: [{ version: 1, answer: "different", words: "We said 40%, not 50%.", at: "2026-12-22T08:14:00+00:00" }] })],
   ];
   for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
     const messages = await story(name);
@@ -244,7 +269,7 @@ async function side(browser, engine) {
       // The last one is a window of 1024 x 700 with its text at 200%.
       for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [430, 860, "dark"], [512, 350, "dark"]]) {
         if (theme === "light" && name === "ar") continue;
-        if (height === 350 && !["nocall", "before", "proof"].includes(part)) continue;
+        if (height === 350 && !["nocall", "before", "proof", "readback", "agreed", "sent"].includes(part)) continue;
         // In the narrow window the panel opens over the page: its own pictures are the frame's.
         if (width === 430 && !["nocall", "before"].includes(part)) continue;
         // Before the first word: what comes after this moment is not said yet.

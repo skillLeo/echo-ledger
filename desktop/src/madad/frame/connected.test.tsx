@@ -327,3 +327,51 @@ describe("the side panel and the page before a call", () => {
     }
   });
 });
+
+describe("the deal in the call", () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const story = readFileSync(join(ROOT, "tools/madad-pretend-call/calls/story-en.jsonl"), "utf8").split("\n").filter(Boolean).slice(1).map((line) => ({ ...(JSON.parse(line) as CallEvent), call: "c_deal" }) as CallEvent);
+  const paint = () => new Promise((done) => setTimeout(done, 200));
+  const hear = (messages: readonly unknown[]) => act(async () => { messages.forEach((message) => theLine()!.onmessage(message)); await paint(); });
+  const page = () => document.querySelector<HTMLElement>(".mdf-proof");
+
+  it("is read back from the bottom bar, step by step, and the keyboard goes back to the button that started it", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    respondAll({ madad_command: undefined, madad_card: null });
+    const view = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    let seq = 0;
+    const until = (at_ms: number) => { const next = story.filter((message) => message.seq > seq && message.at_ms <= at_ms); seq = next[next.length - 1].seq; return hear(next); };
+    const told = () => callsOf("madad_command").map(({ command }) => command as { command: string; call: string; data: unknown }).map(({ command, call, data }) => [command, call, data]);
+
+    await until(547_800);
+    const start = button("Read back");
+    start.focus();
+    fireEvent.click(start);
+    expect(told()).toEqual([["agreed.read_back", "c_deal", {}]]);
+    expect(page()!.textContent).toContain(word("L.agTitle", "en"));
+
+    await until(551_000);
+    // The keyboard is on the page, and stays there when its button goes.
+    expect(document.activeElement).toBe(page());
+    const said = button("I said it");
+    said.focus();
+    fireEvent.click(said);
+    expect(told().slice(1)).toEqual([["agreed.i_said_it", "c_deal", {}]]);
+    await until(561_000);
+    expect(page()!.textContent).toMatch(/Waiting for .*James.*yes/);
+    expect(page()!.contains(document.activeElement)).toBe(true);
+    // Two ears listen: only they can hear the yes.
+    expect(screen.queryByRole("button", { name: "I heard the yes" })).toBeNull();
+
+    await until(575_000);
+    expect(page()!.textContent).toContain("Both sides said yes at 11:09 AM.");
+    expect(button("Send on WhatsApp").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.keyDown(page()!, { key: "Escape" });
+    expect(page()).toBeNull();
+    expect(document.activeElement).toBe(start);
+    // It stands in its tab from now on.
+    fireEvent.click(button("Agreed"));
+    expect(document.querySelector(".mdf-panel-body")!.textContent).toContain("Both sides said yes at 11:09 AM.");
+    view.unmount();
+  }, 30_000);
+});

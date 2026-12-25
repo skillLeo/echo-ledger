@@ -2939,6 +2939,14 @@ export const api = {
   madadHeadset: (device: string, headset: boolean) => invoke<void>("madad_headset", { device, headset }),
   /** Every device that was asked about, with its answer. */
   madadHeadsets: () => invoke<HeadsetAnswer[]>("madad_headsets"),
+  /** The saved agreement of a call and its client's page. Null: nothing is saved (yet). */
+  madadCard: (call: string) => invoke<SavedCard | null>("madad_card", { call }),
+  /** A new address for the client. `press`: one id for each press. */
+  madadCardLink: (agreement: string, press: string) => invoke<string>("madad_card_link", { agreement, press }),
+  /** No address of this agreement opens from now on. */
+  madadCardTakeBack: (agreement: string) => invoke<void>("madad_card_take_back", { agreement }),
+  /** Opens WhatsApp or the system's share with the card. `picture`: a PNG in base64. The person picks the chat and presses send there. */
+  madadCardShare: (card: { picture: string | null; day: string | null; text: string }) => invoke<CardWent>("madad_card_share", card),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
@@ -3631,6 +3639,29 @@ export interface CallCommand {
 export type HearProof =
   | { kind: "this_call"; call: string; said_by: "me" | "them" | "both"; start_ms: number; end_ms: number }
   | { kind: "call" | "voice_note"; recording_id: string; start_ms: number; end_ms: number; playable: boolean };
+
+/** The saved agreement of a call (madad/share_card.rs) and what came back from the client's page. No word of the agreement is in it. */
+export interface SavedCard {
+  agreement: string;
+  version: number;
+  langs: string[];
+  /** The moment of the yes, in UTC. */
+  agreed_at: string | null;
+  /** Nothing of the call is agreed any more. */
+  taken_back: boolean;
+  page: {
+    /** Null: no address was ever made. */
+    state: "open" | "taken_back" | "ended" | null;
+    /** The newest version that went out. */
+    sent: { version: number; at: string | null } | null;
+    first_yes: { version: number; at: string | null } | null;
+    /** The newest first. `words` are a stranger's: text and nothing else. */
+    answers: { version: number; answer: string; words: string | null; at: string }[];
+  };
+}
+/** Where the card went. `open`: the system's share is open, and nobody says how it ends. `paste`: WhatsApp is open with the text, and the
+ *  picture waits for these keys. */
+export type CardWent = { kind: "shared" | "open" | "text" | "cancelled" } | { kind: "paste"; keys: string };
 
 /** Why a proof can only be read (madad/hear.rs). `off`: this app does not play yet. `ask`: only the person can say whether the device is
  *  a headset. `later`: it may come when it is asked again. */

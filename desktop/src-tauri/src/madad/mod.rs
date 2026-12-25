@@ -10,6 +10,7 @@
 //! - [`relay`]: what a record needs of a relay. [`link`] is that for the real one: messages and jobs out, results in.
 //! - [`call`]: where the second hearing of a call starts and ends: ticket, connection, sound and link.
 //! - [`hear`]: "Hear it", the sound of a proof.
+//! - [`share_card`]: the card of an agreement on its way to the other side.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
 //! nothing.
@@ -26,6 +27,7 @@ pub mod last_records;
 pub mod link;
 pub mod recorded;
 pub mod relay;
+pub mod share_card;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -140,6 +142,7 @@ pub fn app_ends() {
 /// hearing of that call is over at once. Its recording and its captions go on.
 pub fn sign_in_ends() {
     hear::forget();
+    share_card::forget();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();
