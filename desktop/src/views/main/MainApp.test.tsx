@@ -154,6 +154,9 @@ describe("MainApp start-up and pairing gate", () => {
     /** A newer core before its first config read has ended: everything off, not heard (ui_flags.rs `cached`). */
     const NOT_YET = { ui_flags: {}, ui_classic: false, ui_design: null, ui_heard: false };
     const HEARD_V2 = { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true }, ui_classic: false, ui_design: null, ui_heard: true };
+    /** The first draw loads the app's lazy chunks: on a busy machine (CI's Apple silicon runner, a full local run) that
+     *  can take longer than waitFor's 1 s, so the first look is waited for up to 10 s. */
+    const DRAWN = { timeout: 10_000 };
     /** Whether the classic look's sidebar is ever drawn, however briefly (Server 2025's first frame, run 51436833404). */
     function watchClassic(): { ever: () => boolean; stop: () => void } {
       let seen = false;
@@ -178,7 +181,7 @@ describe("MainApp start-up and pairing gate", () => {
       expect(callsOf("set_window_theme")).toHaveLength(0);
       respond("ui_flags", HEARD_V2);
       await emitEvent("ui:flags", HEARD_V2);
-      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull());
+      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull(), DRAWN);
       expect(screen.queryByText("Starting EchoLedger…")).not.toBeInTheDocument();
       expect(classic.ever()).toBe(false);
       await waitFor(() => expect(callsOf("set_window_theme")).toEqual([{ theme: "dark" }]));
@@ -194,10 +197,10 @@ describe("MainApp start-up and pairing gate", () => {
       await flushAsync();
       expect(screen.getByText("Starting EchoLedger…")).toBeInTheDocument();
       await act(async () => void vi.advanceTimersByTime(FLAGS_WAIT_MS));
-      expect(await screen.findByRole("heading", { name: "Library" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Library" }, DRAWN)).toBeInTheDocument();
       respond("ui_flags", HEARD_V2);
       await emitEvent("ui:flags", HEARD_V2);
-      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull());
+      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull(), DRAWN);
     });
 
     it("a core whose read has ended, with everything off, opens the app at once", async () => {
