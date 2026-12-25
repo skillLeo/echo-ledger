@@ -39,9 +39,14 @@ const PATHS = {
 
 export type FrameIconName = keyof typeof PATHS;
 
-export function FrameIcon({ name, turns = false }: { name: FrameIconName; /** Points along the reading direction. */ turns?: boolean }) {
-  return <svg className={`mdf-icon${turns ? " mdf-icon--turns" : ""}`} data-icon={name} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={PATHS[name]} /></svg>;
-}
+/** One icon from its path: the one place that draws, for the frame's icons and the cards'. */
+export const Drawn = ({ d, name, className }: { d: string; name?: string; className: string }) => (
+  <svg className={className} data-icon={name} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={d} /></svg>
+);
+
+export const FrameIcon = ({ name, turns = false }: { name: FrameIconName; /** Points along the reading direction. */ turns?: boolean }) => (
+  <Drawn d={PATHS[name]} name={name} className={`mdf-icon${turns ? " mdf-icon--turns" : ""}`} />
+);
 
 /** The assistant's mark. */
 export function AssistantMark() {
