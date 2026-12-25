@@ -349,10 +349,80 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
       expect(flag).toMatch(/^(md|gt)_/);
       expect(known).toContain(`"${flag}",`);
     }
-    // No build script or config names it either.
-    for (const path of ["desktop/package.json", "desktop/src-tauri/build.rs", "desktop/src-tauri/tauri.conf.json", "desktop/src-tauri/tauri.release.conf.json", "desktop/vite.config.ts"]) {
+    // No build script or config gives one either: build.rs only reads it, to stop a build of EchoLedger that has any.
+    const build = readFileSync(join(root, "desktop/src-tauri/build.rs"), "utf8");
+    expect(build.split("\n").filter((line) => line.includes("ECHOLEDGER_TEST_FLAGS")).map((line) => line.trim())).toEqual([
+      'match test_app_of(&value("TAURI_CONFIG"), &value("ECHOLEDGER_TEST_FLAGS")) {',
+    ]);
+    for (const path of ["desktop/package.json", "desktop/src-tauri/tauri.test.conf.json", "desktop/src-tauri/tauri.conf.json", "desktop/src-tauri/tauri.release.conf.json", "desktop/vite.config.ts"]) {
       expect(readFileSync(join(root, path), "utf8"), path).not.toContain("ECHOLEDGER_TEST_FLAGS");
     }
+  });
+
+  it("a build of a branch ci/madad-… is EchoLedger Test, an app of its own; every other build is EchoLedger by its own names", () => {
+    const on = "startsWith(github.ref, 'refs/heads/ci/madad-')";
+    /** What such an expression gives on a ref (GitHub's && and || keep the operand, as JavaScript's do). */
+    const vars = { ECHOLEDGER_DEFAULT_SERVER: "https://ledger.example.test", SENTRY_DSN_DESKTOP: "https://a@sentry.invalid/1", ECHOLEDGER_TEST_SERVER: "" };
+    const value = (text: string, ref: string, set = vars) =>
+      new Function("startsWith", "github", "vars", `return (${text});`)((s: string, start: string) => s.startsWith(start), { ref }, set) as string | boolean;
+    const others = ["refs/heads/main", "refs/heads/v1.1", "refs/heads/ci/train-7", "refs/heads/madad/main", "refs/heads/madad/MC-03c", "refs/tags/v2.3.0", "refs/pull/7/merge"];
+    const test = "refs/heads/ci/madad-desktop-3";
+    for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
+      const workflow = read(`workflows/${name}`);
+      const given = (key: string) => [...workflow.matchAll(new RegExp(`^ +${key}: \\$\\{\\{ (.+) \\}\\}$`, "gm"))].map((m) => m[1]);
+      const one = (key: string, app: string | boolean, testApp: string | boolean, count: number) => {
+        const found = given(key).filter((text) => text.includes(on));
+        expect(found, `${name}: ${key}`).toHaveLength(count);
+        for (const text of found) {
+          expect(value(text, test), `${name}: ${key}`).toBe(testApp);
+          for (const ref of others) expect(value(text, ref), `${name}: ${key} on ${ref}`).toBe(app);
+        }
+      };
+      one("TEST_APP", false, true, 1);
+      one("TEST_CONFIG", "", "--config src-tauri/tauri.test.conf.json", 1);
+      one("APP_NAME", "EchoLedger", "EchoLedger Test", name === "desktop-mac.yml" ? 2 : 1);
+      // EchoLedger's own server is never EchoLedger Test's, not even while its own is unset (then the app asks); and it
+      // sends no error reports.
+      one("ECHOLEDGER_DEFAULT_SERVER", "https://ledger.example.test", "", 1);
+      const server = given("ECHOLEDGER_DEFAULT_SERVER").find((text) => text.includes(on))!;
+      const set = { ...vars, ECHOLEDGER_TEST_SERVER: "https://staging.example.test" };
+      expect([value(server, test, set), value(server, "refs/heads/v1.1", set)]).toEqual(["https://staging.example.test", "https://ledger.example.test"]);
+      one("SENTRY_DSN_DESKTOP", "https://a@sentry.invalid/1", "", 1);
+      // The one build that is given the switches is the one given the config; the step that signs with the Developer ID is not.
+      const builds = steps(workflow).filter((step) => step.text.includes("tauri-apps/tauri-action@"));
+      expect(builds.map((step) => step.text.includes("${{ env.TEST_CONFIG }}")), name).toEqual(builds.map((step) => step.text.includes("ECHOLEDGER_TEST_FLAGS")));
+      // Beside the released EchoLedger, both run for real; on GitHub's machines only, and only for a test build.
+      const beside = steps(workflow).filter((step) => step.text.includes("side-by-side-"));
+      expect(beside.map((step) => step.name), name).toEqual(["EchoLedger Test beside EchoLedger"]);
+      expect(beside[0].text).toContain(`        if: ${on}\n`);
+      expect(beside[0].text).toContain("/releases/latest/download/EchoLedger-");
+      expect(beside[0].text).not.toMatch(/github\.token|secrets\./);
+    }
+    for (const script of ["side-by-side-mac.sh", "side-by-side-windows.ps1"]) {
+      const text = readFileSync(join(root, "desktop/scripts", script), "utf8");
+      const refused = text.indexOf("runs on GitHub's runners only.");
+      expect(refused, script).toBeGreaterThan(-1);
+      expect(refused, script).toBeLessThan(text.indexOf("com.echoledger.desktop"));
+    }
+    // The names every installed EchoLedger has, read from the built app on a Mac; on Windows its uninstall entry and program.
+    const mac = steps(read("workflows/desktop-mac.yml")).find((step) => step.name === "The app has its own names")!;
+    const names = mac.text.match(/NAMES: \$\{\{ (.+) \}\}/)![1];
+    expect(value(names, "refs/tags/v2.3.0")).toBe("com.echoledger.desktop, EchoLedger, echoledger-desktop, echoledger");
+    expect(value(names, test)).toBe("com.echoledger.desktop.test, EchoLedger Test, echoledger-test, echoledger-test");
+    const program = read("workflows/desktop-windows.yml").match(/APP_PROGRAM: \$\{\{ (.+) \}\}/)![1];
+    expect([value(program, "refs/tags/v2.3.0"), value(program, test)]).toEqual(["echoledger-desktop.exe", "echoledger-test.exe"]);
+    // No Store package and no updater package is ever made of it.
+    const windows = read("workflows/desktop-windows.yml");
+    for (const step of steps(windows).filter((s) => /make-msix\.ps1|artifact \}\}-msix/.test(s.text))) {
+      expect(runs(step.guard, { TEST_APP: "true" }), step.name).toBe(false);
+      expect(runs(step.guard, { TEST_APP: "false" }), step.name).toBe(true);
+    }
+    const msix = windows.slice(windows.indexOf("\n  msix:")).match(/\n {4}if: \$\{\{ (.+) \}\}\n/)![1];
+    expect([value(msix, test), value(msix, "refs/heads/v1.1"), value(msix, "refs/tags/v2.3.0")]).toEqual([false, true, false]);
+    const pack = steps(read("workflows/desktop-mac.yml")).find((step) => step.name === "Pack the updater package for the release shell")!;
+    expect(runs(pack.guard, { TEST_APP: "true", HAS_UPDATER_KEY: "false", SIGNING_REF: "false" })).toBe(false);
+    expect(runs(pack.guard, { TEST_APP: "false", HAS_UPDATER_KEY: "false", SIGNING_REF: "false" })).toBe(true);
+    expect(runs(pack.guard, { TEST_APP: "false", HAS_UPDATER_KEY: "true", SIGNING_REF: "true" })).toBe(false);
   });
 
   it("docs/SIGNING.md, which the runs' summaries point to, says so", () => {

@@ -13,9 +13,10 @@ import type { Proof } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
 import { isSpoken, mayOpen, proofAbout, proofTitle, type Around, type SpokenLine } from "./proofs";
 
-/** Why a proof is only read now: nobody is certain of headphones; this computer would record what it plays; there is no sound. */
-export type Cannot = "headphones" | "computer" | "no_sound";
-const CANNOT: Record<Cannot, WordKey> = { headphones: "side.noHeadphones", computer: "side.textOnly", no_sound: "side.noSound" };
+/** Why a proof is only read now: nobody is certain of headphones; this computer would record what it plays; there is no sound; it is
+ *  still being fetched. */
+export type Cannot = "headphones" | "computer" | "no_sound" | "coming";
+const CANNOT: Record<Cannot, WordKey> = { headphones: "side.noHeadphones", computer: "side.textOnly", no_sound: "side.noSound", coming: "side.coming" };
 
 /** The sound of the proof, as the core has it. */
 export interface ProofSound {

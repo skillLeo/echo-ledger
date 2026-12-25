@@ -278,10 +278,18 @@ pub const INSTALLING: &str = "EchoLedger is installing an update and restarts in
 /// Settings → About in the Microsoft Store's EchoLedger: the Store updates it.
 pub const FROM_THE_STORE: &str = "The Microsoft Store keeps EchoLedger up to date.";
 
+/// Settings → About in EchoLedger Test (package.rs): an update would make it EchoLedger.
+pub const NOT_IN_THE_TEST_APP: &str = "EchoLedger Test does not update itself.";
+
 /// Whether EchoLedger's own updater runs (pure): never in a package (the Microsoft Store's MSIX, which the Store
-/// updates: `package.rs`), always outside one, as before.
+/// updates: `package.rs`), always outside one, as before; never in EchoLedger Test (`package::TEST_APP`).
 pub fn runs(packaged: bool) -> bool {
-    !packaged
+    !packaged && !crate::package::TEST_APP
+}
+
+/// Why it does not run, where it does not (pure).
+fn why_not(packaged: bool) -> &'static str {
+    if packaged { FROM_THE_STORE } else { NOT_IN_THE_TEST_APP }
 }
 
 /// What Settings → About shows (pure): in a package, that the Store keeps it up to date, whatever ran before.
@@ -289,7 +297,7 @@ pub fn shown(status: UpdateStatus, packaged: bool) -> UpdateStatus {
     if runs(packaged) {
         return status;
     }
-    UpdateStatus { phase: UpdatePhase::Unavailable, message: Some(FROM_THE_STORE.into()), version: None, notes: None, progress: None, ..status }
+    UpdateStatus { phase: UpdatePhase::Unavailable, message: Some(why_not(packaged).into()), version: None, notes: None, progress: None, ..status }
 }
 const NOT_SIGNED_IN: &str = "Sign in to your server to get updates.";
 
@@ -306,7 +314,7 @@ fn emit(app: &AppHandle, status: &UpdateStatus) {
 fn updater(app: &AppHandle, endpoint: reqwest::Url, pins: &[String]) -> Result<tauri_plugin_updater::Updater, (UpdatePhase, String)> {
     // Every download and install goes through this updater: none is ever built in a package.
     if !runs(crate::package::packaged()) {
-        return Err((UpdatePhase::Unavailable, FROM_THE_STORE.into()));
+        return Err((UpdatePhase::Unavailable, why_not(crate::package::packaged()).into()));
     }
     let tls = crate::net::pinning::server_tls_config(pins).map_err(|e| (UpdatePhase::Failed, e))?;
     let exiting = app.clone();
@@ -592,6 +600,7 @@ mod tests {
         assert_eq!(shown(ready.clone(), false), ready, "unchanged outside a package");
         let store = shown(ready, true);
         assert_eq!((store.phase, store.message.as_deref(), store.version, store.current.as_str()), (UpdatePhase::Unavailable, Some(FROM_THE_STORE), None, "1.6.0"));
+        assert_eq!((why_not(true), why_not(false)), (FROM_THE_STORE, NOT_IN_THE_TEST_APP));
         // Every way in stops first in a package: the one updater the plugin builds, the check, the kept install and the
         // quiet checks, each before it reads anything or asks the server.
         let code = include_str!("updates.rs").split("#[cfg(test)]\nmod tests").next().unwrap();

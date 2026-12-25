@@ -1,0 +1,125 @@
+{
+ "version": 1,
+ "about": "Small word lists beside the shared ones of madad-core: what makes a value soft, what links two ends of a range, where a yes or no counts. Arabic, Urdu and Roman Urdu still need a check by a native speaker.",
+ "needs_native_check": true,
+ "soft_before": {
+  "en": ["about", "around", "roughly", "approximately", "approx", "nearly", "almost", "maybe", "say", "close to", "something like", "more or less"],
+  "ar": ["حوالي", "حوالى", "تقريبا", "تقريبًا", "قرابة", "نحو", "يعني حوالي", "ما يقارب", "بحدود", "في حدود", "حدود", "زهاء", "يمكن"],
+  "ur": ["تقریبا", "تقریباً", "تقریبًا", "لگ بھگ", "قریب", "قریب قریب", "کوئی", "اندازا", "اندازاً", "کم و بیش", "شاید"],
+  "ur-Latn": ["taqreeban", "taqriban", "taqreebun", "lagbhag", "lag bhag", "qareeb", "koi", "andazan", "kam o besh", "shayad", "about", "around"]
+ },
+ "soft_after": {
+  "en": ["or so", "ish", "or thereabouts", "more or less", "roughly", "approximately", "give or take"],
+  "ar": ["تقريبا", "تقريبًا", "أو كذا", "او كذا", "كذا", "بالتقريب", "يعني تقريبا"],
+  "ur": ["کے قریب", "کے لگ بھگ", "کے آس پاس", "تقریباً", "تقریبا", "یا اس کے قریب", "کے قریب قریب"],
+  "ur-Latn": ["ke qareeb", "ke lagbhag", "ke aas paas", "taqreeban", "taqriban", "ya is ke qareeb", "or so"]
+ },
+ "to": {
+  "en": ["to", "till", "until", "through", "up to"],
+  "ar": ["إلى", "الى", "لين", "حتى", "لـ", "ل"],
+  "ur": ["سے", "تا", "سے لے کر"],
+  "ur-Latn": ["se", "ta", "se le kar", "to"]
+ },
+ "or": {
+  "en": ["or"],
+  "ar": ["أو", "او", "أم", "ام"],
+  "ur": ["یا"],
+  "ur-Latn": ["ya", "or"]
+ },
+ "and": {
+  "en": ["and"],
+  "ar": ["و"],
+  "ur": ["اور"],
+  "ur-Latn": ["aur", "and"]
+ },
+ "between": {
+  "en": ["between"],
+  "ar": ["بين", "ما بين"],
+  "ur": ["درمیان", "بیچ"],
+  "ur-Latn": ["darmiyan", "beech", "between"]
+ },
+ "not_a_number": {
+  "ur": ["اسی ہفتے", "اسی ہفتہ", "اسی مہینے", "اسی مہینہ", "اسی ماہ", "اسی سال", "اسی گھنٹے", "اسی منٹ"],
+  "ur-Latn": ["isi hafte", "isi mahine", "isi saal"]
+ },
+ "plain_money": {
+  "USD": ["dollar", "$"],
+  "GBP": ["pound", "£", "باوند"],
+  "PKR": ["rupee", "rs"],
+  "AED": ["dirham", "dh", "dhs"]
+ },
+ "sounds_alike": {
+  "month": [[6, 7]],
+  "weekday": [["tuesday", "thursday"], ["sunday", "monday"]]
+ },
+ "yes": {
+  "en": ["yes", "yeah", "yep"],
+  "ar": ["نعم", "ايه", "إيه", "أيوه", "ايوا", "اي نعم"],
+  "ur": ["ہاں", "ہاں جی", "جی ہاں", "جی بالکل"],
+  "ur-Latn": ["haan", "han", "ji haan", "haan ji", "ji bilkul", "yes"]
+ },
+ "also_first": {
+  "en": ["agreed", "no problem", "no issue", "inshallah", "insha allah", "in sha allah"],
+  "ar": ["موافق", "موافقين", "أبشر", "ابشر", "ما في مشكلة", "ما عندي مانع", "مو مشكلة", "إن شاء الله", "ان شاء الله", "انشاء الله", "خير إن شاء الله"],
+  "ur": ["ٹھیک ہے", "منظور ہے", "ڈن", "کوئی مسئلہ نہیں", "ان شاءاللہ", "انشاءاللہ", "ان شاء اللہ"],
+  "ur-Latn": ["theek hai", "thik hai", "manzoor hai", "done hai", "koi masla nahi", "koi baat nahi", "inshallah", "insha allah", "in sha allah"]
+ },
+ "god_willing": {
+  "en": ["inshallah", "insha allah", "in sha allah"],
+  "ar": ["إن شاء الله", "ان شاء الله", "انشاء الله", "خير إن شاء الله"],
+  "ur": ["ان شاءاللہ", "انشاءاللہ", "ان شاء اللہ"],
+  "ur-Latn": ["inshallah", "insha allah", "in sha allah"]
+ },
+ "but": {
+  "en": ["but"],
+  "ar": ["لكن", "بس", "ولكن"],
+  "ur": ["لیکن", "مگر", "پر"],
+  "ur-Latn": ["lekin", "magar", "par", "but"]
+ },
+ "if": {
+  "en": ["if", "only if", "unless"],
+  "ar": ["لو", "إذا", "اذا", "بشرط"],
+  "ur": ["اگر", "بشرطیکہ"],
+  "ur-Latn": ["agar", "if"]
+ },
+ "before_answer": {
+  "en": ["ah", "oh", "uh", "um", "hmm", "well", "so", "and", "then", "okay", "ok", "sorry", "right", "but"],
+  "ar": ["آه", "اه", "طيب", "والله", "يعني", "أوكي", "اوكي", "عفوا", "إذن", "خلاص", "لا والله"],
+  "ur": ["آہ", "اچھا", "تو", "جی", "ارے", "معاف کیجیے", "اوکے"],
+  "ur-Latn": ["ah", "acha", "achha", "to", "ji", "arey", "ok", "okay"]
+ },
+ "after_answer": {
+  "en": ["sir", "madam", "boss", "then", "thanks", "thank", "you", "please", "of", "course", "sure", "yes", "right"],
+  "ar": ["يا", "أخي", "اخي", "أخوي", "حبيبي", "طال", "عمرك", "أستاذ", "خلاص", "أكيد", "طبعا", "شكرا", "مشكور", "والله"],
+  "ur": ["جی", "جناب", "بھائی", "صاحب", "بالکل", "سر", "ہے", "شکریہ", "پھر"],
+  "ur-Latn": ["ji", "janab", "bhai", "sahab", "bilkul", "sir", "hai", "shukriya", "phir"]
+ },
+ "in_translation": {
+  "about": "Words a translation may use for an answer that are not in the shared list.",
+  "yes": {
+   "en": ["okay", "ok", "right", "correct", "of course", "sure", "certainly", "absolutely", "fine", "alright", "all right", "done", "agreed", "will do"],
+   "ar": ["طيب", "تمام", "أوكي", "اوكي", "بالتأكيد", "بالطبع", "طبعا", "حسنا", "حسنًا", "صحيح", "لا مشكلة", "ماشي", "أجل", "بكل سرور", "حاضر"],
+   "ur": ["اوکے", "بالکل", "ضرور", "جی", "درست", "صحیح", "ٹھیک", "یقینا", "یقیناً", "اچھا", "کیوں نہیں"],
+   "ur-Latn": ["ok", "okay", "bilkul", "zaroor", "ji", "durust", "sahi", "theek", "yaqeenan", "acha", "kyun nahi"]
+  },
+  "no": {
+   "en": ["no way", "impossible", "never", "can't", "cannot", "not"],
+   "ar": ["كلا", "غير ممكن", "لا يمكن", "أبدا", "أبدًا"],
+   "ur": ["ہرگز نہیں", "ناممکن", "جی نہیں"],
+   "ur-Latn": ["hargiz nahi", "namumkin", "ji nahi"]
+  },
+  "not yet": {
+   "en": ["god willing", "hopefully", "we'll see", "perhaps", "if god wills", "let's see", "i'll see", "i will see", "i'll check"],
+   "ar": ["بإذن الله", "سنرى", "سوف نرى", "لعل", "دعني أرى", "سأفكر", "سنفكر", "سأتحقق", "بمشيئة الله"],
+   "ur": ["اللہ نے چاہا", "دیکھتے", "ممکن ہے", "دیکھنے دیں", "سوچوں گا"],
+   "ur-Latn": ["allah ne chaha", "dekhte", "mumkin hai"]
+  }
+ },
+ "verbs": {
+  "about": "In a translation that lost its not, the first of these is the word the not would change.",
+  "en": ["can", "could", "will", "would", "should", "must", "may", "might", "do", "does", "did", "is", "are", "am", "was", "were", "have", "has", "i'll", "we'll", "it's", "that's", "they'll", "you'll", "he'll", "she'll", "i'm", "we're", "agree", "accept", "want", "need", "pay"],
+  "ar": ["يمكن", "يمكنني", "يمكننا", "نستطيع", "أستطيع", "يستطيع", "نقدر", "أقدر", "يقدر", "سوف", "أريد", "نريد", "أوافق", "نوافق", "أقبل", "نقبل", "لدي", "لدينا", "عندي", "عندنا"],
+  "ur": ["سکتے", "سکتا", "سکتی", "سکتیں", "ہے", "ہیں", "ہوں", "ہو", "گا", "گے", "گی", "تھا", "تھے", "تھی", "چاہیے", "چاہتے", "چاہتا"],
+  "ur-Latn": ["sakte", "sakta", "sakti", "hai", "hain", "hoon", "ho", "ga", "ge", "gi", "tha", "the", "thi", "chahiye"]
+ }
+}
