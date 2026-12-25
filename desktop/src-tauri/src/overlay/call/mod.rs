@@ -840,6 +840,34 @@ pub fn standing() -> Standing {
     Standing { shows: inner.call.shows, drawn: inner.drawn, pages: inner.pages }
 }
 
+/// How the call window stands, for a test from outside (`smoke::stands`): what is shown, where, on which display, whether it
+/// is left out of screen shares, and whether one of the two windows has the keyboard. In physical pixels.
+pub fn how_it_stands<R: Runtime>(app: &AppHandle<R>) -> serde_json::Value {
+    let Standing { shows, drawn, pages } = standing();
+    let shows = match shows {
+        Shows::Window => "window",
+        Shows::Bar(_) => "bar",
+        Shows::Nothing => "nothing",
+    };
+    let window = app.get_webview_window(CALL);
+    let of = |read: fn(&WebviewWindow<R>) -> Option<serde_json::Value>| window.as_ref().and_then(read);
+    serde_json::json!({
+        "shows": shows,
+        "drawn": drawn.0,
+        "pages": pages,
+        "visible": of(|w| w.is_visible().ok().map(Into::into)),
+        "place": of(|w| w.outer_position().ok().map(|at| serde_json::json!([at.x, at.y]))),
+        "size": of(|w| w.outer_size().ok().map(|size| serde_json::json!([size.width, size.height]))),
+        "scale": of(|w| w.scale_factor().ok().map(Into::into)),
+        "display": of(|w| w.current_monitor().ok().flatten().map(|on| {
+            let (at, size) = (on.position(), on.size());
+            serde_json::json!([at.x, at.y, size.width, size.height])
+        })),
+        "left_out": crate::privacy::read_flag(app, CALL).map(|read| format!("{read:?}")),
+        "keyboard": has_keyboard(app),
+    })
+}
+
 /// The X and "Open again" pressed by the smoke test.
 pub fn press(open: bool) {
     note(if open { Event::Open } else { Event::Close });

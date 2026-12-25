@@ -57,6 +57,7 @@ fn runs() -> MutexGuard<'static, Option<Runs>> {
 /// Follows the switch, at the app's start and whenever it changes (`ui_flags::announce`). This is the only place where the
 /// worker starts.
 pub fn follow_flag(app: &AppHandle, on: bool) {
+    let on = on || crate::smoke::stands::made_up_call_runs();
     let mut runs = runs();
     if on == runs.is_some() {
         return;
@@ -102,9 +103,19 @@ pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door) {
     }
 }
 
+/// A line of the made-up call (`smoke::stands`): the way of ear 1's words.
+pub fn made_up_words(told: Told) {
+    if let Some(runs) = &*runs() {
+        runs.door.put(Order::Heard(told));
+    }
+}
+
 /// The call the app records now, `Some(None)` when it records none; `None` while a voice note is saved because a call
 /// starts. It is what `recording:state` is made of, read again: only what is needed here, and a few short locks.
 fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
+    if let Some(made_up) = crate::smoke::stands::made_up_recording() {
+        return Some(Some(made_up));
+    }
     let state = app.state::<crate::AppState>();
     if state.recording_switch.load(Ordering::SeqCst) {
         return None;
