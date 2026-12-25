@@ -81,9 +81,9 @@ describe('forProvider', function () {
     it('lets over-long terms fall away before the count limit applies', function () {
         $caps = keytermLimits(2, 5, 6);
 
-        $result = KeytermPolicy::forProvider(['toolongterm', 'ok1', 'waytoolongtoo', 'ok2', 'ok3'], $caps, false);
+        $result = KeytermPolicy::forProvider(['toolongterm', 'oka', 'waytoolongtoo', 'okb', 'okc'], $caps, false);
 
-        expect($result)->toBe(['ok1', 'ok2']);
+        expect($result)->toBe(['oka', 'okb']);
     });
 
     it('uses the realtime limits when asked and the batch limits otherwise', function () {
@@ -106,13 +106,13 @@ describe('forProvider', function () {
     });
 
     it('never returns more than the limit however many are given', function () {
-        $terms = array_map(fn (int $i) => "term{$i}", range(1, 5000));
+        $terms = array_map(fn (int $i) => 'term'.strtr((string) $i, '0123456789', 'abcdefghij'), range(1, 5000));
 
         expect(KeytermPolicy::forProvider($terms, keytermLimits(100, 50, 6), false))->toHaveCount(100);
     });
 
     it('applies the documented limits of the real providers', function (int $count, int $chars, int $words, bool $realtime, int $expectedCount) {
-        $terms = array_map(fn (int $i) => "t{$i}", range(1, 1200));
+        $terms = array_map(fn (int $i) => 't'.strtr((string) $i, '0123456789', 'abcdefghij'), range(1, 1200));
 
         expect(KeytermPolicy::forProvider($terms, keytermLimits($count, $chars, $words, $count, $chars), $realtime))->toHaveCount($expectedCount);
     })->with([
