@@ -23,13 +23,14 @@ describe("what a card says", () => {
       "2-changed-in-call": ["This changed in the same call", "It was 50%, now it is 30%."],
       "3-extra-work": ["This was never agreed", "Mobile app is not in the deal. Its own price: 150 SAR per hour."],
       "4-day-off": ["That day is a day off", "Monday 22 February is Founding Day in Saudi Arabia."],
+      "4-day-off-expected": ["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."],
       "5-promise": ["A promise is still open", "You promised “The new photos” by Sunday 20 December."],
       "6-your-rule": ["This is against your rule", "Your rule: not below 4,500 SAR."],
       "6-your-rule-never": ["This is against your rule", "Your rule says never: 3 installments."],
       "6-your-rule-on-a-web-page": ["Check your rule", undefined],
       "7-not-sure": ["Not sure I heard this", "One important word was not clear."],
       "8-other-words": ["Made clear for James", "“one lakh” is 100,000."],
-      "8-other-words-clock": ["Made clear for James", "“بعد المغرب” is 5:20 PM in Riyadh and 2:20 PM in London."],
+      "8-other-words-clock": ["Made clear for James", "“بعد المغرب” is 5:10 PM in Riyadh and 2:10 PM in London."],
       "9-both-yes": ["Agreed. Both said yes", undefined],
     });
   });
@@ -189,7 +190,7 @@ describe("where it is from", () => {
   });
 
   it("says whose yes was given by hand, in its own words and not in quotes", () => {
-    const yes = (said_by: string | undefined, lang: WindowLang = "en") => proofText({ kind: "user", text: "I said it", at: "2026-12-25T11:11:40+03:00", said_by } as Proof, lang);
+    const yes = (said_by: "me" | "them" | undefined, lang: WindowLang = "en") => proofText({ kind: "user", text: "I said it", at: "2026-12-25T11:11:40+03:00", said_by }, lang);
     expect([yes("me")?.quote?.text, yes("them")?.quote?.text, yes(undefined)?.quote?.text]).toEqual(["You read it aloud", "You heard the yes", "“I said it”"]);
     expect(yes("me", "ur")?.quote).toEqual({ text: "آپ نے پڑھ کر سنایا", lang: "ur" });
     expect(yes("them")?.source).toBe("Fri 25 Dec 2026, 11:11 AM");
@@ -217,7 +218,7 @@ describe("a sentence to say", () => {
 });
 
 describe("what did I miss", () => {
-  const missed = says.find(({ purpose }) => (purpose as string) === "missed") as unknown as Missed;
+  const missed = says.find((say): say is Missed => say.purpose === "missed")!;
 
   it("has the points of the last minute, each with whose line it is and when", () => {
     render(<SayCard say={missed} lang="ar" name="James" lineStart={(id) => (id === "them-233" ? 521_000 : undefined)} actions={{ source: (n) => <button>Open {n}</button> }} />);
