@@ -6,6 +6,7 @@ export { After, AfterGone, type AfterProps } from "./After";
 export { Before, type BeforeProps } from "./Before";
 export { CaptionsOff } from "./CaptionsOff";
 export { FilePicker, type FilePickerProps } from "./FilePicker";
+export { LiveBefore } from "./live";
 export { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
 export type { LearnedAnswer } from "./LearnedCards";
 export { beforeFrom, findPlaces, whereAnswer, type BeforeAnswer, type Choices } from "./beforeAnswer";
