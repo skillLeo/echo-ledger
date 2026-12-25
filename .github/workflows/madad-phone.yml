@@ -203,10 +203,10 @@ jobs:
           start=$SECONDS
           services/madad-phone/build.sh
           echo "built in $((SECONDS - start)) s"
-          cp services/madad-phone/out/release/SHA256SUMS "$RUNNER_TEMP/first"
+          cp services/madad-phone/out/release.sha256 "$RUNNER_TEMP/first"
           rm -rf services/madad-phone/target services/madad-phone/out
           services/madad-phone/build.sh > /dev/null
-          diff "$RUNNER_TEMP/first" services/madad-phone/out/release/SHA256SUMS
+          diff "$RUNNER_TEMP/first" services/madad-phone/out/release.sha256
           read=$(ls "$ANDROID_HOME"/ndk/"$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-readelf)
           for so in services/madad-phone/out/release/*/libmadad_phone.so; do
             pages=$("$read" -lW "$so" | awk '/LOAD/ { print $NF }' | sort -u | tr '\n' ' ')
@@ -219,7 +219,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: madad-phone-checksums
-          path: services/madad-phone/out/release/SHA256SUMS
+          path: services/madad-phone/out/release.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -292,7 +292,7 @@ jobs:
           gradle :app:assembleFullDebug :app:assembleFullDebugAndroidTest
           gradle :app:assembleFullRelease -PmadadTrial
           cp app/build/outputs/apk/full/release/app-full-release-unsigned.apk "$RUNNER_TEMP/phone/shrunk.apk"
-          if bash scripts/check-release-apk.sh "$RUNNER_TEMP/phone/shrunk.apk" --unsigned-ok --library ../services/madad-phone/out/release/SHA256SUMS; then
+          if bash scripts/check-release-apk.sh "$RUNNER_TEMP/phone/shrunk.apk" --unsigned-ok --library ../services/madad-phone/out/release.sha256; then
             echo "The check let the app for tests through."; exit 1
           fi
 
