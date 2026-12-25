@@ -241,12 +241,16 @@ fn our_users_own_line_comes_from_the_microphone() {
 fn one_microphone_that_hears_everybody_gives_nothing() {
     // Whose words these are nobody knows, so there is no side to send them for.
     let stage = Stage::asked_for();
-    for id in ["both-1", "crowd-1"] {
+    let press = |id: &str| {
         stage.give(NOW, line(id, 100_000, 101_000));
         stage.texts();
         stage.give(NOW, again(id, 1, 1));
-        assert_as_it_is(&stage, id);
-    }
+    };
+    press("both-1");
+    assert_as_it_is(&stage, "both");
+    // A side of a later version cannot even be said to the relay.
+    press("crowd-1");
+    assert_eq!(stage.goes().len(), 0);
 }
 
 #[test]
