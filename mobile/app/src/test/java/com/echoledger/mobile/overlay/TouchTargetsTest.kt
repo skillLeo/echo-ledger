@@ -63,6 +63,20 @@ class TouchTargetsTest : ScreenTest() {
         assertTrue("under Stop's row", delete.top >= stop.bottom - 0.5f)
     }
 
+    /** A long line of words goes on in the next line: the toolbar stays as wide as its buttons. */
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp")
+    fun `a long warning does not make the classic toolbar wider than its buttons`() {
+        val warning = "Storage is almost full: this recording stops by itself in about 12 minutes, free some space to go on"
+        show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, warning = warning)) }
+        val captions = compose.onNodeWithContentDescription("Show captions").fetchSemanticsNode().boundsInRoot
+        val delete = compose.onNodeWithContentDescription("Stop and delete").fetchSemanticsNode().boundsInRoot
+        val words = compose.onNodeWithText(warning).fetchSemanticsNode().boundsInRoot
+        assertEquals("one row", captions.top, delete.top, 0.5f)
+        assertEquals("seven buttons side by side", 7 * 48 * compose.density.density, delete.right - captions.left, 2f)
+        assertTrue("the words stay over the buttons: $words", words.left >= captions.left && words.right <= delete.right + 0.5f)
+    }
+
     @Test
     fun `the classic toolbar's call choices are 48 dp`() {
         show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, call = true, choice = "audio")) }

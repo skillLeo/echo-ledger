@@ -277,6 +277,12 @@ class PillWindowTest : AppTest() {
         val seven = 7 * dp(48) + 2 * dp(6)
         assertEquals("seven buttons of 48 dp and the edge", seven.toFloat(), pillRoot.width.toFloat(), 2f)
         assertTrue("nothing of it is off the screen", pillRoot.left() >= 0 && pillRoot.left() + pillRoot.width <= screenWidth)
+        // A real phone asks with less than the screen first, which this test's phone does not: 320 dp, then 340.
+        val high = View.MeasureSpec.makeMeasureSpec(screenHeight, View.MeasureSpec.AT_MOST)
+        for (offered in listOf(320, 340)) {
+            pillRoot.measure(View.MeasureSpec.makeMeasureSpec(dp(offered), View.MeasureSpec.AT_MOST), high)
+            assertEquals("offered $offered dp", seven.toFloat(), pillRoot.measuredWidth.toFloat(), 2f)
+        }
     }
 
     @Test
