@@ -217,11 +217,11 @@ function broken(rows, options) {
 /** The smallest calls: nobody speaks. Each state is [state, at_ms] and what is special about it. */
 const SIDES = { me: { lang: 'ar' }, them: { lang: 'en' } };
 function quietCall(states = [['before', 0], ['live', 2000], ['after', 9000], ['ended', 9000]]) {
-  const header = { madad_call: '1.2.0', name: 'quiet', title: 'Nobody speaks', duration_ms: 9000, sides: SIDES, invented: true };
+  const header = { madad_call: '1.3.0', name: 'quiet', title: 'Nobody speaks', duration_ms: 9000, sides: SIDES, invented: true };
   const wall = (ms) => `${new Date(Date.UTC(2027, 0, 11, 9) + ms).toISOString().slice(0, 19)}+00:00`;
   return [header, ...states.map(([state, at_ms, { data, ...more } = {}], i) => ({
     v: 1, seq: i + 1, type: 'call.state', call: 'c_quiet', at_ms, ...more,
-    data: { contract: '1.2.0', state, captions: 'on', checks: 'on', wall: wall(at_ms), level: 'needed', sides: SIDES, ...data },
+    data: { contract: '1.3.0', state, captions: 'on', checks: 'on', wall: wall(at_ms), level: 'needed', sides: SIDES, ...data },
   }))];
 }
 
@@ -330,6 +330,20 @@ describe('check of a line', () => {
     for (const heard of ['15%', 'fifteen percent', '١٥٪', 'خمسة عشر بالمئة', 'پندرہ فیصد']) assert.deepEqual(record(line(heard)), [], heard);
     for (const heard of ['50%', 'fifty percent', 'خمسون بالمئة', 'fifteen riyals', 'fifteen or fifty percent']) assert.deepEqual(record(line(heard)), ['covers'], heard);
     assert.deepEqual(record(line('fifteen percent', '50%')), ['readings'], 'a question would show another number');
+  });
+
+  test('while a fact is in doubt its value is the one that stands in the text', () => {
+    const { line } = sample('fact.checking').data;
+    const [fact] = line.facts;
+    assert.deepEqual(record(line), []);
+    for (const state of ['held', 'checking', 'not_checked']) {
+      line.state = fact.state = state;
+      fact.value = 9000;
+      assert.deepEqual(record(line), ['covers'], `${state}: the text says 7,000`);
+      fact.value = 7000;
+      assert.deepEqual(record(line), [], state);
+    }
+    assert.deepEqual(record(sample('kinds/not').data.line), [], 'a "not" that no text says is named in missing');
   });
 
   test('an open question shows both readings, in the words and in the translation', () => {
