@@ -146,6 +146,10 @@ impl Held {
     }
 
     pub fn ask_again(&mut self) {
+        // The question comes once that recording is gone: a yes before it would find the capture still busy.
+        if self.ending() {
+            return;
+        }
         if let Some(step) = self.now.step() {
             step.ask_again();
         }
@@ -216,9 +220,14 @@ impl Held {
         }
     }
 
-    /// The step to draw: while a start waits and nothing is recorded.
+    /// Somebody said no to the recording that runs, and it is being finished to be deleted.
+    pub fn ending(&self) -> bool {
+        self.given.as_ref().is_some_and(|given| self.goes(&given.recording))
+    }
+
+    /// The step to draw: while a start waits and nothing is recorded, and from a no on, not only once its recording is gone.
     pub fn step(&mut self) -> Option<&Step> {
-        if !self.waits || self.given.is_some() {
+        if !self.waits || (self.given.is_some() && !self.ending()) {
             return None;
         }
         self.now.step().map(|step| &*step)
@@ -234,8 +243,9 @@ impl Held {
         self.stopped.is_some()
     }
 
+    /// The yes that still counts. Not after a no, or the sign would stand there until the whole call is written.
     pub fn given(&self) -> Option<&Given> {
-        self.given.as_ref()
+        self.given.as_ref().filter(|_| !self.ending())
     }
 
     pub fn why(&self) -> Option<&str> {
@@ -402,6 +412,26 @@ mod tests {
             next(&mut held);
             assert!(held.decided("rec-1"));
         }
+    }
+
+    #[test]
+    fn a_no_shows_at_once_and_the_question_comes_when_that_recording_is_gone() {
+        let mut held = Held::default();
+        let start = pressed_and_agreed(&mut held, "zoom");
+        assert!(held.began("rec-1", &start.yes));
+        held.start_ended(Some(start.yes), None);
+        assert!(held.step().is_none() && held.given().is_some());
+        assert_eq!(held.no().as_deref(), Some("rec-1"));
+        assert!(held.ending() && held.given().is_none(), "nobody's yes stands there any more");
+        assert!(held.step().is_some_and(|step| step.refused()) && held.after_a_stop());
+        held.ask_again();
+        assert!(held.step().is_some_and(|step| step.refused()), "not before the recording is gone");
+        assert!(held.yes(Q, 6).is_none());
+        held.recording_over();
+        assert!(!held.ending());
+        held.ask_again();
+        assert!(held.step().is_some_and(|step| !step.refused()));
+        assert!(held.yes(Q, 7).is_some(), "and then everybody can say yes again");
     }
 
     #[test]

@@ -180,14 +180,17 @@ pub fn decided(recording: &str) -> bool {
     held().decided(recording)
 }
 
-/// What is said outside the call window when `recording` was stopped and deleted. None: somebody said no, and the window says it.
-/// `by_rule`: the words for a recording that no answer of a person stopped, but a rule.
+/// What is said outside the call window when `recording` was stopped and deleted. None: somebody said no, and the window says
+/// it, or whoever said it has signed out. `by_rule`: the words for a recording that no answer of a person stopped, but a rule.
 pub fn deleted_notice(recording: &str, by_rule: &'static str) -> Option<&'static str> {
-    let mut held = held();
+    notice(&mut held(), recording, by_rule, &crate::words::language())
+}
+
+fn notice(held: &mut Held, recording: &str, by_rule: &'static str, language: &str) -> Option<&'static str> {
     if held.must_tell(recording) {
-        return Some(in_language(&DELETED, &crate::words::language()));
+        return Some(in_language(&DELETED, language));
     }
-    (!held.stopped(recording)).then_some(by_rule)
+    (!held.stopped(recording) && !held.goes(recording)).then_some(by_rule)
 }
 
 /// Whether `message` is only that a start waits: the window that came with the question says it.
@@ -220,7 +223,7 @@ pub struct ShownStep {
     pub refused: bool,
     /// It was recorded for a while, and that recording is deleted: "nothing was heard" would not be true.
     pub stopped: bool,
-    /// The start after the yes is under way: only a no counts now.
+    /// Only a no counts now: the start after the yes is under way, or the recording a no stopped is being finished.
     pub starting: bool,
     /// Why the start after the yes did not begin, in the app's English words.
     pub why: Option<String>,
@@ -241,7 +244,7 @@ pub struct ShownGiven {
 
 impl Shown {
     fn of(held: &mut Held) -> Self {
-        let (stopped, starting, why) = (held.after_a_stop(), held.starting(), held.why().map(str::to_owned));
+        let (stopped, starting, why) = (held.after_a_stop(), held.starting() || held.ending(), held.why().map(str::to_owned));
         let given = held.given().map(|given| ShownGiven { kind: given.kind, pressed_at: given.pressed_at });
         let step = held.step().map(|step| ShownStep {
             kind: step.kind(),
@@ -355,6 +358,33 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_that_went_after_a_no_is_told_once_and_never_as_a_contacts_rule() {
+        let ran = || {
+            let mut held = Held::default();
+            held.ask("zoom", Kind::Recording, true, false, NO_WANTS);
+            let start = held.yes(Question::RecordAndTranslate, 1).unwrap();
+            assert!(held.began("rec-1", &start.yes));
+            held.start_ended(Some(start.yes), None);
+            held
+        };
+        let mut held = ran();
+        assert_eq!(notice(&mut held, "rec-1", crate::call_rules::STOPPED_TEXT, "en"), Some(crate::call_rules::STOPPED_TEXT), "nobody said no: a rule stopped it");
+        held.no();
+        assert_eq!(notice(&mut held, "rec-1", crate::call_rules::STOPPED_TEXT, "en"), None, "the window says it");
+
+        let mut held = ran();
+        held.call_over("zoom");
+        held.no();
+        assert_eq!(notice(&mut held, "rec-1", crate::call_rules::STOPPED_TEXT, "en"), Some(DELETED[0].1), "the call is over, so no window does");
+        assert_eq!(notice(&mut held, "rec-1", crate::call_rules::STOPPED_TEXT, "en"), None, "once");
+
+        let mut held = ran();
+        held.no();
+        held.forget();
+        assert_eq!(notice(&mut held, "rec-1", crate::call_rules::STOPPED_TEXT, "en"), None, "signed out: no word of a rule that there was not");
+    }
+
+    #[test]
     fn the_window_is_told_what_was_pressed_and_never_more() {
         let mut held = Held::default();
         let json = |held: &mut Held| serde_json::to_value(Shown::of(held)).unwrap();
@@ -373,6 +403,9 @@ mod tests {
         held.start_ended(Some(start.yes), None);
         assert_eq!(json(&mut held), serde_json::json!({ "step": null, "given": { "kind": "recording", "pressedAt": 7 } }));
         held.no();
+        let mut ends = step(false, true, true, None);
+        ends["step"]["starting"] = true.into();
+        assert_eq!(json(&mut held), ends, "at once, while that recording is being finished");
         held.recording_over();
         assert_eq!(json(&mut held), step(false, true, true, None));
         for (sent, press) in [
