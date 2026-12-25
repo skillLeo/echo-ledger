@@ -733,7 +733,7 @@ of a teammate in the same workspace, answers `404`.
 | `read` | how many calls, voice notes and documents are read, of all. `done` < `of`: something is still being read, or could not be |
 | `counts` | `calls` that are over, `voice_notes` and `documents` of the file; `knows`: on how many topics something is known; `agreed`: sure deals; `open`: all open points, also those after the sixth; `last_call_at` or null. The same numbers as in the list of all files |
 | `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older |
-| `which` | the question about two values of one topic ("Two prices. Which one is right?"), or null: its shape and its answers stand with [`POST …/topics/{topic}/answer`](#post-apimadadtopicstopicanswer). While it is asked, the yes to that topic is not in `open`; after "Later" it is, until the question comes again |
+| `which` | the question about two values of one topic ("Two prices. Which one is right?"), or null: its shape and its answers stand with [`POST …/topics/{topic}/answer`](#post-apimadadtopicstopicanswer). While it is asked, and after "Later" for the rest of that day, the yes to that topic is not in `open`: nothing is asked twice. The person's page has it all the time |
 | `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered |
 | `by` | who said it: `me` or `them`; missing for a document |
 | `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me` |

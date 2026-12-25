@@ -32,10 +32,9 @@ final class BeforeCall
         $counts = $known->door->counts();
         $which = TwoValues::ask($known);
         $open = (new OpenPoints($known->facts))->all(now($known->zone)->toDateString());
-        if ($which !== null) {
-            // "Which one is right?" asks about that yes too: the same thing is not asked twice.
-            $open = array_filter($open, static fn (array $point): bool => $point['what'] !== 'yes_waits' || $point['fact']['topic_id'] !== $which['topic_id']);
-        }
+        // "Which one is right?" asks about that yes too, and "Later" puts both off for today: nothing is asked twice.
+        $open = array_filter($open, static fn (array $point): bool => $point['what'] !== 'yes_waits'
+            || ($point['fact']['topic_id'] !== ($which['topic_id'] ?? '') && ! TwoValues::isPutOff($known, $point['fact']['topic_id'])));
 
         return [
             'file' => ['id' => $file->id, 'name' => $file->name, 'kind' => $file->kind],

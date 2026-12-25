@@ -7,7 +7,6 @@ namespace App\Services\Madad;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\Pack\Known;
-use Illuminate\Support\Carbon;
 
 /**
  * "Two prices. Which one is right?" (docs/MADAD_API.md, MM-04a): one question before the next call, never two at once.
@@ -34,8 +33,8 @@ final class TwoValues
         }
         foreach ($claims as $topicId => $facts) {
             $topic = $known->topics[$topicId] ?? null;
-            if ($topic === null || self::isToday($topic['asked_at'], $known->zone)) {
-                continue; // "Later": not again today.
+            if ($topic === null || self::isPutOff($known, $topicId)) {
+                continue;
             }
             $two = self::two($facts);
             if ($two !== null) {
@@ -87,8 +86,11 @@ final class TwoValues
         return ($a['kind'] ?? null) === ($b['kind'] ?? null) && (! KeyFacts::same($read($a), $read($b)) || ($a['per'] ?? null) !== ($b['per'] ?? null));
     }
 
-    private static function isToday(?Carbon $asked, string $zone): bool
+    /** The person said "Later" about this topic: nothing about it is asked again on the same day of theirs. */
+    public static function isPutOff(Known $known, ?string $topicId): bool
     {
-        return $asked !== null && $asked->copy()->setTimezone($zone)->isSameDay(now($zone));
+        $asked = $known->topics[$topicId ?? '']['asked_at'] ?? null;
+
+        return $asked !== null && $asked->copy()->setTimezone($known->zone)->isSameDay(now($known->zone));
     }
 }

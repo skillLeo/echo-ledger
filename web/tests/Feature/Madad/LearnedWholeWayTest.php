@@ -171,6 +171,28 @@ it('takes a correction and a "not important" into the next call', function () {
     expect(wayLearned($world, $call)['website-price'])->toMatchArray(['answer' => 'fixed'])->toHaveKey('now.value.value', 4500);
 });
 
+it('asks about five things at most, the yes first, and keeps the others for the person\'s own page', function () {
+    $world = wayWorld();
+    $names = ['Logo', 'Menu', 'Video', 'Poster', 'Banner', 'Flyer'];
+    $said = array_map(fn (string $name, int $n): array => ['Client', "The {$name} is ".($n + 1).',000 riyals.'], $names, array_keys($names));
+    $call = wayCall($world, '2026-12-25 10:00', [['Me', 'The website is nine thousand riyals.'], ['Client', 'Okay, agreed.'], ...$said]);
+    wayRead($world, $call, [
+        new Claim('L1', 'The website is nine thousand riyals', 'price', 'offered', topic: 'web', yesRef: 'L2', yesQuote: 'Okay, agreed.'),
+        ...array_map(fn (string $name, int $n): Claim => new Claim('L'.($n + 3), "The {$name} is ".($n + 1).',000 riyals', 'price', 'said', topic: $name), $names, array_keys($names)),
+    ], ['web' => ['price', ['en' => 'Website']], ...array_combine($names, array_map(fn (string $name): array => ['price', ['en' => $name]], $names))]);
+
+    $learned = wayLearned($world, $call);
+    expect(array_keys($learned))->toHaveCount(5)->and(array_key_first($learned))->toBe('website-price');
+    foreach ($learned as $entry) {
+        factAnswer($world, $entry['id'], ['answer' => 'right'])->assertOk();
+    }
+
+    // The same five, each at its place with its answer: no sixth one moves up.
+    $after = wayLearned($world, $call);
+    expect(array_keys($after))->toBe(array_keys($learned))->and(array_unique(array_column($after, 'answer')))->toBe(['right'])
+        ->and(wayGet($world, "projects/{$world['file']->id}")['topics'])->toHaveCount(7);
+});
+
 it('asks once which of two prices is right, and the answer is the deal of the next call', function (int $right) {
     $world = wayWorld();
     $first = wayCall($world, '2026-12-24 10:00', WAY_CALL);
@@ -191,7 +213,9 @@ it('asks once which of two prices is right, and the answer is the deal of the ne
         ->and(wayDeal($world, 'website-price'))->toBeNull();
 
     topicAnswer($world, $which['topic_id'], ['later' => true])->assertOk()->assertExactJson(['fact' => null]);
-    expect(wayBefore($world)['which'])->toBeNull()->and(array_column(wayBefore($world)['open'], 'what'))->toContain('yes_waits')
+    // Put off for today: not asked again in another form either. The person's own page still has it.
+    expect(wayBefore($world)['which'])->toBeNull()->and(array_column(wayBefore($world)['open'], 'what'))->not->toContain('yes_waits')
+        ->and(array_column(array_column(wayGet($world, "projects/{$world['file']->id}")['topics'], null, 'id')[$which['facts'][1]['id']]['open'], 'what'))->toBe(['yes_waits'])
         ->and(wayDeal($world, 'website-price'))->toBeNull();
 
     test()->travelTo(packTime('2026-12-27 11:00'));
