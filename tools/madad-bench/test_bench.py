@@ -151,6 +151,19 @@ class Programs(unittest.TestCase):
                 (Path(d) / name).write_bytes(b"\x00code" + (repo / rules.CRATE / "data/words.json").read_bytes() + b"\x00")
             self.assertEqual([rules.holds(Path(d) / program, repo, sha[commit]) for program in ("old", "new") for commit in ("old", "new")], [True, False, False, True])
 
+    def test_the_check_without_sound_names_what_was_lost(self):
+        from read_check import misread, on_it, same_fact
+        morning, open_hour = ["time", 270, "am"], ["time", 270, None]
+        assert same_fact(open_hour, morning) and not same_fact(["time", 270, "pm"], morning) and not same_fact(["time", 330, None], morning)
+        no, one = ["not", "not", None], ["amount", 7100, "dirham"]
+        assert misread([no, one, no], [no, one], ["no", "7,100 dirhams", "nor"]) == "not (in words) -> nothing"
+        assert misread([one], [["amount", 1000, "dirham"]], ["7,100 dirhams"]) == "amount (9,9 dirhams) -> amount"
+        fact = lambda kind, value, unit: type("F", (), {"kind": kind, "value": value, "unit": unit})()
+        red = [type("D", (), {"first": fact("time", 330, "am"), "second": fact("time", 390, "am")})()]
+        assert on_it(red, ["time", 330, None], ["time", 390, None]) and not on_it(red, ["time", 331, None], ["time", 391, None])
+        far = [type("D", (), {"first": fact("day", "day after tomorrow", None), "second": fact("day", "kal", None)})()]
+        assert on_it(far, ["day", "parson", None], ["day", "kal", None]) and not on_it(far, ["day", "today", None], ["day", "today", None])
+
 
 if __name__ == "__main__":
     unittest.main()
