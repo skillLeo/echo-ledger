@@ -71,7 +71,9 @@ class Plan extends Model
      * Features a plan can leave out: since v1.6 every paid feature of the registry (App\Services\Entitlements\Features);
      * the free ones are in every plan.
      */
-    public const FEATURES = ['platform_transcription', 'views', 'double_check', 'screen_moments', 'connector', 'team', 'premium_engines', 'live_translate', 'ai_notes'];
+    public const FEATURES = ['platform_transcription', 'views', 'double_check', 'screen_moments', 'connector', 'team', 'premium_engines', 'live_translate', 'ai_notes',
+        // Madad (madad/main): Translated captions, shown to people only while gt_captions is on (Features::FLAGGED).
+        'call_translate'];
 
     /** The four features the v1.5 apps read in `GET /api/config` (`plan.features`). */
     public const V15_FEATURES = ['live_translate', 'screen_moments', 'ai_notes', 'connector'];
@@ -90,6 +92,7 @@ class Plan extends Model
         'premium_engines' => 'Premium engines',
         'live_translate' => 'Live Translate',
         'ai_notes' => 'AI notes (project notes, memory and Ask)',
+        'call_translate' => 'Translated captions',
     ];
 
     /** A feature's name in messages and on the Plans page, with the product's name where it has one. */
@@ -111,7 +114,7 @@ class Plan extends Model
         'max_devices' => 2, 'retention_days' => 30, 'seats' => 1, 'ai_credits_usd' => 0, 'price_usd' => 0, 'max_file_minutes' => 180, 'uploads_per_day' => 50,
         'on_offer' => true, 'engines' => ['own_groq', 'on_device'],
         'features' => ['platform_transcription' => false, 'views' => false, 'double_check' => false, 'screen_moments' => false, 'connector' => false,
-            'team' => false, 'premium_engines' => false, 'live_translate' => false, 'ai_notes' => false]];
+            'team' => false, 'premium_engines' => false, 'live_translate' => false, 'ai_notes' => false, 'call_translate' => false]];
 
     protected $fillable = ['key', 'name', 'price_usd', 'monthly_minutes', 'storage_bytes', 'max_devices', 'retention_days', 'seats', 'ai_credits_usd', 'features',
         'badge', 'color', 'description', 'price_label', 'sort_order', 'on_offer', 'is_default', 'trial_minutes', 'max_file_minutes', 'uploads_per_day', 'engines', 'retention_from', 'archived_at', 'price_amount', 'currency', 'price_pkr',

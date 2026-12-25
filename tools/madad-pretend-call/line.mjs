@@ -3,10 +3,10 @@
 // states, counts and places, never the words: what people said does not belong in a log (section 2, rule 7).
 
 import { isDeepStrictEqual } from 'node:util';
-import { numbersIn, sameUnit, saysAnother, saysTheSame } from './numbers.mjs';
+import { countSaid, isNumber, numbersIn, sameUnit, saysAnother, saysTheSame } from './numbers.mjs';
 
 /** Of the states of its facts a line has the first one here (section 5). */
-const WORST_FIRST = ['ask', 'checking', 'unsure', 'not_checked', 'held', 'clear'];
+export const WORST_FIRST = ['ask', 'checking', 'unsure', 'not_checked', 'held', 'clear'];
 /** Letters, marks and digits, and the signs that stand inside a word or a number: can't, twenty-five, 5,000, 3:30. */
 const WORDS = /(?:[\p{L}\p{M}\p{N}\u200c\u200d]|(?<=\p{L}\p{M}*)['’-](?=\p{L})|(?<=\p{N})[.,:/٫٬](?=\p{N}))+/gu;
 /** Arabic writes "and", "with", "for" and "the" in one piece with the next word, so a place covers them too. */
@@ -47,9 +47,22 @@ function holds(text, place, wanted) {
   return words === wanted || (words.endsWith(wanted) && ARABIC_START.test(words.slice(0, -wanted.length)));
 }
 
+/** Where these words stand in the text, not as a part of another word; -1 when they do not. */
+function whereIs(words, text) {
+  const mayEnd = edges(text);
+  let from = text.indexOf(words);
+  while (from >= 0 && !(mayEnd(from) && mayEnd(from + words.length))) from = text.indexOf(words, from + 1);
+  return from;
+}
+
+/** Whether the place covers the words of a reading and more: "15% first" for 15%. */
+const tooWide = (text, place, readings) =>
+  !readings.some((reading) => holds(text, place, reading.text)) && readings.some((reading) => whereIs(reading.text, at(text, place)) >= 0);
+
 /** The reading that stands at the place: in its own words, or in other words for the same number (fifteen percent for 15%). */
 function standing(text, place, fact) {
   const readings = readingsOf(fact);
+  if (tooWide(text, place, readings)) return undefined;
   return readings.find((reading) => holds(text, place, reading.text)) ?? readings.find((reading) => saysTheSame({ range: fact.range, ...reading }, at(text, place)));
 }
 
@@ -59,6 +72,18 @@ function asks(words, fact, from, spoken) {
   const mine = from === 'ear1' ? readings.slice(0, 1) : readings;
   const numbers = numbersIn(words);
   return mine.some(({ kind, value, text }) => (spoken && words.includes(text)) || (kind !== 'time' && numbers.includes(value)));
+}
+
+/** Whether two readings of an open question stand in the words that are shown: "15% or 50%?". */
+function showsBoth(fact, text) {
+  let rest = text;
+  const others = readingsOf(fact).filter(({ text: words }) => {
+    const from = whereIs(words, rest);
+    if (from >= 0) rest = rest.slice(0, from) + ' '.repeat(words.length) + rest.slice(from + words.length);
+    return from < 0;
+  });
+  // Only a number may stand there in another way than its reading: fifteen percent for 15%.
+  return fact.readings.length - others.length + countSaid(others.filter(isNumber), rest) > 1;
 }
 
 /** Everything that one record says wrongly by itself. */
@@ -140,11 +165,12 @@ function checkFact(fact, { start_ms, end_ms, heard, shown, facts }, refuse) {
   if (standing(heard.text, fact.in_heard, { ...fact, readings: readings.slice(0, 1) }) === undefined) refuse('covers', `${id}: in_heard ${written(fact.in_heard)} does not cover the words of reading 0`);
   if (state === 'ask') {
     if (!asks(covered, fact, shown.from, true)) refuse('covers', `${id}: in_shown ${written(fact.in_shown)} does not hold the words of ${shown.from}`);
+    if (!showsBoth(fact, shown.text)) refuse('question', `${id} is an open question, and shown.text does not hold two of its readings`);
   } else if (value === null && state === 'clear') {
     if (now && now.value !== null) refuse('covers', `${id} was never said, and its words still stand at in_shown ${written(fact.in_shown)}`);
   } else if (kind === 'name' && shown.names) {
     // Written the way the user's list does: nothing here to compare it with.
-  } else if (now ? state === 'clear' && !same(now, mine ?? fact) : shown.from === 'ear1' || saysAnother(fact, covered)) {
+  } else if (now ? state === 'clear' && !same(now, mine ?? fact) : shown.from === 'ear1' || saysAnother(fact, covered) || tooWide(shown.text, fact.in_shown, readings)) {
     // Ear 2 may write a value in its own way (9,000 for nine thousand), so there only another number is wrong.
     refuse('covers', `${id}: in_shown ${written(fact.in_shown)} does not cover the words of its reading`);
   }
@@ -174,10 +200,12 @@ function checkTranslation({ id: lineId, shown, translation, facts }, doubts, ref
     const { id, kind, value, state, readings, missing = [], in_translation: place } = fact;
     if (doubts.some((doubt) => doubt.fact_id === id || (place && overlap(doubt.at, place)))) continue;
     const settled = made === 'settled';
-    if (!place) {
-      if (settled && value !== null && !missing.includes('translation')) refuse('translation', `${lineId}: the translation is settled, leaves out ${id} and has no doubt`);
+    // While a "not" is in doubt it may be missing in the translation, and no longer when it is clear.
+    if (settled && value !== null && (missing.includes('translation') ? state === 'clear' : !place)) {
+      refuse('translation', `${lineId}: the translation is settled, leaves out ${id} and has no doubt`);
       continue;
     }
+    if (!place) continue;
     if (!settled && place[0] >= stable) continue;
     const words = at(text, place);
     const numbers = numbersIn(words);
@@ -186,6 +214,7 @@ function checkTranslation({ id: lineId, shown, translation, facts }, doubts, ref
       : value === null ? readings.some((reading) => typeof reading.value === 'number' && numbers.includes(reading.value))
       : saysAnother({ ...fact, value: (standing(shown.text, fact.in_shown, fact) ?? fact).value }, words);
     if (wrong) refuse('translation', `${lineId}: in_translation ${written(place)} of ${id} says another number, and there is no doubt`);
+    if (settled && state === 'ask' && countSaid(readingsOf(fact), text) < 2) refuse('question', `${id} is an open question, and the translation does not hold two of its readings`);
   }
 }
 
@@ -208,7 +237,7 @@ const FROM = {
   'fact.clear': ['held', 'checking', 'ask'],
   'fact.ask': ['checking'],
   'fact.unsure': ['held', 'checking'],
-  'fact.not_checked': ['held'],
+  'fact.not_checked': ['held', 'checking'],
 };
 const BECOMES = { 'fact.checking': 'checking', 'fact.clear': 'clear', 'fact.ask': 'ask', 'fact.unsure': 'unsure', 'fact.not_checked': 'not_checked' };
 
@@ -242,6 +271,7 @@ export function checkStep({ type, data, before, final, highest }, refuse) {
     if (!now) refuse('fact-list', `${old.id} is gone from its line`);
     else checkReadings(old, now, refuse);
   }
+  for (const now of facts) checkDoubt(before.facts.find((one) => one.id === now.id), now, refuse);
   if (type === 'line.settled') return checkSettled(data, before, refuse);
   return checkLater({ type, data, before, final, fact }, refuse);
 }
@@ -273,6 +303,19 @@ function checkReadings(old, now, refuse) {
   const readings = readingsOf(now);
   const lost = readingsOf(old).findIndex((reading, i) => !readings[i] || !same(reading, readings[i]) || readings[i].ears < reading.ears);
   if (lost >= 0) refuse('readings', `${now.id}: reading ${lost} changed or is gone`);
+}
+
+/**
+ * The silent mistake: two ears heard two values, and the fact is clear although nobody was told. It has to go through
+ * fact.checking first; what was clear after that stays clear. Only an ordinary word may wait as held for the quiet check
+ * nobody sees, and is clear after it when two ears agree. No message says that a late ear 2 heard another word.
+ */
+function checkDoubt(old, now, refuse) {
+  const doubted = ['checking', 'ask', 'unsure'];
+  if (now.readings.length < 2 || doubted.includes(now.state) || doubted.includes(old?.state)) return;
+  if (old?.readings.length === now.readings.length && old.state === now.state) return;
+  if (now.kind === 'word' && (now.state === 'held' || now.ears > 1)) return;
+  refuse('doubt', `${now.id} is ${now.state} with ${now.readings.length} readings, and no fact.checking came before`);
 }
 
 /** line.settled: the words of ear 2 may be taken, but a line with a doubt keeps the ones of ear 1. */
@@ -320,6 +363,10 @@ function checkLater({ type, data, before, final, fact }, refuse) {
   if (fact && type !== 'fact.checking') {
     const old = before.facts.find((one) => one.id === fact.id);
     if (old && !FROM[type].includes(old.state)) refuse('fact-state', `${fact.id} goes from ${old.state} to ${fact.state}`);
+    // Nobody else heard it: not in time, or not when our user wanted it heard again.
+    if (type === 'fact.not_checked' && (fact.readings.length > 1 || fact.ears > 1)) {
+      refuse('fact-state', `${fact.id} is not_checked with ${fact.readings.length} readings and ears ${fact.ears}: another ear did answer`);
+    }
     if (type === 'fact.clear') {
       if (changed === same(fact, readingsOf(fact)[0])) refuse('changed', `${fact.id}: changed is ${changed}, and its value is ${changed ? 'the one' : 'not the one'} ear 1 wrote`);
       if (old?.state === 'ask' && !['answer', 'tap'].includes(by)) refuse('fact-state', `${fact.id} was an open question, and ${by} does not close it`);

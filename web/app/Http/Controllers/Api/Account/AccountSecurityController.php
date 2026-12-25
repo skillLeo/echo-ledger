@@ -289,7 +289,7 @@ final class AccountSecurityController extends Controller
      */
     private function browsers(User $user, WebSessions $browsers): array
     {
-        $list = $browsers->list($user->id, null);
+        $list = $browsers->list($user->id, null, 'en'); // the API answers in English, as all its answers
         $countries = KnownBrowser::query()->where('user_id', $user->id)->whereNotNull('country')
             ->whereIn('ip', array_values(array_filter(array_column($list, 'ip'))))
             ->orderByDesc('last_used_at')->get(['ip', 'country'])->unique('ip')->pluck('country', 'ip');

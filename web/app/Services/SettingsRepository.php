@@ -107,6 +107,10 @@ final class SettingsRepository
         'routing.urdu_wait_hours' => EngineWait::DEFAULT_HOURS,
         // Since 2.1 (REC-02): a recording in one room goes first to an engine that tells speakers apart (LanguageRouter).
         'routing.in_person_speakers' => true,
+        // Since GT-01 (Gulf plan): languages whose recordings use ElevenLabs on every paid plan and the free trial,
+        // premium engines or not (Entitlements::opensPremiumFor): ['ar'] for Arabic. Off by default, it costs more than
+        // Whisper; Free stays on its engines.
+        'routing.open_premium_for' => [],
         'azure.region' => null,
         'azure.endpoint' => null,
         'azure.model' => 'MAI-Transcribe-2',         // MAI-Transcribe-2 | standard
