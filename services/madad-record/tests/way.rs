@@ -60,6 +60,7 @@ impl Rig {
             Says::Is(There::On) => json!("on"),
             Says::Is(There::Away) => json!("away"),
             Says::Is(There::New) => json!("new"),
+            Says::Is(There::UsedUp) => json!("used_up"),
             Says::Result(text) => serde_json::from_str(&text).unwrap(),
             Says::Whole => json!("whole"),
         });
@@ -230,6 +231,9 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     assert_eq!(heard(not_here("stop_listening")), [] as [Value; 0]);
     let checks = |state: &str, code: &str| json!({"type": "checks", "call": "c_1", "state": state, "code": code, "message": "…"});
     assert_eq!((heard(checks("paused", "too_much_sound")), heard(checks("on", "resumed"))), (vec![json!("away")], vec![json!("on")]));
+    assert_eq!(heard(checks("paused", "no_money")), [json!("used_up")]);
+    // It speaks of listening again and not of the checks, and can come while they are paused.
+    assert_eq!(heard(checks("on", "no_more_tries")), [] as [Value; 0]);
     // For another record, about another line, of an unknown kind, or not to be read: nothing.
     let mut other = result("ear2", json!({"ears": 2, "facts": []}));
     other["call"] = json!("c_2");
@@ -562,6 +566,50 @@ impl Joined {
         let state = self.states.last().unwrap();
         (state["sentences"].as_str(), state["sentences_why"].as_str())
     }
+    fn checks(&self) -> (Option<&str>, Option<&str>) {
+        let state = self.states.last().unwrap();
+        (state["checks"].as_str(), state["checks_why"].as_str())
+    }
+    /// The relay says something about the checks.
+    fn checks_are(&mut self, state: &str, code: &str) {
+        self.relay(&json!({"type": "checks", "call": "c_1", "state": state, "code": code, "message": "…"}).to_string());
+    }
+}
+
+#[test]
+fn checks_that_are_used_up_say_so_until_a_ticket_brings_more() {
+    const PAUSED: (Option<&str>, Option<&str>) = (Some("paused"), None);
+    const NONE_LEFT: (Option<&str>, Option<&str>) = (Some("paused"), Some("used_up"));
+    const ON: (Option<&str>, Option<&str>) = (Some("on"), None);
+    let mut call = Joined::new();
+    call.checks_are("paused", "too_much_sound");
+    assert_eq!(call.checks(), PAUSED, "a pause for a moment has no reason that our user is told");
+    call.checks_are("on", "resumed");
+    let before = call.states.len();
+    call.checks_are("paused", "no_money");
+    assert_eq!((call.checks(), call.states.len()), (NONE_LEFT, before + 1));
+    // Said again, a line that nobody could hear again, and a connection that is lost bring none back.
+    call.checks_are("paused", "no_money");
+    call.checks_are("on", "no_more_tries");
+    let lost = call.way.lost();
+    call.hand_on(lost);
+    assert_eq!((call.checks(), call.states.len()), (NONE_LEFT, before + 1), "it is said once");
+    // Everything else goes on: the captions, and the sentences for as long as there are some.
+    let state = call.states.last().unwrap();
+    assert_eq!((state["captions"].as_str(), state["state"].as_str(), call.sentences()), (Some("on"), Some("live"), (None, None)));
+    // A new connection says it anew.
+    call.ready(READY);
+    call.checks_are("paused", "no_money");
+    assert_eq!(call.checks(), NONE_LEFT);
+    // Our user switches them off and on again: the reason belongs only to the pause.
+    call.put(json!({"in": "call", "data": {"checks": "off"}}));
+    assert_eq!(call.checks(), (Some("off"), None));
+    call.put(json!({"in": "call", "data": {"checks": "on"}}));
+    assert_eq!(call.checks(), NONE_LEFT);
+    // Only the relay knows the reason, whatever the app writes there.
+    call.checks_are("on", "resumed");
+    call.put(json!({"in": "call", "data": {"checks_why": "used_up"}}));
+    assert_eq!(call.checks(), ON);
 }
 
 #[test]

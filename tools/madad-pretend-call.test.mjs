@@ -996,6 +996,18 @@ describe('what one half of a sentence in the text says', () => {
     for (const sentences of ['on', undefined]) assert.deepEqual(good('call.state', JSON.parse(JSON.stringify({ ...data, sentences }))), ['sentences_why is not allowed here'], sentences);
   });
 
+  test('when the checks of a call are used up, its state says so until they are on again', () => {
+    says('`checks_why?` stands only beside `paused`: `used_up` means that this call has had as many checks as it may.', 'It ends when `checks` is `on` again.',
+      'A window says `used_up` once and calmly, without red and without an offer.');
+    const { data } = sample('call.state-checks-used-up');
+    assert.deepEqual([data.checks, data.checks_why, data.captions, data.sentences], ['paused', 'used_up', 'on', undefined]);
+    assert.deepEqual(good('call.state', { ...data, checks_why: 'later' }), ['checks_why is not one of used_up']);
+    for (const checks of ['on', 'off']) assert.deepEqual(good('call.state', { ...data, checks }), ['checks_why is not allowed here'], checks);
+    const both = { ...data, sentences: 'off', sentences_why: 'used_up' };
+    assert.deepEqual(good('call.state', both), [], 'both may be used up');
+    assert.deepEqual(good('call.state', { ...both, checks: 'on', sentences: 'on' }), ['sentences_why is not allowed here', 'checks_why is not allowed here'], 'each is looked at by itself');
+  });
+
   test('the state of the call says whether anybody can write a sentence', () => {
     says('- `sentences?`: `on`, or `off` while nobody can write a sentence', 'Missing means `on`. With `off` a window sends no question (`say.ask`), and its button says why.');
     const { data } = sample('call.state-no-sentences');

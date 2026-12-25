@@ -106,7 +106,7 @@ impl Record {
 
     fn take(&mut self, now: Now, what: What) -> Given {
         if let What::Input(Input::Relay(relay)) = &what {
-            self.away = *relay == Relay::Away;
+            self.away = relay.is_away();
         }
         let out = match what {
             What::Time => self.keeper.tick(now),

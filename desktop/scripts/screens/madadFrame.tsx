@@ -157,8 +157,12 @@ function WindowBoard() {
   const privacy = pick("privacy", KINDS);
   const opened = useOpenProof(privacy, story?.state.file_id, { first: openedAtFirst });
   const [ask, setAsk] = useState("");
-  // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it.
-  const used = params.get("used") === "1" ? { sentences: "off", sentences_why: "used_up" } as const : {};
+  // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it. Or its checks are, or both.
+  const usedUp = params.get("used");
+  const used = {
+    ...((usedUp === "1" || usedUp === "both") && { sentences: "off", sentences_why: "used_up" } as const),
+    ...((usedUp === "checks" || usedUp === "both") && { checks: "paused", checks_why: "used_up" } as const),
+  };
   const call = story && { ...story.call, ...("sentences" in used && params.get("say") !== "1" && { say: undefined }), state: { ...story.state, level, ...used } };
   const [goal, setGoal] = useState(sample.goal(lang));
   const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing", "kept-nothing"] as const)));

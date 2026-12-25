@@ -357,6 +357,10 @@ impl Way {
             ("sentences", Some(state)) if is_for_us => sentences(state, None),
             // The checks were never away: only the money for sentences is used up.
             ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))).flatten(),
+            // It speaks of listening again. It comes with the end of an older round, so the checks may be paused by then.
+            ("checks", Some("on")) if said.code.as_deref() == Some("no_more_tries") => None,
+            // The money for the checks of this call is gone, until a ticket brings more.
+            ("checks", Some("paused")) if said.code.as_deref() == Some("no_money") => Some(Says::Is(Relay::UsedUp)),
             // Too much of something: the relay takes nothing of this call for a while, and says when it does again.
             ("checks", Some("paused")) => Some(Says::Is(Relay::Away)),
             ("checks", Some("on")) => Some(Says::Is(Relay::On)),

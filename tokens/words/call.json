@@ -2844,6 +2844,18 @@
       "ur": "ترجمہ اور تنبیہات جاری ہیں۔",
       "note": "New text, not in the design: behind strip.usedUp, while it is true"
     },
+    "strip.checksUsedUp": {
+      "en": "Checks are used up for this call.",
+      "ar": "نفدت التنبيهات لهذه المكالمة.",
+      "ur": "اس کال کی تنبیہات ختم ہو گئی ہیں۔",
+      "note": "New text, not in the design: this call has had as many checks as it may. No offer beside it"
+    },
+    "strip.captionsGoOn": {
+      "en": "The captions go on.",
+      "ar": "الترجمة مستمرة.",
+      "ur": "ترجمہ جاری ہے۔",
+      "note": "New text, not in the design: behind strip.checksUsedUp, while it is true. The same words as in strip.noChecks"
+    },
     "agreed.pageReady": {
       "en": "The link is ready. No answer yet.",
       "ar": "الرابط جاهز. لا رد بعد.",

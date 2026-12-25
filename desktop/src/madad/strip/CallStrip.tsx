@@ -16,7 +16,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Answers, MissedButton, NotImportant, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, inDigits, isOver, placesFor, sayFor, toldOf, usedUp, usedUpWords, type Card } from "./shown";
+import { answersOf, cardFor, checksUsedUp, inDigits, isOver, noChecksWords, placesFor, sayFor, toldOf, usedUp, usedUpWords, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -107,7 +107,7 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
     );
   }
   const over = isOver(state);
-  if (state && !over && state.checks !== "on") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.noChecks", lang)} />;
+  if (state && !over && state.checks !== "on") return <Hold icon="warn" name={word("switch.check", lang)} about={noChecksWords(state, lang)} />;
   // Before the file is read nobody can say that nothing is wrong.
   if (!over && state?.pack?.state !== "ready") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.emptyCheck", lang)} />;
   return (
@@ -209,7 +209,12 @@ export function CallStrip(props: CallStripProps) {
   const places = placesFor(call, props.choices);
   const around = { name: call.state?.sides.them.name || undefined, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
-  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? toldOf(call.say) : "", places.say && call.state && usedUp(call.state) ? word("strip.usedUp", lang) : ""];
+  const told = [
+    places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "",
+    places.say && call.say ? toldOf(call.say) : "",
+    places.say && usedUp(call.state) ? word("strip.usedUp", lang) : "",
+    places.check && checksUsedUp(call.state) ? word("strip.checksUsedUp", lang) : "",
+  ];
   return (
     <>
       {as === "row" ? <RowStrip {...all} places={places} /> : (
@@ -218,7 +223,7 @@ export function CallStrip(props: CallStripProps) {
           {places.say && <div className="mds-place mds-place--say" tabIndex={-1}><SayPlace {...all} /></div>}
         </>
       )}
-      {/* A screen reader hears what a card says, the sentence, and that no other one comes, each once when it comes, and not their buttons. */}
+      {/* A screen reader hears what a card says, the sentence, that no other one comes, and that the checks are used up, each once when it comes, and not their buttons. */}
       {told.map((text, n) => <p key={n} className="mds-told" role="status">{text}</p>)}
     </>
   );

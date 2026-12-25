@@ -45,12 +45,21 @@ export function callFor(call: CallView, privacy: PrivacyKind): CallView {
 /** The core says "after" or "ended". */
 export const isOver = (state: CallState | undefined) => state?.state === "after" || state?.state === "ended";
 
+/** This call has had as many checks as it may, and it still runs. */
+export const checksUsedUp = (state: CallState | undefined) => state?.checks === "paused" && state.checks_why === "used_up" && !isOver(state);
+
 /** This call has had as many suggested answers as it may, and it still runs. */
 export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
 
 /** The words for it. That the rest goes on stands there only while it does. */
 export const usedUpWords = (state: CallState, lang: WindowLang) =>
   [word("strip.usedUp", lang), ...(state.state === "live" && state.captions !== "off" && state.checks === "on" ? [word("strip.goOn", lang)] : [])].join(" ");
+
+/** Why nothing is checked now. A pause for a moment ends by itself; checks that are used up do not, so our user is told. */
+export const noChecksWords = (state: CallState, lang: WindowLang) =>
+  checksUsedUp(state)
+    ? [word("strip.checksUsedUp", lang), ...(state.state === "live" && state.captions !== "off" ? [word("strip.captionsGoOn", lang)] : [])].join(" ")
+    : word("strip.noChecks", lang);
 
 /** The places the user wants. With "Captions only" there is none. After the call nothing is checked and nobody waits for an answer, so only
  *  a place that still holds something stays: a card, what both sides said yes to, a sentence. */

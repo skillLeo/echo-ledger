@@ -457,6 +457,62 @@ describe("in a low window", () => {
   });
 });
 
+describe("when the checks of the call are used up", () => {
+  const used: CallState = { ...state, checks: "paused", checks_why: "used_up" };
+  const WORDS = { en: "Checks are used up for this call. The captions go on.", ar: "نفدت التنبيهات لهذه المكالمة. الترجمة مستمرة.", ur: "اس کال کی تنبیہات ختم ہو گئی ہیں۔ ترجمہ جاری ہے۔" };
+  const place = () => document.querySelector(".mds-place--check, .mds-over")!;
+
+  it("says it calmly in the person's language, and never that they are off only for now", () => {
+    for (const lang of LANGS) {
+      for (const as of ["cards", "row", "stack"] as const) {
+        draw({ lang, as, actions: all(), call: { state: used } });
+        if (as === "row") fireEvent.click(button(word("switch.check", lang)));
+        expect(place().textContent, `${lang} ${as}`).toContain(WORDS[lang]);
+        expect(document.body.textContent, `${lang} ${as}`).not.toContain(word("strip.noChecks", lang));
+        expect(document.body.textContent, `${lang} ${as}`).not.toContain(word("L.okQuiet", lang));
+        // Nothing to press, no alarm, and nothing to buy.
+        expect(place().querySelectorAll("section input, section button, [role=alert], a, [data-tone]").length, `${lang} ${as}`).toBe(0);
+        cleanup();
+      }
+    }
+  });
+
+  it("is told to a screen reader once, also while a card still stands there", () => {
+    const { rerender } = draw({ call: { state, card: cardOf(1) } });
+    const told = () => screen.getAllByRole("status").map((el) => el.textContent).filter((text) => text?.includes("used up"));
+    expect(told()).toEqual([]);
+    rerender(strip({ call: { state: used, card: cardOf(1) } }));
+    const said = word("strip.checksUsedUp", "en");
+    expect(told()).toEqual([said]);
+    const [node] = screen.getAllByRole("status").filter((el) => el.textContent === said);
+    for (const change of [{ wall: "2026-12-25T11:12:00+03:00" }, { captions: "reconnecting" }, { state: "paused" }] as Partial<CallState>[]) {
+      rerender(strip({ call: { state: { ...used, ...change } } }));
+      expect(told()).toEqual([said]);
+    }
+    expect(node.isConnected).toBe(true);
+    // A ticket that brings more ends it.
+    rerender(strip({ call: { state } }));
+    expect(told()).toEqual([]);
+    expect(text()).toContain(word("L.okQuiet", "en"));
+  });
+
+  it("says only what is true: that captions go on while they do, another pause as before, and nothing once the call is over", () => {
+    const says = (change: Partial<CallState>) => { draw({ call: { state: { ...used, ...change } } }); const is = [text().includes("used up"), text().includes("The captions go on"), text().includes("off right now")]; cleanup(); return is; };
+    expect([says({}), says({ captions: "reconnecting" }), says({ captions: "off" }), says({ state: "paused" })]).toEqual([[true, true, false], [true, true, false], [true, false, false], [true, false, false]]);
+    expect([says({ checks_why: undefined }), says({ checks: "off", checks_why: undefined })]).toEqual([[false, true, true], [false, true, true]]);
+    expect([says({ state: "after" }), says({ state: "ended" })]).toEqual([[false, false, false], [false, false, false]]);
+    // With "Captions only" nobody waits for a check.
+    expect(says({ level: "captions" })).toEqual([false, false, false]);
+  });
+
+  it("stands beside answers that are used up, each in its own place", () => {
+    draw({ actions: all(), call: { state: { ...used, sentences: "off", sentences_why: "used_up" } } });
+    expect([".mds-place--check", ".mds-place--say"].map((one) => document.querySelector(one)!.textContent!.match(/[A-Z][^.]*\./g))).toEqual([
+      ["Checks are used up for this call.", "The captions go on."], ["Suggested answers are used up for this call."],
+    ]);
+  });
+});
+
 describe("when the suggested answers of the call are used up", () => {
   const used: CallState = { ...state, sentences: "off", sentences_why: "used_up" };
   const WORDS = { en: "Suggested answers are used up for this call. Captions and checks go on.", ar: "نفدت الردود المقترحة لهذه المكالمة. الترجمة والتنبيهات مستمرة.", ur: "اس کال کے تجویز کردہ جواب ختم ہو گئے ہیں۔ ترجمہ اور تنبیہات جاری ہیں۔" };

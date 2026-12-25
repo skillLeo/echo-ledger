@@ -1124,6 +1124,7 @@ fn told(orders: &door::Orders) -> Vec<Value> {
                 FromRelay::Is(There::On) => json!("on"),
                 FromRelay::Is(There::Away) => json!("away"),
                 FromRelay::Is(There::New) => json!("new"),
+                FromRelay::Is(There::UsedUp) => json!("used_up"),
                 FromRelay::Result(text) => serde_json::from_str(&text).unwrap(),
                 FromRelay::Whole => json!("whole"),
             })
