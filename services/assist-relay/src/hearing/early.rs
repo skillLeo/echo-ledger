@@ -46,8 +46,8 @@ impl Pausing {
         if piece.side() != Side::Them {
             return None;
         }
-        // Without a line before it nobody knows the language.
-        self.last.as_ref()?;
+        // Also before the first line is over, when nobody knows the language yet and nobody is asked: how loud the room is
+        // shows in the sound before a voice, and who goes on at once has begun before that line came.
         let loudness = &mut self.loudness;
         // As for a clip: whatever a packet does to the decoder, the call goes on.
         let levels = catch_unwind(AssertUnwindSafe(|| loudness.of(piece)));

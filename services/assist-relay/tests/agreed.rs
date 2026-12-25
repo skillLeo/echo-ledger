@@ -169,12 +169,17 @@ async fn agree(relay: &Relay) -> App {
     app
 }
 
-/// The clock goes on at once, and the call goes on with it.
+/// The clock goes on at once, and the call goes on with it. In steps: an app that answers nothing for a minute has gone away.
 async fn later(app: &mut App, ms: u64) {
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_millis(ms)).await;
-    tokio::time::resume();
-    app.pass(50).await;
+    let mut left = ms;
+    while left > 0 {
+        let step = left.min(10_000);
+        left -= step;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_millis(step)).await;
+        tokio::time::resume();
+        app.pass(50).await;
+    }
 }
 
 /// The server has this many messages about the deal, soon.
@@ -252,8 +257,13 @@ async fn a_yes_that_is_taken_back_at_once_never_reaches_the_server() {
 async fn the_end_of_the_call_sends_it_at_once() {
     let (relay, server) = world().await;
     let mut app = agree(&relay).await;
-    let state = json!({"type": "call.state", "call": app.record, "at_ms": app.at_ms(), "data": {"state": "ended", "checks": "on"}});
-    app.send(&state).await;
+    // As the app says it: everything as before, with the same file, and the recording is over.
+    let mut over = newest(&app, "call.state").expect("a state").clone();
+    assert_eq!(over["file_id"], "p_1");
+    over["state"] = json!("ended");
+    let over =
+        json!({"type": "call.state", "call": app.record, "at_ms": app.at_ms(), "data": over});
+    app.send(&over).await;
     let ended = Instant::now();
     has_saved(&server, 1).await;
     assert!(ended.elapsed() < Duration::from_secs(3));
