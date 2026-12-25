@@ -37,10 +37,21 @@ describe("the deal so far", () => {
     expect(plain(app.textContent)).toBe("Mobile appNot said yet");
   });
 
+  it("draws only what is said or read out in Nastaliq, and the window's own words in the letters of its menus", () => {
+    const urdu: Proof = { ...heard("them", "پانچ ہزار ٹھیک ہے۔"), quote_lang: "ur" } as Proof;
+    const agreed: Agreed = { ...sample("agreed.changed"), items: [item({ deal: { value: sar(5000), proof: [{ ...old, quote: "پانچ ہزار ٹھیک ہے۔", quote_lang: "ur" } as Proof] }, offer: { ...offer(sar(4000), "them"), proof: [urdu] } })] };
+    const { container } = render(<Deal agreed={agreed} lang="ur" name="James" readBack />);
+    const faces = (face: string) => [...new Set([...container.querySelectorAll(`[data-face="${face}"]`)].map(({ className }) => className.split(" ")[0]))].sort();
+    expect(faces("ur")).toEqual(["mdg-proof"]);
+    expect(faces("ar")).toEqual(expect.arrayContaining(["mdg", "mdg-state", "mdg-topic", "mdg-value"]));
+    // It is still Urdu for a screen reader.
+    expect([...container.querySelectorAll('[data-face="ar"]')].every((el) => el.closest("[lang]")?.getAttribute("lang") === "ur")).toBe(true);
+  });
+
   it("lets no name and no topic turn the value beside it round", () => {
     const turned = (text: string) => `\u2069\u202E${text}\u2066`;
-    const { container } = render(<Deal agreed={{ ...sample("agreed.changed"), items: [item({ offer: offer(sar(4000), "them") }, turned("Website"))] }} lang="en" name={turned("James")} />);
-    expect(container.textContent).toContain("Website");
+    const { container } = render(<Deal agreed={{ ...sample("agreed.changed"), items: [item({ offer: offer({ kind: "word", value: turned("Separate") }, "them") }, turned("Website"))] }} lang="en" name={turned("James")} />);
+    expect(container.textContent).toMatch(/Website.*Separate/);
     // What stays are our own two marks, one pair round the name.
     expect([...container.textContent!.matchAll(/[\u202A-\u202E\u2066-\u2069]/g)].map(([sign]) => sign.codePointAt(0)!.toString(16))).toEqual(["2068", "2069"]);
   });

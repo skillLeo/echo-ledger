@@ -1,7 +1,7 @@
 // The side panel's page "Agreed": the deal so far, point by point, with one state in words for each. Every press is given from outside;
 // a page that only follows the call gives none, and then nothing here speaks of a button.
 import type { ReactNode } from "react";
-import { langProps } from "../bidi";
+import { menuProps } from "../frame/menuText";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
 import type { Agreed } from "../store/events";
@@ -32,13 +32,13 @@ export const savedText = (time: string, lang: WindowLang, file?: string) => [wor
 
 export function Deal({ agreed, lang, name, file, digits, notAgreed, readBack = false, onRemove }: DealProps) {
   const points = agreed.items.map((item) => pointOf(item, lang, name));
-  if (!points.length) return <p className="mdg mdg-quiet" {...langProps(lang)}>{word("window.emptyAgreed", lang)}</p>;
+  if (!points.length) return <p className="mdg mdg-quiet" {...menuProps(lang)}>{word("window.emptyAgreed", lang)}</p>;
   const done = agreed.state === "agreed";
   const time = clockOf(agreed.agreed_at, lang);
   return (
-    <section className="mdg" aria-label={word("L.agTitle", lang)} {...langProps(lang)}>
+    <section className="mdg" aria-label={word("L.agTitle", lang)} {...menuProps(lang)}>
       <h2 className="mdg-title">{word("L.agTitle", lang)}</h2>
-      {notAgreed && agreed.state === "draft" && <p className="mdg-why"><FrameIcon name="warn" /><Said text={notAgreedText(notAgreed, lang, name)} lang={lang} digits={digits} /></p>}
+      {notAgreed && agreed.state === "draft" && <p className="mdg-why"><FrameIcon name="warn" /><Said text={notAgreedText(notAgreed, lang, name)} lang={lang} digits={digits} own /></p>}
       <ul className="mdg-points">
         {points.map(({ id, topic, parts }) => (
           <li key={id} className="mdg-point" data-parts={parts.length}>
@@ -53,11 +53,11 @@ export function Deal({ agreed, lang, name, file, digits, notAgreed, readBack = f
       </ul>
       {done && time && (
         <p className="mdg-quiet mdg-saved">
-          <Said text={savedText(time, lang, file)} lang={lang} digits={digits} />
-          {agreed.items.some(({ deal }) => heardByYou(deal?.proof)) && <Said className="mdg-by-you" text={word("agreed.heardByYou", lang)} lang={lang} />}
+          <Said text={savedText(time, lang, file)} lang={lang} digits={digits} own />
+          {agreed.items.some(({ deal }) => heardByYou(deal?.proof)) && <Said className="mdg-by-you" text={word("agreed.heardByYou", lang)} lang={lang} own />}
         </p>
       )}
-      {!done && readBack && <p className="mdg-quiet"><Said text={word("L.agNote", lang)} lang={lang} /></p>}
+      {!done && readBack && <p className="mdg-quiet"><Said text={word("L.agNote", lang)} lang={lang} own /></p>}
     </section>
   );
 }
@@ -70,12 +70,12 @@ function Part({ part, topic, lang, digits, quiet, end }: { part: PartOfPoint; to
     <div className="mdg-part" data-tone={part.tone}>
       <FrameIcon name={ICONS[part.tone]} />
       <span className="mdg-words">
-        {topic && <Said className="mdg-topic" text={topic} lang={lang} />}
-        {part.value !== undefined && <Said className="mdg-value" text={part.value} lang={lang} digits={digits} />}
+        {topic && <Said className="mdg-topic" text={topic} lang={lang} own />}
+        {part.value !== undefined && <Said className="mdg-value" text={part.value} lang={lang} digits={digits} own />}
         {said && <Said className="mdg-value" text={said.text} lang={said.lang} />}
         {!quiet && !said && part.proof?.quote && <Said className="mdg-proof" text={part.proof.quote.text} lang={part.proof.quote.lang} />}
       </span>
-      <Said className="mdg-state" text={part.state} lang={lang} digits={digits} />
+      <Said className="mdg-state" text={part.state} lang={lang} digits={digits} own />
       {end}
     </div>
   );

@@ -1,6 +1,6 @@
 // The whole tab "Agreed" of the side panel: the points, or the read back while one runs. What it shows follows from the newest message
 // alone, so a window that opens late shows the same.
-import { langProps } from "../bidi";
+import { menuProps } from "../frame/menuText";
 import { word } from "../words";
 import { Deal, savedText, type DealProps } from "./Deal";
 import { clockOf, nameOf, notAgreedText } from "./points";
@@ -23,7 +23,7 @@ function newsOf({ agreed, lang, name, file, notAgreed }: AgreedPanelProps): stri
 export const AgreedPanel = (props: AgreedPanelProps) => (
   <>
     {/* A screen reader says what changes in a place that was there before. The pages below come and go, so this one stays and tells it. */}
-    <p className="mdg-told" role="status" {...langProps(props.lang)}>{newsOf(props)}</p>
+    <p className="mdg-told" role="status" {...menuProps(props.lang)}>{newsOf(props)}</p>
     {props.agreed.state === "reading_back" || props.agreed.state === "waiting_them" || props.agreed.state === "waiting_me" ? <ReadBack {...props} /> : <Deal {...props} />}
   </>
 );

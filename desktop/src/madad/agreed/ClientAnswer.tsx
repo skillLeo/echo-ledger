@@ -1,6 +1,6 @@
 // What came back from the client's page. It says only what is known: somebody who had the link pressed a button (security D-15). Never a
 // name, and what was written there is text and nothing else (D-29).
-import { langProps } from "../bidi";
+import { menuProps } from "../frame/menuText";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { Act } from "../pages/Act";
@@ -39,16 +39,16 @@ export function ClientAnswer({ answer, lang, digits, onTakeBack, onSendAgain }: 
   const open = answer.state !== "taken_back" && answer.state !== "ended";
   const when = open && [word("agreed.pageVersion", lang, { n: answer.version }), dayOf(answer.at, lang, { short: true, year: true }), clockOf(answer.at, lang)].filter(Boolean).join(" · ");
   return (
-    <section className="mdg mdg-answer" data-tone={tone} {...langProps(lang)}>
-      <p className="mdg-answer-title" role="status"><FrameIcon name={icon} /><Said text={word(title, lang)} lang={lang} /></p>
+    <section className="mdg mdg-answer" data-tone={tone} {...menuProps(lang)}>
+      <p className="mdg-answer-title" role="status"><FrameIcon name={icon} /><Said text={word(title, lang)} lang={lang} own /></p>
       {answer.state === "different" && (
         <>
           {/* Whoever wrote it chose the language, so the letters decide. */}
           {answer.words.trim() && <Said as="p" className="mdg-their-words" text={answer.words} lang="" />}
-          <Said className="mdg-quiet" text={word("agreed.pageWrote", lang)} lang={lang} />
+          <Said className="mdg-quiet" text={word("agreed.pageWrote", lang)} lang={lang} own />
         </>
       )}
-      {when && <Said className="mdg-quiet" text={when} lang={lang} digits={digits} />}
+      {when && <Said className="mdg-quiet" text={when} lang={lang} digits={digits} own />}
       {((open && onTakeBack) || (!open && onSendAgain)) && (
         <div className="mdg-acts">
           {open && onTakeBack && <Act look="quiet" onPress={onTakeBack}>{word("agreed.takeBack", lang)}</Act>}

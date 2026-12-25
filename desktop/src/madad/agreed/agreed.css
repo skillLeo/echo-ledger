@@ -85,8 +85,8 @@
 /* Written by somebody else: as typed, with its own line ends. */
 .mdg .mdg-their-words { overflow-wrap: anywhere; white-space: pre-wrap; }
 
-/* Nastaliq stands higher than its size says. */
-:is(.mdg, .mdg-tiles) [data-face="ur"], .mdg[data-face="ur"] { line-height: 1.95; }
+/* What was said, or is to be read out, stands in Nastaliq, which is higher than its size says. */
+:is(.mdg, .mdg-tiles) [data-face="ur"] { line-height: 1.95; }
 .mdg .mdg-sentence[data-face="ur"] { line-height: 2; }
 
 .mdg-picture { display: block; max-inline-size: 100%; block-size: auto; border: var(--mdg-line); border-radius: var(--el-radius-lg); }
