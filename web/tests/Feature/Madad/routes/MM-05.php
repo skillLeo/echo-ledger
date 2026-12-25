@@ -17,5 +17,5 @@ return [
         'mixes' => fn (Device $owner, Device $stranger): array => [$pack($call($owner), $file($stranger)), $pack($call($stranger), $file($owner))]],
     'api.madad.files.before' => ['method' => 'GET', 'flag' => 'md_window', ...$ofFile('before')],
     'api.madad.files.where' => ['method' => 'GET', 'flag' => ['md_window', 'md_people'], ...$ofFile('where')],
-    'api.madad.files.where.save' => ['method' => 'PUT', 'flag' => ['md_window', 'md_people'], ...$ofFile('where', ['body' => ['country' => 'PK', 'city' => 'karachi']])],
+    'api.madad.files.where.save' => ['method' => 'PUT', 'flag' => ['md_window', 'md_people'], ...$ofFile('where', ['body' => ['country' => 'PK', 'city' => 'karachi']]), 'right' => 'sessions:write'],
 ];

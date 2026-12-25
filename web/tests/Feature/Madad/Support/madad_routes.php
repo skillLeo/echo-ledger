@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
+use App\Http\Middleware\EnsureCanRecord;
 use App\Http\Middleware\MadadPublicPage;
 use App\Models\Device;
 use App\Models\Workspace;
@@ -11,6 +13,7 @@ use App\Services\Workspaces\Workspaces;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Routing\Route as RouteDefinition;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
@@ -153,6 +156,9 @@ function madadOneRouteFaults(RouteDefinition $route, string $kind, ?array $case)
     }
     if ($kind === 'api' && $rights === []) {
         $faults[] = 'names no right (abilities:…)';
+    }
+    if ($kind === 'api' && ! in_array('GET', $route->methods(), true) && ($rights !== ['sessions:write'] || preg_grep('/^'.preg_quote(EnsureCanRecord::class, '/').'(:|$)/', $locks) === [])) {
+        $faults[] = 'changes something, so it needs abilities:sessions:write and EnsureCanRecord (a viewer may not)';
     }
     if ($case === null) {
         $faults[] = 'has no case in tests/Feature/Madad/routes';
@@ -340,6 +346,14 @@ function madadPersonFaults(TestCase $test, Closure $api, bool $isApp, string $na
         }
     }
     $owner->setAttribute('workspace_id', $home);
+    if ($isApp && $case['method'] !== 'GET') {
+        // Somebody made it, and may only look at things in this workspace since.
+        $role = DB::table('workspace_user')->where(['workspace_id' => $home, 'user_id' => $owner->user_id]);
+        $before = $role->value('role');
+        $role->update(['role' => WorkspaceRole::Viewer->value]);
+        $check('the owner as a viewer', $as($owner), 403);
+        $role->update(['role' => $before]);
+    }
     foreach ($mixes as $n => $mix) {
         $check('the owner with things that do not belong together ('.($n + 1).')', $as($owner, $mix), 404);
     }

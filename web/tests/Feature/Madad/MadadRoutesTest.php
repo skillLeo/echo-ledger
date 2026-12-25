@@ -35,6 +35,7 @@ afterEach(function (): void {
 
 const MADAD_API = <<<'PHP'
     <?php
+    use App\Http\Middleware\EnsureCanRecord;
     use App\Http\Middleware\EnsureMadadOpen;
     use App\Models\CaptureSession;
     use Illuminate\Http\Request;
@@ -43,13 +44,13 @@ const MADAD_API = <<<'PHP'
     Route::middleware(['abilities:library:read', EnsureMadadOpen::class.':md_window'])->group(function (): void {
         Route::get('/notes', fn (Request $request) => ['data' => CaptureSession::query()->where('user_id', $request->user()->user_id)->pluck('title')])->name('notes');
         Route::get('/notes/{id}', fn (Request $request, string $id) => ['id' => CaptureSession::query()->where('user_id', $request->user()->user_id)->findOrFail($id)->id])->name('notes.show');
-        Route::post('/notes/{id}/links', function (Request $request, string $id) {
-            $mine = CaptureSession::query()->where('user_id', $request->user()->user_id);
-            $note = (clone $mine)->findOrFail($id);
-
-            return ['id' => $note->id, 'other' => $mine->findOrFail($request->json('note_id'))->id];
-        })->name('notes.link');
     });
+    Route::post('/notes/{id}/links', function (Request $request, string $id) {
+        $mine = CaptureSession::query()->where('user_id', $request->user()->user_id);
+        $note = (clone $mine)->findOrFail($id);
+
+        return ['id' => $note->id, 'other' => $mine->findOrFail($request->json('note_id'))->id];
+    })->middleware(['abilities:sessions:write', EnsureMadadOpen::class.':md_window', EnsureCanRecord::class.':ownContent'])->name('notes.link');
     PHP;
 
 const MADAD_WEB = <<<'PHP'
@@ -108,7 +109,7 @@ const MADAD_CASES = <<<'PHP'
             'make' => fn (Device $owner) => ['uri' => '/api/madad/notes', 'secret' => $note($owner)->title]],
         'api.madad.notes.show' => ['method' => 'GET', 'right' => 'library:read', 'flag' => 'md_window', 'answer' => 200,
             'make' => fn (Device $owner) => ['uri' => '/api/madad/notes/'.$note($owner)->id]],
-        'api.madad.notes.link' => ['method' => 'POST', 'right' => 'library:read', 'flag' => 'md_window', 'answer' => 200,
+        'api.madad.notes.link' => ['method' => 'POST', 'right' => 'sessions:write', 'flag' => 'md_window', 'answer' => 200,
             'make' => fn (Device $owner) => ['uri' => '/api/madad/notes/'.$note($owner)->id.'/links', 'body' => ['note_id' => $note($owner)->id]],
             'mixes' => fn (Device $owner, Device $stranger) => [['uri' => '/api/madad/notes/'.$note($owner)->id.'/links', 'body' => ['note_id' => $note($stranger)->id]]]],
         'madad.notes.show' => ['method' => 'GET', 'flag' => 'md_window', 'answer' => 200,
@@ -275,6 +276,10 @@ it('fails for an address without a case, a lock, a right or a name', function (a
         'madad.notes.show: stands without the lock App\Http\Middleware\EnsureMadadOpen'],
     'an app address with no right' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, "'abilities:library:read', ", '')], 'api.madad.notes: names no right (abilities:…)'],
     'another right than its case says' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, 'abilities:library:read', 'abilities:config:read')], 'api.madad.notes: needs config:read, its case says library:read'],
+    'a change with the right to read' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, 'abilities:sessions:write', 'abilities:library:read')],
+        'api.madad.notes.link: changes something, so it needs abilities:sessions:write and EnsureCanRecord (a viewer may not)'],
+    'a change that asks nothing about the role' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, ", EnsureCanRecord::class.':ownContent'", '')],
+        'api.madad.notes.link: changes something, so it needs abilities:sessions:write and EnsureCanRecord (a viewer may not)'],
     'a list that has an id in its address' => [['cases/ZZ-01.php' => madadMistake(MADAD_CASES, "'madad.notes.show' => [", "'madad.notes.show' => ['list' => true, ")],
         'madad.notes.show: names a thing in its address, so others get 404 and its case is no list'],
     'no name' => [['routes/ZZ-01.web.php' => madadMistake(MADAD_WEB, "->name('notes.show')", '')], 'madad/notes/{id}: has no name'],
@@ -376,6 +381,7 @@ it('fails for an address that answers the wrong person', function (array $files,
         "api.madad.notes: another person of the workspace reads what is the owner's"],
     'a second thing nobody checks' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, "\$mine->findOrFail(\$request->json('note_id'))->id", "\$request->json('note_id')")],
         'api.madad.notes.link: the owner with things that do not belong together (1) gets 200, not 404'],
+    'a change by somebody who may only look' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, ", EnsureCanRecord::class.':ownContent'", '')], 'api.madad.notes.link: the owner as a viewer gets 200, not 403'],
     'two things and no mixes' => [['cases/ZZ-01.php' => madadMistake(MADAD_CASES, "'mixes' => fn (Device \$owner, Device \$stranger) => [['uri' => '/api/madad/", "'left out' => fn (Device \$owner, Device \$stranger) => [['uri' => '/api/madad/")],
         'api.madad.notes.link: names more than one thing, so its case needs mixes: one of the owner\'s, one of another\'s'],
     'a list that is sent an id' => [['cases/ZZ-01.php' => madadMistake(MADAD_CASES, "['uri' => '/api/madad/notes', ", "['uri' => '/api/madad/notes', 'body' => ['note_id' => \$note(\$owner)->id], ")],

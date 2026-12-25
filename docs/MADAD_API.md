@@ -50,7 +50,9 @@ A new public file is a decision: its name goes into `MADAD_PUBLIC_FILES` in `Mad
 A card changes only its own files and its own lines, so two cards never meet:
 
 1. `web/routes/madad/<card>.api.php` (or `.web.php`, `.relay.php`, `.public.php`): paths and names without the prefix, as the
-   door adds it. One method for each address. Every app address names its right: `abilities:library:read`.
+   door adds it. One method for each address. Every app address names its right: `abilities:library:read` for one that only
+   reads. One that changes something needs `abilities:sessions:write` and `EnsureCanRecord::class.':ownContent'`, as today's
+   project addresses do: a viewer of a workspace opens things there and changes nothing.
 2. The card's flag. An app's address and a page add `EnsureMadadOpen::class.':md_window'`, which answers 404 while the flag
    is off for the person asking (`:gt_captions,md_window` opens for any one of them). The relay's and the public addresses
    have nobody signed in, so the card asks `InterfaceFlags::active()` for the person whose call or link it is, and answers
@@ -68,6 +70,7 @@ name used twice. It then calls each address:
 |---|---|---|---|
 | Nobody | 401 | 401 | 401 |
 | The owner with every right but the one it needs | 403 | | |
+| The owner once they are a viewer there, for a change | 403 | | |
 | A device's token | | | 401 |
 | Another person of the same workspace | 404 | 404 | |
 | Another workspace | 404 | 404 | |
@@ -212,7 +215,8 @@ said it with one tap. For the page before a call and the person's page: flag `md
 
 ### `PUT /api/madad/files/{file}/where`
 
-The answer. The same flags, right and `404`. It answers with `where`, `where_guess` and `where_ask`.
+The answer. The same flags and `404`; right `sessions:write`, and a viewer of the workspace gets `403 not_allowed`. It answers
+with `where`, `where_guess` and `where_ask`.
 
 - `{"country": "PK", "city": "karachi"}`, or `{"country": "PK"}` when the city is not in the list.
 - `{"country": null}`: Skip, or the answer is taken away. The question does not come back by itself; on the person's page our
