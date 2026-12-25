@@ -26,21 +26,29 @@ impl SoundTime {
 
     /// A piece of the given sound goes to nobody. It comes after `waiting` bytes that are still to be sent.
     pub fn left_out(&mut self, waiting: usize, bytes: usize) {
-        self.moves(self.sent + waiting as u64, bytes as i64);
+        let at = self.sent + waiting as u64;
+        // Cut from the front of what waits, it brings every place behind it that much nearer.
+        let behind = self.ahead.partition_point(|(place, _)| *place <= at);
+        for (place, ahead) in &mut self.ahead[behind..] {
+            *place = place.saturating_sub(bytes as u64).max(at);
+            *ahead += bytes as i64;
+        }
+        self.moves(behind, at, bytes as i64);
     }
 
     /// Silence that nobody gave went to the engine.
     pub fn added(&mut self, bytes: usize) {
         self.sent += bytes as u64;
-        self.moves(self.sent, -(bytes as i64));
+        self.moves(self.ahead.len(), self.sent, -(bytes as i64));
     }
 
-    fn moves(&mut self, at: u64, by: i64) {
-        match self.ahead.last_mut() {
+    /// From `at` on the given sound is `by` further ahead; `before`: how many places stand before or at it.
+    fn moves(&mut self, before: usize, at: u64, by: i64) {
+        match self.ahead[..before].last_mut() {
             Some((last, ahead)) if *last == at => *ahead += by,
             last => {
                 let ahead = last.map_or(0, |(_, ahead)| *ahead) + by;
-                self.ahead.push((at, ahead));
+                self.ahead.insert(before, (at, ahead));
             }
         }
     }
@@ -115,6 +123,28 @@ mod tests {
         }
         sound.sent(SECOND);
         assert_eq!((times(&sound, 0, 200), times(&sound, 700, 900)), ((2_000, 2_200), (2_700, 2_900)));
+    }
+
+    #[test]
+    fn a_cut_from_the_front_brings_the_gap_behind_it_nearer() {
+        // Captions off for ten seconds while the start takes long, and on again: only the last second is kept.
+        let mut sound = SoundTime::default();
+        sound.left_out(SECOND, 10 * SECOND);
+        for _ in 0..50 {
+            sound.left_out(0, PACKET);
+        }
+        sound.sent(2 * SECOND);
+        assert_eq!(times(&sound, 100, 300), (600, 800), "said before the gap");
+        assert_eq!(times(&sound, 700, 900), (11_200, 11_400), "said after it");
+
+        // The cut goes past the gap's place: everything kept was said after it.
+        let mut sound = SoundTime::default();
+        sound.left_out(SECOND, 10 * SECOND);
+        for _ in 0..150 {
+            sound.left_out(0, PACKET);
+        }
+        sound.sent(SECOND);
+        assert_eq!((times(&sound, 0, 200), times(&sound, 700, 900)), ((11_500, 11_700), (12_200, 12_400)));
     }
 
     #[test]
