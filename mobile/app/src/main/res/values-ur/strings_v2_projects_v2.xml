@@ -24,8 +24,6 @@
     <string name="v2_pj_icon">آئیکن</string>
     <string name="v2_pj_icon_initials">ابتدائی حروف</string>
     <string name="v2_pj_description">یہ پروجیکٹ کیا ہے؟ (اختیاری)</string>
-    <string name="v2_pj_c_indigo">گہرا نیلا</string>
-    <string name="v2_pj_c_purple">جامنی</string>
     <!-- The redesigned New project (projects_v2): the desktop's and the website's words. -->
     <string name="v2_pj_name_needed">پروجیکٹ کو نام دیں۔</string>
     <string name="v2_pj_what">یہ پروجیکٹ کیا ہے؟</string>
@@ -33,4 +31,6 @@
     <string name="v2_pj_auto_file">ان کی کالز خود یہاں آئیں</string>
     <string name="v2_pj_auto_file_hint">کسی رابطے کا نمبر یا ای میل: ان کی کالز خود اس پروجیکٹ میں چلی جائیں گی۔</string>
     <string name="v2_pj_create">پروجیکٹ بنائیں</string>
+    <string name="v2_pj_c_indigo">گہرا نیلا</string>
+    <string name="v2_pj_c_purple">جامنی</string>
 </resources>
