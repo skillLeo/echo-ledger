@@ -13,7 +13,7 @@ use checks::{A_MOMENT, World, james, price, say_price, state, total_of, with_fil
 use hearing::{App, number, ticket};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
-use tokio::time::Instant;
+use tokio::time::{Instant, sleep};
 
 const KEEP: &str = "For the website we agreed on 5,000 riyals. Shall we stay with that?\nاتفقنا على 5,000 ريال للموقع. هل نبقى على اتفاقنا؟";
 const FINE: &str = "I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟";
@@ -215,6 +215,8 @@ async fn a_new_connection_is_told_the_sentence_again() {
     world.sentences(|_| Some(KEEP.into()));
     let (app, card, say) = with_a_sentence(&world).await;
     drop(app);
+    // A call opens one connection in a second.
+    sleep(Duration::from_millis(1_100)).await;
     let mut app = world.relay.open(&number(2, james())).await.expect("a place");
     assert_eq!(app.next().await["type"], "ready");
     app.say("call.state", state(Some("p_james"))).await;
