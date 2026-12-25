@@ -240,15 +240,21 @@ class PopplerTool
         $process->setTimeout(max(0.1, min($seconds, self::TIMEOUT)));
         $answer = '';
         $said = '';
+        $full = false;
         try {
             $process->disableOutput();
-            $code = $process->run(function (string $type, string $data) use (&$answer, &$said): void {
+            $code = $process->run(function (string $type, string $data) use (&$answer, &$said, &$full): void {
+                // What is still in the pipe when a program is stopped comes here too.
+                if ($full) {
+                    return;
+                }
                 if ($type === Process::ERR) {
                     $said = substr($said.$data, 0, 4096);
 
                     return;
                 }
                 if (strlen($answer) + strlen($data) > self::MAX_ANSWER) {
+                    $full = true;
                     throw new OverflowException('The program answered too much.');
                 }
                 $answer .= $data;

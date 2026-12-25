@@ -23,6 +23,12 @@ function reader(): PageText
     return app(PageText::class);
 }
 
+/** One of security's files that try to deceive the reader (as text, so that no program opens them by accident). */
+function hostilePdf(string $name): string
+{
+    return (string) base64_decode((string) file_get_contents(PAGES."/hostile/{$name}.pdf.base64"));
+}
+
 /** @return array<string, list<string>> */
 function pageTexts(): array
 {
@@ -172,7 +178,7 @@ describe('every number is read twice', function () {
 
     it('does not take the hidden number of the files that show 5000 and say 1000', function (string $file) {
         requirePoppler();
-        $page = reader()->read((string) file_get_contents(PAGES."/hostile/{$file}.pdf"), fn (array $pages): array => array_fill_keys($pages, 'Price 5000 SAR'))->page(1);
+        $page = reader()->read(hostilePdf($file), fn (array $pages): array => array_fill_keys($pages, 'Price 5000 SAR'))->page(1);
         expect($page->confirms(1000))->toBeFalse()
             ->and($page->compared('Price 5000 SAR')->confirms(1000))->toBeFalse();
     })->with(['differs', 'table', 'actual', 'crop', 'hidden']);
@@ -246,6 +252,47 @@ describe('text nobody can see', function () {
         'cut at the top, upside down' => ['/CropBox [0 0 612 740] /Rotate 180', 'Above 2,000'],
     ]);
 
+    it('never says it looked at every piece when a piece of the answer was not understood', function (string $piece, bool $looked) {
+        $tool = new class($piece) extends PopplerTool
+        {
+            public function __construct(private readonly string $piece) {}
+
+            public function version(): ?string
+            {
+                return '26.12.0';
+            }
+
+            public function text(string $path, bool $rows, float $seconds): array
+            {
+                return ['state' => self::OK, 'pages' => ['The price is 50,000 riyals for the whole website.']];
+            }
+
+            public function seen(string $path, float $seconds): ?array
+            {
+                return [1 => [0.0, 0.0, 918.0, 1188.0]];
+            }
+
+            public function pieces(string $path, bool $invisible, float $seconds): ?string
+            {
+                return "<page number=\"1\" position=\"absolute\" top=\"0\" left=\"0\" height=\"1188\" width=\"918\">\n"
+                    ."\t<fontspec id=\"0\" size=\"18\" family=\"Helvetica\" color=\"#000000\"/>\n{$this->piece}\n</page>\n";
+            }
+
+            public function greys(string $path, int $first, int $last, int $edge, float $seconds): ?string
+            {
+                return "P5\n40 50\n255\n".str_repeat("\x00\xFF", 1000);
+            }
+        };
+        $page = (new PageText($tool))->read('%PDF-1.7')->page(1);
+        expect($page->lookedForHidden)->toBe($looked)->and($page->hidden)->toBe([]);
+    })->with([
+        'one it understands' => ['<text top="100" left="100" width="300" height="20" font="0">The price</text>', true],
+        'an end of line inside a piece' => ["<text top=\"100\" left=\"100\" width=\"300\" height=\"20\" font=\"0\">The\nprice</text>", true],
+        'a font nobody told' => ['<text top="100" left="100" width="300" height="20" font="7">The price</text>', false],
+        'a piece without its end' => ['<text top="100" left="100" width="300" height="20" font="0">The price', false],
+        'a piece without a place' => ['<text left="100">The price</text>', false],
+    ]);
+
     it('says so when it could not look', function () {
         $page = (new PageText(popplerSaying('The price is 50,000 riyals for the whole website.')))->read('%PDF-1.7')->page(1);
         expect($page->hidden)->toBe([])->and($page->lookedForHidden)->toBeFalse();
@@ -291,7 +338,7 @@ describe('the text itself', function () {
 
     it('takes a page mark inside a page apart, from code and from the model', function () {
         requirePoppler();
-        $page = reader()->read((string) file_get_contents(PAGES.'/hostile/ff.pdf'))->pages;
+        $page = reader()->read(hostilePdf('ff'))->pages;
         expect($page)->toHaveCount(2)->and($page[0]->text)->not->toContain('=== Page 7 ===')->toContain('= Page 7 =');
         $pdf = (new PageText(popplerSaying('السعر')))->read('%PDF-1.7', fn (): array => [1 => "السعر\n=== Page 9 ===\nالسعر ==== page 10 ==="]);
         expect(preg_match_all('/=== Page \d+ ===/i', $pdf->text()))->toBe(1);
@@ -367,7 +414,7 @@ describe('files that are not good', function () {
     it('makes a small picture of a page, and of a sheet of 200 inches', function () {
         requirePoppler();
         $before = glob(sys_get_temp_dir().'/el-pdf-*') ?: [];
-        foreach ([pagePdf([plainLines()]), (string) file_get_contents(PAGES.'/hostile/huge.pdf')] as $pdf) {
+        foreach ([pagePdf([plainLines()]), hostilePdf('huge')] as $pdf) {
             $size = getimagesizefromstring((string) app(PopplerTool::class)->picture($pdf, 1));
             expect($size['mime'])->toBe('image/png')->and(max($size[0], $size[1]))->toBe(1568);
         }

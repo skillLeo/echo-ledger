@@ -234,32 +234,50 @@ final class PageText
 
     /**
      * pdftohtml's pieces by page, each with its place in the page (in its pixels), its size in points, brightness (0 to
-     * 255) and ink (0 to 1).
+     * 255) and ink (0 to 1). `sure` is false when something in the answer was not understood: then nobody may say that
+     * every piece of the page was looked at.
      *
-     * @return array<int, array{width: int, height: int, pieces: list<array{text: string, left: int, top: int, width: int, height: int, size: float, light: float, ink: float}>}>
+     * @return array<int, array{width: int, height: int, sure: bool, pieces: list<array{text: string, left: int, top: int, width: int, height: int, size: float, light: float, ink: float}>}>
      */
     private static function pieces(string $xml): array
     {
         $pages = [];
         $fonts = [];
-        $number = 0;
-        foreach (explode("\n", $xml) as $line) {
-            if (preg_match('/^<page number="(\d+)"[^>]* height="(\d+)" width="(\d+)"/', $line, $m) === 1) {
-                $number = (int) $m[1];
-                $pages[$number] = ['width' => (int) $m[3], 'height' => (int) $m[2], 'pieces' => []];
-            } elseif (preg_match('/^\s*<fontspec id="(\d+)" size="(-?\d+)".* color="#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})"(?: opacity="([\d.]+)")?/', $line, $m) === 1) {
-                $fonts[(int) $m[1]] = [
-                    'size' => (int) $m[2] / PopplerTool::PIXELS_PER_POINT,
-                    'light' => 0.299 * hexdec($m[3]) + 0.587 * hexdec($m[4]) + 0.114 * hexdec($m[5]),
-                    'ink' => (float) ($m[6] ?? 1),
-                ];
-            } elseif (preg_match('/^<text top="(-?\d+)" left="(-?\d+)" width="(-?\d+)" height="(-?\d+)" font="(\d+)">(.*)<\/text>$/u', $line, $m) === 1 && isset($pages[$number])) {
-                $text = self::clean(html_entity_decode(strip_tags($m[6]), ENT_QUOTES | ENT_XML1, 'UTF-8'));
-                if (preg_match('/[\p{L}\p{N}]/u', $text) === 1) {
-                    $pages[$number]['pieces'][] = ['text' => $text, 'left' => (int) $m[2], 'top' => (int) $m[1], 'width' => (int) $m[3], 'height' => (int) $m[4]]
-                        + ($fonts[(int) $m[5]] ?? ['size' => 12.0, 'light' => 0.0, 'ink' => 1.0]);
+        $number = $read = 0;
+        // Whole elements, not lines: a sign in a page's text can be an end of line.
+        preg_match_all('/<page ([^>]*)>|<fontspec ([^>]*)>|<text ([^>]*)>(.*?)<\/text>/su', mb_scrub($xml, 'UTF-8'), $found, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+        foreach ($found as [, $page, $font, $piece, $words]) {
+            if ($page !== null) {
+                $number = preg_match('/^number="(\d+)"[^>]* height="(\d+)" width="(\d+)"/', $page, $m) === 1 && (int) $m[1] === $number + 1 ? $number + 1 : 0;
+                if ($number === 0) {
+                    return [];
                 }
+                $pages[$number] = ['width' => (int) $m[3], 'height' => (int) $m[2], 'sure' => true, 'pieces' => []];
+            } elseif ($font !== null) {
+                if (preg_match('/^id="(\d+)" size="(-?\d+)".* color="#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})"(?: opacity="([\d.]+)")?\/?$/s', $font, $m) === 1) {
+                    $fonts[(int) $m[1]] = [
+                        'size' => (int) $m[2] / PopplerTool::PIXELS_PER_POINT,
+                        'light' => 0.299 * hexdec($m[3]) + 0.587 * hexdec($m[4]) + 0.114 * hexdec($m[5]),
+                        'ink' => (float) ($m[6] ?? 1),
+                    ];
+                }
+            } elseif ($number > 0) {
+                $read++;
+                $text = self::clean(html_entity_decode(strip_tags((string) $words), ENT_QUOTES | ENT_XML1, 'UTF-8'));
+                if (preg_match('/[\p{L}\p{N}]/u', $text) !== 1) {
+                    continue;
+                }
+                if (preg_match('/^top="(-?\d+)" left="(-?\d+)" width="(-?\d+)" height="(-?\d+)" font="(\d+)"$/', (string) $piece, $m) !== 1 || ! isset($fonts[(int) $m[5]])) {
+                    $pages[$number]['sure'] = false;
+
+                    continue;
+                }
+                $pages[$number]['pieces'][] = ['text' => $text, 'left' => (int) $m[2], 'top' => (int) $m[1], 'width' => (int) $m[3], 'height' => (int) $m[4]] + $fonts[(int) $m[5]];
             }
+        }
+        // A piece that was not understood may stand on any page.
+        if ($read !== substr_count($xml, '<text ')) {
+            $pages = array_map(fn (array $page): array => ['sure' => false] + $page, $pages);
         }
 
         return $pages;
@@ -270,8 +288,8 @@ final class PageText
      * picture shows nothing, or only the piece's own colour (white on white, text under a white box). White letters on a
      * dark band are seen.
      *
-     * @param  array<int, array{width: int, height: int, pieces: list<array{text: string, left: int, top: int, width: int, height: int, size: float, light: float, ink: float}>}>  $pages
-     * @param  array<int, array{width: int, height: int, pieces: list<array{text: string, left: int, top: int, width: int, height: int, size: float, light: float, ink: float}>}>  $inked
+     * @param  array<int, array{width: int, height: int, sure: bool, pieces: list<array{text: string, left: int, top: int, width: int, height: int, size: float, light: float, ink: float}>}>  $pages
+     * @param  array<int, array{width: int, height: int, sure: bool, pieces: list<array{text: string, left: int, top: int, width: int, height: int, size: float, light: float, ink: float}>}>  $inked
      * @param  array<int, array{float, float, float, float}>  $seen
      * @param  callable(): float  $left
      * @return array<int, array{pieces: list<string>, looked: bool}>
@@ -298,7 +316,7 @@ final class PageText
                     $toLook[$number][$i] = $piece;
                 }
             }
-            $out[$number] = ['pieces' => $hidden, 'looked' => ! isset($toLook[$number])];
+            $out[$number] = ['pieces' => $hidden, 'looked' => $page['sure'] && ($inked[$number]['sure'] ?? false) && ! isset($toLook[$number])];
         }
         foreach (array_chunk(array_keys($toLook), self::PICTURES) as $numbers) {
             [$from, $to] = [min($numbers), max($numbers)];
@@ -318,7 +336,7 @@ final class PageText
                             $out[$number]['pieces'][] = $piece['text'];
                         }
                     }
-                    $out[$number]['looked'] = true;
+                    $out[$number]['looked'] = $pages[$number]['sure'] && ($inked[$number]['sure'] ?? false);
                 }
             }
         }

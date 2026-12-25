@@ -45,7 +45,7 @@ final class SheetText
 
     private const SECONDS = 8;
 
-    /** Smaller letters (in points) are not for a person to read; a difference in brightness (of 255) that an eye sees. */
+    /** Smaller letters (in points) are not for a person to read; a difference in red, green or blue (of 255) that an eye sees. */
     private const TINY = 3.0;
 
     private const CONTRAST = 20;
@@ -55,6 +55,22 @@ final class SheetText
         'http://schemas.openxmlformats.org/spreadsheetml/2006/main', 'http://purl.oclc.org/ooxml/spreadsheetml/main',
         'http://schemas.openxmlformats.org/package/2006/relationships',
     ];
+
+    /** The colours of a theme are drawings' own. */
+    private const DRAWN = ['http://schemas.openxmlformats.org/drawingml/2006/main', 'http://purl.oclc.org/ooxml/drawingml/main'];
+
+    private const BLACK = [0.0, 0.0, 0.0];
+
+    private const WHITE = [255.0, 255.0, 255.0];
+
+    /** Excel's 56 numbered colours; the first is number 8 in a file, and "Color 1" in a format. */
+    private const PALETTE = '000000FFFFFFFF000000FF000000FFFFFF00FF00FF00FFFF800000008000000080808000800080008080C0C0C08080809999FF993366FFFFCCCCFFFF660066FF80800066CCCCCCFF'
+        .'000080FF00FFFFFF0000FFFF8000808000000080800000FF00CCFFCCFFFFCCFFCCFFFF9999CCFFFF99CCCC99FFFFCC993366FF33CCCC99CC00FFCC00FF9900FF6600666699969696003366339966003300333300993300993366333399333333';
+
+    private const NAMED = ['black' => 1, 'white' => 2, 'red' => 3, 'green' => 4, 'blue' => 5, 'yellow' => 6, 'magenta' => 7, 'cyan' => 8];
+
+    /** A theme's colours in the order cells count them. */
+    private const THEME = ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
 
     private const LINKS = ['http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'http://purl.oclc.org/ooxml/officeDocument/relationships'];
 
@@ -68,18 +84,31 @@ final class SheetText
 
     private int $words = 0;
 
-    /** @var list<array{text: string, pale: bool}> */
+    /** @var list<array{text: string, inks: list<array{float, float, float}|null>, tiny: bool}> */
     private array $strings = [];
 
-    /** @var list<array{code: string|null, ink: float|null, paper: float|null, tiny: bool}> */
+    /** @var list<array{code: string|null, ink: array{float, float, float}|null, paper: array{float, float, float}|null, tiny: bool}> */
     private array $styles = [];
+
+    /** @var array<int, array{float, float, float}> the file's theme, by its number in a cell */
+    private array $theme = [self::WHITE, self::BLACK];
+
+    /** @var array<int, array{float, float, float}> the numbered colours */
+    private array $palette = [];
 
     private bool $since1904 = false;
 
     /** Excel works every formula out again when it opens the file: what stands there may be old, or never was true. */
     private bool $worksOut = false;
 
-    private function __construct() {}
+    private function __construct()
+    {
+        foreach (str_split(self::PALETTE, 6) as $i => $colour) {
+            $this->palette[$i + 8] = self::hex($colour);
+        }
+        // 0 to 7 are the first eight again; 64 and 65 are the letters' and the paper's own.
+        $this->palette += array_combine(range(0, 7), array_slice($this->palette, 0, 8)) + [64 => self::BLACK, 65 => self::WHITE];
+    }
 
     public static function read(string $bytes): SheetFile
     {
@@ -121,6 +150,13 @@ final class SheetText
         return trim((string) preg_replace('/={2,}(\s*(?:Page|Sheet)\b)/iu', '=$1', $text));
     }
 
+    private function inTime(): void
+    {
+        if (microtime(true) > $this->end) {
+            self::stop(PopplerTool::TOO_SLOW);
+        }
+    }
+
     private static function stop(string $state): never
     {
         throw new UnexpectedValueException($state);
@@ -149,18 +185,23 @@ final class SheetText
                     : ['name' => $name, 'part' => $link['part'], 'hidden' => ! in_array($xml->getAttribute('state'), [null, '', 'visible'], true)];
             }
         }
-        foreach ($links as $link) {
-            if ($link['type'] === 'sharedStrings') {
-                $this->strings = $this->strings($link['part']);
-            } elseif ($link['type'] === 'styles') {
-                $this->styles = $this->styles($link['part']);
+        // In this order: styles count the theme's colours, and words the styles' own numbered ones.
+        foreach (['theme', 'styles', 'sharedStrings'] as $type) {
+            foreach ($links as $link) {
+                if ($link['type'] === $type) {
+                    match ($type) {
+                        'theme' => $this->theme($link['part']),
+                        'styles' => $this->styles = $this->styles($link['part']),
+                        'sharedStrings' => $this->strings = $this->strings($link['part']),
+                    };
+                }
             }
         }
         $cells = [];
         foreach (array_filter($sheets) as $sheet) {
             foreach ($this->sheet($sheet['part'], $sheet['hidden']) as $row => $columns) {
                 foreach ($columns as $column => $cell) {
-                    $cells[] = new SheetCell($sheet['name'], self::letters($column).$row, $cell['kind'], $cell['text'], $cell['value'], $cell['exact'], $cell['hidden']);
+                    $cells[] = new SheetCell($sheet['name'], self::columnName($column).$row, $cell['kind'], $cell['text'], $cell['value'], $cell['exact'], $cell['hidden']);
                 }
             }
         }
@@ -189,9 +230,10 @@ final class SheetText
     /**
      * The elements of a part in their order, each with the name of the one around it.
      *
+     * @param  list<string>  $own  what the part is written in
      * @return Generator<string, XMLReader>
      */
-    private function elements(string $part): Generator
+    private function elements(string $part, array $own = self::OWN): Generator
     {
         $xml = $part === '' ? false : XMLReader::XML($part, null, LIBXML_NONET | LIBXML_COMPACT);
         if (! $xml instanceof XMLReader) {
@@ -204,11 +246,11 @@ final class SheetText
             if ($xml->nodeType === XMLReader::DOC_TYPE) {
                 self::stop(PopplerTool::BROKEN);
             }
-            if ($n % 1000 === 0 && microtime(true) > $this->end) {
-                self::stop(PopplerTool::TOO_SLOW);
+            if ($n % 500 === 0) {
+                $this->inTime();
             }
             if ($xml->nodeType === XMLReader::ELEMENT) {
-                if (! in_array($xml->namespaceURI, self::OWN, true)) {
+                if (! in_array($xml->namespaceURI, $own, true)) {
                     $more = $xml->next();
 
                     continue;
@@ -253,9 +295,9 @@ final class SheetText
     }
 
     /**
-     * The words that cells share.
+     * The words that cells share, each as one line (once here, not for each cell that has them).
      *
-     * @return list<array{text: string, pale: bool}>
+     * @return list<array{text: string, inks: list<array{float, float, float}|null>, tiny: bool}>
      */
     private function strings(string $name): array
     {
@@ -266,79 +308,166 @@ final class SheetText
                 if (++$at === self::STRINGS) {
                     self::stop(self::TOO_LARGE);
                 }
-                $strings[$at] = ['text' => '', 'pale' => false];
+                $strings[$at] = ['text' => '', 'inks' => [], 'tiny' => false];
             } elseif ($at >= 0 && $xml->localName === 't' && ($parent === 'si' || $parent === 'r')) {
                 // (rPh holds how a word is spoken: no part of it.)
                 $strings[$at]['text'] .= $xml->readString();
             } elseif ($at >= 0 && $parent === 'rPr') {
-                $strings[$at]['pale'] = $strings[$at]['pale'] || self::pale($xml);
+                $this->letters($xml, $strings[$at]);
+            }
+        }
+        foreach ($strings as $i => $string) {
+            $strings[$i]['text'] = self::words($string['text']);
+            if ($i % 500 === 0) {
+                $this->inTime();
             }
         }
 
         return $strings;
     }
 
-    /** Whether a mark of some letters inside a cell makes them hard to see on white paper. */
-    private static function pale(XMLReader $xml): bool
+    /** Words as they stand in the file (_x000A_ is an end of line), in one line. */
+    private static function words(string $text): string
     {
-        return ($xml->localName === 'color' && self::light($xml, 0.0) > 255 - self::CONTRAST)
-            || ($xml->localName === 'sz' && (float) $xml->getAttribute('val') < self::TINY);
+        return self::line((string) preg_replace_callback('/_x([0-9a-f]{4})_/i', fn (array $m): string => (string) mb_chr((int) hexdec($m[1]), 'UTF-8'), $text));
     }
 
     /**
-     * What the cells' styles say about their number format, and how bright letters and paper are.
+     * What a mark of some letters inside a cell says of their colour and size, added to the cell's.
      *
-     * @return list<array{code: string|null, ink: float|null, paper: float|null, tiny: bool}>
+     * @param  array{inks: list<array{float, float, float}|null>, tiny: bool, ...}  $cell
+     */
+    private function letters(XMLReader $xml, array &$cell): void
+    {
+        if ($xml->localName === 'color') {
+            $ink = $this->colour(self::told($xml), self::BLACK);
+            if (! in_array($ink, $cell['inks'], true)) {
+                $cell['inks'][] = $ink;
+            }
+        } elseif ($xml->localName === 'sz' && (float) $xml->getAttribute('val') < self::TINY) {
+            $cell['tiny'] = true;
+        }
+    }
+
+    /** The colours of the file's theme. */
+    private function theme(string $name): void
+    {
+        $at = false;
+        foreach ($this->elements($this->part($name), self::DRAWN) as $parent => $xml) {
+            if ($parent === 'clrScheme') {
+                $at = array_search($xml->localName, self::THEME, true);
+            } elseif ($at !== false && $parent === self::THEME[$at] && in_array($xml->localName, ['srgbClr', 'sysClr'], true)) {
+                $system = ['window' => 'FFFFFF', 'windowText' => '000000'][(string) $xml->getAttribute('val')] ?? null;
+                $hex = $xml->localName === 'srgbClr' ? $xml->getAttribute('val') : ($system ?? $xml->getAttribute('lastClr'));
+                unset($this->theme[$at]);
+                if (preg_match('/^[0-9a-f]{6}$/i', (string) $hex) === 1) {
+                    $this->theme[$at] = self::hex((string) $hex);
+                }
+            }
+        }
+    }
+
+    /**
+     * What the cells' styles say about their number format, and the colour of letters and paper (null: not known).
+     *
+     * @return list<array{code: string|null, ink: array{float, float, float}|null, paper: array{float, float, float}|null, tiny: bool}>
      */
     private function styles(string $name): array
     {
-        [$codes, $fonts, $fills, $styles] = [[], [], [], []];
+        $codes = $fonts = $fills = $cells = $own = [];
+        $solid = false;
         foreach ($this->elements($this->part($name)) as $parent => $xml) {
             $is = $parent.'/'.$xml->localName;
             if ($is === 'numFmts/numFmt') {
                 $codes[(int) $xml->getAttribute('numFmtId')] = (string) $xml->getAttribute('formatCode');
             } elseif ($is === 'fonts/font') {
-                $fonts[] = ['ink' => 0.0, 'tiny' => false];
+                $fonts[] = ['ink' => null, 'tiny' => false];
             } elseif ($is === 'font/color' && $fonts !== []) {
-                $fonts[array_key_last($fonts)]['ink'] = self::light($xml, 0.0);
+                $fonts[array_key_last($fonts)]['ink'] = self::told($xml);
             } elseif ($is === 'font/sz' && $fonts !== []) {
                 $fonts[array_key_last($fonts)]['tiny'] = (float) $xml->getAttribute('val') < self::TINY;
             } elseif ($is === 'fills/fill') {
-                $fills[] = 255.0;
+                $fills[] = ['known' => true, 'told' => null];
             } elseif ($is === 'fill/patternFill' && $fills !== []) {
-                // A pattern of two colours, or one whose colour is not told: nobody knows how bright.
-                $fills[array_key_last($fills)] = in_array($xml->getAttribute('patternType'), [null, 'none'], true) ? 255.0 : null;
+                // A pattern of two colours: nobody knows how it looks behind letters.
                 $solid = $xml->getAttribute('patternType') === 'solid';
-            } elseif ($is === 'patternFill/fgColor' && $fills !== [] && ($solid ?? false)) {
-                $fills[array_key_last($fills)] = self::light($xml, 255.0);
+                $fills[array_key_last($fills)]['known'] = in_array($xml->getAttribute('patternType'), [null, 'none'], true);
+            } elseif ($is === 'patternFill/fgColor' && $fills !== [] && $solid) {
+                $fills[array_key_last($fills)] = ['known' => true, 'told' => self::told($xml)];
             } elseif ($is === 'fill/gradientFill' && $fills !== []) {
-                $fills[array_key_last($fills)] = null;
+                $fills[array_key_last($fills)]['known'] = false;
             } elseif ($is === 'cellXfs/xf') {
-                $format = (int) $xml->getAttribute('numFmtId');
-                $font = $fonts[(int) $xml->getAttribute('fontId')] ?? ['ink' => 0.0, 'tiny' => false];
-                $fill = (int) $xml->getAttribute('fillId');
-                $styles[] = ['code' => $codes[$format] ?? SheetFormat::builtIn($format), 'paper' => array_key_exists($fill, $fills) ? $fills[$fill] : 255.0] + $font;
+                $cells[] = [(int) $xml->getAttribute('numFmtId'), (int) $xml->getAttribute('fontId'), (int) $xml->getAttribute('fillId')];
+            } elseif ($is === 'indexedColors/rgbColor') {
+                $own[] = self::told($xml);
             }
+        }
+        foreach ($own as $i => $told) {
+            $this->palette[$i] = $this->colour($told, self::BLACK) ?? self::BLACK;
+        }
+        $styles = [];
+        foreach ($cells as [$format, $font, $fill]) {
+            $font = $fonts[$font] ?? ['ink' => null, 'tiny' => false];
+            $fill = $fills[$fill] ?? ['known' => true, 'told' => null];
+            $styles[] = [
+                'code' => $codes[$format] ?? SheetFormat::builtIn($format),
+                'ink' => $this->colour($font['ink'], self::BLACK),
+                'paper' => $fill['known'] ? $this->colour($fill['told'], self::WHITE) : null,
+                'tiny' => $font['tiny'],
+            ];
         }
 
         return $styles;
     }
 
-    /** How bright a colour is (0 to 255), null when only the file's own theme knows. */
-    private static function light(XMLReader $xml, float $auto): ?float
+    /** @return array{string, string, float} how a colour is told (rgb, theme, indexed, auto), its value and its tint */
+    private static function told(XMLReader $xml): array
     {
-        if (preg_match('/^(?:[0-9a-f]{2})?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i', (string) $xml->getAttribute('rgb'), $m) === 1) {
-            $light = 0.299 * hexdec($m[1]) + 0.587 * hexdec($m[2]) + 0.114 * hexdec($m[3]);
-        } elseif ($xml->getAttribute('theme') !== null) {
-            $light = [0 => 255.0, 1 => 0.0][(int) $xml->getAttribute('theme')] ?? null;
-        } elseif ($xml->getAttribute('indexed') !== null) {
-            $light = [0 => 0.0, 8 => 0.0, 64 => 0.0, 1 => 255.0, 9 => 255.0, 65 => 255.0][(int) $xml->getAttribute('indexed')] ?? null;
-        } else {
-            $light = $auto;
+        foreach (['rgb', 'theme', 'indexed'] as $way) {
+            if ($xml->getAttribute($way) !== null) {
+                return [$way, (string) $xml->getAttribute($way), max(-1.0, min(1.0, (float) $xml->getAttribute('tint')))];
+            }
         }
-        $tint = max(-1.0, min(1.0, (float) $xml->getAttribute('tint')));
 
-        return $light === null ? null : ($tint < 0 ? $light * (1 + $tint) : $light + (255 - $light) * $tint);
+        return ['auto', '', 0.0];
+    }
+
+    /**
+     * A colour as red, green and blue (0 to 255); null when it is one nobody told us.
+     *
+     * @param  array{string, string, float}|null  $told
+     * @param  array{float, float, float}  $auto
+     * @return array{float, float, float}|null
+     */
+    private function colour(?array $told, array $auto): ?array
+    {
+        [$way, $value, $tint] = $told ?? ['auto', '', 0.0];
+        $colour = match ($way) {
+            'rgb' => preg_match('/^(?:[0-9a-f]{2})?[0-9a-f]{6}$/i', $value) === 1 ? self::hex(substr($value, -6)) : null,
+            'theme' => $this->theme[(int) $value] ?? null,
+            'indexed' => $this->palette[(int) $value] ?? null,
+            default => $auto,
+        };
+
+        return $colour === null || $tint === 0.0 ? $colour
+            : array_map(fn (float $part): float => $tint < 0 ? $part * (1 + $tint) : $part + (255 - $part) * $tint, $colour);
+    }
+
+    /** @return array{float, float, float} */
+    private static function hex(string $hex): array
+    {
+        return [(float) hexdec(substr($hex, 0, 2)), (float) hexdec(substr($hex, 2, 2)), (float) hexdec(substr($hex, 4, 2))];
+    }
+
+    /**
+     * Whether an eye can not tell two colours apart; null when one of them is not known.
+     *
+     * @param  array{float, float, float}|null  $ink
+     * @param  array{float, float, float}|null  $paper
+     */
+    private static function same(?array $ink, ?array $paper): ?bool
+    {
+        return $ink === null || $paper === null ? null : max(abs($ink[0] - $paper[0]), abs($ink[1] - $paper[1]), abs($ink[2] - $paper[2])) < self::CONTRAST;
     }
 
     /**
@@ -353,15 +482,23 @@ final class SheetText
         $rowAway = $allAway = $formulas = $rules = false;
         $cell = null;
         $keep = function () use (&$rows, &$row, &$column, &$cell, &$doubts, &$away, &$rowAway, &$formulas, $hidden): void {
-            if ($cell === null) {
+            // Most cells of a sheet are empty: a colour, a border.
+            if ($cell === null || ($cell['value'] ?? '') === '' && ($cell['words'] ?? '') === '' && ! $cell['formula']) {
+                $cell = null;
+
                 return;
+            }
+            // Counted before anything is done with it.
+            $this->words += strlen((string) $cell['value']) + strlen((string) $cell['words']);
+            if (++$this->count > self::CELLS || $this->words > self::WORDS_BYTES) {
+                self::stop(self::TOO_LARGE);
             }
             $read = $this->cell($cell, $formulas);
             $cell = null;
             if ($read === null) {
                 return;
             }
-            if (++$this->count > self::CELLS || ($this->words += strlen($read['text'])) > self::WORDS_BYTES) {
+            if (($this->words += strlen($read['text'])) > self::WORDS_BYTES) {
                 self::stop(self::TOO_LARGE);
             }
             if ($read['white']) {
@@ -403,7 +540,7 @@ final class SheetText
                         self::stop(PopplerTool::BROKEN);
                     }
                     $column = $next;
-                    $cell = ['type' => $xml->getAttribute('t') ?? 'n', 'style' => (int) $xml->getAttribute('s'), 'formula' => false, 'value' => null, 'words' => null, 'pale' => false];
+                    $cell = ['type' => $xml->getAttribute('t') ?? 'n', 'style' => (int) $xml->getAttribute('s'), 'formula' => false, 'value' => null, 'words' => null, 'inks' => [], 'tiny' => false];
                     break;
                 case 'c/f':
                     $cell === null ?: $cell['formula'] = true;
@@ -417,7 +554,9 @@ final class SheetText
                     break;
                 case 'rPr/color':
                 case 'rPr/sz':
-                    $cell === null ?: $cell['pale'] = $cell['pale'] || self::pale($xml);
+                    if ($cell !== null) {
+                        $this->letters($xml, $cell);
+                    }
                     break;
                 case 'mergeCells/mergeCell':
                     $joined[] = (string) $xml->getAttribute('ref');
@@ -447,9 +586,7 @@ final class SheetText
     private function covered(array $rows, array $joined): array
     {
         foreach ($joined as $range) {
-            if (microtime(true) > $this->end) {
-                self::stop(PopplerTool::TOO_SLOW);
-            }
+            $this->inTime();
             $ends = explode(':', $range);
             [[$top, $left], [$bottom, $right]] = [self::at($ends[0]), self::at($ends[1] ?? $ends[0])];
             foreach ($bottom - $top < count($rows) ? range($top, max($top, $bottom)) : array_keys($rows) as $r) {
@@ -467,24 +604,24 @@ final class SheetText
     /**
      * What a cell shows, null for an empty one; `white` when its letters have the colour of paper that no style coloured.
      *
-     * @param  array{type: string, style: int, formula: bool, value: string|null, words: string|null, pale: bool}  $cell
+     * @param  array{type: string, style: int, formula: bool, value: string|null, words: string|null, inks: list<array{float, float, float}|null>, tiny: bool}  $cell
      * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool, white: bool}|null
      */
     private function cell(array $cell, bool $formulas): ?array
     {
-        $style = $this->styles[$cell['style']] ?? ['code' => 'General', 'ink' => 0.0, 'paper' => 255.0, 'tiny' => false];
+        $style = $this->styles[$cell['style']] ?? ['code' => 'General', 'ink' => self::BLACK, 'paper' => self::WHITE, 'tiny' => false];
         $raw = $cell['value'];
-        $pale = $cell['pale'];
+        $marks = $cell;
         if ($cell['type'] === 's' && $raw !== null) {
-            $shared = $this->strings[(int) $raw] ?? self::stop(PopplerTool::BROKEN);
-            [$words, $pale] = [$shared['text'], $shared['pale']];
+            $marks = $this->strings[(int) $raw] ?? self::stop(PopplerTool::BROKEN);
+            $words = $marks['text'];
         } else {
             $words = $cell['type'] === 'inlineStr' ? $cell['words'] : ($cell['type'] === 'str' ? $raw : null);
+            $words = $words === null ? null : self::words($words);
         }
-        $other = fn (string $kind, string $text, bool $exact = true): array => ['kind' => $kind, 'text' => $text, 'value' => null, 'exact' => $exact, 'hidden' => false];
+        $other = fn (string $kind, string $text, bool $exact = true): array => ['kind' => $kind, 'text' => $text, 'value' => null, 'exact' => $exact, 'hidden' => false, 'colour' => null];
         if ($words !== null) {
-            $text = self::line((string) preg_replace_callback('/_x([0-9a-f]{4})_/i', fn (array $m): string => (string) mb_chr((int) hexdec($m[1]), 'UTF-8'), $words));
-            $read = $text === '' ? null : $other(SheetCell::TEXT, $text, SheetFormat::showsText($style['code']));
+            $read = $words === '' ? null : $other(SheetCell::TEXT, $words, SheetFormat::showsText($style['code']));
         } elseif ($raw === null || $raw === '') {
             $read = $cell['formula'] ? $other(SheetCell::OTHER, '?', false) : null;
         } else {
@@ -499,12 +636,17 @@ final class SheetText
         if ($read === null) {
             return null;
         }
-        $same = $style['ink'] !== null && $style['paper'] !== null && abs($style['ink'] - $style['paper']) < self::CONTRAST;
-        $white = $same && $style['paper'] === 255.0;
-        // Some letters of the cell in white or tiny: what the person reads is less than what stands there.
-        $exact = $read['exact'] && ! ($pale && ($style['paper'] === null || $style['paper'] > 128)) && ! ($cell['formula'] && ($formulas || $this->worksOut));
+        // A format can give a number its own colour: [White], [Color 12].
+        $ink = $read['colour'] === null ? $style['ink'] : ($this->palette[7 + (self::NAMED[$read['colour']] ?? (int) substr($read['colour'], 5))] ?? null);
+        $same = self::same($ink, $style['paper']);
+        $white = $same === true && $style['paper'] === self::WHITE;
+        // Some letters of the cell in the paper's colour or tiny: what the person reads is less than what stands there.
+        $part = $marks['tiny'] || array_filter($marks['inks'], fn (?array $ink): bool => self::same($ink, $style['paper']) !== false) !== [];
+        // A colour nobody told us (`same` is null) can be the paper's: then the person looks.
+        $exact = $read['exact'] && $same !== null && ! $part && ! ($cell['formula'] && ($formulas || $this->worksOut));
+        unset($read['colour']);
 
-        return ['exact' => $exact, 'hidden' => $read['hidden'] || $style['tiny'] || ($same && ! $white), 'white' => $white] + $read;
+        return ['exact' => $exact, 'hidden' => $read['hidden'] || $style['tiny'] || ($same === true && ! $white), 'white' => $white] + $read;
     }
 
     /** @param list<array{int, int}> $ranges */
@@ -544,7 +686,7 @@ final class SheetText
         return [(int) $m[2], $column];
     }
 
-    private static function letters(int $column): string
+    private static function columnName(int $column): string
     {
         for ($out = ''; $column > 0; $column = intdiv($column - 1, 26)) {
             $out = chr(65 + ($column - 1) % 26).$out;

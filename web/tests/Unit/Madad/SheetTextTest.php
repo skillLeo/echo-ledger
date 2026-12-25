@@ -171,6 +171,40 @@ it('shows a number as its format does', function (float $number, ?string $format
     'the day that never was' => [60.0, 'yyyy-mm-dd', '60', 60, false],
 ]);
 
+it('knows the colours of the theme, the numbered ones and the ones a format gives', function (string $style, bool $hidden, bool $confirms) {
+    $theme = '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="x"><a:dk1><a:sysClr val="windowText" lastClr="FFFFFF"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="000000"/></a:lt1>'
+        .'<a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:lt2><a:srgbClr val="EEECE1"/></a:lt2><a:accent1><a:srgbClr val="FEFEFE"/></a:accent1></a:clrScheme></a:themeElements></a:theme>';
+    $links = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.implode('', array_map(
+        fn (string $id, string $type, string $to): string => "<Relationship Id=\"{$id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{$type}\" Target=\"{$to}\"/>",
+        ['s1', 'st', 'th'], ['worksheet', 'styles', 'theme'], ['worksheets/sheet1.xml', 'styles.xml', 'theme/theme1.xml'])).'</Relationships>';
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000).'</row>'), $style, [], '', ['xl/theme/theme1.xml' => $theme, 'xl/_rels/workbook.xml.rels' => $links]));
+    expect($file->state)->toBe(PopplerTool::OK)
+        ->and($file->cell('Prices!A1')->hidden)->toBe($hidden)
+        ->and($file->cell('Prices!A1')->confirms(5000))->toBe($confirms);
+})->with([
+    'the theme\'s black, whatever it says it was' => ['<fonts><font><color theme="1"/></font></fonts><cellXfs><xf/></cellXfs>', false, true],
+    'the theme\'s white' => ['<fonts><font><color theme="0"/></font></fonts><cellXfs><xf/></cellXfs>', true, false],
+    'an accent that is nearly white' => ['<fonts><font><color theme="4"/></font></fonts><cellXfs><xf/></cellXfs>', true, false],
+    'a colour of the theme that is not there' => ['<fonts><font><color theme="8"/></font></fonts><cellXfs><xf/></cellXfs>', false, false],
+    'black made white by its tint' => ['<fonts><font><color theme="1" tint="0.99"/></font></fonts><cellXfs><xf/></cellXfs>', true, false],
+    'the numbered white' => ['<fonts><font><color indexed="9"/></font></fonts><cellXfs><xf/></cellXfs>', true, false],
+    'the file\'s own number 10 is white' => ['<fonts><font><color indexed="10"/></font></fonts><cellXfs><xf/></cellXfs><colors><indexedColors>'.str_repeat('<rgbColor rgb="00FFFFFF"/>', 11).'</indexedColors></colors>', true, false],
+    'dark blue on dark blue' => ['<fonts><font><color rgb="FF1F497D"/></font></fonts><fills><fill><patternFill patternType="solid"><fgColor theme="3"/></patternFill></fill></fills><cellXfs><xf/></cellXfs>', true, false],
+    'red on a green that is as bright' => ['<fonts><font><color rgb="FFFF0000"/></font></fonts><fills><fill><patternFill patternType="solid"><fgColor rgb="FF008200"/></patternFill></fill></fills><cellXfs><xf/></cellXfs>', false, true],
+    'a pattern behind it' => ['<fills><fill><patternFill patternType="darkGrid"/></fill></fills><cellXfs><xf/></cellXfs>', false, false],
+    'white by its format' => ['<numFmts><numFmt numFmtId="170" formatCode="[White]0"/></numFmts><cellXfs><xf numFmtId="170"/></cellXfs>', true, false],
+    'number 2, which is white, by its format' => ['<numFmts><numFmt numFmtId="170" formatCode="[Color 2]#,##0"/></numFmts><cellXfs><xf numFmtId="170"/></cellXfs>', true, false],
+    'blue by its format' => ['<numFmts><numFmt numFmtId="170" formatCode="[Blue]0"/></numFmts><cellXfs><xf numFmtId="170"/></cellXfs>', false, true],
+]);
+
+it('takes no longer format than Excel does', function () {
+    $start = microtime(true);
+    $long = SheetFormat::show(5000.0, '0.'.str_repeat('#', 1_000_000));
+    expect([$long['text'], $long['exact']])->toBe(['5000', false])
+        ->and(SheetFormat::show(5000.5, '0.'.str_repeat('#', 250))['text'])->toBe('5000.5')
+        ->and(microtime(true) - $start)->toBeLessThan(2.0);
+});
+
 it('counts days from 1904 where the file says so', function () {
     $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 44634, 3).'</row>'), PRICE_STYLES, [], '<workbookPr date1904="1"/>'));
     expect($file->cell('Prices!A1')->text)->toBe('2026-03-15');
@@ -198,6 +232,7 @@ it('answers a file it can not read in words', function (string $bytes, string $s
     'a document type' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/styles.xml' => '<!DOCTYPE a [<!ENTITY b "5000">]><styleSheet '.SHEET_XMLNS.'/>']), PopplerTool::BROKEN],
     'cut off' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/worksheets/sheet1.xml' => '<worksheet '.SHEET_XMLNS.'><sheetData><row r="1"><c r="A1"><v>1</v>']), PopplerTool::BROKEN],
     'a part of 40 MB in 40 KB' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/sharedStrings.xml' => '<sst '.SHEET_XMLNS.'>'.str_repeat(' ', 40 << 20).'</sst>']), SheetText::TOO_LARGE],
+    'very many cells' => [fn () => workbookFile(pricesSheet(implode('', array_map(fn (int $r): string => "<row r=\"{$r}\">".str_repeat('<c><v>1</v></c>', 1001).'</row>', range(1, 100))))), SheetText::TOO_LARGE],
     'one long word in very many cells' => [fn () => workbookFile(pricesSheet(implode('', array_map(fn (int $r): string => "<row r=\"{$r}\"><c r=\"A{$r}\" t=\"s\"><v>0</v></c></row>", range(1, 1000)))), '', [str_repeat('word ', 2000)]), SheetText::TOO_LARGE],
 ]);
 

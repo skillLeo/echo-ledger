@@ -27,6 +27,11 @@ final class SheetFormat
     /** A format's pieces: words in quotes, a sign after \, room (_x, *x), currency or language, anything in brackets, a letter group, one sign. */
     private const PIECES = '/"(?<words>[^"]*)"|\\\\(?<sign>.)|[_*].|\[\$(?<money>[^\]-]*)(?:-[^\]]*)?\]|\[(?<note>[^\]]*)\]|(?<general>General)|(?<half>AM\/PM|A\/P)|(?<exp>E[+-])|(?<time>y+|m+|d+|h+|s+)|(?<place>[0#?]+|[.,])|(?<other>.)/siu';
 
+    /** The longest format Excel takes, and the most decimals it shows. */
+    private const LONGEST = 255;
+
+    private const DECIMALS = 30;
+
     /** The code of a format the file does not describe itself, or null for one we do not know. */
     public static function builtIn(int $id): ?string
     {
@@ -43,13 +48,15 @@ final class SheetFormat
 
     /**
      * @param  string|null  $code  null for a format we do not know
-     * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool}
+     * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool, colour: string|null} `colour`: the
+     *                                                                                                                         one the format gives the number instead of its cell's (white, color12)
      */
     public static function show(float $number, ?string $code, bool $since1904 = false): array
     {
         if ($code === 'General') {
-            return self::plain($number);
+            return ['colour' => null] + self::plain($number);
         }
+        $code = $code !== null && strlen($code) > self::LONGEST ? null : $code;
         $sections = self::sections($code ?? 'General');
         $which = match (true) {
             $number < 0 && count($sections) > 1 => 1,
@@ -61,7 +68,8 @@ final class SheetFormat
         $places = $before = $after = $broken = '';
         $percent = 0;
         $times = [];
-        $plain = $red = false;
+        $plain = false;
+        $colour = null;
         foreach ($pieces as $piece) {
             $words = $piece['words'] ?? $piece['sign'] ?? $piece['money'] ?? $piece['other'];
             if ($piece['general'] !== null || $words === '@') {
@@ -80,7 +88,9 @@ final class SheetFormat
                 if (preg_match('/^(?:h+|m+|s+)$/', $note) === 1) {
                     $times[] = '['.$note[0];
                 }
-                $red = $red || $note === 'red';
+                if (preg_match('/^(?:black|white|red|green|blue|yellow|magenta|cyan|colou?r *\d+)$/', $note) === 1) {
+                    $colour = str_replace([' ', 'colour'], ['', 'color'], $note);
+                }
                 // [>100] picks the section by the number: not followed here.
                 $exact = $exact && preg_match('/^[<>=]/', $note) !== 1;
             } elseif ($words === '%') {
@@ -96,15 +106,15 @@ final class SheetFormat
             }
         }
         if ($times !== [] && ! $plain) {
-            return self::date($number, $times, $exact, $since1904);
+            return ['colour' => $colour] + self::date($number, $times, $exact, $since1904);
         }
         // Nothing for a digit: the cell is empty to the eye, or shows only the format's words.
         if ($places === '' && ! $plain) {
-            return ['exact' => false, 'hidden' => trim($before) === ''] + self::plain($number);
+            return ['exact' => false, 'hidden' => trim($before) === '', 'colour' => $colour] + self::plain($number);
         }
 
         $minus = str_contains($before.$after, '-') || str_contains($before, '(');
-        $exact = $exact && ($number < 0 ? $which === 0 || $minus || $red : ! $minus);
+        $exact = $exact && ($number < 0 ? $which === 0 || $minus || $colour === 'red' : ! $minus);
         $number *= 100 ** $percent;
         // A comma after the last digit shows thousands as ones; a fraction (1/2) is not worked out.
         $exact = $exact && preg_match('/[0#?],+(?:\.|$)/', $places) !== 1;
@@ -112,7 +122,7 @@ final class SheetFormat
         $words = fn (string $part): string => trim((string) preg_replace('/[()\-+\/\s]+/u', ' ', $part));
         $shown['text'] = trim($words($before).' '.$shown['text'].str_repeat('%', $percent).' '.$words($after));
 
-        return ['exact' => $exact] + $shown;
+        return ['exact' => $exact, 'colour' => $colour] + $shown;
     }
 
     /** @return non-empty-list<string> positive; negative; zero; words */
@@ -143,7 +153,7 @@ final class SheetFormat
     private static function rounded(float $number, string $places): array
     {
         [$whole, $part] = explode('.', $places, 2) + [1 => ''];
-        $most = strlen((string) preg_replace('/[^0#?]/', '', $part));
+        $most = min(self::DECIMALS, strlen((string) preg_replace('/[^0#?]/', '', $part)));
         $text = number_format(round(abs($number), $most), $most, '.', preg_match('/[0#?],+[0#?]/', $whole) === 1 ? ',' : '');
         for ($i = $most; $i > substr_count($part, '0') && str_ends_with($text, '0'); $i--) {
             $text = substr($text, 0, -1);
