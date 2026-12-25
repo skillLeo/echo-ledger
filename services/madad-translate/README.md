@@ -45,7 +45,8 @@ compared here and nowhere else.
 9. The right letters, not the line itself unchanged, and not three times as long as the line.
 
 Words have levels in `data/words.json`: `sure` asks for a partner, `maybe` and `weak` only are one. "Okay" is no
-agreement, but it may be the partner of one.
+agreement, but it may be the partner of one. `near` is no partner at all, only `may_say` knows it: "postponed" for
+"cancelled" is a mistake.
 
 ## The tables
 

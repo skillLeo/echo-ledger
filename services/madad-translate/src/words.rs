@@ -14,6 +14,8 @@ use crate::lang::{LANGS, Lang};
 pub(crate) enum Level {
     /// These words together mean something else.
     Other,
+    /// Something near it, only for `may_say`: "postponed" is not "cancelled", and no partner of it.
+    Near,
     /// A partner only where something could be lost.
     Weak,
     /// A partner that asks for none itself.
@@ -215,7 +217,7 @@ impl Words {
             }
             Table::new(rows, denies)
         };
-        let all = [("other", Level::Other), ("sure", Level::Sure), ("maybe", Level::Maybe), ("weak", Level::Weak)];
+        let all = [("other", Level::Other), ("sure", Level::Sure), ("maybe", Level::Maybe), ("weak", Level::Weak), ("near", Level::Near)];
         let group = |name: &str, g: &J| Group {
             name: name.to_string().leak(),
             never_added: g["rule"].as_str().is_some_and(|rule| rule.contains("never added")),

@@ -41,12 +41,14 @@ pub fn says(text: &str, lang: &str) -> Option<Vec<&'static str>> {
     Some(WORDS.groups.iter().filter(|group| Found::of(group, &text).any == SURE).map(|group| group.name).collect())
 }
 
-/// Like [`says`], and also what the text only may say: a weak "okay", "unless", and every word that can be a "not"
-/// ("except", "refuse"). For a sentence that may stand alone only when it surely says nothing of the kind.
+/// Like [`says`], and also what the text only may say: a weak "okay", "unless", every word that can be a "not" ("except",
+/// "refuse"), and "postponed", which is near "cancelled". For a sentence that may stand alone only when it surely says
+/// nothing of the kind.
 pub fn may_say(text: &str, lang: &str) -> Option<Vec<&'static str>> {
     let text = WORDS.read(text, Lang::of(lang)?);
     let not = WORDS.may_deny(&text);
-    Some(WORDS.groups.iter().filter(|group| (not && group.name == "not") || Found::of(group, &text).any.is_some()).map(|group| group.name).collect())
+    let any = |group: &&Group| group.hits(&text).iter().any(|hit| hit.level > Level::Other);
+    Some(WORDS.groups.iter().filter(|group| (not && group.name == "not") || any(group)).map(|group| group.name).collect())
 }
 
 struct Pair<'a> {
@@ -68,7 +70,7 @@ struct Found {
 impl Found {
     fn of(group: &Group, text: &Text) -> Self {
         let (mut told, mut any) = (None, None);
-        for hit in group.hits(text).iter().filter(|hit| hit.level > Level::Other) {
+        for hit in group.hits(text).iter().filter(|hit| hit.level > Level::Near) {
             any = any.max(Some(hit.level));
             if !text.asks[hit.at] {
                 told = told.max(Some(hit.level));

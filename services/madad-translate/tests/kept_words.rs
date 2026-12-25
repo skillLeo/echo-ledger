@@ -203,6 +203,31 @@ fn what_a_text_may_say() {
     assert_eq!(may_say("Oui, d'accord", "fr"), None);
 }
 
+/// "Postponed" is near "cancelled", but it is another thing: a translation that makes one of the other is marked.
+#[test]
+fn postponed_is_not_cancelled() {
+    let none = NameList::new(&[]);
+    for (cancelled, postponed, lang) in [
+        ("The meeting is cancelled", "The meeting is postponed", "en"),
+        ("The meeting is cancelled", "The meeting is on hold", "en"),
+        ("الاجتماع ملغي", "تأجل الاجتماع", "ar"),
+        ("الاجتماع ملغي", "الاجتماع معلق", "ar"),
+        ("میٹنگ منسوخ ہے", "میٹنگ ملتوی ہے", "ur"),
+        ("میٹنگ منسوخ ہے", "میٹنگ مؤخر ہے", "ur"),
+        ("meeting cancel hai", "meeting multavi hai", "ur-Latn"),
+    ] {
+        for (from, other_cancelled, other_postponed) in [
+            ("en", "The order is cancelled", "The order is delayed"),
+            ("ar", "الطلب ملغي", "الطلب مؤجل"),
+            ("ur", "آرڈر منسوخ ہے", "آرڈر ملتوی ہے"),
+        ] {
+            assert_eq!(fault(other_cancelled, None, postponed, from, lang, &none), Some("cancelled"), "{other_cancelled} → {postponed}");
+            assert_eq!(fault(other_postponed, None, cancelled, from, lang, &none), Some("cancelled"), "{other_postponed} → {cancelled}");
+            assert_eq!(fault(other_postponed, None, postponed, from, lang, &none), None, "{other_postponed} → {postponed}");
+        }
+    }
+}
+
 /// "Our money", "surprised", "inspector" and "free of charge" begin or end like a "not".
 #[test]
 fn words_that_only_look_like_a_not() {
