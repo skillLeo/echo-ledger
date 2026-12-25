@@ -465,9 +465,21 @@ fn spawn_capture(
 /// What Live Translate says while "Their voice" is off in the call that runs: nothing they say leaves the computer.
 const THEIR_VOICE_OFF: &str = "Their voice is off in the call. Turn it on to translate.";
 
+/// "Their voice" is off, as last looked at while the app is heard: asked once more before anything leaves, for what still
+/// waits from before the press.
+static VOICE_OFF: AtomicBool = AtomicBool::new(false);
+
+/// Whether their voice is off now (pure): as the call window says. With its switch gone in the middle of a call (`says` is
+/// None) nobody turned the voice on again: it stays as it was until the recording ends.
+fn off_now(says: Option<bool>, was_off: bool, records: bool) -> bool {
+    says.unwrap_or(was_off && records)
+}
+
 /// Whether "Their voice" is off now. As it changes, the window is told.
 fn voice_off(app: &AppHandle, feed: &Mutex<Feed>, stop: &AtomicBool, was_off: &mut bool) -> bool {
-    let off = crate::madad::their_voice_off();
+    let records = app.try_state::<crate::AppState>().is_some_and(|state| state.capture.is_recording());
+    let off = off_now(crate::madad::their_voice_off(), *was_off, records);
+    VOICE_OFF.store(off, Ordering::SeqCst);
     if std::mem::replace(was_off, off) != off {
         tell_voice(feed, stop, off, |feed| {
             let _ = app.emit(FEED_EVENT, feed);
@@ -567,6 +579,7 @@ where
     Fut: std::future::Future<Output = Result<LiveTranslateToken, String>> + Send + 'static,
 {
     stop_session();
+    VOICE_OFF.store(false, Ordering::SeqCst);
     let stop_flag = Arc::new(AtomicBool::new(false));
     let wake = Arc::new(Notify::new());
     let feed = Arc::new(Mutex::new(Feed {
@@ -755,7 +768,7 @@ async fn run_session<F, Fut>(
                 if stop.load(Ordering::SeqCst) {
                     break 'outer;
                 }
-                let _ = sink.send(Message::Binary(pcm_bytes(frame).into())).await;
+                let _ = sink.send(Message::Binary(to_send(frame, &VOICE_OFF).into())).await;
             }
             // Soniox has answered this key's stream (its first reply that is no error).
             let mut answered = false;
@@ -776,7 +789,7 @@ async fn run_session<F, Fut>(
                         for f in out.frames {
                             if stop.load(Ordering::SeqCst) { break 'outer; }
                             last_audio = Instant::now();
-                            if sink.send(Message::Binary(pcm_bytes(&f).into())).await.is_err() { break; }
+                            if sink.send(Message::Binary(to_send(&f, &VOICE_OFF).into())).await.is_err() { break; }
                         }
                         if gate.quiet_frames >= REST_AFTER_FRAMES {
                             let _ = sink.send(Message::Text(protocol::END_OF_AUDIO.into())).await;
@@ -867,6 +880,11 @@ fn refusal_wait(attempt: u32) -> Duration {
 /// 30 s, so that a network that is back is found soon.
 fn back_off(attempt: u32) -> Duration {
     Duration::from_millis((1_000u64 << attempt.min(5)).min(30_000))
+}
+
+/// What leaves for `frame`: its sound, or silence of the same length while their voice is off.
+fn to_send(frame: &[i16], voice_off: &AtomicBool) -> Vec<u8> {
+    if voice_off.load(Ordering::SeqCst) { vec![0; frame.len() * 2] } else { pcm_bytes(frame) }
 }
 
 fn pcm_bytes(frame: &[i16]) -> Vec<u8> {
@@ -1169,6 +1187,16 @@ mod tests {
         .unwrap();
         let spoken: Vec<bool> = std::iter::from_fn(|| rx.try_recv().ok()).map(|frame| frame.len() == FRAME_SAMPLES && frame.iter().any(|s| *s != 0)).collect();
         assert_eq!(spoken, [true, false, false, true], "from the press to the press, silence");
+        // What was heard before the press and still waited leaves as silence too, as long as it was.
+        let frame = [1i16, -2, 300];
+        assert_eq!(to_send(&frame, &AtomicBool::new(true)), [0; 6]);
+        assert_eq!(to_send(&frame, &AtomicBool::new(false)), pcm_bytes(&frame));
+        let source = include_str!("mod.rs");
+        let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
+        assert_eq!(session.matches("Message::Binary(").count(), session.matches("Message::Binary(to_send(").count(), "no sound leaves without the question");
+        // The call window's switch goes off in the middle of the call: still off, until the recording ends.
+        assert!(off_now(Some(true), false, true) && !off_now(Some(false), true, true));
+        assert!(off_now(None, true, true) && !off_now(None, true, false) && !off_now(None, false, true));
         // The window says why, and takes back only its own words.
         let feed = Mutex::new(Feed::default());
         let told = |over: bool, off: bool| {

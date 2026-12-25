@@ -358,10 +358,11 @@ pub fn madad_voice(window: WebviewWindow, voice: Option<Voice>, off: bool) -> Ap
     Ok(VoicesOff { me: off[Side::Mic.index()], them: off[Side::System.index()] })
 }
 
-/// "Their voice" is off in the call that runs. Whatever else hears them on this computer asks here first.
-pub fn their_voice_off() -> bool {
+/// Whether "Their voice" is off in the call that runs. Whatever else hears them on this computer asks here first. None: the
+/// call window's switch is off, and nobody can say it here.
+pub fn their_voice_off() -> Option<bool> {
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
-    calls.is_some_and(|calls| calls.muted()[Side::System.index()])
+    calls.map(|calls| calls.muted()[Side::System.index()])
 }
 
 /// "Captions" in the bottom bar. The recording goes on either way, and captions that gave up connect again.
