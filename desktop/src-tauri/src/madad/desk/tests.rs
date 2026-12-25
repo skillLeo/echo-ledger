@@ -643,8 +643,12 @@ fn a_call_that_keeps_nothing_goes_to_no_relay_and_is_nowhere_once_it_is_over() {
     let before = window.count();
     rig.end(9_000);
     let kinds = window.kinds(before);
-    assert_eq!(kinds.last().map(String::as_str), Some("ended"), "{kinds:?}");
+    assert!(
+        kinds.ends_with(&["ended".to_string(), "call.snapshot".to_string()]),
+        "{kinds:?}"
+    );
     assert!(!kinds.contains(&"after".to_string()), "{kinds:?}");
+    assert!(window.lines().is_empty(), "the window lets go of it too");
     // What still comes of it is nobody's, and who comes later finds nothing.
     let over = window.count();
     rig.hear(9_100, name, so_far(8_900, &["late"]));
@@ -658,6 +662,46 @@ fn a_call_that_keeps_nothing_goes_to_no_relay_and_is_nowhere_once_it_is_over() {
     assert_eq!(lock(&rig.far).calls.len(), 1);
     rig.end(75_000);
     assert_eq!(window.state()["state"], "after");
+}
+
+#[test]
+fn a_call_that_keeps_nothing_leaves_the_window_empty_however_it_ends() {
+    let read_only = |name: &str| Recorded {
+        keeps_nothing: true,
+        ..recorded(name)
+    };
+    let with_a_line = || {
+        let mut rig = Rig::new();
+        let window = rig.follow(0, "call", None);
+        rig.begin(100, read_only("read-only:1"));
+        rig.hear(1_900, "read-only:1", ended(1_100, 1_500, "Good morning"));
+        rig.until(4_000);
+        assert_eq!(window.lines().len(), 1);
+        (rig, window)
+    };
+
+    // The switch goes off in the middle of it.
+    let (mut rig, window) = with_a_line();
+    let at = rig.time();
+    rig.desk.stop(at);
+    assert!(window.lines().is_empty());
+
+    // The next one begins at once: the old call is empty before it.
+    let (mut rig, window) = with_a_line();
+    rig.begin(5_000, read_only("read-only:2"));
+    let kinds = window.kinds(0);
+    assert_eq!(
+        kinds[kinds.len() - 3..],
+        ["ended", "call.snapshot", "live"],
+        "{kinds:?}"
+    );
+
+    // A recorded call keeps its lines in the window.
+    let (mut rig, window) = Rig::with_call();
+    let before = window.count();
+    rig.end(3_100);
+    rig.until(60_000);
+    assert!(!window.kinds(before).contains(&"call.snapshot".to_string()));
 }
 
 #[test]

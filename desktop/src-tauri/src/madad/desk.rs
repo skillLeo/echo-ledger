@@ -26,6 +26,7 @@ use madad_record::keeper::{Keeper, Now, Settings};
 use madad_record::output::{Message, Out};
 use madad_record::record::{CallState, Captions, Checks, Moment};
 use serde::Deserialize;
+use serde_json::json;
 
 use super::apart::{Apart, Broke};
 use super::door::{Door, FromRelay, Next, Order, Orders, Reader, Told, queue};
@@ -462,6 +463,30 @@ impl Desk {
             "[echoledger] the record of a call ended: {counts:?}, words left out: {}, broke: {}",
             call.left_out, call.breaks
         );
+        if call.recorded.keeps_nothing {
+            self.empty(time);
+        }
+    }
+
+    /// The windows keep the lines of a call that is over until the next one. Of a call that keeps nothing they get the whole
+    /// call once more, without a line and without a deal: it replaces everything they had, also when a message before it
+    /// was lost (contract, section 8).
+    fn empty(&mut self, time: Time) {
+        let Some(call) = &self.call else { return };
+        let seq = call.state.as_ref().map_or(1, |state| state.seq);
+        let json = json!({
+            "v": 1, "seq": seq, "type": "call.snapshot", "call": &*call.id, "at_ms": call.now(time).rec_ms,
+            "data": {
+                "part": 1, "last": true, "older": 0, "call": serde_json::to_value(&call.told).unwrap_or_default(),
+                "agreed": {"state": "none", "items": []}, "lines": [],
+            },
+        });
+        let message = Message {
+            seq,
+            kind: "call.snapshot",
+            json: json.to_string().into(),
+        };
+        self.readers.retain(|(_, reader)| reader.give(&message));
     }
 
     fn give(&mut self, time: Time, what: What) {
