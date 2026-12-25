@@ -603,7 +603,7 @@
     "Choose files": "فائلیں چنیں",
     "or drop them here. Paste a screenshot with Ctrl+V.": "یا انہیں یہاں چھوڑیں۔ اسکرین شاٹ Ctrl+V سے پیسٹ کریں۔",
     "Take screenshot": "اسکرین شاٹ لیں",
-    "Sound, video, PDF, Word, text and pictures.": "آواز، ویڈیو، PDF، Word، متن اور تصویریں۔",
+    "Sound, video, PDF, Word, text and pictures.": "آواز، ویڈیو، PDF، ورڈ، متن اور تصویریں۔",
     "Sound and video files.": "آواز اور ویڈیو کی فائلیں۔",
     "This type of file is not taken here.": "اس قسم کی فائل یہاں نہیں لی جاتی۔",
     "Only sound and video files are taken here.": "یہاں صرف آواز اور ویڈیو کی فائلیں لی جاتی ہیں۔",
@@ -3814,5 +3814,9 @@
     "Auto-file calls from": "ان کی کالز خود یہاں آئیں",
     "A contact's number or email: their calls go into this project by themselves.": "کسی رابطے کا نمبر یا ای میل: ان کی کالز خود اس پروجیکٹ میں چلی جائیں گی۔",
     "What is this project?": "یہ پروجیکٹ کیا ہے؟",
-    "One line, if you like.": "چاہیں تو ایک سطر۔"
+    "One line, if you like.": "چاہیں تو ایک سطر۔",
+    "This message was already sent.": "یہ پیغام پہلے ہی بھیجا جا چکا ہے۔",
+    "Link not available": "لنک دستیاب نہیں",
+    "This link is no longer available": "یہ لنک اب دستیاب نہیں",
+    "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔"
 }
