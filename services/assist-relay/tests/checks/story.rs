@@ -50,22 +50,6 @@ fn shown(card: &Value) -> Value {
     card
 }
 
-/// Whether this is the card that the story plans. The story knows when each word was said, the checks only when the facts of a line
-/// were. So a quote from this call may play a little more of its line than planned, and never less.
-pub fn is_the_planned(card: &Value, planned: &Value) -> bool {
-    let times = |proof: &Value| if proof["kind"] == "this_call" { proof["start_ms"].as_u64().zip(proof["end_ms"].as_u64()) } else { None };
-    let (mut card, proofs) = (card.clone(), planned["proof"].as_array().into_iter().flatten());
-    for (proof, planned) in card["proof"].as_array_mut().into_iter().flatten().zip(proofs) {
-        if let Some(((starts, ends), (from, to))) = times(proof).zip(times(planned))
-            && starts <= from
-            && to <= ends
-        {
-            (proof["start_ms"], proof["end_ms"]) = (json!(from), json!(to));
-        }
-    }
-    card == *planned
-}
-
 /// One call of the story, as it was planned and as the relay made it.
 pub struct Played {
     pub world: World,
@@ -90,6 +74,27 @@ impl Played {
     /// The cards for our user alone, whole.
     pub fn private(&self) -> Vec<Value> {
         self.came.iter().filter(|message| message["of"] == "card").map(|message| message["data"]["item"].clone()).filter(|card| card["private"] == true).collect()
+    }
+
+    /// Whether this is the card that the story plans. The story knows when each word was said, the checks only when the facts of a
+    /// line were. So a quote from this call may play more of its line than planned, and never less, and nothing outside of the line.
+    pub fn is_the_planned(&self, card: &Value, planned: &Value) -> bool {
+        let times = |of: &Value| of["start_ms"].as_u64().zip(of["end_ms"].as_u64());
+        let lines = || self.messages.iter().filter_map(|message| message["data"].get("line"));
+        let (mut card, proofs) = (card.clone(), planned["proof"].as_array().into_iter().flatten());
+        for (proof, planned) in card["proof"].as_array_mut().into_iter().flatten().zip(proofs) {
+            if proof["kind"] != "this_call" || planned["kind"] != "this_call" {
+                continue;
+            }
+            let line = lines().rfind(|line| line["id"] == proof["line_id"]).and_then(times);
+            if let (Some((starts, ends)), Some((from, to)), Some((first, last))) = (times(proof), times(planned), line)
+                && (first..=from).contains(&starts)
+                && (to..=last).contains(&ends)
+            {
+                (proof["start_ms"], proof["end_ms"]) = (json!(from), json!(to));
+            }
+        }
+        card == *planned
     }
 
     /// The same of the story.

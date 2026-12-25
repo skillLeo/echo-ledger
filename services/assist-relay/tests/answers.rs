@@ -333,6 +333,7 @@ async fn ten_questions_to_the_call() {
             ("What was their offer for the app?", "2,500", HERE),
             ("What did the client say for the app?", "2,500", HERE),
             ("What was the price they gave for the app?", "2,500", HERE),
+            ("What price did they give for the app?", "2,500", HERE),
             // Not understood to the last word: our user reads what the file has for it, and that nobody is sure.
             (
                 "What did James say for the app?",
