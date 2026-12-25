@@ -26,12 +26,14 @@ use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\ProjectLookField;
 use App\Filament\Support\ProjectMembers;
 use App\Filament\Support\ProjectPageV2;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StopsSharing;
 use App\Jobs\RefreshClientBriefJob;
+use App\Livewire\Shell\Sidebar;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -44,6 +46,8 @@ use App\Models\Screen;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Projects\FilingRules;
+use App\Services\Projects\ProjectLooks as Looks;
+use App\Services\Projects\ProjectOverview;
 use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
 use App\Services\Titles\TitleSql;
@@ -88,10 +92,11 @@ class ViewClient extends ViewRecord
     public const TABS = ['overview' => 'Overview', 'recordings' => 'Recordings', 'screens' => 'Screens', 'files' => 'Files', 'ask' => 'Ask', 'rules' => 'Rules'];
 
     /**
-     * projects_v2 (PROJECTS_REDESIGN.md 3): a new Overview first; the old one (the brief, AI notes, memory and call notes)
-     * is Memory & instructions; the filing rules and keeping move to Settings. Members joins for the person's own.
+     * projects_v2 (PROJECTS_REDESIGN.md 3, the apps' seven tabs): a new Overview first; the old one (the brief, AI notes,
+     * memory and call notes) is Memory & instructions; the filing rules and keeping move to Settings. Members joins for
+     * the person's own. Screens is not one of them: a recording's screens are on its own page.
      */
-    public const TABS_V2 = ['overview' => 'Overview', 'recordings' => 'Recordings', 'screens' => 'Screens', 'files' => 'Files', 'ask' => 'Ask',
+    public const TABS_V2 = ['overview' => 'Overview', 'recordings' => 'Recordings', 'files' => 'Files', 'ask' => 'Ask',
         'memory' => 'Memory & instructions'];
 
     /** The Screens tab (v1.5) shows the screens of this many recordings, newest first. */
@@ -134,6 +139,13 @@ class ViewClient extends ViewRecord
 
     /** Recordings: also those of the project's subfolders, at every level (the apps' "Include its folders"). */
     public bool $withFolders = false;
+
+    /** projects_v2 Settings, as the desktop's: the project's name, its line and its colour ('' = the one its name gives). */
+    public string $settingsName = '';
+
+    public string $settingsDescription = '';
+
+    public string $settingsColour = '';
 
     /**
      * The rows the Recordings or Files tab drew last, by that list's shape (tab, search, order, folders): a row that is
@@ -179,13 +191,15 @@ class ViewClient extends ViewRecord
     public function mount(int|string $record): void
     {
         parent::mount($record);
-        // projects_v2: the filing rules are in Settings now; an old link to Rules opens them there.
-        if ($this->tab === 'rules' && ConsoleV2::projectsV2()) {
-            $this->tab = 'settings';
+        // projects_v2: the filing rules are in Settings now, so an old link to Rules opens them there; one to Screens opens
+        // Recordings, whose recordings show their screens on their own pages.
+        if (ConsoleV2::projectsV2() && in_array($this->tab, ['rules', 'screens'], true)) {
+            $this->tab = $this->tab === 'rules' ? 'settings' : 'recordings';
         }
         if (! array_key_exists($this->tab, $this->tabs())) {
             $this->tab = 'overview';
         }
+        $this->fillSettings();
     }
 
     public function getTitle(): string
@@ -208,15 +222,19 @@ class ViewClient extends ViewRecord
             : '<button type="button" class="v2-pp-name" wire:click="mountAction(\'renameProject\')" title="'.$words.'" data-project-rename>'.$name.'</button>').'</span>');
     }
 
-    public function getSubheading(): string
+    public function getSubheading(): string|Htmlable
     {
-        // projects_v2: the card's line on All projects, its folders' recordings and files included.
+        // projects_v2, as the desktop's header: the project's line (its description, 2.0.0-cd) when it has one, then the
+        // card's line on All projects, its folders' recordings and files included.
         if (ConsoleV2::projectsV2()) {
             $ids = $this->withDescendants();
-            $recordings = CaptureSession::query()->where('workspace_id', $this->client()->workspace_id)->where('user_id', $this->client()->user_id)->whereIn('client_id', $ids);
-
-            return AllProjectsV2::line((clone $recordings)->count(), ClientFile::query()->whereIn('client_id', $ids)->count(),
+            $recordings = $this->folderRecordings($ids);
+            $line = AllProjectsV2::line((clone $recordings)->count(), ClientFile::query()->whereIn('client_id', $ids)->count(),
                 ($last = (clone $recordings)->max('started_at')) !== null ? (string) $last : null);
+            $description = Looks::description($this->client()->description);
+
+            return new HtmlString(($description !== null ? '<span class="v2-pp-desc" dir="auto" data-project-description>'.e($description).'</span>' : '')
+                .'<span class="v2-pp-line" data-project-line>'.e($line).'</span>');
         }
         $count = $this->client()->captureSessions()->count();
         $last = $this->client()->captureSessions()->max('started_at');
@@ -274,6 +292,19 @@ class ViewClient extends ViewRecord
                 ->url(fn (): string => Upload::getUrl(['record' => 1, 'project' => $this->client()->id]))
                 ->visible(fn (): bool => $open() && Upload::canAccess())->extraAttributes(['data-project-record' => true]),
             ActionGroup::make([
+                // As the desktop's project menu: the brief, the memory and the latest call notes as one text, copied here.
+                Action::make('copyForAi')->label(__('Copy for AI'))->icon(Heroicon::OutlinedClipboardDocument)
+                    ->tooltip(__('The brief, the memory and the latest call notes, to paste into a chat.'))
+                    ->alpineClickHandler('(async () => { let ok = true; try { await navigator.clipboard.writeText(await $wire.bundle()) } catch (e) { ok = false } $wire.copiedForAi(ok) })()')
+                    ->extraAttributes(['data-project-copy-ai' => true]),
+                // Its mark's colour (the 6 the apps draw); the icons come with the shared icon list, in every app at once.
+                Action::make('changeLook')->label(__('Change icon'))->icon(Heroicon::OutlinedSwatch)
+                    ->modalHeading(__('Change icon'))->modalWidth('md')
+                    ->fillForm(fn (): array => ['color_token' => in_array($this->client()->color_token, Looks::COLOR_TOKENS, true) ? $this->client()->color_token : null])
+                    ->schema([ProjectLookField::make('color_token')->label(__('Colour'))->projectName(fn (): string => (string) $this->client()->name)])
+                    ->modalSubmitActionLabel(__('Save'))
+                    ->action(fn (array $data) => $this->saveLook($data['color_token'] ?? null))
+                    ->visible($open)->extraAttributes(['data-project-change-look' => true]),
                 Action::make('newSubfolder')->label(__('New subfolder'))->icon(Heroicon::OutlinedFolderPlus)
                     ->url(fn (): string => ClientResource::getUrl('create', ['parent' => $this->client()->id]))
                     ->visible(fn (): bool => $this->depth() < Client::MAX_DEPTH && $this->client()->archived_at === null),
@@ -285,6 +316,13 @@ class ViewClient extends ViewRecord
                 SharingActions::deleteProject(fn () => $this->redirect(ClientResource::getUrl('index'))),
             ])->icon(Heroicon::OutlinedEllipsisVertical)->color('gray')->tooltip(__('More')),
         ];
+    }
+
+    /** projects_v2: the menu's Copy for AI says what happened, as the Memory tab's button does. */
+    public function copiedForAi(bool $ok): void
+    {
+        $notice = Notification::make()->title($ok ? __('Copied to the clipboard') : __('Copy failed'));
+        ($ok ? $notice->success() : $notice->danger())->send();
     }
 
     /** projects_v2: the Overview's View all: Recordings with its folders' recordings, as the Overview counts them. */
@@ -312,6 +350,86 @@ class ViewClient extends ViewRecord
         Notification::make()->title(__('Saved'))->success()->send();
     }
 
+    /** projects_v2 Settings: the form's fields from the project as it is. */
+    private function fillSettings(): void
+    {
+        $client = $this->client();
+        $this->settingsName = (string) $client->name;
+        $this->settingsDescription = (string) $client->description;
+        $this->settingsColour = in_array($client->color_token, Looks::COLOR_TOKENS, true) ? (string) $client->color_token : '';
+        $this->resetValidation(['settingsName', 'settingsDescription', 'settingsColour']);
+    }
+
+    /**
+     * projects_v2 Settings, as the desktop's: the name, the line and the colour in one change. An empty name says so
+     * under it; a name another of the person's projects there has too, the same. A colour never chosen stays unchosen,
+     * so it still follows the name.
+     */
+    public function saveSettings(): void
+    {
+        if (ConsoleAccess::readOnly() || ! ConsoleV2::projectsV2() || $this->client()->archived_at !== null) {
+            return;
+        }
+        $this->validate([
+            'settingsName' => ['required', 'string', 'max:120'],
+            'settingsDescription' => Looks::descriptionRules(),
+            'settingsColour' => ['nullable', 'string', 'in:'.implode(',', Looks::COLOR_TOKENS)],
+        ], [], self::fieldNames(['settingsName' => 'name', 'settingsDescription' => 'description', 'settingsColour' => 'colour']));
+        $name = trim($this->settingsName);
+        $changes = ['name' => $name, 'description' => Looks::description($this->settingsDescription), 'color_token' => $this->settingsColour !== '' ? $this->settingsColour : null];
+        if (! $this->placeProject($changes, 'settingsName')) {
+            return;
+        }
+        $this->fillSettings();
+        Notification::make()->title(__('Saved'))->success()->send();
+    }
+
+    /** projects_v2: the menu's Change icon, its colour alone; null is the one its name gives. */
+    public function saveLook(?string $token): void
+    {
+        if (ConsoleAccess::readOnly() || ! ConsoleV2::projectsV2() || ($token !== null && ! in_array($token, Looks::COLOR_TOKENS, true))) {
+            return;
+        }
+        if ($this->placeProject(['color_token' => $token], null)) {
+            $this->fillSettings();
+            Notification::make()->title(__('Saved'))->success()->send();
+        }
+    }
+
+    /**
+     * Saves changes to the project with the other changes of the workspace's projects waiting, as Rename does
+     * (ProjectTree::place); a name must be free among its siblings. A refusal is said under `$field`, else as a toast.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    private function placeProject(array $changes, ?string $field): bool
+    {
+        $record = $this->client();
+        $tree = app(ProjectTree::class);
+        try {
+            $tree->place($record->workspace_id, function () use ($record, $changes, $tree): Client {
+                $record->refresh();
+                if (isset($changes['name']) && $changes['name'] !== $record->name) {
+                    $tree->assertNameFree($record->workspace_id, $record->parent_id, (string) $changes['name'], $record->id);
+                }
+                $record->update($changes);
+
+                return $record;
+            });
+        } catch (ApiError $e) {
+            if ($field !== null) {
+                $this->addError($field, $e->getMessage());
+            } else {
+                Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            }
+
+            return false;
+        }
+        $this->dispatch('refresh-sidebar')->to(Sidebar::class);
+
+        return true;
+    }
+
     public function content(Schema $schema): Schema
     {
         // Since v1.6 (P4.2): the projects in a column beside the project, as in the desktop app. In the new frame the
@@ -332,6 +450,10 @@ class ViewClient extends ViewRecord
     {
         if (array_key_exists($tab, $this->tabs())) {
             $this->tab = $tab;
+        }
+        // Settings shows the project as it is now (a rename from the header, another app's change).
+        if ($tab === 'settings') {
+            $this->fillSettings();
         }
     }
 
@@ -675,7 +797,9 @@ class ViewClient extends ViewRecord
             'tabView' => ConsoleV2::projectsV2() ? (['overview' => 'overview-v2', 'memory' => 'overview', 'settings' => 'settings-v2'][$this->tab] ?? $this->tab) : $this->tab,
             // Since v1.6 (P4.4): the tabs with their counts, as in the desktop app.
             'tabCounts' => [
-                'recordings' => $client->captureSessions()->count(),
+                // projects_v2: its folders' recordings too, as its header, its Overview's View all and its card on All
+                // projects count them (its folders are rows of the tab).
+                'recordings' => ConsoleV2::projectsV2() ? $this->folderRecordings($this->withDescendants())->count() : $client->captureSessions()->count(),
                 'files' => ClientFile::query()->where('client_id', $client->id)->count(),
                 'rules' => FilingRule::query()->where('client_id', $client->id)->count(),
             ],
@@ -690,13 +814,20 @@ class ViewClient extends ViewRecord
             'screensBadge' => PlanLock::badge('screen_moments'),
         ];
 
-        if (ConsoleV2::projectsV2() && in_array($this->tab, ['overview', 'settings'], true)) {
-            return $data + ($this->tab === 'overview' ? $this->overviewV2($client, $service) : [
+        if (ConsoleV2::projectsV2() && $this->tab === 'overview') {
+            $overview = $this->overviewV2($client);
+            // Its summary being written (the first brief may start as the Overview opens): the page refreshes until it is.
+            $data['pending'] = $data['pending'] || ($overview['summary']['status'] ?? null) === 'working';
+
+            return $data + $overview;
+        }
+        if (ConsoleV2::projectsV2() && $this->tab === 'settings') {
+            return $data + [
                 'rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
                 'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all(),
                 'editUrl' => ClientResource::canEdit($client) ? ClientResource::getUrl('edit', ['record' => $client->id]) : null,
                 'readOnly' => ConsoleAccess::readOnly(),
-            ]);
+            ];
         }
 
         return $data + match ($this->tab) {
@@ -708,6 +839,8 @@ class ViewClient extends ViewRecord
                 'v2Rows' => ConsoleV2::library(),
                 // Sorted by date, the rows sit under the Library's day headings (its row shows the time alone).
                 'byDay' => in_array($this->sort, ['newest', 'oldest'], true),
+                // projects_v2 (PROJECTS_REDESIGN.md 3): under Today, Yesterday, This week and Earlier instead, as the apps.
+                'byPeriod' => ConsoleV2::projectsV2() && in_array($this->sort, ['newest', 'oldest'], true),
                 'subfolders' => Client::query()->where('parent_id', $client->id)->withCount('captureSessions')->orderBy('name')->get(),
                 'canNest' => ConsoleV2::library(),
                 'sorts' => self::SORTS,
@@ -740,18 +873,19 @@ class ViewClient extends ViewRecord
      *
      * @return array<string, mixed>
      */
-    private function overviewV2(Client $client, ClientWorkspace $service): array
+    private function overviewV2(Client $client): array
     {
         $ids = $this->withDescendants();
-        $recordings = CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->whereIn('client_id', $ids);
+        $recordings = $this->folderRecordings($ids);
         $total = (clone $recordings)->count();
-        $aiOn = $client->ai_notes && PlanLock::allows('ai_notes') && $service->configured();
         $empty = $total === 0 && ! ClientFile::query()->whereIn('client_id', $ids)->exists();
         $open = ! ConsoleAccess::readOnly() && $client->archived_at === null;
+        // PD3: the server's summary (GET /api/clients/{id}/overview, the apps' too), from the brief and memory its AI
+        // keeps, null while that AI can't run; opening it may start the first brief, once a day, for one who may write.
+        $summary = app(ProjectOverview::class)->payload($client, $open)['summary'];
 
         return [
-            'summary' => $aiOn ? ProjectPageV2::summary(ClientBrief::query()->where('client_id', $client->id)->first(),
-                ClientMemoryItem::query()->ofProjectMaker($client)->whereIn('kind', ['question', 'decision'])->limit(300)->get()) : null,
+            'summary' => ProjectPageV2::summary($summary),
             'recent' => ProjectPageV2::recent((clone $recordings)->latest('started_at')->limit(ProjectPageV2::MAX)->get()),
             'total' => $total,
             'canAsk' => $total > 0 || ! $empty,
@@ -868,6 +1002,19 @@ class ViewClient extends ViewRecord
     private function withDescendants(): array
     {
         return [$this->client()->id, ...ProjectTree::below($this->client()->id, $this->tree())];
+    }
+
+    /**
+     * The recordings of these projects (the project and its folders) that are its owner's in its workspace.
+     *
+     * @param  list<string>  $ids
+     * @return Builder<CaptureSession>
+     */
+    private function folderRecordings(array $ids): Builder
+    {
+        $client = $this->client();
+
+        return CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->whereIn('client_id', $ids);
     }
 
     /** "Projects > Acme > Website > Name": the folders above it, each a link. */

@@ -73,7 +73,11 @@ fun V2WorkspacesScreen(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     /** Request files from a client (the empty state): a new request link; the list of links when not given. */
-    onRequestNew: () -> Unit = onRequests
+    onRequestNew: () -> Unit = onRequests,
+    /** A recording a teammate sent, opened from All projects' Shared with me tab (projects_v2). */
+    onOpenShared: (LibraryItem) -> Unit = {},
+    /** Request files into one project, from its card's menu (projects_v2). */
+    onRequestFor: ((String) -> Unit)? = null
 ) {
     val all by vm.clients.collectAsState()
     val archived by vm.archivedClients.collectAsState()
@@ -84,26 +88,67 @@ fun V2WorkspacesScreen(
     val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<ClientDto?>(null) }
+    var cardMenu by remember { mutableStateOf<Pair<ClientDto, androidx.compose.ui.unit.IntOffset>?>(null) }
+    val canArchive by vm.archiveSupported.collectAsState()
     // The server's folder counts (imported, shared), read once as the list opens; this phone's folders follow the Library.
     var serverCounts by remember { mutableStateOf<Map<String, Int>?>(null) }
     LaunchedEffect(Unit) { vm.folderCounts()?.let { serverCounts = it } }
-    V2WorkspacesContent(
-        all,
-        library,
-        onOpen,
-        onNew = { naming = true },
-        onBack = onBack,
-        modifier = modifier,
-        serverCounts = serverCounts,
-        onFolder = onFolder,
-        onRequests = onRequests,
-        archived = archived,
-        sort = ProjectList.sort(settings) ?: sortNow,
-        recent = ProjectList.recent(settings) ?: recentNow,
-        onSort = vm::setProjectSort,
-        onRequestNew = onRequestNew,
-        onProjectMenu = { menuFor = it }
-    )
+    if (settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.PROJECTS_V2] == true) {
+        // The redesigned All projects (plans/PROJECTS_REDESIGN.md §5): cards, a tap opens, a long-press the menu.
+        V2ProjectCards(
+            projects = all,
+            archived = archived,
+            library = library,
+            actions = CardsActions(
+                onOpen = onOpen,
+                onNew = { naming = true },
+                onRequests = onRequests,
+                onFolder = onFolder,
+                onMenu = { project, at -> cardMenu = project to at }
+            ),
+            modifier = modifier,
+            onBack = onBack,
+            folders = { Folders(library, serverCounts, onFolder) },
+            shared = { SharedWithMeTab(vm, onOpenShared) }
+        )
+    } else {
+        V2WorkspacesContent(
+            all,
+            library,
+            onOpen,
+            onNew = { naming = true },
+            onBack = onBack,
+            modifier = modifier,
+            serverCounts = serverCounts,
+            onFolder = onFolder,
+            onRequests = onRequests,
+            archived = archived,
+            sort = ProjectList.sort(settings) ?: sortNow,
+            recent = ProjectList.recent(settings) ?: recentNow,
+            onSort = vm::setProjectSort,
+            onRequestNew = onRequestNew,
+            onProjectMenu = { menuFor = it }
+        )
+    }
+    cardMenu?.let { (project, at) ->
+        ProjectRowMenu(
+            project,
+            at,
+            ProjectActions(
+                open = { onOpen(it.id) },
+                pin = { p, on -> scope.launch { vm.pinProject(p.id, on) } },
+                rename = { p, name -> scope.launch { vm.renameProject(p.id, name) } },
+                delete = { p -> scope.launch { vm.deleteProject(p.id) } }
+            ),
+            ProjectMoreActions(
+                look = { p, edit -> scope.launch { vm.setProjectLook(p.id, edit) } },
+                request = onRequestFor?.let { request -> { p -> request(p.id) } },
+                archive = if (canArchive && !settings.plan.viewer) { p, on -> scope.launch { vm.setProjectArchived(p.id, on) } } else null
+            ),
+            onDismiss = { cardMenu = null },
+            pinnable = project.archivedAt == null && !settings.plan.viewer
+        )
+    }
     menuFor?.let { project ->
         ProjectMenuSheet(
             project,

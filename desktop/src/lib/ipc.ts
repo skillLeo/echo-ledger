@@ -1273,6 +1273,13 @@ export interface ViewRefusal {
 }
 export type ViewAnswer<T> = T | { refused: ViewRefusal };
 
+/** `DELETE /api/lists/{key}`'s answer: the recordings that lost the label, and (2.0.0-ce) until when Undo works. */
+export interface ListDeleted {
+  key: string;
+  changed: number;
+  restore_until?: string | null;
+}
+
 export interface ListItem {
   /** The name in lower case. */
   key: string;
@@ -1447,6 +1454,18 @@ export interface ClientFolder {
    */
   archived?: boolean;
   archived_at?: string | null;
+  /** Its icon, one of the contract's Tabler names, or null for its initials (since 2.0.0-cd, used with projects_v2). */
+  icon?: string | null;
+  /** Its colour, one of 8 names; the server answers the default from the name when none was chosen (since 2.0.0-cd). */
+  color_token?: string | null;
+  /** The person picked its colour (since 2.0.0-cd). */
+  color_token_chosen?: boolean;
+  /** One line about it, at most 140 characters (since 2.0.0-cd). */
+  description?: string | null;
+  /** Its files: documents, images and pasted instructions (since 2.0.0-cd). */
+  file_count?: number;
+  /** Its newest recording, file or submission (since 2.0.0-cd); "Last activity" sorts by it. */
+  last_activity_at?: string | null;
 }
 
 /** The smart folders of the Library (since v1.5): views the server computes, never copies. */
@@ -2874,6 +2893,8 @@ export const api = {
   toggleMicNote: () => invoke<AppStatus>("toggle_mic_note"),
   /** Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop. */
   recordNow: () => invoke<AppStatus>("record_now"),
+  /** Record here (a project's page, projects_v2): Record now, the recording filed into the project from its start. */
+  recordInto: (clientId: string) => invoke<AppStatus>("record_into", { clientId }),
   // The Ready check (Phase 1C).
   readyCheck: () => invoke<ReadyReport>("ready_check"),
   readyLast: () => invoke<ReadyReport | null>("ready_last"),
@@ -2907,7 +2928,10 @@ export const api = {
   session: (id: string) => invoke<Record<string, unknown>>("session_detail", { id }),
   transcript: (id: string) => invoke<TranscriptDetail>("transcript_detail", { id }),
   deleteSession: (id: string) => invoke<void>("delete_session", { id }),
-  clients: () => invoke<{ data: ClientFolder[] }>("list_clients"),
+  /** `archived` (projects_v2): the archived projects too, each with its `archived_at` (since 2.0.0-ai). */
+  clients: (archived = false) => (archived ? invoke<{ data: ClientFolder[] }>("list_clients", { archived: true }) : invoke<{ data: ClientFolder[] }>("list_clients")),
+  /** Archive a project with its subprojects, or bring it back (since 2.0.0-ai). */
+  archiveClient: (id: string, archived: boolean) => invoke<{ data: ClientFolder }>("client_archive", { id, archived }),
   organiseSession: (id: string, patch: SessionOrganisePatch) => invoke<{ data: LibraryItem }>("session_organise", { id, patch }),
   bulkSessions: (ids: string[], action: BulkAction, clientId: string | null = null, label: string | null = null) =>
     invoke<number>("sessions_bulk", { ids, action, clientId, label }),
@@ -2923,10 +2947,13 @@ export const api = {
   /** What Transcribe selected would use and the minutes left this month (null = no limit), before it starts. */
   sessionsTranscribeEstimate: (ids: string[]) => invoke<TranscribeEstimate>("sessions_transcribe_estimate", { ids }),
   /** A new project; `parentId` makes it a subfolder (since v1.5). */
-  createClient: (name: string, color: string | null = null, avatar: string | null = null, parentId: string | null = null) =>
-    invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
+  /** `looks`: the redesigned Projects' icon, colour and line (contract 2.0.0-cd), sent only when given. */
+  createClient: (name: string, color: string | null = null, avatar: string | null = null, parentId: string | null = null, looks?: Partial<Pick<ClientFolder, "icon" | "color_token" | "description">>) =>
+    looks
+      ? invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId, looks })
+      : invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
   /** `parent_id` moves a project into another one, null to the top level (since v1.5). */
-  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
+  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever" | "icon" | "color_token" | "description">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
   // Projects, smart folders, filing rules, sharing and links (since v1.5).
   /** Its recordings go to the Inbox and its subfolders up a level. */
   deleteClient: (id: string) => invoke<{ moved_sessions?: number; moved_projects?: number }>("client_delete", { id }),
@@ -2944,12 +2971,25 @@ export const api = {
   markUnopenedMany: (ids: string[]) => invoke<OpenedMany | null>("sessions_unopened", { ids }),
   /** The person's lists in their order (since 2.0.0-m); null on a server without lists. */
   lists: () => invoke<ListItem[] | null>("lists_get"),
-  /** "+": a new, empty list; without a colour the server picks the one fewest lists have. */
-  createList: (name: string, color: string | null = null) => invoke<ListItem>("list_create", { name, color }),
-  /** Rename (every recording in it with it) and/or recolour. */
-  updateList: (key: string, change: { name?: string; color?: string }) => invoke<ListItem>("list_update", { key, name: change.name ?? null, color: change.color ?? null }),
-  /** The label comes off its recordings (they stay); how many changed. */
-  deleteList: (key: string) => invoke<number>("list_delete", { key }),
+  /**
+   * "+": a new, empty list; without a colour the server picks the one fewest lists have. `icon` (labels_v2, contract
+   * 2.0.0-ce): a name from the shared icon list, null for the dot; sent only when given.
+   */
+  createList: (name: string, color: string | null = null, icon?: string | null) =>
+    icon !== undefined
+      ? invoke<ListItem>("list_create", { name, color, icon })
+      : invoke<ListItem>("list_create", { name, color }),
+  /** Rename (every recording in it with it) and/or recolour; with labels_v2 also its icon (null: its dot). */
+  updateList: (key: string, change: { name?: string; color?: string; icon?: string | null }) =>
+    "icon" in change
+      ? invoke<ListItem>("list_update", { key, name: change.name ?? null, color: change.color ?? null, icon: change.icon ?? "" })
+      : invoke<ListItem>("list_update", { key, name: change.name ?? null, color: change.color ?? null }),
+  /** The label comes off its recordings (they stay): how many changed and, from a 2.0.0-ce server, until when Undo works. */
+  deleteList: (key: string) => invoke<ListDeleted>("list_delete", { key }),
+  /** Undo a delete (labels_v2): the label back with its place, and on the recordings that lost it. */
+  restoreList: (key: string) => invoke<{ data: ListItem; changed: number }>("list_restore", { key }),
+  /** "Add suggested labels" / "Restore default labels" (labels_v2): the whole row, and the keys of those added. */
+  addDefaultLists: () => invoke<{ data: ListItem[]; added: string[] }>("lists_defaults"),
   /** Every list's key once, in the new order. */
   orderLists: (keys: string[]) => invoke<ListItem[]>("lists_order", { keys }),
   /** My views (contract 2.0.0-p "Saved views"): null on a server without them. */
