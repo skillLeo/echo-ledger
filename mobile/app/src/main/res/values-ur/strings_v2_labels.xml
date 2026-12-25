@@ -26,4 +26,13 @@
     </plurals>
     <string name="v2_lb_search">لیبل تلاش کریں یا بنائیں</string>
     <string name="v2_lb_create_named">لیبل “%1$s” بنائیں</string>
+    <string name="v2_set_page_labels">لیبلز</string>
+    <string name="v2_lb_restore">پہلے سے طے شدہ لیبل بحال کریں</string>
+    <string name="v2_lb_restore_note">پہلے سے طے شدہ لیبل بحال کرنے سے فوری، زیر التوا، جاری، فالو اپ اور مکمل شامل ہو جاتے ہیں اگر آپ کے پاس نہ ہوں۔ جو لیبل آپ کے پاس پہلے سے ہیں وہ ویسے ہی رہتے ہیں۔</string>
+    <string name="v2_lb_restore_none">آپ کے پاس تمام تجویز کردہ لیبل پہلے سے موجود ہیں۔</string>
+    <plurals name="v2_lb_restore_added">
+        <item quantity="one">%1$d تجویز کردہ لیبل شامل ہو گیا</item>
+        <item quantity="other">%1$d تجویز کردہ لیبل شامل ہو گئے</item>
+    </plurals>
+    <string name="v2_lb_adding">شامل کی جا رہی ہے…</string>
 </resources>
