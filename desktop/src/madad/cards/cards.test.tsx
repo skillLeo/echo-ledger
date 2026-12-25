@@ -4,6 +4,7 @@ import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, type AnyCard, type Missed } from ".";
 import { countryText, proofText } from "./cardText";
+import { Said } from "./Said";
 
 afterEach(cleanup);
 const LANGS: readonly WindowLang[] = ["en", "ar", "ur"];
@@ -160,8 +161,9 @@ describe("a card on the screen", () => {
     const chosen: string[] = [];
     render(<CheckCardView card={card("4-day-off")} lang="en" actions={{ day: (date) => chosen.push(date) }} />);
     const buttons = screen.getAllByRole("button");
-    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Choose Tuesday 23 February", "Choose Wednesday 24 February", "Choose Thursday 25 February"]);
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Tue 23 good, Choose Tuesday 23 February", "Wed 24, Choose Wednesday 24 February", "Thu 25, Choose Thursday 25 February"]);
     expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+    for (const button of buttons) expect(button.getAttribute("aria-label")).toContain([...button.children].map((part) => part.textContent?.trim()).filter(Boolean).join(" "));
     buttons[2].click();
     expect(chosen).toEqual(["2027-02-25"]);
   });
@@ -170,6 +172,20 @@ describe("a card on the screen", () => {
     const { container } = render(<CheckCardView card={card("2-changed-in-call")} lang="ar" digits="local" />);
     expect([...container.querySelectorAll(".mdc-value")].map((v) => v.textContent)).toEqual(["٥٠٪", "٣٠٪"]);
     expect(container.querySelector(".mdc-quote")).toHaveTextContent("50%");
+  });
+});
+
+describe("words of another language inside a sentence", () => {
+  it("keeps words joined by a hyphen on one line, in both directions, but no endless chain", () => {
+    const { container } = render(<><Said text="Just to be sure: fifteen, one-five, or fifty, five-zero?" lang="en" /><Said text="الموعد 2026-12-25 مناسب" lang="ar" /><Said text="a-very-long-chain-of-words-here" lang="en" /></>);
+    expect([...container.querySelectorAll(".mdc-whole")].map((words) => words.textContent)).toEqual(["one-five", "five-zero", "2026-12-25"]);
+    expect(container.textContent).toBe("Just to be sure: fifteen, one-five, or fifty, five-zero?الموعد 2026-12-25 مناسبa-very-long-chain-of-words-here");
+  });
+
+  it("have the face of their own letters in a row of Latin ones", () => {
+    const { container } = render(<><Said text="“بعد المغرب” is 5:10 PM" lang="en" /><Said text="“کل ملتے ہیں” is tomorrow" lang="en" /><Said text="Five thousand." lang="en" /></>);
+    expect([...container.querySelectorAll("bdi")].map((words) => [words.textContent, words.dataset.face])).toEqual([["بعد المغرب", "ar"], ["کل ملتے ہیں", "ur"]]);
+    expect(container.textContent).toBe("“بعد المغرب” is 5:10 PM“کل ملتے ہیں” is tomorrowFive thousand.");
   });
 });
 

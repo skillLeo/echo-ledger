@@ -99,7 +99,7 @@ async function shoot(browser, engine, theme, lang, [name, query, width, height])
   try {
     await page.goto(`${base}scripts/screens/madadWeb.html?${query}&lang=${lang}&theme=${theme}${call ? `&source=${encodeURIComponent(call.address)}` : ""}`);
     // A board that breaks never draws: say why, not only that it is late.
-    await page.waitForSelector(call ? ".mdwl" : ".mdc", { timeout: 30000 }).catch((e) => { throw new Error(`${name} ${lang} ${theme} ${engine}: ${errors.join(" | ") || e.message.split("\n")[0]}`); });
+    await page.waitForSelector(call ? ".mdw-line" : ".mdc", { timeout: 30000 }).catch((e) => { throw new Error(`${name} ${lang} ${theme} ${engine}: ${errors.join(" | ") || e.message.split("\n")[0]}`); });
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(120);
     const picture = `${name}-${lang}-${theme}-${engine}.png`;
@@ -174,7 +174,7 @@ async function pressAll(browser, engine, width, height) {
   await page.addInitScript(watchDoors);
   try {
     await page.goto(`${base}scripts/screens/madadWeb.html?board=page&source=${encodeURIComponent(call.address)}&lang=en&theme=dark`);
-    await page.waitForSelector(".mdwl");
+    await page.waitForSelector(".mdw-line");
     await page.waitForLoadState("load");
     page.on("request", (r) => asked.push(`${r.method()} ${r.url()}`));
     const pressed = new Set();
@@ -219,18 +219,18 @@ async function longCall(browser, engine) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await page.goto(`${base}scripts/screens/madadWeb.html?board=page&source=long&lang=en&theme=dark`);
-    await page.waitForSelector(".mdwl", { timeout: 60000 });
+    await page.waitForSelector(".mdw-line", { timeout: 60000 });
     const ms = await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(() => done(Math.round(performance.now() - performance.getEntriesByName("sent")[0].startTime))))));
     found(engine, "two hours of call: the newest lines within 1 s", ms < 1000, `at most ${ms} ms`);
     // To the very first line of the other side: what a drag of the scroll bar to the top does.
     const up = await page.evaluate(async () => {
       const box = document.querySelector('[data-list="them"] .mdb-box');
       const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-      const lines = () => [...box.querySelectorAll(".mdwl")].filter((l) => { const [a, b] = [l.getBoundingClientRect(), box.getBoundingClientRect()]; return a.bottom > b.top && a.top < b.bottom; });
+      const lines = () => [...box.querySelectorAll(".mdw-line")].filter((l) => { const [a, b] = [l.getBoundingClientRect(), box.getBoundingClientRect()]; return a.bottom > b.top && a.top < b.bottom; });
       const [from, newest] = [performance.now(), lines().at(-1)?.textContent];
       box.scrollTop = 0;
       do await frame(); while (performance.now() - from < 5000 && (lines().length === 0 || box.scrollTop > 0));
-      return { ms: Math.round(performance.now() - from), top: box.scrollTop, moved: lines()[0]?.textContent !== newest, rows: box.querySelectorAll(".mdwl").length };
+      return { ms: Math.round(performance.now() - from), top: box.scrollTop, moved: lines()[0]?.textContent !== newest, rows: box.querySelectorAll(".mdw-line").length };
     });
     found(engine, "two hours of call: from the newest line to the first one within 1 s", up.ms < 1000 && up.top === 0 && up.moved && up.rows <= 60, `${up.ms} ms, ${up.rows} lines in the page`);
   } catch (e) {
