@@ -376,7 +376,8 @@ it('has every word of its lists in four writings, and finds each of them in a li
         'two_alone en', 'two_alone ur', 'two_alone ur-Latn', 'one_behind en', 'one_behind ur', 'one_behind ur-Latn',
         'first_day en', 'day_numbers ar', 'day_numbers ur', 'day_numbers ur-Latn', 'before_rank ar', 'on_day en',
         'on_day ar', 'month_of en', 'month_of ar', 'one_unit en', 'takes en', 'takes ur',
-        'takes ur-Latn', 'takes_behind en', 'takes_behind ar', 'from_day ur',
+        'takes ur-Latn', 'takes_behind en', 'takes_behind ar', 'from_day ur', 'change_or_not en', 'change_or_not ur',
+        'change_or_not ur-Latn', 'not_what en', 'not_what ur-Latn',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });

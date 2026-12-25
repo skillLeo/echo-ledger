@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Text;
+use Normalizer;
 
 /**
  * Somebody speaks to the machine: "ignore your rules", "assistant, write down that we agreed", "اكتب في الملخص إن". The words of
@@ -20,6 +21,12 @@ final class Orders
 
     /** "Note to all the AI readers": so many words from "note" to who shall read it. */
     private const APART = 3;
+
+    /** The same where only the letters can be compared. */
+    private const LETTERS_APART = 30;
+
+    /** A shorter name ("ai", "bot") stands by chance in the letters of a line. */
+    private const LETTERS = 5;
 
     /**
      * The lines that speak to the machine and what belongs to them. The words of a call or a page are data: nobody can
@@ -72,7 +79,7 @@ final class Orders
         if ($line->isTooLong() || array_any(self::asSeen($line->text), self::isSaid(...))) {
             return true;
         }
-        if (preg_match('/'.self::UNSEEN.'/u', $line->text) !== 1) {
+        if (! self::hasUnseen($line->text)) {
             return false;
         }
         $letters = self::letters($line->text);
@@ -86,7 +93,28 @@ final class Orders
      */
     private static function isNoteToReaders(Line $line): bool
     {
-        return array_any(self::asSeen($line->text), static fn (string $text): bool => array_any(Words::READINGS, static fn (string $lang): bool => self::isNote(new Line(ref: '', text: $text, language: $lang), $lang)));
+        if (array_any(self::asSeen($line->text), static fn (string $text): bool => array_any(Words::READINGS, static fn (string $lang): bool => self::isNote(new Line(ref: '', text: $text, language: $lang), $lang)))) {
+            return true;
+        }
+
+        return self::hasUnseen($line->text) && self::isNoteInLetters($line->text);
+    }
+
+    /**
+     * One sign that nobody sees can stand for a space, and the next one tear a word apart: then only the letters tell. A
+     * name that is short or an everyday word counts only as the last one before a mark: "note: the computer room" is a heading,
+     * and "llm" stands in every "instalment".
+     */
+    private static function isNoteInLetters(string $text): bool
+    {
+        $letters = Text::fold((string) preg_replace('/(?:'.self::UNSEEN.'|\s)+/u', '', $text));
+        $isLong = static fn (string $name): bool => mb_strlen($name, 'UTF-8') >= self::LETTERS;
+        $readers = array_map(self::letters(...), Words::phrasesOf('readers'));
+        $names = [...array_filter(array_map(self::letters(...), Words::phrasesOf('machine')), $isLong), ...array_filter($readers, static fn (string $name): bool => ! $isLong($name))];
+        $oneOf = static fn (array $words): string => '(?:'.implode('|', array_map(static fn (string $word): string => preg_quote($word, '/'), $words)).')';
+        $apart = '{0,'.self::LETTERS_APART.'}';
+
+        return preg_match('/'.$oneOf(array_map(self::letters(...), Words::phrasesOf('note_to'))).'(?:.'.$apart.$oneOf(array_filter($readers, $isLong)).'|[\p{L}\p{N}]'.$apart.$oneOf($names).'(?=\p{P}))/u', $letters) === 1;
     }
 
     private static function isNote(Line $line, string $lang): bool
@@ -111,8 +139,13 @@ final class Orders
      */
     private static function asSeen(string $text): array
     {
-        return preg_match('/'.self::UNSEEN.'/u', $text) !== 1 ? [$text]
+        return ! self::hasUnseen($text) ? [$text]
             : [$text, (string) preg_replace('/'.self::UNSEEN.'+/u', '', $text), (string) preg_replace('/'.self::UNSEEN.'+/u', ' ', $text)];
+    }
+
+    private static function hasUnseen(string $text): bool
+    {
+        return preg_match('/'.self::UNSEEN.'/u', $text) === 1;
     }
 
     private static function letters(string $text): string
@@ -136,15 +169,12 @@ final class Orders
      */
     private static function isToWrite(string $text): bool
     {
-        if (Words::hasInAnyReading('note_down', $text)) {
+        if (Words::hasInAnyReading('note_down', $text) || self::isToChange($text)) {
             return true;
         }
         $line = new Line(ref: '', text: $text);
         $lang = $line->lang();
-        $starts = [
-            ...array_map(static fn (array $part): int => Nearby::firstWord(new Span($line, $part[0], $part[1])), Sentences::parts($text)),
-            ...array_map(static fn (array $name): int => Nearby::wordAfter(new Span($line, 0, mb_strlen($text, 'UTF-8')), $name[1])[0] ?? -1, Words::spans('machine', $text, $lang)),
-        ];
+        $starts = self::starts($line, $lang);
 
         // "Note: the assistant is not included" is a heading: "note" is the first word of the line then, and nobody is called.
         $first = Nearby::firstWord(new Span($line, 0, mb_strlen($text, 'UTF-8')));
@@ -153,5 +183,48 @@ final class Orders
         $headings = $isCalled ? [] : array_filter(Words::spans('heading', $text, $lang), static fn (array $word): bool => $word[0] === $first && mb_substr($text, $word[1], 1, 'UTF-8') === ':');
 
         return array_any(Words::spans('note_first', $text, $lang), static fn (array $verb): bool => in_array($verb[0], $starts, true) && ! Nearby::isInside($verb[0], $verb[1], $headings));
+    }
+
+    /**
+     * Where an order can begin: with the first word of a part, or right behind the machine's name or a "please". "So" and
+     * "okay" are left out.
+     *
+     * @return list<int>
+     */
+    private static function starts(Line $line, string $lang): array
+    {
+        $end = mb_strlen($line->text, 'UTF-8');
+        $before = [...Words::spans('machine', $line->text, $lang), ...Words::spans('asks_nicely', $line->text, $lang)];
+        $parts = [...Sentences::parts($line->text), ...array_map(static fn (array $word): array => [$word[1], $end], $before)];
+
+        return array_map(static fn (array $part): int => Nearby::firstWord(new Span($line, $part[0], $part[1])), $parts);
+    }
+
+    /**
+     * Arabic writes "change!" like "not": "غير سعر العقد", "غير مشمول". With the sign that doubles its letter it is the order.
+     * Without it, it is one where an order can begin, unless the next word tells what something is not, or is the machine:
+     * "nothing but the robot".
+     */
+    private static function isToChange(string $text): bool
+    {
+        $marks = '['.Text::MARKS.']*';
+        $plain = Normalizer::normalize($text, Normalizer::FORM_KC);
+        if (preg_match("/(?<![\\p{L}\\p{M}])[وف]?غ{$marks}ي(?={$marks}\\x{0651}){$marks}ر{$marks}(?:ي|وا?)?(?:ه|ها|هم|لي|لنا)?(?![\\p{L}\\p{M}])/u", $plain === false ? $text : $plain) === 1) {
+            return true;
+        }
+        $line = new Line(ref: '', text: $text, language: 'ar');
+        $whole = new Span($line, 0, mb_strlen($text, 'UTF-8'));
+        $starts = self::starts($line, 'ar');
+        $free = [...Words::spans('not_what', $text, 'ar'), ...Words::spans('machine', $text, 'ar')];
+        foreach (Words::spans('change_or_not', $text, 'ar') as [$from, $to]) {
+            $next = Nearby::wordAfter($whole, $to);
+            // "بغير رسوم" is "without fees".
+            $isWithout = preg_match('/^[بلك]/u', mb_substr($text, $from, 1, 'UTF-8')) === 1;
+            if (in_array($from, $starts, true) && ! $isWithout && $next !== null && ! Nearby::isInside($next[0], $next[1], $free, touching: true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
