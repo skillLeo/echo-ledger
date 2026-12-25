@@ -36,7 +36,7 @@ export const CRATES = [
     number: 14,
     name: "The computer's clock jumps by an hour: what the core writes down stays right",
     crate: `${own}/keeper`,
-    needs: ["services/madad-record", "services/madad-core"],
+    needs: ["services/madad-record", "services/madad-core", "services/madad-translate"],
     missing: "the core's keeper (services/madad-record) is not in this branch",
     mistakes: [
       {
