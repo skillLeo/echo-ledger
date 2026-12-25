@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\UploadStatus;
+use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
+use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
@@ -97,6 +99,17 @@ final class TempFileSweeper
                 report($e);
             }
         }
+        // Since 2.0.0-cc: a submission's parts taken out to Trash, once Trash's time is over; a message keeps no words.
+        $over = now()->subHours(CaptureSession::binHours());
+        $binned = RequestUpload::query()->whereNotNull('path')->whereNotNull('removed_at')->where('removed_at', '<=', $over)
+            ->orderBy('removed_at')->limit(self::REQUEST_UPLOADS_PER_RUN)->get();
+        foreach ($binned as $upload) {
+            app(RecordingFiles::class)->erase($upload->path);
+            $upload->forceFill(['path' => null])->save();
+            $removed++;
+        }
+        RequestSubmission::acrossPeople()->whereNotNull('message_removed_at')->where('message_removed_at', '<=', $over)->whereNotNull('message_text')
+            ->update(['message_html' => null, 'message_text' => null]);
 
         $files = app(RecordingFiles::class);
         $disk = $files->disk();
