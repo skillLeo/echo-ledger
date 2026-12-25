@@ -59,9 +59,13 @@ export function notChecked(state: CallState | undefined): WordKey | null {
 /** This call has had as many suggested answers as it may, and it still runs. */
 export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
 
-/** Why nobody can be asked for an answer now. */
+/** Why nobody can be asked for an answer now. Off answers are no word about the checks, which may go on. */
 export const whyNoAsk = (state: CallState | undefined): WordKey =>
-  !state || isOver(state) ? "L.needCall" : state.state === "paused" ? "window.pausedStrip" : state.checks !== "on" || state.sentences === "off" ? "strip.noChecks" : "strip.firstWords";
+  !state || isOver(state) ? "L.needCall"
+    : state.state === "paused" ? "window.pausedStrip"
+    : usedUp(state) ? "strip.usedUp"
+    : state.checks !== "on" ? "strip.noChecks"
+    : state.sentences === "off" ? "strip.noSay" : "strip.firstWords";
 
 /** The words for it. That the rest goes on stands there only while it does. */
 export const usedUpWords = (state: CallState, lang: WindowLang) =>

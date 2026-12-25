@@ -10,7 +10,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 import { NOTHING_MS, PRESS_AGAIN_MS } from "./actions";
 import { ASK_LETTERS, CallStrip, NO_ACTIONS, stripOpen, type CallStripProps, type StripActions } from "./index";
-import { answersOf, cardFor } from "./shown";
+import { answersOf, cardFor, whyNoAsk } from "./shown";
 
 const SAMPLES = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/madad-samples");
 const sample = (name: string) => JSON.parse(readFileSync(join(SAMPLES, `${name}.json`), "utf8")).data;
@@ -121,6 +121,13 @@ describe("while no card is open", () => {
         cleanup();
       }
     }
+  });
+
+  it("says why nobody can be asked for an answer, and never that the checks are off while they go on", () => {
+    const why = (change: Partial<CallState>) => whyNoAsk({ ...state, ...change });
+    expect([whyNoAsk(undefined), why({ state: "after" }), why({ state: "paused", checks: "off" })]).toEqual(["L.needCall", "L.needCall", "window.pausedStrip"]);
+    expect([why({}), why({ sentences: "off" }), why({ checks: "paused" }), why({ checks: "off", sentences: "off" })]).toEqual(["strip.firstWords", "strip.noSay", "strip.noChecks", "strip.noChecks"]);
+    expect([why({ sentences: "off", sentences_why: "used_up" }), why({ checks: "paused", sentences: "off", sentences_why: "used_up" })]).toEqual(["strip.usedUp", "strip.usedUp"]);
   });
 
   it("says the same in a low window, where the tick is the sign for it", () => {

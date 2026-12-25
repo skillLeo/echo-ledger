@@ -2838,6 +2838,12 @@
       "ur": "اس کال کے تجویز کردہ جواب ختم ہو گئے ہیں۔",
       "note": "New text, not in the design: this call has had as many as it may. No offer beside it"
     },
+    "strip.noSay": {
+      "en": "Suggested answers are off right now.",
+      "ar": "الردود المقترحة متوقفة الآن.",
+      "ur": "ابھی تجویز کردہ جواب بند ہیں۔",
+      "note": "New text, not in the design: why \"Help me answer\" does not work while nobody writes answers and the checks go on"
+    },
     "strip.goOn": {
       "en": "Captions and checks go on.",
       "ar": "الترجمة والتنبيهات مستمرة.",
