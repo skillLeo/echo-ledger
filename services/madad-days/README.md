@@ -13,14 +13,15 @@ own words, what it says. `data/days/<country>.json` holds one country.
 | `from`, `to` | first and last day off, both counted |
 | `day` | which holiday; its names stand in `days` of the same file |
 | `where` | the part of the country, for example `["Scotland"]`; missing means the whole country |
-| `who` | `everyone`: every employer owes the day by law. `government`: public offices, private firms choose. `banks`: banks only, for a payment that is due |
-| `state` | `fixed`: the same date by law. `announced`: the government named the date. `expected`: follows the moon, may move by a day |
+| `who` | a list. `everyone`: public offices, banks and private firms, by law. `private`: private firms only, by the labour law. `government`: public offices. `banks`: banks, for a payment that is due |
+| `state` | `fixed`: the same date every year. `announced`: the government named the date. `expected`: follows the moon or a list that is not out yet, and may move by a day |
 | `why` | how the dates follow from the source |
 | `sources` | ids in `data/sources.json`; at least one |
 
-`weekend.days` are the usual days off, `weekend.half` the days with half a day's work (missing means none), and
-`weekend.by_law` the days every employer owes. Each has its source. `moved` says what happens when a holiday falls on
-a weekend.
+`weekend` holds the usual days off (`days`), the days with half a day's work (`half`, missing means none), the days
+every employer owes (`by_law`) and, for one part of a country, `where`. `moved.given_back` says what happens when a
+holiday falls on a weekend: `listed` (the day given back is a row), `yes` or `maybe` (the next working day may be off as
+well, so say so) or `no`.
 
 `years` holds the first and the last year of the table. For a day outside it the answer is "not known", never a guess.
 

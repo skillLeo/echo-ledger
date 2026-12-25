@@ -1,82 +1,35 @@
 {
   "country": "SA",
-  "name": {
-    "en": "Saudi Arabia",
-    "ar": "السعودية",
-    "ur": "سعودی عرب"
-  },
-  "years": [
-    2026,
-    2028
-  ],
-  "weekend": [
-    {
-      "from": "2013-06-29",
-      "days": [
-        "fri",
-        "sat"
-      ],
-      "by_law": [
-        "fri"
-      ],
-      "sources": [
-        "sa-weekend-2013",
-        "sa-sama-holidays"
-      ]
-    }
-  ],
-  "moved": {
-    "everyone": "a day before or after, the employer chooses",
-    "banks": "Friday to Thursday, Saturday to Sunday",
-    "sources": [
-      "sa-hrsd-leave",
-      "sa-sama-holidays"
-    ]
-  },
+  "name": {"en": "Saudi Arabia", "ar": "السعودية", "ur": "سعودی عرب"},
+  "years": [2026, 2028],
+  "weekend": [{"from": "2013-06-29", "days": ["fri", "sat"], "by_law": ["fri"], "sources": ["sa-weekend-2013", "sa-sama-holidays"]}],
+  "moved": {"given_back": "maybe", "says": "a holiday on a weekend is given back: private firms choose the day, banks move Friday to Thursday and Saturday to Sunday", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
   "days": {
-    "founding_day": {
-      "en": "Founding Day",
-      "ar": "يوم التأسيس",
-      "ur": "یومِ تاسیس"
-    },
-    "national_day": {
-      "en": "National Day",
-      "ar": "اليوم الوطني",
-      "ur": "قومی دن"
-    },
-    "eid_al_fitr": {
-      "en": "Eid al-Fitr",
-      "ar": "عيد الفطر",
-      "ur": "عید الفطر"
-    },
-    "eid_al_adha": {
-      "en": "Eid al-Adha",
-      "ar": "عيد الأضحى",
-      "ur": "عید الاضحیٰ"
-    }
+    "founding_day": {"en": "Founding Day", "ar": "يوم التأسيس", "ur": "یومِ تاسیس"},
+    "national_day": {"en": "National Day", "ar": "اليوم الوطني", "ur": "قومی دن"},
+    "eid_al_fitr": {"en": "Eid al-Fitr", "ar": "عيد الفطر", "ur": "عید الفطر"},
+    "eid_al_adha": {"en": "Eid al-Adha", "ar": "عيد الأضحى", "ur": "عید الاضحیٰ"}
   },
-  "needs_native_check": [
-    "ur"
-  ],
+  "needs_native_check": ["ur"],
   "rows": [
-    {"from": "2026-02-22", "to": "2026-02-22", "day": "founding_day", "who": "everyone", "state": "fixed", "why": "22 February every year", "sources": ["sa-hrsd-founding", "sa-sama-holidays"]},
-    {"from": "2026-03-17", "to": "2026-03-23", "day": "eid_al_fitr", "who": "banks", "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
-    {"from": "2026-03-19", "to": "2026-03-22", "day": "eid_al_fitr", "who": "everyone", "state": "announced", "why": "4 days after 29 Ramadan 1447, 18 March 2026", "sources": ["sa-hrsd-leave", "sa-fitr-1447"]},
-    {"from": "2026-05-24", "to": "2026-05-28", "day": "eid_al_adha", "who": "banks", "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
-    {"from": "2026-05-26", "to": "2026-05-29", "day": "eid_al_adha", "who": "everyone", "state": "expected", "why": "4 days from Arafah, 9 Dhu al-Hijjah 1447", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
-    {"from": "2026-09-23", "to": "2026-09-23", "day": "national_day", "who": "everyone", "state": "fixed", "why": "23 September every year", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
-    {"from": "2027-02-22", "to": "2027-02-22", "day": "founding_day", "who": "everyone", "state": "fixed", "why": "22 February every year", "sources": ["sa-hrsd-founding", "sa-sama-holidays"]},
-    {"from": "2027-03-07", "to": "2027-03-11", "day": "eid_al_fitr", "who": "banks", "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
-    {"from": "2027-03-09", "to": "2027-03-12", "day": "eid_al_fitr", "who": "everyone", "state": "expected", "why": "4 days after 29 Ramadan 1448, 8 March 2027", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
-    {"from": "2027-05-15", "to": "2027-05-18", "day": "eid_al_adha", "who": "everyone", "state": "expected", "why": "4 days from Arafah, 9 Dhu al-Hijjah 1448", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
-    {"from": "2027-05-16", "to": "2027-05-20", "day": "eid_al_adha", "who": "banks", "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
-    {"from": "2027-09-23", "to": "2027-09-23", "day": "national_day", "who": "everyone", "state": "fixed", "why": "23 September every year", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
-    {"from": "2028-02-22", "to": "2028-02-22", "day": "founding_day", "who": "everyone", "state": "fixed", "why": "22 February every year", "sources": ["sa-hrsd-founding", "sa-sama-holidays"]},
-    {"from": "2028-02-26", "to": "2028-02-29", "day": "eid_al_fitr", "who": "everyone", "state": "expected", "why": "4 days after 29 Ramadan 1449, 25 February 2028", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
-    {"from": "2028-02-27", "to": "2028-03-02", "day": "eid_al_fitr", "who": "banks", "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
-    {"from": "2028-05-03", "to": "2028-05-09", "day": "eid_al_adha", "who": "banks", "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
-    {"from": "2028-05-04", "to": "2028-05-07", "day": "eid_al_adha", "who": "everyone", "state": "expected", "why": "4 days from Arafah, 9 Dhu al-Hijjah 1449", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
-    {"from": "2028-09-23", "to": "2028-09-23", "day": "national_day", "who": "everyone", "state": "fixed", "why": "23 September every year", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
-    {"from": "2028-09-24", "to": "2028-09-24", "day": "national_day", "who": "banks", "state": "fixed", "why": "23 September 2028 is a Saturday, so banks close on Sunday", "sources": ["sa-sama-holidays"]}
+    {"from": "2026-02-22", "to": "2026-02-22", "day": "founding_day", "who": ["everyone"], "state": "fixed", "why": "22 February every year", "sources": ["sa-hrsd-founding", "sa-sama-holidays"]},
+    {"from": "2026-03-17", "to": "2026-03-23", "day": "eid_al_fitr", "who": ["banks"], "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
+    {"from": "2026-03-19", "to": "2026-03-22", "day": "eid_al_fitr", "who": ["everyone"], "state": "announced", "why": "4 days after 29 Ramadan 1447, 18 March 2026", "sources": ["sa-hrsd-leave", "sa-fitr-1447"]},
+    {"from": "2026-05-24", "to": "2026-05-28", "day": "eid_al_adha", "who": ["banks"], "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
+    {"from": "2026-05-26", "to": "2026-05-29", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "4 days from Arafah, 9 Dhu al-Hijjah 1447", "sources": ["sa-hrsd-leave", "moon-uq", "moon-uq", "moon-uq", "moon-uq", "sa-sama-holidays"]},
+    {"from": "2026-09-23", "to": "2026-09-23", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "23 September every year", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
+    {"from": "2027-02-22", "to": "2027-02-22", "day": "founding_day", "who": ["everyone"], "state": "fixed", "why": "22 February every year", "sources": ["sa-hrsd-founding", "sa-sama-holidays"]},
+    {"from": "2027-03-07", "to": "2027-03-11", "day": "eid_al_fitr", "who": ["banks"], "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
+    {"from": "2027-03-09", "to": "2027-03-12", "day": "eid_al_fitr", "who": ["everyone"], "state": "expected", "why": "4 days after 29 Ramadan 1448, 8 March 2027", "sources": ["sa-hrsd-leave", "moon-uq", "moon-uq", "moon-uq", "moon-uq", "sa-sama-holidays"]},
+    {"from": "2027-05-15", "to": "2027-05-18", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "4 days from Arafah, 9 Dhu al-Hijjah 1448", "sources": ["sa-hrsd-leave", "moon-uq", "moon-uq", "moon-uq", "moon-uq", "sa-sama-holidays"]},
+    {"from": "2027-05-16", "to": "2027-05-20", "day": "eid_al_adha", "who": ["banks"], "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
+    {"from": "2027-09-23", "to": "2027-09-23", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "23 September every year", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
+    {"from": "2028-02-22", "to": "2028-02-22", "day": "founding_day", "who": ["everyone"], "state": "fixed", "why": "22 February every year", "sources": ["sa-hrsd-founding", "sa-sama-holidays"]},
+    {"from": "2028-02-26", "to": "2028-02-29", "day": "eid_al_fitr", "who": ["everyone"], "state": "expected", "why": "4 days after 29 Ramadan 1449, 25 February 2028", "sources": ["sa-hrsd-leave", "moon-uq", "moon-uq", "moon-uq", "moon-uq", "sa-sama-holidays"]},
+    {"from": "2028-02-27", "to": "2028-03-02", "day": "eid_al_fitr", "who": ["banks"], "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
+    {"from": "2028-05-03", "to": "2028-05-09", "day": "eid_al_adha", "who": ["banks"], "state": "expected", "why": "the central bank's schedule", "sources": ["sa-sama-holidays"]},
+    {"from": "2028-05-04", "to": "2028-05-07", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "4 days from Arafah, 9 Dhu al-Hijjah 1449", "sources": ["sa-hrsd-leave", "moon-uq", "moon-uq", "moon-uq", "moon-uq", "sa-sama-holidays"]},
+    {"from": "2028-09-23", "to": "2028-09-23", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "23 September every year", "sources": ["sa-hrsd-leave", "sa-sama-holidays"]},
+    {"from": "2028-09-24", "to": "2028-09-24", "day": "national_day", "who": ["banks"], "state": "fixed", "why": "23 September 2028 is a Saturday, so banks close on Sunday", "sources": ["sa-sama-holidays"]}
   ]
 }
