@@ -11,6 +11,10 @@
     <string name="v2_cap_position">Position</string>
     <string name="v2_cap_top">Top</string>
     <string name="v2_cap_bottom">Bottom</string>
+    <string name="v2_cap_width">Width</string>
+    <string name="v2_cap_narrow">Narrow</string>
+    <string name="v2_cap_normal">Normal</string>
+    <string name="v2_cap_wide">Wide</string>
     <string name="v2_cap_hide">Hide when nobody speaks</string>
     <string name="v2_cap_never">Never</string>
     <string name="v2_cap_seconds">%1$d s</string>
@@ -31,6 +35,7 @@
     <string name="v2_cap_size_name">Caption text size</string>
     <string name="v2_cap_lines_name">Caption lines</string>
     <string name="v2_cap_position_name">Caption position</string>
+    <string name="v2_cap_width_name">Caption width</string>
     <string name="v2_cap_hide_name">Hide captions when nobody speaks</string>
     <!-- The caption bubble and the Live view during a recording, in place of captions (never the server's words). -->
     <string name="v2_cap_notice_starting">Starting…</string>

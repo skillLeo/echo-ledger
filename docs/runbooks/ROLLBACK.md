@@ -117,7 +117,8 @@ also be done by hand.
 8. **Check after.**
    - Wait 2 minutes (`optimize:clear` empties the cache that holds the scheduler's and the workers' heartbeats), then
      `<CLI PHP> artisan echoledger:preflight` until it says "Ready".
-   - `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`.
+   - In the app folder: `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<server>` (from the repository's
+     `deploy/`, copied with the release).
    - The post-deploy check: `node deploy/smoke/post-deploy.mjs --web https://<server> --relay https://<relay host>`,
      with the same lines as before the deploy.
    - No new `ERROR` lines in `storage/logs/laravel.log`, and one session started from an app shows `attached` in the

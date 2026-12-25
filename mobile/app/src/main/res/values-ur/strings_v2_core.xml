@@ -215,4 +215,5 @@
     <string name="v2_vm_project_not_unarchived">پروجیکٹ آرکائیو سے نہیں نکل سکا۔</string>
     <string name="v2_vm_project_not_pinned">پروجیکٹ پن نہیں ہو سکا۔</string>
     <string name="v2_vm_project_not_unpinned">پروجیکٹ کا پن نہیں ہٹ سکا۔</string>
+    <string name="v2_tap_covered">EchoLedger کے اوپر کوئی دوسری ایپ ہے، اس لیے ٹیپ کام نہیں کرتا۔ اسکرین فلٹر بند کریں۔</string>
 </resources>

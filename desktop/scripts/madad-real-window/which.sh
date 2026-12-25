@@ -10,5 +10,5 @@ choose() {
   echo "$1=$chosen"
 }
 file=$1
-choose only "${ONLY:-}" plain,typing,clock,killed,screen,busy,shared
+choose only "${ONLY:-}" plain,typing,clock,killed,screen,narrow,busy,shared
 choose calls "${CALLS:-}" headset,held,server

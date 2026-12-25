@@ -1,0 +1,15 @@
+{
+  "wrong": "data.command_id: one command, as a text",
+  "v": 1,
+  "seq": 1718,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 457300,
+  "data": {
+    "id": "say-16",
+    "purpose": "answer",
+    "command_id": ["k-88", "k-89"],
+    "note": {"lang": "ar", "text": "نعم، ضريبة القيمة المضافة في السعودية 15%."},
+    "why": {"line_id": "them-222"}
+  }
+}

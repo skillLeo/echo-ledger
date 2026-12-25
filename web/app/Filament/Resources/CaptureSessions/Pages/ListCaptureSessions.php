@@ -40,6 +40,7 @@ use App\Services\Library\LibraryFacets;
 use App\Services\Library\LibraryFilters;
 use App\Services\Library\SavedViews;
 use App\Services\LibraryOrganiser;
+use App\Services\Madad\FollowedCall;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\Teammates;
@@ -990,6 +991,7 @@ class ListCaptureSessions extends ListRecords
         // quick filters, then the rows grouped by day; the chosen recording still opens beside the list.
         if (ConsoleV2::library()) {
             return $schema->components([
+                ...$this->followedCall(),
                 View::make('filament.library.uploader')->visible(fn (): bool => ! ConsoleAccess::readOnly())
                     ->viewData(fn (): array => ['config' => self::uploaderConfig(), 'compact' => true]),
                 // Since 2.0.0-p: the filter panel left of the list, the one toolbar row, then the pills and the rows.
@@ -1014,6 +1016,7 @@ class ListCaptureSessions extends ListRecords
         }
 
         return $schema->components([
+            ...$this->followedCall(),
             View::make('filament.library.uploader')->visible(fn (): bool => ! ConsoleAccess::readOnly())
                 ->viewData(fn (): array => ['config' => self::uploaderConfig(), 'compact' => true]),
             // Since v1.6 (P4.2, P4.4): the column (places and projects) beside the list; the chosen recording opens in a
@@ -1031,6 +1034,26 @@ class ListCaptureSessions extends ListRecords
             ])->extraAttributes(['class' => 'el-library el-with-col']),
             View::make('filament.library.detail')->viewData(fn (): array => ['detail' => $this->selectedRecording()]),
         ]);
+    }
+
+    /**
+     * The way to the page that follows a running call (MC-13). Without one the page has no part for it at all: a hidden part
+     * still leaves its empty column in the page.
+     *
+     * @return list<View>
+     */
+    private function followedCall(): array
+    {
+        $address = ConsoleAccess::readOnly() ? null : $this->followed();
+
+        return $address === null ? [] : [View::make('madad.follow-call-bar')->viewData(['address' => $address])];
+    }
+
+    private function followed(): ?string
+    {
+        $user = auth()->user();
+
+        return once(fn (): ?string => FollowedCall::address($user instanceof User ? $user : null));
     }
 
     /**

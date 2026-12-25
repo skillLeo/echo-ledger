@@ -79,8 +79,8 @@ const PLAYBACK_EXPIRED = "Playback link expired. Open the recording again.";
 /** How often the Library asks whether the Show as views are written yet. */
 const VIEWS_POLL_MS = 5_000;
 /** Show as: the views in the order the switch shows them (the original words last), and their names. */
-const VIEW_ORDER: TranscriptView[] = ["roman", "urdu", "english"];
-const VIEW_LABELS: Record<TranscriptView, string> = { roman: "Roman Urdu", english: "English", urdu: "اردو" };
+const VIEW_ORDER: TranscriptView[] = ["roman", "urdu", "english", "arabic"];
+const VIEW_LABELS: Record<TranscriptView, string> = { roman: "Roman Urdu", english: "English", urdu: "اردو", arabic: "العربية" };
 
 /**
  * A ready row's line: its length, client and bookmarks; while its default view is written, "Converting to Roman Urdu…
@@ -1651,7 +1651,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                           && (!readOnly || transcript.views?.status === "ready") && (
                           <span className="segmented view-switch" role="group" aria-label="Show as">
                             {VIEW_ORDER.filter((v) => transcript.views!.available.includes(v)).map((v) => (
-                              <button key={v} type="button" lang={v === "urdu" ? "ur" : undefined} aria-pressed={showAs === v} onClick={() => { viewPicked.current = true; void chooseView(v); }}>{VIEW_LABELS[v]}</button>
+                              <button key={v} type="button" lang={v === "urdu" ? "ur" : v === "arabic" ? "ar" : undefined} aria-pressed={showAs === v} onClick={() => { viewPicked.current = true; void chooseView(v); }}>{VIEW_LABELS[v]}</button>
                             ))}
                             <button type="button" aria-pressed={showAs === "original"} onClick={() => { viewPicked.current = true; void chooseView("original"); }}>Original</button>
                           </span>
@@ -1715,7 +1715,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                         </div>
                       )}
                       {transcript.segments.length === 0 && <div className="empty">The transcript is empty: no speech was detected.</div>}
-                      <div className="segments" ref={segmentsRef} lang={showAs === "original" ? normalizeLanguage(transcript.language) ?? undefined : showAs === "urdu" ? "ur" : undefined}>
+                      <div className="segments" ref={segmentsRef} lang={showAs === "original" ? normalizeLanguage(transcript.language) ?? undefined : showAs === "urdu" ? "ur" : showAs === "arabic" ? "ar" : undefined}>
                         {transcript.segments.map((s, i) => {
                           const inView = viewText(i);
                           const name = speakerName(speakerNames, s.speaker);

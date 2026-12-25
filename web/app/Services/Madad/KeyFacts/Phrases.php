@@ -39,9 +39,16 @@ final class Phrases
      */
     public function at(array $toks, int $i, bool $strip = false): ?array
     {
-        $forms = [$toks[$i]->word];
+        $first = $toks[$i]->word ?? null;
+        if ($first === null) {
+            return null;
+        }
+        $forms = [$first];
+        if (str_ends_with($first, "'s")) { // tomorrow's meeting
+            $forms[] = substr($first, 0, -2);
+        }
         if ($strip) {
-            foreach (Text::arabicPrefixes($toks[$i]->word) as [, $rest]) {
+            foreach (Text::arabicPrefixes($first) as [, $rest]) {
                 $forms[] = $rest;
             }
         }

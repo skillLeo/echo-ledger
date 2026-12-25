@@ -1,0 +1,260 @@
+//! `--smoke-test --call-window --stands <seconds>`: the call window stays open with a call of made-up lines and says once
+//! a second how it stands, so a test from outside can make the screen smaller, end the page's process or take a picture.
+//! `--slow <n>`: every limit of the call window's test is n times as long, for a computer that is kept busy on purpose.
+//! `--letters <percent>`: the window's page is that large, as Zoom in the app makes it. `--seen`: others would see the window
+//! in a screen share, as after a press on its own switch, so a picture of the made-up call can be taken.
+//!
+//! EchoLedger Test only. In the app that people get none of these words does anything, and nobody ever sees a made-up line.
+
+use std::sync::OnceLock;
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
+
+use madad_record::input::{End, Input, Words};
+use madad_record::record::{Captions, Side};
+use serde_json::{Value, json};
+
+use crate::madad::door::Told;
+use crate::madad::recorded::Recorded;
+use crate::overlay::call;
+
+pub const STANDS_ARG: &str = "--stands";
+pub const SLOW_ARG: &str = "--slow";
+pub const LETTERS_ARG: &str = "--letters";
+pub const SEEN_ARG: &str = "--seen";
+/// Three hours and a little: the longest test of the list.
+pub const MOST_SECONDS: u64 = 12_000;
+pub const MOST_SLOW: u64 = 20;
+/// The largest letters that Zoom gives (`lib/zoom.ts`).
+pub const MOST_LETTERS: u64 = 200;
+
+/// What was asked for beside the call window's own test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Asked {
+    pub stands: Option<Duration>,
+    pub slow: u32,
+    /// In percent.
+    pub letters: Option<u32>,
+    pub seen: bool,
+}
+
+/// Reads the words (pure). A word without its number is a mistake that is said, never another test than the one asked for.
+pub fn asked(args: impl IntoIterator<Item = String>, test_app: bool) -> Result<Asked, String> {
+    let args: Vec<String> = args.into_iter().collect();
+    let number = |name: &str, most: u64| -> Result<Option<u64>, String> {
+        let Some(at) = args.iter().position(|arg| arg == name).filter(|_| test_app) else { return Ok(None) };
+        let number = args.get(at + 1).and_then(|number| number.parse().ok()).filter(|number| (1..=most).contains(number));
+        number.map(Some).ok_or_else(|| format!("{name} wants a whole number from 1 to {most}"))
+    };
+    Ok(Asked {
+        stands: number(STANDS_ARG, MOST_SECONDS)?.map(Duration::from_secs),
+        slow: number(SLOW_ARG, MOST_SLOW)?.unwrap_or(1) as u32,
+        letters: number(LETTERS_ARG, MOST_LETTERS)?.map(|percent| percent as u32),
+        seen: test_app && args.iter().any(|arg| arg == SEEN_ARG),
+    })
+}
+
+/// The recording the made-up call belongs to. It is no recording of the app's.
+const RECORDING: &str = "smoke-made-up-call";
+const LINE_EVERY: Duration = Duration::from_secs(2);
+/// So long a line is spoken before it ends.
+const SPOKEN: Duration = Duration::from_millis(1200);
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// The page's own answer is not waited for longer.
+const ANSWERS_WITHIN: Duration = Duration::from_millis(500);
+
+/// Nobody said any of this.
+const LINES: [(Side, &str, &str); 8] = [
+    (Side::Them, "en", "This is a test of the window, and nobody said these words."),
+    (Side::Me, "en", "Every line here is made up."),
+    (Side::Them, "ar", "هذا اختبار للنافذة، ولم يقل أحد هذه الكلمات."),
+    (Side::Me, "ur", "یہ کھڑکی کا امتحان ہے، یہ الفاظ کسی نے نہیں کہے۔"),
+    (Side::Them, "en", "The first number is 4,500 and the second one is 12.5 percent, so a long line has to break into more than one row and still stay whole."),
+    (Side::Me, "ar", "الرقم الأول 4,500 والرقم الثاني 12.5 بالمئة."),
+    (Side::Them, "ur", "پہلا عدد 4,500 ہے اور دوسرا عدد 12.5 فیصد ہے۔"),
+    (Side::Me, "en", "Then it begins again."),
+];
+
+/// Line `n` (from 0) while it is spoken, and as it ends (pure).
+pub fn line(n: u64) -> (Input, Input) {
+    let (side, lang, text) = LINES[(n % LINES.len() as u64) as usize];
+    let ear_line = n + 1;
+    let start_ms = n * LINE_EVERY.as_millis() as u64;
+    let mut fixed: Vec<String> = text.split(' ').map(str::to_owned).collect();
+    let moving = fixed.split_off(fixed.len() / 2);
+    let lang = Some(lang.to_owned());
+    let spoken = Words { side, ear_line, start_ms, fixed, moving, lang: lang.clone(), dialect: None, speaker: None, translation: None };
+    let end = End {
+        side,
+        ear_line,
+        start_ms,
+        end_ms: start_ms + SPOKEN.as_millis() as u64,
+        text: text.to_owned(),
+        words: Vec::new(),
+        conf: None,
+        lang,
+        dialect: None,
+        speaker: None,
+        echo: false,
+        sound: None,
+        translation: None,
+    };
+    (Input::Words(spoken), Input::End(end))
+}
+
+/// How many lines are begun and how many have ended after `gone` (pure).
+pub fn due(gone: Duration) -> (u64, u64) {
+    let begun = (gone.as_millis() / LINE_EVERY.as_millis()) as u64 + 1;
+    let within = Duration::from_millis((gone.as_millis() % LINE_EVERY.as_millis()) as u64);
+    (begun, if within >= SPOKEN { begun } else { begun - 1 })
+}
+
+static SINCE: OnceLock<Instant> = OnceLock::new();
+
+/// Whether the made-up call runs.
+pub fn made_up_call_runs() -> bool {
+    SINCE.get().is_some()
+}
+
+/// The made-up call, as the app would record it. `None` in every other start of the app.
+pub fn made_up_recording() -> Option<Recorded> {
+    SINCE.get().map(|since| Recorded {
+        recording: RECORDING.into(),
+        paused: false,
+        elapsed_ms: since.elapsed().as_millis() as u64,
+        captions: Captions::On,
+        app: None,
+        reads: crate::words::language(),
+        speaks: None,
+        with: None,
+    })
+}
+
+/// What the page says of itself, as text: an object would come in another shape on each system. The lines scroll in a list of
+/// their own, above the strip and the bottom bar: `cut` are those that stand partly outside its left or right edge, `newest`
+/// whether the end of the newest line of every list stands in it. verdict.test.mjs tries it.
+const PAGE: &str = r#"JSON.stringify((() => {
+  const lines = [...document.querySelectorAll(".mdw-line")].map((line) => ({ box: line.closest(".mdb-box"), at: line.getBoundingClientRect() }));
+  const lasts = [...new Set(lines.map(({ box }) => box))].map((box) => [box?.getBoundingClientRect(), lines.findLast((line) => line.box === box).at]);
+  return {
+    lines: lines.length, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
+    beyond: document.documentElement.scrollWidth > innerWidth,
+    cut: lines.filter(({ box, at }) => {
+      const list = box?.getBoundingClientRect();
+      return !list || at.left < Math.max(list.left, 0) - 1 || at.right > Math.min(list.right, innerWidth) + 1;
+    }).length,
+    newest: lasts.length > 0 && lasts.every(([list, at]) => !!list && at.height > 0 && at.bottom > Math.max(list.top, 0) && at.bottom <= Math.min(list.bottom, innerHeight) + 1)
+  };
+})())"#;
+
+/// The page's answer: JSON of a text that is JSON (pure). Null when it is anything else.
+pub fn page_of(answer: &str) -> Value {
+    serde_json::from_str::<String>(answer).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+}
+
+fn page_says(app: &tauri::AppHandle) -> Value {
+    use tauri::Manager;
+    let Some(window) = app.get_webview_window(call::CALL) else { return Value::Null };
+    let (tell, told) = channel();
+    if window.eval_with_callback(PAGE, move |answer| drop(tell.send(answer))).is_err() {
+        return Value::Null;
+    }
+    // A page whose process is gone never answers.
+    told.recv_timeout(ANSWERS_WITHIN).map_or(Value::Null, |answer| page_of(&answer))
+}
+
+/// Gives the window's page letters of this size, by the call that Zoom in the app makes, and lets others see the window.
+pub fn dress(app: &tauri::AppHandle, asked: Asked) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(percent) = asked.letters {
+        let window = app.get_webview_window(call::CALL).ok_or("there is no window to give larger letters")?;
+        window.set_zoom(f64::from(percent) / 100.0).map_err(|why| format!("the letters did not change: {why}"))?;
+    }
+    if asked.seen {
+        crate::privacy::set_shown_in_shares(app, crate::privacy::share::Pinned::Call, true).map_err(|why| format!("nobody would see the window: {why}"))?;
+    }
+    Ok(())
+}
+
+/// The made-up call begins: from here on its record can be there.
+pub fn begin_made_up_call(app: &tauri::AppHandle) {
+    SINCE.get_or_init(Instant::now);
+    crate::madad::follow_flag(app, true);
+}
+
+/// Runs the made-up call for `stands` and says every second how the window stands, one line of JSON behind "stands ".
+/// `tell` is the recorder's news, as in the test itself.
+pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, tell: &dyn Fn(bool)) {
+    let from = Instant::now();
+    let (mut begun, mut ended, mut second) = (0, 0, 0);
+    let put = |input: Input| crate::madad::made_up_words(Told { recording: RECORDING.into(), input });
+    while from.elapsed() < stands {
+        let (begin, end) = due(from.elapsed());
+        while begun < begin || ended < end {
+            if ended < begun {
+                put(line(ended).1);
+                ended += 1;
+            } else {
+                put(line(begun).0);
+                begun += 1;
+            }
+        }
+        if from.elapsed().as_secs() >= second {
+            tell(true);
+            let mut now = call::how_it_stands(app);
+            now["second"] = json!(second);
+            now["said"] = json!(begun);
+            now["page"] = page_says(app);
+            super::say(&format!("stands {now}"));
+            second = from.elapsed().as_secs() + 1;
+        }
+        std::thread::sleep(LOOK_EVERY);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(more: &str) -> Vec<String> {
+        format!("app --smoke-test --call-window {more}").split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn the_words_are_read_in_the_test_app_and_do_nothing_in_the_one_people_get() {
+        let ordinary = Asked { stands: None, slow: 1, letters: None, seen: false };
+        assert_eq!(asked(args(""), true), Ok(ordinary));
+        assert_eq!(asked(args("--stands 90 --slow 4"), true), Ok(Asked { stands: Some(Duration::from_secs(90)), slow: 4, ..ordinary }));
+        assert_eq!(asked(args("--slow 4"), true), Ok(Asked { slow: 4, ..ordinary }));
+        assert_eq!(asked(args("--stands 90 --letters 200 --seen"), true), Ok(Asked { stands: Some(Duration::from_secs(90)), letters: Some(200), seen: true, slow: 1 }));
+        for more in ["--stands", "--stands 0", "--stands -5", "--stands soon", "--stands --slow 4", "--stands 12001", "--slow 21", "--letters", "--letters 201", "--letters large"] {
+            assert!(asked(args(more), true).is_err(), "{more}: a mistake is said, and no other test runs in its place");
+            assert_eq!(asked(args(more), false), Ok(ordinary), "{more}");
+        }
+        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen"), false), Ok(ordinary));
+    }
+
+    #[test]
+    fn a_line_is_spoken_and_ends_with_the_same_words_and_the_next_one_comes_after_it() {
+        assert_eq!([0, 1199, 1200, 1999, 2000, 3200].map(|ms| due(Duration::from_millis(ms))), [(1, 0), (1, 0), (1, 1), (1, 1), (2, 1), (2, 2)]);
+        for n in 0..2 * LINES.len() as u64 {
+            let (Input::Words(spoken), Input::End(end)) = line(n) else { panic!("a line is words and an end") };
+            assert_eq!([spoken.fixed, spoken.moving].concat().join(" "), end.text);
+            assert_eq!((spoken.ear_line, spoken.start_ms, end.ear_line, end.start_ms), (n + 1, n * 2000, n + 1, n * 2000));
+            assert!(end.end_ms < (n + 1) * 2000);
+        }
+    }
+
+    #[test]
+    fn the_page_answers_with_text_and_everything_else_is_no_answer() {
+        assert_eq!(page_of(r#""{\"lines\":3,\"wide\":1024}""#), json!({ "lines": 3, "wide": 1024 }));
+        for other in ["", "null", "{}", "3", r#""not json""#] {
+            assert_eq!(page_of(other), Value::Null, "{other}");
+        }
+    }
+
+    #[test]
+    fn there_is_no_made_up_call_until_the_test_begins_one() {
+        assert!(!made_up_call_runs() && made_up_recording().is_none());
+    }
+}

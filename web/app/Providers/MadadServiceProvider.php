@@ -12,6 +12,7 @@ use App\Http\Middleware\EnsurePlatformAvailable;
 use App\Http\Middleware\EnsureWorkspaceMember;
 use App\Http\Middleware\MadadPublicPage;
 use App\Http\Middleware\RecordAppVersion;
+use App\Http\Middleware\RefuseUnsavedCalls;
 use App\Http\Middleware\TouchDevice;
 use App\Http\Middleware\VerifyAssistRelay;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -41,7 +42,7 @@ final class MadadServiceProvider extends ServiceProvider
      */
     public const DOORS = [
         'api' => ['prefix' => 'api/madad', 'as' => 'api.madad.', 'middleware' => [EnsureMadadOpen::class, 'api', 'auth:sanctum', EnsureNotSuspended::class,
-            TouchDevice::class, RecordAppVersion::class, EnsurePlatformAvailable::class, 'throttle:device']],
+            TouchDevice::class, RecordAppVersion::class, EnsurePlatformAvailable::class, RefuseUnsavedCalls::class, 'throttle:device']],
         'web' => ['prefix' => 'madad', 'as' => 'madad.', 'middleware' => [EnsureMadadOpen::class, 'web', 'auth:web', AuthenticateSession::class,
             'verified:filament.app.auth.email-verification.prompt', EnsureWorkspaceMember::class, EnsureConsoleAccess::class, AccountGate::class, 'throttle:console-media']],
         // The limit first: a flood of bad signatures is turned away before any of them is worked out.

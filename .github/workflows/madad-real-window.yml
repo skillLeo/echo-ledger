@@ -1,7 +1,7 @@
 # The window tests in the real call window (desktop/scripts/madad-real-window): the built "EchoLedger Test" of a finished
 # test build is installed on each machine, its own test of the call window runs, and meanwhile somebody types into another
-# program, the computer's clock jumps, the page's process ends, the screen gets smaller, every processor is busy, or the whole
-# screen is shared (counted in memory, never kept). Then one Mac and one Windows record for real, as the hour-long run does (desktop-soak.yml),
+# program, the computer's clock jumps, the page's process ends, the screen gets smaller or is narrow with large letters (one
+# picture of the window and its made-up lines), every processor is busy, or the whole screen is shared (counted in memory, never kept). Then one Mac and one Windows record for real, as the hour-long run does (desktop-soak.yml),
 # while the microphone goes, the app stands still, or the server is away. Nothing is built here. The page's tests are "Madad window"
 # (madad-window-tests).
 #
@@ -19,7 +19,7 @@ on:
         description: The branch of the test build (ci/madad-desktop-<n>)
         required: true
       only:
-        description: Which tests of the window, or none (plain,typing,clock,killed,screen,busy,shared)
+        description: Which tests of the window, or none (plain,typing,clock,killed,screen,narrow,busy,shared)
         required: false
       calls:
         description: Which real recordings, or none (headset,held,server; fifty calls take half an hour, long takes three hours)
@@ -47,10 +47,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: desktop/scripts/madad-real-window
+          sparse-checkout: |
+            desktop/scripts
+            tools/madad-pretend-engines
           persist-credentials: false
       - name: The rules that decide a run
-        run: node --test desktop/scripts/madad-real-window/verdict.test.mjs
+        run: node --test desktop/scripts/madad-real-window/verdict.test.mjs desktop/scripts/madad-window/*.test.mjs
       - name: Which tests
         id: which
         env:
@@ -179,6 +181,7 @@ jobs:
           sparse-checkout: |
             desktop/scripts
             docs/api-samples
+            tools/madad-pretend-engines
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -224,6 +227,7 @@ jobs:
           sparse-checkout: |
             desktop/scripts
             docs/api-samples
+            tools/madad-pretend-engines
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

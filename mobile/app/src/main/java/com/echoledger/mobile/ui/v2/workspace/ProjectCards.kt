@@ -33,11 +33,12 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.SmartFolder
+import com.echoledger.mobile.ui.placeText
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -172,7 +173,7 @@ fun V2ProjectCards(
     val margin = LocalPageMargin.current
     val press = rememberRowPress()
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_pj_title), onBack = onBack, large = onBack == null) {
+        EchoTopBar(placeText(PlaceNames.Line.Title), onBack = onBack, large = onBack == null) {
             if (onBack == null) AccountButton()
         }
         Column(Modifier.weight(1f).then(press.modifier).verticalScroll(rememberScrollState())) {
@@ -222,7 +223,7 @@ fun V2ProjectCards(
 
                         source.isEmpty() -> EchoEmptyState(
                             stringResource(R.string.v2_pj_archived_empty_title),
-                            stringResource(R.string.v2_pj_archived_empty_body),
+                            placeText(PlaceNames.Line.ArchivedEmpty),
                             icon = EchoIcons.Folder
                         )
 
@@ -307,7 +308,7 @@ fun ProjectCard(project: ClientDto, recordings: Int, lastWords: String?, onOpen:
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ProjectTile(project, size = 44.dp)
+        ProjectTile(project, size = PROJECT_TILE_CARD)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
                 Text(

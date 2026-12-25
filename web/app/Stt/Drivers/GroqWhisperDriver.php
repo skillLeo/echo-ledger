@@ -12,6 +12,7 @@ use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
 use App\Services\SessionMarkers;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\ChannelLanguage;
 use App\Stt\Contracts\ClipTranscriber;
@@ -288,10 +289,10 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         if (! $this->prep->available()) {
             $size = (int) @filesize($path);
             if ($size > self::MAX_UPLOAD_BYTES && $recording !== null) {
-                return [['path' => null, 'url' => URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes(30), ['recording' => $recording->id]), 'start' => 0.0, 'end' => ($recording->duration_ms ?? 0) / 1000, 'keep_from' => 0.0, 'side' => $channel]];
+                return [['path' => null, 'url' => URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes(30), ['recording' => $recording->id]), 'start' => 0.0, 'end' => PlanLimits::fileMs($recording) / 1000, 'keep_from' => 0.0, 'side' => $channel]];
             }
 
-            return [['path' => $path, 'url' => null, 'start' => 0.0, 'end' => ($recording->duration_ms ?? 0) / 1000, 'keep_from' => 0.0, 'side' => $channel]];
+            return [['path' => $path, 'url' => null, 'start' => 0.0, 'end' => PlanLimits::fileMs($recording) / 1000, 'keep_from' => 0.0, 'side' => $channel]];
         }
         $wav = $temps[] = $this->uploads->tempPath('groq-side');
         // A two-sided file split here takes one channel; a per-channel file or a mono file is taken as it is.
@@ -531,6 +532,11 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
     public function fetchResult(Transcript $transcript, ?array $webhookPayload = null): ?NormalizedTranscript
     {
         return null; // sync: results are stored by TranscribeFinalJob directly
+    }
+
+    public function keepsCopy(): bool
+    {
+        return false;
     }
 
     public function deleteRemote(Transcript $transcript): void

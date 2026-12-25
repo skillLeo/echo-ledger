@@ -54,7 +54,11 @@ object Notifications {
      * A kind switched off in the app's Settings → Notifications has no channel (since v2.1, P-133), so Android's own
      * settings never offer it as on; switched on again it comes back with the same id, and Android gives it back the
      * settings it had. Recording and Live Translate keep theirs ([channelFollowsSwitch]).
+     *
+     * One at a time with [followSwitches] and [switchKind]: channels being made again in the background (the first save,
+     * a new language) never change one halfway through the person's switch.
      */
+    @Synchronized
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val oldActivityBlocked = manager.getNotificationChannel(CHANNEL_ACTIVITY)?.importance == NotificationManager.IMPORTANCE_NONE
@@ -163,12 +167,17 @@ object Notifications {
 
     /**
      * The switches as read or saved ([settings]): every kind switched off is remembered for the next start, and the
-     * channels are put in step with them when they are not (a delete Android refused is tried again here).
+     * channels are put in step with them when they are not (a delete Android refused is tried again here). Android is
+     * asked too: channels being made again meanwhile (a new language, the first save) can bring one of them back.
      */
+    @Synchronized
     fun followSwitches(context: Context, settings: com.echoledger.mobile.data.AppSettings) {
         val off = settings.notifyOff.toSet()
         rememberOff(context, off)
-        if (deletedChannels(context) != channelsOff(off)) createChannels(context)
+        val goes = channelsOff(off)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val back = NotifyCategory.entries.any { it.key in goes && manager.getNotificationChannel(it.channelId) != null }
+        if (back || deletedChannels(context) != goes) createChannels(context)
     }
 
     /**
@@ -176,6 +185,7 @@ object Notifications {
      * saved after). Returns Android's page of the channel when it is to be on but Android still blocks it there: an app
      * can't unblock its own channel, the person can.
      */
+    @Synchronized
     fun switchKind(context: Context, category: NotifyCategory, on: Boolean): Intent? {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return null
         val off = (liveSettings(context)?.notifyOff?.toSet() ?: rememberedOff(context)).let {

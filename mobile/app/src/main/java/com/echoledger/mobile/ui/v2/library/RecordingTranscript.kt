@@ -84,6 +84,7 @@ fun viewWords(view: ShowAs): String = stringResource(
         ShowAs.ROMAN -> R.string.v2_rec_view_roman
         ShowAs.URDU -> R.string.v2_rec_view_urdu
         ShowAs.ENGLISH -> R.string.v2_rec_view_english
+        ShowAs.ARABIC -> R.string.v2_rec_view_arabic
     }
 )
 
@@ -383,7 +384,9 @@ fun LineActionsSheet(
     onPlay: (Long) -> Unit,
     onDismiss: () -> Unit,
     onCopyTurn: (() -> Unit)? = null,
-    onRenameSpeaker: (() -> Unit)? = null
+    onRenameSpeaker: (() -> Unit)? = null,
+    /** Edit line (the computer's Edit text): only for a finished transcript in the person's own Library. */
+    onEdit: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val words = "${line.speaker}: ${line.words ?: line.segment.text}"
@@ -405,6 +408,12 @@ fun LineActionsSheet(
                 MenuRow(PhoneAction.RenameSpeaker, {
                     onDismiss()
                     rename()
+                })
+            }
+            onEdit?.let { edit ->
+                MenuRow(EchoIcons.Rename, stringResource(R.string.v2_line_edit), {
+                    onDismiss()
+                    edit()
                 })
             }
             MenuRow(RecordingIcons.Copy, stringResource(R.string.v2_rec_copy_line), {

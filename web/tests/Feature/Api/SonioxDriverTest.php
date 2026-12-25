@@ -259,6 +259,30 @@ it('grants a fallback live stream per channel, each with its own temporary key i
         ->and($auto['grants'][0]['init_messages'][0])->not->toHaveKey('context');
 });
 
+it('gives an app that sends the key with the connection its key beside the first frame, never in it (2.0.0-ck)', function () {
+    $this->freezeTime();
+    $keys = 0;
+    Http::fake(['api.soniox.com/v1/auth/temporary-api-key' => function () use (&$keys) {
+        return Http::response(['api_key' => 'temp:key-'.(++$keys), 'expires_at' => now()->addMinutes(10)->toIso8601String()], 201);
+    }]);
+
+    $grant = app(SonioxDriver::class)->streamingGrant(new StreamingRequest(SttUseCase::LiveCaptions, ['me', 'client'], 16000, 'ur', ['Acme'], keyOnConnect: true))->toArray();
+
+    foreach ($grant['grants'] as $i => $one) {
+        expect($one)->toMatchArray(['protocol' => 'soniox_rt_header', 'api_key' => 'temp:key-'.($i + 1), 'ws_url' => 'wss://stt-rt.soniox.com/transcribe-websocket'])
+            ->and($one['init_messages'])->toBe([[
+                'model' => 'stt-rt-v5', 'audio_format' => 'pcm_s16le', 'sample_rate' => 16000, 'num_channels' => 1,
+                'enable_endpoint_detection' => true, 'language_hints' => ['ur', 'en'], 'context' => ['terms' => ['Acme']],
+            ]]);
+    }
+    expect(json_encode($grant))->not->toContain('soniox_test_key_1234567890');
+
+    // An app before it: the key in the first frame, and no key field beside it.
+    $older = app(SonioxDriver::class)->streamingGrant(new StreamingRequest(SttUseCase::Dictation, ['me'], 16000, 'en', []))->toArray()['grants'][0];
+    expect($older['protocol'])->toBe('soniox_rt')->and($older)->not->toHaveKey('api_key')
+        ->and($older['init_messages'][0]['api_key'])->toBe('temp:key-3');
+});
+
 it('names in every channel\'s grant the longest session the person has left, which the app ends there', function () {
     Http::fake(['api.soniox.com/v1/auth/temporary-api-key' => Http::response(['api_key' => 'temp:key', 'expires_at' => now()->addMinutes(1)->toIso8601String()], 201)]);
 

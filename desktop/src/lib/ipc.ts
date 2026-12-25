@@ -12,7 +12,7 @@ export type Corner = "top_left" | "top_right" | "bottom_left" | "bottom_right";
 /** After a call (contract 1.8.0-e): `ask` (default), a small chip that saves the audio by itself after 12 s, not
  * transcribed; `always_transcribe` or `always_audio`, kept at once with "Saved · Undo". v1.5's `keep` reads as `ask`. */
 /** A Show as view an export can be in. */
-export type ExportView = "roman" | "english" | "urdu";
+export type ExportView = "roman" | "english" | "urdu" | "arabic";
 /** `sessions_transcribe` (docs/API.md "Audio only"). */
 export interface TranscribeStarted {
   started: string[];
@@ -1857,9 +1857,17 @@ export interface LearnOffer {
   client_name: string;
 }
 
-/** A "Show as" reading view of a transcript (since v1.2); the transcript itself never changes. */
-export type TranscriptView = "roman" | "english" | "urdu";
+/** A "Show as" reading view of a transcript (since v1.2); the transcript itself never changes. `arabic` where the server offers it. */
+export type TranscriptView = "roman" | "english" | "urdu" | "arabic";
 export type TranscriptViewsStatus = "unavailable" | "none" | "making" | "ready" | "failed";
+
+/**
+ * What to check in a translated line: a number, amount, percent, date or time that differs from what was said (GT-02).
+ * `kind` is amount, percent, number, duration, code, time or date. `heard` is the original's words, null when the
+ * translation added a number; `shown` the translation's and `at` its place in the line ([start, end) in UTF-16 units, as
+ * strings count here), null when it left the number out.
+ */
+export type ViewCheck = { kind: string; heard: string | null; shown: string | null; at: [number, number] | null };
 
 /** `GET /api/transcripts/{id}/views`: each view as a list aligned with the segments (null for an empty line). */
 export interface TranscriptViewsState {
@@ -1868,6 +1876,8 @@ export interface TranscriptViewsState {
   roman: (string | null)[] | null;
   english: (string | null)[] | null;
   urdu?: (string | null)[] | null;
+  /** An English or Urdu call in Arabic, while the server offers it; absent on older servers. */
+  arabic?: (string | null)[] | null;
   default?: "original" | TranscriptView;
   /** Lines done per view while making (Phase 1C). */
   progress?: ViewsProgress;
@@ -1876,6 +1886,8 @@ export interface TranscriptViewsState {
   error: string | null;
   /** Lines shown with their original words in a view because the view failed the checks twice (since v1.3). */
   kept?: Partial<Record<TranscriptView, number[]>>;
+  /** What to check, by view and line index; {} when every line agrees, missing on an older server. Read with checksOf. */
+  check?: Partial<Record<TranscriptView, Record<string, ViewCheck[]>>>;
 }
 
 /** A transcript search (`GET /api/search`); empty filters are not sent. */
@@ -2574,6 +2586,8 @@ export interface CallFacts {
   /** The one line for both windows: of the one of which more must be said. */
   line: ShareLineKind;
   lineWords: string;
+  /** Private now, and nothing but a press in the window itself can change that. Missing is no. */
+  staysPrivate?: boolean;
 }
 
 /** The small bar's words: the recording goes on or is paused, and why the window is not there. */
@@ -2914,6 +2928,17 @@ export const api = {
   translateStart: (request: import("./translate").TranslateStartRequest) => invoke<string[]>("translate_start", { request }),
   translateStop: () => invoke<void>("translate_stop"),
   translateToggleLock: () => invoke<void>("translate_toggle_lock"),
+  /** What the user does in the call window. No answer: what changes comes to `followCall`. */
+  madadCommand: (command: CallCommand) => invoke<void>("madad_command", { command }),
+  /** "Hear it": makes a proof ready without a sound, asked when its card comes. An old recording is fetched now. */
+  madadHearReady: (proof: HearProof) => invoke<HearReady>("madad_hear_ready", { proof }),
+  /** The core plays it into the headphones. Answers when it is over: null when it was heard or stopped. */
+  madadHear: (proof: HearProof) => invoke<HearCannot | null>("madad_hear", { proof }),
+  madadHearStop: () => invoke<void>("madad_hear_stop"),
+  /** "Is this a headset?" is answered: kept for this device on this computer. What plays stops. */
+  madadHeadset: (device: string, headset: boolean) => invoke<void>("madad_headset", { device, headset }),
+  /** Every device that was asked about, with its answer. */
+  madadHeadsets: () => invoke<HeadsetAnswer[]>("madad_headsets"),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
@@ -2963,7 +2988,7 @@ export const api = {
   bulkSessions: (ids: string[], action: BulkAction, clientId: string | null = null, label: string | null = null) =>
     invoke<number>("sessions_bulk", { ids, action, clientId, label }),
   /** One zip file, saved where the person chooses; null when they cancel the save dialog. */
-  /** The finished transcripts of the selected recordings in one zip; `view` (roman | english | urdu) exports each one
+  /** The finished transcripts of the selected recordings in one zip; `view` (roman | english | urdu | arabic) exports each one
    * whose Show as view is ready in it. */
   exportSessions: (ids: string[], format: BulkExportFormat, view?: ExportView) => invoke<string | null>("sessions_export", { ids, format, view }),
   /** Transcribe on an audio-only recording (since v1.8): its transcript starts now. */
@@ -3491,10 +3516,12 @@ export const api = {
   callFacts: () => invoke<CallFacts>("call_facts"),
   /** The call window and its small bar in screen shares, or left out; the facts after it. */
   callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
-  /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording. */
-  callGoal: () => invoke<string>("call_goal"),
-  /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. */
-  callGoalSet: (text: string) => invoke<void>("call_goal_set", { text }),
+  /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording.
+   *  `call`: the call it is for, null on the page before one. */
+  callGoal: (call: string | null) => invoke<string>("call_goal", { call }),
+  /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. Fails for a call that is
+   *  over when another one is here. */
+  callGoalSet: (call: string | null, text: string) => invoke<void>("call_goal_set", { call, text }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).
@@ -3578,6 +3605,58 @@ export async function listenForFileDrops(handlers: FileDropHandlers): Promise<Un
 export async function subscribeCaptions(onEvent: (e: CaptionEvent) => void): Promise<void> {
   const channel = new Channel<CaptionEvent>(onEvent);
   await invoke("subscribe_captions", { onEvent: channel });
+}
+
+/** One message of the record of a call (docs/MADAD_CONTRACT.md, section 3). `type` and `data` are the contract's. */
+export interface CallMessage {
+  v: number;
+  /** Grows by one with every message of a call; a snapshot carries the number of the newest message in it. */
+  seq: number;
+  type: string;
+  call: string;
+  at_ms: number;
+  data: unknown;
+}
+
+/** What the user does in a window of the call (section 7). A new `command_id` for each tap: a double tap counts once. */
+export interface CallCommand {
+  v: 1;
+  command: string;
+  command_id: string;
+  call: string;
+  data: Record<string, unknown>;
+}
+
+/** Where a proof was said. Its words are not sent. */
+export type HearProof =
+  | { kind: "this_call"; call: string; said_by: "me" | "them" | "both"; start_ms: number; end_ms: number }
+  | { kind: "call" | "voice_note"; recording_id: string; start_ms: number; end_ms: number; playable: boolean };
+
+/** Why a proof can only be read (madad/hear.rs). `off`: this app does not play yet. `ask`: only the person can say whether the device is
+ *  a headset. `later`: it may come when it is asked again. */
+export type HearCannot = "off" | "headphones" | "ask" | "computer" | "no_sound" | "later";
+
+export interface HearReady {
+  cannot: HearCannot | null;
+  /** How loud each part of it is, from 0 to 1. */
+  levels: number[];
+  /** With `ask`: the device's name, as the system gives it. */
+  device?: string;
+}
+
+export interface HeadsetAnswer {
+  device: string;
+  headset: boolean;
+}
+
+/**
+ * This window follows the call this computer records (section 8): first every message from number `from` on or, without it,
+ * the call as it is now with its newest `lines` lines, then every message that comes, in order. Called again, it takes the
+ * place of the last time. It comes to life with the next call when there is none.
+ */
+export async function followCall(onMessage: (message: CallMessage) => void, from?: number, lines?: number): Promise<void> {
+  const channel = new Channel<CallMessage>(onMessage);
+  await invoke("madad_follow", { from, lines, channel });
 }
 
 export function errorMessage(e: unknown): string {

@@ -63,6 +63,15 @@
     <string name="v2_lib_need_more">%1$s · %2$d مزید</string>
     <string name="v2_lib_need_review">دیکھیں</string>
     <string name="v2_lib_need_fix">ٹھیک کریں</string>
+    <plurals name="v2_lib_need_skipped">
+        <item quantity="one">%1$d مختصر کال پچھلے ایک دن میں چھوڑ دی گئی</item>
+        <item quantity="other">%1$d مختصر کالز پچھلے ایک دن میں چھوڑ دی گئیں</item>
+    </plurals>
+    <plurals name="v2_lib_need_notifications">
+        <item quantity="one">%1$d اطلاع آپ کی منتظر ہے</item>
+        <item quantity="other">%1$d اطلاعات آپ کی منتظر ہیں</item>
+    </plurals>
+    <string name="v2_lib_need_notifications_line">ناکام ٹرانسکرپٹ، ماہانہ حد، یا آپ کی اپ گریڈ کی درخواست کا جواب۔</string>
     <string name="v2_act_title">سرگرمی</string>
     <string name="v2_act_mark_all">سب کو پڑھی ہوئی کریں</string>
     <string name="v2_act_needs">توجہ درکار</string>

@@ -15,21 +15,30 @@ use App\Services\ProviderCopyEraser;
 use App\Services\TempFileSweeper;
 use App\Services\TranscriptStore;
 use App\Stt\Exceptions\ProviderJobFailed;
+use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\SttManager;
 use Illuminate\Console\Command;
+use Illuminate\Http\Client\RequestException;
+use RuntimeException;
 use Throwable;
 
 /**
  * Safety net for missed webhooks (PLAN.md D11): polls stuck async jobs, re-queues lost submissions,
- * retries provider-side deletes, and fails jobs that never finish.
+ * retries provider-side deletes, and fails jobs that never finish or whose result cannot be read.
  */
 final class ReconcileTranscripts extends Command
 {
+    /** A job without a usable result this long after it was sent has failed (TranscriptErrorCode::ProviderTimeout). */
+    public const GIVE_UP_HOURS = 6;
+
+    /** Answers to a read that stay the same however often it is asked: the key is refused, or knows no such job (it was replaced by another account's). */
+    private const REFUSED = [400, 401, 403, 404, 410];
+
     protected $signature = 'stt:reconcile {--limit=50}';
 
     protected $description = 'Poll providers for transcripts whose webhook never arrived';
 
-    public function handle(SttManager $stt, TranscriptStore $store): int
+    public function handle(SttManager $stt, TranscriptStore $store, ProviderCopyEraser $copies): int
     {
         $limit = (int) $this->option('limit');
 
@@ -39,7 +48,7 @@ final class ReconcileTranscripts extends Command
             ->whereNotNull('provider_job_id')
             ->where('submitted_at', '<', now()->subMinutes(10))
             ->orderBy('submitted_at')->limit($limit)->get()
-            ->each(function (Transcript $transcript) use ($stt, $store): void {
+            ->each(function (Transcript $transcript) use ($stt, $store, $copies): void {
                 $provider = SttProviderKey::tryFrom($transcript->provider);
                 if ($provider === null) {
                     return;
@@ -52,23 +61,23 @@ final class ReconcileTranscripts extends Command
                     $result = $driver->fetchResult($transcript);
                     if ($result !== null) {
                         $store->complete($transcript, $result);
-                        // Pending again (a forced re-run in another language): its copy is already queued for deletion.
-                        if ($transcript->status !== TranscriptStatus::Pending) {
-                            $driver->deleteRemote($transcript);
-                            $transcript->update(['provider_deleted_at' => now()]);
-                        }
                         $this->info("Recovered transcript {$transcript->id}");
-                    } elseif ($transcript->submitted_at?->lt(now()->subHours(6))) {
+                    } elseif (self::overdue($transcript)) {
                         $store->failWith($transcript, TranscriptErrorCode::ProviderTimeout);
+                    } else {
+                        return; // still working on it
                     }
                 } catch (ProviderJobFailed $e) {
                     $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected);
-                    // Pending again when it waits for this engine (EngineWait): its copy is already queued for deletion.
-                    if ($transcript->status !== TranscriptStatus::Pending && app(ProviderCopyEraser::class)->erase($transcript)) {
-                        $transcript->update(['provider_deleted_at' => now()]);
-                    }
                 } catch (Throwable $e) {
-                    report($e);
+                    if (! self::failUnread($transcript, $e, $store)) {
+                        return; // asked again on the next run
+                    }
+                }
+                // Pending again (it waits for this engine, EngineWait, or is re-run in another language): its copy is
+                // already queued for deletion.
+                if ($transcript->status !== TranscriptStatus::Pending) {
+                    $copies->eraseAndMark($transcript);
                 }
             });
 
@@ -82,21 +91,14 @@ final class ReconcileTranscripts extends Command
             ->filter(fn (Transcript $t): bool => EngineWait::due($t))
             ->each(fn (Transcript $t) => TranscribeFinalJob::dispatch($t->id));
 
-        // 3. Completed transcripts whose provider copy could not be deleted yet.
-        Transcript::query()
-            ->where('status', TranscriptStatus::Completed->value)
-            ->whereNotNull('provider_job_id')
-            ->whereNull('provider_deleted_at')
-            ->whereIn('provider', [SttProviderKey::AssemblyAi->value, SttProviderKey::ElevenLabs->value])
-            ->limit($limit)->get()
-            ->each(function (Transcript $transcript) use ($stt): void {
-                try {
-                    $stt->driver(SttProviderKey::from($transcript->provider))->deleteRemote($transcript);
-                    $transcript->update(['provider_deleted_at' => now()]);
-                } catch (Throwable $e) {
-                    ProviderCopyEraser::noteFailure($e, (string) $transcript->provider);
-                }
-            });
+        // 3. Provider copies whose delete failed earlier and is due again, then those of finished transcripts that nobody
+        //    asked to delete yet, at every company that keeps one (SttProvider::keepsCopy).
+        try {
+            $copies->retryDue($limit);
+            $copies->eraseForgotten($limit);
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         // 4. Submits that never returned (the worker or request died mid-call): a provider job may exist and be billed,
         //    so it is not resubmitted automatically; the admin retries from the console.
@@ -107,13 +109,6 @@ final class ReconcileTranscripts extends Command
             ->limit($limit)->get()
             ->each(fn (Transcript $t) => $store->failWith($t, TranscriptErrorCode::Interrupted));
 
-        // 5. Provider copies of deleted sessions whose delete failed earlier.
-        try {
-            app(ProviderCopyEraser::class)->retryDue($limit);
-        } catch (Throwable $e) {
-            report($e);
-        }
-
         // Last: plaintext audio and upload parts left behind by crashed requests or workers.
         try {
             app(TempFileSweeper::class)->sweep();
@@ -122,5 +117,41 @@ final class ReconcileTranscripts extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    private static function overdue(Transcript $transcript): bool
+    {
+        return $transcript->submitted_at?->lt(now()->subHours(self::GIVE_UP_HOURS)) === true;
+    }
+
+    /**
+     * A finished job whose result could not be read: the engine has failed when its answer will not change (REFUSED, or
+     * its key is gone) and when it is overdue. Then the next engine takes over and the person can try again, as after any
+     * failure. False when there is nothing more to do now: most often it is asked again on the next run.
+     */
+    private static function failUnread(Transcript $transcript, Throwable $e, TranscriptStore $store): bool
+    {
+        // Not $e itself: its message can repeat what the company answered.
+        report(new RuntimeException("A result at {$transcript->provider} could not be read: ".ProviderCopyEraser::reason($e)));
+        // As it is stored: the error may have come after its result was stored, or it was deleted meanwhile.
+        $stored = $transcript->fresh();
+        if ($stored === null || ! in_array($stored->status, [TranscriptStatus::Submitted, TranscriptStatus::Processing], true)) {
+            return false;
+        }
+        $transcript->setRawAttributes($stored->getAttributes(), true);
+        $status = $e instanceof RequestException ? $e->response->status() : null;
+        if ($e instanceof ProviderNotConfigured) {
+            $store->fail($transcript, $e->getMessage(), TranscriptErrorCode::ProviderNotConfigured);
+        } elseif (in_array($status, self::REFUSED, true)) {
+            $store->fail($transcript, TranscriptErrorCode::rejectedMessage("its result could not be read (HTTP {$status})"), TranscriptErrorCode::ProviderRejected);
+        } elseif (self::overdue($transcript)) {
+            // An Urdu or Auto recording has waited for this engine since it was sent, not from now on.
+            EngineWait::began($transcript, $transcript->submitted_at ?? now());
+            $store->failWith($transcript, TranscriptErrorCode::ProviderTimeout);
+        } else {
+            return false;
+        }
+
+        return true;
     }
 }

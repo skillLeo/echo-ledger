@@ -35,6 +35,9 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 
 ## Step 1: the relay
 
+First: `git diff --stat <live relay commit> <tag> -- services/assist-relay`. If it prints nothing, the relay already runs
+this release: skip the build and the restart, which would end every live call for nothing, and do only the checks.
+
 | | |
 |---|---|
 | **Pre-checks** | The tag's relay tests pass. The current release is noted for the way back: `readlink /opt/assist-relay/current`, its pack, and a dated copy of `/etc/assist-relay/relay.env` (DEPLOY.md §12, "Before the restart"). |
@@ -46,11 +49,17 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 
 | | |
 |---|---|
-| **Pre-checks** | Step 1 healthy. A database backup that `gzip -t` passes, **before** `artisan down`. No queued jobs (`select queue, count(*) from jobs group by queue` is empty) and no live call (Admin › Live Assist). The `.env` lines the release needs are there. |
-| **Run** | web/DEPLOY.md "Updating" on the shared hosting: `artisan down`, upload the code (`.env`, `public/.htaccess` and `storage/` stay), count the pending migrations and write the number down (below), `migrate --force`, `optimize:clear`, `optimize`, `artisan up`; wait 2 minutes; `php artisan echoledger:preflight` until it ends with "Ready"; `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`. |
+| **Pre-checks** | Step 1 healthy. A database backup that `gzip -t` passes, **before** `artisan down`. No queued jobs (`select queue, count(*) from jobs group by queue` is empty) and no live call (Admin › Usage › Call Assistant stats, the sessions right now). The `.env` lines the release needs are there. |
+| **Run** | web/DEPLOY.md "Updating" on the shared hosting, in two parts. **While the site is up:** upload the release beside the live code, and unpack the new `public/build`, and `vendor/` if composer.lock changed (below), next to the live ones. A full disk or file quota then stops here, with nothing changed. **Then:** `artisan down`, wait for the queue workers to end, swap (`.env`, `public/.htaccess` and `storage/` stay), count the pending migrations and write the number down (below), `migrate --force`, `optimize:clear`, `optimize`, `artisan up`; wait 2 minutes; `php artisan echoledger:preflight` until it ends with "Ready"; then, in the app folder, `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<server>` (the script is in the repository's `deploy/`, not in `web/`: copy it to the server with the release). |
 | **Owner** | Any new key the release needs goes into Admin › API Credentials (never in a chat or a file). |
 | **Check** | Preflight "Ready". One token mint: a test account starts one session, the answer is `201` with `relay.url` and `relay.token`, and the relay's journal shows `attached`. Then the post-deploy check: every line `ok` except, before step 3, possibly the manifest line. |
 | **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, undo the counted migrations while the new code is still there (below), the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. Step by step, from the deploy's backup folder: docs/runbooks/ROLLBACK.md. |
+
+### `vendor/`: only when composer.lock changed
+
+`git diff --stat <live web commit> <tag> -- web/composer.lock` prints a line when it did. On 25 Dec 2026 it does: one
+package went up, kirschbaum-development/eloquent-power-joins from 4.3.6 to 4.4.1. For one package, bring its own folder and
+`vendor/composer/`, not all 27,000 files: the hosting counts files. Keep the old ones for the way back.
 
 ### The migrations: count them on the day
 
@@ -83,9 +92,9 @@ followed, so undoing 9 now would take out tables and columns people use.
 
 | | |
 |---|---|
-| **Pre-checks** | Step 2 healthy and its token mint worked. The Mac builds pass `sh desktop/scripts/check-mac-signature.sh <EchoLedger.app> --pinned`; each build was installed once on a test device and started a session against `<server>`. |
+| **Pre-checks** | Step 2 healthy and its token mint worked. The release carries fix-native/soniox-key-on-connect and its two follow-ups, and it is out well before **14 January 2027, 10:00 UTC (15:00 PKT)**: from then on older apps have no Live Translate (they are told to update) and no second captions engine. The Mac builds pass `sh desktop/scripts/check-mac-signature.sh <EchoLedger.app> --pinned`; each build was installed once on a test device and started a session against `<server>`. |
 | **Run** | The desktop builds in the order of desktop/RELEASE.md "Release day: the update feed, step by step" (sign, check each signature names the version, publish, check the feed). For each desktop build: `php artisan echoledger:publish-release <installer> --platform=<windows, macos-arm or macos-intel> --app-version=<version> --signature=<file>.sig` (a Mac also takes `--updater-file`; desktop/RELEASE.md). The Android build as in mobile/RELEASE.md (`--platform=android --code=<version code>`). The GitHub release gets all three files; older releases are removed. |
-| **Check** | The post-deploy check, now with every line `ok`: the manifest lists the three platforms, signed, at the version the downloads page shows. On a test device with the previous version: the update is offered, installs, and a session starts. |
+| **Check** | The post-deploy check, now with every line `ok`: the manifest lists the three platforms, signed, at the version the downloads page shows. On a test device with the previous version: the update is offered, installs, and a session starts. **On Android** the first release-signed build cannot install over 2.2.0 or older: let the old app's recordings finish uploading (uninstalling it deletes the ones that have not), uninstall it, install the new one from the downloads page (the page says so) and sign in. From the next version on, the update installs by itself. |
 | **Stop and roll back if** | The updater never installs an older version, so the way back is forward: a fixed build with a higher version. To stop a bad build spreading until then, its rows come out of the releases table (**Owner** decides: it changes what people download). Feature trouble that a flag covers: step 4's way back. |
 
 ## Step 4: the flags (Admin › Interface flags), last
@@ -100,7 +109,7 @@ it off reaches the apps the next time they read their settings.
 | `ca_prep_v2` | The desktop Assistant page's three choices and Get ready's new result | **Everyone** |
 | `ca_names` | The name "Call Assistant" in the apps, the console and the website | **Everyone** |
 | `ca_tiers` | The Call Assistant rows in the plan comparisons (Pricing once on for everyone) | **Everyone** |
-| `ca_screen_help` | Screen help, and its looks on the meter | **Everyone**, once the new privacy page is live (below) |
+| `ca_screen_help` | Screen help, and its looks on the meter | **Everyone**, once the privacy page has its three new sentences (below) |
 | `ca_phone_view` | Show on my phone (needs the relay's `/healthz` to list `companion`) | Off: the phone app's side comes after launch |
 | `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then **Everyone**, with the plans set to Business only first (below) |
 | `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone**, after a check in a call on a Mac (below) |
@@ -116,7 +125,7 @@ it off reaches the apps the next time they read their settings.
 | `labels_v2` | Labels with their own look and Settings › Labels | **Everyone**, once the phone's Settings search finds Labels |
 | `sidebar_custom` | Hide, show and reorder the sidebar's items, and choose the phone's bottom-bar tabs | **Everyone**, after the check below |
 | `row_menu_v2` | Desktop rows with one menu, and selection mode | **Everyone**, after the check below |
-| `ui_compact_floating` | The desktop's windows in calls small by default, in sizes S, M and L | **Everyone** |
+| `ui_compact_floating` | The desktop's windows in calls small by default, in sizes S, M and L | **Everyone**, after the Windows check of `ca_privacy_v2` (below) |
 | `export_proof` | Export my data asks for the password or a code first | **Everyone**, once the app release that sends the proof is out |
 | `request_messages` | Request links: a message, voice notes, screenshots and files, sent together | Off until its last check is done |
 | `card_payments` | Pay by card on an upgrade request | Off until the card provider's account is set up |
@@ -128,9 +137,10 @@ same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and 
 
 **Before these go to Everyone:**
 
-- `ca_screen_help`: `https://<server>/privacy` has a section "Screen help" (the owner's decision of 23 Dec 2026), and
-  `sqlite3 --version` answers on the relay server (services/assist-relay/DEPLOY.md §1). Then one test account's list
-  first, as for every flag.
+- `ca_screen_help`: `https://<server>/privacy`, section "Screen help", says what is sent on Android ("of your whole
+  screen"), how long it is kept, and that a phone asks before the first picture of each call. Without these three
+  sentences the switch stays off. And `sqlite3 --version` answers on the relay server
+  (services/assist-relay/DEPLOY.md §1). Then one test account's list first, as for every flag.
 - `ca_mic_prompt_v2` and `ca_privacy_v2`: one check in a real call on a Mac, with the release's app and both flags on
   for one test account. Turn on Settings › Calls & meetings › **Ask about unknown apps**, put the main window at the
   top right of the main screen, and join a call with someone on a website EchoLedger does not record by itself (a
@@ -142,7 +152,9 @@ same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and 
      was. One click changes it, the next one changes it back.
 
   If either fails, both flags stay off until a fixed build passes.
-- `ca_privacy_v2` also on a Windows PC: run docs/MANUAL_QA.md, S-14 and S-15, in Zoom, Teams and Google Meet. While you
+- `ca_privacy_v2` also on a Windows PC: run docs/MANUAL_QA.md, S-14 and S-15, in Zoom, Teams and Google Meet. Do this
+  check before `ui_compact_floating` goes to Everyone: while that is on, S-14 proves nothing, because notifications then
+  wait for the end of every call. While you
   share the whole screen, a transcript becomes ready: the others must not see its notification, which has the
   recording's title. EchoLedger knows a share only by the meeting app's sharing bar. If it misses one, add that bar to
   web/resources/data/share-bars.json (the apps read it from the server, no app release) and check again. The flag does
@@ -150,6 +162,9 @@ same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and 
 - `projects_v2`, `sidebar_custom` and `row_menu_v2`: with the flag on for one test account, use it once on the phone, on
   the computer and in the browser. All three must show the same: the projects, the order of the sidebar's items, and
   what each row's menu offers.
+- `labels_v2`: the phone's Settings search finds Labels from fix-apps/phone-train1-followups on. Not on launch day: `php
+  artisan echoledger:default-labels` adds labels to the accounts that have none, and there is no undo. Two or three days
+  after the launch, after a fresh backup: `--dry-run` first, then once.
 - `ca_project_folder`: the flag has only lists or Everyone. Which plans get the folder is set in Admin › Plans, in each
   plan's Call Assistant section, **Project folder**: until someone changes it there, it is on for Business and for
   Personal. Before the flag goes on, check that it is on for Business and off for every other plan.
@@ -162,6 +177,9 @@ words go in the next web release, the name's with the test that keeps it until t
 **Check:** a short live session on a Free test account in an updated app: Go deeper shows the upgrade line and starts
 nothing, fast answers go on. The post-deploy check once more.
 
+**Later, when most devices run this release:** the two live-session cost switches go on together,
+docs/runbooks/RELEASE_DAY_COSTS.md.
+
 ## The first 48 hours
 
 Run the post-deploy check at +1 hour, +6 hours, +24 hours and +48 hours, and keep its output with the launch log.
@@ -173,13 +191,16 @@ Anything that crosses a line below starts docs/runbooks/INCIDENT.md at the level
 | Server health | `https://<server>/healthz` | Any check not `ok`; the backup older than 36 hours: S1 | Deployer |
 | Server errors | The error alerts to `<alerts-address>` (and Sentry, once its DSN is set) | A new kind of error, or more than 10 of one kind in an hour: S1 | Deployer |
 | Relay journal | DEPLOY.md §12, check 5 | Any `startup_failed`, `report_dropped` or `report_queue_full`; many `auth_rejected` after the first 15 minutes: S1 | Deployer |
-| Speech-to-text capacity | Admin › Live Assist (refused live sessions) | Any refusal: people could not start a call. A higher provider plan is a payment: **Owner** | Deployer, then **Owner** |
+| Speech-to-text capacity | Admin › Settings › Storage › Monthly limit › **Live sessions given and refused**, and the red banner on the admin dashboard | Any refusal: people could not start a call. A higher provider plan is a payment: **Owner** | Deployer, then **Owner** |
 | Spend | The hourly spend alert email; each provider's console | Any alert: find the account or the loop within the hour. Raising a limit: **Owner** | Deployer, then **Owner** |
-| Sign-ups | Admin › Users (new accounts in the last hour) | A sudden jump from one network, or accounts that look made by a script: S2 | Deployer |
+| Sign-ups | Admin › Customers, newest first (the list shows the day) | A sudden jump from one network, or accounts that look made by a script: S2 | Deployer |
 | Email | A test email (Admin › Settings › Email); bounces in `<alerts-address>` | Any bounce or a test email in spam: S2 (docs/EMAIL_DNS.md) | Deployer |
 | Hosting resources | hPanel (CPU, memory, processes, disk) | Over 80 % for 15 minutes, or disk over 85 %: S2 | Deployer |
 | Relay server | The relay VPS's ops checks (deploy/vps/README.md) | CPU over 80 % or swap in use: S2 | Deployer |
 | What people say | `<support-address>`, the stores' reviews, "Copy diagnostics" reports | "Can't record", "no answers", or a crash: S1 bug for that app | Deployer; replies by the **Owner** |
+
+On **14 January 2027**, after 10:00 UTC, look once at **Live sessions given and refused**: the speech provider's change
+of that day reaches the apps nobody updated.
 
 After 48 hours without an S0 or S1: write one line in the launch log (time, release, anything that happened), and go
 back to the normal monitoring in docs/runbooks/MONITORING.md.

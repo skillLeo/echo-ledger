@@ -161,8 +161,9 @@ class NotifyGateTest : AppTest() {
         Notifications.createChannels(app)
         assertNull(manager.getNotificationChannel(NotifyCategory.READINESS.channelId))
 
-        assertNull("nothing to allow in Android", Notifications.switchKind(app, NotifyCategory.READINESS, on = true))
+        // As the page does it: the choice first, then the channel.
         switchOff()
+        assertNull("nothing to allow in Android", Notifications.switchKind(app, NotifyCategory.READINESS, on = true))
         val back = manager.getNotificationChannel(NotifyCategory.READINESS.channelId)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, back.importance)
         assertTrue(Notifications.channelOn(app, NotifyCategory.READINESS))
@@ -197,9 +198,12 @@ class NotifyGateTest : AppTest() {
         assertEquals(NotifyCategory.SHARING.channelId, page?.getStringExtra(android.provider.Settings.EXTRA_CHANNEL_ID))
 
         // Off in the app, then on: Android gives the channel back as it was, still blocked, so its page is asked again.
-        Notifications.switchKind(app, NotifyCategory.SHARING, on = false)
+        // As the page does it, the choice is saved before the channel moves: channels being made again in the background
+        // (the first save) then follow the same choice.
         switchOff(NotifyCategory.SHARING)
+        Notifications.switchKind(app, NotifyCategory.SHARING, on = false)
         assertNull(manager.getNotificationChannel(NotifyCategory.SHARING.channelId))
+        switchOff()
         assertNotNull(Notifications.switchKind(app, NotifyCategory.SHARING, on = true))
         assertEquals(NotificationManager.IMPORTANCE_NONE, manager.getNotificationChannel(NotifyCategory.SHARING.channelId).importance)
     }

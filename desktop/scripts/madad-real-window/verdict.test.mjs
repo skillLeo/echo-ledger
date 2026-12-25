@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, manyCalls, moments, shared, smaller, standing, typing } from "./verdict.mjs";
+import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, manyCalls, moments, narrow, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -194,6 +194,65 @@ test("smaller: a screen that did not change, and a window that never had to move
   assert.equal(smaller(stands((t) => ({ place: [0, 0], display: t < 10_500 ? [0, 0, 1920, 1080] : [0, 0, 1280, 720] })), 10_500).result, "not measured");
 });
 
+test("narrow: all of it in the window, or what was not", () => {
+  const page = { lines: 5, wide: 430, high: 310, beyond: false, cut: 0, newest: true };
+  const small = { place: [80, 60], size: [860, 620], display: [0, 0, 1024, 768], scale: 1, page };
+  const look = (change = () => ({})) => narrow(stands((t) => ({ ...small, ...change(t) })), { letters: 200, picture: "narrow.png" });
+  assert.equal(look().result, "passed");
+  assert.match(look().words, /1024 wide.*all 17 times; to look at: narrow\.png$/);
+  // The first 3 s are the page's own, and a screen with more dots counts the same.
+  assert.equal(look((t) => (t < 5_000 ? { page: { ...page, cut: 2 } } : {})).result, "passed");
+  assert.equal(look(() => ({ place: [160, 120], size: [1720, 1240], display: [0, 0, 2048, 1536], scale: 2 })).result, "passed");
+  for (const [wrong, words] of [[{ cut: 1 }, /a line was cut off/], [{ beyond: true }, /moved sideways/], [{ newest: false }, /newest line was not/]]) {
+    const run = look((t) => (t > 19_000 ? { page: { ...page, ...wrong } } : {}));
+    assert.equal(run.result, "FAILED");
+    assert.match(run.words, words);
+    assert.match(run.words, /2 of 17 times/);
+  }
+  assert.match(look(() => ({ place: [200, 60] })).words, /partly outside the screen/);
+});
+
+/** What the app asks its page (PAGE in stands.rs), of a page 512 × 310 with these lists of lines: `[left, top, right, bottom]` each. */
+function pageSays(lists) {
+  const asks = readFileSync(new URL("../../src-tauri/src/smoke/stands.rs", import.meta.url), "utf8").match(/const PAGE: &str = r#"(.*?)"#;/s)[1];
+  const at = ([left, top, right, bottom]) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  const lines = lists.flatMap(({ box, lines }) => {
+    const list = box && { getBoundingClientRect: () => at(box) };
+    return lines.map((line) => ({ getBoundingClientRect: () => at(line), closest: (what) => (what === ".mdb-box" ? list : null) }));
+  });
+  const page = { querySelectorAll: (what) => (what === ".mdw-line" ? lines : []), documentElement: { scrollWidth: 512 } };
+  const { cut, newest } = JSON.parse(new Function("document", "innerWidth", "innerHeight", "devicePixelRatio", `return ${asks}`)(page, 512, 310, 2));
+  return { cut, newest };
+}
+
+test("the page counts a line as there only where its own list shows it", () => {
+  const me = { box: [0, 40, 180, 170], lines: [[10, 60, 170, 90], [10, 120, 170, 160]] };
+  const them = { box: [180, 40, 512, 170], lines: [[190, 20, 500, 60], [190, 100, 500, 168]] };
+  assert.deepEqual(pageSays([me, them]), { cut: 0, newest: true });
+  // Inside the window, and behind the strip and the bottom bar.
+  assert.deepEqual(pageSays([me, { ...them, lines: [[190, 180, 500, 220]] }]), { cut: 0, newest: false });
+  assert.deepEqual(pageSays([{ ...me, lines: [[10, 150, 170, 190]] }, them]), { cut: 0, newest: false }, "the other side's newest line does not speak for this one");
+  assert.deepEqual(pageSays([me, { ...them, lines: [[190, 0, 500, 38]] }]), { cut: 0, newest: false }, "scrolled away at the top");
+  // Inside the window, and under what stands beside the list.
+  assert.deepEqual(pageSays([{ ...me, lines: [[10, 120, 200, 160]] }, them]), { cut: 1, newest: true });
+  // A list that reaches out of the window shows only what is in the window.
+  assert.deepEqual(pageSays([{ box: [180, 40, 560, 340], lines: [[190, 280, 540, 330]] }]), { cut: 1, newest: false });
+  assert.deepEqual(pageSays([{ box: null, lines: [[10, 60, 170, 90]] }]), { cut: 1, newest: false });
+  assert.deepEqual(pageSays([]), { cut: 0, newest: false });
+});
+
+test("narrow: ordinary letters, a wide screen, no line and an older build prove nothing", () => {
+  const page = { lines: 5, wide: 430, high: 310, beyond: false, cut: 0, newest: true };
+  const small = { place: [80, 60], size: [860, 620], display: [0, 0, 1024, 768], scale: 1, page };
+  const asked = { letters: 200, picture: null };
+  for (const change of [{ page: { ...page, wide: 860 } }, { display: [0, 0, 1920, 1080] }, { page: { ...page, lines: 0 } }, { page: null }]) {
+    assert.equal(narrow(stands(() => ({ ...small, ...change })), asked).result, "not measured", JSON.stringify(change));
+  }
+  const older = narrow(stands(() => ({ ...small, page: { lines: 5, wide: 430, beyond: false } })), asked);
+  assert.equal(older.result, "FAILED", "a page that does not say it is no pass");
+  assert.equal(narrow(good, asked).result, "not measured");
+});
+
 test("busy: only a build that knows the longer limits counts", () => {
   assert.equal(busy(good, { workers: 8, slow: 4 }).result, "not measured");
   const slow = { code: 0, lines: [{ at: 1, text: "  every limit is 4 times as long: this computer is kept busy on purpose" }, ...lines] };
@@ -219,7 +278,7 @@ test("shared: a picture without the control window is none", () => {
 });
 
 test("the app without --stands runs its own test, and that is no pass for these", () => {
-  for (const run of [killed(good, 5_000), smaller(good, 5_000)]) assert.match(run.words, /does not keep its window open/);
+  for (const run of [killed(good, 5_000), smaller(good, 5_000), narrow(good, {})]) assert.match(run.words, /does not keep its window open/);
 });
 
 /** A program that says what the app would, one line every 50 ms. `forever`: it does not end by itself. */
@@ -266,13 +325,13 @@ test("every answer of the Windows tools is one that can be read", () => {
   // The answers are texts put together in C#, in words that JavaScript reads the same way.
   const text = readFileSync(new URL("screen-windows.ps1", import.meta.url), "utf8");
   const answers = [...text.matchAll(/public static string (\w+)\(.*?\n    \}/gs)].flatMap(([body, name]) => [...body.matchAll(/return (.+?);(?=\s|$)/gm)].map(([, made]) => [name, made]));
-  assert.deepEqual([...new Set(answers.map(([name]) => name))], ["List", "Resize", "ToCorner", "Count"]);
+  assert.deepEqual([...new Set(answers.map(([name]) => name))], ["List", "Resize", "ToCorner", "Keep", "Count"]);
   const csharp = {
     Join: (between, all) => all.join(between),
     Format: (_, form, ...values) => form.replaceAll(/\{\{|\}\}|\{(\d)[^}]*\}/g, (found, i) => (i === undefined ? found[0] : String(values[i])))
   };
   const read = ([, made]) => answer(new Function("string", "mode", "all", "there", "seen", "around", "CultureInfo", `return ${made}`)(csharp, { Width: 1024, Height: 768 }, ["[1024,768]", "[800,600]"], [0.5, 0.25], [1], [0.99], {}));
-  assert.deepEqual(answers.map(read), [[[1024, 768], [800, 600]], [1024, 768], "ok", [{ way: "BitBlt", paper: 0.5, one: 0.25, control: 1, around: 0.99 }]]);
+  assert.deepEqual(answers.map(read), [[[1024, 768], [800, 600]], [1024, 768], "ok", "ok", [{ way: "BitBlt", paper: 0.5, one: 0.25, control: 1, around: 0.99 }]]);
   // Its answer is made in PowerShell: "" is a quotation mark there.
   const ended = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/^ {2}"(\{""pages.*\})"\s*$/m)[1];
   assert.deepEqual(answer(ended.replaceAll('""', '"').replace("$($pages.Count)", "2").replace("$at", "1766671200000")), { pages: 2, at: 1766671200000 });
@@ -287,7 +346,7 @@ test("which tests a run makes: by hand, else as build.txt says, else the usual o
     const ran = spawnSync("sh", [fileURLToPath(new URL("which.sh", import.meta.url)), file], { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" });
     return ran.status === 0 ? ran.stdout.trim().split("\n") : ran.status;
   };
-  const usual = ["only=plain,typing,clock,killed,screen,busy,shared", "calls=headset,held,server"];
+  const usual = ["only=plain,typing,clock,killed,screen,narrow,busy,shared", "calls=headset,held,server"];
   try {
     assert.deepEqual(which("ci/madad-desktop-9\n"), usual);
     assert.deepEqual(which("ci/madad-desktop-9\nonly: none\ncalls: fifty\n"), ["only=none", "calls=fifty"]);
@@ -313,6 +372,11 @@ test("nothing of this starts on anybody's own computer", () => {
     const asks = text.indexOf("github-hosted");
     assert.ok(asks > 0 && asks < text.indexOf(first), script);
     if (!script.startsWith("screen-")) continue;
-    assert.match(text.replaceAll(/\r?\n(#|\/\/) /g, " "), /The screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
+    assert.match(text.replaceAll(/\r?\n(#|\/\/) /g, " "), /The (whole )?screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
   }
+  // The one picture that is kept is of the place where the call window stands, with the lines that the app made up itself.
+  const windows = readFileSync(new URL("screen-windows.ps1", import.meta.url), "utf8");
+  const keep = windows.match(/public static string Keep\(.*?\n    \}/s)[0];
+  assert.equal(windows.split(".Save(").length, 2, "one picture is saved");
+  assert.ok(keep.includes("CopyFromScreen(call.Location, Point.Empty, call.Size,") && keep.includes(".Save("));
 });
