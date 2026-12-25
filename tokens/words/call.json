@@ -1239,6 +1239,12 @@
       "ar": "لا يمكن إخفاء صفحة ويب. إذا شاركت هذه الشاشة أو هذه النافذة فسيراها الآخرون. أما نافذة المكالمة على جهازك فيمكن إخفاؤها.",
       "ur": "ویب صفحہ چھپایا نہیں جا سکتا۔ یہ اسکرین یا یہ ونڈو شیئر کریں تو دوسرے اسے دیکھتے ہیں۔ کمپیوٹر کی کال ونڈو چھپائی جا سکتی ہے۔",
       "note": "New text, not in the design"
+    },
+    "line.newest": {
+      "en": "Newest",
+      "ar": "الأحدث",
+      "ur": "تازہ ترین",
+      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
     }
   }
 }
