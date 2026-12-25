@@ -53,11 +53,18 @@ it('shows every real row with what is still missing, in plain words, and no swit
     }
     expect($text)->toContain('It is not known how the company deletes what it got.')
         ->toContain('It is not known how long the company keeps what it gets.')->toContain('It is not known whether the company trains on what it gets.')
-        ->toContain('Our privacy page does not name it.')->toContain('It is not built yet.')->toContain('It has no key of its own for calls')
+        ->toContain('Our privacy page does not name it.')->toContain('It has no key of its own for calls')
         ->toContain('Somebody has to confirm below that training is switched off in our account.')->not->toContain('Changed by');
     foreach (app(Engines::class)->ids() as $id) {
         $page->assertFormFieldDisabled('rows.'.str_replace('.', '__', $id).'.on')->assertFormFieldEnabled('rows.'.str_replace('.', '__', $id).'.seconds');
     }
+});
+
+it('says of an engine that is only planned that it is not built yet', function () {
+    pretendEngines(['pretend-ear' => ['built' => false]]);
+    $this->signInAsAdmin();
+
+    expect(($this->text)(($this->openPage)()->assertFormFieldDisabled('rows.pretend-ear.on')))->toContain('It is not built yet.');
 });
 
 it('switches a complete row on and off, and says who did it and when', function () {
