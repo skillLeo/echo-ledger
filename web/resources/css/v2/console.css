@@ -3494,6 +3494,108 @@ html[lang='ur'] .v2-ap-tile-meta {
     line-height: var(--el-text-urdu-caption-line);
 }
 
+/* projects_v2: a project's member avatars (x-el.v2.avatar-stack) on its card and in its header: up to three faces, then
+   "+N", always on one line. Each sits in a ring of the colour behind the stack (--v2-faces-cut, with --v2-faces-tint
+   over it where that colour is a tint), which cuts it out of the one before it; they overlap toward the reading end (the
+   margin is the start side's, so right to left the other way). --v2-faces-bite is how much of a face the next one
+   covers, its ring included: little enough to leave a face's two initials whole, with room to spare. The rings take no
+   room: the stack's own margin gives it back, so the faces stand where they would without them. */
+.v2-faces {
+    --v2-faces-size: var(--el-space-24);
+    --v2-faces-ring: var(--el-space-2);
+    --v2-faces-bite: calc(var(--el-space-2) * 1.5);
+    --v2-faces-cut: var(--el-role-bg-surface);
+    --v2-faces-tint: transparent;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    margin: calc(-1 * var(--v2-faces-ring));
+    white-space: nowrap;
+}
+
+.v2-faces--md {
+    --v2-faces-size: var(--el-desktop-avatar-rail);
+    --v2-faces-bite: var(--el-space-4);
+}
+
+.v2-faces > * {
+    display: inline-flex;
+    flex: none;
+    border: var(--v2-faces-ring) solid var(--v2-faces-tint);
+    border-radius: var(--el-radius-full);
+    background-color: var(--v2-faces-cut);
+}
+
+.v2-faces > * + * {
+    margin-inline-start: calc(-1 * (var(--v2-faces-bite) + var(--v2-faces-ring)));
+}
+
+.v2-faces .v2-avatar {
+    width: var(--v2-faces-size);
+    height: var(--v2-faces-size);
+    font-size: var(--el-desktop-text-badge-size);
+}
+
+/* "+N": a face's size and inner ring on the quiet fill; a pill once N has two digits. */
+.v2-faces-count {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: var(--v2-faces-size);
+    block-size: var(--v2-faces-size);
+    padding-inline: var(--el-space-4);
+    border-radius: var(--el-radius-full);
+    outline: var(--el-desktop-avatar-ring) solid var(--el-role-avatar-ring);
+    outline-offset: calc(-1 * var(--el-desktop-avatar-ring));
+    background-color: var(--el-role-bg-subtle);
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-desktop-text-badge-size);
+    font-weight: var(--el-text-body-strong-weight);
+    line-height: 1;
+    user-select: none;
+}
+
+.v2-faces--md .v2-avatar,
+.v2-faces--md .v2-faces-count {
+    font-size: var(--el-desktop-text-avatar-rail-size);
+}
+
+/* On a card: in the grid a line of their own at the card's foot, under its words; in a list at the row's end, before
+   the menu's chevron, and under the words again on a phone. A hovered card's colour is its tint over the page. */
+.v2-ap-tile-main:hover .v2-faces {
+    --v2-faces-tint: var(--el-role-state-hover);
+    --v2-faces-cut: var(--el-role-bg-canvas);
+}
+
+.v2-ap-tile-main:has(> .v2-faces) {
+    flex-wrap: wrap;
+    row-gap: var(--el-space-8);
+}
+
+.v2-ap-tiles--grid .v2-ap-tile-main:has(> .v2-faces) {
+    align-content: space-between;
+    row-gap: var(--el-space-12);
+}
+
+/* Under the words: past the card's mark (md) and the gap after it. */
+.v2-ap-tile-main > .v2-faces {
+    box-sizing: border-box;
+    flex-basis: 100%;
+    padding-inline-start: calc(var(--el-space-32) + var(--el-space-12));
+}
+
+@media (min-width: 720px) {
+    .v2-ap-tiles--list .v2-ap-tile-main:has(> .v2-faces) {
+        flex-wrap: nowrap;
+    }
+
+    .v2-ap-tiles--list .v2-ap-tile-main > .v2-faces {
+        flex-basis: auto;
+        padding-inline-start: 0;
+    }
+}
+
 /* projects_v2: a project's page (the apps' ProjectOverview and ProjectSettings): its mark before its name, the name a
    button that renames it; the Overview's cards (first steps, summary, the Ask box, the newest recordings) and Settings. */
 .v2-pp-head {
@@ -3564,6 +3666,19 @@ html[lang='ur'] .v2-pp-desc {
 html[lang='ur'] .v2-pp-line {
     font-size: var(--el-text-urdu-caption-size);
     line-height: var(--el-text-urdu-caption-line);
+}
+
+/* The counts and, beside them, the member avatars (x-el.v2.avatar-stack, md): one row while there is room, else the
+   avatars under the counts, never split. They are cut out of the page's colour. */
+.v2-pp-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-8) var(--el-space-12);
+}
+
+.v2-pp-meta .v2-faces {
+    --v2-faces-cut: var(--el-role-bg-canvas);
 }
 
 button.v2-pp-name:focus-visible,

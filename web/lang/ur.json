@@ -3862,5 +3862,7 @@
     "Choose one of the apps :app records.": "ان ایپس میں سے ایک چنیں جنہیں :app ریکارڈ کرتا ہے۔",
     "Unknown kind of rule.": "قاعدے کی یہ قسم معلوم نہیں۔",
     "“:name” already has this rule.": "“:name” میں یہ قاعدہ پہلے سے موجود ہے۔",
-    "Another project already has this rule.": "ایک اور پروجیکٹ میں یہ قاعدہ پہلے سے موجود ہے۔"
+    "Another project already has this rule.": "ایک اور پروجیکٹ میں یہ قاعدہ پہلے سے موجود ہے۔",
+    "Members: :names": "ممبرز: :names",
+    ":count more": ":count مزید"
 }
