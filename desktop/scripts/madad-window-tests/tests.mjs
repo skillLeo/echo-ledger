@@ -338,7 +338,7 @@ export const TESTS = [
       await call.close();
       return {
         problems, pictures,
-        number: `${seen.down.length} lines came down, ${seen.jumps.length} jumped, ${seen.words.length} words moved in ${Math.round(until / 1000)} s; late by ${seconds(share(late, 0.95))} (95 of 100), ${seconds(Math.max(...late))} at most; one paint ${share(seen.busy, 0.5).toFixed(0)} ms, ${Math.max(...seen.busy).toFixed(0)} ms at most; ${Math.max(...seen.frames).toFixed(0)} ms at most between two pictures of the screen`,
+        number: `${seen.down.length} lines came down, ${seen.jumps.length} jumped, ${seen.words.length} words moved in ${Math.round(until / 1000)} s; ${seen.off.length} times not at the newest words; late by ${seconds(share(late, 0.95))} (95 of 100), ${seconds(Math.max(...late))} at most; one paint ${share(seen.busy, 0.5).toFixed(0)} ms, ${Math.max(...seen.busy).toFixed(0)} ms at most; ${Math.max(...seen.frames).toFixed(0)} ms at most between two pictures of the screen`,
       };
     },
   },
@@ -363,7 +363,8 @@ export const TESTS = [
       }
       const problems = [];
       const [start, last] = [samples[0], samples.at(-1)];
-      const freezes = samples.flatMap(({ freezes }) => freezes);
+      // Before the call the window itself opens, with everything it needs.
+      const freezes = samples.flatMap(({ freezes }) => freezes).filter(({ at }) => at !== "before");
       const hours = (last.minute - start.minute) / 60;
       const perHour = (last.mb - start.mb) / hours;
       const most = LIMITS[engine];

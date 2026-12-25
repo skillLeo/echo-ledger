@@ -48,11 +48,18 @@ function wordsOf(row: Element, bigDir?: string): Word[] {
   return out;
 }
 
+/** How far a row still is from its place: what moves it is on the row itself, its line or the page (src/madad/captions/stayPut.ts). */
+function wayLeft(row: Element, box: Element): number {
+  let px = 0;
+  for (let el: Element | null = row; el && el !== box; el = el.parentElement) px += parseFloat((el as HTMLElement).style.transform.replace("translateY(", "")) || 0;
+  return px;
+}
+
 export function watchBox(seen: Seen): () => void {
   let isOn = true;
   let before = 0;
   /** Where the rows of each box stood, by line and row. */
-  const columns = new Map<Element, Map<string, number>>();
+  const columns = new Map<Element, Map<string, { top: number; left: number }>>();
   const off = new Set<Element>();
   const words = new Map<string, ReturnType<typeof wordsOf>>();
   const step = (now: number) => {
@@ -68,7 +75,7 @@ export function watchBox(seen: Seen): () => void {
       if (isOff && !off.has(box)) seen.off.push(`${Math.round(now)} ${(box.closest("[data-list]") as HTMLElement).dataset.list}, ${Math.round(box.scrollHeight - box.clientHeight - box.scrollTop)} px from the end`);
       if (isOff) off.add(box);
       else off.delete(box);
-      const rows = new Map<string, number>();
+      const rows = new Map<string, { top: number; left: number }>();
       const last = columns.get(box);
       let gone = false;
       for (const line of box.querySelectorAll(".mdw-line")) {
@@ -79,13 +86,14 @@ export function watchBox(seen: Seen): () => void {
         for (const row of line.querySelectorAll(".mdw-small, .mdw-big, .mdw-note")) {
           const key = `${id} ${row.className.split(" ")[0]}`;
           const top = row.getBoundingClientRect().top - boxTop;
-          rows.set(key, top);
+          rows.set(key, { top, left: wayLeft(row, box) });
           const was = last?.get(key);
           if (was === undefined) continue;
-          const by = top - was;
+          const by = top - was.top;
           if (by > NOTHING) seen.down.push(`${Math.round(now)} ${key} ${by.toFixed(1)} px`);
           if (by < -NOTHING) gone = true;
-          if (by < -3 && !isMoving) seen.jumps.push(`${Math.round(now)} ${key} ${by.toFixed(1)} px`);
+          // The last step of a move takes what was left of it; that is more than 3 px when a slow computer draws few frames.
+          if (by < -3 && !isMoving && -by > was.left + NOTHING) seen.jumps.push(`${Math.round(now)} ${key} ${by.toFixed(1)} px`);
         }
         if (!last?.has(`${id} mdw-big`)) continue;
         for (const row of line.querySelectorAll(".mdw-big, .mdw-small")) {

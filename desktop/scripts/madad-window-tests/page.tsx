@@ -118,7 +118,7 @@ const madad = {
   clock: () => document.querySelector(".mdf-time")?.textContent ?? "",
   /** The recording's time; before and after the call the window shows none. */
   when: (): string => madad.clock() || (follower.store().call().state?.state ?? "before"),
-  seen: { frames: [] as number[], down: [] as string[], jumps: [] as string[], moves: 0, words: [] as string[], across: 0, lines: 0 },
+  seen: { frames: [] as number[], down: [] as string[], jumps: [] as string[], off: [] as string[], moves: 0, words: [] as string[], across: 0, lines: 0 },
   /** What is wrong with the page at this moment. */
   wrong: () => problemsNow(lang),
   /** Looks at every frame for lines and words that jump. */
