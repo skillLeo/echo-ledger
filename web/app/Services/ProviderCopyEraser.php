@@ -191,7 +191,7 @@ final class ProviderCopyEraser
      */
     public function settleEarlyCallbacks(int $limit = 50): void
     {
-        $early = WebhookEvent::query()->whereIn('provider', array_map(fn (SttProviderKey $key): string => $key->value, WebhookJob::COMPANIES))
+        $early = WebhookEvent::query()->with('transcript')->whereIn('provider', array_map(fn (SttProviderKey $key): string => $key->value, WebhookJob::COMPANIES))
             ->whereNull('processed_at')->where('created_at', '<', now()->subMinutes(self::EARLY_CALLBACK_MINUTES))
             ->orderBy('id')->limit($limit)->get();
         // Not each(): it ends at the first false, and one that is still waited for must not hold up the others.
