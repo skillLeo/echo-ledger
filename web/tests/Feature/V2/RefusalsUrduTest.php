@@ -223,13 +223,13 @@ it('says on the page why a label, a message to support or a device is refused, i
         'Your plan signs in 1 device. Sign out the other one (Account → Devices), or upgrade.'],
 ]);
 
-it('says in the label editor why a name is refused, in the page\'s language', function (string $language, string $long) {
+it('says in the label editor what only the server refuses, in the page\'s language', function (string $language, string $icon) {
     readerOf($language);
     app(InterfaceFlags::class)->set(LabelsV2::FLAG, true, 0, [], [], 'everyone');
-    Livewire::test(LabelWindows::class)->call('openNew')->set('name', str_repeat('a', 31))->call('save')->assertHasErrors(['name' => $long]);
+    Livewire::test(LabelWindows::class)->call('openNew')->set('name', 'Site visits')->set('icon', 'no-such-icon')->call('save')->assertSet('refused', $icon);
 })->with([
-    'Urdu' => ['ur', "زیادہ سے زیادہ \u{2068}30\u{2069} حروف لکھیں۔"],
-    'English' => ['en', 'Use at most 30 characters.'],
+    'Urdu' => ['ur', 'فہرست میں سے ایک آئیکن چنیں۔'],
+    'English' => ['en', 'Choose an icon from the list.'],
 ]);
 
 it('says why a file is not taken in the language of the page that uploads it', function (string $language, string $type, string $empty) {
