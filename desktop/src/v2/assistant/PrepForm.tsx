@@ -10,6 +10,7 @@ import { api, listenForFileDrops, listenTo, type AssistPrepV2, type Entitlements
 import { claimFileDrops } from "../../lib/dropTarget";
 import { planName } from "../../lib/entitlements";
 import { unlessStarting } from "../../lib/assistButton";
+import { hintLine } from "../../lib/hintWords";
 import { Badge, Button, Card, Icon, Icons, RadioGroup, Segmented, Select, TextArea, TextField } from "../components";
 import { assist, CONSENT_LINE, type LanguageHelp, type PrepDraft, type SessionActive } from "../assist/adapter";
 import { isSessionActive, sessionActiveOf, sessionActiveWords } from "../assist/card";
@@ -24,6 +25,15 @@ import {
   planTiers, POLL_MS, PREP_INTRO, QUALITY_LABEL, readyState, refusalWords, remember, remembered, rememberWho, sizesOf, TIER_KEY, TIER_WORDS, tierName, tooLong, voiceFull,
   quickRefusalWords, quickVoiceOn, SPEAKING_OFF, spokenRefusal, voiceNotesUsed, whoOf, type CallKind, type Tier, type Who,
 } from "./prep";
+
+/** A short field of the brief, kept when the person leaves it. A [name] is listened for: with a number in it, the line says how. */
+function ShortField({ label, saved, name, onSave }: { label: string; saved: string; name: boolean; onSave: (typed: string) => void }) {
+  const [typed, setTyped] = useState(saved);
+  return (
+    <TextField label={label} defaultValue={saved} hint={(name && hintLine(typed)) || undefined}
+      onChange={(e) => setTyped(e.target.value)} onBlur={(e) => e.target.value !== saved && onSave(e.target.value)} />
+  );
+}
 
 export type PrepFormProps = {
   kind: CallKind;
@@ -575,7 +585,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
           {kind !== "practice" && (
             <Card className="el-prep__under">
               <TextField label={t("Your name")} value={name} onChange={(e) => setName(e.target.value)} onBlur={saveName}
-                hint={t("How you introduce yourself.")} />
+                hint={hintLine(name) ?? t("How you introduce yourself.")} />
               <div className="el-field">
                 <span className="el-field__label">{t("When")}</span>
                 <Segmented label={t("When")} options={[{ value: "now", label: t("Now") }, { value: "later", label: t("Pick a time") }]} value={when} onChange={(v) => setWhen(v as "now" | "later")} />
@@ -617,7 +627,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
                   const value = prep?.[f] ?? "";
                   return long
                     ? <TextArea key={f} label={t(label)} defaultValue={value} maxLength={4000} onBlur={(e) => e.target.value !== value && saveOld({ [f]: e.target.value })} />
-                    : <TextField key={f} label={t(label)} defaultValue={value} onBlur={(e) => e.target.value !== value && saveOld({ [f]: e.target.value })} />;
+                    : <ShortField key={f} label={t(label)} saved={value} name={f !== "title"} onSave={(typed) => saveOld({ [f]: typed })} />;
                 })}
               </div>
               {errors.more && <p className="el-field__error" role="alert" dir={lineDir(errors.more)}>{errors.more}</p>}

@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\Views\TranscriptViews;
+use App\Stt\KeytermPolicy;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -88,7 +89,8 @@ final class TranscriptEditor
 
     /**
      * "Always write X as Y for this client?" (since v1.4): the words a person changed in a line, when they look like a
-     * mishearing to remember (1–4 words replaced by 1–4 words, not just punctuation). At most 3, none already a rule.
+     * mishearing to remember (1–4 words replaced by 1–4 words, not just punctuation). At most 3, none already a rule, and
+     * none with a number: 4,000 corrected to 5,000 once must not turn every later 4,000 into 5,000.
      *
      * @param  array<int, string>  $before  index => the line before the edit
      * @param  array<int, string>  $after  index => the line after it
@@ -119,7 +121,7 @@ final class TranscriptEditor
             $from = trim(implode(' ', $old), " \t.,;:!?\"'");
             $to = trim(implode(' ', $new), " \t.,;:!?\"'");
             // A pure punctuation fix teaches nothing; a word already ruled is not asked again.
-            if ($from === '' || $to === '' || $letters($from) === $letters($to)) {
+            if ($from === '' || $to === '' || $letters($from) === $letters($to) || KeytermPolicy::carriesNumber($from.' '.$to)) {
                 continue;
             }
             if (in_array(mb_strtolower($from), $taken, true) || isset($out[mb_strtolower($from)])) {
@@ -263,7 +265,8 @@ final class TranscriptEditor
     /** Trimmed, line breaks and runs of spaces collapsed, at most [MAX_SEGMENT_CHARS] characters. */
     /**
      * The words an edit of a line brought in that the vocabulary may want, as the apps offer them after an edit (player.ts
-     * newTerms): new ones of 2 letters or more that start with a capital or hold a digit, at most 3.
+     * newTerms): new ones of 2 letters or more that start with a capital, at most 3. None with a number: no engine is
+     * ever given one (KeytermPolicy::forEngines), so "it gets it right next time" would not be true.
      *
      * @return list<string>
      */
@@ -276,7 +279,7 @@ final class TranscriptEditor
             if (mb_strlen($word) < 2 || in_array(mb_strtolower($word), $old, true) || in_array($word, $terms, true)) {
                 continue;
             }
-            if (preg_match('/^\p{Lu}/u', $word) === 1 || preg_match('/\d/u', $word) === 1) {
+            if (preg_match('/^\p{Lu}/u', $word) === 1 && ! KeytermPolicy::carriesNumber($word)) {
                 $terms[] = $word;
             }
         }

@@ -82,8 +82,8 @@ async function shoot(browser, engine, theme, lang, [name, board, width, height, 
     if (board === "window" && !name.startsWith("side")) {
       // In a narrow window the panel opens over the page.
       const tab = page.locator(".mdf-tab").nth(1);
-      if (!(await tab.isVisible().catch(() => false))) await page.locator("[data-icon=panel]").first().click({ timeout: 3000 }).catch(() => {});
-      await tab.click({ timeout: 3000 }).catch(() => errors.push("the tab Agreed cannot be reached"));
+      if (!(await tab.isVisible().catch(() => false))) await page.locator("[data-icon=panel]").first().click({ timeout: 15000 }).catch(() => {});
+      await tab.click({ timeout: 15000 }).catch(() => errors.push("the tab Agreed cannot be reached"));
     }
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(120);
