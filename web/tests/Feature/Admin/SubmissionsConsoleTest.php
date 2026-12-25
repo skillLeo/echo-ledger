@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
 use App\Filament\Pages\SubmissionsPage;
+use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Support\Shell;
 use App\Livewire\Submissions;
@@ -16,11 +17,14 @@ use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\RequestMessage;
 use App\Services\Sharing\RequestSubmissionView;
+use App\Services\Sharing\RequestSubmissionZip;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -88,7 +92,8 @@ it('shows a stored message larger than a page may send, cleaned as any', functio
     $paragraphs = intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) - 1;
     consoleSubmission($this, $this->project, str_repeat('<p>a</p>', $paragraphs).'<script>alert(1)</script>');
 
-    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    // Longer than a list carries: whole once it is opened.
+    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->call('openMessage', RequestSubmission::acrossPeople()->sole()->id)->html();
     expect(substr_count($html, '<p>a</p>'))->toBe($paragraphs)->and($paragraphs * 2)->toBeGreaterThan(RequestMessage::MAX_ELEMENTS)
         ->and($html)->not->toContain('<script>alert(1)');
 });
@@ -125,13 +130,62 @@ it('shows nothing of submissions while the flag is off', function () {
         ->and($this->panelComponent(ViewClient::class, ['record' => $this->project->id])->html())->not->toContain('client-tab-submissions');
 });
 
-it('shows 30 cards more with each Show more, and never takes how many from the page', function () {
+it('shows 30 cards more with Show more up to 60, turns the page past that, and never takes how many from the page', function () {
+    $first = consoleSubmission($this, null);
+    $row = $first->only(['request_link_id', 'workspace_id', 'user_id', 'message_html', 'message_text', 'message_chars']);
+    foreach (range(1, 61) as $n) {
+        RequestSubmission::acrossPeople()->create([...$row, 'sender_name' => 'Sender '.$n]);
+    }
+    RequestSubmission::acrossPeople()->whereKey($first->id)->update(['created_at' => now()->subDay()]);
+    $cards = fn ($component): int => substr_count($component->html(), 'data-submission-menu');
     $component = $this->panelComponent(Submissions::class, ['clientId' => null]);
 
-    expect($component->call('showMore')->get('shown'))->toBe(Submissions::PAGE * 2)
+    expect($cards($component))->toBe(30)->and($component->html())->toContain('wire:click="showMore"')->not->toContain('wire:click="next"')->not->toContain('wire:click="previous"')
+        ->and($cards($component->call('showMore')))->toBe(60)->and($component->html())->toContain('wire:click="next"')->not->toContain('wire:click="showMore"')
+        // Asked for again (a second click): never past 60.
+        ->and($cards($component->call('showMore')))->toBe(60)
+        ->and($cards($component->call('next')))->toBe(2)->and($component->html())->toContain('Submission from Ahmed')->toContain('wire:click="previous"')->not->toContain('wire:click="next"')
         ->and(fn () => $component->set('shown', 1_000_000))->toThrow(CannotUpdateLockedPropertyException::class)
-        ->and($component->get('shown'))->toBe(Submissions::PAGE * 2);
+        ->and(fn () => $component->set('start', 1))->toThrow(CannotUpdateLockedPropertyException::class);
+
+    // The last cards of a page gone: the page before it, never an empty one.
+    RequestSubmission::acrossPeople()->orderBy('created_at')->orderBy('id')->limit(2)->get()->each->delete();
+    expect($cards($component->call('$refresh')))->toBe(60)->and($component->get('start'))->toBe(0)
+        ->and($cards($component->call('previous')))->toBe(60);
 });
+
+it('draws 60 of the longest messages in under a second and under 2 MB, each cut to its first words until it is opened', function (string $html, string $text) {
+    $worst = app(RequestMessage::class)->clean($html);
+    expect(app(RequestMessage::class)->storable($worst))->toBeTrue();
+    $row = [...consoleSubmission($this, $this->project)->only(['request_link_id', 'workspace_id', 'user_id', 'client_id']), 'message_html' => $worst, 'message_text' => $text, 'message_chars' => mb_strlen($text)];
+    foreach (range(1, 60) as $n) {
+        $last = RequestSubmission::acrossPeople()->create([...$row, 'sender_name' => 'Sender '.$n]);
+    }
+    $spent = static function (): float {
+        $use = getrusage() ?: [];
+
+        return ($use['ru_utime.tv_sec'] ?? 0) + ($use['ru_stime.tv_sec'] ?? 0) + (($use['ru_utime.tv_usec'] ?? 0) + ($use['ru_stime.tv_usec'] ?? 0)) / 1e6;
+    };
+    $component = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id]);
+
+    // The time the server works on it, which other programs on the computer do not change.
+    $before = $spent();
+    $component->call('showMore');
+    $time = $spent() - $before;
+    expect(substr_count($component->html(), 'data-submission-menu'))->toBe(60)
+        ->and($time)->toBeLessThan(1.0)->and(strlen($component->html()))->toBeLessThan(2_000_000);
+
+    // One opened is whole and the only one; Copy message gives any of them whole.
+    $before = $spent();
+    $component->call('openMessage', $last->id);
+    expect($spent() - $before)->toBeLessThan(1.0)->and($component->html())->toContain($worst)
+        ->and($component->instance()->messageText($last->id))->toBe($text);
+})->with([
+    'links' => ['<p>'.str_repeat('<a href="https://example.com/aaaaaaaaaaaaaaaaaaaa">x</a>', 4998).'</p>', str_repeat('x', 4998)],
+    'tags' => ['<p>'.str_repeat('<b>x</b>', 4998).'</p>', str_repeat('x', 4998)],
+    'tags, just within what a list carries' => ['<p>'.str_repeat('<b>x</b>', 2200).'</p>', str_repeat('x', 2200)],
+    'long words' => ['<p>'.str_repeat('a', 280_000).'</p>', str_repeat('a', 280_000)],
+]);
 
 it('says what comes here before anything has', function () {
     expect($this->panelComponent(Submissions::class, ['clientId' => null])->html())->toContain('No submissions yet')
@@ -152,8 +206,8 @@ it('reads in Urdu when the console is in Urdu (the new frame), the sender\'s wor
 
     expect($words)->toContain('موصول پیغامات')->toContain('کا موصول پیغام')->toContain('کے ذریعے')->toContain('اسکرین شاٹ')
         ->toContain('Here are the invoices.')->toContain('Send me the March order')
-        ->toContain('پیغام کاپی کریں')->toContain('منتقل کریں')
-        ->not->toContain('Submission from')->not->toContain('Through ')->not->toContain('No project')->not->toContain('Copy message');
+        ->toContain('پیغام کاپی کریں')->toContain('منتقل کریں')->toContain('سب ڈاؤن لوڈ کریں')
+        ->not->toContain('Submission from')->not->toContain('Through ')->not->toContain('No project')->not->toContain('Copy message')->not->toContain('Download all');
 });
 
 it('moves a submission, or only one of its parts, to another project or to none', function () {
@@ -266,8 +320,61 @@ it('changes only the person\'s own submissions in this list, and only in the who
     $this->actingAs($member->fresh(), 'web');
     expect(ConsoleAccess::readOnly())->toBeTrue();
     $page = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id]);
-    expect($page->html())->toContain('Submission from Ahmed')->toContain('data-copy-message')->not->toContain("mountAction('")->not->toContain('restorePart')
+    expect($page->html())->toContain('Submission from Ahmed')->toContain('data-copy-message')->toContain('data-submission-zip')->not->toContain('mountAction(')->not->toContain('removePart')->not->toContain('restorePart')
         ->and(fn () => $page->instance()->restorePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class)
         ->and(fn () => $page->instance()->removePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class);
     $page->assertActionHidden('move')->assertActionHidden('deleteSubmission');
+});
+
+it('downloads a submission as one ZIP from the console, and lets the next one go once it is sent', function () {
+    $submission = consoleSubmission($this, $this->project);
+    expect($this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html())
+        ->toContain('href="'.route('admin.submissions.zip', $submission->id).'"');
+
+    foreach ([1, 2] as $time) {
+        $response = $this->get(route('admin.submissions.zip', $submission->id))->assertOk()->assertHeader('Content-Type', 'application/zip');
+        $path = tempnam(sys_get_temp_dir(), 'console-zip');
+        file_put_contents($path, $response->streamedContent());
+        $zip = new ZipArchive;
+        expect($zip->open($path, ZipArchive::CHECKCONS))->toBeTrue()
+            ->and($zip->getFromName('message.txt'))->toBe('Here are the invoices.');
+        $zip->close();
+        @unlink($path);
+    }
+    expect((string) $response->headers->get('Content-Disposition'))->toContain('Ahmed');
+
+    // A HEAD request (a link checker) takes no turn: one being made meanwhile is not in its way, nor it in theirs.
+    $turn = RequestSubmissionZip::lock($this->admin->id);
+    expect($turn->get())->toBeTrue();
+    $this->call('HEAD', route('admin.submissions.zip', $submission->id))->assertOk()->assertHeader('Content-Type', 'application/zip');
+    $turn->release();
+    expect(RequestSubmissionZip::lock($this->admin->id)->get())->toBeTrue();
+});
+
+it('says so instead of a second ZIP while one is being made, and lets a refused one\'s turn go at once', function () {
+    $submission = consoleSubmission($this, $this->project);
+    $back = ClientResource::getUrl('view', ['record' => $this->project->id, 'tab' => 'submissions']);
+    $turn = RequestSubmissionZip::lock($this->admin->id);
+    expect($turn->get())->toBeTrue();
+    $this->get(route('admin.submissions.zip', $submission->id))->assertRedirect($back);
+    Notification::assertNotified('A ZIP of yours is being made already. Try again once it is done.');
+    $turn->release();
+
+    RequestUpload::query()->where('request_submission_id', $submission->id)->update(['path' => 'request-held/x.elr', 'size_bytes' => RequestSubmissionZip::MAX_BYTES + 1]);
+    $this->get(route('admin.submissions.zip', $submission->id))->assertRedirect($back);
+    Notification::assertNotified('This submission is too large to download as one ZIP.');
+    expect(RequestSubmissionZip::lock($this->admin->id)->get())->toBeTrue();
+});
+
+it('gives no ZIP of a submission that is not the person\'s own, nor while the flag is off', function () {
+    $mine = consoleSubmission($this, null);
+    $theirs = consoleSubmission($this, null);
+    $theirs->forceFill(['user_id' => User::factory()->create()->id])->save();
+
+    $this->get(route('admin.submissions.zip', $theirs->id))->assertNotFound();
+    // The workspace's owner gets none of a member's either, nor anyone a ZIP of nothing.
+    $this->get(route('admin.submissions.zip', (string) Str::ulid()))->assertNotFound();
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], []);
+    $this->get(route('admin.submissions.zip', $mine->id))->assertNotFound();
+    expect(RequestSubmissionZip::lock($this->admin->id)->get())->toBeTrue();
 });

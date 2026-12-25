@@ -3,7 +3,9 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cl (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cn (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cn (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see "Request messages (since 2.0.0-cc)"): a submission gains `message_cut`. `GET /api/request-submissions` carries a limited amount of message in one answer (about 1 MB, 0.3 MB for one message), so a message past it comes cut: `message_cut` `true`, `message_html` `null` and `message_text` its first 1,000 characters. `GET /api/request-submissions/{id}` and the changes' answers always give it whole. A run of white space in a message is kept as one space, as it is counted, and the markup kept with a message is held closer to its length (`422 message_too_long`). Starting a send and sending it are counted apart, 10 an hour for one link from one network and 60 an hour for one network over all links (before: 10 an hour for both together), and a message refused for its form is not counted. Behind the flag `request_messages`.
+2.0.0-cm (proposed 2026-12-25, accepted when merged; built on 2.0.0-cl; see "Request messages (since 2.0.0-cc)", "In the web console"): the web console's Submissions do what the apps do through the same calls, and Download all is `GET /admin-export/submissions/{id}/zip` behind the console's session, the ZIP of `GET /api/request-submissions/{id}/zip` with its one-at-a-time turn. No API call changes; behind the flag `request_messages`.
 2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
 2.0.0-cj (proposed 2026-12-25, accepted when merged; built on 2.0.0-ci): `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `projects_v2`, as proposed in 2.0.0-cd: while it is `true`, the apps and the web console show the redesigned Projects (the sidebar's project list, All projects, a project's page and the New project dialog). Off, or everyone, the admin's lists, no `opt_in`, like `row_menu_v2`; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Until the rest of 2.0.0-cd lands with its server part (`icon`, `color_token`, `description`, the Overview), the new Projects draws each project's initials on a colour picked from its name. Additions only.
 2.0.0-ci (proposed 2026-12-24, accepted when merged; built on 2.0.0-ch): the downloads step stores only what installed apps take. `echoledger:publish-release` refuses an APK signed with any key but the release key (`ECHOLEDGER_ANDROID_FINGERPRINTS`), reads the version code and name from the APK (`--code` optional, checked), and refuses a desktop updater signature not made with the apps' key for that file and version. `/downloads/android.json` and `/downloads/desktop.json` keep their shape. Apps: nothing to change.
@@ -2755,8 +2757,8 @@ token; the page then uploads each file with the calls of "Request links" (`POST 
 /r/{token}/submissions` carries the token in a `Send-Token` header; a missing or unknown one, one of another link or
 one older than 24 hours is `403 send_token_invalid` ("Open the page again to send."). An upload belongs to its send.
 Once its send made its submission, a file call on it is `409 already_sent` ("Send more" starts a new send).
-- `POST /r/{token}/sends` — throttled (the request page's limiter, and with the submissions' 10 an hour per network:
-  an IPv4 address, or an IPv6 address's /64):
+- `POST /r/{token}/sends` — throttled (the request page's limiter, and since 2.0.0-cn 10 an hour for one link from one
+  network and 60 an hour for one network over all links; a network is an IPv4 address, or an IPv6 address's /64):
   `{"turnstile": "…" | null}` → `201 {"data": {"send_token": "…", "expires_at": "…"}}`. `turnstile` is required
   while the server's Turnstile keys are set (`422 turnstile_failed`), so no file comes in before the check. "Send
   more" starts a new send.
@@ -2779,8 +2781,10 @@ Once its send made its submission, a file call on it is `409 already_sent` ("Sen
   upload, and an upload not sent within 24 hours is erased, as an abandoned upload is (one still coming is erased once
   its send token ends). Once sent, sound and video
   become recordings, transcribed like any recording (language Auto, or the project's).
-- `POST /r/{token}/submissions` — throttled (the request page's limiter, plus 10 an hour per network and 100 a day
-  per link, `429 rate_limited`):
+- `POST /r/{token}/submissions` — throttled (the request page's limiter, 100 a day per link, and since 2.0.0-cn the same
+  10 and 60 an hour as `sends`, counted apart from them; `429 rate_limited` with `Retry-After`). A message refused for
+  its form or for want of room, and one sent again, is not counted; a wrong send token or anti-bot answer is. Past 60
+  of those uncounted calls an hour a network waits too:
   ```json
   {"message_html": "<p>Here are the <strong>invoices</strong>.</p>", "sender_name": "Ahmed" | null,
    "sender_email": "ahmed@example.com" | null, "upload_ids": ["01JF…"]}
@@ -2820,7 +2824,7 @@ addresses not made into links.
 {"id": "01JG…", "request_link_id": "01JA…", "request_link_title": "Send me your files", "client_id": "01JB…" | null,
  "sender": {"name": "Ahmed" | null, "email": "ahmed@example.com" | null},
  "message_html": "<p>Here are the <strong>invoices</strong>.</p>", "message_text": "Here are the invoices.",
- "message_chars": 22, "counts": {"voice_notes": 1, "recordings": 0, "screenshots": 2, "files": 1},
+ "message_cut": false, "message_chars": 22, "counts": {"voice_notes": 1, "recordings": 0, "screenshots": 2, "files": 1},
  "parts": [{"id": "01JF…", "kind": "voice_note", "name": "Voice note 1", "mime": "audio/webm", "size_bytes": 81234,
             "client_id": "01JB…" | null, "session_id": "01JH…" | null, "file_id": null, "removed_at": null}],
  "created_at": "…"}
@@ -2834,8 +2838,12 @@ changes its submissions; anyone else's is `404 not_found`.
 
 - `GET /api/request-submissions?client_id=&request_link_id=&cursor=` — `library:read` → `200 {"data": [<submission>],
   "next_cursor": "…" | null}`, newest first, 30 a page. `client_id` is a project (its submissions) or `none` (the
-  Library's Submissions: no project); without it, all of them. `422 invalid_cursor`.
-- `GET /api/request-submissions/{id}` — `library:read` → `200 {"data": <submission>}`.
+  Library's Submissions: no project); without it, all of them. `422 invalid_cursor`. A list carries about 1 MB of
+  messages, and at most 0.3 MB of one (since 2.0.0-cn): a message past that has `message_cut` `true`, `message_html`
+  `null` and only its first 1,000 characters in `message_text` (then `…`); `message_chars` stays the whole message's.
+  An app shows those words and gets the whole message with the next call when it is opened or copied.
+- `GET /api/request-submissions/{id}` — `library:read` → `200 {"data": <submission>}`, its message always whole
+  (`message_cut` `false`).
 - `POST /api/request-submissions/{id}/move` — `sessions:write`: `{"client_id": "01JB…" | null, "part_ids":
   ["01JF…"]}`. `client_id` is one of the caller's own projects in the link's workspace (anything else is `404
   client_not_found`; an archived one `409 project_archived`, as for recordings). Without `part_ids` the whole submission moves (its `client_id` and every part that is where it is);
@@ -2861,10 +2869,21 @@ changes its submissions; anyone else's is `404 not_found`.
   audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`. One ZIP at a time for each
   person (since 2.0.0-cl): another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a
   `HEAD` request takes no turn.
-- Copy the message: from `message_text` (or `message_html`); there is no call for it.
+- Copy the message: from `message_text` (or `message_html`), of the submission by itself when `message_cut` is `true`;
+  there is no call for it.
 - Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}/workspace`)
   gain `request_submission_id` (string or `null`). `GET /api/library/views` `folders` gains `submissions`: the
   submissions with no project.
+
+**In the web console.** A project's Submissions tab and the Library's Submissions show the maker's submissions as the
+apps do, with the same calls behind them: Move (the whole submission or one part, to one of the maker's projects that
+is not archived, or to none), Remove a part to Trash and Restore it, Delete the submission (the full console only;
+the small console reads), Copy message (`message_text`) and Download all. Download all is
+`GET /admin-export/submissions/{id}/zip` behind the console's session (since 2.0.0-cm): the same ZIP as
+`GET /api/request-submissions/{id}/zip`, the same one ZIP at a time for each person (a `HEAD` request takes no turn).
+A ZIP asked for while one is being made, or one too large, does not download: the browser goes back to the
+submission's list, which tells why. Someone else's submission, or any while the flag is off, is `404`. The page shows
+at most 60 submissions at once and cuts long messages as the list above does, with Show more for the whole of one.
 
 **The bell and the email.** One Activity item per submission, kind `request_received`, for the link's maker. Its
 title says what came: "New message and 3 files from Ahmed", "New message from Ahmed" or "3 files from Ahmed" ("from
