@@ -3863,6 +3863,22 @@ pub async fn refresh_config_now(app: &AppHandle) {
     let _ = refresh_config(app).await;
 }
 
+/// Seconds before each next try while the start's config read brought no answer (a login before the network is up). The
+/// first try comes before a call that is on already is recorded (`detect::decide::START_AFTER_MS`).
+const CONFIG_AGAIN_SECS: [u64; 4] = [2, 4, 8, 16];
+
+/// Asks for the config again soon while there is none since the start: without it every window has the look of
+/// everything off, and a call that starts then keeps it to its end. The minute's poll goes on from there.
+pub async fn config_again_soon(app: &AppHandle) {
+    for wait in CONFIG_AGAIN_SECS {
+        if app.state::<crate::AppState>().server_config.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        let _ = refresh_config(app).await;
+    }
+}
+
 async fn poll_activity(app: &AppHandle) -> AppResult<()> {
     use crate::notifications::{Category, allowed, local_minutes};
     let state = app.state::<crate::AppState>();
@@ -3951,6 +3967,29 @@ mod notice_tests {
             serde_json::json!({"text": "Uploaded 2 recording(s) for transcription", "target": {"kind": "page", "page": "library"}})
         );
         assert_eq!(Target::Account("general").json(), serde_json::json!({"kind": "account", "section": "general"}));
+    }
+}
+
+#[cfg(test)]
+mod config_again_tests {
+    use super::CONFIG_AGAIN_SECS;
+
+    #[test]
+    fn a_config_the_start_could_not_read_is_asked_for_again_in_seconds_not_with_the_minutes_poll() {
+        assert!(CONFIG_AGAIN_SECS.first().is_some_and(|s| s * 1_000 < crate::detect::decide::START_AFTER_MS), "before a call that runs already is recorded");
+        assert!(CONFIG_AGAIN_SECS.iter().sum::<u64>() < 60, "then the poll's minute goes on");
+        let actions = include_str!("actions.rs");
+        let again = &actions[actions.find("pub async fn config_again_soon(").unwrap()..];
+        let again = &again[..again.find("\n}\n").unwrap()];
+        let known = again.find(".server_config.lock()").expect("asks only while there is none");
+        let wait = again.find("tokio::time::sleep(Duration::from_secs(wait)).await;").unwrap();
+        assert!(known < wait && wait < again.find("refresh_config(app).await;").unwrap(), "{again}");
+        // After what the start still sends and reads: that never waits for it.
+        let lib = include_str!("lib.rs");
+        let start = &lib[lib.find("let startup = handle.clone();").unwrap()..];
+        let start = &start[..start.find("\n            });\n").unwrap()];
+        let soon = start.find("actions::config_again_soon(&startup).await;").expect("asked again soon after the start");
+        assert!(start.find("commands::refresh_library_inner(&startup).await;").unwrap() < soon && start.find("state.upload_notify.notify_one();").unwrap() < soon, "{start}");
     }
 }
 
