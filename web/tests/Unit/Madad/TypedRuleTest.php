@@ -34,6 +34,7 @@ it('reads the op, the kind and the number of a typed rule', function (string $te
     ['At most 10% discount', 'at_most', null, 'percent 10'],
     ['Max 3 revisions', 'at_most', null, 'number 3'],
     ['Not more than 30 min', 'at_most', null, 'duration 30 minute'],
+    ['Never more than two rounds', 'at_most', null, 'number 2'],
     ['ما أنزل عن ٤٥٠٠ ريال', 'at_least', 'price', 'amount 4500 SAR'],
     ['لا أقل من أربعة آلاف وخمسمية ريال', 'at_least', 'price', 'amount 4500 SAR'],
     ['مو أقل من ٥٠٠ درهم', 'at_least', 'price', 'amount 500 dirham'],
@@ -65,7 +66,7 @@ it('leaves the op to the person when the words do not say it for sure', function
     $read = Rules::read($text);
 
     expect($read['op'])->toBeNull()->and($read['problem'])->toBeNull();
-})->with(['4,500 SAR', '50% before the work starts', 'More than 5,000 SAR', 'Not before 5 January 2027', 'Never 100% upfront', 'Never more than two rounds', 'No work over the weekend',
+})->with(['4,500 SAR', '50% before the work starts', 'More than 5,000 SAR', 'Not before 5 January 2027', 'Never 100% upfront', 'No work over the weekend',
     'At least 10% and not more than 20%', 'Meeting 30 min', 'Between 4,500 and 5,000 SAR', 'hello', 'لا ينزل السعر عن ٤٥٠٠ ريال', 'ہفتے میں دو بار سے زیادہ نہیں']);
 
 it('asks for one clear number instead of guessing', function (string $text, string $problem) {

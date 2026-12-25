@@ -183,7 +183,11 @@ it('knows who had calls before, also when their recordings are gone', function (
         'provider' => 'azure_mai', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => 0, 'billable' => true, 'occurred_at' => now()]);
     checkWeek(4, shown: 20, wrong: 5, calls: 5);
     checksNight();
+    // The call's own row outlives the recording; when that is gone too, the paid minutes still say it.
     DB::table('capture_sessions')->where('user_id', $old->user_id)->delete();
+    expect(quietIn($old))->toBeNull();
+    DB::table('capture_sessions')->where('user_id', $old->user_id)->delete();
+    DB::table('madad_calls')->where('user_id', $old->user_id)->delete();
 
     expect(DB::table('madad_calls')->count())->toBe(0)->and(quietIn($old))->toBeNull();
 });

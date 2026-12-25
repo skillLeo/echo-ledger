@@ -59,7 +59,7 @@ function rulesFile(?User $user = null): array
 function rulesDatabase(bool $opened = false): string
 {
     $raw = '';
-    foreach (Schema::getTables() as $table) {
+    foreach (Schema::getTables(Schema::getCurrentSchemaListing()) as $table) {
         $raw .= ' '.json_encode(DB::table($table['name'])->get(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 

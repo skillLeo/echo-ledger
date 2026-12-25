@@ -224,7 +224,7 @@ it('lets no word through, wherever it stands: not into a table, a log, an answer
         $answer = sendChecks($this->call, 1, $lists);
         expect($answer->status())->toBe(422)->and($answer->getContent())->not->toContain(CHECKS_MARKER);
     }
-    $everything = implode("\n", array_map(fn (array $t): string => (string) json_encode(DB::table($t['name'])->get(), JSON_UNESCAPED_UNICODE), Schema::getTables()));
+    $everything = implode("\n", array_map(fn (array $t): string => (string) json_encode(DB::table($t['name'])->get(), JSON_UNESCAPED_UNICODE), Schema::getTables(Schema::getCurrentSchemaListing())));
 
     expect($tried)->toHaveCount(9 + 4 + 4 + 4)->and($everything)->not->toContain(CHECKS_MARKER)->and(implode("\n", $logged))->not->toContain(CHECKS_MARKER);
     Exceptions::assertNothingReported();

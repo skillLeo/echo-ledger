@@ -112,7 +112,7 @@ it('makes a link, marks the version as sent and tells the address once and nowhe
 
     // Not in a later answer, a table (the cache too), a bell or a log line.
     $seen = $logged.linkCall($w, 'GET')->assertOk()->getContent().$this->api(Fx::token($w['device']))->getJson('/api/activity')->assertOk()->getContent();
-    foreach (Schema::getTables() as $table) {
+    foreach (Schema::getTables(Schema::getCurrentSchemaListing()) as $table) {
         $seen .= json_encode(DB::table($table['name'])->get(), JSON_UNESCAPED_SLASHES);
     }
     expect($seen)->not->toContain($token)->toContain(hash('sha256', $token));

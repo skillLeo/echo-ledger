@@ -33,7 +33,7 @@
         .el-beside .el-b-small { margin-top: var(--space-1); font-size: .8125rem; color: var(--text-muted); }
         .el-beside :is(.el-b-text, .el-b-small):lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); }
         .el-beside :is(.el-b-text, .el-b-small):lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); line-height: 2.2; }
-        .el-beside .el-b-text:lang(ar) { font-size: 1.0625rem; }
+        .el-beside .el-b-text:lang(ar) { font-size: var(--el-text-arabic-transcript-size); }
         .el-beside .el-b-small:lang(ar) { font-size: .875rem; line-height: 1.7; }
         .el-beside mark { color: inherit; background: color-mix(in srgb, var(--warning-fill) 28%, transparent); text-decoration: underline 2px var(--warning); text-underline-offset: .25em; text-decoration-skip-ink: none; border-radius: 3px; padding: 0 .125rem; }
         .el-beside .el-b-note { grid-column: 2 / -1; display: flex; align-items: center; gap: var(--space-2); font-size: .8125rem; color: var(--text-muted); }

@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Madad;
 
 use App\Services\Accuracy\ErrorRates;
+use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
-use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
@@ -502,7 +502,9 @@ final class ScreenBesideBest
                 return true;
             }
             if ($p === '–' || $q === '–') {
-                return isset(Reader::rangeWords()[$p === '–' ? $q : $p]);
+                $word = $p === '–' ? $q : $p;
+
+                return Book::for('ar')->has('range', $word) || Book::for('ur')->has('range', $word);
             }
         }
 
