@@ -17,7 +17,7 @@ use crate::card::{Finding, What};
 use crate::checks::{Case, Found};
 use crate::known::Known;
 use crate::line::Seen;
-use crate::look::{Act, Is, Use};
+use crate::look::{Act, Use};
 use crate::pack::{self, Topic, TopicKind, text, topic_kind};
 use crate::said::{self, Counted};
 use crate::value;
@@ -271,16 +271,16 @@ impl Bound {
     }
 }
 
-/// The number is so much less or more and no price: "a discount of 600". Its topic says so, the first look, or a word beside it.
+/// The number is so much less or more and no price: "a discount of 600". Its topic says so, or a word beside it. One that the
+/// first look calls a change does not come here: it is no whole value.
 fn is_a_change(case: &Case, number: &Counted) -> bool {
     let seen = case.seen;
     let is_named_so = number.topic.names_as_written.iter().any(|(lang, name)| !words::find(List::Change, &tokens(name, lang), lang).is_empty());
-    let is_pointed_so = seen.answer().is_some_and(|answer| answer.facts.iter().any(|pointed| pointed.fact == number.fact && pointed.is == Is::Change));
     let clause = seen.clause(&seen.places[number.fact]);
     let bounds = Bound::words(seen);
     let is_bound = |at: &Range<usize>| bounds.iter().any(|(bound, _)| bound.start < at.end && at.start < bound.end);
     let is_beside_one = words::find(List::Change, &seen.words, seen.lang).iter().any(|(at, _)| clause.contains(&at.start) && !is_bound(at));
-    is_named_so || is_pointed_so || is_beside_one
+    is_named_so || is_beside_one
 }
 
 fn as_worth(fact: &Fact) -> Worth {

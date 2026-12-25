@@ -6,6 +6,7 @@
    {"id": "app", "kind": "price", "names": {"en": "Mobile app", "ar": "التطبيق", "ur": "موبائل ایپ"}, "words": {"en": ["app", "mobile app"], "ar": ["التطبيق"], "ur": ["ایپ"], "ur-Latn": ["app"]}},
    {"id": "logo", "kind": "price", "names": {"en": "Logo", "ar": "الشعار", "ur": "لوگو"}, "words": {"en": ["logo"], "ar": ["الشعار"], "ur": ["لوگو"], "ur-Latn": ["logo"]}},
    {"id": "discount", "kind": "price", "names": {"en": "Discount", "ar": "الخصم", "ur": "رعایت"}, "words": {"en": ["discount"], "ar": ["خصم"], "ur": ["رعایت", "ڈسکاؤنٹ"], "ur-Latn": ["discount"]}},
+   {"id": "spring", "kind": "price", "names": {"en": "Spring offer", "ar": "عرض الربيع", "ur": "بہار کی پیشکش"}, "words": {"en": ["spring offer", "spring discount"], "ar": ["عرض الربيع", "خصم الربيع"], "ur": ["بہار کی پیشکش", "بہار کی رعایت"]}},
    {"id": "first-payment", "kind": "payment", "names": {"en": "First payment", "ar": "الدفعة الأولى", "ur": "پہلی ادائیگی"}, "words": {"en": ["first payment", "advance"], "ar": ["الدفعة الأولى", "مقدم"], "ur": ["پہلی ادائیگی", "ایڈوانس"], "ur-Latn": ["advance"]}},
    {"id": "delivery", "kind": "date", "names": {"en": "Delivery", "ar": "التسليم", "ur": "ڈیلیوری"}, "words": {"en": ["delivery", "deliver"], "ar": ["التسليم", "نسلم"], "ur": ["ڈیلیوری"], "ur-Latn": ["delivery"]}},
    {"id": "pages", "kind": "quantity", "names": {"en": "Pages", "ar": "الصفحات", "ur": "صفحات"}, "words": {"en": ["pages"], "ar": ["صفحة", "صفحات"], "ur": ["صفحات", "صفحے"], "ur-Latn": ["pages"]}}
@@ -183,6 +184,15 @@
    "quiet": [["them", "خليها 600 ريال.", "offer discount"]]},
   {"about": "a small job, and a discount that was named a line before", "lang": "ur", "rule": "r_small",
    "speaks": [["them", "چلیں 600 ریال کر دیں۔", "offer logo"]], "topic": "logo", "now": {"kind": "amount", "value": 600, "unit": "SAR"},
-   "quiet": [["them", "چلیں 600 ریال کر دیں۔", "offer discount"]]}
+   "quiet": [["them", "چلیں 600 ریال کر دیں۔", "offer discount"]]},
+  {"about": "a topic that is a discount only in their words", "lang": "en", "rule": "r_small",
+   "speaks": [["them", "The spring offer is 600 riyals.", "offer spring"]], "topic": "spring", "now": {"kind": "amount", "value": 600, "unit": "SAR"},
+   "quiet": [["them", "The spring discount is 600 riyals.", "offer spring"]]},
+  {"about": "a topic that is a discount only in their words", "lang": "ar", "rule": "r_small",
+   "speaks": [["them", "عرض الربيع 600 ريال.", "offer spring"]], "topic": "spring", "now": {"kind": "amount", "value": 600, "unit": "SAR"},
+   "quiet": [["them", "خصم الربيع 600 ريال.", "offer spring"]]},
+  {"about": "a topic that is a discount only in their words", "lang": "ur", "rule": "r_small",
+   "speaks": [["them", "بہار کی پیشکش 600 ریال ہے۔", "offer spring"]], "topic": "spring", "now": {"kind": "amount", "value": 600, "unit": "SAR"},
+   "quiet": [["them", "بہار کی رعایت 600 ریال ہے۔", "offer spring"]]}
  ]
 }
