@@ -195,6 +195,9 @@ final class Reader
     /** @return Look|null */
     private function lookUp(int $i, Token $t, int $ahead): ?array
     {
+        if ($this->isAgain($i) || ($i > 0 && $this->isAgain($i - 1))) {
+            return null;
+        }
         if (Text::startsWithDigit($t->word)) {
             return ['digits', 0, false, false];
         }
@@ -216,6 +219,13 @@ final class Reader
         }
 
         return self::small($t->word) ? ['small', 0, false, false] : null;
+    }
+
+    /** دوبارہ, "again", that an engine cut in two: "2 بارہ" and "دو بارہ". Not two at twelve o'clock. */
+    private function isAgain(int $i): bool
+    {
+        return $this->lang === 'ur' && $this->word($i + 1) === 'باره' && in_array($this->word($i), ['دو', '2'], true) && $this->joined($i + 1)
+            && $this->at('clock_after', $i + 2) === null && ! $this->unitAt($i + 2) && ! $this->thingAfter($i + 1);
     }
 
     /**
@@ -246,6 +256,13 @@ final class Reader
         if ($l->lang === 'ar' && in_array($w, self::TEEN_FIRST, true) && in_array($this->word($i + 1), ['عشر', 'عشره'], true)) {
             return ['teen', str_starts_with($w, 'احد') ? 11 : 12, $and];
         }
+        // Only the word itself is looked at: in a line of nothing else each one would ask all those before it.
+        $part = static fn (string $w): bool => self::small($w) || isset($l->half[$w]) || isset($l->hundred[$w]) || isset($l->prefixPart[$w]);
+        $behind = fn (): bool => $this->afterNumber($i, $l) || ($i > 0 && $this->joined($i) && $part($this->word($i - 1)));
+        if (((isset($l->scaleBehind[$w]) && ! $behind()) || (isset($l->dualOrThing[$w]) && ! str_contains($this->toks[$i]->text, 'أ')))
+            && ! $this->isAny(['currency', 'percent'], $i + 1)) {
+            return null;
+        }
         $v = $l->value[$w] ?? null;
         if ($v !== null) {
             return ['value', $v, $and];
@@ -261,6 +278,9 @@ final class Reader
         $next = fn (): string => $ahead > 0 ? $this->look($i + 1, $ahead - 1)[0] ?? '' : '';
         if (isset($l->beforeScale[$w]) && in_array($next(), ['hundred', 'scale'], true)) {
             return ['value', $l->beforeScale[$w], $and];
+        }
+        if (isset($l->withBeforeScale[$w]) && ! ($i > 0 && isset($l->withNotBehind[$this->word($i - 1)])) && in_array($next(), ['hundred', 'scale'], true)) {
+            return ['value', $l->withBeforeScale[$w], false];
         }
         if ($front !== '') {
             return null;
@@ -288,7 +308,9 @@ final class Reader
         }
         if (isset($l->prefixPart[$w])) {
             // ساڑھی with another last letter is a sari, ساری is "all"
-            return $l->lang === 'ur' && preg_match('/[یي]$/u', $this->toks[$i]->text) ? null : ['before_part', $l->prefixPart[$w], false];
+            $all = isset($l->partOrAll[$w]) && (self::readDigits($this->word($i + 1))[0] ?? 0) >= 100;
+
+            return $all || ($l->lang === 'ur' && preg_match('/[یي]$/u', $this->toks[$i]->text)) ? null : ['before_part', $l->prefixPart[$w], false];
         }
 
         return match (true) {
@@ -745,7 +767,9 @@ final class Reader
                             $cur = $next[1] + $v;
                             $step = 2;
                         } elseif ($digits !== null) {
-                            $cur = $digits[0] + $v;
+                            // ساڑھے 6,000 is 6,500: the half belongs to the thousand that the digits stand for
+                            $of = array_find([1e7, 1e5, 1e3, 1e2], static fn (float $scale): bool => $digits[0] >= $scale && fmod($digits[0], $scale) === 0.0);
+                            $cur = $digits[0] + $v * ($of ?? 1);
                             $step = 2;
                         } elseif (($nextKind === 'hundred' || $nextKind === 'scale') && $v != 0.5) {
                             $cur = 1 + $v;
@@ -2440,7 +2464,7 @@ final class Reader
         }
         $first = mb_substr($word, 0, 1);
         $near = static fn (int|string $k, int $least): bool => mb_substr((string) $k, 0, 1) === $first && mb_strlen((string) $k) >= $least && Text::oneSlip((string) $k, $word);
-        if (mb_strlen($word) >= 4 && array_any(array_keys($l->prefixPart), static fn (int|string $k): bool => $near($k, 5))) {
+        if (mb_strlen($word) >= 4 && ! isset($l->partOrAll[$word]) && array_any(array_keys($l->prefixPart), static fn (int|string $k): bool => $near($k, 5))) {
             return $this->toks[$i - 1]->start;
         }
         if (! $bare) {

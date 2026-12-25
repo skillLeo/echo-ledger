@@ -4806,6 +4806,76 @@
    "clear": 1,
    "word": null,
    "shown": "The total is 300 reels."
+  },
+  {
+   "id": "W233",
+   "name": "a half thousand in digits and in words",
+   "lang": "ur",
+   "ear1": "ساڑھے 6,000 روپے ہیں۔",
+   "ear2": "ساڑھے چھ ہزار روپے ہیں",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "ساڑھے 6,000 روپے ہیں۔"
+  },
+  {
+   "id": "W234",
+   "name": "\"with lakh riyals\" in both ears: probably seven, so it is looked at once more",
+   "lang": "ur",
+   "ear1": "ساتھ لاکھ ریال لگیں گے۔",
+   "ear2": "ساتھ لاکھ ریال لگیں گے۔",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ساتھ لاکھ ریال لگیں گے۔"
+  },
+  {
+   "id": "W235",
+   "name": "\"with lakh riyals\", and the other ear heard the seven",
+   "lang": "ur",
+   "ear1": "ساتھ لاکھ ریال لگیں گے۔",
+   "ear2": "سات لاکھ ریال لگیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "ساتھ لاکھ ریال لگیں گے۔"
+  },
+  {
+   "id": "W236",
+   "name": "\"all 6,000\" or six and a half: it is looked at once more",
+   "lang": "ur",
+   "ear1": "سارے 6,000 روپے دے دیے۔",
+   "ear2": "سارے 6,000 روپے دے دیے۔",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "سارے 6,000 روپے دے دیے۔"
+  },
+  {
+   "id": "W237",
+   "name": "the AC unit is no price",
+   "lang": "en",
+   "ear1": "The LAC unit is broken.",
+   "ear2": "The AC unit is broken.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The LAC unit is broken."
   }
  ]
 }
