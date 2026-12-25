@@ -22,12 +22,26 @@ final class Days
             return false;
         }
         $names = array_filter(Words::places($topicWords, $line->text, $line->lang()), static fn (array $span): bool => $clause->holds($span[0], $span[1]));
-        if ($names !== [] || Nearby::stands('happens', $here, 'clause')) {
+        if ($names !== [] || Nearby::stands('happens', $here, 'clause') || Verbs::isAhead($clause, onlyFuture: $fact->kind === 'duration') || self::isOn($here, $fact)) {
             return true;
         }
         $sentence = $here->sentence(PHP_INT_MAX);
 
         return self::isOnlyDay($clause) && (self::isOnlyDay($sentence) || Nearby::stands('happens', $here, 'sentence'));
+    }
+
+    /** "The appointment is on 9 April", "ملاقات نو اپریل کو ہے": something is on that day. */
+    private static function isOn(Span $here, Fact $fact): bool
+    {
+        if ($fact->kind === 'duration') {
+            return false;
+        }
+        $clause = $here->clause();
+        [$text, $lang] = [$here->line->text, $here->line->lang()];
+        $words = [...Words::spans('is_on', $text, $lang)];
+
+        return array_filter($words, static fn (array $span): bool => $clause->holds($span[0], $span[1]) && ($span[1] <= $here->from ? $span[0] > $clause->from && Nearby::words($here->line, $span[1], $here->from) === 0
+            : $here->from > $clause->from && Nearby::words($here->line, $here->to, $span[0]) === 0)) !== [];
     }
 
     /** "Every Thursday" is no day but a habit. */

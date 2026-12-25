@@ -16,7 +16,10 @@ use App\Services\Madad\KeyFacts\Text;
 final class Belongs
 {
     /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
-    private const OFTEN = ['per_month' => 'month', 'per_year' => 'year'];
+    private const OFTEN = ['per_month' => 'month', 'per_year' => 'year', 'per_week' => 'week', 'per_day' => 'day', 'per_hour' => 'hour'];
+
+    /** The lists of these words. */
+    public const HOW_OFTEN = ['per_month', 'per_year', 'per_week', 'per_day', 'per_hour'];
 
     /** A sentence with nothing in it but this says it about the price before it. */
     private const SMALL = ['filler', 'links', 'with_yes', 'yes_weak', 'fee', 'ends_offer', 'tax', 'tax_with', 'tax_without', 'tax_none'];
@@ -74,7 +77,7 @@ final class Belongs
         }
         foreach (['piece' => true, 'piece_of' => false] as $list => $isWhole) {
             foreach (Nearby::free($list, $line) as [$from, $to]) {
-                $found[] = [$from, $to, $isWhole && ! Words::has('piece_of', mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) ? 'piece' : self::each($area, $to)];
+                $found[] = [$from, $to, $isWhole && ! Nearby::isOnly(['piece_of'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) ? 'piece' : self::each($area, $to)];
             }
         }
         $known = [];
