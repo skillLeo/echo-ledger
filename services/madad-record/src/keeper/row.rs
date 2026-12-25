@@ -12,6 +12,10 @@ const HALF_MS: u64 = 200;
 pub const MOST_UNITS: usize = 2000;
 /// So many of them are for what was said. The rest is for the questions that may come into it: "15% or 50%?" for "15%".
 pub const MOST_SAID: usize = 1600;
+/// Nobody says so many facts in the 18 seconds of a line. With more of them its message would not fit into the 64 KiB of section 3.
+pub const MOST_FACTS: usize = 50;
+/// So many facts of one line may wait for an ear at the same time. The others are "not checked" at once.
+pub const MOST_OPEN: usize = 20;
 
 #[derive(Default)]
 pub struct Row {

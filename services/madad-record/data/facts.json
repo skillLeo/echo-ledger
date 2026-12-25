@@ -121,5 +121,31 @@
   "ar": ["يمكن", "يمكنني", "يمكننا", "نستطيع", "أستطيع", "يستطيع", "نقدر", "أقدر", "يقدر", "سوف", "أريد", "نريد", "أوافق", "نوافق", "أقبل", "نقبل", "لدي", "لدينا", "عندي", "عندنا"],
   "ur": ["سکتے", "سکتا", "سکتی", "سکتیں", "ہے", "ہیں", "ہوں", "ہو", "گا", "گے", "گی", "تھا", "تھے", "تھی", "چاہیے", "چاہتے", "چاہتا"],
   "ur-Latn": ["sakte", "sakta", "sakti", "hai", "hain", "hoon", "ho", "ga", "ge", "gi", "tha", "the", "thi", "chahiye"]
+ },
+ "ahead_before": {
+  "about": "Beside a number of days, these say on which side of today it is: in two days, two days from now. After it: ahead_after.",
+  "en": ["in", "within", "after"],
+  "ar": ["بعد", "خلال", "في", "في غضون"],
+  "ur": [],
+  "ur-Latn": []
+ },
+ "ahead_after": {
+  "en": ["from now", "from today", "later"],
+  "ar": ["من الآن", "من اليوم"],
+  "ur": ["بعد", "کے بعد", "میں", "کے اندر"],
+  "ur-Latn": ["baad", "ke baad", "mein", "me", "ke andar"]
+ },
+ "back_before": {
+  "about": "Two days ago, قبل يومين. After it: back_after.",
+  "en": [],
+  "ar": ["قبل", "منذ"],
+  "ur": [],
+  "ur-Latn": []
+ },
+ "back_after": {
+  "en": ["ago", "earlier", "back"],
+  "ar": [],
+  "ur": ["پہلے", "قبل"],
+  "ur-Latn": ["pehle", "pahle"]
  }
 }

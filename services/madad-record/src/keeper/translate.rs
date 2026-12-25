@@ -993,7 +993,8 @@ mod tests {
         let reading = |value: u64, text: &str, ears: u64| json!({"value": value, "unit": "riyal", "text": text, "ears": ears});
         let mut readings = vec![reading(5_000, "5,000 riyals", if value == 5_000 { 2 } else { 1 })];
         if value != 5_000 {
-            readings.push(reading(value, "9,000 riyals", if state == "clear" { 2 } else { 1 }));
+            // Both ears had heard the 5,000, so three have to hear another one.
+            readings.push(reading(value, "9,000 riyals", if state == "clear" { 3 } else { 1 }));
         }
         json!({"id": "them-1/f1", "kind": "amount", "value": value, "unit": "riyal", "state": state, "ears": readings.last().unwrap()["ears"],
             "tries": 1, "in_heard": [16, 28], "in_shown": [16, 28], "readings": readings})

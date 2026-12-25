@@ -531,6 +531,61 @@ const PAIRS: Rows = &[
         &["checking yesno yes «Yes» [yes=Yes(1) | not_yet=Yes, but(1) | not:not=Yes, but not(1)]"],
     ),
     ("ur", "میں نے ہاں کہا۔", "میں نے نہیں کہا۔", "", "Ear1", &["checking not not «ہاں» -heard-shown [null=ہاں(1) | not=نہیں(1)]"]),
+    // A "not" right in front of a fact: both sides of the question are whole.
+    ("ar", "50% آخر كلام", "مو 50% آخر كلام", "", "Ear1", &["checking percent 50 «50%» [50=50%(2) | not:not=مو 50%(1)]"]),
+    ("ar", "٥٠٪ آخر كلام", "مو ٥٠٪ آخر كلام", "", "Ear1", &["checking percent 50 «٥٠٪» [50=50%(2) | not:not=مو ٥٠٪(1)]"]),
+    (
+        "ar",
+        "خمسين بالمئة يوم الخميس",
+        "مو خمسين بالمئة يوم الخميس",
+        "",
+        "Ear1",
+        &[
+            "checking percent 50 «خمسين بالمئة» [50=50%(2) | not:not=مو خمسين بالمئة(1)]",
+            "clear weekday thursday «الخميس» [thursday=الخميس(2)]",
+        ],
+    ),
+    (
+        "en",
+        "50% Friday",
+        "not 50% Friday",
+        "",
+        "Ear1",
+        &["checking percent 50 «50%» [50=50%(2) | not:not=not 50%(1)]", "clear weekday friday «Friday» [friday=Friday(2)]"],
+    ),
+    (
+        "ar",
+        "👍🏽 تسعة آلاف ريال آخر كلام",
+        "👍🏽 مو ٩٠٠٠ ريال آخر كلام",
+        "",
+        "Ear1",
+        &["checking amount 9000 riyal «تسعة آلاف ريال» [9000 riyal=9,000 ريال(2) | not:not=مو ٩٠٠٠ ريال(1)]"],
+    ),
+    (
+        "en",
+        "Twenty five thousand riyals.",
+        "Not twenty five thousand riyals.",
+        "",
+        "Ear1",
+        &["checking amount 25000 riyal «Twenty five thousand riyals» [25000 riyal=25,000 riyals(2) | not:not=Not twenty five thousand riyals(1)]"],
+    ),
+    // One phone number, said in two groupings.
+    (
+        "en",
+        "Call 055 123 4567 now",
+        "Call 0551234567 now",
+        "",
+        "Ear1 agrees",
+        &["clear code 0551234567 «055 123 4567» [0551234567=055 123 4567(2)]"],
+    ),
+    (
+        "en",
+        "Call 0551234567 now",
+        "Call 055 123 4567 now",
+        "",
+        "Ear1 agrees",
+        &["clear code 0551234567 «0551234567» [0551234567=0551234567(2)]"],
+    ),
 ];
 
 fn settle(lang: &str, one: &str, other: &str, unsure: &str) -> Settled {
@@ -823,6 +878,39 @@ fn one_ear_is_not_enough_even_where_the_shared_rules_see_nothing() {
     }
     assert_eq!(sure(foreign("amount", json!(7000), Some("riyal")), line, "en"), "held", "seven and eleven");
     assert_eq!(sure(foreign("amount", json!(4000), Some("riyal")), line, "tr"), "held", "nobody knows what sounds alike in this language");
+}
+
+/// "Three point five" and "three point nine", "eleven fifty" and "eleven fifteen": what stands behind the point is said too.
+#[test]
+fn what_stands_behind_the_point_can_be_misheard_too() {
+    let names = names();
+    let states = |line: &str, lang: &str| {
+        let sure = words(line, &[]);
+        let line = HeardLine { words: &sure, ..facts_help::heard(line, lang) };
+        alone(&line, finished(&line, &names).1).iter().map(state).collect::<Vec<_>>().join(" ")
+    };
+    for percent in ["3.5%", "3.9%", "2.5%", "1.15%", "1.50%", "0.5%", "0.9%"] {
+        assert_eq!(states(&format!("We can pay {percent} first."), "en"), "held", "{percent}");
+    }
+    for price in ["11.15 riyals", "11.50 riyals", "4.9 million riyals"] {
+        assert_eq!(states(&format!("We can pay {price} first."), "en"), "held", "{price}");
+    }
+    assert_eq!(states("ندفع 11.7 بالمئة الحين", "ar"), "held", "سبعة and تسعة");
+    for alone in ["4.3%", "3.4%", "4 riyals"] {
+        assert_eq!(states(&format!("We can pay {alone} first."), "en"), "clear", "{alone}");
+    }
+}
+
+/// "hum do hafte" sounds like the name Hamad with other words behind it. A name is never written over the words of a value.
+#[test]
+fn a_name_of_the_list_never_takes_the_words_of_a_value() {
+    let names = NameList::new(&[NameIn { id: "hamad".into(), kind: None, forms: ["Hamad", "حمد"].map(String::from).to_vec() }]);
+    for (lang, line, words) in [("ur-Latn", "hum do hafte de sakte hain", "do hafte"), ("ur", "ہم دو ہفتے دے سکتے ہیں", "دو ہفتے")] {
+        let settled = with_ear2(&job(line, lang, facts_help::words(line, &[]), &names), &ear2(line), &names);
+        assert_eq!((settled.shown.text.as_str(), settled.shown.names), (line, false));
+        let facts: Vec<(&str, &str, String)> = settled.facts.iter().map(|f| (f.kind.as_str(), state(f), at(line, f.in_shown))).collect();
+        assert_eq!(facts, [("duration", "clear", words.to_string())]);
+    }
 }
 
 #[test]

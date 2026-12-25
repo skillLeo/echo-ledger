@@ -193,12 +193,19 @@ impl Check<'_> {
     // ---- values
 
     fn values(&mut self) {
+        let open = |f: &Fact| f.state == State::Ask || is_null(f.value.as_ref());
+        // "Not 50%" may be one fact, a "not". The translation has to say its 50% as well.
+        let nots = self.facts.iter().enumerate().filter(|(_, f)| f.kind == "not" && !open(f));
+        let nots: Vec<(usize, Span)> = nots.filter_map(|(k, f)| Some((k, self.line.span(f.in_shown)?))).collect();
+        let is_in = |p: &Piece| nots.iter().find(|(_, at)| at.0 <= p.at.0 && p.at.1 <= at.1).map(|(k, _)| *k);
+        let inside: Vec<(usize, Core)> = if nots.is_empty() { Vec::new() } else { read(&self.line, self.names).into_iter().filter_map(|p| Some((is_in(&p)?, p.core?))).collect() };
         for g in 1..=3 {
-            let open = |f: &Fact| f.state == State::Ask || is_null(f.value.as_ref());
-            let mine: Vec<(usize, Option<Core>)> = (0..self.facts.len())
+            let mut mine: Vec<(usize, Option<Core>)> = (0..self.facts.len())
                 .filter(|k| group(&self.facts[*k].kind) == g && !open(&self.facts[*k]))
                 .map(|k| (k, value::whole(&self.facts[k]).map(|c| ears::decided(c, self.line.raw, self.line.lang))))
                 .collect();
+            mine.extend(inside.iter().filter(|(_, core)| group(&core.kind) == g).map(|(k, core)| (*k, Some(core.clone()))));
+            mine.sort_by_key(|(k, _)| *k);
             let theirs: Vec<usize> = (0..self.said.len()).filter(|n| self.spare[*n] && group(&self.said[*n].kind) == g).collect();
             self.one_group(mine, theirs);
         }
@@ -258,6 +265,9 @@ impl Check<'_> {
 
     /// A plain hour or a month that the shared reader leaves out in this language: "at two", "before March".
     fn other_words(&mut self, k: usize) -> bool {
+        if self.facts[k].kind == "day" {
+            return self.two_days(k);
+        }
         let (fact, lists) = (&self.facts[k], lists());
         let words = &self.other.words;
         let number = |name: &str| fact.value.as_ref().and_then(|v| if name.is_empty() { v.as_u64() } else { v.get(name)?.as_u64() });
@@ -274,6 +284,31 @@ impl Check<'_> {
         let Some(at) = at.map(|n| self.other.whole((words[n].start, words[n].end))) else { return false };
         self.found(k, at);
         true
+    }
+
+    /// "In two days" for پرسوں and for "the day after tomorrow", and "two days ago" when it was before today.
+    fn two_days(&mut self, k: usize) -> bool {
+        let Some(day) = value::whole(&self.facts[k]).map(|c| ears::decided(c, self.line.raw, self.line.lang)) else { return false };
+        let may_be = |name: &str| day.value.as_str() == Some(name) || day.two_meanings.iter().any(|other| other == name);
+        let (ahead, back) = (may_be("day after tomorrow"), may_be("day before yesterday"));
+        let is_two = |p: &Piece| p.kind == "duration" && p.unit.as_deref() == Some("day") && p.number() == Some(2.0);
+        let two = (0..self.said.len()).filter(|n| self.spare[*n] && is_two(&self.said[*n])).find_map(|n| Some((n, self.is_ahead(self.said[n].at)?)));
+        let Some((n, is_ahead)) = two.filter(|_| ahead || back) else { return false };
+        self.spare[n] = false;
+        self.found(k, self.said[n].at);
+        if !(if is_ahead { ahead } else { back }) {
+            self.differs(k, self.said[n].at);
+        }
+        true
+    }
+
+    /// On which side of today a number of days is. `None`: it is only how long something takes.
+    fn is_ahead(&self, at: Span) -> Option<bool> {
+        let (words, lists) = (&self.other.words, lists().of(self.other.lang));
+        let (from, to) = self.other.words_at(at);
+        let beside = |before: &Phrases<()>, after: &Phrases<()>| before.before(words, from).is_some() || after.at(words, to).is_some();
+        let is_back = beside(&lists.back_before, &lists.back_after);
+        (is_back || beside(&lists.ahead_before, &lists.ahead_after)).then_some(!is_back)
     }
 
     /// "After Maghrib" may come back as its time in both cities. One time alone is a guess.

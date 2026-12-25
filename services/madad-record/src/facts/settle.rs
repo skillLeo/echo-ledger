@@ -617,6 +617,13 @@ impl Build<'_> {
         self.pair.one.words.get(k).is_some_and(|w| !self.taken.iter().any(|t| overlap(*t, (w.start, w.end))))
     }
 
+    /// The words of the fact that word `k` belongs to, or only this word.
+    fn fact_around(&self, k: usize) -> (usize, usize) {
+        let one = &self.pair.one;
+        let around = one.words.get(k).and_then(|w| self.taken.iter().find(|t| overlap(**t, (w.start, w.end))));
+        around.map_or((k, k + 1), |at| one.words_at(*at))
+    }
+
     /// Whether the words around these belong to no fact.
     fn free_beside(&self, wide: (usize, usize), own: (usize, usize)) -> bool {
         (wide.0..own.0).chain(own.1..wide.1).all(|k| self.is_free(k))
@@ -634,16 +641,18 @@ impl Build<'_> {
         let pair = self.pair;
         let piece = &pair.twos[j];
         let there = pair.two.words_at(piece.at);
-        // Every word near it may belong to a fact: then it is one more reading of the nearest one.
+        // Every word near it may belong to a fact: then it is one more reading of the nearest one, with all of its words. "50% or
+        // not 50%?" says what the ears heard, and a "not" at a word further on would not. No line is used while one of its facts may
+        // be a "not".
         let nearest = || {
             let next = Some(there.1).filter(|k| !Text::pauses(pair.two.behind(k - 1))).and_then(|k| pair.back.same_word(k));
-            let k = next.unwrap_or_else(|| pair.back.position(there.0)).min(pair.one.words.len().checked_sub(1)?);
-            Some((k, k + 1))
+            Some(self.fact_around(next.unwrap_or_else(|| pair.back.position(there.0)).min(pair.one.words.len().checked_sub(1)?)))
         };
         let instead = pair.back.instead(there).filter(|w| (w.0..w.1).all(|k| self.is_free(k)));
         let Some(words) = instead.or_else(|| self.neighbour_of_new(there).map(|n| (n, n + 1))).or_else(nearest) else { return };
         let Some(at) = pair.one.span_of(words).map(|s| self.grown(s, s)) else { return };
-        let wide = pair.there.instead(words).filter(|w| w.1.max(there.1) - w.0.min(there.0) <= there.1 - there.0 + 2);
+        let most = there.1 - there.0 + words.1 - words.0 + 1;
+        let wide = pair.there.instead(words).filter(|w| w.1.max(there.1) - w.0.min(there.0) <= most);
         let wide = wide.map_or(there, |w| (w.0.min(there.0), w.1.max(there.1)));
         let mut mine = reading(&pair.two, &pair.twos, j, 1);
         mine.text = widened(&pair.two, piece.at, &mine.text, wide);

@@ -6,6 +6,7 @@ use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{self, Fact as Core};
 use madad_core::names::NameList;
 use madad_core::settle::{self, NOT_SURE, State};
+use madad_core::value::num_str;
 
 use super::text::{Text, has_lists};
 use crate::input::HeardWord;
@@ -111,21 +112,40 @@ pub(super) fn turned_limits(line: &Text, other: &Text) -> Vec<((usize, usize), (
     both.filter_map(|d| Some((d.first?.at, d.second?.at))).collect()
 }
 
-/// کل is yesterday and tomorrow; the verb of the line often tells which one.
+/// کل is yesterday and tomorrow, and پرسوں is two days from today on either side. The verb of the line often tells which one.
 pub(super) fn decided(mut fact: Core, line: &str, lang: &str) -> Core {
-    if fact.kind == "day"
-        && !fact.two_meanings.is_empty()
-        && let Some(day) = key_facts::which_day(line, Some(lang))
-    {
+    let name = fact.value.as_str().filter(|_| fact.kind == "day").unwrap_or_default().to_string();
+    if !matches!(name.as_str(), "kal" | "parson") {
+        return fact;
+    }
+    let Some(day) = key_facts::which_day(line, Some(lang)) else { return fact };
+    if name == "kal" {
         fact.value = day.into();
         fact.two_meanings.clear();
+    } else {
+        let others = if day == "tomorrow" { ["two days ago", "day before yesterday"] } else { ["in two days", "day after tomorrow"] };
+        fact.two_meanings.retain(|day| !others.contains(&day.as_str()));
     }
     fact
 }
 
 /// Whether somebody could mishear this value for another one. Nobody knows it for a language without lists.
 pub(super) fn sounds_alike(fact: &Core, lang: &str) -> bool {
-    !has_lists(lang) || sounds_like_another(fact, lang)
+    !has_lists(lang) || sounds_like_another(fact, lang) || behind_the_point(fact).into_iter().any(|v| sounds_like_another(&Core::new("number", v, None), lang))
+}
+
+/// The numbers that are said behind the point, where the shared rule does not look: the 5 of 3.5, the 1, the 5 and the 15 of 1.15,
+/// and of money also the 50 of 11.5. A part of an hour or a week is said as "and a half", which sounds like nothing else.
+fn behind_the_point(fact: &Core) -> Vec<f64> {
+    let all = fact.value.num().map(|v| num_str(v.abs())).unwrap_or_default();
+    let Some((_, part)) = all.split_once('.').filter(|_| fact.kind != "duration") else { return Vec::new() };
+    let digits: Vec<f64> = part.chars().filter_map(|c| c.to_digit(10)).map(f64::from).collect();
+    let two = match digits[..] {
+        [one] if fact.kind == "amount" => Some(one * 10.0),
+        [ten, one, ..] => Some(ten * 10.0 + one),
+        _ => None,
+    };
+    digits.into_iter().chain(two).collect()
 }
 
 /// Which words of two texts of the same sound belong together: runs of words, equal or not, that cover both texts.

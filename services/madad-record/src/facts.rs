@@ -72,6 +72,12 @@ pub fn alone(line: &HeardLine, facts: Vec<Fact>) -> Vec<Fact> {
     line::alone(line, facts)
 }
 
+/// Whether one ear is enough for this fact, whatever its confidence: it sounds like no other value. Never for a "not", a yes, a
+/// name, a word, a date or a time.
+pub fn sounds_like_no_other(fact: &Fact, lang: &str) -> bool {
+    line::enough_alone(fact, lang)
+}
+
 /// What ear 2's words mean for the line (`madad_core::settle`): the words to show, and each fact `clear`, `held` for the
 /// quiet check, or `checking` with both readings. Ready to go back as `Input::Settled`.
 pub fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Settled {

@@ -202,8 +202,8 @@ pub(super) fn alone(line: &HeardLine, mut facts: Vec<Fact>) -> Vec<Fact> {
     facts
 }
 
-/// Whether one ear is enough for this fact: it sounds like no other value.
-fn enough_alone(fact: &Fact, lang: &str) -> bool {
+/// See [`super::sounds_like_no_other`].
+pub(super) fn enough_alone(fact: &Fact, lang: &str) -> bool {
     let two_ears = matches!(fact.kind.as_str(), "not" | "yesno" | "name" | "word" | "date" | "time");
     !two_ears && value::whole(fact).is_some_and(|core| !ears::sounds_alike(&core, lang))
 }

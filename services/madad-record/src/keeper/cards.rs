@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::line::{is_said, is_used, turns_the_line};
+use super::line::{is_line_open, is_said, is_used};
 use super::places::{at, overlap, units};
 use super::secrets::{Secret, is_own};
 use super::{Keeper, Phase};
@@ -250,8 +250,8 @@ pub(super) fn texts_of(names: &Names) -> [(&str, &str); 3] {
 impl Keeper {
     // ---- what may be used
 
-    /// The line, when this ground may be used: settled, clear and said, and no "not" or yes of the line is open. `asks`: a
-    /// question may name a fact that is open.
+    /// The line, when this ground may be used: settled, clear and said, and nothing is open that may be a "not" or a yes. `asks`:
+    /// a question may name a fact that is open.
     fn used(&self, ground: Ground, asks: bool) -> Option<&Line> {
         let entry = &self.lines[*self.by_id.get(ground.line_id)?];
         let line = &entry.line;
@@ -267,8 +267,7 @@ impl Keeper {
                 return None;
             }
         }
-        let is_open = line.facts.iter().any(|fact| turns_the_line(&fact.kind) && fact.state != State::Clear);
-        (!is_open).then_some(line)
+        (!line.facts.iter().any(is_line_open)).then_some(line)
     }
 
     /// Whether a proof from this call says what its line says, and a page of the web has a safe address.
@@ -510,7 +509,8 @@ impl Keeper {
         let is_right =
             has_words && say.text.is_some() == say.lang.is_some() && self.used(ground, say.purpose == Purpose::Reply).is_some() && !say.sources.iter().any(is_rule);
         // Our user reads it aloud as it is, so one word of its lines that is another one now is enough to drop it.
-        let is_new = made_from.iter().all(|made| self.is_unchanged(made)) && !self.help.said.contains(&say.id);
+        let is_named = made_from.iter().any(|made| made.line_id == say.why.line_id);
+        let is_new = is_named && made_from.iter().all(|made| self.is_unchanged(made)) && !self.help.said.contains(&say.id);
         if !is_right || !is_new || !say.sources.iter().all(|proof| self.is_proof(proof)) || self.say_tells(&say, self.help.deal()) {
             self.counts.old_text += 1;
             return;
@@ -778,7 +778,25 @@ pub(super) mod tests {
     pub(in crate::keeper) fn say(call: &mut Call, at: u64, id: &str, more: Value) {
         let mut say = json!({"id": id, "purpose": "reply", "lang": "en", "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
         say.as_object_mut().expect("an object").extend(more.as_object().expect("an object").clone());
-        call.put(at, "say", json!({"made_from": [], "item": say}));
+        let line_of = |message: &Value| Some(&message["data"]["line"]).filter(|line| line["id"] == say["why"]["line_id"]).map(|line| line["shown"]["text"].clone());
+        let text = call.sent.iter().rev().find_map(line_of).unwrap_or_default();
+        let made_from = json!([{"line_id": say["why"]["line_id"], "text": text}]);
+        call.put(at, "say", json!({"made_from": made_from, "item": say}));
+    }
+
+    /// Whoever wrote the sentence says which words its line had. Without them nobody can see that they are others now.
+    #[test]
+    fn a_sentence_names_the_words_of_the_line_it_stands_on() {
+        let (first, second) = (json!({"line_id": "them-1", "text": "It is 5,000 riyals."}), json!({"line_id": "them-2", "text": "Now it is 4,000 riyals."}));
+        let old = json!({"line_id": "them-2", "text": "Now it is 40,000 riyals."});
+        let rows = [(json!([]), false), (json!([first]), false), (json!([first, old]), false), (json!([second]), true), (json!([first, second]), true)];
+        for (k, (made_from, is_right)) in rows.into_iter().enumerate() {
+            let mut call = call();
+            let say = json!({"id": "say-1", "purpose": "reply", "lang": "en", "text": "Is that for all of it?", "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+            call.put(6_000, "say", json!({"made_from": made_from, "item": say}));
+            assert_eq!(call.kinds(0).contains(&"say.text"), is_right, "row {k}");
+            assert_eq!(call.keeper.counts().old_text, u64::from(!is_right), "row {k}");
+        }
     }
 
     #[test]

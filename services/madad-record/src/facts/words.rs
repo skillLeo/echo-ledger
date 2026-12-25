@@ -67,6 +67,12 @@ pub(super) struct Words {
     pub before_answer: Phrases<()>,
     pub after_answer: Phrases<()>,
     pub verbs: Phrases<()>,
+    /// Beside a number of days: "in two days", "two days from now".
+    pub ahead_before: Phrases<()>,
+    pub ahead_after: Phrases<()>,
+    /// "Two days ago", "قبل يومين".
+    pub back_before: Phrases<()>,
+    pub back_after: Phrases<()>,
     /// Words for money, percent and time as they stand beside a number.
     pub units: Phrases<()>,
 }
@@ -161,6 +167,10 @@ fn words(own: &Value, lang: &'static str) -> Words {
         before_answer: of("before_answer"),
         after_answer: of("after_answer"),
         verbs: of("verbs"),
+        ahead_before: of("ahead_before"),
+        ahead_after: of("ahead_after"),
+        back_before: of("back_before"),
+        back_after: of("back_after"),
         units: phrases(beside),
     }
 }

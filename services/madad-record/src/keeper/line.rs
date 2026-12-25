@@ -33,6 +33,13 @@ pub fn turns_the_line(kind: &str) -> bool {
     matches!(kind, "not" | "yesno")
 }
 
+/// Whether the fact is open and may turn the whole line round: it is a "not" or a yes itself, or one ear heard a "not" in its
+/// place ("50% or not 50%?").
+pub fn is_line_open(fact: &Fact) -> bool {
+    let kinds = [fact.kind.as_str()].into_iter().chain(fact.readings.iter().filter_map(|reading| reading.kind.as_deref()));
+    fact.state != State::Clear && kinds.into_iter().any(turns_the_line)
+}
+
 /// Whether the fact has a value somebody said.
 pub fn is_said(fact: &Fact) -> bool {
     fact.value.as_ref().is_some_and(|value| !value.is_null())
@@ -129,7 +136,7 @@ fn add_readings(fact: &Fact, old: &[Reading], news: &[Reading]) -> Vec<Reading> 
 
 /// A fact from outside made safe for this line. `old` is the fact it is news about. Its places fit the texts, its value is
 /// one of its readings and no reading of `old` is lost. `None`: nothing can be done with it.
-pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str) -> Option<Fact> {
+pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str, lang: &str) -> Option<Fact> {
     let heard = line.heard.as_ref().map_or("", |heard| heard.text.as_str());
     fact.in_heard = old.and_then(|old| old.in_heard).or(fact.in_heard);
     if !KINDS.contains(&fact.kind.as_str()) || !fits(shown, fact.in_shown) || !fits(heard, fact.in_heard?) {
@@ -162,7 +169,7 @@ pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str) -> Opt
     let inside = |[from, to]: [u64; 2]| from < to && from >= start && to <= end;
     fact.sound = fact.sound.filter(|sound| inside(*sound)).or(old.and_then(|old| old.sound)).or(Some([start, end]));
 
-    if fact.state == State::Clear && !may_be_clear(&fact) {
+    if fact.state == State::Clear && !may_be_clear(&fact, lang) {
         fact.state = State::Held;
     }
     Some(fact)
@@ -180,8 +187,17 @@ fn kind_of_readings(fact: &Fact, kind: &str) -> Vec<Reading> {
     readings
 }
 
-/// Whether hearing alone may settle it, without an answer or a tap.
-pub fn may_be_clear(fact: &Fact) -> bool {
+/// Whether hearing alone may settle it, without an answer or a tap (section 5): more ears heard it than anything else in its place,
+/// and two of them, or one when it sounds like no other value.
+pub fn may_be_clear(fact: &Fact, lang: &str) -> bool {
+    let (ears, mine) = (fact.ears.unwrap_or(1), reading_of(fact));
+    let is_most = fact.readings.iter().enumerate().all(|(k, other)| Some(k) == mine || other.ears < ears);
+    fact.value.is_some() && is_most && (ears >= 2 || facts::sounds_like_no_other(fact, lang))
+}
+
+/// Whether it stays clear when our user asked again and nobody heard anything else. An answer or a tap may have settled it, but not
+/// for a kind that always needs two ears.
+pub fn may_stay_clear(fact: &Fact) -> bool {
     fact.value.is_some() && !(needs_two(&fact.kind) && fact.ears.unwrap_or(1) < 2)
 }
 
@@ -241,6 +257,9 @@ pub fn with_partners(facts: &mut [Fact], own: &[State]) -> Vec<String> {
     // One may wait for another that waits itself, so the news travels at most once through the list.
     for _ in 0..facts.len() {
         let states: Vec<State> = facts.iter().zip(own).map(|(fact, own)| if *own == State::Clear { beside(fact, facts) } else { *own }).collect();
+        if facts.iter().map(|fact| fact.state).eq(states.iter().copied()) {
+            break;
+        }
         for (fact, state) in facts.iter_mut().zip(states) {
             fact.state = state;
         }

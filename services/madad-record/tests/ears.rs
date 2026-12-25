@@ -186,12 +186,15 @@ fn a_question_has_room_in_the_longest_line_and_ends_when_it_has_none() {
         assert_eq!(seen(&call, "percent"), (json!(15), "ask".into(), vec![1, 1]), "{length}");
         assert!(shown(&call).starts_with("We can pay 15% or 50%? first fine") && units(shown(&call)) <= 2_000, "{length}");
     }
-    // So many questions that not all of them can have it.
-    let mut call = heard("en", &"15% okay ".repeat(160), &"50% okay ".repeat(160));
+    // So many long questions that not all of them can have it. The others are questions all the same, with both readings on their card.
+    let line = |value: &str| format!("{value} okay ").repeat(50) + &"fine ".repeat(80);
+    let mut call = heard("en", &line("115,500,000 riyals"), &line("150,900,000 dollars"));
     call.until(20_000);
     let facts = call.now()["facts"].as_array().unwrap();
-    assert!(facts.len() >= 100 && facts.iter().all(|fact| fact["state"] != "checking" && fact["state"] != "held" && fact["state"] != "clear"));
-    assert!(units(shown(&call)) <= 2_000);
+    assert!(facts.len() == 50 && facts.iter().all(|fact| fact["state"] != "checking" && fact["state"] != "held" && fact["state"] != "clear"));
+    let asked = facts.iter().filter(|fact| fact["state"] == "ask" && fact["question"].is_object()).count();
+    let in_words = shown(&call).matches("115,500,000 riyals or 150,900,000 dollars?").count();
+    assert!(asked == 20 && (10..20).contains(&in_words) && (1_950..=2_000).contains(&units(shown(&call))), "{asked} questions, {in_words} of them in {}", shown(&call));
 }
 
 /// A line of so many units on the screen, which is more than ear 1 wrote: the names of the list are longer. 5,000 riyals, "a month"
@@ -364,5 +367,133 @@ fn a_value_beside_a_sign_nobody_sees_is_a_fact_like_any_other() {
         if one.contains('%') {
             assert_eq!(seen(lang, &one.replace('{', "").replace('}', "ـ"), &two.replace('{', "").replace('}', "ـ")).0, wanted.0);
         }
+    }
+}
+
+/// The relay says that it found the value. More ears must have heard it than anything else in its place, or it stays a question.
+#[test]
+fn a_value_is_clear_only_when_more_ears_heard_it_than_the_other_one() {
+    for (votes, right, state) in [([1, 1], 1, "ask"), ([1, 1], 0, "ask"), ([2, 2], 1, "ask"), ([2, 1], 1, "ask"), ([1, 2], 1, "clear"), ([2, 1], 0, "clear")] {
+        let mut call = heard("en", "We can pay 15% first", "We can pay 50% first");
+        let mut now = fact(&call, "percent").clone();
+        for (k, ears) in votes.into_iter().enumerate() {
+            now["readings"][k]["ears"] = json!(ears);
+        }
+        (now["value"], now["ears"], now["state"]) = (now["readings"][right]["value"].clone(), json!(votes[right]), json!("clear"));
+        let words = if right == 0 { Value::Null } else { json!("50%") };
+        call.put(3_500, "fact", json!({"line_id": "them-1", "made_from": shown(&call), "round": 1, "by": "listen_again", "words": words, "fact": now}));
+        assert_eq!(seen(&call, "percent").1, state, "{votes:?}, {right}");
+        call.until(20_000);
+        assert_eq!(seen(&call, "percent").1, state, "{votes:?}, {right}");
+        let words = if state == "ask" { "We can pay 15% or 50%? first" } else { ["We can pay 15% first", "We can pay 50% first"][right] };
+        assert_eq!(shown(&call), words, "{votes:?}, {right}");
+    }
+}
+
+/// One ear heard it, nobody else said anything, and the relay calls it clear. 15 sounds like 50, so it is not.
+#[test]
+fn one_ear_is_not_enough_because_the_relay_says_so() {
+    for (line, other, state) in [("We can pay 15% first", None, "not_checked"), ("We can pay 15% first", Some("50%"), "ask"), ("We can pay 4% first", None, "clear")] {
+        let mut call = Call::new("en", "ar", &[]);
+        call.end(line, "en");
+        // Ear 2 did not answer in time.
+        call.until(3_600);
+        let mut now = fact(&call, "percent").clone();
+        now["state"] = json!("clear");
+        if let Some(other) = other {
+            now["readings"].as_array_mut().unwrap().push(json!({"value": 50, "text": other, "ears": 1}));
+        }
+        call.put(3_700, "fact", json!({"line_id": "them-1", "made_from": shown(&call), "round": 1, "by": "ear2", "fact": now}));
+        call.until(20_000);
+        assert_eq!(seen(&call, "percent").1, state, "{line}, {other:?}: {}", call.now());
+    }
+}
+
+/// A place whose end stands before its start, or behind the text, comes from a broken message. Nothing happens because of it.
+#[test]
+fn a_place_that_ends_before_it_starts_is_no_place() {
+    let line = "We can pay 5,000 riyals a month first";
+    let mut call = heard("en", line, line);
+    let (before, sent) = (call.now().clone(), call.sent.len());
+    for (k, place) in [[30, 12], [23, 11], [37, 0], [11, 11], [900, 3], [40, 900]].into_iter().enumerate() {
+        let at = 3_000 + 100 * k as u64;
+        let readings = json!([{"value": null, "text": "first", "ears": 1}, {"value": "not", "text": "not first", "ears": 1}]);
+        let new = json!({"id": "", "kind": "not", "value": "not", "state": "checking", "ears": 1, "tries": 1, "in_heard": place, "in_shown": place, "readings": readings});
+        call.put(at, "fact", json!({"line_id": "them-1", "made_from": line, "round": 1, "by": "ears", "fact": new}));
+        let again = json!({"line_id": "them-1", "at": place});
+        call.put(at + 50, "command", json!({"command": "line.listen_again", "command_id": format!("k-{k}"), "call": "c_1", "data": again}));
+    }
+    assert_eq!((call.now(), call.sent.len()), (&before, sent));
+}
+
+/// "50% Friday" or "not 50% Friday": while nobody knows which one it is, no sentence stands on the Friday. When our user says that
+/// there was a "not", the words are right, and so is a right translation.
+#[test]
+fn nothing_of_a_line_is_used_while_one_of_its_facts_may_be_a_not() {
+    let rows = [
+        ("en", "50% Friday", "not 50% Friday", "ليس 50% يوم الجمعة", "50% يوم الجمعة"),
+        ("ar", "خمسين بالمئة يوم الخميس", "مو خمسين بالمئة يوم الخميس", "Not 50% on Thursday", "50% on Thursday"),
+    ];
+    for (lang, one, two, right, wrong) in rows {
+        for reading in [0, 1] {
+            let mut call = heard(lang, one, two);
+            let say = |call: &mut Call, at: u64| {
+                let why = json!({"line_id": "them-1", "fact_id": id(call, "weekday")});
+                let item = json!({"id": format!("say-{at}"), "purpose": "reply", "lang": "en", "text": "Is that day good for you?", "why": why});
+                let made_from = json!([{"line_id": "them-1", "text": shown(call)}]);
+                call.put(at, "say", json!({"made_from": made_from, "item": item}));
+                call.sent.iter().any(|message| message["type"] == "say.text" && message["data"]["id"] == format!("say-{at}"))
+            };
+            assert_eq!((seen(&call, "percent").1, seen(&call, "weekday").1), ("checking".into(), "clear".into()), "{}", call.now());
+            assert!(!say(&mut call, 3_000), "{one}: the red line");
+            stays_open(&mut call, 4_000, "percent");
+            assert_eq!(seen(&call, "percent").1, "ask");
+            assert!(!say(&mut call, 4_100), "{one}: the question");
+            let pick = json!({"line_id": "them-1", "fact_id": id(&call, "percent"), "reading": reading});
+            call.put(5_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": pick}));
+            assert_eq!(shown(&call), [one, two][reading]);
+            assert!(say(&mut call, 5_100), "{one}: {}", call.now());
+            if reading == 1 {
+                assert_eq!(seen(&call, "not").0, "not");
+                for text in [right, wrong] {
+                    let mut call = heard(lang, one, two);
+                    stays_open(&mut call, 4_000, "percent");
+                    call.put(5_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": pick}));
+                    call.answer(5_200, two, text);
+                    call.until(20_000);
+                    let is_shown = call.now()["translation"]["text"] == text;
+                    assert_eq!(is_shown && !one_line::is_marked(call.now()), text == right, "{text}: {}", call.now());
+                }
+            }
+        }
+    }
+}
+
+/// Nobody says so many values in the 18 seconds of a line. When a broken ear writes them, no message is too large for a reader, and
+/// the ears look at a few of them only.
+#[test]
+fn a_line_full_of_values_stays_small() {
+    let rows = [("en", "15%", "50%"), ("en", "not", "first"), ("en", "13 January 2027,", "30 January 2027,"), ("ar", "خمسة عشر ألف ريال،", "خمسين ألف ريال،"), ("ur", "پندرہ ہزار روپے،", "پچاس ہزار روپے،")];
+    for (lang, one, two) in rows {
+        let line = |word: &str| vec![word; 1_600 / (units(one) + 1)].join(" ");
+        let mut call = Call::new(lang, if lang == "en" { "ar" } else { "en" }, &[]);
+        call.live(&line(one), None);
+        call.end(&line(one), lang);
+        if call.ear2.is_some() {
+            call.heard(2_900, &line(two));
+        }
+        call.put(4_000, "command", json!({"command": "line.listen_again", "command_id": "k-1", "call": "c_1", "data": {"line_id": "them-1"}}));
+        call.until(60_000);
+        assert_eq!(call.keeper.next_ms(), None);
+        let mut is_settled = false;
+        for message in &call.sent {
+            assert!(message.to_string().len() <= 64 * 1_024, "{one}: {} bytes", message.to_string().len());
+            is_settled |= message["type"] == "line.settled";
+            let facts = message["data"]["line"]["facts"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let open = facts.iter().filter(|fact| fact["state"] == "held" || fact["state"] == "checking").count();
+            assert!(facts.len() <= 50 && (!is_settled || open <= 20), "{one}: {open} of {} facts are open", facts.len());
+        }
+        assert!(call.sent.len() < 150, "{one}: {} messages", call.sent.len());
+        assert!(!call.now()["facts"].as_array().unwrap().is_empty() && units(shown(&call)) <= 2_000, "{one}");
     }
 }
