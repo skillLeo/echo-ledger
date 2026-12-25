@@ -153,7 +153,7 @@ class AskedPhoneCallTest : AppTest() {
         asked()
         service.get().onStartCommand(Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_DISARM), 0, 3)
         pumpUntil("no question") { QUESTION !in shown() }
-        service.destroy()
+        closeService(service.get())
 
         startedAgain(autoRecord = false)
         app.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_CALL
