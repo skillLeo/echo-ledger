@@ -178,6 +178,10 @@ fn words() -> &'static Words {
     })
 }
 
+pub(crate) fn ready() {
+    words();
+}
+
 /// Where a word of this kind stands among these words of the line.
 fn find(seen: &Seen, within: &Range<usize>, word: Word) -> Option<Range<usize>> {
     let lang = WRITINGS.iter().position(|known| *known == seen.lang).unwrap_or(0);
