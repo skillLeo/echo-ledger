@@ -387,7 +387,7 @@ describe('a relay that was started again in the call', function (): void {
     });
 
     it('takes out one point and leaves the other', function (): void {
-        sendDeal(dealBody($this->call, [dealItem(4500), dealDeposit()], '2027-01-05T11:20:30+03:00'))->assertJsonPath('version', 2);
+        sendDeal(dealBody($this->call, [dealItem(4500), dealDeposit()], '2027-01-05T11:19:55+03:00'))->assertJsonPath('version', 2);
         $agreed = dealsOf($this->file)[1]['agreed_at'];
         // Our user takes out the deposit: this relay has agreed nothing itself.
         sendDeal(dealBody($this->call, [], '2027-01-05T11:22:00+03:00', ['keeps' => [dealKept()]]))->assertOk()->assertJsonPath('saved', true)->assertJsonPath('version', 3);
@@ -671,6 +671,8 @@ it('keeps the agreement when the call is filed where it belongs, and when only a
     [$call, $id] = $agreed();
     app(LibraryOrganiser::class)->update($call, ['client_id' => $this->file->id]);
     expect($status($id))->toBe('agreed');
+    // It is no other choice, so a yes that is still on its way is saved.
+    sendDeal(dealBody($call->id, [dealItem(500)], '2027-01-05T11:20:30+03:00'))->assertOk()->assertJsonPath('saved', true);
 
     // Filed under another one before the call, and then the person chose in the call whose it is: its end changes nothing.
     [$call, $id] = $agreed($other);
