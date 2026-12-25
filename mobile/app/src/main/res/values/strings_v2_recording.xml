@@ -100,6 +100,12 @@
     <string name="v2_rec_unsure_one">Not sure of 1 word</string>
     <string name="v2_rec_unsure_many">Not sure of %1$d words</string>
     <string name="v2_rec_second_engine">A second transcription heard: %1$s</string>
+    <!-- Under a translated line whose number may not be what was said: the word, then the original's words. Never "wrong": it may be right. -->
+    <string name="v2_rec_check_amount">Check amount</string>
+    <string name="v2_rec_check_number">Check number</string>
+    <string name="v2_rec_check_date">Check date</string>
+    <string name="v2_rec_check_time">Check time</string>
+    <string name="v2_rec_check_heard">%1$s: %2$s</string>
     <string name="v2_rec_version_current">Current</string>
     <string name="v2_rec_version_previous">Previous</string>
     <string name="v2_rec_version_previous_in">Previous (%1$s)</string>
