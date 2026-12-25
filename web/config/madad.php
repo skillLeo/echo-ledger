@@ -49,6 +49,12 @@ return [
         'open_streams' => 6,
         // One person's translated calls at the same time, so that nobody takes every place.
         'calls_per_person' => 1,
+        // One person's streams started in the last 15 minutes (SttGrants::MAX_SESSION_SECONDS), also those reported as
+        // ended, because only the engine ends one for certain. Five short calls in that time are ordinary, so a smaller
+        // number would take the translation from honest people with a message nobody understands. Above the second number
+        // the log says so once.
+        'streams_per_person' => 16,
+        'streams_noticed' => 8,
     ],
 
     // The web page that follows a call.

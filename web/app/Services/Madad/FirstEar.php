@@ -73,7 +73,7 @@ final class FirstEar
     /** The same when the plan has not this engine: that does not change in the middle of a call. */
     private const PLAN_WAIT_SECONDS = 3600;
 
-    /** The streams that may be open now: a place for each, also for one that a newer stream has taken over from. */
+    /** A place for each stream started in the last quarter of an hour, also for one that is said to have ended. */
     private const OPEN = 'madad-ear1:open';
 
     public function __construct(
@@ -131,8 +131,17 @@ final class FirstEar
 
             throw $this->notStarted($e, count($sides));
         }
-        $this->change(static fn (array $open): array => array_replace($open, array_map(
-            static fn (array $place): array => [...$place, 'grant' => $kept->id], array_intersect_key($open, $places))));
+        $started = 0;
+        $this->change(static function (array $open) use ($userId, $places, $kept, &$started): array {
+            $started = count(array_filter($open, static fn (array $place): bool => $place['user'] === $userId));
+
+            return array_replace($open, array_map(static fn (array $place): array => [...$place, 'grant' => $kept->id], array_intersect_key($open, $places)));
+        });
+        // Worth a look, once: Admin can switch the flag off for this person.
+        $many = (int) config('madad.MA-06a.streams_noticed');
+        if ($started > $many && $started - count($sides) <= $many) {
+            Log::notice('One person started many translated streams in a quarter of an hour', ['person' => $userId, 'started' => $started]);
+        }
 
         return [
             ...$grant->toArray(),
@@ -250,11 +259,21 @@ final class FirstEar
                     return $open;
                 }
             }
-            $open = $this->stillOpen($open);
-            $full = self::full($open, $userId, $callId, $sides);
+            // Only the engine ends a stream for certain, at its time. An app's word that one has ended makes room for others,
+            // but the person's own number counts it until then: false reports would give one person every stream.
+            $open = array_filter($open, static fn (array $place): bool => $place['until'] > now()->getTimestamp());
+            $own = array_column(array_filter($open, static fn (array $place): bool => $place['user'] === $userId), 'until');
+            if (count($own) + count($sides) > (int) config('madad.MA-06a.streams_per_person')) {
+                $wait = $own === [] ? self::TRY_AGAIN_SECONDS : min($own) - now()->getTimestamp();
+                Log::notice('Translated streams held back: one person started too many in a quarter of an hour', ['started' => count($own), 'streams' => count($sides)]);
+
+                return $open;
+            }
+            $running = $this->stillOpen($open);
+            $full = self::full($running, $userId, $callId, $sides);
             if ($full !== null) {
                 $wait = self::TRY_AGAIN_SECONDS;
-                Log::notice("Translated streams held back: {$full}", ['open' => count($open), 'streams' => count($sides)]);
+                Log::notice("Translated streams held back: {$full}", ['open' => count($running), 'streams' => count($sides)]);
 
                 return $open;
             }
@@ -302,7 +321,7 @@ final class FirstEar
     }
 
     /**
-     * Those of [$open] whose stream may still run: its call is being recorded, its time is not over, and the app has not
+     * Those of [$open] whose stream still runs as far as we have heard: its call is being recorded, and the app has not
      * reported what it used, which it does when the stream has ended.
      *
      * @param  array<string, Place>  $open
@@ -314,13 +333,12 @@ final class FirstEar
         $ended = SttGrant::query()->whereKey(array_unique(array_filter(array_column($open, 'grant'))))
             ->where(fn ($q) => $q->whereNotNull('reported_at')->orWhereNotNull('charged_at'))->pluck('id')->all();
 
-        return array_filter($open, static fn (array $place): bool => $place['until'] > now()->getTimestamp()
-            && in_array($place['call'], $calls, true) && ! in_array($place['grant'], $ended, true));
+        return array_filter($open, static fn (array $place): bool => in_array($place['call'], $calls, true) && ! in_array($place['grant'], $ended, true));
     }
 
     /**
-     * Changes the list of open streams, one change at a time. False when it could not get its turn: then nothing changed,
-     * and a place that was not given back is free once its call or its time is over.
+     * Changes the list of streams, one change at a time. False when it could not get its turn: then nothing changed, and a
+     * place that was not given back is free once its time is over.
      *
      * @param  Closure(array<string, Place>): array<string, Place>  $change
      */

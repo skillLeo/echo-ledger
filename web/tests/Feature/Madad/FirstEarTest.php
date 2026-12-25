@@ -443,6 +443,72 @@ describe('how many at the same time', function (): void {
         ear1Ask($this->device, $call, $client)->assertStatus(503);
     });
 
+    it('stops a person whose app says of each stream that it ended at once, and nobody else', function (): void {
+        config(['madad.MA-06a.starts_per_minute' => array_fill_keys(['device', 'user', 'workspace', 'site'], 50)]);
+        $logged = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
+            if (str_contains($event->message, 'ranslated streams')) {
+                $logged[] = [$event->message, $event->context];
+            }
+        });
+        foreach (range(1, 8) as $_) {
+            ear1Report($this->device, ear1Ask($this->device, ear1Call($this->device))->assertOk());
+            $this->travel(10)->seconds();
+        }
+        $sent = Http::recorded()->count();
+        $laptop = Fx::device($this->device->user, ['workspace_id' => $this->device->workspace_id]);
+        foreach ([$this->device, $laptop] as $device) {
+            // The first two streams are over for certain 915 seconds after their start, 80 of which have passed.
+            ear1Ask($device, ear1Call($device))->assertStatus(503)->assertJsonPath('code', 'translation_unavailable')->assertHeader('Retry-After', '835');
+        }
+        expect(Http::recorded()->count())->toBe($sent)
+            ->and($logged)->toBe([
+                // Once, when they pass eight: whose flag to look at, and no name.
+                ['One person started many translated streams in a quarter of an hour', ['person' => $this->device->user_id, 'started' => 10]],
+                ...array_fill(0, 2, ['Translated streams held back: one person started too many in a quarter of an hour', ['started' => 16, 'streams' => 2]]),
+            ]);
+        foreach ([ear1Person(), ear1Person()] as $other) {
+            ear1Ask($other, ear1Call($other))->assertOk();
+        }
+
+        $this->travel(834)->seconds();
+        ear1Ask($this->device, $call = ear1Call($this->device))->assertStatus(503)->assertHeader('Retry-After', '1');
+        $this->travel(1)->seconds();
+        ear1Ask($this->device, $call)->assertOk();
+        ear1Ask($this->device, $call)->assertStatus(503)->assertHeader('Retry-After', '10');
+    });
+
+    it('translates five short calls in a quarter of an hour: that is an ordinary customer', function (): void {
+        foreach (range(1, 5) as $_) {
+            ear1Report($this->device, ear1Ask($this->device, $call = ear1Call($this->device))->assertOk());
+            $call->forceFill(['status' => SessionStatus::Completed])->save();
+            $this->travel(170)->seconds();
+        }
+    });
+
+    it('lets a call go on that lost both its streams twice and then moves to the next ones in time', function (): void {
+        $call = ear1Call($this->device);
+        $last = ear1Ask($this->device, $call)->assertOk();
+        foreach ([120, 120, 645] as $later) {
+            $this->travel($later)->seconds();
+            $next = ear1Ask($this->device, $call)->assertOk();
+            ear1Report($this->device, $last);
+            $last = $next;
+        }
+    });
+
+    it('does not count what the engine gave no key for', function (): void {
+        config(['madad.MA-06a.starts_per_minute' => array_fill_keys(['device', 'user', 'workspace', 'site'], 50)]);
+        $works = $this->sonioxSays;
+        $this->sonioxSays = fn () => Http::response([], 503);
+        $call = ear1Call($this->device);
+        foreach (range(1, 9) as $_) {
+            ear1Ask($this->device, $call)->assertStatus(503)->assertHeader('Retry-After', '30');
+        }
+        $this->sonioxSays = $works;
+        ear1Ask($this->device, $call)->assertOk();
+    });
+
     it('frees a place when the time of its stream is over, though nobody said so', function (): void {
         config(['madad.MA-06a.open_streams' => 2]);
         ear1Ask($this->device, ear1Call($this->device))->assertOk();
@@ -526,7 +592,7 @@ describe('how many at the same time', function (): void {
     });
 
     it('starts only so many in a minute, for each device, person, workspace and for all', function (string $scope): void {
-        config(['madad.MA-06a.open_streams' => 100, 'madad.MA-06a.calls_per_person' => 100, 'madad.MA-06a.starts_per_minute' => [...['device' => 50, 'user' => 50, 'workspace' => 50, 'site' => 50], $scope => 2]]);
+        config(['madad.MA-06a.open_streams' => 100, 'madad.MA-06a.calls_per_person' => 100, 'madad.MA-06a.streams_per_person' => 100, 'madad.MA-06a.starts_per_minute' => [...['device' => 50, 'user' => 50, 'workspace' => 50, 'site' => 50], $scope => 2]]);
         $sameUser = Fx::device($this->device->user, ['workspace_id' => $this->device->workspace_id]);
         $mate = Fx::user();
         $team = Workspace::query()->findOrFail($this->device->workspace_id);
