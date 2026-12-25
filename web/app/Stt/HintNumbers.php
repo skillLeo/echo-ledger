@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Stt;
 
+use App\Services\Madad\KeyFacts\AsHeard;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
@@ -80,6 +81,25 @@ final class HintNumbers
 
         // Arabic writes "and", "the" and "for" onto the word.
         return isset($words[$word]) || array_any(Text::arabicPrefixes($word), fn (array $cut): bool => isset($words[$cut[1]]));
+    }
+
+    /**
+     * The list, and every way an engine writes one of its words by ear: انتیز is انتیس.
+     *
+     * @param  array<string, true>  $words
+     * @return array<string, true>
+     */
+    private static function withHeard(array $words): array
+    {
+        foreach (['ar', 'ur'] as $lang) {
+            foreach (AsHeard::all($lang) as $heard => $usual) {
+                if (isset($words[Text::fold($usual)])) {
+                    $words[Text::fold($heard)] = true;
+                }
+            }
+        }
+
+        return $words;
     }
 
     /** @return list<array{0: int, 1: int}> where the numbers stand, in characters */
@@ -170,7 +190,7 @@ final class HintNumbers
         // "A third", but every "a" would go to the reader.
         unset($clues['a']);
 
-        return self::$clues = $clues;
+        return self::$clues = self::withHeard($clues);
     }
 
     /** @return array{latin: array<string, true>, arabic: array<string, true>} */
@@ -201,6 +221,8 @@ final class HintNumbers
                 }
             }
         }
+
+        $words['arabic'] = self::withHeard($words['arabic']);
 
         return self::$words = $words;
     }

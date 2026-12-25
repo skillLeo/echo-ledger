@@ -133,6 +133,19 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
   .mdc-tiles { grid-template-columns: minmax(0, 1fr); }
   .mdc-tile { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--el-space-12); }
 }
+/* The narrow window with letters at 200%. A button goes under its words where both have no room: a title is never broken inside
+   a word, and "· page 2" stands whole. */
+@container mdc-place (inline-size < 240px) {
+  .mdc:not([data-row]) > .mdc-head { flex-wrap: wrap; }
+  .mdc:not([data-row]) .mdc-title { flex: 1 1 min-content; }
+  .mdc-proof { flex-wrap: wrap; justify-content: flex-end; padding-block: var(--el-space-8); }
+  .mdc-proof-text { flex: 1 1 min(calc(var(--el-space-64) + var(--el-space-32)), calc(100% - var(--el-space-40))); }
+  .mdc--say .mdc-proofs:has(> :nth-child(2)) .mdc-proof-text { flex-direction: column; align-items: stretch; gap: 0; }
+  .mdc--say .mdc-proofs:has(> :nth-child(2)) .mdc-proof-text > .mdc-small:not(:only-child) { flex: none; }
+  .mdc--say .mdc-proofs:has(> :nth-child(2)) .mdc-proof-text > .mdc-source:not(:only-child) { min-inline-size: 0; }
+  /* Seven days beside each other would read "101112". */
+  .mdc-week { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--el-space-4); }
+}
 
 .mdc-points { display: flex; flex: 1; flex-direction: column; gap: var(--mdc-gap); min-block-size: 0; }
 .mdc-point { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; }

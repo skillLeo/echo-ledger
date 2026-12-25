@@ -220,13 +220,13 @@ impl Recording {
     /// `words`, a cut half that waited for the rest of its turn in vain, was kept on its own, and `heard` became of it.
     pub fn kept(&self, channel: Channel, words: &seam::Words, heard: &Heard) {
         let loud = self.was_loud(channel, self.of.asks_for(words));
-        self.ears.step(Instant::now(), |ears, now| ears.kept(&self.of, channel, words, heard, &|_, _| loud, now));
+        self.ears.step(Instant::now(), |ears, now| ears.kept(&self.of, channel, words, heard, &|_, _, _| loud, now));
         self.ears.watch();
     }
 
     /// Asked before the ears are held, and only when they want to know it (`ms`): the answer waits for the capture.
-    fn was_loud(&self, channel: Channel, ms: Option<u64>) -> bool {
-        ms.zip(self.other_side.as_ref()).is_some_and(|(ms, loud)| loud(channel, ms))
+    fn was_loud(&self, channel: Channel, said: Option<(u64, u64)>) -> bool {
+        said.zip(self.other_side.as_ref()).is_some_and(|((from, to), loud)| loud(channel, to.saturating_sub(from)))
     }
 }
 
@@ -263,7 +263,7 @@ impl Ear {
     pub fn became(&self, part: Part, treat: &Treat, became: &Became, moved_on: bool, now: Instant) {
         let loud = self.of.was_loud(self.channel, self.of.of.asks_for_end(&part, treat));
         if let Some(ear) = self.hears().as_ref() {
-            self.of.ears.step(now, |ears, now| ear.became(ears, part, treat, became, moved_on, &|_, _| loud, now));
+            self.of.ears.step(now, |ears, now| ear.became(ears, part, treat, became, moved_on, &|_, _, _| loud, now));
         }
         self.of.ears.watch();
     }

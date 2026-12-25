@@ -486,6 +486,7 @@ fn heard_the_same(call: &Value, job: &Value) -> Value {
         .map(|fact| {
             let mut fact = fact.clone();
             (fact["state"], fact["ears"]) = (json!("clear"), json!(2));
+            fact["readings"][0]["ears"] = json!(2);
             fact
         })
         .collect();
@@ -914,7 +915,6 @@ async fn a_record_that_begins_again_gets_a_way_of_its_own_and_a_forgotten_one_en
     assert_eq!(lock(&app.translated).last(), Some(&None));
 }
 
-/// A sign-out in the middle of a call, or somebody else signs in: the ticket was of the one who is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn another_language_is_told_to_the_live_engine_only_while_the_call_runs() {
     let relay = Relay::start().await;
@@ -936,6 +936,7 @@ async fn another_language_is_told_to_the_live_engine_only_while_the_call_runs() 
     assert_eq!(*lock(&app.translated), [Some("rec-1".to_string()), Some("rec-1".to_string()), None]);
 }
 
+/// A sign-out in the middle of a call, or somebody else signs in: the ticket was of the one who is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_sign_in_that_is_over_ends_the_second_hearing_of_its_call_for_good() {
     let relay = Relay::start().await;
@@ -1161,6 +1162,10 @@ fn taken(way: &Way) -> Vec<Value> {
 }
 
 const READY: &str = r#"{"type":"ready","call":"c_1","resumed":false,"rights":["ear2"],"sound":true}"#;
+/// Every `ready` also says that sentences can be written, unless it says that nobody can.
+fn answers_come() -> Value {
+    json!({"in": "sentences", "data": {"state": "on"}})
+}
 
 #[test]
 fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
@@ -1169,7 +1174,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     assert!(!way.give(at(0), &state("c_1", "live", "on")) && !way.give(at(0), &translate));
     assert_eq!((way.sound(), way.next()), (Sound::Waits, Next::Nothing), "the sound waits for the relay, the messages do not");
     way.ready(READY);
-    assert_eq!(told(&orders), ["new"]);
+    assert_eq!(told(&orders), [json!("new"), answers_come()]);
     // The record has not heard of it yet, and still says so.
     assert!(way.give(at(10), &said("line.words", json!({"call": "c_1"}))) && way.give(at(10), &state("c_1", "live", "paused")) && way.give(at(10), &translate));
     assert_eq!((way.next(), way.sound()), (Next::Nothing, Sound::Waits));
@@ -1184,7 +1189,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     way.lost();
     assert_eq!((told(&orders), way.next(), way.sound()), (vec![json!("away")], Next::Nothing, Sound::Waits));
     way.ready(&READY.replace("false", "true"));
-    assert_eq!(told(&orders), ["on"]);
+    assert_eq!(told(&orders), [json!("on"), answers_come()]);
     let counts = way.counts();
     assert_eq!((counts.sent, counts.dropped), (2, 4), "what could not go is counted: {counts:?}");
 }

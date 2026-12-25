@@ -429,14 +429,14 @@ impl Recording {
         }
     }
 
-    /// How long `words` were, when their end asks for [`OtherSide`]: a turn of one or two words. A device that has to wait
+    /// From when to when `words` were said, when their end asks for [`OtherSide`]: a turn of one or two words. A device that has to wait
     /// for its levels asks them before it holds the ears, and only then.
-    pub fn asks_for(&self, words: &seam::Words) -> Option<u64> {
+    pub fn asks_for(&self, words: &seam::Words) -> Option<(u64, u64)> {
         self.asks(&words.parts, words.start_ms, words.end_ms)
     }
 
     /// The same of the turn that ends with `part`, as [`Ear::became`] ends it.
-    pub fn asks_for_end(&self, part: &Part, treat: &Treat) -> Option<u64> {
+    pub fn asks_for_end(&self, part: &Part, treat: &Treat) -> Option<(u64, u64)> {
         match treat {
             _ if !part.line.closed => None,
             Treat::ShownOnly => None,
@@ -445,15 +445,15 @@ impl Recording {
         }
     }
 
-    fn asks(&self, parts: &[Part], start_ms: u64, end_ms: u64) -> Option<u64> {
+    fn asks(&self, parts: &[Part], start_ms: u64, end_ms: u64) -> Option<(u64, u64)> {
         let words = parts.iter().map(|part| part.line.words.len()).sum::<usize>();
-        (!self.everybody && !parts.is_empty() && words < 3).then(|| end_ms.saturating_sub(start_ms))
+        (!self.everybody && !parts.is_empty() && words < 3).then_some((start_ms, end_ms))
     }
 }
 
-/// Whether the side that is not `channel`'s was the louder one over a line that ended just now and was so many ms long. A
-/// line of one or two words is too short to be found out as an echo, so it is only marked.
-pub type OtherSide<'a> = &'a dyn Fn(Channel, u64) -> bool;
+/// Whether the side that is not `channel`'s was the loud one over a line that ended just now, said from the one to the other
+/// ms of the recording. A line of one or two words is too short to be found out as an echo, so it is only marked.
+pub type OtherSide<'a> = &'a dyn Fn(Channel, u64, u64) -> bool;
 
 impl Ears {
     /// What was told since the last time, in its order.
@@ -801,8 +801,8 @@ impl Ears {
             return;
         }
         self.comes_again(of, channel);
-        // Few words, and the other side was the louder one.
-        let echo = of.asks_for(words).is_some_and(|ms| other_side(channel, ms));
+        // Few words, and the other side was the loud one.
+        let echo = of.asks_for(words).is_some_and(|(from, to)| other_side(channel, from, to));
         let at = (of.start, channel);
         let is_open = self.open.get(&at).is_some_and(|turn| words.parts.iter().any(|part| turn.has(part.key)));
         let mut turn = if is_open { self.open.remove(&at) } else { None }.unwrap_or_else(|| Turn::new(of, channel, now));
