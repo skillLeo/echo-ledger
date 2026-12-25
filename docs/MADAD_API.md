@@ -436,7 +436,7 @@ of a teammate in the same workspace, answers `404`.
 | `file.kind` | `client`, `supplier`, `developer`, `team`, `project`, `interview`, or null |
 | `where`, `where_guess`, `where_ask` | where the person is, or the question for it: see the next address |
 | `read` | how many calls, voice notes and documents are read, of all. `done` < `of`: something is still being read, or could not be |
-| `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older |
+| `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older. A thing both sides called off, or agreed to be `included`, has the `value` `{"kind": "scope", "value": "cancelled"}` |
 | `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered |
 | `by` | `me` or `them`; missing for a document |
 | `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me`. A yes from before the topic was closed is not asked about, and one to a promise stands with the promises |

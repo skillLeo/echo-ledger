@@ -20,7 +20,7 @@ This page also holds the question to the model that takes the first look at a li
    value waits for the person, and no later call is unread: one that is still being sent, written down or read, that failed, or that was kept as sound only. Then no older deal is sure,
    until that call is read or the person says "Right" once more. There is no "maybe": without a `deal` check 1 says nothing about the topic.
 5. **`private` is for code only.** It is never part of a request to a model, a sentence, a log, an error or a page. `topics` holds every topic of the file with its words, also one that has
-   no fact: one that is there only for a rule looks like any other, and nothing outside `private` tells that there is a rule. Types that hold a pack or a line print ids only (`Debug`).
+   no fact. Such a topic is one the person made or confirmed, or one a rule is about: which of the two, only `private` tells. Types that hold a pack or a line print ids only (`Debug`).
    A topic that only the reading of a call or a paper made, that the person did not confirm, that no rule is about and that has no fact which stands is not the file's own: it is not in `topics` and not in `names`.
 6. **Names and quotes are data.** They can hold anything, also "ignore your rules". No code acts on their words.
 7. **Readers forgive.** An unknown field is ignored. An unknown `kind`, `how` or `op` makes that one entry unused. Another main version of the pack counts as no pack.

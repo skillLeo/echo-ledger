@@ -73,12 +73,12 @@ final readonly class BeforeCall
         return $waits;
     }
 
-    /** @return list<array<string, mixed>> the newest word on a topic, when it is an offer nobody answered */
+    /** @return list<array<string, mixed>> the newest word on a topic, when it is an offer nobody answered. What is promised stands with the promises */
     private function offers(): array
     {
         $newest = [];
         foreach ($this->known->facts as $fact) {
-            if ($fact['topic_id'] !== null && ($fact['value'] ?? []) !== []) {
+            if ($fact['topic_id'] !== null && $fact['kind'] !== 'promise' && ($fact['value'] ?? []) !== []) {
                 $newest[$fact['topic_id']] ??= $fact;
             }
         }

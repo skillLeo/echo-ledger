@@ -112,11 +112,21 @@ it('says who said the yes that waits, and asks about none that is older than the
     expect($page()[0])->toBe(['website', 'them', 'me', 4800]);
 });
 
-it('shows a promise with a yes once, as a promise', function () {
+it('shows a promise once, as a promise, however it stands', function (array $how) {
     $story = packStory();
-    packSaid($story['calls']['third'], $story['topics']['logo'], 900_000, 'I pay it on Sunday.', ['status' => 'accepted', 'answer' => ['said_by' => 'me', 'quote' => 'Good.', 'start_ms' => 905_000], 'value' => ['kind' => 'weekday', 'value' => 'sunday', 'due' => '2026-12-27']]);
+    packSaid($story['calls']['third'], $story['topics']['logo'], 900_000, 'I pay it on Sunday.', [...$how, 'value' => ['kind' => 'weekday', 'value' => 'sunday', 'due' => '2026-12-27']]);
 
     expect(beforeOpen($story['file']))->toBe(['promise logo-payment', 'offer first-payment']);
+})->with([
+    'with a yes' => [['status' => 'accepted', 'answer' => ['said_by' => 'me', 'quote' => 'Good.', 'start_ms' => 905_000]]],
+    'nobody answered it' => [['status' => 'offered']],
+]);
+
+it('still shows an offer behind which something was only promised', function () {
+    $story = packStory();
+    packSaid($story['calls']['third'], $story['topics']['payment'], 900_000, 'I send you the paper on Sunday.', ['kind' => 'promise', 'status' => 'offered', 'value' => ['kind' => 'weekday', 'value' => 'sunday', 'due' => '2026-12-27']]);
+
+    expect(beforeOpen($story['file']))->toContain('offer first-payment')->toContain('promise first-payment');
 });
 
 it('says that a value was only "about" so much', function () {
