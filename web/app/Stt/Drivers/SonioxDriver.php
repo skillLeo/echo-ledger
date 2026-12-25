@@ -30,7 +30,9 @@ use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\SonioxFallback;
 use App\Stt\SonioxKey;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\TranscriptNormalizer;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -278,12 +280,20 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             if ($state !== 'completed') {
                 return null;
             }
-            $tokensByJob[] = (array) $this->http()->get('/v1/transcriptions/'.rawurlencode($job).'/transcript')->throw()->json();
+            $tokensByJob[] = $this->tokens($job);
         }
 
         $channels = (int) ($transcript->captureSession->recordings()->where('role', 'primary')->value('channels') ?? 1);
 
         return $this->normalize($tokensByJob, $transcript->language, oneChannel: $channels < 2);
+    }
+
+    /** @return array<string, mixed> the finished job's `GET …/transcript` body */
+    private function tokens(string $job): array
+    {
+        return (array) EngineAnswer::read('Soniox',
+            fn (): array => (array) $this->http()->get('/v1/transcriptions/'.rawurlencode($job).'/transcript')->throw()->json(),
+            fn (array $a): bool => EngineAnswer::holdsWords($a['tokens'] ?? null, $a['text'] ?? null));
     }
 
     /**
@@ -485,7 +495,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
                     throw new ProviderJobFailed((string) ($status['error_message'] ?? 'Soniox reported an error.'));
                 }
                 if ($state === 'completed') {
-                    $data = (array) $this->http()->get('/v1/transcriptions/'.rawurlencode($job).'/transcript')->throw()->json();
+                    $data = $this->tokens($job);
                     $words = self::words(array_values(array_filter((array) ($data['tokens'] ?? []), 'is_array')));
                     $text = trim(implode(' ', array_map(fn (Word $w): string => $w->text, $words)));
 
@@ -536,7 +546,8 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
     }
 
     /**
-     * Asks for every id's delete, also after one failed.
+     * Asks for every id's delete, also after one failed. When Soniox does not answer at all, the others are not asked
+     * for: a person's delete waits for this, and a recording of two channels has four ids (10 s each).
      *
      * @param  list<string>  $jobs
      * @param  list<string>  $files
@@ -545,8 +556,14 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
     private function deleteIds(array $jobs, array $files): array
     {
         $failed = [];
+        $silent = null;
         foreach ([['/v1/transcriptions/', '', $jobs], ['/v1/files/', self::FILE_PREFIX, $files]] as [$path, $prefix, $ids]) {
             foreach ($ids as $id) {
+                if ($silent !== null) {
+                    $failed[$prefix.$id] = $silent;
+
+                    continue;
+                }
                 try {
                     $response = $this->http()->connectTimeout(5)->timeout(10)->delete($path.rawurlencode($id));
                     if ($response->failed() && $response->status() !== 404) {
@@ -554,6 +571,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
                     }
                 } catch (Throwable $e) {
                     $failed[$prefix.$id] = $e;
+                    $silent = $e instanceof ConnectionException ? $e : null;
                 }
             }
         }

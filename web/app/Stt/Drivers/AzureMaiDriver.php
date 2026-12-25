@@ -25,6 +25,7 @@ use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\ProviderEndpoints;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\Support\WavFile;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Request;
@@ -122,6 +123,7 @@ final class AzureMaiDriver implements SttProvider
         if ($this->usesMai() && $request->hasChannelArtifacts()) {
             foreach ([1 => [$request->channel1Path, $request->channel1Mime], 2 => [$request->channel2Path, $request->channel2Mime]] as $channel => [$path, $mime]) {
                 $phrasesJson = $this->transcribe((string) $path, (string) $mime, $this->maiDefinition($phrases, LanguageChoice::single($request->language)));
+                $request->paid->side($model);
                 array_push($segments, ...$this->mapPhrases($phrasesJson, $channel, 2));
             }
         } elseif ($this->usesMai() && ! $request->isStereo()) {
@@ -134,7 +136,9 @@ final class AzureMaiDriver implements SttProvider
             try {
                 WavFile::open($request->primaryPath)->splitStereo($left, $right);
                 foreach ([1 => $left, 2 => $right] as $channel => $path) {
-                    array_push($segments, ...$this->mapPhrases($this->transcribe($path, 'audio/wav', $this->maiDefinition($phrases, LanguageChoice::single($request->language))), $channel, 2));
+                    $phrasesJson = $this->transcribe($path, 'audio/wav', $this->maiDefinition($phrases, LanguageChoice::single($request->language)));
+                    $request->paid->side($model);
+                    array_push($segments, ...$this->mapPhrases($phrasesJson, $channel, 2));
                 }
             } finally {
                 @unlink($left);
@@ -214,7 +218,14 @@ final class AzureMaiDriver implements SttProvider
             }
         }
 
-        return array_values((array) $response->json('phrases', []));
+        $phrases = $response->json('phrases');
+        $whole = $response->json('combinedPhrases');
+        $text = is_array($whole) ? implode(' ', array_map(fn (mixed $w): string => is_array($w) ? (string) ($w['text'] ?? '') : '', $whole)) : null;
+        if (! EngineAnswer::holdsWords($phrases, $text)) {
+            throw EngineAnswer::broken('Azure');
+        }
+
+        return array_values((array) $phrases);
     }
 
     /**
