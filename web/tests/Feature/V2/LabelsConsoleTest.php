@@ -374,6 +374,14 @@ describe('Urdu and a read-only console', function () {
             ->toContain("html[dir='ltr'] [data-labels-v2] .v2-sb-label[dir='auto'], html[dir='ltr'] .v2-label-settings__row .el-set-title[dir='auto'] { text-align: left; }");
     });
 
+    it('draws + New label at the size of the label names: its own rule sets no font, so the sub-item\'s size and line height stand', function () {
+        // `font: inherit` came after .v2-sb-subitem and gave the row the list's larger size and line height; the button
+        // takes the family from the base styles' button reset, as every other sidebar button does.
+        $css = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path('css/v2/console.css'))));
+        expect(preg_match('~\.v2-sb-new-label \{([^}]*)\}~', $css, $rule))->toBe(1)
+            ->and($rule[1])->toContain('text-align: start;')->not->toMatch('~(^|[;\s])(font(-size|-family)?|line-height)\s*:~');
+    });
+
     it('changes nothing from a read-only console', function () {
         $workspace = Workspace::query()->findOrFail($this->ws);
         $member = Fx::user();

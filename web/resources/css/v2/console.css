@@ -3172,7 +3172,6 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
     border: 0;
     background: none;
     color: var(--el-role-text-secondary);
-    font: inherit;
     text-align: start;
     cursor: pointer;
 }
