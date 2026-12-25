@@ -163,12 +163,16 @@ object Notifications {
 
     /**
      * The switches as read or saved ([settings]): every kind switched off is remembered for the next start, and the
-     * channels are put in step with them when they are not (a delete Android refused is tried again here).
+     * channels are put in step with them when they are not (a delete Android refused is tried again here). Android is
+     * asked too: channels being made again meanwhile (a new language, the first save) can bring one of them back.
      */
     fun followSwitches(context: Context, settings: com.echoledger.mobile.data.AppSettings) {
         val off = settings.notifyOff.toSet()
         rememberOff(context, off)
-        if (deletedChannels(context) != channelsOff(off)) createChannels(context)
+        val goes = channelsOff(off)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val back = NotifyCategory.entries.any { it.key in goes && manager.getNotificationChannel(it.channelId) != null }
+        if (back || deletedChannels(context) != goes) createChannels(context)
     }
 
     /**
