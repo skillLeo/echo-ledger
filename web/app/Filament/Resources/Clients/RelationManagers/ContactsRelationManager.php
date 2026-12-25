@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Clients\RelationManagers;
 
+use App\Filament\Support\PhoneText;
 use App\Stt\LanguageChoice;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -16,6 +17,7 @@ use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -54,7 +56,8 @@ class ContactsRelationManager extends RelationManager
             ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')->label(__('Name'))->searchable()->weight('medium'),
-                TextColumn::make('phone')->label(__('Phone'))->searchable()->placeholder('—'),
+                TextColumn::make('phone')->label(__('Phone'))->searchable()->placeholder('—')
+                    ->formatStateUsing(fn (string $state): Htmlable => PhoneText::html($state)),
                 TextColumn::make('email')->label(__('Email'))->searchable()->placeholder('—'),
                 TextColumn::make('language')->label(__('Language'))->formatStateUsing(fn (?string $state): string => $state === null ? '—' : __(LanguageChoice::label($state)))->placeholder('—'),
             ])
