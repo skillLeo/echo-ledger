@@ -65,17 +65,22 @@ describe("a rule of the user", () => {
     }
   });
 
-  it("never stands among the sources of a sentence, and the others keep their own buttons", () => {
+  it("never stands among the sources of a sentence, and takes the sentence with it where somebody else may see the window", () => {
     const [rule] = inProof.proof!;
     const heard = cardOf(1).proof!.find((proof) => proof.kind === "call")!;
     const onHear = vi.fn();
     for (const privacy of KINDS) {
       for (const as of ["cards", "row", "stack"] as const) {
         draw({ privacy, as, actions: { ...NO_ACTIONS, onHear }, call: { state, say: { ...say, sources: [rule, heard] } } });
-        if (as === "row") fireEvent.click(button(/keep fifty percent/));
+        const isMine = privacy === "private";
+        // Its words may say the rule, so for others there is no sentence at all, also not for a screen reader.
+        expect(/fifty percent/i.test(text()), `${privacy} ${as}`).toBe(isMine);
+        if (isMine && as === "row") fireEvent.click(button(/keep fifty percent/));
         expect(text(), `${privacy} ${as}`).not.toMatch(/4,?500|Never under/);
-        fireEvent.click(button(/^Hear it: /));
-        expect(onHear).toHaveBeenLastCalledWith(heard);
+        if (isMine) {
+          fireEvent.click(button(/^Hear it: /));
+          expect(onHear).toHaveBeenLastCalledWith(heard);
+        }
         cleanup();
       }
     }

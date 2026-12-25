@@ -192,6 +192,7 @@ describe("words of another language inside a sentence", () => {
     };
     expect(whole("We agreed 5,000 riyals, not $5k. That is 15% at 5:10 PM.", "en")).toEqual(["5,000", "$5k", "15%", "5:10"]);
     expect(whole("From 5,000–6,000 or 4,500.50.", "en")).toEqual(["5,000", "6,000", "4,500.50"]);
+    expect(whole("+2 more, −3 degrees", "en")).toEqual(["+2", "−3"]);
     expect(whole("ہاں کہنے کا مطلب: 4,000 ریال", "ur")).toEqual(["4,000"]);
     expect(whole("اتفقنا على 5,000 ريال", "ar", "local")).toEqual(["٥٬٠٠٠"]);
   });
