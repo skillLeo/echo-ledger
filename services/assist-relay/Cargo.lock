@@ -892,6 +892,7 @@ name = "madad-engines"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "httpdate",
  "madad-core",
  "reqwest",
  "rustls",
