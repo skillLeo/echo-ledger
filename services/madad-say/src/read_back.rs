@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 use crate::allowed::Allowed;
-use crate::check::{Checked, Reason, check};
+use crate::check::{Checked, Reason, check, holds_the_words};
 use crate::date::Day;
 use crate::input::{Lang, Rule, Topic, Worth};
 use crate::ready::{Sentence, Slots, whole};
@@ -88,6 +88,10 @@ pub fn read_back(points: &[Point], speak: Lang, read: Lang, today: &str, private
     for (at, point) in points.iter().enumerate() {
         let sort = sort_of(&point.value);
         let said = |lang| sentence(point, sort, day, lang);
+        if sort == Sort::Words && point.value.names.as_ref().is_some_and(|n| holds_the_words(n, private)) {
+            left.push((at, NotSaid::Private));
+            continue;
+        }
         match said(speak).zip(said(read)).filter(|_| is_the_only_one(points, at)) {
             Some((text, meaning)) => lines.push(Line { at, point, sort, text, meaning }),
             None => left.push((at, NotSaid::Unclear)),
@@ -135,7 +139,7 @@ fn text_of(lines: &[&Line], speak: Lang, read: Lang) -> Sentence {
         [vec![start], points, vec![end]].concat().join(" ")
     };
     let meaning = (speak != read).then(|| (read, all(read, lines.iter().map(|l| l.meaning.as_str()).collect())));
-    Sentence::read_back(speak, all(speak, lines.iter().map(|l| l.text.as_str()).collect()), meaning)
+    Sentence::read_back(speak, all(speak, lines.iter().map(|l| l.text.as_str()).collect()), meaning, lines.iter().any(|l| l.sort == Sort::Words))
 }
 
 /// Two points with one name: nobody would know which of them the value is for. Only the price and the date of the same thing may stand

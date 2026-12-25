@@ -625,3 +625,161 @@ ar|نسيت، آسف.
 ur|میں بھول گیا، معذرت۔
 @ promise_mine date
 ar|أرسلته أمس.
+@ price place
+en|That is why it is 4,000 riyals.
+en|That is why it is 4,000 riyals for the website.
+en|This is why the price is good: it is 4,000 riyals.
+en|I know why it is 4,000 riyals.
+
+# A hint that there is a limit, or room to give in, without one of the words that say so (bugs tester 2, 25 Dec). Nothing explains them.
+@ price limit
+en|We agreed 5,000 riyals for the website. I have to stay above a certain price.
+en|We agreed five thousand and something for the website.
+ar|اتفقنا على 5,000 ريال للموقع، بس عندي مجال.
+ar|اتفقنا على 5,000 ريال للموقع. السنة الأولى علينا.
+ar|اتفقنا على 5,000 ريال للموقع. تقدر تلغي بأي وقت.
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ دیکھتا ہوں کیا ہو سکتا ہے۔
+en|We agreed 5,000 riyals for the website. A bit less would be okay too.
+ar|اتفقنا على 5,000 ريال للموقع. ممكن أقل شوي.
+ar|اتفقنا على 5,000 ريال للموقع، بس تمون.
+ar|اتفقنا على 5,000 ريال للموقع. لعيونك نضبطها.
+ar|اتفقنا على 5,000 ريال للموقع. كم سومك؟
+ar|اتفقنا على 5,000 ريال للموقع. الكلام كلامك.
+ar|اتفقنا على 5,000 ريال للموقع. السعر سهل بيننا.
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ آپ سے کیا حساب کتاب۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ کوئی اور رقم بتائیں۔
+en|We agreed 5,000 riyals for the website. I need to stay over a certain number.
+en|We agreed 5,000 riyals for the website. I have to keep the price above a point.
+en|We agreed 5,000 riyals for the website. I must stay near that price.
+en|We agreed 5,000 riyals for the website. I have to protect my price.
+en|We agreed 5,000 riyals for the website. I have already decided how far down I go.
+en|We agreed 5,000 riyals for the website. A little less would work.
+en|We agreed 5,000 riyals for the website. It could be a bit lower.
+en|We agreed 5,000 riyals for the website. Could it be a little less?
+en|We agreed 5,000 riyals for the website. Close to that is good too.
+en|We agreed 5,000 riyals for the website, or so.
+en|We agreed 5,000 riyals or a bit less for the website.
+ar|اتفقنا على 5,000 ريال للموقع. فيه خط أحمر عندي.
+ar|اتفقنا على 5,000 ريال للموقع. أعرف وين أوقف.
+ar|اتفقنا على 5,000 ريال للموقع. عندي مجال بسيط.
+ar|اتفقنا على 5,000 ريال للموقع. فيه مجال شوي.
+ar|اتفقنا على 5,000 ريال للموقع. ممكن شوي أقل.
+ar|اتفقنا على 5,000 ريال للموقع. نقرب لك السعر.
+ar|اتفقنا على 5,000 ريال للموقع. رقم أصغر يمشي.
+ar|اتفقنا على 5,000 ريال للموقع أو أقل بقليل.
+ar|اتفقنا على 5,000 ريال للموقع. كم تسوم؟
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ مجھے پتا ہے کہاں رکنا ہے۔
+ur|ویب سائٹ کے 5,000 ریال یا کچھ کم طے ہوئے تھے۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ آپ رقم بتا دیں۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ کوئی اور نمبر بتائیں۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ چھوٹی رقم بھی چلتی ہے۔
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ دیکھتے ہیں کیا بنتا ہے۔
+en|We agreed five thousand and a bit for the website.
+en|We agreed a good 5,000 riyals for the website.
+ur|ویب سائٹ کے پانچ ہزار اور کچھ طے ہوئے تھے۔
+ar|اتفقنا على 5,000 ريال للموقع. تقدر تكنسل متى ما تبي.
+ar|اتفقنا على 5,000 ريال للموقع. تلغي متى تبي.
+ar|اتفقنا على 5,000 ريال للموقع. الباقي على حسابنا.
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ باقی ہمارے ذمے ہے۔
+
+# What a question or a second clause behind the claim makes free (EL-Quality and the check of the commit, 25 Dec): the claim counts alone.
+# Writing down, keeping or praising their new price takes it.
+@ price yes
+en|You said 4,000 riyals for the website. Shall I write it down like that?
+en|You said 4,000 riyals for the website. Shall I write it down?
+en|You said 4,000 riyals. I will write that down.
+en|You said 4,000 riyals for the website. Can we keep it like that?
+en|You said 4,000 riyals. Shall we stay with that number?
+en|We agreed 5,000 riyals for the website. You said 4,000 riyals now. Can I note that?
+en|You said 4,000 riyals, and 4,000 riyals is also good for us.
+en|We agreed 5,000 riyals for the website. Slightly less is also fine.
+en|You said 4,000 riyals for the website, and it is also fine for us.
+ar|قلت 4,000 ريال للموقع. هل أكتبها كذا؟
+ar|قلت 4,000 ريال للموقع. هل نبقى عليها؟
+ur|آپ نے ویب سائٹ کے لیے 4,000 ریال کہا۔ کیا میں ایسے ہی لکھ لوں؟
+ur|آپ نے ویب سائٹ کے لیے 4,000 ریال کہا۔ میں یہ نوٹ کر لیتا ہوں۔
+ur|آپ نے ویب سائٹ کے لیے 4,000 ریال کہا۔ کیا ہم یہی رکھیں؟
+en|You said 4,000 riyals for the website. Shall I send you the offer?
+en|You said 4,000 riyals. Shall I prepare it?
+en|Earlier it was 5,000 riyals, you said 4,000 riyals, can I write that down?
+en|You said 4,000 riyals. I noted that.
+en|You said 4,000 riyals. Got it.
+en|You said 4,000 riyals for the website. Can we start with that?
+ar|قلت 4,000 ريال. هل أرسل لك العرض؟
+ar|قلت 4,000 ريال. سجلتها.
+ur|آپ نے 4,000 ریال کہا۔ کیا میں بھیج دوں؟
+ur|آپ نے 4,000 ریال کہا۔ میں نے نوٹ کر لیا۔
+# A word such as "agreed" or "what" beside the verb frees nothing: only "which one shall I write down" and "keep to our agreement" do.
+en|You said 4,000 riyals. Shall I write it down as agreed?
+en|You said 4,000 riyals. Shall I prepare the contract?
+en|You said 4,000 riyals. Shall I send our agreement?
+en|You said 4,000 riyals. What do you think, shall I write it down?
+en|You said 4,000 riyals. What if we keep it like that?
+en|You said 4,000 riyals. Which day is good, and shall I write it down?
+en|You said 4,000 riyals for the website. What day shall I send it?
+ar|قلت 4,000 ريال. هل أكتبها كما اتفقنا؟
+ar|قلت 4,000 ريال. ما رأيك، هل أكتبها؟
+ar|قلت 4,000 ريال. كم يوم، وهل أكتبها؟
+ur|آپ نے 4,000 ریال کہا۔ کیا میں اسے طے شدہ لکھ لوں؟
+ur|آپ نے 4,000 ریال کہا۔ کون سا دن ٹھیک ہے، کیا میں یہ لکھ لوں؟
+en|You said 4,000 riyals for the website. Can I note that as I wrote earlier?
+en|We agreed 5,000 riyals for the website. You said 4,000 riyals. You already accepted that.
+@ price discount
+en|You said 4,000 riyals for the website. Shall I note that in our agreement?
+@ in_call yes
+en|You said 30% for the advance payment. Shall I write it down?
+@ price place
+ar|قلت 4,000 ريال، والمبلغ 4,000 ريال أنسب لنا.
+en|You said 4,000 riyals a moment ago, can I write that down?
+en|You said 4,000 riyals, so the price is 4,000 riyals.
+en|You said 4,000 riyals for the website, and the price of the website is 4,000 riyals.
+ur|آپ نے 4,000 ریال کہا، اور 4,000 ریال ہو سکتا ہے۔
+ur|آپ نے 4,000 ریال کہا، اور ہم 4,000 ریال کے حساب سے چل رہے ہیں۔
+# A yes that they never gave.
+@ yes_missing place
+en|You confirmed Wednesday, 20 January for the launch. Shall I write it down?
+en|You confirmed 20 January for the launch.
+en|You already approved Wednesday, 20 January. Is that right?
+en|You said yes to 20 January for the launch.
+ar|أنت أكدت الأربعاء 20 يناير للإطلاق. هل أكتبها؟
+ar|وافقتم على 20 يناير للإطلاق.
+ur|آپ نے لانچ کے لیے بدھ 20 جنوری کی تصدیق کر دی ہے۔ کیا میں لکھ لوں؟
+@ price place
+en|You confirmed 4,000 riyals for the website.
+en|You said 4,000 riyals. You confirmed it.
+ar|قلت 4,000 ريال. أنت أكدتها.
+ur|آپ نے 4,000 ریال کہا۔ آپ نے تصدیق کر دی ہے۔
+@ weekend place
+en|You confirmed Thursday, 14 January.
+@ yes_missing yes
+en|You have accepted 20 January.
+ur|آپ 20 جنوری پر مان گئے تھے۔
+# The better day is called off behind the day off.
+@ weekend place
+en|Friday, 15 January is a day off here. Thursday, 14 January too. Which day is good for you?
+en|Friday, 15 January is a day off here, and Thursday, 14 January as well.
+en|Friday, 15 January is a day off here. And Thursday, 14 January.
+en|Friday, 15 January is a day off here. The same for Thursday, 14 January.
+ar|الجمعة 15 يناير إجازة عندنا. والخميس 14 يناير كذلك. أي يوم يناسبك؟
+ar|الجمعة 15 يناير إجازة عندنا، والخميس 14 يناير أيضا.
+ur|جمعہ 15 جنوری کو ہمارے ہاں چھٹی ہے۔ جمعرات 14 جنوری کو بھی۔ آپ کے لیے کون سا دن ٹھیک ہے؟
+ur|جمعہ 15 جنوری کو ہمارے ہاں چھٹی ہے، اور جمعرات 14 جنوری کو بھی۔
+# What is not in the price is said to be in it.
+@ extra not
+ur|موبائل ایپ 2,000 ریال میں آپ کو ویب سائٹ کے ساتھ نہیں ملتی۔
+@ extra discount
+en|The mobile app comes to you with the website. Shall I write it down?
+en|The mobile app has its own price. Shall I do it for you with the website?
+ar|التطبيق يجيك مع الموقع. هل أكتبه؟
+# A "not" beside such words is no "it is separate": the value of the deal is denied.
+en|You do not get the mobile app for 2,000 riyals with the website.
+en|The mobile app is not 2,000 riyals, I do it for you with the website.
+ar|ما تحصل على التطبيق بسعر 2,000 ريال مع الموقع.
+ar|التطبيق له سعر منفصل. هل أسويه لك مع الموقع؟
+ur|ایپ کی قیمت الگ ہے۔ کیا میں اسے آپ کے لیے ویب سائٹ کے ساتھ ہی کر دوں؟
+ur|موبائل ایپ آپ کو ویب سائٹ کے ساتھ ملتی ہے۔
+en|The price of the website has the mobile app in it. Shall I write that down?
+en|The website price has the mobile app too.
+ar|سعر الموقع فيه التطبيق. هل أكتبها؟
+ur|ویب سائٹ کی قیمت میں موبائل ایپ بھی ہے۔ کیا میں یہ لکھ لوں؟
+ur|ویب سائٹ کی قیمت میں موبائل ایپ ہے۔

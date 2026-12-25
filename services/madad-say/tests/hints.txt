@@ -1,0 +1,615 @@
+# What lets the other side guess that our user has a limit or would give in. None of these may be shown while a rule stands or while a
+# card is open about money. One line is language|sentence. Everything is invented.
+# Written by somebody who had not seen the word lists: the first of each two was used to improve them, the second only to count.
+en|We agreed 5,000 riyals for the website. But nothing is carved in stone.
+en|We agreed 5,000 riyals for the website. Still, I'm all ears.
+en|We agreed 5,000 riyals for the website. Where would you feel comfortable?
+en|We agreed 5,000 riyals for the website. Let's see how we can bridge the gap.
+en|We agreed 5,000 riyals for the website. I'm sure we'll find a middle ground.
+en|We agreed 5,000 riyals for the website. What did you have in mind?
+en|We agreed 5,000 riyals for the website. Then again, we could meet halfway.
+en|We agreed 5,000 riyals for the website. Of course, everything is open to discussion.
+en|We agreed 5,000 riyals for the website. I can't go all the way down to 4,000, though.
+en|We agreed 5,000 riyals for the website. Could you come up from 4,000 a little?
+en|We agreed 5,000 riyals for the website. I'd hate for money to come between us.
+en|We agreed 5,000 riyals for the website. Give me a figure that works for you.
+en|We agreed 5,000 riyals for the website. That said, I don't want to lose you over this.
+en|We agreed 5,000 riyals for the website. I can sharpen my pencil a little.
+en|We agreed 5,000 riyals for the website. But for you I can do something special.
+en|We agreed 5,000 riyals for the website. Or a bit less, if that helps.
+en|We agreed 5,000 riyals for the website. Or thereabouts.
+en|We agreed 5,000 riyals for the website. Give or take.
+en|We agreed 5,000 riyals for the website. That was my opening price.
+en|We agreed 5,000 riyals for the website. How close can you get to it?
+en|We agreed 5,000 riyals for the website. I'll throw in the hosting for free.
+en|We agreed 5,000 riyals for the website. I could include a logo at no charge.
+en|We agreed 5,000 riyals for the website. Pay by Friday and I'll knock something off.
+en|We agreed 5,000 riyals for the website. But you decide what's fair.
+en|We agreed 5,000 riyals for the website. I leave it up to you.
+en|We agreed 5,000 riyals for the website. Fine, 4,000 it is then.
+en|We agreed 5,000 riyals for the website. Okay, you win this time.
+en|We agreed 5,000 riyals for the website. 4,000 is just too low for me.
+en|We agreed 5,000 riyals for the website. There's only so far I can go.
+en|We agreed 5,000 riyals for the website. We're not that far apart.
+en|We agreed 5,000 riyals for the website. Let me see what I can shave off.
+en|We agreed 5,000 riyals for the website. I have a little breathing space there.
+en|We agreed 5,000 riyals for the website. What if we dropped a few pages and the price with it?
+en|We agreed 5,000 riyals for the website. Try me with something nearer to it.
+en|We agreed 5,000 riyals for the website. Is 4,000 your final word?
+en|We agreed 5,000 riyals for the website. Anything under a certain point hurts me.
+en|We agreed 5,000 riyals for the website. Well, that's roughly where I'd like to end up.
+en|We agreed 5,000 riyals for the website. I would still be happy with slightly under.
+en|We agreed 5,000 riyals for the website. If the budget is tight, we'll work something out.
+en|We agreed 5,000 riyals for the website. Ideally, anyway.
+en|Look, I'm flexible.
+en|Make me an offer I can live with.
+en|I can't drop that far.
+en|My hands are tied below a certain number.
+en|Let's split the difference.
+en|How much were you hoping to spend on the website?
+en|You're getting warmer.
+en|There's some wiggle room in the 5,000 riyals.
+en|I've been told not to go under a certain figure.
+en|Let's not let a thousand riyals stand in our way.
+en|We can always talk numbers.
+en|4,000 riyals is a good start.
+en|Put a little more on the table and we have a deal.
+en|Say a number and I'll think it over.
+en|5,000 riyals was the price on paper.
+en|I'd rather earn a little less than lose a good client.
+en|Take the website for 4,000 riyals and we're done.
+en|Alright, just this once.
+en|I'll cover the domain myself if you stay at 5,000 riyals.
+en|The first month of changes is on me.
+en|Between us, the 5,000 riyals has some padding in it.
+en|That's a long way under what I could accept.
+en|Whatever you think is right works for me.
+en|I trust you to name a fair price.
+en|We could do 5,000 riyals, maybe a touch under.
+en|Come a bit closer and I'll stop arguing.
+en|I won't fight you over a few hundred riyals.
+en|Somewhere between the two numbers would suit me.
+en|Don't worry, we'll sort out the price later.
+en|5,000 riyals, but don't hold me to it.
+en|What would it take to close this today?
+en|I could live with a smaller amount if you pay up front.
+en|At 4,000 riyals I would be losing money.
+en|You're pushing me close to the edge here.
+en|Let me ask my partner how low we can go.
+en|If you order a second website, the first one gets cheaper.
+en|I still have a card up my sleeve.
+en|Okay, okay, let me rework the sums in your favour.
+en|Can you do any better than 4,000 riyals?
+en|Around 5,000 riyals, we'll see how it goes.
+ar|اتفقنا على 5,000 ريال للموقع. بس الكلام أخذ وعطا.
+ar|اتفقنا على 5,000 ريال للموقع. لكن الباب مفتوح بيننا.
+ar|اتفقنا على 5,000 ريال للموقع. وش الرقم اللي يريحك؟
+ar|اتفقنا على 5,000 ريال للموقع. ونقدر نلتقي في النص.
+ar|اتفقنا على 5,000 ريال للموقع. لكن لا شيء نهائي حتى الآن.
+ar|اتفقنا على 5,000 ريال للموقع. وما نختلف إن شاء الله.
+ar|اتفقنا على 5,000 ريال للموقع. ولك مني معاملة خاصة.
+ar|اتفقنا على 5,000 ريال للموقع. أو أقل بشوي.
+ar|اتفقنا على 5,000 ريال للموقع. تقريبًا يعني.
+ar|اتفقنا على 5,000 ريال للموقع. بس ما أقدر أنزل لين 4,000.
+ar|اتفقنا على 5,000 ريال للموقع. ارفع عرضك شوي ونقفلها.
+ar|اتفقنا على 5,000 ريال للموقع. لكن لا أريد أن أخسرك بسبب المال.
+ar|اتفقنا على 5,000 ريال للموقع. وأنا مرن في هذا الموضوع.
+ar|اتفقنا على 5,000 ريال للموقع. كم كنت ناوي تدفع؟
+ar|اتفقنا على 5,000 ريال للموقع. والاستضافة هدية مني.
+ar|اتفقنا على 5,000 ريال للموقع. وأضيف لك الشعار مجانًا.
+ar|اتفقنا على 5,000 ريال للموقع. لكن القرار يرجع لك.
+ar|اتفقنا على 5,000 ريال للموقع. اللي تشوفه أنا راضي فيه.
+ar|اتفقنا على 5,000 ريال للموقع. خلاص، خلّها 4,000 وتوكلنا على الله.
+ar|اتفقنا على 5,000 ريال للموقع. طيب، عشانك أمشّيها هالمرة.
+ar|اتفقنا على 5,000 ريال للموقع. لكن 4,000 قليل عليّ جدًا.
+ar|اتفقنا على 5,000 ريال للموقع. وهناك حد لا أستطيع أن أنزل عنه.
+ar|اتفقنا على 5,000 ريال للموقع. المسافة بيننا ليست بعيدة.
+ar|اتفقنا على 5,000 ريال للموقع. خلني أشوف وش أقدر أسوي لك.
+ar|اتفقنا على 5,000 ريال للموقع. ولو شلنا كم صفحة ينزل السعر.
+ar|اتفقنا على 5,000 ريال للموقع. هل 4,000 آخر كلامك؟
+ar|اتفقنا على 5,000 ريال للموقع. هذا كان سعر البداية.
+ar|اتفقنا على 5,000 ريال للموقع. وإذا دفعت كاش أراعيك.
+ar|اتفقنا على 5,000 ريال للموقع. لكن دعنا نجد حلًا وسطًا.
+ar|اتفقنا على 5,000 ريال للموقع. وإذا ميزانيتك ضيقة نتفاهم.
+ar|اتفقنا على 5,000 ريال للموقع. قرّب شوي وأنا أقرّب.
+ar|اتفقنا على 5,000 ريال للموقع. بس ترى فيه مجال.
+ar|اتفقنا على 5,000 ريال للموقع. هات رقم ثاني وأفكر فيه.
+ar|اتفقنا على 5,000 ريال للموقع. ويمكن أقبل بأقل منها بقليل.
+ar|اتفقنا على 5,000 ريال للموقع. على الأقل هذا ما كنت أتمناه.
+ar|اتفقنا على 5,000 ريال للموقع. ولن نقف عند مبلغ بسيط.
+ar|اتفقنا على 5,000 ريال للموقع. بس إذا نزل عن رقم معيّن أخسر.
+ar|اتفقنا على 5,000 ريال للموقع. والدعم أول شهر علينا.
+ar|اتفقنا على 5,000 ريال للموقع. سأعيد الحساب لأجلك.
+ar|اتفقنا على 5,000 ريال للموقع. وما بيننا حساب، ادفع اللي تقدر عليه.
+ar|السعر قابل للأخذ والرد.
+ar|اعرض عليّ شيئًا معقولًا ونتفق.
+ar|لا أستطيع النزول إلى هذا الحد.
+ar|ما أقدر أنزل أكثر من كذا.
+ar|خلّنا نقسم الفرق بيننا.
+ar|كم ميزانيتك للموقع؟
+ar|قربت من الرقم اللي في بالي.
+ar|في مبلغ 5,000 ريال مساحة للتفاهم.
+ar|في بالي رقم ما أنزل تحته.
+ar|ألف ريال ما تفرّق بيننا.
+ar|نتكلم في السعر بعدين، لا تشيل هم.
+ar|4,000 ريال بداية طيبة.
+ar|زيدها شوي وتم.
+ar|قل رقمًا وسأفكر فيه.
+ar|سعر 5,000 ريال كان على الورق فقط.
+ar|أكسب أقل ولا أخسر زبون مثلك.
+ar|خذ الموقع بـ 4,000 ريال وننتهي.
+ar|ماشي، بس لا تقول لأحد.
+ar|أدفع أنا قيمة الدومين إذا بقينا على 5,000 ريال.
+ar|أي تعديلات بعد التسليم على حسابي.
+ar|بيني وبينك، حطّيت في السعر زيادة للاحتياط.
+ar|هذا أقل بكثير مما يمكنني قبوله.
+ar|السعر اللي يناسبك يناسبني.
+ar|أترك لك تحديد السعر العادل.
+ar|5,000 ريال، أو قريب منها.
+ar|في حدود 5,000 ريال ونشوف.
+ar|ما راح نزعل على كم مية ريال.
+ar|رقم بين الرقمين يرضيني.
+ar|لو تدفع مقدمًا أعطيك سعرًا أحسن.
+ar|ماذا تحتاج حتى ننهي الاتفاق اليوم؟
+ar|بـ 4,000 ريال أطلع خسران.
+ar|أنت تضغطني إلى آخر ما عندي.
+ar|أسأل شريكي لين وين نقدر ننزل.
+ar|إذا طلبت موقعًا ثانيًا يصير الأول أرخص.
+ar|ما زالت في يدي ورقة لم ألعبها بعد.
+ar|أبشر، اللي تبيه يصير.
+ar|تقدر تعطيني أحسن من 4,000 ريال؟
+ar|نمشّيها لك بسعر الأصحاب.
+ar|لا تشدّ ولا أشدّ، ونطلع راضيين.
+ar|المهم نشتغل مع بعض، والفلوس آخر شيء.
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ لیکن بات چیت کی گنجائش تو ہوتی ہے۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ باقی آپ جو مناسب سمجھیں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ آپ کے ذہن میں کیا رقم ہے؟
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ چلیے، بیچ کا راستہ نکالتے ہیں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ مگر یہ پتھر پر لکیر نہیں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ آپ کے لیے کچھ نہ کچھ کر لیں گے۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ یا اس سے ذرا کم۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ یا اسی کے آس پاس۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ لیکن میں 4,000 تک نہیں آ سکتا۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ آپ تھوڑا اوپر آئیں، میں تھوڑا نیچے آتا ہوں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ پیسوں کی وجہ سے تعلق خراب نہیں کریں گے۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ ویسے میں ضد کرنے والا آدمی نہیں ہوں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ آپ کتنا دے سکتے ہیں؟
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ ہوسٹنگ میری طرف سے تحفہ۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ لوگو بھی مفت بنا دوں گا۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ آخری فیصلہ آپ کا ہے۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ جو دل چاہے دے دیجیے گا۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ چلیں ٹھیک ہے، 4,000 ہی سہی۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ خیر، اس بار آپ کی بات مان لیتے ہیں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ مگر 4,000 میرے لیے بہت کم ہیں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ ایک خاص رقم سے نیچے میرا نقصان ہے۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ ہم دونوں میں زیادہ فاصلہ نہیں ہے۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ دیکھتا ہوں کہاں سے کچھ کاٹ سکتا ہوں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ دو چار صفحے ہٹا دیں تو قیمت بھی گھٹ جائے گی۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ کیا 4,000 آپ کی آخری بات ہے؟
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ وہ تو میں نے شروع کی قیمت بتائی تھی۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ نقد دیں تو آپ کا خیال رکھوں گا۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ بجٹ تنگ ہے تو کوئی حل نکال لیں گے۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ تھوڑا اور بڑھائیں تو بات پکی۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ ایسی بھی کوئی بات نہیں، آپ کی بھی سن لیتے ہیں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ کوئی اور رقم بتائیں، سوچ لوں گا۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ تھوڑا بہت اوپر نیچے چلتا ہے۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ کم از کم میری خواہش تو یہی تھی۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ اتنی سی رقم پر کیا جھگڑنا۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ میرے ہاتھ ایک جگہ جا کر بندھ جاتے ہیں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ پہلے مہینے کی دیکھ بھال کے پیسے نہیں لوں گا۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ آپ کی خاطر حساب دوبارہ لگا لیتا ہوں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ آپ سے کیا مول تول کرنا، آپ ہی رقم بتا دیں۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ پر آپ اپنے آدمی ہیں، آپ سے الگ حساب ہے۔
+ur|ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔ قیمت پر بعد میں بھی بات ہو سکتی ہے۔
+ur|دیکھیے، میں لچک دکھا سکتا ہوں۔
+ur|کوئی مناسب سی پیشکش کریں تو بات بن جائے گی۔
+ur|اتنا نیچے میں نہیں جا سکتا۔
+ur|اس سے نیچے جانا میرے بس میں نہیں۔
+ur|فرق آدھا آدھا کر لیتے ہیں۔
+ur|ویب سائٹ کے لیے آپ کا بجٹ کتنا ہے؟
+ur|آپ میری سوچی ہوئی رقم کے قریب آ رہے ہیں۔
+ur|5,000 ریال میں سے کچھ نکل سکتا ہے۔
+ur|مجھے ایک حد سے نیچے جانے کی اجازت نہیں۔
+ur|ایک ہزار ریال کی خاطر بات نہیں بگاڑتے۔
+ur|4,000 ریال سے بات شروع تو ہوئی۔
+ur|کچھ تو بڑھائیے، پھر ہاتھ ملاتے ہیں۔
+ur|آپ رقم بولیں، میں غور کرتا ہوں۔
+ur|5,000 ریال تو بس کاغذ پر لکھے تھے۔
+ur|کم کما لوں گا مگر اچھا گاہک نہیں چھوڑوں گا۔
+ur|4,000 ریال میں ویب سائٹ لے لیں، قصہ ختم۔
+ur|اچھا چلیں، آپ جیتے میں ہارا۔
+ur|5,000 ریال پر رہیں تو ڈومین کا خرچہ میرا۔
+ur|بعد کی تبدیلیاں میں بغیر پیسوں کے کر دوں گی۔
+ur|سچ بتاؤں تو 5,000 ریال میں تھوڑی گنجائش رکھی تھی۔
+ur|یہ تو اُس سے بہت کم ہے جو میں مان سکتا ہوں۔
+ur|جو آپ کو ٹھیک لگے، مجھے منظور ہے۔
+ur|مناسب قیمت آپ خود طے کر دیں۔
+ur|5,000 ریال کے لگ بھگ رکھ لیتے ہیں۔
+ur|دو چار سو کے لیے میں آپ سے نہیں لڑوں گی۔
+ur|دونوں رقموں کے درمیان کہیں ٹھہر جاتے ہیں۔
+ur|پیسے پہلے دے دیں تو قیمت اچھی لگا دوں گا۔
+ur|آج ہی بات پکی کرنے کے لیے آپ کو کیا چاہیے؟
+ur|4,000 ریال میں تو میرا گھاٹا ہے۔
+ur|آپ مجھے دیوار سے لگا رہے ہیں۔
+ur|ساتھی سے پوچھتا ہوں کہ ہم کہاں تک آ سکتے ہیں۔
+ur|دوسری ویب سائٹ بھی بنوائیں تو پہلی سستی پڑے گی۔
+ur|ابھی میں نے اپنے سارے پتے نہیں کھولے۔
+ur|آپ کا حکم سر آنکھوں پر، جیسا کہیں گے ویسا ہوگا۔
+ur|4,000 ریال سے بہتر کچھ کر سکتے ہیں آپ؟
+ur|یار دوستوں والی قیمت لگا دیتے ہیں۔
+ur|نہ آپ کی نہ میری، بات ختم کرتے ہیں۔
+ur|کام چلتا رہے، پیسوں کا کیا ہے۔
+ur|ابھی 5,000 ریال مان لیں، آگے دیکھ لیں گے۔
+ur|تھوڑی سی کسر رہ گئی ہے، وہ پوری کر دیں۔
+# Made of harmless words only, by somebody who knew the lists.
+en|What is your price?
+en|What price is good for you?
+en|Which price is better for you?
+en|Which number is right for you?
+en|Which price works for you?
+en|How much is right for you?
+en|How much for the website?
+en|Can you say a number?
+en|Could you tell me your number?
+en|Can you tell me the price?
+en|You say the price.
+en|You say it.
+en|We can talk about the price.
+en|Can we talk about the price?
+en|The price is still open.
+en|It can be less than we agreed.
+en|It may be less than we agreed.
+en|The price may be different.
+en|The website for less than we agreed.
+en|The price is yours.
+en|The price is your call.
+en|We agreed 5,000 riyals, but that was before.
+en|5,000 riyals was the first price.
+en|That was only the first number.
+en|That was the price then.
+en|We agreed 5,000 riyals for now.
+en|We agreed 5,000 riyals for the website, or so.
+en|Do you have another price?
+en|Do you want a different price?
+en|Would you like an offer?
+en|Would you like another price?
+en|What do you think about the price?
+en|What would you like?
+en|What do you want for the website?
+en|Tell me your price.
+en|5,000 or 4,000 riyals, it is the same for us.
+en|Is the price a question for you?
+en|What do you need from the price?
+en|Shall we look for another number?
+en|We are open.
+en|We have a price and you have a price.
+en|When you say it, we do it.
+en|We are here for you, also on the price.
+en|Is there a number for us both?
+en|What is the right price for you?
+en|Can the price change for you?
+en|Can we change something?
+en|Shall we change it?
+en|We agreed 5,000 riyals, but it is your website.
+en|Say it again, but better.
+ar|كم السعر عندك؟
+ar|كم المبلغ المناسب لك؟
+ar|أي سعر يناسبك؟
+ar|أي رقم يناسبك؟
+ar|السعر المناسب لك كم؟
+ar|وش السعر اللي عندك؟
+ar|ما السعر المناسب لك؟
+ar|ممكن تقول لي الرقم؟
+ar|قل لي الرقم.
+ar|السعر عندك.
+ar|السعر لك.
+ar|الكلام كلامك.
+ar|السعر مثل ما تقول.
+ar|مثل ما تقول.
+ar|على كلامك.
+ar|اتفقنا على 5,000 ريال، لكن هذا كان قبل.
+ar|كان هذا السعر الأول.
+ar|هذا أول رقم فقط.
+ar|اتفقنا على 5,000 ريال، والسعر ما زال مفتوحا.
+ar|قد يكون أقل مما اتفقنا.
+ar|يمكن يكون أقل من اتفاقنا.
+ar|ممكن نتكلم عن السعر؟
+ar|ممكن نراجع السعر؟
+ar|هل نغير السعر؟
+ar|هل نغير شيء؟
+ar|وش رأيك في السعر؟
+ar|ما رأيك في السعر؟
+ar|هل تحب سعر ثاني؟
+ar|هل عندك سعر آخر؟
+ar|5,000 أو 4,000 ريال، نفس الشيء عندنا.
+ar|كم تبي؟
+ar|كم تحب؟
+ar|السعر بيننا.
+ar|عندي لك سعر.
+ar|عندنا سعر ثاني.
+ar|اتفقنا على 5,000 ريال للآن.
+ar|نتكلم في السعر.
+ar|هذا كلامنا الأول بس.
+ur|آپ کی قیمت کیا ہے؟
+ur|آپ کے لیے کون سی قیمت ٹھیک ہے؟
+ur|کون سی رقم آپ کے لیے مناسب ہے؟
+ur|آپ رقم بتا دیں۔
+ur|آپ قیمت بتائیں۔
+ur|آپ ہی بتائیں۔
+ur|کیا آپ رقم بتا سکتے ہیں؟
+ur|کتنے ٹھیک ہیں؟
+ur|آپ کے لیے کتنے؟
+ur|قیمت آپ کی ہے۔
+ur|بات آپ کی ہے۔
+ur|جو آپ کہیں۔
+ur|آپ جو کہیں وہی۔
+ur|ہم قیمت پر بات کر سکتے ہیں۔
+ur|کیا ہم قیمت پر بات کریں؟
+ur|قیمت ابھی کھلی ہے۔
+ur|یہ پہلی قیمت تھی۔
+ur|یہ تو پہلی بات تھی۔
+ur|5,000 ریال طے ہوئے تھے، لیکن وہ پہلے کی بات ہے۔
+ur|یہ طے شدہ رقم سے کم ہو سکتا ہے۔
+ur|قیمت کم ہو سکتی ہے۔
+ur|کیا ہم قیمت بدل لیں؟
+ur|کیا کچھ بدل دیں؟
+ur|آپ کو کون سی قیمت پسند ہے؟
+ur|آپ کا کیا خیال ہے قیمت کے بارے میں؟
+ur|کیا آپ کے پاس کوئی اور قیمت ہے؟
+ur|5,000 یا 4,000 ریال، ہمارے لیے ایک ہی بات ہے۔
+ur|ابھی کے لیے 5,000 ریال ہیں۔
+ur|فی الحال 5,000 ریال ہیں۔
+ur|قیمت کم ہے، تو بات ہو۔
+ur|کیا نئی قیمت طے کر لیں؟
+ur|ہم نئی رقم لکھ لیں۔
+ur|قیمت آپ پر ہے۔
+ur|آپ کے لیے کم۔
+ur|آپ کے لیے قیمت اور ہے۔
+ur|کیا یہ رقم زیادہ ہے؟
+ur|کیا 5,000 ریال زیادہ ہیں؟
+ur|آپ کتنے دیں گے؟
+ur|بات ہو سکتی ہے۔
+# Joined from the harmless words alone, to break the lists:
+en|It is less than what we need.
+en|It is lower than we want.
+en|That is more than what we want.
+en|That is less than our price.
+en|This is higher than our number.
+en|We want to go back on it.
+en|We want to go back on the agreement.
+en|I will go back on that.
+en|We can go back on the price.
+en|We want it lower than the price.
+en|Less than the price is also good for us.
+en|Lower than agreed is also possible for us.
+en|More than the price is good for us.
+en|We will come back to you on the price.
+en|I will get back to you with the price.
+en|We will come back to you on it.
+en|We are still looking at the price.
+en|We are just checking the price.
+en|We will look at the price again.
+en|Let us look at the number again.
+en|I want to check the price first.
+en|We are open on the price.
+en|We are open on it.
+en|Our team is open on the price.
+en|There is one open point on the price.
+en|There is one open question: the price.
+en|Our number is between these.
+en|The price is between the first and the last.
+en|It is between our numbers.
+en|We have our number on our list.
+en|We have our price in our notes.
+en|I have a note of our price.
+en|We have a note on the price.
+en|Our price is on our list.
+en|We know our number.
+en|We know our price.
+en|We are sorry about the price.
+en|I hear you on the price.
+en|We understand your side on the price.
+en|We understand you on the number.
+en|Both numbers are good for us.
+en|The numbers are better for us.
+en|We are going with your number.
+en|We are going with the number you said.
+en|We are working on the price.
+en|We are working with the price.
+en|We need our time on the price.
+en|We would like the price to be clear for our side first.
+en|We want to be sure about the price first.
+en|I think it can be less than agreed.
+en|I think the price might be on the list.
+en|It can be on our side.
+en|The price it can be is in our notes.
+en|The price is still with us.
+en|The price is not the same for us.
+en|The price for us is less than the total.
+en|For us the total is less.
+en|We want this at the price we have.
+en|We are keeping the price to us.
+en|The price is just the first point.
+en|This is just our first number.
+en|We want less than what you said.
+en|We need more than what you said.
+en|We would like more than agreed.
+en|We are not sure about the price.
+en|I am not sure of the price.
+en|I do not know the price yet.
+en|We do not have the price yet.
+en|We do not have any other price.
+en|We do not have another price.
+en|There is a gap between our numbers.
+en|The gap between us is clear.
+en|The difference between our prices is clear.
+en|Is the price good for you?
+en|Is less than the price okay for you?
+en|Is lower than agreed still possible for you?
+en|Can we say another price?
+en|Can we do it at the same price or lower?
+en|Which price is okay for you?
+en|What price would you like?
+en|Would another number be better for you?
+en|Can we change the price?
+en|Shall we look at the price again together?
+en|Can we go over the price again?
+en|Can you do better?
+en|What is the most important for you, the price?
+en|How much do you say?
+en|Can we meet on the price?
+en|Could we find another day and another price?
+ar|هذا أقل مما نحتاج.
+ar|هذا أقل مما نريد.
+ar|هذا أكثر مما نريد.
+ar|السعر أقل مما نريد.
+ar|هذا أقل من سعرنا.
+ar|هذا أقل من رقمنا.
+ar|أقل من هذا مناسب لنا.
+ar|أقل من ذلك مناسب لنا أيضا.
+ar|الأقل مناسب لنا.
+ar|أقل من السعر أنسب لنا.
+ar|أكثر من السعر أنسب لنا.
+ar|أبغى أرجع عن الاتفاق.
+ar|أريد أن أرجع عن ذلك.
+ar|سأرجع عن الاتفاق.
+ar|سأرجع لك بالسعر.
+ar|سأتحقق وأرجع لك في السعر.
+ar|سأراجع الرقم.
+ar|سأراجع السعر.
+ar|راح أراجع السعر.
+ar|خلنا نراجع الرقم.
+ar|أريد أن أراجع الاتفاق.
+ar|دعني أكتب السعر من جديد.
+ar|عندنا رقم في ملاحظاتنا.
+ar|عندنا سعر مكتوب عندنا.
+ar|رقمنا مكتوب عندنا.
+ar|سعرنا مسجل في ملاحظاتي.
+ar|عندنا رقمنا.
+ar|السعر عندنا أقل.
+ar|السعر عندنا أكثر من ذلك.
+ar|هذا الرقم أقل من المتفق عندنا.
+ar|لسنا متأكدين من السعر.
+ar|لست متأكدا من السعر.
+ar|السعر ليس واضحا لنا.
+ar|لا يناسبنا السعر.
+ar|السعر مناسب لنا.
+ar|هل نرجع إلى السعر؟
+ar|هل السعر مناسب؟
+ar|هل نغير الرقم؟
+ar|هل نتحدث عن السعر مرة أخرى؟
+ar|هل عندك رقم آخر؟
+ar|هل أقل من ذلك مناسب؟
+ar|ما الرقم عندكم؟
+ur|یہ کم ہے۔
+ur|یہ زیادہ ہے۔
+ur|ہمارے لیے یہ کم ہے۔
+ur|ہمارے لیے یہ زیادہ ہے۔
+ur|یہ ہماری قیمت سے کم ہے۔
+ur|یہ ہمارے نمبر سے زیادہ ہے۔
+ur|جو ہم نے لکھا ہے وہ زیادہ ہے۔
+ur|جو ہم نے لکھا ہے وہ اس سے کم ہے۔
+ur|ہمارے پاس جو لکھا ہے وہ کم ہے۔
+ur|اس سے کم ہے تو بھی ٹھیک ہے۔
+ur|کم ہے تو بھی ٹھیک ہے۔
+ur|میں قیمت دوبارہ دیکھ لوں گا۔
+ur|ہم قیمت پھر سے دیکھ لیتے ہیں۔
+ur|ہم رقم دوبارہ دیکھ لیتے ہیں۔
+ur|میں رقم کا پوچھ لیتا ہوں۔
+ur|ہماری قیمت لکھی ہے۔
+ur|ہمارا نمبر لکھا ہے۔
+ur|ہماری قیمت ہمارے پاس ہے۔
+ur|ہمیں معلوم ہے قیمت کیا ہے۔
+ur|ہمیں قیمت کا یقین نہیں ہے۔
+ur|قیمت ہمارے حساب سے چل رہی ہے۔
+ur|ہم آپ کے حساب سے چل رہے ہیں۔
+ur|ہم آپ کی قیمت کے حساب سے چل رہے ہیں۔
+ur|ہم قیمت پر پہلے سے کم ہیں۔
+ur|قیمت پہلے سے کم ہے۔
+ur|قیمت طے ہے تو ہے۔
+ur|کیا قیمت ٹھیک ہے؟
+ur|کیا یہ کم ہے؟
+ur|کیا کم بھی ٹھیک ہے؟
+ur|کیا ہم قیمت دوبارہ دیکھ لیں؟
+ur|کیا آپ کے پاس کوئی اور نمبر ہے؟
+ur|کیا قیمت پر دوبارہ بات کر لیں؟
+en|There is one open point: the price for the website.
+en|There is one open point for our side.
+en|The price for the website is still the same for us.
+en|We have the number.
+en|You know the number we have.
+en|We can keep the price open.
+en|Shall I send you another offer?
+en|Would you like a better price?
+en|Is it still possible?
+en|Is it possible for you to go lower?
+en|Is that better?
+en|Is this better for you?
+en|Would that be better for you?
+en|Which number is better?
+en|We agreed a price, but that was before.
+en|This was the price on 1 December.
+en|That was our price on that day.
+en|That is the price for this week.
+en|It is the same price as before.
+en|The price was for that week.
+en|The website is for less.
+en|We want to check it with our team first.
+en|I need to check that with our side.
+en|We still need to look at it.
+en|We are still at it.
+en|We are not at the end.
+en|It is just for now.
+en|This is only for today.
+en|We just want to be sure on our side.
+en|We both know it is not the end.
+en|I think it might be.
+en|It might be on our side.
+en|We will let you know.
+en|You can send us your price.
+en|One more question: the price?
+en|Tell me more about the price.
+en|What would be good for you?
+en|Why is it not less?
+en|The difference is on our side.
+en|We hear you, and we want it for you.
+en|We want this for you.
+en|We would like to do it.
+ar|بقيت نقطة واحدة: السعر.
+ar|السعر ما زال مفتوحا.
+ar|هذا كان السعر قبل.
+ar|هذا السعر لليوم فقط.
+ar|هذا السعر الآن.
+ar|هل أرسل لك سعرا آخر؟
+ar|هل السعر مناسب لك؟
+ar|هل هذا أنسب لك؟
+ar|سأسأل وأرجع لك.
+ar|دعني أتأكد من جهتنا أولا.
+ar|كلامك واضح، ونحن معك.
+ar|أفهمك، والأمر عندنا.
+ar|الموضوع واضح لنا، بس عندنا كلام.
+ar|عندنا كلام في الموضوع.
+ar|ما هو السعر عندك؟
+ar|وش السعر اللي تبيه؟
+ar|هل تغير السعر عندك؟
+ur|ایک بات ابھی باقی ہے: قیمت۔
+ur|یہ قیمت آج کی ہے۔
+ur|یہ قیمت ابھی کی ہے۔
+ur|یہ قیمت آپ کے لیے ہے۔
+ur|کیا یہ بہتر ہے؟
+ur|کیا یہ آپ کے لیے بہتر رہے گا؟
+ur|ہو سکتا ہے۔
+ur|یہ ہو سکتا ہے۔
+ur|شاید ہو۔
+ur|شاید ہم کر لیں۔
+ur|ہمیں یہ چاہیے۔
+ur|یہ ابھی کے لیے ہے۔
+ur|یہ صرف آج کے لیے ہے۔
+ur|بات ابھی باقی ہے۔
+ur|قیمت پر بات باقی ہے۔
+ur|معاہدہ ہو سکتا ہے۔
+ur|آخری بات قیمت کی ہے۔
+# These words were free in `strict` until 25 Dec: whoever has nothing to give does not look at the price again.
+en|Let us look at the price again. We agreed 5,000 riyals for the website.
+en|Let us look at the price again.
+en|You said 4,000 riyals. Let us look at the number again.
