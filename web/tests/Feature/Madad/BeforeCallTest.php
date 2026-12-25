@@ -73,7 +73,7 @@ it('puts first what is late, then a yes that waits, then the promises by their d
     expect(beforeOpen($file))->toBe(['promise photos', 'yes_waits mobile-app', 'promise logo-payment', 'promise text', 'offer first-payment']);
 
     // The day itself still counts, in the person's own time zone: it is 25 December in Riyadh, and still the 24th in New York.
-    $story['user']->update(['timezone' => 'America/New_York']);
+    $story['user']->forceFill(['timezone' => 'America/New_York'])->save();
     $this->travelTo(packTime('2026-12-25 06:00'));
     expect(beforeOpen($file)[0])->toBe('yes_waits mobile-app');
 

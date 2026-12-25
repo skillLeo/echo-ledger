@@ -403,7 +403,7 @@ final class ProjectFacts
         $sources = $this->rows(ClientFactSource::class)->whereIn('state', ['read', 'skipped'])->get();
         $began = $ended = [];
         $done = 0;
-        $calls = $this->own(CaptureSession::class)->where(fn (Builder $over) => $over->where('status', '!=', SessionStatus::Recording)->orWhereNotNull('ended_at'))
+        $calls = $this->rows(CaptureSession::class)->where(fn (Builder $over) => $over->where('status', '!=', SessionStatus::Recording)->orWhereNotNull('ended_at'))
             ->with('finalTranscript:id,capture_session_id,status,error_code')->get(['id', 'status', 'started_at', 'ended_at', 'duration_ms']);
         foreach ($calls as $call) {
             $words = $call->finalTranscript;
@@ -419,7 +419,7 @@ final class ProjectFacts
                 $ended[] = $call->ended_at ?? $call->started_at->addMilliseconds($call->duration_ms ?? 0);
             }
         }
-        $files = $this->own(ClientFile::class)->whereIn('status', ['ready', 'extracting'])->whereNotNull('path')->pluck('id');
+        $files = $this->rows(ClientFile::class)->whereIn('status', ['ready', 'extracting'])->whereNotNull('path')->pluck('id');
         $states = $sources->whereNotNull('client_file_id')->pluck('state', 'client_file_id');
         $documents = $files->reject(fn (string $id): bool => $states->get($id) === 'skipped');
 
@@ -461,23 +461,10 @@ final class ProjectFacts
      *
      * @template TModel of Model
      *
-     * @param  class-string<TModel>  $model  one of the five models of this class
+     * @param  class-string<TModel>  $model  one of the five models of this class, or a call or file its facts are read from
      * @return Builder<TModel>
      */
     private function rows(string $model): Builder
-    {
-        return $model::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where($this->keys());
-    }
-
-    /**
-     * The same for the calls and files the facts are read from.
-     *
-     * @template TModel of CaptureSession|ClientFile
-     *
-     * @param  class-string<TModel>  $model
-     * @return Builder<TModel>
-     */
-    private function own(string $model): Builder
     {
         return $model::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where($this->keys());
     }

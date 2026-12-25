@@ -277,9 +277,9 @@ it('fails for an address without a case, a lock, a right or a name', function (a
     'an app address with no right' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, "'abilities:library:read', ", '')], 'api.madad.notes: names no right (abilities:…)'],
     'another right than its case says' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, 'abilities:library:read', 'abilities:config:read')], 'api.madad.notes: needs config:read, its case says library:read'],
     'a change with the right to read' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, 'abilities:sessions:write', 'abilities:library:read')],
-        'api.madad.notes.link: changes something, so it needs abilities:sessions:write and EnsureCanRecord (a viewer may not)'],
+        'api.madad.notes.link: is no GET, so it needs a right to write (abilities:sessions:write) and EnsureCanRecord (a viewer may not)'],
     'a change that asks nothing about the role' => [['routes/ZZ-01.api.php' => madadMistake(MADAD_API, ", EnsureCanRecord::class.':ownContent'", '')],
-        'api.madad.notes.link: changes something, so it needs abilities:sessions:write and EnsureCanRecord (a viewer may not)'],
+        'api.madad.notes.link: is no GET, so it needs a right to write (abilities:sessions:write) and EnsureCanRecord (a viewer may not)'],
     'a list that has an id in its address' => [['cases/ZZ-01.php' => madadMistake(MADAD_CASES, "'madad.notes.show' => [", "'madad.notes.show' => ['list' => true, ")],
         'madad.notes.show: names a thing in its address, so others get 404 and its case is no list'],
     'no name' => [['routes/ZZ-01.web.php' => madadMistake(MADAD_WEB, "->name('notes.show')", '')], 'madad/notes/{id}: has no name'],
@@ -314,7 +314,7 @@ it('lets a case say that any of several flags opens it, that it answers 403 turn
                 $on = array_filter(['gt_captions', 'md_window'], fn (string $flag): bool => $flags->active($flag, $request->user()->user, $request->user()->workspace_id));
 
                 return $on === [] ? response()->json(['message' => 'Turned off.', 'code' => 'turned_off'], 403) : response()->json(['id' => $call->id], 201);
-            })->middleware('abilities:stt:token')->name('tickets.store');
+            })->middleware(['abilities:stt:token', App\Http\Middleware\EnsureCanRecord::class])->name('tickets.store');
             PHP,
         'routes/ZZ-01.relay.php' => "<?php\nIlluminate\\Support\\Facades\\Route::get('/keys', fn () => ['keys' => []])->name('keys');\n",
         'routes/ZZ-01.web.php' => null, 'routes/ZZ-01.public.php' => null,

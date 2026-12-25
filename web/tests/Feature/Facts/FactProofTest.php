@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\ClientFact;
 use App\Services\Madad\FactProof;
 use App\Services\Madad\ProjectFacts;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 
 require_once __DIR__.'/Support/fact_world.php';
@@ -24,7 +25,7 @@ function proofOf(array $w, ClientFact $fact): array
 
 it('shows both lines of a yes in a call, each with its minute, in the time zone of the person', function () {
     $w = factsWorld();
-    $w['user']->update(['timezone' => 'Asia/Karachi']);
+    $w['user']->forceFill(['timezone' => 'Asia/Karachi'])->save();
     $w['session']->update(['started_at' => '2026-12-01 10:00:00']);
     $fact = factsFact($w, ['start_ms' => 61_000, 'end_ms' => 63_500, 'happened_at' => '2026-12-01 10:01:01',
         'answer' => ['segment_index' => 1, 'said_by' => 'them', 'start_ms' => 65_000, 'end_ms' => 66_000, 'quote' => 'Yes, agreed']]);
@@ -51,7 +52,7 @@ it('says that it can be played only while the sound is there', function (array $
 
 it('shows a document with its name and page, a value the person typed as their own word, and a web page not yet', function () {
     $w = factsWorld();
-    $w['user']->update(['timezone' => 'Asia/Riyadh']);
+    $w['user']->forceFill(['timezone' => 'Asia/Riyadh'])->save();
     $noCall = ['capture_session_id' => null, 'transcript_id' => null, 'start_ms' => null, 'end_ms' => null, 'said_by' => null, 'answer' => null];
     $written = factsDocumentFact($w, ['happened_at' => '2026-12-01 09:00:00', 'page' => 2]);
     $typed = factsFact($w, ['source_type' => 'user', 'made_by' => 'user', 'quote' => 'The website is 5,000.', 'happened_at' => null, 'confirmed_at' => '2026-12-02 09:00:00', ...$noCall]);
@@ -78,8 +79,9 @@ it('asks the database once for all of them', function () {
     $w = factsWorld();
     $count = function () use ($w): int {
         $asked = 0;
-        DB::listen(function () use (&$asked): void {
-            $asked++;
+        // The settings are read once for all, not for a fact.
+        DB::listen(function (QueryExecuted $query) use (&$asked): void {
+            $asked += str_contains($query->sql, 'settings') ? 0 : 1;
         });
         ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id)->facts();
 

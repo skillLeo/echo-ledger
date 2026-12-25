@@ -87,7 +87,7 @@ it('takes no place that is not in the list, and keeps the one that stands', func
     $file = whereFile(User::factory()->create());
     Where::say($file, ['country' => 'SA', 'city' => 'riyadh']);
 
-    whereAsk($file, $body)->assertStatus(422)->assertJsonPath('error', 'validation_failed')->assertJsonStructure(['error_codes' => [$field]]);
+    whereAsk($file, $body)->assertStatus(422)->assertJsonPath('code', 'validation_failed')->assertJsonStructure(['error_codes' => [$field]]);
     expect(Where::of($file))->toBe(['country' => 'SA', 'city' => 'riyadh', 'tz' => 'Asia/Riyadh']);
 })->with([
     'nothing' => [[], 'country'],

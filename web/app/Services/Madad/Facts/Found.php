@@ -20,7 +20,7 @@ final readonly class Found
     ) {}
 
     /**
-     * The columns of client_facts these gates know. The file, the topic's id, when it was said and who saves it come from
+     * The columns of a fact that these gates know. The file, the topic's id, when it was said and who saves it come from
      * the caller's own rows.
      *
      * @return array<string, mixed>

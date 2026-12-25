@@ -27,6 +27,9 @@ use Tests\TestCase;
 | each address as everybody who may not have it, then as its owner. docs/MADAD_API.md shows a case file.
 */
 
+/** The rights of today's apps that only read (Device::ABILITIES): no address that changes something may open with one. */
+const MADAD_READING_RIGHTS = ['config:read', 'library:read'];
+
 /**
  * Opens the doors on [$folder] in this test only.
  *
@@ -157,8 +160,9 @@ function madadOneRouteFaults(RouteDefinition $route, string $kind, ?array $case)
     if ($kind === 'api' && $rights === []) {
         $faults[] = 'names no right (abilities:…)';
     }
-    if ($kind === 'api' && ! in_array('GET', $route->methods(), true) && ($rights !== ['sessions:write'] || preg_grep('/^'.preg_quote(EnsureCanRecord::class, '/').'(:|$)/', $locks) === [])) {
-        $faults[] = 'changes something, so it needs abilities:sessions:write and EnsureCanRecord (a viewer may not)';
+    if ($kind === 'api' && ! in_array('GET', $route->methods(), true)
+        && (array_intersect($rights, MADAD_READING_RIGHTS) !== [] || preg_grep('/^'.preg_quote(EnsureCanRecord::class, '/').'(:|$)/', $locks) === [])) {
+        $faults[] = 'is no GET, so it needs a right to write (abilities:sessions:write) and EnsureCanRecord (a viewer may not)';
     }
     if ($case === null) {
         $faults[] = 'has no case in tests/Feature/Madad/routes';
@@ -348,11 +352,15 @@ function madadPersonFaults(TestCase $test, Closure $api, bool $isApp, string $na
     $owner->setAttribute('workspace_id', $home);
     if ($isApp && $case['method'] !== 'GET') {
         // Somebody made it, and may only look at things in this workspace since.
-        $role = DB::table('workspace_user')->where(['workspace_id' => $home, 'user_id' => $owner->user_id]);
-        $before = $role->value('role');
-        $role->update(['role' => WorkspaceRole::Viewer->value]);
-        $check('the owner as a viewer', $as($owner), 403);
-        $role->update(['role' => $before]);
+        $membership = DB::table('workspace_user')->where(['workspace_id' => $home, 'user_id' => $owner->user_id]);
+        $before = $membership->clone()->value('role');
+        foreach ([[WorkspaceRole::Viewer->value, 403], [$before, null]] as [$role, $expected]) {
+            $membership->clone()->update(['role' => $role]);
+            app()->forgetInstance(Workspaces::class); // It remembers a role for one request.
+            if ($expected !== null) {
+                $check('the owner as a viewer', $as($owner), $expected);
+            }
+        }
     }
     foreach ($mixes as $n => $mix) {
         $check('the owner with things that do not belong together ('.($n + 1).')', $as($owner, $mix), 404);
