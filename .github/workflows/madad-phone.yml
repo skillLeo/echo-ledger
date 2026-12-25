@@ -190,6 +190,7 @@ jobs:
       # What a release carries comes out of its own run; this shows that anybody who builds it gets the same bytes.
       - name: Build the library twice, in two folders
         run: |
+          eval "$(grep -E '^(RUST|NDK)=' services/madad-phone/build.sh)" # the pinned tools
           start=$SECONDS
           services/madad-phone/build.sh
           echo "built in $((SECONDS - start)) s"
@@ -198,7 +199,7 @@ jobs:
           "$RUNNER_TEMP/elsewhere/services/madad-phone/build.sh" > /dev/null
           diff services/madad-phone/out/release/SHA256SUMS "$RUNNER_TEMP/elsewhere/services/madad-phone/out/release/SHA256SUMS"
           rm -rf "$RUNNER_TEMP/elsewhere"
-          read=$(ls "$ANDROID_HOME"/ndk/28.2.13676358/toolchains/llvm/prebuilt/*/bin/llvm-readelf)
+          read=$(ls "$ANDROID_HOME"/ndk/"$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-readelf)
           for so in services/madad-phone/out/release/*/libmadad_phone.so; do
             pages=$("$read" -lW "$so" | awk '/LOAD/ { print $NF }' | sort -u | tr '\n' ' ')
             echo "$so: $(stat -c %s "$so") bytes, $(gzip -9c "$so" | wc -c) packed, pages $pages"
@@ -216,15 +217,16 @@ jobs:
 
       - name: The virtual phone's library, the invented call, and the crates' own tests
         run: |
+          eval "$(grep -E '^(RUST|NDK)=' services/madad-phone/build.sh)" # the pinned tools
           services/madad-phone/build.sh --debug
           services/madad-phone/build.sh --here
           to="$RUNNER_TEMP/phone"; mkdir -p "$to"
           cp services/madad-phone/out/debug/x86_64/libmadad_phone.so services/madad-phone/out/here/call.answers services/madad-phone/tests/call.jsonl "$to/"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER
-          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=$(ls "$ANDROID_HOME"/ndk/28.2.13676358/toolchains/llvm/prebuilt/*/bin/x86_64-linux-android29-clang)
+          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=$(ls "$ANDROID_HOME"/ndk/"$NDK"/toolchains/llvm/prebuilt/*/bin/x86_64-linux-android29-clang)
           for crate in madad-record madad-core madad-phone; do
             features=(); [ "$crate" != madad-phone ] || features=(--features trial)
-            (cd "services/$crate" && cargo +1.99.1 test --locked --no-run --target x86_64-linux-android "${features[@]}" --message-format=json) |
+            (cd "services/$crate" && cargo "+$RUST" test --locked --no-run --target x86_64-linux-android "${features[@]}" --message-format=json) |
               jq -r 'select(.profile.test == true and .executable != null) | .executable' |
               while read -r test; do cp "$test" "$to/test-$crate-$(basename "$test")"; done
           done
