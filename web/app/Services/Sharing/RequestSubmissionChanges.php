@@ -36,7 +36,8 @@ final class RequestSubmissionChanges
     /**
      * Takes one part out to Trash: a recording as DELETE /api/sessions/{id} sends it; the message, a screenshot or a
      * document leaves the project's Files and stays with the submission, marked removed, until Trash's time is over
-     * (TempFileSweeper erases it then). A part already out stays as it is.
+     * (TempFileSweeper erases it then). A part already out stays as it is; one whose stored original is gone or cannot be
+     * read goes for good, as nothing of it can be put back.
      */
     public function removePart(RequestSubmission $submission, string $part, User $maker): void
     {
@@ -66,7 +67,14 @@ final class RequestSubmissionChanges
                 } elseif ($upload->removed_at === null) {
                     $file = $upload->client_file_id !== null ? ClientFile::query()->withoutGlobalScopes()->find($upload->client_file_id) : null;
                     if ($file instanceof ClientFile) {
-                        return $this->rehold($upload, $file, removed: true);
+                        $erase = $this->rehold($upload, $file, removed: true);
+                        if ($erase !== false) {
+                            return $erase;
+                        }
+                        $file->delete();
+                        $upload->forceFill(['client_file_id' => null, 'removed_at' => now()])->save();
+
+                        return $file->path;
                     }
                     $upload->forceFill(['removed_at' => now()])->save();
                 }
@@ -138,7 +146,8 @@ final class RequestSubmissionChanges
      * whole submission, its project and every part that is where it is; with them only those parts, and the submission
      * stays. Recordings change project; the message, screenshots and documents go to that project's Files (each the same
      * file, not read again) or back to the submission. A part in Trash is `409 part_removed`, checked before anything
-     * changes; a recording still being filed lands where the submission is.
+     * changes; a recording still being filed lands where the submission is. A file whose stored original is gone or cannot
+     * be read goes from project to project as it is, and stays in its project when the rest goes back to the submission.
      *
      * @param  list<string>|null  $partIds
      */
@@ -168,15 +177,21 @@ final class RequestSubmissionChanges
                         if ($place['session'] instanceof CaptureSession) {
                             $place['session']->forceFill(['client_id' => $to?->id])->save();
                         } elseif ($file instanceof ClientFile && $to !== null) {
-                            $erase[] = $this->rekey($file, $to);
-                            $written[] = $file->path;
+                            $old = $this->rekey($file, $to);
+                            if ($old !== false) {
+                                $erase[] = $old;
+                                $written[] = $file->path;
+                            }
                         } elseif ($file instanceof ClientFile && $id === RequestSubmissionView::MESSAGE_PART) {
                             $submission->forceFill(['message_file_id' => null])->save();
                             $file->delete();
                             $erase[] = $file->path;
                         } elseif ($file instanceof ClientFile) {
-                            $erase[] = $this->rehold($uploads[$id], $file, removed: false);
-                            $written[] = $uploads[$id]->path;
+                            $old = $this->rehold($uploads[$id], $file, removed: false);
+                            if ($old !== false) {
+                                $erase[] = $old;
+                                $written[] = $uploads[$id]->path;
+                            }
                         } elseif ($to !== null && ($id === RequestSubmissionView::MESSAGE_PART || $uploads[$id]->kind !== 'recording')) {
                             // Kept with the submission until now: filed into the project once this is saved.
                             $then[] = $id;
@@ -313,15 +328,9 @@ final class RequestSubmissionChanges
             if (! $now instanceof ClientFile || $upload?->client_file_id !== $file->id) {
                 return [$now === null, null];
             }
-            if (! $this->files->exists((string) $now->path)) {
-                return [false, null];
-            }
-            try {
-                return [true, $this->rehold($upload, $now, removed: false)];
-            } catch (RecordingUndecryptable) {
-                // Read whole before anything is written: nothing has changed yet.
-                return [false, null];
-            }
+            $old = $this->rehold($upload, $now, removed: false);
+
+            return $old === false ? [false, null] : [true, $old];
         });
         $this->files->erase($erase);
 
@@ -330,17 +339,14 @@ final class RequestSubmissionChanges
 
     /**
      * A file in a project back with its submission (taken out when [$removed]): its original kept again on the upload,
-     * the project's copy gone. Gives that copy's stored file, to erase once the hold ends.
+     * the project's copy gone. Gives that copy's stored file, to erase once the hold ends; false, and nothing changed,
+     * when it cannot be read (storedAgain).
      */
-    private function rehold(RequestUpload $upload, ClientFile $file, bool $removed): ?string
+    private function rehold(RequestUpload $upload, ClientFile $file, bool $removed): string|false|null
     {
         $held = self::freshKey('request-held/'.$upload->request_link_id, $upload->id);
-        $plain = RecordingFiles::tempPath('request');
-        try {
-            $this->files->decryptToFile((string) $file->path, $plain, $file->id);
-            $this->files->encryptInto($plain, $held, $upload->id);
-        } finally {
-            @unlink($plain);
+        if (! $this->storedAgain($file, $held, $upload->id)) {
+            return false;
         }
         $upload->forceFill(['path' => $held, 'client_file_id' => null, 'removed_at' => $removed ? now() : null])->save();
         $file->delete();
@@ -350,22 +356,38 @@ final class RequestSubmissionChanges
 
     /**
      * [$file] in [$to]'s Files: the same file (its id, words and readiness kept), stored again under that project. Gives
-     * the old stored file, to erase once the hold ends.
+     * the old stored file, to erase once the hold ends; false when it cannot be read (storedAgain): then only its row
+     * moves, with what was read from it, and what is stored stays where it is.
      */
-    private function rekey(ClientFile $file, Client $to): ?string
+    private function rekey(ClientFile $file, Client $to): string|false|null
     {
         $path = self::freshKey('client-files/'.$to->id, $file->id);
+        $old = $this->storedAgain($file, $path, $file->id) ? $file->path : false;
+        $file->forceFill(['client_id' => $to->id, ...($old === false ? [] : ['path' => $path])])->save();
+
+        return $old;
+    }
+
+    /**
+     * [$file]'s original stored once more as [$path], sealed for [$id]. False when the original is gone or cannot be read:
+     * it is read whole before anything is written, so nothing has changed then. A storage that does not answer throws.
+     */
+    private function storedAgain(ClientFile $file, string $path, string $id): bool
+    {
+        if (! $this->files->exists((string) $file->path)) {
+            return false;
+        }
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile((string) $file->path, $plain, $file->id);
-            $this->files->encryptInto($plain, $path, $file->id);
+            $this->files->encryptInto($plain, $path, $id);
+        } catch (RecordingUndecryptable) {
+            return false;
         } finally {
             @unlink($plain);
         }
-        $old = $file->path;
-        $file->forceFill(['client_id' => $to->id, 'path' => $path])->save();
 
-        return $old;
+        return true;
     }
 
     /**

@@ -5245,6 +5245,8 @@ html[lang='ur'] .el-auth-btn {
 .el-message :is(ul, ol) { padding-inline-start: 1.4em; }
 .el-message ul { list-style: disc; }
 .el-message ol { list-style: decimal; }
+/* An English list in a message on an Urdu page: its dots right before the words, not at the card's other side. */
+html[dir='rtl'] .el-message[dir='auto'] :is(ul, ol) { list-style-position: inside; }
 .el-message h2 { font-size: 20px; font-weight: 600; }
 .el-message h3 { font-size: 16px; font-weight: 600; }
 .el-message blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: var(--space-3); color: var(--text-muted); }
