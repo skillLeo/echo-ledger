@@ -3,7 +3,7 @@
 //     [--sizes=1440,1024] [--built=<folder>] [--no-frames]
 // The call goes on in one window (scripts/screens/madadFrame.html, window.madadTo). At each message about a doubt the places of all
 // lines, of their rows and of the strip are read just before it and just after it; the same with the lines scrolled up, and when the
-// button that asks for a line again comes and goes. The window speaks the language in the call's name. One table: moment, picture, what moved.
+// button that asks for a line again comes and goes; in Chromium axe-core reads the list while the button is seen. The window speaks the language in the call's name. One table: moment, picture, what moved.
 // The pictures of the same moments with every other check are made by madadFrameShots.mjs, which this script starts at the end
 // (--no-frames: not now; the pictures of the button are made always).
 import { build, preview } from "vite";
@@ -96,6 +96,16 @@ async function watch(browser, engine, theme, [width, height], call, up) {
   }
 }
 
+/** axe-core on one list while its button is seen: its name, its colours, what it stands in. One engine is enough for that. */
+async function axe(page, side) {
+  if (page.context().browser().browserType() !== chromium) return [];
+  if (!(await page.evaluate(() => "axe" in window))) await page.addScriptTag({ path: join(desktop, "node_modules/axe-core/axe.min.js") });
+  return page.evaluate(async (list) => {
+    const rules = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
+    return (await window.axe.run(document.querySelector(`.mdb-column[data-list=${list}]`), { runOnly: rules })).violations.map((v) => `${v.impact} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
+  }, side);
+}
+
 /** The button on the newest line that has one: seen when one points at the line, reached with the keyboard, and nothing moves. */
 async function button(page, name, moment, say, side) {
   const lines = page.locator(`.mdb-column[data-list=${side}] .mdw-line:has(.mdg-again)`);
@@ -131,6 +141,7 @@ async function button(page, name, moment, say, side) {
   });
   const picture = `${name}-button.png`;
   await page.screenshot({ path: join(out, picture) });
+  seen.push(...(await axe(page, side)));
   await page.mouse.move(2, 2);
   // The same line may have been asked a moment ago (the call goes by faster here): then it waits, as a person would have to.
   await line.locator(".mdg-again:not([aria-busy])").waitFor({ state: "attached", timeout: 10_000 });
