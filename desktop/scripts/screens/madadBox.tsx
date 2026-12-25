@@ -2,7 +2,7 @@
 //   madadBox.html?lang=en|ar|ur&theme=dark|light&layout=split|column|focus&letters=22…44&digits=local&rows=spoken|yours
 //     &me=<our user's name>
 // The script (scripts/madadBox.mjs) gives it the messages of a saved call through window.box and reads the measures.
-import React, { useState } from "react";
+import { useState } from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import { CaptionBox, type CaptionBoxProps } from "../../src/madad/captions/CaptionBox";
@@ -40,7 +40,7 @@ let give = (_: Partial<CaptionBoxProps>) => {};
 function Box() {
   const rows = params.get("rows");
   const [props, set] = useState<CaptionBoxProps>({
-    layout: pick("layout", ["split", "column", "focus"]), uiLang: lang, myName: params.get("me") ?? undefined, letters: Number(params.get("letters")) || undefined, digits: pick("digits", ["latin", "local"]),
+    layout: pick("layout", ["split", "column", "focus"]), uiLang: lang, myName: params.get("me") ?? undefined, letters: Number(params.get("letters")) || undefined, digits: pick<"latin" | "local">("digits", ["latin", "local"]),
     original: rows !== "yours", translation: rows !== "spoken",
   });
   give = (next) => set((now) => ({ ...now, ...next }));

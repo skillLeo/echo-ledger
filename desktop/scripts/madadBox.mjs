@@ -1,13 +1,15 @@
 // The caption box of the call window (flag md_window): pictures of it, and the measures that nothing in it jumps.
 //   node scripts/madadBox.mjs shots <outdir> --call=<saved call> --at=<ms>[,…] [--langs=en,ar,ur] [--layouts=split,column,focus]
 //   node scripts/madadBox.mjs calm  [--call=<saved call>[,…]] [--from=150000] [--seconds=30] [--speed=1] [--reading]
-//   node scripts/madadBox.mjs long  [--seconds=60]: three hours of made-up talk in that time, with the memory it takes
+//   node scripts/madadBox.mjs long  [--seconds=60]: three hours of made-up talk in that time, with the memory it takes and
+//     how many lines that left the page are still held by somebody
 // All: [--engines=webkit,chromium] [--themes=dark,light] [--size=1440x534] [--css=<styles to try>] [--name=<end of the
 // file names>]. A saved call is a .jsonl of the pretend call (its first line says what it is); without one the made-up
 // call of the store's tests is played. calm opens the window in the middle of the call, with more lines than the page
 // holds, plays on from there, and ends with 1 when a row came down or jumped, a word moved, or the box left the newest
 // words by itself. calm --one: one page after the other, for the times. calm --reading: the reader has scrolled up, so
 // nothing at all may move.
+import { execFileSync } from "node:child_process";
 import { createServer } from "vite";
 import { chromium, webkit } from "playwright";
 import { mkdir, readFile } from "node:fs/promises";
@@ -110,27 +112,49 @@ async function calm(engine, browser) {
   });
 }
 
-/** Only Chromium says how much memory a page takes. */
+/** The page processes of Playwright's own WebKit on this computer, with the MB each takes. */
+const webkitPages = () => new Map(execFileSync("ps", ["-axo", "pid=,rss=,command="], { encoding: "utf8", maxBuffer: 1 << 26 }).split("\n")
+  .filter((row) => /ms-playwright.*(WebContent|WebProcess)/.test(row)).map((row) => row.trim().split(/\s+/)).map(([pid, kb]) => [pid, Number(kb) / 1024]));
+
+/** Chromium says how much memory a page takes, WebKit only how much its process does. */
 async function long(engine, browser) {
   const seconds = Number(arg("seconds", "60")[0]);
+  const HOURS = 3;
+  const others = webkitPages();
   const page = await open(browser, engine, "lang=en&theme=dark&layout=split", {});
-  const lines = await page.evaluate(async ({ seconds }) => {
+  const [own, ...more] = [...webkitPages().keys()].filter((pid) => !others.has(pid));
+  if (engine === "webkit" && more.length) console.log("Another program has opened WebKit in the same moment: the MB may be its own.");
+  await page.evaluate((HOURS) => {
     const { box } = window;
-    const HOURS = 3;
-    const list = box.made({ minutes: HOURS * 60, facts: true });
-    const out = [];
-    box.push(list.filter((message) => message.at_ms <= 0));
-    for (let part = 0; part < HOURS * 6; part++) {
-      const [from, to] = [part * 600_000, (part + 1) * 600_000];
+    box.list = box.made({ minutes: HOURS * 60, facts: true });
+    box.push(box.list.filter((message) => message.at_ms <= 0));
+    // Every line that ever stood in the page, held by nothing here.
+    window.stood = [];
+    new MutationObserver((changes) => {
+      for (const { addedNodes } of changes) for (const node of addedNodes) if (node.nodeType === 1 && node.querySelector?.(".mdw-line, .mdw-big")) window.stood.push(new WeakRef(node));
+    }).observe(document.body, { childList: true, subtree: true });
+  }, HOURS);
+  for (let part = 0; part < HOURS * 6; part++) {
+    const said = await page.evaluate(async ({ part, speed }) => {
+      const { box } = window;
       box.busy.length = 0;
-      await box.play(list, from, to, (HOURS * 3600) / seconds);
-      window.gc?.();
+      await box.play(box.list, part * 600_000, (part + 1) * 600_000, speed);
       const busy = [...box.busy].sort((a, b) => a - b);
-      out.push(`${(part + 1) * 10} min: ${box.store.lists.all.ids().length} lines, ${document.querySelectorAll("*").length} elements, ${performance.memory ? `${(performance.memory.usedJSHeapSize / 1048576).toFixed(1)} MB, ` : ""}paint ms median ${busy[busy.length >> 1]?.toFixed(1)} longest ${busy[busy.length - 1]?.toFixed(1)}`);
+      return `${(part + 1) * 10} min: ${box.store.lists.all.ids().length} lines, ${document.querySelectorAll("*").length} elements, paint ms median ${busy[busy.length >> 1]?.toFixed(1)} longest ${busy[busy.length - 1]?.toFixed(1)}`;
+    }, { part, speed: (HOURS * 3600) / seconds });
+    if (part > 1 && part % 3 !== 2) continue;
+    let mb = Infinity;
+    for (let look = 0; look < 3; look++) {
+      await page.requestGC();
+      await page.waitForTimeout(700);
+      mb = Math.min(mb, (await page.evaluate(() => performance.memory?.usedJSHeapSize / 1048576)) || webkitPages().get(own));
     }
-    return out;
-  }, { seconds });
-  lines.filter((_, i) => i < 2 || i % 3 === 2).forEach((line) => console.log(`${engine} ${line}`));
+    const held = await page.evaluate(() => {
+      const there = window.stood.map((ref) => ref.deref()).filter(Boolean);
+      return `${there.filter((node) => !node.isConnected).length} of ${window.stood.length} lines that stood in the page are gone from it and still held`;
+    });
+    console.log(`${engine} ${said}, ${mb.toFixed(1)} MB, ${held}`);
+  }
   await page.close();
 }
 
