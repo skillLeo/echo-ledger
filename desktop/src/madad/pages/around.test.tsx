@@ -64,7 +64,7 @@ function open(lang: WindowLang = "en") {
           <>
             <header>{who.file?.name ?? "No file"}</header>
             <aside>{who.picker(() => {})}</aside>
-            <main>{after ? after.page("row") : over ? "the lines of the call" : <LiveBefore lang={lang} assistant="Madad" file={who.file} onPick={() => {}} onGone={who.forget} privacy="private" />}</main>
+            <main>{after ? after.page("row", <b>The way to the client</b>) : over ? "the lines of the call" : <LiveBefore lang={lang} assistant="Madad" file={who.file} onPick={() => {}} onGone={who.forget} privacy="private" />}</main>
           </>
         )}</AfterOf>
       )}</FileOf>
@@ -269,8 +269,13 @@ describe("the page after a call", () => {
     // The deal of an earlier call stands in the record too.
     await page.say({ state: "after" }, "c_1", { state: "none", items });
     expect(document.querySelector(".mdp-card")).toBeNull();
-    await page.say({ state: "after" }, "c_1", { state: "agreed", agreed_at: "2026-12-25T10:00:00+03:00", items });
+    // Nor does the deal with somebody else, whoever was picked meanwhile.
+    await page.say({ state: "after", file_id: "p-james" }, "c_1", { state: "agreed", agreed_at: "2026-12-25T10:00:00+03:00", file_id: "p-sara", items } as Agreed);
+    expect(document.querySelector(".mdp-card")).toBeNull();
+    expect(main(), "nothing to send").not.toContain("The way to the client");
+    await page.say({ state: "after", file_id: "p-james" }, "c_1", { state: "agreed", agreed_at: "2026-12-25T10:00:00+03:00", file_id: "p-james", items } as Agreed);
     expect(document.querySelector(".mdp-card[data-agreed]")!.textContent).toContain("5,000");
+    expect(main()).toContain("The way to the client");
   });
 
   it("says that a call was only read, or that it is not there any more", async () => {

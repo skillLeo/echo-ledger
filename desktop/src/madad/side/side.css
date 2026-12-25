@@ -16,7 +16,7 @@
 .mdx h2 { font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdx .mdx-foot { margin-block-start: auto; }
 /* In a low window the player would push what was said under the edge. The words are the proof, so they stand first. */
-.mdf[data-stacked] .mdx > .mdx-player { order: 1; }
+.mdf[data-stacked] .mdx > .mdx-player:not(:has(.mdx-headset)) { order: 1; }
 .mdf[data-stacked] .mdx > .mdx-foot { order: 2; }
 
 .mdx-head { display: flex; align-items: flex-start; gap: var(--el-space-8); }

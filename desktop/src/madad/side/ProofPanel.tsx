@@ -104,10 +104,13 @@ function PlayBar({ ms, lang, digits, quote, sound, reason, ask }: { ms: number; 
   useEffect(() => () => { if (last.current.playing !== null) last.current.sound?.onStop(); }, []);
   // The answer takes its own buttons away: the keyboard goes on at the button that plays.
   const [play, answered] = [useRef<HTMLButtonElement>(null), useRef(false)];
+  const question = useRef<HTMLDivElement>(null);
   const asks = Boolean(ask);
   useLayoutEffect(() => {
     if (!asks && answered.current && document.activeElement === document.body) play.current?.focus({ preventScroll: true });
     answered.current = false;
+    // In a low window its two answers would stand under the edge.
+    question.current?.scrollIntoView?.({ block: "nearest" });
   }, [asks]);
   const answer = (headset: boolean) => () => { answered.current = true; ask?.onAnswer(headset); };
   const played = playing === null || ms <= 0 ? 0 : Math.min(1, playing / ms);
@@ -123,7 +126,7 @@ function PlayBar({ ms, lang, digits, quote, sound, reason, ask }: { ms: number; 
       </div>
       {reason && !ask && <p id={why} className="mdx-quiet mdx-why"><Said own text={reason} lang={lang} /></p>}
       {ask && (
-        <div className="mdx-headset" role="group" aria-labelledby={why} aria-describedby={because}>
+        <div ref={question} className="mdx-headset" role="group" aria-labelledby={why} aria-describedby={because}>
           <p id={why}><Said own text={reason ?? ""} lang={lang} /></p>
           <p className="mdx-quiet"><bdi>{ask.device}</bdi></p>
           <p id={because} className="mdx-quiet"><Said own text={word("side.headsetWhy", lang)} lang={lang} /></p>

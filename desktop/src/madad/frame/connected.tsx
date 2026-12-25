@@ -4,6 +4,7 @@
 // button whose work is not connected says why.
 import { useLanguage } from "../../i18n";
 import { AdjustPanel, StripChoices, useCallTheme, useChoices } from "../adjust";
+import { SendCard } from "../agreed";
 import { CallLines, Guard, LiveCall } from "../live";
 import { AfterOf, calledName, FileOf, LiveBefore } from "../pages";
 import { SideOf } from "../side";
@@ -72,7 +73,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
             hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} level={onLevel && { now: call.state?.level ?? null, set: onLevel }} />}>
           {/* After the call its lines stay until the server has read it: a page that says "no next steps" before would not be true. */}
           {({ stacked, strip }, openPicker) => live.moment === "before" ? <LiveBefore lang={lang} assistant={assistant} oneColumn={stacked} file={who.file} onPick={openPicker} onGone={who.forget} privacy={forCards} />
-            : after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.crashedOften", lang)}</p>}>{after.page(strip)}</Guard>
+            : after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.crashedOften", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />)}</Guard>
             : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
         </FrameView>
         )}</SideOf>

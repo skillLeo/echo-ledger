@@ -29,6 +29,8 @@ export interface AfterProps {
   learned: Pick<LearnedCardsProps, "onAnswer"> | null;
   /** "Keep it there": the call goes to the file that others can see. */
   onKeep?: (id: number) => Promise<unknown>;
+  /** The way of the agreed card to the other side, in the place of the three buttons. */
+  send?: ReactNode;
 }
 
 /** One sentence in place of the page. */
@@ -68,7 +70,7 @@ function Keep({ lang, filing, onKeep, heading }: { lang: WindowLang; filing: Fil
   );
 }
 
-export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned, onKeep }: AfterProps) {
+export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned, onKeep, send }: AfterProps) {
   const id = useId();
   const next = useRef<HTMLHeadingElement>(null);
   const name = data.them?.name ?? word("before.they", lang);
@@ -111,11 +113,11 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
             {message && (
               <div className="mdp-message"><span className="mdp-quiet">{w("L.msgT", { name })}</span><span {...langProps(message.text.lang)}><Words lang={message.text.lang}>{message.text.text}</Words></span>{message.meaning && <span className="mdp-meaning" {...langProps(message.meaning.lang)}><Words lang={message.meaning.lang}>{message.meaning.text}</Words></span>}</div>
             )}
-            <div className="mdp-acts">
+            {card.state === "agreed" && send ? send : <div className="mdp-acts">
               <Act look="main" icon="chat" reason={built(onWhatsApp)} onPress={() => onWhatsApp?.()}>{w("L.wa")}</Act>
               <Act look="outlined" icon={copied ? "check" : undefined} reason={built(onCopy)} onPress={() => onCopy?.()}>{w(copied ? "after.copied" : "L.copy")}</Act>
               <Act look="outlined" reason={onEdit ? null : w("after.notYet")} onPress={() => onEdit?.()}>{w("L.edit")}</Act>
-            </div>
+            </div>}
           </>
         )}
         {learned && data.learned.length > 0 && <div className="mdp-learned-inside"><LearnedCards lang={lang} learned={data.learned} onAnswer={learned.onAnswer} /></div>}

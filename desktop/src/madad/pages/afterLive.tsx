@@ -35,7 +35,8 @@ export interface AfterNow {
   strip: (as: FrameSize["strip"]) => ReactNode;
   /** Whether anything stands in the strip. */
   hasStrip: boolean;
-  page: (as: FrameSize["strip"]) => ReactNode;
+  /** `send`: the way of the agreed card to the other side. */
+  page: (as: FrameSize["strip"], send?: ReactNode) => ReactNode;
 }
 
 /** Around the window: the page of the call that is over. Null: none is over, or nothing is known of it yet. */
@@ -55,8 +56,9 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
     return () => { here = false; };
   }, [of]);
   const { sides } = call.state ?? {};
-  // Without a read back of this call it is only what was agreed before it.
-  const card = useMemo(() => (call.agreed && call.agreed.state !== "none" && sides ? cardOf(call.agreed, sides.me.lang, sides.them.lang) : undefined), [call.agreed, sides]);
+  // Without a read back of this call it is only what was agreed before it, and the deal of one person is never on the page of another.
+  const isTheirs = call.agreed?.file_id === undefined || call.agreed.file_id === call.state?.file_id;
+  const card = useMemo(() => (call.agreed && call.agreed.state !== "none" && isTheirs && sides ? cardOf(call.agreed, sides.me.lang, sides.them.lang) : undefined), [call.agreed, isTheirs, sides]);
   if (gone) return children({ head: null, strip: () => null, hasStrip: false, page: () => <AfterGone lang={lang} /> });
   if (!data) return children(null);
   const shown: AfterData = { ...data, card: card ?? data.card };
@@ -67,9 +69,9 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
     head: hasStrip && <AfterStripHead lang={lang} assistant={assistant} data={shown} />,
     strip: (as) => <AfterStrip lang={lang} as={as} assistant={assistant} data={shown} onAnswer={onAnswer} />,
     hasStrip,
-    page: (as) => (
+    page: (as, send) => (
       <After lang={lang} assistant={assistant} data={shown} goal={privacy === "private" || !own ? own : word("side.privateOnly", lang)} onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null}
-        learned={as === "row" ? { onAnswer } : null} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
+        send={send} learned={as === "row" ? { onAnswer } : null} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
     ),
   });
 }

@@ -213,7 +213,8 @@ function wentText(went: CardToSend["went"], lang: WindowLang): string {
   }
 }
 
-export function SendCard({ card, lang, digits }: { card: CardToSend; lang: WindowLang; digits?: Digits }) {
+/** `isDrawn`: the card itself stands beside it already, so its picture does not stand there twice. */
+export function SendCard({ card, lang, digits, isDrawn }: { card: CardToSend; lang: WindowLang; digits?: Digits; isDrawn?: boolean }) {
   const { answer, busy, picture, reason } = card;
   const says = wentText(card.went, lang);
   const sent = answer?.state === "sent" || answer?.state === "yes";
@@ -225,7 +226,7 @@ export function SendCard({ card, lang, digits }: { card: CardToSend; lang: Windo
       {/* It stands before it says something, so a screen reader hears it. */}
       <p className="mdg-quiet mdg-went" role="status">{says && <Said text={says} lang={lang} own />}</p>
       {answer && <ClientAnswer answer={answer} lang={lang} digits={digits} onTakeBack={card.takeBack} />}
-      {picture !== undefined && <CardPicture picture={picture} lang={lang} />}
+      {!isDrawn && picture !== undefined && <CardPicture picture={picture} lang={lang} />}
     </section>
   );
 }
