@@ -89,6 +89,8 @@
    line and the newest source. All of it stands in the whole window. */
 .mdf[data-strip="stack"] .mds-in, .mds-over .mds-in { container: mdc-place / inline-size; }
 .mdf[data-strip="stack"] .mds-place { flex: none; }
+/* Words in the place of a card go on in a second line there, and never past the window. */
+.mdf[data-side] .mds-place > .mdf-hold { flex: 1; }
 .mdf[data-strip="stack"] .mds-in .mdc { --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
 .mdf[data-strip="stack"] .mds-in .mdc-body { gap: var(--el-space-4); }
 .mdf[data-strip="stack"] .mds-in .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.4; }

@@ -82,6 +82,12 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
     expect(new Set(versions).size, "one version in all of them").toBe(1);
     expect(pinned.find((step) => step.name === "desktop-windows.yml")?.toolchain).toMatch(/-\$\{\{ matrix\.target \}\}$/);
   });
+
+  it("the Linux run is as strict in the core's form as the Mac and Windows builds, which stop on it only after all their tests", () => {
+    for (const name of ["desktop-mac.yml", "desktop-windows.yml", "desktop-tests.yml"]) {
+      expect(read(`workflows/${name}`), name).toMatch(/cargo clippy [^\n]*--all-targets[^\n]* -- -D warnings/);
+    }
+  });
 });
 
 describe("no checkout leaves the job token on disk (SN-05)", () => {
@@ -818,7 +824,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     for (const line of ["for try in 1 2 3; do", "sudo timeout 150 "]) expect(script).toContain(line);
     for (const name of workflows) {
       for (const step of steps(read(`workflows/${name}`)).filter((s) => /apt-(get|install)/.test(s.text))) {
-        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w .-]+(\n|$)/);
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w .+-]+(\n|$)/);
         expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}timeout-minutes: 10\n/);
       }
     }
