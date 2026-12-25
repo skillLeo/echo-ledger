@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptKind;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\Activity;
 use App\Filament\Pages\Help;
@@ -12,12 +13,14 @@ use App\Filament\Pages\Upgrade\SendReceipt;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
+use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Livewire\ActivityBell;
 use App\Livewire\Shell\Sidebar;
 use App\Models\AssistPrep;
 use App\Models\AssistPrepItem;
+use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
@@ -27,12 +30,15 @@ use App\Models\DevicePairingCode;
 use App\Models\FilingRule;
 use App\Models\Passkey;
 use App\Models\SentItem;
+use App\Models\Transcript;
 use App\Models\UpgradeRequest;
 use App\Models\UpgradeRequestProof;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
+use App\Services\Accounts\WebProof;
 use App\Services\ActivityFeed;
 use App\Services\Entitlements\UpgradeRequests;
+use App\Services\InterfaceFlags;
 use App\Services\Library\SavedViews;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\Routing\UrlRoutable;
@@ -66,6 +72,10 @@ const SEC_CONSOLE_ID_METHODS = [
     EditProfile::class.'::removeDevice' => 'account',
     EditProfile::class.'::removePasskey' => 'account',
     EditProfile::class.'::signOutBrowser' => 'account',
+    EditProfile::class.'::setCallRuleAction' => 'account',
+    EditProfile::class.'::removeCallRule' => 'account',
+    EditProfile::class.'::sidebarMove' => 'the name of an item of the person\'s own sidebar (a fixed list), nobody\'s record',
+    EditProfile::class.'::sidebarShow' => 'the name of an item of the person\'s own sidebar (a fixed list), nobody\'s record',
     EditProfile::class.'::disconnectApp' => 'tests/Feature/Connector/ConnectedAppsTest.php: disconnects one app only, and only the person\'s own',
     Activity::class.'::markRead' => 'activity',
     Help::class.'::open' => 'a guide of the server-wide help catalogue (Guides::find), nobody\'s data',
@@ -89,12 +99,17 @@ const SEC_CONSOLE_ID_METHODS = [
     ViewCaptureSession::class.'::stopSharing' => 'recording',
     ViewCaptureSession::class.'::pickEngine' => 'recording',
     ViewCaptureSession::class.'::useEngineRun' => 'recording',
+    ViewCaptureSession::class.'::useTranscriptVersion' => 'recording',
     ViewCaptureSession::class.'::whatsAppLink' => 'recording',
     ViewClient::class.'::dropRecordings' => 'project',
     ViewClient::class.'::removeMemory' => 'project',
     ViewClient::class.'::togglePinMemory' => 'project',
     ViewClient::class.'::removeRule' => 'project',
+    ViewClient::class.'::retryViews' => 'project',
+    ViewClient::class.'::saveLook' => 'a colour\'s name of a fixed list (Looks::COLOR_TOKENS), for the project the page shows',
     ViewClient::class.'::stopSharing' => 'project',
+    ViewClient::class.'::togglePin' => 'project',
+    ListClients::class.'::objectAction' => 'projects',
     Sidebar::class.'::dropRecordings' => 'sidebar',
     Sidebar::class.'::moveView' => 'sidebar',
     Sidebar::class.'::orderViews' => 'sidebar',
@@ -125,7 +140,9 @@ function secTakesRecord(ReflectionParameter $parameter): bool
 
 /**
  * isoWorld() and what the console pages need on top: A's own project, prep and upgrade request to open the pages on,
- * and B's project memory, filing rule, file, notice, browser session, signed-out device and a sent item of B's.
+ * B's project memory, filing rule, file, notice, browser session, signed-out device, earlier version of a transcript and
+ * a sent item of B's, and what A calls the same methods with: a signed-out device, a call rule and an earlier version of
+ * A's own. A has just proved who they are, so no call stops at "Confirm it's you".
  *
  * @return array<string, mixed>
  */
@@ -152,6 +169,16 @@ function secConsoleWorld(bool $sameWorkspace): array
         'capture_session_id' => $b['session']->id, 'title' => 'BOB-SECRET-TITLE sent to A', 'sent_at' => now()]));
     $b['bobViewId'] = (string) $b['bobView']['id'];
     $b['bobOldDevice'] = Fx::device($b['bob'], ['name' => 'BOB-SECRET-DEVICE old', 'signed_out_at' => now()->subDay(), 'signed_out_by' => 'self']);
+    $b['bobEarlier'] = Fx::transcript($b['session'], 'BOBSECRETTRANSCRIPT earlier', TranscriptKind::Previous);
+
+    $b['aliceOldDevice'] = Fx::device($alice, ['name' => 'Alice old phone', 'signed_out_at' => now()->subDay(), 'signed_out_by' => 'self']);
+    $b['aliceRule'] = CallRule::query()->create(['user_id' => $alice->id, 'kind' => 'source', 'match_key' => 'zoom', 'source_app' => 'zoom', 'action' => 'ask']);
+    Fx::transcript($b['aliceSession'], 'Alice said this');
+    $b['aliceEarlier'] = Fx::transcript($b['aliceSession'], 'Alice said this earlier', TranscriptKind::Previous);
+    // The redesigned Projects on for everyone: the cards of All projects have their menu only there.
+    foreach ([...InterfaceFlags::UI_V2, InterfaceFlags::PROJECTS_V2] as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
 
     app(ActivityFeed::class)->post($b['bob'], 'transcript_ready', 'BOB-SECRET-TITLE is ready', 'BOBSECRETNOTE', $b['session'], 'heroicon-o-check-circle');
     $b['bobNotice'] = (string) $b['bob']->notifications()->latest()->value('id');
@@ -173,6 +200,7 @@ function secConsoleWorld(bool $sameWorkspace): array
 
     test()->actingAs($alice, 'web');
     Filament::setCurrentPanel('app');
+    WebProof::remember();
 
     return $b;
 }
@@ -225,6 +253,7 @@ function secBobUntouched(array $b): array
         $checks = [
             'device signed out' => Device::query()->find($b['device']->id)?->signed_out_at === null,
             'pairing code for a device' => DevicePairingCode::query()->whereIn('bound_device_id', [$b['device']->id, $b['bobOldDevice']->id])->doesntExist(),
+            'call rule' => CallRule::query()->find($b['bobRule']->id)?->action === 'dont_record',
             'passkey' => Passkey::query()->find($b['bobPasskey']->id) !== null,
             'browser session' => DB::table('sessions')->where('id', $b['bobBrowser'])->exists(),
             'notice read' => $b['bob']->notifications()->whereKey($b['bobNotice'])->value('read_at') === null,
@@ -236,7 +265,8 @@ function secBobUntouched(array $b): array
             'recording pinned' => ! (bool) CaptureSession::query()->find($b['session']->id)?->pinned,
             'recording moved' => CaptureSession::query()->find($b['session']->id)?->client_id === $b['client']->id,
             'recording title' => CaptureSession::query()->find($b['session']->id)?->title === 'BOB-SECRET-TITLE',
-            'transcript' => str_contains((string) $b['transcript']->fresh()?->text, 'BOBSECRETTRANSCRIPT'),
+            'transcript' => str_contains((string) $b['transcript']->fresh()?->text, 'BOBSECRETTRANSCRIPT') && $b['transcript']->fresh()?->kind === TranscriptKind::Final,
+            'earlier version' => $b['bobEarlier']->fresh()?->kind === TranscriptKind::Previous,
             'project' => Client::query()->find($b['client']->id)?->name === 'BOB-SECRET-CLIENT',
             'project pinned' => ! (bool) Client::query()->find($b['client']->id)?->pinned,
             'project archived' => Client::query()->find($b['client']->id)?->archived_at === null,
@@ -293,9 +323,15 @@ it('never lets a person change or see another person\'s items through a console 
     $html['account removePasskey action'] = secRunAction(EditProfile::class, ['subpage' => 'security'], 'removePasskey', ['passkey' => $b['bobPasskey']->id]);
     $html['account signOutBrowser action'] = secRunAction(EditProfile::class, ['subpage' => 'security'], 'signOutBrowser', ['browser' => $b['bobBrowser']]);
 
-    // Devices: a sign-in code for B's signed-out device (and B's signed-in one).
-    foreach ([$b['bobOldDevice']->id, $b['device']->id] as $id) {
-        $html["devices signInAgainForm {$id}"] = secCall(ListDevices::class, [], 'signInAgainForm', [$id]);
+    // Settings › Calls: B's rule about a person B calls.
+    $html['account setCallRuleAction'] = secCall(EditProfile::class, ['subpage' => 'calls'], 'setCallRuleAction', [(string) $b['bobRule']->id, 'always_audio']);
+    $html['account removeCallRule'] = secCall(EditProfile::class, ['subpage' => 'calls'], 'removeCallRule', [(string) $b['bobRule']->id]);
+
+    // Devices: a sign-in code for B's signed-out device (and B's signed-in one). An owner's list shows the whole team's
+    // devices by design, so in A's own team only what the call adds to the page or returns counts.
+    $listed = $sameWorkspace ? isoLeaks(Livewire::test(ListDevices::class)->html(), $b) : [];
+    foreach (['signed out' => $b['bobOldDevice']->id, 'signed in' => $b['device']->id] as $which => $id) {
+        $html["devices signInAgainForm {$which}"] = secCall(ListDevices::class, [], 'signInAgainForm', [$id]);
     }
 
     // The bell and Activity: B's notice.
@@ -341,6 +377,7 @@ it('never lets a person change or see another person\'s items through a console 
     $html['recording stopSharing'] = secCall(ViewCaptureSession::class, $mine, 'stopSharing', [$b['sent']->id]);
     $html['recording pickEngine'] = secCall(ViewCaptureSession::class, $mine, 'pickEngine', [$b['transcript']->id]);
     $html['recording useEngineRun'] = secCall(ViewCaptureSession::class, $mine, 'useEngineRun', [$b['transcript']->id]);
+    $html['recording useTranscriptVersion'] = secCall(ViewCaptureSession::class, $mine, 'useTranscriptVersion', [$b['bobEarlier']->id]);
     $html['recording whatsAppLink'] = secCall(ViewCaptureSession::class, $mine, 'whatsAppLink', [$s, null]);
 
     // A's own project page, with B's ids.
@@ -349,7 +386,14 @@ it('never lets a person change or see another person\'s items through a console 
     $html['project togglePinMemory'] = secCall(ViewClient::class, $myProject, 'togglePinMemory', [$b['bobMemory']->id]);
     $html['project removeRule'] = secCall(ViewClient::class, $myProject, 'removeRule', [$b['bobFilingRule']->id]);
     $html['project stopSharing'] = secCall(ViewClient::class, $myProject, 'stopSharing', [$b['sent']->id]);
+    $html['project togglePin'] = secCall(ViewClient::class, $myProject, 'togglePin', [$s]);
+    $html['project retryViews'] = secCall(ViewClient::class, $myProject, 'retryViews', [$s]);
     $html['project removeFile action'] = secRunAction(ViewClient::class, $myProject, 'removeFile', ['file' => $b['bobFile']->id]);
+
+    // All projects: B's project through each pick of a card's menu.
+    foreach (ListClients::OBJECT_ACTIONS['project'] as $action) {
+        $html["projects {$action}"] = secCall(ListClients::class, [], 'objectAction', ['project', $action, (string) $b['client']->id, null]);
+    }
 
     // The sidebar: B's project, view and label, through the menu and straight through the actions' arguments.
     foreach (['project.pin', 'project.archive', 'project.rename', 'project.delete'] as $action) {
@@ -370,13 +414,16 @@ it('never lets a person change or see another person\'s items through a console 
 
     $leaks = [];
     foreach ($html as $case => $page) {
-        if (($found = isoLeaks($page, $b)) !== []) {
+        $found = array_diff(isoLeaks($page, $b), str_starts_with($case, 'devices ') ? $listed : []);
+        if ($found !== []) {
             $leaks[] = $case.': '.implode(', ', $found);
         }
     }
 
     expect(secBobUntouched($b))->toBe([])
         ->and($leaks)->toBe([])
+        // Refused before a code is made, not only without words of B's.
+        ->and([$html['devices signInAgainForm signed out'], $html['devices signInAgainForm signed in']])->toBe(['', ''])
         ->and(unscoped(fn () => CaptureSession::query()->find($b['aliceSession']->id)?->client_id))->toBeNull()
         ->and(unscoped(fn () => AssistPrepItem::query()->where('assist_prep_id', $b['alicePrep']->id)->where('text', 'like', '%BOB-SECRET%')->exists()))->toBeFalse()
         ->and(unscoped(fn () => DB::table('session_labels')->where('capture_session_id', $b['session']->id)->pluck('label')->all()))->toBe(['bobsecretlabel']);
@@ -384,3 +431,24 @@ it('never lets a person change or see another person\'s items through a console 
     'B in another workspace' => [false],
     'B a member of A\'s own team' => [true],
 ]);
+
+it('does what the same calls ask for with the person\'s own ids, so that the cases above reach what they test', function () {
+    $b = secConsoleWorld(false);
+    $s = $b['aliceSession'];
+
+    $code = secCall(ListDevices::class, [], 'signInAgainForm', [$b['aliceOldDevice']->id]);
+    secCall(EditProfile::class, ['subpage' => 'calls'], 'setCallRuleAction', [(string) $b['aliceRule']->id, 'always_audio']);
+    $rule = $b['aliceRule']->fresh()?->action;
+    secCall(EditProfile::class, ['subpage' => 'calls'], 'removeCallRule', [(string) $b['aliceRule']->id]);
+    secCall(ViewCaptureSession::class, ['record' => $s->id], 'useTranscriptVersion', [$b['aliceEarlier']->id]);
+    secCall(ViewClient::class, ['record' => $b['aliceClient']->id], 'togglePin', [$s->id]);
+    secCall(ListClients::class, [], 'objectAction', ['project', 'project.pin', (string) $b['aliceClient']->id, null]);
+
+    expect($code)->toContain('"pairing"')
+        ->and(unscoped(fn () => DevicePairingCode::query()->where('bound_device_id', $b['aliceOldDevice']->id)->count()))->toBe(1)
+        ->and($rule)->toBe('always_audio')
+        ->and($b['aliceRule']->fresh())->toBeNull()
+        ->and(unscoped(fn () => Transcript::query()->find($b['aliceEarlier']->id)?->kind))->toBe(TranscriptKind::Final)
+        ->and((bool) unscoped(fn () => CaptureSession::query()->find($s->id)?->pinned))->toBeTrue()
+        ->and((bool) unscoped(fn () => Client::query()->find($b['aliceClient']->id)?->pinned))->toBeTrue();
+});
