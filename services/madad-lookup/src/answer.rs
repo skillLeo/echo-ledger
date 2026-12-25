@@ -221,7 +221,8 @@ fn page(said: &str, cited: &str, result: &J, search: &Search) -> Option<Page> {
     let address = Address::read(result["url"].as_str()?)?;
     let cited = clean(cited)?;
     let title = clean(result["title"].as_str()?)?;
-    if !harmless(&cited, &address) || !harmless(&title, &address) || title.is_empty() {
+    let about_title = Text::read(&title);
+    if !harmless(&cited, &address) || !harmless(&title, &address) || title.is_empty() || too_many_digits(&title, &about_title.facts) {
         return None;
     }
     if search.subject == table.exchange && !fresh(result["page_age"].as_str()?, search.today) {
@@ -230,7 +231,7 @@ fn page(said: &str, cited: &str, result: &J, search: &Search) -> Option<Page> {
     let country = &table.countries[search.country];
     let official = country.sites.iter().any(|site| address.under(site));
     let at_home = official || country.ends.iter().any(|end| address.host.ends_with(end.as_str()));
-    let about = About { title: Text::read(&title), at_home, search };
+    let about = About { title: about_title, at_home, search };
     let said = Text::read(said);
 
     let mut found: Vec<(Value, Bound, String)> = Vec::new();
@@ -244,6 +245,9 @@ fn page(said: &str, cited: &str, result: &J, search: &Search) -> Option<Page> {
         }
     }
     let [(value, bound, quote)] = <[_; 1]>::try_from(found).ok()?;
+    if too_many_digits(&quote, &Text::read(&quote).facts) {
+        return None;
+    }
     let subject = &table.subjects[search.subject];
     Some(Page {
         owner: address.owner(),
@@ -571,7 +575,7 @@ fn plain(page: &str, from: &Address) -> bool {
         return false;
     }
     let text = Text::read(page);
-    if names_a_site(&small, from) || has_number_to_call(page, &text.facts) {
+    if names_a_site(page, from) || has_number_to_call(page, &text.facts) {
         return false;
     }
 
@@ -589,41 +593,91 @@ fn plain(page: &str, from: &Address) -> bool {
     })
 }
 
-/// "t.me/pay", "zatca-refund.com": a letter or a digit, a dot and two letters, without a space. The page's own site may be
-/// named, but not a place on it.
-fn names_a_site(small: &str, from: &Address) -> bool {
-    let chars: Vec<char> = small.chars().collect();
+/// What may stand between two Latin words without a space, beside letters. Anything else can be taken for a dot.
+const BETWEEN: &str = " \n-'\u{2018}\u{2019}/&+,:;()\"\u{201c}\u{201d}\u{2013}\u{2014}_|!?%=*#$€£";
+
+/// "t.me/pay", "zatca-refund.com": a letter or a digit, a dot (or a sign that looks like one) and two letters, without a
+/// space. The page's own site may be named, but not a place on it.
+fn names_a_site(page: &str, from: &Address) -> bool {
+    let chars: Vec<char> = page.chars().collect();
     let part = |c: &char| c.is_alphanumeric() || matches!(c, '-' | '.');
-    (1..chars.len().saturating_sub(2)).any(|dot| {
-        if chars[dot] != '.' || !chars[dot - 1].is_alphanumeric() || !chars[dot + 1].is_alphabetic() || !chars[dot + 2].is_alphabetic() {
+    (1..chars.len().saturating_sub(2)).any(|n| {
+        let (before, sign, after) = (chars[n - 1], chars[n], &chars[n + 1..n + 3]);
+        if sign != '.' {
+            let latin_letter = sign.is_alphanumeric() && sign < '\u{180}';
+            return before.is_ascii_alphanumeric() && after.iter().all(char::is_ascii_alphabetic) && !latin_letter && !BETWEEN.contains(sign);
+        }
+        if !before.is_alphanumeric() || !after.iter().all(|c| c.is_alphabetic()) {
             return false;
         }
-        let start = dot - chars[..dot].iter().rev().take_while(|c| part(c)).count();
-        let end = dot + chars[dot..].iter().take_while(|c| part(c)).count();
-        let name: String = chars[start..end].iter().collect();
+        let start = n - chars[..n].iter().rev().take_while(|c| part(c)).count();
+        let end = n + chars[n..].iter().take_while(|c| part(c)).count();
+        let name = chars[start..end].iter().collect::<String>().to_lowercase();
         !from.under(name.trim_matches('.')) || chars.get(end) == Some(&'/')
     })
 }
 
-/// Seven digits or more with no letter between them. Days, times and amounts are none, but only when there is nothing
-/// else beside them: "050 123 4567 riyals" is a phone number with a word behind it.
+/// For each digit of a text whether it belongs to something that is surely no phone number: a date, a time, a percent, a
+/// year, a rate ("278.45"). `amounts`: also an amount of at most seven digits.
+fn known_digits(page: &str, facts: &[Fact], amounts: bool) -> Vec<bool> {
+    let chars: Vec<char> = page.chars().collect();
+    let digit = |n: usize| chars.get(n).and_then(|c| text::digit_value(*c));
+    let mut known = vec![false; chars.len()];
+    for fact in facts {
+        let place = fact.start.max(0) as usize..(fact.end.max(0) as usize).min(chars.len());
+        let count = place.clone().filter(|n| digit(*n).is_some()).count();
+        let sure = match fact.kind.as_str() {
+            "date" => count <= 8,
+            "time" | "percent" => count <= 5,
+            "amount" => amounts && count <= 7 || is_rate(&chars[place.clone()]),
+            _ => false,
+        };
+        if sure {
+            place.for_each(|n| known[n] = true);
+        }
+    }
+    for n in 0..chars.len() {
+        let year = (n..n + 4).try_fold(0, |year, n| Some(year * 10 + digit(n)?));
+        if year.is_some_and(|y| (1990..=2035).contains(&y)) && digit(n + 4).is_none() && (n == 0 || digit(n - 1).is_none()) {
+            known[n..n + 4].fill(true);
+        }
+    }
+    known
+}
+
+/// "278.45 PKR": up to four digits, a point and up to four more.
+fn is_rate(amount: &[char]) -> bool {
+    let number: Vec<char> = amount.iter().copied().filter(|c| text::digit_value(*c).is_some() || matches!(c, '.' | '٫' | ',')).collect();
+    let mut parts = number.split(|c| matches!(c, '.' | '٫'));
+    let short = |part: Option<&[char]>| part.is_some_and(|p| (1..=4).contains(&p.len()) && !p.contains(&','));
+    short(parts.next()) && short(parts.next()) && parts.next().is_none()
+}
+
+/// Seven digits or more without a word between them. What is surely something else does not count, but only when there is
+/// nothing more beside it: "050 123 4567 riyals" is a phone number with a word behind it.
 fn has_number_to_call(page: &str, facts: &[Fact]) -> bool {
-    let known = |n: i64| {
-        facts.iter().any(|f| matches!(f.kind.as_str(), "date" | "time" | "percent" | "amount") && f.start <= n && n < f.end)
-    };
-    let (mut all, mut free) = (0, 0);
-    for (n, c) in page.chars().enumerate() {
+    let known = known_digits(page, facts, true);
+    let (mut all, mut free, mut letters) = (0, 0, 0);
+    for (c, known) in page.chars().zip(known) {
+        // A mark, a long stroke or one letter alone is no word.
+        letters = if c.is_alphabetic() && c != 'ـ' && !text::is_mark(c) { letters + 1 } else { 0 };
+        if letters == 2 {
+            (all, free) = (0, 0);
+        }
         if text::digit_value(c).is_some() {
-            all += 1;
-            free += i32::from(!known(n as i64));
+            (all, free) = (all + 1, free + i32::from(!known));
             if all >= 7 && free > 0 {
                 return true;
             }
-        } else if c.is_alphabetic() || c == '\n' {
-            (all, free) = (0, 0);
         }
     }
     false
+}
+
+/// For what is shown: seven digits or more in the whole sentence or title, whatever stands between them.
+fn too_many_digits(shown: &str, facts: &[Fact]) -> bool {
+    let known = known_digits(shown, facts, false);
+    shown.chars().zip(known).filter(|(c, known)| text::digit_value(*c).is_some() && !known).count() >= 7
 }
 
 /// None for a text that is too long to be one sentence or one title.
