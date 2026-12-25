@@ -5279,6 +5279,9 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
 .el-message > :last-child { margin-bottom: 0; }
 .el-message :is(p, ul, ol, blockquote, table, h2, h3) { margin: 0 0 var(--space-2); }
 .el-message :is(ul, ol) { padding-inline-start: 1.4em; }
+/* An item's or a cell's words stand at its number or edge, also when they read the other way. */
+.el-message :is(li, td, th)[dir='rtl'] > p { text-align: right; }
+.el-message :is(ul, ol, table):not([dir='rtl']) :is(li, td, th):not([dir='rtl']) > p { text-align: left; }
 .el-message ul { list-style: disc; }
 .el-message ol { list-style: decimal; }
 .el-message h2 { font-size: 20px; font-weight: 600; }
@@ -5286,6 +5289,7 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
 .el-message blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: var(--space-3); color: var(--text-muted); }
 .el-message a { color: var(--accent); text-decoration: underline; }
 .el-message table { border-collapse: collapse; }
+.el-message table[dir='rtl'] { margin-left: auto; }
 .el-message :is(td, th) { border: 1px solid var(--border); padding: 4px 8px; text-align: start; }
 .el-message [data-size="small"] { font-size: 12px; }
 .el-message [data-size="large"] { font-size: 16px; }
