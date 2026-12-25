@@ -11,6 +11,7 @@ use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\NavFrame;
 use App\Filament\Support\NewProjectV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
@@ -27,6 +28,7 @@ use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
 use App\Services\Projects\ProjectTree;
 use App\Services\RetentionPolicy;
+use App\Services\Sidebar\SidebarLayout;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use Filament\Actions\Action;
@@ -464,6 +466,92 @@ class Sidebar extends FilamentSidebar
         $view = collect(app(SavedViews::class)->index((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId()))->firstWhere('id', $id);
 
         return is_array($view) ? (string) $view['name'] : '';
+    }
+
+    /**
+     * Since 2.0.0-cg: Customize mode's Done on the rail (filament.v2.sidebar-custom): the person's order and hidden items
+     * as one change, then "Sidebar saved" with Undo for 6 seconds. Only while their own sidebar is on (sidebar_custom).
+     *
+     * @param  array<mixed>  $order
+     * @param  array<mixed>  $hidden
+     */
+    public function saveSidebar(array $order, array $hidden): void
+    {
+        $before = NavFrame::sidebar();
+        if ($before === null || ! $this->changeSidebar(['order' => $order, 'hidden' => $hidden])) {
+            return;
+        }
+        Notification::make()->title(__('Sidebar saved'))->duration(6000)->success()
+            ->actions([Action::make('undo')->label(__('Undo'))->link()->dispatch('el-sidebar-undo', ['order' => $before['order'], 'hidden' => $before['hidden']])->close()])
+            ->send();
+    }
+
+    /**
+     * Since 2.0.0-cg: Undo after Done puts back the order and hidden items from before, as one change.
+     *
+     * @param  array<mixed>  $order
+     * @param  array<mixed>  $hidden
+     */
+    public function undoSidebar(array $order, array $hidden): void
+    {
+        if (NavFrame::sidebar() !== null) {
+            $this->changeSidebar(['order' => $order, 'hidden' => $hidden]);
+        }
+    }
+
+    /** Since 2.0.0-cg: Customize mode's Reset: asks, then the original order with every item shown (one change). */
+    public function resetSidebarAction(): Action
+    {
+        return Action::make('resetSidebar')
+            ->requiresConfirmation()
+            ->modalHeading(__('Put the sidebar back to the original order and show all items?'))
+            ->modalDescription(null)
+            ->modalSubmitActionLabel(__('Reset'))
+            ->visible(fn (): bool => NavFrame::sidebar() !== null)
+            ->action(function (): void {
+                if ($this->changeSidebar(['reset' => true])) {
+                    Notification::make()->title(__('The sidebar is back to the original order, with every item shown.'))->success()->send();
+                }
+            });
+    }
+
+    /**
+     * Since 2.0.0-cg: Undo after Done (el-sidebar-undo) and a change from Settings (el-sidebar-changed), heard only while
+     * the person's own sidebar is on, so every other page's sidebar is as before.
+     *
+     * @return array<string, string>
+     */
+    protected function getListeners(): array
+    {
+        return [...parent::getListeners(), ...(ConsoleV2::frame() && NavFrame::sidebar() !== null ? ['el-sidebar-undo' => 'undoSidebar', 'el-sidebar-changed' => 'sidebarChanged'] : [])];
+    }
+
+    /** Since 2.0.0-cg: Settings › Appearance › Sidebar changed it: the rail is drawn again from what was kept. */
+    public function sidebarChanged(): void
+    {
+        NavFrame::forgetSidebar();
+    }
+
+    /**
+     * One change of the person's sidebar; Customize mode ends either way and the rail is drawn again from what is kept.
+     *
+     * @param  array<string, mixed>  $change
+     */
+    private function changeSidebar(array $change): bool
+    {
+        $user = auth()->user();
+        abort_unless($user instanceof User, 403);
+        try {
+            app(SidebarLayout::class)->update($user, CurrentWorkspace::id(), $change);
+            $kept = true;
+        } catch (ApiError) {
+            Notification::make()->title(__("Couldn't save the sidebar. Try again."))->warning()->send();
+            $kept = false;
+        }
+        NavFrame::forgetSidebar();
+        $this->dispatch('el-sidebar-saved');
+
+        return $kept;
     }
 
     /** A choice made in the sidebar (its width, the rail, a group opened, the style); nothing is drawn again. */

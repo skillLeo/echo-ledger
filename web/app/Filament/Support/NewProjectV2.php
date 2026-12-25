@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Models\Client;
 use App\Services\Projects\FilingRules;
+use App\Services\Projects\ProjectLooks as Looks;
 use App\Services\Projects\ProjectTree;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -15,15 +16,14 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\View;
 use Filament\Support\Icons\Heroicon;
 
 /**
  * New project in the redesigned Projects (projects_v2, PROJECTS_REDESIGN.md 4; the desktop's NewProjectDialog.tsx): its
- * name, with its mark drawn as it is typed (its initials on the colour its name gives it), and the calls to file into it
- * from a contact (a filing rule). Create project always looks ready: with no name, the field says so. Then the project's
- * Overview opens, with its three first steps. Its own colour and the line on what it is come with the server's project
- * looks. The Projects panel's + (App\Livewire\Shell\Sidebar) and All projects open the same dialog.
+ * name, with its mark drawn as it is typed (its initials on the colour its name gives it, until one is picked), its
+ * colour, one line on what it is, and the calls to file into it from a contact (a filing rule). Create project always
+ * looks ready: with no name, the field says so. Then the project's Overview opens, with its three first steps. The
+ * Projects panel's + (App\Livewire\Shell\Sidebar) and All projects open the same dialog.
  */
 final class NewProjectV2
 {
@@ -51,8 +51,13 @@ final class NewProjectV2
                             $fail(__($clash));
                         }
                     }),
-                View::make('filament.clients.new-project-mark')
-                    ->viewData(fn (Get $get): array => ['name' => trim((string) $get('name')) !== '' ? trim((string) $get('name')) : __('New project')]),
+                // Its mark as it is typed, on the colour its name gives it until one is picked (the desktop's dialog).
+                ProjectLookField::make('color_token')->label(__('Colour'))
+                    ->projectName(fn (Get $get): string => trim((string) $get('name')) !== '' ? trim((string) $get('name')) : __('New project')),
+                // One line, cleaned as the API keeps it (ProjectLooks::description), so at most 140 once cleaned.
+                TextInput::make('description')->label(__('What is this project?'))->helperText(__('One line, if you like.'))
+                    ->maxLength(Looks::DESCRIPTION_MAX)->extraInputAttributes(['dir' => 'auto', 'data-new-project-description' => true])
+                    ->dehydrateStateUsing(fn (mixed $state): ?string => Looks::description($state)),
                 TextInput::make('from')->label(__('Auto-file calls from'))->maxLength(120)->placeholder('+92 300 1234567')
                     ->helperText(__("A contact's number or email: their calls go into this project by themselves."))
                     ->extraInputAttributes(['dir' => 'ltr', 'data-new-project-from' => true])
@@ -73,10 +78,12 @@ final class NewProjectV2
                 $name = trim((string) $data['name']);
                 try {
                     // With the other changes of the workspace's projects waiting, checked again where it lands (as POST /api/clients).
-                    $project = app(ProjectTree::class)->place($workspace, function () use ($workspace, $name): Client {
+                    $project = app(ProjectTree::class)->place($workspace, function () use ($workspace, $name, $data): Client {
                         app(ProjectTree::class)->assertNameFree($workspace, null, $name);
 
-                        return Client::query()->create(['workspace_id' => $workspace, 'user_id' => auth()->id(), 'name' => $name]);
+                        return Client::query()->create(['workspace_id' => $workspace, 'user_id' => auth()->id(), 'name' => $name,
+                            'color_token' => in_array($data['color_token'] ?? null, Looks::COLOR_TOKENS, true) ? $data['color_token'] : null,
+                            'description' => Looks::description($data['description'] ?? null)]);
                     });
                     $from = trim((string) ($data['from'] ?? ''));
                     if ($from !== '') {

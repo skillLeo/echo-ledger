@@ -6,12 +6,14 @@ use App\Http\Controllers\Api\SttTokenController;
 use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Device;
+use App\Models\LiveTokenAnswer;
 use App\Models\Plan;
 use App\Models\SttGrant;
 use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
+use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingStarts;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -93,7 +95,9 @@ describe('a plan with no engine that streams', function () {
                 'feature' => 'dictation', 'lowest_plan' => 'pro_engines']);
 
         Http::assertNothingSent();
-        expect(SttGrant::query()->count())->toBe(0);
+        expect(SttGrant::query()->count())->toBe(0)
+            // Admin's Live sessions panel counts them as not in the plan, never as Other.
+            ->and(LiveTokenAnswer::query()->pluck('outcome')->all())->toBe([LiveTokenAnswers::PLAN, LiveTokenAnswers::PLAN]);
     });
 
     it('names no plan when none on offer has an engine that streams', function () {

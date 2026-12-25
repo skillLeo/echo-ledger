@@ -18,6 +18,10 @@
     $rail = NavFrame::rail();
     $here = $rail['here'];
     $places = collect($rail['places'])->keyBy('key');
+    // The person's own sidebar (sidebar_custom, 2.0.0-cg): their order, Help among the items, the hidden ones in More,
+    // names under icons or icons only; Customize mode (right-click on the rail) is filament.v2.sidebar-custom.
+    $sidebar = $rail['sidebar'];
+    $compactRail = $sidebar !== null ? ! $sidebar['names'] : \App\Filament\Support\Shell::preferences()['compact_rail'];
     $upload = ConsoleV2Nav::upload();
     $mac = str_contains((string) request()->userAgent(), 'Mac OS X');
     $panels = collect(['library', 'projects', 'live', 'ask', 'activity', 'settings'])->filter(fn (string $key): bool => $places->has($key) && $places[$key]['url'] !== null)->values()->all();
@@ -50,7 +54,7 @@
         id="fi-main-sidebar"
         class="fi-sidebar fi-main-sidebar v2-frame"
         data-style="{{ ConsoleV2Nav::style() }}"
-        data-place="{{ $here ?? 'home' }}"{!! \App\Filament\Support\Shell::preferences()['compact_rail'] ? ' data-compact-rail' : '' !!}
+        data-place="{{ $here ?? 'home' }}"{!! $compactRail ? ' data-compact-rail' : '' !!}
     >
         <div class="v2-frame-inner" x-data="elV2Frame(@js($config))" x-bind:class="{ 'is-flyout': flyout !== null, 'is-narrow': narrow }"
             data-settings-url="{{ \App\Filament\Support\NavFrame::settingsUrl() }}"
@@ -60,7 +64,7 @@
             x-on:blur.window="if (flyout !== null && document.activeElement?.tagName === 'IFRAME') closeFlyout('outside')"
             x-on:dragend.window="dragPeekEnd()"
             x-on:el-nav-show-panel.window="showPanel($event)"@if ($flyouts) data-flyouts="on" x-effect="syncRowToggle()" x-on:el-nav-row-toggle.window="rowToggle($event)"@endif>
-            <nav class="v2-rail" aria-label="{{ __('Places') }}">
+            <nav class="v2-rail" aria-label="{{ __('Places') }}"<?php if ($sidebar !== null): ?> x-data="elSidebarCustom" x-bind:class="{ 'is-customizing': on }" data-sidebar-custom<?php endif; ?>>
                 <a href="{{ NavFrame::homeUrl() }}" @class(['v2-rail-logo', 'is-on' => $here === null && request()->routeIs('filament.app.pages.dashboard')])
                     title="{{ __('Home') }}" data-module="home" data-initial="{{ mb_substr(\App\Support\Brand::name(), 0, 1) }}" tabindex="{{ $railStop === 'home' ? '0' : '-1' }}">
                     {{-- The brand's first letter is drawn (::before); the link's name is Home. --}}
@@ -71,6 +75,10 @@
                     {{-- ● Record: a voice note recorded here at once; its menu also imports audio files (on the Library its
                          file picker). The web records nothing in the background, so there is no call recording switch. --}}
                     <div class="v2-rail-record">
+<?php if ($sidebar !== null): ?>
+                        {{-- Customize mode: Record always first. Plain PHP at the line's start: off, the page is as before. --}}
+                        <span class="v2-sb-lock" aria-hidden="true"><x-el.v2.icon name="lock" /></span>
+<?php endif; ?>
                         <a href="{{ $upload['record'] }}" @class(['v2-rail-rec', 'is-on' => $upload['active']]) data-sidebar-upload data-record
                             title="{{ __('Record a voice note') }}" tabindex="-1">
                             <span class="v2-rail-rec-dot" aria-hidden="true"><x-el.v2.icon name="record" /></span>
@@ -97,31 +105,59 @@
                 @endif
 
                 <ul class="v2-rail-list">
+<?php if ($sidebar === null): ?>
                     @foreach ($rail['places'] as $place)
                         @continue($place['key'] === 'settings')
                         <li>
                             @include('filament.v2.frame-rail-item', ['place' => $place, 'mac' => $mac])
                         </li>
                     @endforeach
+<?php else: ?>
+                        {{-- In the person's order; a hidden item stays (hidden) so its shortcut still opens it, and Customize mode shows it. --}}
+                        @foreach ($sidebar['middle'] as $key)
+                            @php $off = in_array($key, $sidebar['more'], true); @endphp
+                            <li data-sidebar-item="{{ $key }}" wire:key="v2-rail-{{ $key }}" @if ($off) hidden data-sidebar-off @endif>
+                                @include('filament.v2.frame-rail-item', ['place' => $places[$key], 'mac' => $mac, 'fresh' => in_array($key, $sidebar['new'], true)])
+                                @include('filament.v2.sidebar-custom-item', ['key' => $key, 'label' => $places[$key]['label']])
+                            </li>
+                        @endforeach
+                        @if ($sidebar['more'] !== [])
+                            @include('filament.v2.sidebar-more', ['keys' => $sidebar['more'], 'places' => $places])
+                        @endif
+<?php endif; ?>
                 </ul>
 
                 <div class="v2-rail-foot">
                     {{-- UX-18: Help is the Help page here and in the account menu (one name, one place); the shortcuts'
                          dialog is Keyboard shortcuts, in the account menu and on ?. On the Help page Settings is the
                          place you are on (About & help is its group). --}}
-                    @if (\App\Filament\Pages\Help::canAccess())
+                    @if ($sidebar === null && \App\Filament\Pages\Help::canAccess())
                         <a href="{{ \App\Filament\Pages\Help::getUrl() }}" class="v2-rail-item" title="{{ __('Help') }}" data-module="help" tabindex="-1">
                             <span class="v2-rail-icon"><x-el.v2.icon name="help" /></span>
                             <span class="v2-rail-label">{{ __('Help') }}</span>
                         </a>
                     @endif
                     @if ($places->has('settings'))
+<?php if ($sidebar !== null): ?>
+                        {{-- Customize mode: Settings and the account always at the bottom. --}}
+                        <div class="v2-sb-locked">
+                            @include('filament.v2.frame-rail-item', ['place' => $places['settings'], 'mac' => $mac])
+                            <span class="v2-sb-lock" aria-hidden="true"><x-el.v2.icon name="lock" /></span>
+                        </div>
+<?php else: ?>
                         @include('filament.v2.frame-rail-item', ['place' => $places['settings'], 'mac' => $mac])
+<?php endif; ?>
                     @endif
                     <div class="v2-rail-avatar">
+<?php if ($sidebar !== null): ?>
+                        <span class="v2-sb-lock" aria-hidden="true"><x-el.v2.icon name="lock" /></span>
+<?php endif; ?>
                         @include('filament.v2.user-menu', ['inRail' => true])
                     </div>
                 </div>
+<?php if ($sidebar !== null): ?>
+                @include('filament.v2.sidebar-custom', ['sidebar' => $sidebar, 'places' => $places])
+<?php endif; ?>
             </nav>
 
             @if ($panels !== [])

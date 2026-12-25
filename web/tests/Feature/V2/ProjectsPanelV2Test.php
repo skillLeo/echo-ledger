@@ -93,6 +93,17 @@ it('gives each project its mark, its menu\'s chevron and the project\'s right-cl
         ->toContain('data-el-drop="project:'.$this->acme->id.'"')->not->toContain('data-el-drop="project:'.$this->old->id.'"');
 });
 
+it('draws a project in the colour and with the initials it keeps, as the server answers them', function () {
+    // Picked in an app or the dialog (2.0.0-cd), and its own initials (avatar): no longer the ones its name gives.
+    $this->acme->forceFill(['color_token' => 'green', 'avatar' => 'AX'])->save();
+    $this->quiet->forceFill(['color_token' => 'cyan'])->save();
+    $panel = projectsPanelOf(($this->page)('/app/clients'));
+
+    expect($panel)->toContain('v2-project-icon--sm v2-project-icon--green" aria-hidden="true" data-project-color="green"><span class="v2-project-icon-letters" dir="auto">AX</span>')
+        // A colour the console has no look of its own for comes as its nearest, and keeps its own name.
+        ->toContain('v2-project-icon--sm v2-project-icon--teal" aria-hidden="true" data-project-color="cyan"><span class="v2-project-icon-letters" dir="auto">QU</span>');
+});
+
 it('shows a project\'s folder and its 5 newest recordings, the newest first, then View all', function () {
     $panel = projectsPanelOf(($this->page)('/app/clients'));
     preg_match('~data-projects-fold="'.$this->acme->id.'".*?(?=<li class="v2-pv2-item" style="--el-tree-depth: 0")~s', $panel, $acme);

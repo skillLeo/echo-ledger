@@ -66,6 +66,12 @@
         'chevron-down' => '<path d="m7 10 5 5 5-5"/>',
         // Back to top (UX-25).
         'arrow-up' => '<path d="M12 19.5v-15M5.5 11 12 4.5l6.5 6.5"/>',
+        // Customize the sidebar (2.0.0-cg): Move down, the handle, shown or hidden, and an item that stays put.
+        'arrow-down' => '<path d="M12 4.5v15M18.5 13 12 19.5 5.5 13"/>',
+        'grip' => $dot(9, 5.5, 1.2).$dot(9, 12, 1.2).$dot(9, 18.5, 1.2).$dot(15, 5.5, 1.2).$dot(15, 12, 1.2).$dot(15, 18.5, 1.2),
+        'eye' => '<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+        'eye-off' => '<path d="M10.7 5.1A9.7 9.7 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.2 3.1M6.6 6.6C3.9 8.4 2.5 12 2.5 12s3.5 7 9.5 7a9.4 9.4 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
+        'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         'play' => '<path d="M8 5.8v12.4a1 1 0 0 0 1.5.86l10-6.2a1 1 0 0 0 0-1.72l-10-6.2A1 1 0 0 0 8 5.8z" fill="currentColor" stroke="none"/>',
         'pin' => '<path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/>',
         // PIN-01: an on/off action's glyph while it is on, so a pinned recording never shows the pin it would pin with:

@@ -60,6 +60,8 @@ export const UI_FLAG_NAMES = [
   // Labels v2 (contract 2.0.0-ce): a label's icon, the row menu's searchable Labels list with Create label, L on a row,
   // labels on many in selection mode, and a row's labels as chips (icon and name), dots when the list is narrow.
   "labels_v2",
+  // Contract 2.0.0-cg: the person's own sidebar, hidden, shown and reordered (lib/sidebar.ts, shell/sidebarStore.ts).
+  "sidebar_custom",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;
