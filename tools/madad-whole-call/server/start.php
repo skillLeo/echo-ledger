@@ -34,6 +34,13 @@ return (static function (): Application {
         // As if all that is still to do at these companies were done, with a paid plan at each: what is done today stands in
         // config/madad.php, and with it no engine is open or only a few lines a minute are heard again.
         config(['madad.MA-14a.to_do' => [], 'madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
+        if (getenv('MADAD_REAL') === '1') {
+            // No customer's sound goes to AssemblyAI, and none does here: the voices of such a run are a computer's, the
+            // database lives as long as the run, and the key it holds is a made-up one (way-out.mjs).
+            $rights = 'madad.MA-04d.rights';
+            config(['madad.MA-04d.engines_not_allowed' => array_values(array_diff((array) config('madad.MA-04d.engines_not_allowed'), ['assemblyai'])),
+                "{$rights}.ear2.engines" => ['assemblyai'], "{$rights}.again.engines" => ['assemblyai']]);
+        }
         RelayHealth::$resolveUsing = static fn (): array => ['93.184.215.14']; // it asks only a relay with a public address
         Http::globalRequestMiddleware(static function (RequestInterface $request): RequestInterface {
             $uri = $request->getUri();
