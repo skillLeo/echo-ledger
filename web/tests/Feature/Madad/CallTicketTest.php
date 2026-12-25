@@ -205,8 +205,8 @@ describe('what a ticket says', function (): void {
         $file = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
         $row = fn (): array => MadadCall::acrossPeople()->sole()->only(['client_id', 'file_version']);
         $file(['file_id' => $first->id, 'file_v' => 0]);
-        CaptureSession::query()->withoutGlobalScopes()->findOrFail($call)->update(['client_id' => $first->id]);
-        app(LibraryOrganiser::class)->update(CaptureSession::query()->withoutGlobalScopes()->findOrFail($call), ['client_id' => $toInbox ? null : $second->id]);
+        $call->fresh()->update(['client_id' => $first->id]);
+        app(LibraryOrganiser::class)->update($call->fresh(), ['client_id' => $toInbox ? null : $second->id]);
         $moved = ['client_id' => $toInbox ? null : $second->id, 'file_version' => 2];
         expect($row())->toBe($moved);
 

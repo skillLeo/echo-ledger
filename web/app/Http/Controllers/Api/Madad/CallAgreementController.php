@@ -118,7 +118,7 @@ final class CallAgreementController extends Controller
         // waits here, and then sees what was saved.
         DB::table('workspaces')->where('id', $keys['workspace_id'])->sharedLock()->value('id');
         DB::table('users')->where('id', $keys['user_id'])->sharedLock()->value('id');
-        $recording = CaptureSession::acrossPeople()->where($keys)->whereKey([$callId, ...$also ?? []])->orderBy('id')->sharedLock()
+        $recording = CaptureSession::acrossPeople()->where($keys)->whereKey(array_unique([$callId, ...$also ?? []]))->orderBy('id')->sharedLock()
             ->get(['id', 'workspace_id', 'user_id', 'client_id', 'status', 'created_at', 'started_at', 'ended_at'])->find($callId);
         $call = MadadCall::acrossPeople()->where($keys)->whereKey($callId)->lockForUpdate()->first();
         if ($recording === null || $call === null) {
@@ -198,7 +198,7 @@ final class CallAgreementController extends Controller
             return fn (): array|Closure => $this->save($call, $person, [...$sent, 'keeps' => []]);
         }
         if ($out !== [] && $also === null) {
-            return fn (): array|Closure => $this->save($call, $person, $sent, array_values(array_unique(array_filter(array_column($agreements, 'recording_id')))));
+            return fn (): array|Closure => $this->save($call, $person, $sent, array_values(array_filter(array_column($agreements, 'recording_id'))));
         }
 
         // In the same step, or none of it: the points that are out, and the next version of every agreement that changes.
