@@ -53,6 +53,14 @@ export interface FrameViewProps {
   strip?: (as: FrameSize["strip"]) => ReactNode;
   /** Null: nothing there yet, and the panel says what will stand here. */
   panel: (tab: PanelTab) => ReactNode;
+  /** The panel's pages, when not all three: a page that only follows a call has nothing to ask with. */
+  tabs?: readonly PanelTab[];
+  /** Beside the privacy sign. */
+  signs?: ReactNode;
+  /** In place of the bottom bar, for a page that only follows a call and has nothing to press for it. */
+  foot?: ReactNode;
+  /** The person or project cannot be changed here: its name is text, not a button. */
+  fileFixed?: boolean;
   /** The person put the side panel away: it then opens over the page, as in a narrow window. */
   panelShown?: boolean;
   /** The narrow window next to the call, as the core says it. Null: not said yet, so the width decides. */
@@ -126,10 +134,14 @@ export function FrameView(props: FrameViewProps) {
   const popId = useId();
   useQuietTips(box);
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
+  const tabs = TABS.filter((t) => props.tabs?.includes(t.tab) ?? true);
+  const shows = tabs.find((t) => t.tab === tab) ?? tabs[0];
   const wide = size.panel === "beside";
   // After the call the page has the whole width: what the file says stands in its cards.
   const hasPanel = moment !== "after" && !size.side;
-  const beside = hasPanel && wide && props.panelShown !== false;
+  // Focus is only the newest line: the panel then opens over the page.
+  const focus = props.layout === "focus" && moment !== "before";
+  const beside = hasPanel && wide && !focus && props.panelShown !== false;
   const stacked = size.stacked && !size.side;
   const onAction = (action: FrameAction) => {
     if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
@@ -140,9 +152,9 @@ export function FrameView(props: FrameViewProps) {
   const body = (
     <>
       <div className="mdf-tabs" role="group" aria-label={w("adjust.sidePanel")}>
-        {TABS.map((t) => <button key={t.tab} type="button" className="mdf-tab" aria-pressed={tab === t.tab} onClick={() => setTab(t.tab)}>{w(t.name)}</button>)}
+        {tabs.map((t) => <button key={t.tab} type="button" className="mdf-tab" aria-pressed={t === shows} onClick={() => setTab(t.tab)}>{w(t.name)}</button>)}
       </div>
-      <div className="mdf-panel-body">{panel(tab) ?? <p className="mdf-hold-about">{w(TABS.find((t) => t.tab === tab)!.empty, { assistant })}</p>}</div>
+      <div className="mdf-panel-body">{panel(shows.tab) ?? <p className="mdf-hold-about">{w(shows.empty, { assistant })}</p>}</div>
     </>
   );
   return (
@@ -175,7 +187,7 @@ export function FrameView(props: FrameViewProps) {
         {beside && <aside className="mdf-panel" aria-label={w("adjust.sidePanel")}>{body}</aside>}
         {!beside && hasPanel && panelOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => setPanelOpen(false)} className="mdf-panel mdf-panel--over">{body}</PopUp>}
       </div>
-      <BottomBar {...shared} stacked={stacked} side={size.side !== null} />
+      {props.foot === undefined ? <BottomBar {...shared} stacked={stacked} side={size.side !== null} /> : <footer className="mdf-bottom">{props.foot}</footer>}
       {open === "adjust" && adjust && (
         <PopUp id={popId} label={w("L.adjT")} from={adjustFrom} onClose={close} className="mdf-over mdf-adjust-panel">{adjust({ onClose: size.stacked ? close : null, side: size.side !== null })}</PopUp>
       )}
@@ -212,6 +224,11 @@ function FileName({ name }: { name: string }) {
   return <span className="mdf-file-name">{name.split(" · ").map((part, n) => <span key={n} className="mdf-file-part">{n > 0 && <span className="mdf-file-dot">{" · "}</span>}<bdi>{part}</bdi></span>)}</span>;
 }
 
+/** Who the call is with: the button that opens the choice, or only the words where it cannot be changed. */
+function FilePlace({ fixed, from, open, onPress, children }: { fixed?: boolean; from: RefObject<HTMLSpanElement | null>; open: boolean; onPress: () => void; children: ReactNode }) {
+  return <span ref={from} className="mdf-file-place">{fixed ? <span className="mdf-file">{children}</span> : <button type="button" className="mdf-file" aria-expanded={open} onClick={onPress}>{children}</button>}</span>;
+}
+
 /** The privacy sign. A press explains it. `short` is what fits in a narrow window: nothing but the sign, or one word. */
 function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: ShareLineKind; short: string | null }) {
   const [open, setOpen] = useState(false);
@@ -235,16 +252,14 @@ function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: Shar
 }
 
 /** The side view: who, how the call stands, and the way back to the big window. */
-function SideTopBar({ lang, moment, time, file, privacy, onAction, ownButtons, words, opened, fileFrom }: FrameViewProps & Opens & { words: boolean }) {
+function SideTopBar({ lang, moment, time, file, privacy, onAction, ownButtons, signs, foot, fileFixed, adjust, words, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { words: boolean }) {
   const w = (key: WordKey) => word(key, lang);
   return (
     <header className="mdf-top">
       <h1 className="mdf-only-heard">{w("L.win")}</h1>
       <AssistantMark />
       <div className="mdf-side-words">
-        <span ref={fileFrom} className="mdf-file-place">
-          <button type="button" className="mdf-file" aria-expanded={opened === "file"} onClick={() => onAction("file")}><FileName name={file?.name ?? w("L.noFile")} /></button>
-        </span>
+        <FilePlace fixed={fileFixed} from={fileFrom} open={opened === "file"} onPress={() => onAction("file")}><FileName name={file?.name ?? w("L.noFile")} /></FilePlace>
         <div className="mdf-state">
           <span className="mdf-dot" aria-hidden="true" />
           <span className="mdf-state-word" role="status">{w(STATE[moment])}</span>
@@ -252,30 +267,30 @@ function SideTopBar({ lang, moment, time, file, privacy, onAction, ownButtons, w
         </div>
       </div>
       <PrivacySign lang={lang} privacy={privacy} short={words && privacy === "private" ? w("side.private") : null} />
+      {signs}
+      {foot !== undefined && adjust && <span ref={adjustFrom}><IconButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={() => onAction("adjust")} /></span>}
       <div className="mdf-window-buttons">
-        <IconButton icon="whole" label={w("side.whole")} onPress={() => onAction("whole_window")} />
+        {foot === undefined && <IconButton icon="whole" label={w("side.whole")} onPress={() => onAction("whole_window")} />}
         {ownButtons && <IconButton icon="close" label={w(CLOSE[moment])} onPress={() => onAction("close")} />}
       </div>
     </header>
   );
 }
 
-function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAction, ownButtons, stacked, wide, panelButton, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { stacked: boolean; /** Room for the app and the layouts too; narrower, the layouts are in Adjust. */ wide: boolean; panelButton: ReactNode }) {
+function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAction, ownButtons, signs, foot, fileFixed, adjust, stacked, wide, panelButton, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { stacked: boolean; /** Room for the app and the layouts too; narrower, the layouts are in Adjust. */ wide: boolean; panelButton: ReactNode }) {
   const inCall = moment === "live" || moment === "paused";
   const w = (key: WordKey) => word(key, lang);
   return (
     <header className="mdf-top">
       <h1 className="mdf-only-heard">{w("L.win")}</h1>
-      <span ref={fileFrom} className="mdf-file-place">
-        <button type="button" className="mdf-file" aria-expanded={opened === "file"} onClick={() => onAction("file")}>
-          <span className="mdf-file-icon" aria-hidden="true"><FrameIcon name="folder" /></span>
-          <span className="mdf-file-words">
-            <FileName name={file?.name ?? w("L.noFile")} />
-            {file?.about && <span className="mdf-file-about"><bdi>{file.about}</bdi></span>}
-          </span>
-          <FrameIcon name="down" />
-        </button>
-      </span>
+      <FilePlace fixed={fileFixed} from={fileFrom} open={opened === "file"} onPress={() => onAction("file")}>
+        <span className="mdf-file-icon" aria-hidden="true"><FrameIcon name="folder" /></span>
+        <span className="mdf-file-words">
+          <FileName name={file?.name ?? w("L.noFile")} />
+          {file?.about && <span className="mdf-file-about"><bdi>{file.about}</bdi></span>}
+        </span>
+        {!fileFixed && <FrameIcon name="down" />}
+      </FilePlace>
       <span className="mdf-rule" aria-hidden="true" />
       <div className="mdf-state">
         <span className="mdf-dot" aria-hidden="true" />
@@ -299,7 +314,10 @@ function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAc
           <button type="button" className="mdf-adjust" aria-expanded={opened === "adjust"} onClick={() => onAction("adjust")}><FrameIcon name="adjust" /><span>{w("L.adjust")}</span></button>
         </span>
       )}
+      {/* Without the bottom bar there is no More to open Adjust from. */}
+      {stacked && foot !== undefined && adjust && <span ref={adjustFrom}><IconButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={() => onAction("adjust")} /></span>}
       <PrivacySign lang={lang} privacy={privacy} short={stacked ? null : w(PRIVACY[privacy].sign)} />
+      {signs}
       {panelButton}
       {ownButtons && (
         <div className="mdf-window-buttons">

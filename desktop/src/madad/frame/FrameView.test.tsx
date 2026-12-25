@@ -114,6 +114,30 @@ describe("the call window's frame", () => {
     expect(screen.queryByRole("button", { name: "Side panel" })).toBeNull();
   });
 
+  it("focus gives the newest line the whole width, with the panel behind its button", () => {
+    draw({ layout: "focus" });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(button("Side panel")).toBeTruthy();
+  });
+
+  it("for a page that only follows: its own foot in every size and moment, no choice of the person, and Adjust still in reach", () => {
+    const follows = { foot: <p>Pause and stop on your computer.</p>, signs: <em>Follows your computer</em>, tabs: ["file", "agreed"], fileFixed: true, ownButtons: false, adjust: () => <p>choices</p> } satisfies Partial<FrameViewProps>;
+    for (const [width, height] of [[1440, 900], [512, 350], [418, 860]]) for (const moment of ["before", "live", "paused", "after"] as const) {
+      sizeTo(width, height);
+      const { unmount } = draw({ ...follows, moment });
+      const at = `${width} ${moment}`;
+      expect(screen.getByRole("contentinfo").textContent, at).toBe("Pause and stop on your computer.");
+      expect(within(screen.getByRole("contentinfo")).queryAllByRole("button"), at).toEqual([]);
+      expect(screen.getByRole("banner").textContent, at).toContain("Follows your computer");
+      expect(screen.queryByRole("button", { name: /Harbor Foods/ }), at).toBeNull();
+      expect(screen.queryByRole("button", { name: "Back to the big window" }), at).toBeNull();
+      expect(screen.queryByRole("button", { name: "Ask" }), at).toBeNull();
+      fireEvent.click(button("Adjust"));
+      expect(screen.getByRole("dialog", { name: "Make it yours" }).textContent, at).toBe("choices");
+      unmount();
+    }
+  });
+
   it("has the side panel beside the page when there is room, and behind a button when not", () => {
     const { unmount } = draw();
     fireEvent.click(button("Agreed"));
