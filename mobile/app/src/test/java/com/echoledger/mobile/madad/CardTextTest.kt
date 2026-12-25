@@ -25,7 +25,7 @@ class CardTextTest {
     /** Without the invisible marks around words from outside. */
     private fun String.plain() = filterNot { it in '\u2066'..'\u2069' }
 
-    private fun said(name: String, language: String = "en"): List<String> = text(name, language)!!.run {
+    private fun said(name: String, language: String = "en", hidden: Boolean = true): List<String> = text(name, language, hidden)!!.run {
         (listOf(title) + boxes.map { listOfNotNull(it.label, it.text, it.under).joinToString(" | ") }).map { it.plain() }
     }
 
@@ -49,6 +49,11 @@ class CardTextTest {
             listOf("A promise is still open", "The new photos | Sunday 20 December", "Now | Monday 28 December"),
             said("5-promise")
         )
+        assertEquals(
+            listOf("This is against your rule", "Your rule | at least 4,500 SAR | Website", "Now | 4,000 SAR | Agreed 5,000 SAR"),
+            said("6-your-rule-and-the-agreed-price")
+        )
+        assertEquals("nothing of it where others may see it", 1, said("6-your-rule-and-the-agreed-price", hidden = false).size)
         assertEquals(listOf("Made clear for James", "James said | one lakh", " | 100,000"), said("8-other-words"))
         assertEquals(
             listOf("Made clear for James", "You said | بعد المغرب", "Riyadh | 5:10 PM", "London | 2:10 PM"),
