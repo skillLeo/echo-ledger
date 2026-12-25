@@ -685,16 +685,17 @@ impl Translations {
             self.asker.clone(),
             self.places.clone(),
         );
-        let asking = async move {
-            let _place = places.acquire_owned().await;
-            translator.ask(asker, question).await
-        };
         let asking = Box::pin(async move {
-            let end = timeout_at(until, asking).await;
-            // An answer that lay here while the call was busy is late as well.
-            end.ok()
-                .filter(|_| Instant::now() < until)
-                .unwrap_or(End::Fault(WhyNot::Late))
+            // Its time may be over before it has a place. Then it never left, and that is no fault of the company.
+            let Ok(_place) = timeout_at(until, places.acquire_owned()).await else {
+                return End::NotAsked(WhyNot::Late);
+            };
+            match timeout_at(until, translator.ask(asker, question)).await {
+                Ok(end @ End::NotAsked(_)) => end,
+                Ok(end) if Instant::now() < until => end,
+                // An answer that lay here while the call was busy is late as well.
+                _ => End::Fault(WhyNot::Late),
+            }
         });
         Ok((bytes, asking))
     }

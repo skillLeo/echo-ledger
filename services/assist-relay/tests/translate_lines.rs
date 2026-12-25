@@ -532,6 +532,30 @@ async fn without_a_switch_a_key_room_or_money_no_line_leaves() {
 }
 
 #[tokio::test]
+async fn a_line_that_waited_until_its_time_was_over_is_no_fault_of_the_company() {
+    let claude = Claude::start().await;
+    let mut call = Call::new(&claude);
+    claude.mood(Mood::Never);
+    for n in 1..=4 {
+        call.ask(job(n, LINE));
+    }
+    call.until_it_works_on(&claude, AT_ONCE).await;
+    // Five more find no place.
+    for n in 5..=9 {
+        call.ask(job(n, LINE));
+    }
+    call.is_quiet().await;
+    later(IN_TIME).await;
+    for _ in 1..=9 {
+        assert_eq!(call.next().await.answer, Err(WhyNot::Late));
+    }
+    assert_eq!((claude.times(), call.bills().len()), (4, 4), "five never left");
+    // Four faults are no reason to stop asking.
+    claude.mood(Mood::Well);
+    assert_eq!(call.answer(job(10, LINE)).await, Ok(TEXT.to_owned()));
+}
+
+#[tokio::test]
 async fn a_call_has_only_so_many_lines_and_so_much_money_for_them() {
     let claude = Claude::start().await;
     let mut call = Call::new(&claude);
