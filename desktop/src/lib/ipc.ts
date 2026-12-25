@@ -2952,6 +2952,11 @@ export const api = {
   translateToggleLock: () => invoke<void>("translate_toggle_lock"),
   /** What the user does in the call window. No answer: what changes comes to `followCall`. */
   madadCommand: (command: CallCommand) => invoke<void>("madad_command", { command }),
+  /** "Hear it": makes a proof ready without a sound, asked when its card comes. An old recording is fetched now. */
+  madadHearReady: (proof: HearProof) => invoke<HearReady>("madad_hear_ready", { proof }),
+  /** The core plays it into the headphones. Answers when it is over: null when it was heard or stopped. */
+  madadHear: (proof: HearProof) => invoke<HearCannot | null>("madad_hear", { proof }),
+  madadHearStop: () => invoke<void>("madad_hear_stop"),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
@@ -3638,6 +3643,20 @@ export interface CallCommand {
   command_id: string;
   call: string;
   data: Record<string, unknown>;
+}
+
+/** Where a proof was said. Its words are not sent. */
+export type HearProof =
+  | { kind: "this_call"; said_by: "me" | "them" | "both"; start_ms: number; end_ms: number }
+  | { kind: "call" | "voice_note"; recording_id: string; start_ms: number; end_ms: number; playable: boolean };
+
+/** Why a proof can only be read (madad/hear.rs). `off`: this app does not play yet. `later`: it may come when it is asked again. */
+export type HearCannot = "off" | "headphones" | "computer" | "no_sound" | "later";
+
+export interface HearReady {
+  cannot: HearCannot | null;
+  /** How loud each part of it is, from 0 to 1. */
+  levels: number[];
 }
 
 /**

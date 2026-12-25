@@ -6,6 +6,7 @@
 //! - [`door`]: the queue into it. Nobody who puts something in waits, so the recording never does.
 //! - [`recorded`]: what the app records, as the state of a call.
 //! - [`apart`]: a fault in the record ends the record, never the app or the recording.
+//! - [`hear`]: "Hear it", the sound of a proof.
 //! - [`relay`]: where the relay will be joined. Until then it counts as one that can't be reached.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
@@ -17,6 +18,7 @@
 pub mod apart;
 pub mod desk;
 pub mod door;
+pub mod hear;
 pub mod recorded;
 pub mod relay;
 
@@ -86,6 +88,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
         if let Some(recorded) = recorded_now(&tells) {
+            hear::recorded(recorded.as_ref().map(|call| &*call.recording));
             to.put(Order::Recorded(recorded, time()));
         }
     });
