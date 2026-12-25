@@ -32,12 +32,26 @@ export function BarButton({ icon, label, onPress, reason = null, on, look = "pla
   );
 }
 
+interface IconButtonProps {
+  icon: FrameIconName;
+  label: string;
+  onPress: () => void;
+  expanded?: boolean;
+  controls?: string;
+  turns?: boolean;
+  reason?: string | null;
+  /** Pressed, and nothing has answered yet. */
+  busy?: boolean;
+}
+
 /** A button that is only an icon: its name is its accessible name and its tip. */
-export function IconButton({ icon, label, onPress, expanded, controls, turns }: { icon: FrameIconName; label: string; onPress: () => void; expanded?: boolean; controls?: string; turns?: boolean }) {
+export function IconButton({ icon, label, onPress, expanded, controls, turns, reason = null, busy }: IconButtonProps) {
+  const why = useId();
   return (
     <span className="mdf-holder">
-      <button type="button" className="mdf-icon-button" aria-label={label} aria-expanded={expanded} aria-controls={controls} onClick={onPress}><FrameIcon name={icon} turns={turns} /></button>
-      <span className="mdf-tip mdf-tip--below" aria-hidden="true">{label}</span>
+      <button type="button" className="mdf-icon-button" aria-label={label} aria-expanded={expanded} aria-controls={controls} aria-disabled={reason ? true : undefined} aria-describedby={reason ? why : undefined} aria-busy={busy || undefined}
+        onClick={() => { if (!reason) onPress(); }}><FrameIcon name={icon} turns={turns} /></button>
+      {reason ? <span className="mdf-tip mdf-tip--below" role="tooltip" id={why}>{reason}</span> : <span className="mdf-tip mdf-tip--below" aria-hidden="true">{label}</span>}
     </span>
   );
 }

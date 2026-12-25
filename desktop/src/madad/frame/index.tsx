@@ -4,8 +4,8 @@ import "../styles";
 import "./frame.css";
 
 export { CallFrame, SmallBar, type CallFrameProps, type SmallBarProps } from "./connected";
-export { FrameView, type FrameAction, type FrameViewProps, type Layout, type Moment, type PanelTab } from "./FrameView";
+export { FrameView, Hold, type FrameAction, type FrameViewProps, type Layout, type Moment, type PanelTab } from "./FrameView";
 export { SideHead, languageName, type SideHeadProps } from "./SideHead";
 export { SmallBarView, type SmallBarViewProps } from "./SmallBarView";
 export type { CallTime } from "./clock";
-export type { PrivacyKind } from "./privacy";
+export { privacyOfCards, type PrivacyKind } from "./privacy";

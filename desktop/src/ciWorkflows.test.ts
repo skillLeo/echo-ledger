@@ -329,6 +329,32 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
     expect(check.text).toContain('"Unsigned build: the code-signing certificate signs only main, v1.1 and v* tags (docs/SIGNING.md)."');
   });
 
+  it("only a build of a branch ci/madad-… has test switches on, never one of main, v1.1, a tag or a pull request", () => {
+    const only = "ECHOLEDGER_TEST_FLAGS: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && 'md_window' || '' }}";
+    for (const name of workflows) {
+      const workflow = read(`workflows/${name}`);
+      const named = workflow.split("\n").filter((line) => line.includes("ECHOLEDGER_TEST_FLAGS"));
+      const builds = name === "desktop-mac.yml" || name === "desktop-windows.yml";
+      expect(named.map((line) => line.trim()), name).toEqual(builds ? [only] : []);
+      if (!builds) continue;
+      const step = steps(workflow).find((s) => s.text.includes(only))!;
+      expect(step.text, name).toContain("tauri-apps/tauri-action@");
+      // The step that signs with the Developer ID never names it, and no such branch is one that signs.
+      expect(step.text, name).not.toContain("secrets.APPLE_CERTIFICATE");
+    }
+    // Every name given is one of Madad's that the app knows: the core passes over any other without a word.
+    const given = only.match(/&& '([^']+)' \|\|/)![1].split(",");
+    const known = readFileSync(join(root, "desktop/src-tauri/src/ui_flags.rs"), "utf8");
+    for (const flag of given) {
+      expect(flag).toMatch(/^(md|gt)_/);
+      expect(known).toContain(`"${flag}",`);
+    }
+    // No build script or config names it either.
+    for (const path of ["desktop/package.json", "desktop/src-tauri/build.rs", "desktop/src-tauri/tauri.conf.json", "desktop/src-tauri/tauri.release.conf.json", "desktop/vite.config.ts"]) {
+      expect(readFileSync(join(root, path), "utf8"), path).not.toContain("ECHOLEDGER_TEST_FLAGS");
+    }
+  });
+
   it("docs/SIGNING.md, which the runs' summaries point to, says so", () => {
     const doc = readFileSync(join(root, "docs/SIGNING.md"), "utf8").replace(/\s+/g, " ");
     expect(doc).toContain("Only runs on `main`, `v1.1` and `v*` tags are given a signing secret (`SIGNING_REF` in both workflows)");
@@ -358,7 +384,7 @@ describe("a v* tag's build starts from no cache; main and v1.1 keep theirs (SN-0
 });
 
 describe("a branch runs the heavy jobs only when it changed what they check since it left v1.1 (CI-QUEUE)", () => {
-  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests"] };
+  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests"], "relay.yml": ["relay"] };
   const ALWAYS = "ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}";
   /** The workflow's jobs, each name with its own lines. */
   const jobs = (workflow: string) =>
@@ -428,7 +454,7 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
       const left = git("rev-parse", "HEAD");
       // v1.1 moves on with changes every workflow checks; a branch that left it before only changes a runbook.
       git("checkout", "-q", "v1.1");
-      commit("desktop/src/later.ts", "web/app/Later.php");
+      commit("desktop/src/later.ts", "web/app/Later.php", "services/assist-relay/src/later.rs");
       git("update-ref", "refs/remotes/origin/v1.1", "HEAD");
       git("checkout", "-q", "-b", "runbook", left);
       commit("docs/runbook.md", "desktop-notes.md");
@@ -540,14 +566,19 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(mac).not.toContain("inputs.intel) || github.ref == 'refs/heads/main'");
   });
 
+  it("the desktop's tests on Linux start from a push to a ci/desk- branch or by hand, never from a working branch, v1.1 or a pull request", () => {
+    const trigger = on(read("workflows/desktop-tests.yml")).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
+    expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/desk-**']", "  workflow_dispatch:"]);
+  });
+
   it("the fast checks still run on every branch's push", () => {
     for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });
 
-  it("the web's whole suites run on v1.1, a main branch, a ci/ branch and by hand, not on a working branch's push", () => {
+  it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk- one, and by hand, not on a working branch's push", () => {
     // Both suites on every branch's every push filled the machines: finished branches are tested joined, on one ci/ branch.
     const trigger = on(read("workflows/web.yml"));
-    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*'\]\n {4}paths:\n/);
+    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*', '!ci\/desk-\*\*'\]\n {4}paths:\n/);
     expect(trigger).toContain("\n  workflow_dispatch:");
   });
 

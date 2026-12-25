@@ -266,6 +266,9 @@ jobs:
           # into the app; unset, the app sends none. A v* tag's build reports as production, any other as staging.
           SENTRY_DSN_DESKTOP: ${{ vars.SENTRY_DSN_DESKTOP }}
           SENTRY_ENVIRONMENT_DESKTOP: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'staging' }}
+          # A test build has these switches on by itself, whatever the server says (ui_flags.rs), and says so in its first
+          # line. Only the branches ci/madad-… build one; every other build is given an empty list.
+          ECHOLEDGER_TEST_FLAGS: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && 'md_window' || '' }}
         with:
           projectPath: desktop
           args: --target ${{ matrix.target }} --bundles app,dmg ${{ env.UPDATER_CONFIG }}

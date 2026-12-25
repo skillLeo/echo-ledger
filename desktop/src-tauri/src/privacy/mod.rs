@@ -64,6 +64,8 @@ pub enum Kind {
     Card,
     /// The live captions: hidden from shares unless the person shows them, on their toggle.
     Captions,
+    /// The call window and its small bar: hidden from shares unless the person shows them, on the window's own toggle.
+    Call,
     /// The Share Check's test window and the guided test card: always protected, like a floating window would be.
     Test,
     /// The Share Check's control window: never protected, so the capture must show it.
@@ -91,9 +93,10 @@ pub const KNOWN: [(&str, Kind); 13] = [
     (GUIDED_CARD, Kind::Test),
     // The "Record?" prompt's own window (CA-A6): hidden from shares, as every floating window.
     (crate::overlay::MIC_PROMPT, Kind::Floating),
-    // The call window and its small bar: the call's words, left out of shares as the captions are.
-    (crate::overlay::call::CALL, Kind::Captions),
-    (crate::overlay::call::BAR, Kind::Captions),
+    // The call window and its small bar: the call's words and what is for the person alone, left out of shares as the
+    // Live Assist card is.
+    (crate::overlay::call::CALL, Kind::Call),
+    (crate::overlay::call::BAR, Kind::Call),
 ];
 
 /// The kind a window is built with: its entry in [`KNOWN`], a recording's own window the main window's, else a floating
@@ -125,6 +128,9 @@ pub struct Choice {
     pub show_card: bool,
     /// The captions are in screen shares (their toggle; hidden by default).
     pub show_captions: bool,
+    /// The call window is in screen shares (its toggle; hidden by default). None while there is no such window
+    /// ([`crate::overlay::call::switched_on`]): nothing of it is kept out then, and one that still goes away stays hidden.
+    pub call: Option<bool>,
 }
 
 impl Choice {
@@ -161,23 +167,31 @@ impl Choice {
             show_pill,
             show_card: share::Pinned::Card.shown(card, in_call, private),
             show_captions: share::Pinned::Captions.shown(captions, in_call, private),
+            call: None,
         }
     }
 
-    /// Whether one of the four windows is in screen shares now.
+    /// The same with the call window: whether there is one, and the person's own choice on it ([`Privacy::own_choice`]).
+    pub fn with_call(mut self, there: bool, own: Option<bool>) -> Self {
+        self.call = there.then(|| share::Pinned::Call.shown(own, self.in_call, self.private));
+        self
+    }
+
+    /// Whether one of the windows with a toggle is in screen shares now.
     pub fn shown(&self, which: share::Pinned) -> bool {
         match which {
             share::Pinned::Main => !self.main_hidden,
             share::Pinned::Pill => self.show_pill,
             share::Pinned::Card => self.show_card,
             share::Pinned::Captions => self.show_captions,
+            share::Pinned::Call => self.call == Some(true),
         }
     }
 
     /// The safety net has something to keep out of a whole-screen share: a window other than the main one that steps
     /// away for one is hidden.
     pub fn any_floating_hidden(&self) -> bool {
-        [Kind::Floating, Kind::Pill, Kind::Card, Kind::Captions].into_iter().any(|k| protected(k, self))
+        self.call == Some(false) || [Kind::Floating, Kind::Pill, Kind::Card, Kind::Captions].into_iter().any(|k| protected(k, self))
     }
 }
 
@@ -197,11 +211,13 @@ pub fn choice_now<R: Runtime>(app: &AppHandle<R>) -> Choice {
     let demo = privacy.as_ref().is_some_and(|p| p.demo_active(Instant::now()));
     let in_call = in_call_now(app);
     let own = privacy.as_ref().map_or([None; 4], |p| p.own_choices());
+    let call = privacy.as_ref().and_then(|p| p.own_choice(share::Pinned::Call));
     let now = now_ms();
     let v2 = privacy_v2(app);
     let private = |s: &Settings| privacy.as_ref().map_or(s.hide_from_sharing != ShareHiding::Off, |p| p.call_private(s.hide_from_sharing != ShareHiding::Off, in_call));
     app.try_state::<crate::AppState>()
         .map_or_else(|| Choice::of(&Settings::default(), demo, now, in_call, true, own, v2), |s| s.settings_with(|s| Choice::of(s, demo, now, in_call, private(s), own, v2)))
+        .with_call(crate::overlay::call::switched_on(), call)
 }
 
 /// No notification now (CA-A5, pure in its inputs): with `ca_privacy_v2`, while the Mac safety net holds EchoLedger off
@@ -226,14 +242,14 @@ pub fn privacy_v2<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// whatever "On this Windows version" says; the others follow it.
 pub fn old_windows_for(kind: Option<Kind>, old: crate::settings::OldWindowsSharing) -> crate::settings::OldWindowsSharing {
     match kind {
-        Some(Kind::Card | Kind::Captions) => crate::settings::OldWindowsSharing::BlackBox,
+        Some(Kind::Card | Kind::Captions | Kind::Call) => crate::settings::OldWindowsSharing::BlackBox,
         _ => old,
     }
 }
 
 /// Windows built off the screen and brought on by the privacy service only once their flag held (pure).
 pub fn reveals_itself(kind: Kind) -> bool {
-    matches!(kind, Kind::Card | Kind::Captions)
+    matches!(kind, Kind::Card | Kind::Captions | Kind::Call)
 }
 
 /// What becomes of the card or the captions once their flag was set (on the main thread, just before showing).
@@ -362,6 +378,7 @@ pub fn protected(kind: Kind, choice: &Choice) -> bool {
         Kind::Pill => !choice.show_pill,
         Kind::Card => !choice.show_card,
         Kind::Captions => !choice.show_captions,
+        Kind::Call => choice.call != Some(true),
         Kind::Floating => !choice.demo && choice.hiding != ShareHiding::Off,
     }
 }
@@ -415,7 +432,7 @@ pub fn away(kind: Kind, reasons: &BTreeSet<HideReason>, choice: &Choice, main_as
         Kind::Controls | Kind::Dictation => person,
         // CA-A5: the pill, private in calls now, steps away with the card and the captions (never while shown).
         Kind::Pill => person || (share && protected(kind, choice)),
-        Kind::Floating | Kind::Card | Kind::Captions => person || (share && protected(kind, choice)),
+        Kind::Floating | Kind::Card | Kind::Captions | Kind::Call => person || (share && protected(kind, choice)),
         Kind::Main => person || (share && choice.main_hidden && !main_asked),
         Kind::Test | Kind::Control => false,
     }
@@ -430,10 +447,15 @@ pub fn asked_for(label: &str, main_asked: bool) -> bool {
 
 /// Whether a window's own screen-share choice ends as the window `gone` closes (pure, CA-A4): with that window, except
 /// the main window's. Recordings' own windows are the main window's kind and follow its choice, so that one ends with
-/// the last of the main window and them; while one of them is `open`, a choice to hide it still holds.
+/// the last of the main window and them; while one of them is `open`, a choice to hide it still holds. The call window's
+/// ends with the last of it and its small bar.
 pub fn own_ends<'a>(which: share::Pinned, gone: &str, open: impl IntoIterator<Item = &'a str>) -> bool {
-    which != share::Pinned::Main
-        || !open.into_iter().any(|label| label != gone && (label == crate::lifecycle::MAIN || crate::recording_window::is_label(label)))
+    let follows = |label: &str| match which {
+        share::Pinned::Main => label == crate::lifecycle::MAIN || crate::recording_window::is_label(label),
+        share::Pinned::Call => crate::overlay::call::WINDOWS.contains(&label),
+        _ => false,
+    };
+    !open.into_iter().any(|label| label != gone && follows(label))
 }
 
 /// The privacy commands that change what is hidden, or hand out a picture of the screen or the log, answer the main
@@ -616,7 +638,13 @@ impl Privacy {
     /// recording or Live Assist is on; `v2`: the `ca_privacy_v2` flag.
     pub fn wants(&self, label: &str, settings: &Settings, now: Instant, now_ms: i64, in_call: bool, v2: bool) -> Option<bool> {
         let private = self.call_private(settings.hide_from_sharing != ShareHiding::Off, in_call);
-        Some(protected(self.kind_of(label)?, &Choice::of(settings, self.demo_active(now), now_ms, in_call, private, self.own_choices(), v2)))
+        let choice = Choice::of(settings, self.demo_active(now), now_ms, in_call, private, self.own_choices(), v2);
+        Some(protected(self.kind_of(label)?, &choice.with_call(crate::overlay::call::switched_on(), self.own_choice(share::Pinned::Call))))
+    }
+
+    /// One window's own choice now.
+    pub fn own_choice(&self, which: share::Pinned) -> Option<bool> {
+        lock(&self.own).get(&which).map(|(shown, _)| *shown)
     }
 
     /// The four windows' own choices now, in [`share::Pinned::ALL`]'s order.
@@ -642,6 +670,12 @@ impl Privacy {
     /// The window closed: its choice goes with it. True when it had one.
     pub fn forget_own(&self, which: share::Pinned) -> bool {
         lock(&self.own).remove(&which).is_some()
+    }
+
+    /// A choice to show the window ends now, one to hide it stays. True when there was one.
+    pub fn forget_shown(&self, which: share::Pinned) -> bool {
+        let mut own = lock(&self.own);
+        own.get(&which).is_some_and(|(shown, _)| *shown) && own.remove(&which).is_some()
     }
 
     /// A call started or ended at `changed` (and stayed so, [`CALL_SETTLE`]): every Visible choice made before it goes,
@@ -1258,6 +1292,8 @@ pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
         let which = share::Pinned::of_label(label).or_else(|| crate::recording_window::is_label(label).then_some(share::Pinned::Main));
         if let Some(which) = which
             && own_ends(which, label, open.keys().map(String::as_str))
+            // The call window only goes to be built anew (its page's process ended): a choice to hide it still holds.
+            && !(which == share::Pinned::Call && crate::overlay::call::stands())
             && privacy.forget_own(which)
         {
             let _ = app.emit("privacy:changed", ());
@@ -1368,10 +1404,10 @@ pub fn set_shown_in_shares(app: &AppHandle, which: share::Pinned, shown: bool) -
     Ok(())
 }
 
-/// Whether a window offers its own screen-share toggle (pure): the card and the captions always; the pill and the main
-/// window with `ca_privacy_v2`.
+/// Whether a window offers its own screen-share toggle (pure): the card, the captions and the call window always; the
+/// pill and the main window with `ca_privacy_v2`.
 pub fn toggle_offered(which: share::Pinned, v2: bool) -> bool {
-    v2 || matches!(which, share::Pinned::Card | share::Pinned::Captions)
+    v2 || matches!(which, share::Pinned::Card | share::Pinned::Captions | share::Pinned::Call)
 }
 
 /// How far hiding a window goes on this computer now, from what EchoLedger detects and measured ([`share::Reach`]): a
@@ -1430,9 +1466,20 @@ pub fn calls_changed<R: Runtime>(app: &AppHandle<R>) {
     // A call starts with the account's switch as it is now, and keeps it until it ends (V23-11).
     let account = app.try_state::<crate::AppState>().is_none_or(|s| s.settings_with(|s| s.hide_from_sharing != ShareHiding::Off));
     privacy.note_call_private(in_call.then_some(account));
+    // The call window may stay open from one call to the next: shown in the last one, it is private again at once.
+    privacy.forget_shown(share::Pinned::Call);
     apply_all(app);
     if let Some(app) = (app as &dyn std::any::Any).downcast_ref::<AppHandle>() {
         crate::actions::emit_status(app);
+    }
+}
+
+/// A call's recording starts: the call window, which may still be open from the one before, is private again, also where
+/// the meeting itself went on in between (then [`calls_changed`] saw no change). As the answer card's, a choice to show
+/// it is for one call.
+pub fn call_window_private_again<R: Runtime>(app: &AppHandle<R>) {
+    if app.try_state::<Privacy>().is_some_and(|privacy| privacy.forget_shown(share::Pinned::Call)) {
+        apply_all(app);
     }
 }
 
@@ -1696,7 +1743,7 @@ async fn read_back<R: Runtime>(app: &AppHandle<R>, which: share::Pinned, label: 
 /// The call window and its small bar in screen shares now: whether the person shows them, and the one line for both,
 /// that of the window of which more must be said.
 pub async fn call_window_share<R: Runtime>(app: &AppHandle<R>) -> (bool, share::ShareLine) {
-    let which = share::Pinned::Captions;
+    let which = share::Pinned::Call;
     let mut line = share::ShareLine::Private;
     for label in crate::overlay::call::WINDOWS {
         line = line.max(read_back(app, which, label).await.1);
@@ -1709,7 +1756,7 @@ pub async fn window_share_now<R: Runtime>(app: &AppHandle<R>, which: share::Pinn
     let choice = choice_now(app);
     let shown = choice.shown(which);
     let (state, line) = read_back(app, which, which.label()).await;
-    let chosen = app.try_state::<Privacy>().is_some_and(|p| p.own_choices()[share::Pinned::ALL.iter().position(|w| *w == which).unwrap_or(0)].is_some());
+    let chosen = app.try_state::<Privacy>().is_some_and(|p| p.own_choice(which).is_some());
     let v2 = privacy_v2(app);
     let toggle = toggle_offered(which, v2);
     let shielded = app.try_state::<crate::AppState>().is_some_and(|s| s.screens.own_hidden());
@@ -1973,7 +2020,7 @@ mod tests {
     /// The choices during a call with the main window hidden or not, the pill, the card and the captions at their default
     /// (hidden).
     fn choice(hiding: ShareHiding, main_hidden: bool) -> Choice {
-        Choice { hiding, demo: false, in_call: true, private: true, main_hidden, show_pill: false, show_card: false, show_captions: false }
+        Choice { hiding, demo: false, in_call: true, private: true, main_hidden, show_pill: false, show_card: false, show_captions: false, call: None }
     }
 
     /// A privacy service with the four windows' own choices (in `Pinned::ALL`'s order: main, pill, captions, card).
@@ -2008,6 +2055,7 @@ mod tests {
             assert_eq!(privacy.kind_of(label), Some(kind), "{label}");
             assert_eq!(kind_for(label), kind, "{label} is built with its kind");
         }
+        assert_eq!(crate::overlay::call::WINDOWS.map(kind_for), [Kind::Call; 2], "the call window and its small bar");
         assert_eq!(kind_for("notes"), Kind::Floating, "a window added later");
         // A window added later registers itself.
         privacy.register("notes", Kind::Floating);
@@ -2199,8 +2247,56 @@ mod tests {
     }
 
     #[test]
+    fn the_call_window_is_shown_by_its_own_toggle_alone_as_the_card_is() {
+        let of = |own: [Option<bool>; 4], in_call, private| Choice::of(&Settings::default(), false, 0, in_call, private, own, true);
+        let everything = [Some(true); 4];
+        // Whatever the other windows' toggles say, the captions' among them: hidden, until its own shows it.
+        for own in [[None; 4], everything] {
+            assert!(protected(Kind::Call, &of(own, true, true).with_call(true, None)));
+            assert!(!protected(Kind::Call, &of(own, true, true).with_call(true, Some(true))));
+        }
+        assert!(protected(Kind::Captions, &of([None; 4], true, true).with_call(true, Some(true))), "and its own shows nothing else");
+        // The account's switch decides where the person chose nothing, as for the card.
+        for (in_call, private) in [(true, true), (true, false), (false, true), (false, false)] {
+            let c = of([None; 4], in_call, private).with_call(true, None);
+            assert_eq!(protected(Kind::Call, &c), protected(Kind::Card, &c), "in a call {in_call}, private {private}");
+            assert_eq!(c.shown(share::Pinned::Call), !protected(Kind::Call, &c));
+        }
+        // No such window (its switch is off): one that still goes away stays hidden, and it is no reason to step away.
+        let none = of(everything, true, true).with_call(false, Some(true));
+        assert!(none.call.is_none() && protected(Kind::Call, &none));
+        assert_eq!(none, of(everything, true, true));
+        let all_shown = Choice { hiding: ShareHiding::Off, ..none };
+        assert!(!all_shown.any_floating_hidden() && all_shown.with_call(true, None).any_floating_hidden() && !all_shown.with_call(true, Some(true)).any_floating_hidden());
+        // It steps away for a whole-screen share while it is hidden, and stays where the person shows it.
+        let share = BTreeSet::from([HideReason::Share]);
+        assert!(away(Kind::Call, &share, &of([None; 4], true, true).with_call(true, None), false));
+        assert!(!away(Kind::Call, &share, &of([None; 4], true, true).with_call(true, Some(true)), false));
+        // Its choice is one for both windows, and goes with the last of them.
+        let (call, bar) = (crate::overlay::call::CALL, crate::overlay::call::BAR);
+        assert!(!own_ends(share::Pinned::Call, bar, [call, bar]) && !own_ends(share::Pinned::Call, call, [bar, "main"]));
+        assert!(own_ends(share::Pinned::Call, call, [call, "main", "overlay"]));
+        // Offered always, as the card's; no page can name it for another window.
+        assert!(toggle_offered(share::Pinned::Call, false));
+        assert!(serde_json::from_str::<share::Pinned>("\"call\"").is_err());
+        let privacy = Privacy::new();
+        privacy.set_own(share::Pinned::Call, Some(true));
+        assert_eq!((privacy.own_choice(share::Pinned::Call), privacy.own_choices()), (Some(true), [None; 4]));
+        // The next call starts private, whatever `ca_privacy_v2` says, and a choice to hide it outlives that.
+        assert!(privacy.forget_shown(share::Pinned::Call) && !privacy.forget_shown(share::Pinned::Call));
+        assert_eq!(privacy.own_choice(share::Pinned::Call), None);
+        privacy.set_own(share::Pinned::Call, Some(false));
+        assert!(!privacy.forget_shown(share::Pinned::Call));
+        assert_eq!(privacy.own_choice(share::Pinned::Call), Some(false));
+        let calls = body_of(include_str!("mod.rs"), "pub fn calls_changed<");
+        assert!(calls.find("privacy.forget_shown(share::Pinned::Call);").unwrap() < calls.find("apply_all(app);").unwrap(), "before any flag is set for the new call");
+        let gone = body_of(include_str!("mod.rs"), "pub fn destroyed<");
+        assert!(gone.find("!(which == share::Pinned::Call && crate::overlay::call::stands())").unwrap() < gone.find("privacy.forget_own(which)").unwrap());
+    }
+
+    #[test]
     fn the_card_and_the_captions_come_on_screen_only_after_their_flag_held() {
-        assert!(reveals_itself(Kind::Card) && reveals_itself(Kind::Captions));
+        assert!(reveals_itself(Kind::Card) && reveals_itself(Kind::Captions) && reveals_itself(Kind::Call));
         assert!(!reveals_itself(Kind::Floating) && !reveals_itself(Kind::Main));
         assert!(may_reveal(true, true), "hidden and held");
         assert!(!may_reveal(true, false), "hidden but the flag did not hold: stays off");
@@ -2401,6 +2497,7 @@ mod tests {
         use crate::settings::OldWindowsSharing::{BlackBox, Show};
         assert_eq!(old_windows_for(Some(Kind::Card), Show), BlackBox);
         assert_eq!(old_windows_for(Some(Kind::Captions), Show), BlackBox);
+        assert_eq!(old_windows_for(Some(Kind::Call), Show), BlackBox);
         assert_eq!(old_windows_for(Some(Kind::Floating), Show), Show, "the others follow the setting");
         assert_eq!(old_windows_for(None, Show), Show);
         assert_eq!(win::affinity(true, false, Some(18_363), old_windows_for(Some(Kind::Card), Show)), win::WDA_MONITOR);
@@ -2468,7 +2565,7 @@ mod tests {
         }
         // Live Translate shown in screen shares (the setting off) is not taken off by a share either.
         assert!(!away(Kind::Floating, &reasons(&[Share]), &choice(ShareHiding::Off, false), false));
-        for kind in [Kind::Main, Kind::Floating, Kind::Pill, Kind::Controls, Kind::Dictation, Kind::Card, Kind::Captions, Kind::Test, Kind::Control] {
+        for kind in [Kind::Main, Kind::Floating, Kind::Pill, Kind::Controls, Kind::Dictation, Kind::Card, Kind::Captions, Kind::Call, Kind::Test, Kind::Control] {
             assert!(!away(kind, &reasons(&[]), &choice(ShareHiding::All, true), false), "{kind:?}: nothing keeps it off");
         }
         // A screen recording or a share EchoLedger does not step away from (a Windows share, a window or a tab) is no
@@ -2573,6 +2670,8 @@ mod tests {
             ("green square of the check", false),
             ("test card", true),
             ("microphone prompt", true),
+            ("call window", true),
+            ("call window's small bar", true),
         ]);
         // During a call, a recording or Live Assist: the main window is hidden too.
         let call = Choice::of(&Settings::default(), false, 0, true, true, [None; 4], true);
@@ -2581,8 +2680,10 @@ mod tests {
         assert!(during.contains(&("main window", true)));
         assert_eq!(during.iter().filter(|(_, hidden)| *hidden).count(), policy(&idle).iter().filter(|(_, hidden)| *hidden).count() + 1);
         // Each window shown by its own toggle, the others as they were (the microphone prompt has none: it follows the
-        // setting, as Live Translate does).
+        // setting, as Live Translate does). The four's never show the call window, which has a toggle of its own.
         let shown = Choice::of(&Settings::default(), false, 0, true, true, [Some(true); 4], true);
+        assert!(["call window", "call window's small bar"].iter().all(|name| policy(&shown).contains(&(*name, true))));
+        let shown = shown.with_call(true, Some(true));
         assert!(policy(&shown).iter().all(|(name, hidden)| !hidden || ["Live Translate", "test window of the check", "test card", "microphone prompt"].contains(name)));
         // "Hide from screen shares" off: Live Translate is shown; the four keep their toggles.
         let off = policy(&Choice { hiding: ShareHiding::Off, ..call });
@@ -2633,8 +2734,8 @@ mod tests {
 
     #[test]
     fn while_screens_capture_a_whole_screen_every_echoledger_window_is_left_out_of_the_picture() {
-        let everything_shown = Choice { hiding: ShareHiding::Off, demo: true, in_call: true, private: true, main_hidden: false, show_pill: true, show_card: true, show_captions: true };
-        let kinds = [Kind::Main, Kind::Floating, Kind::Pill, Kind::Controls, Kind::Dictation, Kind::Card, Kind::Captions, Kind::Test];
+        let everything_shown = Choice { hiding: ShareHiding::Off, demo: true, in_call: true, private: true, main_hidden: false, show_pill: true, show_card: true, show_captions: true, call: Some(true) };
+        let kinds = [Kind::Main, Kind::Floating, Kind::Pill, Kind::Controls, Kind::Dictation, Kind::Card, Kind::Captions, Kind::Call, Kind::Test];
         for kind in kinds {
             assert!(capture_hidden(kind, &everything_shown, true), "{kind:?} is hidden while the whole screen is captured");
             assert_eq!(capture_hidden(kind, &everything_shown, false), protected(kind, &everything_shown), "{kind:?} follows the setting otherwise");

@@ -706,6 +706,10 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A test build says which switches it has on by itself, first of all; any other build says nothing.
+    if let Some(line) = ui_flags::test_build_line(ui_flags::TEST_BUILD) {
+        eprintln!("[echoledger] {line}");
+    }
     // Explicit crypto provider before any TLS use (reqwest/websocket would otherwise disagree).
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -771,7 +775,7 @@ pub fn run() {
                 if smoke::share_check_requested(std::env::args()) {
                     smoke::drive_share_check(handle);
                 } else if smoke::tests_call_window() {
-                    overlay::call::start(&handle);
+                    overlay::call::follow_flag(&handle, false);
                     smoke::drive_call_window(handle);
                 } else if let Some(out) = crate::package_check::requested(std::env::args(), std::env::var(crate::package_check::OUT_ENV).ok()) {
                     // The Microsoft Store's package, checked from inside (CI's MSIX job: package_check.rs).
@@ -810,7 +814,8 @@ pub fn run() {
             // (lifecycle.rs), so an idle app (in the Dock and the menu bar, or the notification area) runs no web view.
             audio::platform::set_preferred_mic(settings.input_device.clone());
             overlay::spawn_clickthrough_poll(handle.clone());
-            overlay::call::start(&handle);
+            // The call window, when it is on at the start already (a test build); the server's flags follow (`ui_flags::announce`).
+            overlay::call::follow_flag(&handle, ui_flags::cached(&app.state::<AppState>()).is_on(overlay::call::FLAG));
             // No pill is left from before with nothing recording.
             actions::close_orphan_pill(&handle);
             // Nor a call's toast in the Action Centre that nothing answers now (Windows).

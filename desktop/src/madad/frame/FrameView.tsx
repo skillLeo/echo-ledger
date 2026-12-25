@@ -3,7 +3,7 @@
 // only reports "close", and only Stop stops.
 //
 // The middle is the caption box's, the strip and the side panel are filled from outside. Empty, they keep their size.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { word, type WindowLang, type WordKey } from "../words";
 import { BarButton, IconButton } from "./BarButton";
 import { Bars } from "./Bars";
@@ -41,6 +41,8 @@ export interface FrameViewProps {
   onAction: (action: FrameAction) => void;
   /** The presses that do something so far. The others stay in their place, grey, and say that they do not work yet. Left out: all do. */
   works?: readonly FrameAction[];
+  /** Why the call cannot start yet, when that is up to the people in it. Null or left out: nothing stands in its way. */
+  startReason?: string | null;
   captionsOn: boolean;
   /** Who speaks now, for the bars beside the voices. */
   talking?: "me" | "them" | null;
@@ -52,10 +54,14 @@ export interface FrameViewProps {
   children: ReactNode | ((size: FrameSize) => ReactNode);
   stripHead?: ReactNode;
   strip?: (as: FrameSize["strip"]) => ReactNode;
+  /** False when the user wants no help at all: the captions get the room. Never because nothing came, so no card moves a caption. */
+  stripOpen?: boolean;
   /** Null: nothing there yet, and the panel says what will stand here. */
   panel: (tab: PanelTab) => ReactNode;
   /** The panel's pages, when not all three: a page that only follows a call has nothing to ask with. */
   tabs?: readonly PanelTab[];
+  /** An opened proof. It takes the place of the panel's page, over the window where no panel stands, until it is closed. */
+  proof?: { id: string; label: string; body: ReactNode; onClose: () => void } | null;
   /** Beside the privacy sign. */
   signs?: ReactNode;
   /** In place of the bottom bar, for a page that only follows a call and has nothing to press for it. */
@@ -95,7 +101,9 @@ function useFrameSize(sideView: boolean | null) {
     if (!el) return;
     const read = (w: number, h: number) => setSize((old) => { const now = frameSize(w, h, sideView); return sameSize(old, now) ? old : now; });
     const first = el.getBoundingClientRect();
+    // A window that is not drawn yet has no size of its own; what the core says about it counts all the same.
     if (first.width > 0) read(first.width, first.height);
+    else read(window.innerWidth, window.innerHeight);
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(([entry]) => read(entry.contentRect.width, entry.contentRect.height));
     watch.observe(el);
@@ -140,28 +148,38 @@ export function FrameView(props: FrameViewProps) {
   const tabs = TABS.filter((t) => props.tabs?.includes(t.tab) ?? true);
   const shows = tabs.find((t) => t.tab === tab) ?? tabs[0];
   const wide = size.panel === "beside";
+  const proof = props.proof ?? null;
+  const [proofFrom, notePress, onProofLeft] = useWayBack(proof?.id);
   // After the call the page has the whole width: what the file says stands in its cards.
   const hasPanel = moment !== "after" && !size.side;
   // Focus is only the newest line: the panel then opens over the page.
   const focus = props.layout === "focus" && moment !== "before";
   const beside = hasPanel && wide && !focus && props.panelShown !== false;
   const stacked = size.stacked && !size.side;
+  const stripOpen = props.stripOpen !== false;
   const onAction = (action: FrameAction) => {
     if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
     props.onAction(action);
   };
   const close = () => setOpen(null);
   const shared = { ...props, onAction, opened: open, adjustFrom, fileFrom };
+  const overOpen = hasPanel && panelOpen;
   const body = (
     <>
-      <div className="mdf-tabs" role="group" aria-label={w("adjust.sidePanel")}>
-        {tabs.map((t) => <button key={t.tab} type="button" className="mdf-tab" aria-pressed={t === shows} onClick={() => setTab(t.tab)}>{w(t.name)}</button>)}
-      </div>
-      <div className="mdf-panel-body">{panel(shows.tab) ?? <p className="mdf-hold-about">{w(shows.empty, { assistant })}</p>}</div>
+      {(beside || overOpen) && (
+        <>
+          <div className="mdf-tabs" role="group" aria-label={w("adjust.sidePanel")}>
+            {tabs.map((t) => <button key={t.tab} type="button" className="mdf-tab" aria-pressed={!proof && t === shows} onClick={() => { setTab(t.tab); proof?.onClose(); }}>{w(t.name)}</button>)}
+          </div>
+          {/* It stays while a proof lies over it: the proof may have been opened from here. */}
+          <div className="mdf-panel-body" hidden={proof !== null}>{panel(shows.tab) ?? <p className="mdf-hold-about">{w(shows.empty, { assistant })}</p>}</div>
+        </>
+      )}
+      {proof && <OpenedProof key={proof.id} label={proof.label} onClose={proof.onClose} onLeft={onProofLeft}>{proof.body}</OpenedProof>}
     </>
   );
   return (
-    <div ref={box} className="mdw mdf" {...menuProps(lang)} data-moment={moment} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-panel={size.panel}>
+    <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-panel={size.panel}>
       {size.side ? <SideTopBar {...shared} words={size.side === "words"} /> : (
         <TopBar {...shared} stacked={stacked} wide={wide} panelButton={beside || !hasPanel ? null : (
           <span ref={panelButton}>
@@ -175,20 +193,23 @@ export function FrameView(props: FrameViewProps) {
             {typeof children === "function" ? children(size) : children}
             {props.catchingUp && <p className="mdf-notice" role="status">{w("window.crashed")}</p>}
           </main>
-          <section className="mdf-strip" aria-label={assistant}>
-            {!size.side && (
-              <div className="mdf-strip-head">
-                <span className="mdf-assistant"><AssistantMark /><bdi>{assistant}</bdi></span>
-                {moment === "paused" ? <span className="mdf-strip-note" role="status">{w("window.pausedStrip")}</span> : null}
-                {stripHead}
-              </div>
-            )}
-            {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
-            <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>
-          </section>
+          {(stripOpen || !size.side) && (
+            <section className="mdf-strip" aria-label={assistant}>
+              {!size.side && (
+                <div className="mdf-strip-head">
+                  <span className="mdf-assistant"><AssistantMark /><bdi>{assistant}</bdi></span>
+                  {moment === "paused" ? <span className="mdf-strip-note" role="status">{w("window.pausedStrip")}</span> : null}
+                  {stripHead}
+                </div>
+              )}
+              {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
+              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
+            </section>
+          )}
         </div>
         {beside && <aside className="mdf-panel" aria-label={w("adjust.sidePanel")}>{body}</aside>}
-        {!beside && hasPanel && panelOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => setPanelOpen(false)} className="mdf-panel mdf-panel--over">{body}</PopUp>}
+        {!beside && overOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => (proof ? proof.onClose() : setPanelOpen(false))} className="mdf-panel mdf-panel--over">{body}</PopUp>}
+        {!beside && !overOpen && proof && <PopUp id={panelId} label={proof.label} from={proofFrom} onClose={proof.onClose} className="mdf-panel mdf-panel--over">{body}</PopUp>}
       </div>
       {props.foot === undefined ? <BottomBar {...shared} stacked={stacked} side={size.side !== null} /> : <footer className="mdf-bottom">{props.foot}</footer>}
       {open === "adjust" && adjust && (
@@ -200,19 +221,50 @@ export function FrameView(props: FrameViewProps) {
   );
 }
 
+/** The button that a proof was opened from, and the keyboard's way back to it when the proof closes. When the button has left with its
+ *  card, the keyboard goes to the card's place. */
+function useWayBack(id: string | undefined) {
+  const pressed = useRef<HTMLElement | null>(null);
+  const from = useRef<HTMLElement | null>(null);
+  const back = useRef(false);
+  useLayoutEffect(() => {
+    if (id !== undefined) { from.current = pressed.current; back.current = false; return; }
+    if (!back.current) return;
+    back.current = false;
+    const button = from.current?.isConnected ? from.current.querySelector("button") : null;
+    (button ?? document.querySelector<HTMLElement>(".mdf-strip-cards [tabindex], .mdf-strip-cards button"))?.focus();
+  }, [id]);
+  const notePress = (e: MouseEvent) => { pressed.current = (e.target as Element).closest("button")?.parentElement ?? null; };
+  const onLeft = useCallback(() => { back.current = true; }, []);
+  return [from, notePress, onLeft] as const;
+}
+
+function OpenedProof({ label, onClose, onLeft, children }: { label: string; onClose: () => void; /** It closed while the keyboard was in it. */ onLeft: () => void; children: ReactNode }) {
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const own = box.current!;
+    own.focus({ preventScroll: true });
+    return () => { if (own.contains(document.activeElement)) onLeft(); };
+  }, [onLeft]);
+  return <section ref={box} className="mdf-panel-body mdf-proof" aria-label={label} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } }}>{children}</section>;
+}
+
 /** The strip before anything came: where the checks and the answers will stand. */
 export function EmptyStrip({ lang, as }: { lang: WindowLang; as: FrameSize["strip"] }) {
   const holds: { icon: FrameIconName; title: WordKey; about: WordKey }[] = [
     { icon: "warn", title: "switch.check", about: "strip.emptyCheck" },
     { icon: "say", title: "switch.say", about: "strip.emptySay" },
   ];
-  return (as === "row" ? holds.slice(0, 1) : holds).map((h) => (
-    <div key={h.title} className="mdf-hold">
-      <span className="mdf-hold-title"><FrameIcon name={h.icon} />{word(h.title, lang)}</span>
-      <span className="mdf-hold-about">{word(h.about, lang)}</span>
-    </div>
-  ));
+  return (as === "row" ? holds.slice(0, 1) : holds).map((h) => <Hold key={h.title} icon={h.icon} name={word(h.title, lang)} about={word(h.about, lang)} />);
 }
+
+/** A place that waits, and what will stand in it. */
+export const Hold = ({ icon, name, about }: { icon: FrameIconName; name: string; about: string }) => (
+  <div className="mdf-hold">
+    <span className="mdf-hold-title"><FrameIcon name={icon} />{name}</span>
+    <span className="mdf-hold-about">{about}</span>
+  </div>
+);
 
 /** What the bars get beside the frame's own props: which pop-up is open, and where each one opens from. */
 interface Opens {
@@ -340,12 +392,13 @@ function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAc
   );
 }
 
-function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
+function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, startReason, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
   const [more, setMore] = useState(false);
   const moreId = useId();
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const why = moment === "before" ? w("L.needCall") : null;
   const cannot = (action: FrameAction) => notYet(action, { works, lang });
+  const noStart = startReason || cannot("start");
   const talks = moment === "live" ? talking : null;
   const press = (action: FrameAction) => () => { setMore(false); onAction(action); };
   const tools = useMemo(() => [
@@ -367,7 +420,7 @@ function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, s
       </footer>
     );
   }
-  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={cannot("start") ? "plain" : "record"} reason={cannot("start")} onPress={press("start")} /> : (
+  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={noStart ? "plain" : "record"} reason={noStart} onPress={press("start")} /> : (
     <>
       {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} onPress={press("pause")} />}
       <BarButton icon="stop" label={w("bar.9")} look={cannot("stop") ? "plain" : "record"} reason={cannot("stop")} onPress={press("stop")} />

@@ -2,13 +2,16 @@
 //   madadFrame.html?board=window|small|signs|looks&lang=en|ar|ur&theme=dark|light&platform=macos|windows
 //     window: &moment=before|live|paused|after&privacy=<kind>&layout=split|column|focus&full=1 (strip and panel filled)
 //             &letters=22…44 &core=1 (the core's three choices work) &panel=0 (put away)
-//             &page=ready|reading|nobody|no-sound (before) or agreed|reading|said|nothing (after): the pages of MC-08
-//             &story=1: the lines of a saved pretend call at one moment, given by the picture script (--story)
+//             &page=ready|reading|nobody|no-sound|where|where-none (before) or agreed|reading|said|nothing (after): the pages of MC-08
+//             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
+//             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
+//             &missed=1 (the button "What did I miss?")
+//             &open=<kind of proof> (it stands open in the side panel) &cannot=headphones|computer|no_sound, with a story
 //     small:  the small bar in its three states
 //     signs:  the privacy sign in its seven states
 //     looks:  the seven signs in one amber, beside the choice with a grey and a red one
-// The middle is a plain box with the newest line of each side until the caption box is there. The sample words are the
-// design's, not from any call.
+// With a saved call the middle is the caption box; without one it is a plain box with the newest line of each side, in the
+// design's words.
 import React, { useState } from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
@@ -23,7 +26,13 @@ import { menuProps } from "../../src/madad/frame/menuText";
 import { PRIVACY } from "../../src/madad/frame/privacy";
 import { word, type WindowLang } from "../../src/madad/words";
 import * as sample from "./madadPagesData";
-import { readStory, type Saved } from "./madadStory";
+import { CallStrip, NO_ACTIONS, stripOpen, type StripActions } from "../../src/madad/strip";
+import { CaptionBox } from "../../src/madad/captions/CaptionBox";
+import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, type Cannot, type ProofPanelProps } from "../../src/madad/side";
+import * as side from "./madadSideData";
+import type { CallEvent, Proof } from "../../src/madad/store/events";
+import { LineStoreProvider, useTalking } from "../../src/madad/store/hooks";
+import { readStory, type Story } from "./madadStory";
 import "./madadFrame.css";
 
 const params = new URLSearchParams(location.search);
@@ -46,16 +55,52 @@ const MINE = {
   en: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ar: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ur: { lang: "ur", segments: [{ text: "پہلے پچاس فیصد ٹھیک ہے۔" }] },
 } satisfies Record<WindowLang, PaintedLine["big"]>;
 
-const story = params.has("story") ? readStory((window as unknown as { __story: Saved }).__story) : null;
+const story = params.has("story") ? readStory((window as unknown as { __story: CallEvent[] }).__story, Number(params.get("story"))) : null;
+const nothing = () => {};
+const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: nothing, onPick: nothing, onDay: nothing, onHearAgain: nothing, onHear: nothing, onOpen: nothing, onAnother: nothing, onCopy: nothing, onAsk: nothing, onMissed: nothing };
 /** The other side as the call names it. */
 const other = story?.state.sides.them.name ?? FILE[lang].them;
 
 const theirs: PaintedLine = { side: "them", uiLang: lang, small: { lang: "en", segments: [{ text: "I can pay 50% first, the rest on delivery." }] }, big: FILE[lang].line };
 const mine: PaintedLine = { side: "me", uiLang: lang, big: MINE[lang], small: { lang: "en", segments: [{ text: "Fifty percent first is fine." }] } };
 
-/** The caption box's place, with the newest line where it will stand, so its room can be measured. The two sides and the
- *  line between them stand here as the caption box will place them. */
-function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; onSplit: (split: number) => void; onSplitKept: (split: number) => void }) {
+interface MiddleProps {
+  choices: CallChoices;
+  onSplit: (split: number) => void;
+}
+
+/** A saved call: the caption box itself, with the frame's heads and the line between the sides. */
+function StoryMiddle({ story: { state: { sides }, me }, stacked, choices: { layout, letters, digits, original, translation, split }, onSplit }: MiddleProps & { story: Story; stacked: boolean }) {
+  const heads = {
+    me: <SideHead lang={lang} side="me" name={me} speaks={sides.me.lang} talking={useTalking("me")} />,
+    them: <SideHead lang={lang} side="them" name={other} speaks={sides.them.lang} talking={useTalking("them")} />,
+  };
+  return (
+    <div className="story-middle" data-testid="middle">
+      <CaptionBox layout={stacked && layout === "split" ? "column" : layout} uiLang={lang} myName={me} letters={letters} digits={digits} original={original} translation={translation} split={split}
+        divider={<DragLine label={word("adjust.line", lang)} split={split} onMove={onSplit} onLetGo={onSplit} />} heads={heads} />
+    </div>
+  );
+}
+
+/** The proof that the address opens: one of each kind, or the newest finished line of the other side. */
+function openedAtFirst(): Proof | null {
+  const kind = params.get("open");
+  if (!story || !kind) return null;
+  if (kind !== "this_call") return side.PROOFS[kind as keyof typeof side.PROOFS];
+  const ids = story.store.lists.them.ids().filter((id) => story.store.line(id)?.record.state !== "moving");
+  const { id: line_id, start_ms, shown, lang: quote_lang = "en", ...record } = story.store.line(ids[Math.max(0, ids.length - 2)])!.record;
+  return { kind: "this_call", line_id, start_ms, end_ms: "end_ms" in record ? record.end_ms : start_ms, said_by: "them", quote: shown.text, quote_lang };
+}
+
+function OpenedProof(props: Omit<ProofPanelProps, "around" | "sound">) {
+  const here = useAround(props.proof);
+  const [playing, setPlaying] = useState<number | null>(null);
+  return <ProofPanel {...props} around={here ?? (props.proof.kind === "call" ? side.around : undefined)} sound={{ onPlay: () => setPlaying(2000), onStop: () => setPlaying(null), playing, cannot: params.get("cannot") as Cannot | null, levels: side.levels }} now={Date.UTC(2026, 11, 25, 9)} />;
+}
+
+/** The caption box's place without a call, with one line of each side where it stands, so its room can be measured. */
+function PlainMiddle({ choices, onSplit }: MiddleProps) {
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   React.useLayoutEffect(() => {
@@ -68,13 +113,10 @@ function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; 
   const talks = new URLSearchParams(location.search).get("moment") !== "paused";
   const two = choices.layout === "split" && width >= 560;
   const sideHead = (side: "me" | "them") => side === "me"
-    ? <SideHead lang={lang} side="me" name={story?.me ?? sample.before(lang, "ready").me.initial} speaks={story?.state.sides.me.lang ?? MINE[lang].lang} talking={false} />
-    : <SideHead lang={lang} side="them" name={other} speaks={story?.state.sides.them.lang ?? "en"} talking={talks} />;
+    ? <SideHead lang={lang} side="me" name={sample.before(lang, "ready").me.initial} speaks={MINE[lang].lang} talking={false} />
+    : <SideHead lang={lang} side="them" name={other} speaks="en" talking={talks} />;
   const lines = (side: "me" | "them") => {
-    const { original, translation, digits } = choices;
-    const here = story
-      ? story.lines(two ? side : "all", { uiLang: lang, hearsName: other, smallFirst: !two, localDigits: digits === "local", rows: original && translation ? "both" : translation ? "yours" : "spoken" })
-      : [mine, theirs].filter((l) => l.side === side);
+    const here = [mine, theirs].filter((l) => l.side === side);
     return <div className="plain-lines"><div className={`mdw-lines${side === "me" ? " mdw-lines--me" : ""}`}>{here.map((line, n) => <CaptionLine key={n} line={line} />)}</div></div>;
   };
   const size = choices.letters === null ? undefined : { "--mdw-size": `${choices.letters}px` } as React.CSSProperties;
@@ -82,7 +124,7 @@ function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; 
     <div ref={box} className="plain-middle" data-testid="middle" data-two={two || undefined} style={size}>
       {two && <div className="plain-side" style={{ flex: `0 0 ${splitWithin(choices.split, width) * 100}%` }}>{sideHead("me")}{lines("me")}</div>}
       <div className="plain-side">
-        {two && <DragLine label={word("adjust.line", lang)} split={choices.split} onMove={onSplit} onLetGo={onSplitKept} />}
+        {two && <DragLine label={word("adjust.line", lang)} split={choices.split} onMove={onSplit} onLetGo={onSplit} />}
         {two && sideHead("them")}{lines("them")}
       </div>
     </div>
@@ -91,33 +133,40 @@ function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; 
 
 function WindowBoard() {
   const moment = pick<Moment>("moment", ["live", "before", "paused", "after"]);
-  const [choices, setChoices] = useState(() => asChoices({ ...NORMAL, layout: pick<Layout>("layout", ["split", "column", "focus"]), letters: Number(params.get("letters")) || null, panel: params.get("panel") !== "0" }));
-  const [level, setLevel] = useState<Level>("needed");
+  const [choices, setChoices] = useState(() => asChoices({ ...NORMAL, layout: pick<Layout>("layout", ["split", "column", "focus"]), letters: Number(params.get("letters")) || null, panel: params.get("panel") !== "0", check: params.get("check") !== "0", say: params.get("say") !== "0" }));
+  const [level, setLevel] = useState<Level>(() => (params.has("level") ? pick<Level>("level", ["needed", "captions", "every_line"]) : story?.state.level ?? "needed"));
   const [core, setCore] = useState({ hidden: true, onTop: false });
   const change = (next: Partial<CallChoices>) => setChoices((now) => changed(now, next));
   const full = params.get("full") === "1";
   const works = params.get("core") === "1";
   const inCall = moment === "live" || moment === "paused";
   const pages = params.has("page") && !inCall;
+  const privacy = pick("privacy", KINDS);
+  const opened = useOpenProof(privacy, story?.state.file_id, openedAtFirst);
+  const [ask, setAsk] = useState("");
+  const call = story && { ...story.call, state: { ...story.state, level } };
   const [goal, setGoal] = useState(sample.goal(lang));
   const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing"] as const)));
   const [person, setPerson] = useState<string | null>("p0");
   const answer = (id: string, a: LearnedAnswer) => setData({ ...data, learned: data.learned.map((l) => (l.id === id ? { ...l, answer: a.answer === "fix" ? "fixed" : a.answer, text: a.answer === "fix" ? a.text : l.text } : l)) });
   const pageOf = (strip: string) => moment === "before"
-    ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} />
+    ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound", "where", "where-none"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} onWhere={() => {}} findPlaces={(typed) => sample.places(lang).filter((place) => place.name.toLowerCase().includes(typed.toLowerCase()))} />
     : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={() => {}} onWhatsApp={() => {}} onCopy={() => {}} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
   return (
     <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={story ? { name: other } : moment === "before" && params.get("file") === "none" ? null : FILE[lang]} them={other}
-      app={story?.state.app ?? "Google Meet"} privacy={pick("privacy", KINDS)} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => {}} captionsOn talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
+      app={story?.state.app ?? "Google Meet"} privacy={privacy} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => {}} captionsOn talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
       picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
-      strip={pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
-      panel={() => full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
+      stripOpen={!call || stripOpen(call, choices)}
+      strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={privacy} actions={ACTIONS === NO_ACTIONS ? ACTIONS : { ...ACTIONS, onHear: opened.open, onOpen: opened.open }} missed={params.get("missed") === "1"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
+      proof={opened.proof && { id: proofId(opened.proof), label: proofTitle(opened.proof, lang, other), onClose: opened.close, body: <LineStoreProvider value={story!.store}><OpenedProof proof={opened.proof} lang={lang} digits={choices.digits} name={other} privacy={privacy} onClose={opened.close} /></LineStoreProvider> }}
+      panel={(tab) => call && tab === "file" ? <FilePanel lang={lang} digits={choices.digits} assistant="Madad" name={other} live={moment === "live"} pack={call.state.pack} counts={side.counts} items={call.agreed?.items} open={side.open} privacy={privacy} onOpenFile={nothing} />
+        : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : side.questions(lang)} text={ask} onText={setAsk} onAsk={() => true} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
       adjust={(as) => (
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}
           hidden={works ? { on: core.hidden, set: (hidden) => setCore({ ...core, hidden }) } : null} onTop={works ? { on: core.onTop, set: (onTop) => setCore({ ...core, onTop }) } : null} />
       )}>
-      {inCall ? <PlainMiddle choices={choices} onSplit={(split) => change({ split })} onSplitKept={(split) => change({ split })} /> : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
+      {inCall ? (size) => (story ? <LineStoreProvider value={story.store}><StoryMiddle story={story} stacked={size.stacked} choices={choices} onSplit={(split) => change({ split })} /></LineStoreProvider> : <PlainMiddle choices={choices} onSplit={(split) => change({ split })} />) : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
     </FrameView>
   );
 }
