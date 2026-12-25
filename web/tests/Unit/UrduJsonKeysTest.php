@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Arr;
+
 // W-213 review: json_decode keeps the last of two equal keys without a word, so lang/ur.json is read as text: every
 // key once, and nothing in the file that is not a key and its line.
 
@@ -57,7 +59,7 @@ it('starts an Urdu line whose first word is Latin with the right-to-left mark', 
         }
     }
     foreach ((array) glob(__DIR__.'/../../lang/ur/*.php') as $file) {
-        foreach (Illuminate\Support\Arr::dot((array) require (string) $file) as $key => $line) {
+        foreach (Arr::dot((array) require (string) $file) as $key => $line) {
             if (is_string($line) && urduRunsLeftToRight($line)) {
                 $wrong[] = basename((string) $file).': '.$key;
             }
