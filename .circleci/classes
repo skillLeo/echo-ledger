@@ -1,0 +1,16 @@
+com.echoledger.mobile.madad.BidiTest
+com.echoledger.mobile.madad.CallFeedTest
+com.echoledger.mobile.madad.CallPaintTest
+com.echoledger.mobile.madad.CallReaderTest
+com.echoledger.mobile.madad.CallScreensTest
+com.echoledger.mobile.madad.CallShotsTest
+com.echoledger.mobile.madad.CallWordsTest
+com.echoledger.mobile.madad.CardTextTest
+com.echoledger.mobile.madad.DoubtMomentsTest
+com.echoledger.mobile.madad.EveryPhoneLookTest
+com.echoledger.mobile.madad.PickPageTest
+com.echoledger.mobile.madad.agreed.*
+com.echoledger.mobile.madad.ear.*
+com.echoledger.mobile.madad.keeper.*
+com.echoledger.mobile.madad.people.*
+com.echoledger.mobile.madad.relay.*
