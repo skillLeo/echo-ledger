@@ -6,7 +6,7 @@ use super::{Keeper, Phase};
 use crate::input::{By, CanLook, CanWrite, Command, HasPack, Reason, Relay};
 use crate::json;
 use crate::output::Job;
-use crate::record::{CallState, Checks, Level, Looks, Moment, Pack, PackState, Sentences, SentencesWhy};
+use crate::record::{CallState, Checks, ChecksWhy, Level, Looks, Moment, Pack, PackState, Sentences, SentencesWhy};
 
 impl Keeper {
     /// Something about the call changed: only the fields that are in `change`, and `null` takes one away.
@@ -42,6 +42,7 @@ impl Keeper {
     /// The state that follows. `has_wall`: the app said what time it is.
     fn go_on(&mut self, mut next: CallState, has_wall: bool) {
         next.checks = self.checks_now();
+        next.checks_why = (self.checks_used_up && next.checks == Checks::Paused).then_some(ChecksWhy::UsedUp);
         if next.file_id != self.state.file_id {
             // The checks have the old file until the relay says otherwise. The new one is at most on its way.
             let is_open = next.file_id.is_some();
@@ -125,6 +126,12 @@ impl Keeper {
 
     pub(super) fn change_relay(&mut self, relay: Relay) {
         let was_away = self.relay == Relay::Away;
+        match relay {
+            Relay::UsedUp => self.checks_used_up = true,
+            Relay::On | Relay::New => self.checks_used_up = false,
+            // A connection that is lost brings none back.
+            Relay::Away => {}
+        }
         if relay == Relay::New {
             // It knows nothing of what was open, so nobody will answer it.
             self.relay = Relay::Away;
@@ -133,8 +140,8 @@ impl Keeper {
             // Nor has it the file.
             self.relay_pack = self.relay_pack.map(|_| PackState::None);
         }
-        self.relay = if relay == Relay::Away { Relay::Away } else { Relay::On };
-        if relay == Relay::Away {
+        self.relay = if relay.is_away() { Relay::Away } else { Relay::On };
+        if relay.is_away() {
             for i in self.open.clone() {
                 if self.lines[i].phase == Phase::Final {
                     self.settle_alone(i);

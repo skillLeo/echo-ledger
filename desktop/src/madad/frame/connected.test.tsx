@@ -267,6 +267,22 @@ describe("the strip in the call", () => {
     expect(field()).not.toBeNull();
   });
 
+  it("says that the checks are used up, takes it back when there are more, and knows nothing of it in the next call", async () => {
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    const [first] = story;
+    if (first.type !== "call.state") throw new Error("a call says first how it stands");
+    let seq = 0;
+    const state = (call: string, more: object = {}) => hear([{ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", ...more } }]);
+    await state("c_checks", { checks: "paused", checks_why: "used_up" });
+    expect(cards().textContent).toContain("Checks are used up for this call. The captions go on.");
+    await state("c_checks");
+    expect(cards().textContent).not.toContain("used up");
+    await state("c_checks", { checks: "paused", checks_why: "used_up" });
+    seq = 0;
+    await state("c_after_checks");
+    expect(cards().textContent).not.toContain("used up");
+  });
+
   it("keeps nothing half written for another call or another customer, and all of it while only the file is found", async () => {
     respondAll({ madad_command: undefined });
     render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
