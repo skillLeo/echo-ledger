@@ -8,6 +8,7 @@ use App\Mail\DeletionScheduledMail;
 use App\Mail\ExportReadyMail;
 use App\Mail\InvitationMail;
 use App\Mail\LoginAlertMail;
+use App\Mail\RequestReceivedMail;
 use App\Mail\ResetPasswordMail;
 use App\Mail\ShareReceivedMail;
 use App\Mail\TestMail;
@@ -289,5 +290,6 @@ it('keeps a link typed into an email\'s text as text, so nobody can put their ow
     'share received: sender, title and note' => [fn (string $evil) => new ShareReceivedMail($evil, $evil, false, 'https://ledger.test/admin/shared/1', "Hi,\n{$evil}")],
     'share received: a project' => [fn (string $evil) => new ShareReceivedMail($evil, $evil, true, 'https://ledger.test/admin/shared/1', $evil)],
     'transcript ready: title' => [fn (string $evil) => new TranscriptReadyMail($evil, 'https://ledger.test/app/sessions/1')],
+    'request message: sender, link title and words' => [fn (string $evil) => new RequestReceivedMail($evil, 2, true, false, $evil, "Hi,\n{$evil}", 'https://ledger.test/app/sessions')],
     'test email: SMTP server' => [fn (string $evil) => new TestMail($evil)],
 ]);

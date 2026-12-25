@@ -12,6 +12,7 @@ import { WorkspaceV2 } from "../workspace/WorkspaceV2";
 import { overviewSummary } from "./ProjectOverview";
 import { ProjectSettings, pickableColours } from "./ProjectSettings";
 import { ProjectIcon } from "./ProjectIcon";
+import { ICON_GROUPS, PROJECT_ICONS } from "../labels/labelIcons";
 import { defaultColorToken } from "./looks";
 import { COLOR_TOKENS } from "../../lib/projectColours";
 import { readFileSync } from "node:fs";
@@ -164,7 +165,7 @@ describe("a project's page with projects_v2", () => {
   it("Settings saves the name, the line and the colour in one change; an empty name says so; Delete opens the dialog", async () => {
     const p = await show();
     await openTab("Settings");
-    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Red", "Amber", "Green", "Teal", "Blue", "Indigo", "Purple", "Pink"]);
+    expect(within(screen.getByRole("radiogroup", { name: "Colour" })).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Red", "Amber", "Green", "Teal", "Blue", "Indigo", "Purple", "Pink"]);
     // Qureshi Textiles' default is red.
     expect(screen.getByRole("radio", { name: "Red" })).toHaveAttribute("aria-checked", "true");
     const save = screen.getByRole("button", { name: "Save changes" });
@@ -182,6 +183,40 @@ describe("a project's page with projects_v2", () => {
     expect(p.onProjectChanged).toHaveBeenCalledWith(expect.objectContaining({ id: "c1", color_token: "green", description: "Lawn exports" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete project…" }));
     expect(p.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("Settings offers its 30 icons and No icon (its initials); the icon is sent with the change and drawn in the mark", async () => {
+    await show();
+    await openTab("Settings");
+    const icons = within(screen.getByRole("radiogroup", { name: "Icon" })).getAllByRole("radio");
+    expect(icons).toHaveLength(31);
+    expect(icons[0]).toHaveAccessibleName("No icon");
+    expect(icons[0]).toHaveAttribute("aria-checked", "true");
+    // In the contract's order, each named by its first English word, without the label picker's groups.
+    const words = new Map(ICON_GROUPS.flatMap((g) => g.icons).map((i) => [i.name, i.en[0]]));
+    expect(icons.slice(1).map((r) => r.getAttribute("aria-label"))).toEqual(PROJECT_ICONS.map((n) => words.get(n)));
+    expect(screen.queryByRole("heading", { name: "Status" })).toBeNull();
+    fireEvent.click(icons[1]);
+    expect(document.querySelector(".el-pv2-settings__looks .el-project-icon svg")).not.toBeNull();
+    expect(document.querySelector(".el-pv2-settings__looks .el-project-icon__letters")).toBeNull();
+    respond("client_update", { data: { ...PROJECT, icon: "briefcase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await act(flushAsync);
+    expect(callsOf("client_update").at(-1)).toEqual({ id: "c1", patch: { icon: "briefcase" } });
+  });
+
+  it("a project's mark draws one of its 30 icons in place of its initials, and its initials for any other name", () => {
+    const mark = (icon: string | null) => {
+      const { container, unmount } = render(<ProjectIcon project={{ name: "Qureshi Textiles", color_token: "teal", icon }} size="md" />);
+      const shown = { glyph: !!container.querySelector(".el-project-icon svg"), letters: container.querySelector(".el-project-icon__letters")?.textContent ?? null };
+      unmount();
+      return shown;
+    };
+    expect(mark("briefcase")).toEqual({ glyph: true, letters: null });
+    expect(mark(null)).toEqual({ glyph: false, letters: "QT" });
+    // A label's icon that isn't among the projects' 30, or a name this app doesn't know: the initials.
+    expect(mark("flame")).toEqual({ glyph: false, letters: "QT" });
+    expect(mark("not-an-icon")).toEqual({ glyph: false, letters: "QT" });
   });
 
   it("Archive is in the menu and in Settings; an archived project says Unarchive", async () => {
@@ -228,11 +263,12 @@ describe("a project's Settings on today's server (before 2.0.0-cd)", () => {
     return { ...view, onProjectChanged, say, rerenderWith: (next: Record<string, unknown>) => view.rerender(<ProjectSettings project={next as never} onProjectChanged={onProjectChanged} say={say} />) };
   };
 
-  it("offers neither the colour nor the line; a rename sends the name only and shows what the server answered", async () => {
+  it("offers neither the colour, the line nor the icon; a rename sends the name only and shows what the server answered", async () => {
     respond("client_update", { data: { id: "c1", name: "Acme", ai_notes: true } });
     const p = settings(OLD);
     expect(screen.queryByRole("radiogroup", { name: "Colour" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "What is this project?" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Icon" })).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Acme" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await act(flushAsync);
