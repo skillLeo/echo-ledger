@@ -14,6 +14,8 @@ export interface BeforeProps {
   data: BeforeData;
   goal: string;
   onGoal: (goal: string) => void;
+  /** The field was left. */
+  onGoalLeft?: () => void;
   onCheck: (kind: Check["kind"]) => void;
   onPick: () => void;
   /** Null while there is no voice to read a sentence with. */
@@ -30,7 +32,7 @@ export const GOAL_LETTERS = 300;
 const ICON: Record<Check["kind"], FrameIconName> = { my_voice: "mic", their_voice: "speaker", my_language: "languages", their_language: "languages" };
 const NAME: Record<Check["kind"], WordKey> = { my_voice: "bar.0", their_voice: "bar.1", my_language: "before.youSpeak", their_language: "before.theySpeak" };
 
-export function Before({ lang, assistant, data, goal, onGoal, onCheck, onPick, onHear, hearing, first }: BeforeProps) {
+export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onCheck, onPick, onHear, hearing, first }: BeforeProps) {
   const id = useId();
   const { them, file } = data;
   const name = them?.name ?? "";
@@ -57,7 +59,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onCheck, onPick, o
             </button>
           ))}
         </div>
-        <label className="mdp-goal"><span className="mdp-quiet">{w("L.goalQ")}</span><input type="text" value={goal} dir={goal ? "auto" : undefined} maxLength={GOAL_LETTERS} onChange={(e) => onGoal(e.target.value)} /></label>
+        <label className="mdp-goal"><span className="mdp-quiet">{w("L.goalQ")}</span><input type="text" value={goal} dir={goal ? "auto" : undefined} maxLength={GOAL_LETTERS} onChange={(e) => onGoal(e.target.value)} onBlur={onGoalLeft} /></label>
       </section>
       <section className="mdp-side" aria-labelledby={`${id}-them`}>
         <div className="mdp-head">
