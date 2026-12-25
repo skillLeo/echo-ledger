@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\CaptureSession;
+use App\Models\Client;
 use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientTopic;
@@ -72,9 +73,11 @@ it('puts what the person types in place of what was heard, and keeps the old one
 
     $new = $door->fix($old, 'It was 4,500 riyals.', screensAmount(4500), 'en', 'kf-1');
     $row = screensFact((string) $new);
-    expect($row->only(['status', 'source_type', 'made_by', 'topic_id', 'kind', 'said_by', 'quote', 'value', 'language', 'reader', 'verdict', 'replaced_at', 'capture_session_id']))->toBe([
+    expect($row->only(['status', 'source_type', 'made_by', 'topic_id', 'kind', 'said_by', 'quote', 'value', 'language', 'reader', 'verdict', 'replaced_at', 'capture_session_id', 'transcript_id', 'segment_index']))->toBe([
         'status' => $status, 'source_type' => 'user', 'made_by' => 'user', 'topic_id' => $topic, 'kind' => 'price', 'said_by' => 'them', 'quote' => 'It was 4,500 riyals.',
-        'value' => screensAmount(4500), 'language' => 'en', 'reader' => 'kf-1', 'verdict' => null, 'replaced_at' => null, 'capture_session_id' => null,
+        'value' => screensAmount(4500), 'language' => 'en', 'reader' => 'kf-1', 'verdict' => null, 'replaced_at' => null,
+        // Of the call it corrects, and of no line in it: these are the person's own words.
+        'capture_session_id' => $was->capture_session_id, 'transcript_id' => null, 'segment_index' => null,
     ])
         ->and($row->closed_by)->toBe($status === 'agreed' ? 'user' : null)
         ->and($row->happened_at->equalTo($was->happened_at))->toBeTrue()
@@ -290,6 +293,24 @@ it('keeps a deal the person said is right when new words of the call say that it
     expect(screensDeals($w))->toBe([$topic => $fixed ? 4500 : 5000])->and($door->waiting())->toBe([]);
 })->with(['after Right' => [false], 'after Fix' => [true]]);
 
+it('asks nothing again about a value the person corrected, also when what they typed is not important any more', function () {
+    [, $w, $door, $topic] = screensTwoCalls();
+    $door->notImportant((string) $door->fix(screensYes($w, $topic, 12, 5000), '4,500', screensAmount(4500)));
+    $w = screensNewWords($w, erased: false);
+    $again = screensYes($w, $topic, 12, 5000);
+
+    expect($door->waiting())->toBe([])->and(screensDeals($w))->toBe([])->and(screensFact($again)->verdict)->toBe('fixed');
+});
+
+it('takes another line of the same words for another statement', function () {
+    [, $w, $door, $topic] = screensTwoCalls();
+    $door->notImportant(screensYes($w, $topic, 20, 5000, SCREENS_CLOSED));
+    $new = screensYes($w, $topic, 12, 5000, SCREENS_CLOSED);
+
+    // Their answer was about the other one; since they said something about this topic, it is no deal by itself.
+    expect(array_column($door->waiting(), 'id'))->toBe([$new])->and(screensDeals($w))->toBe([]);
+});
+
 it('takes a call that is read for the first time after the answer as news', function (string $status) {
     [$w, , $door, $topic] = screensTwoCalls();
     $door->fix(screensYes($w, $topic, 5, 5000), '4,500', screensAmount(4500));
@@ -403,6 +424,19 @@ it('lets what the person picked go with the call or the paper its words are from
         expect(screensDeals($w))->toBe([])->and(ClientFact::query()->whereKey([$id, $picked])->count())->toBe(0);
     }
 })->with(['paper', 'a call in Trash', 'a call deleted for good']);
+
+it('leaves nothing in a file of what the person corrected about a call that goes from it', function (Closure $goes) {
+    [, $w, $door, $topic] = screensTwoCalls();
+    $door->fix(screensYes($w, $topic, 12, 5000), '4,500', screensAmount(4500));
+    expect(screensDeals($w))->toBe([$topic => 4500]);
+
+    $goes($w);
+    expect(screensDeals($w))->toBe([])->and($door->facts())->toBe([])->and($door->waiting())->toBe([]);
+})->with([
+    'to another file' => fn (array $w) => $w['session']->update(['client_id' => Client::factory()->create($w['client']->only(['user_id', 'workspace_id']))->id]),
+    'to the Trash' => fn (array $w) => $w['session']->delete(),
+    'for good' => fn (array $w) => $w['session']->forceDelete(),
+]);
 
 it('says that "Right" came too late for a value that another one replaced', function () {
     [$w, $door, $topic] = screensWorld();
@@ -603,7 +637,7 @@ it('locks before it reads in everything it saves, from the top down', function (
         foreach ($saves as $name => $save) {
             $asked = array_column($connection->pretend(fn () => expect($save)->toThrow(LogicException::class)), 'query');
             $locks = array_map(fn (string $sql): string => (string) preg_replace('/^select `id` from `(\\w+)` where .* (lock in share mode|for update)$/', '$1 $2', $sql), $asked);
-            if ($name === 'choose') {
+            if (in_array($name, ['choose', 'fix'], true)) {
                 // What the fact is read from never changes: it is looked up before, to be locked in its place.
                 expect(array_shift($locks))->toStartWith('select `capture_session_id`, `client_file_id` from `client_facts`');
             }
