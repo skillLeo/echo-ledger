@@ -18,6 +18,7 @@ use App\Services\Assist\PracticeSpeech;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
+use App\Services\UnsavedCalls;
 use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
@@ -175,7 +176,8 @@ final class SttTokenController extends Controller
         // The language picks the engine for live captions too (App\Stt\LanguageRouter): the device's choice (the chip
         // on the pill or the notification), else the recording's, the client's, the console default.
         $language = LanguageChoice::normalize($data['language'] ?? null)
-            ?? ($useCase === SttUseCase::LiveCaptions ? LanguageChoice::normalize(CaptureSession::query()->find($data['session_id'] ?? '')?->language) : null)
+            ?? ($useCase === SttUseCase::LiveCaptions ? LanguageChoice::normalize((CaptureSession::query()->find($data['session_id'] ?? '')
+                ?? app(UnsavedCalls::class)->running($device, (string) ($data['session_id'] ?? '')))?->language) : null)
             ?? LanguageChoice::normalize($client?->language) ?? LanguageChoice::normalize($settings->get('default_language'));
         // Since 2.0.0-ch the person's plan's engines (Entitlements::engines) pick among the language's live engines; a
         // practice's speech counts against its own budget, whatever the plan's engines.
@@ -390,6 +392,11 @@ final class SttTokenController extends Controller
 
         $session = CaptureSession::query()->where('device_id', $device->id)->find($sessionId);
         if (! $session instanceof CaptureSession) {
+            // A call read without saving is no recording: its own row says whether its captions may start.
+            if (app(UnsavedCalls::class)->running($device, $sessionId) !== null) {
+                return;
+            }
+
             throw new ApiError(404, 'session_not_found', 'Session not found.');
         }
         if ($session->status !== SessionStatus::Recording || $session->created_at->lte(now()->subHours(self::MAX_SESSION_HOURS))) {
