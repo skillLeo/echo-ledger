@@ -427,7 +427,12 @@ fn case_of(case: &J, mut after: impl FnMut(&str, i64) -> i64) -> (Bench, Place) 
     place.sounds_alike = case["sounds_alike"].as_bool().unwrap();
     place.quiet = case["not_sure"].as_bool().unwrap();
     let mut bench = Bench { show_words: case["show_words"].as_bool().unwrap(), ..Bench::new() };
-    for (engine, list) in case["answers"].as_object().unwrap() {
+    // The judge last, and so whoever takes its place: the bench asks its engines in the order they are put in, and an object
+    // of the table has no order of its own.
+    let answers = case["answers"].as_object().unwrap();
+    let mut in_order: Vec<(&String, &J)> = answers.iter().collect();
+    in_order.sort_by_key(|(engine, _)| *engine == "judge");
+    for (engine, list) in in_order {
         let mut says = Vec::new();
         for answer in list.as_array().unwrap() {
             let worked = answer[2].as_bool().unwrap();
