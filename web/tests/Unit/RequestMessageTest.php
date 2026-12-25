@@ -233,6 +233,22 @@ describe('the size it reads at all', function () {
             ->and(microtime(true) - $started)->toBeLessThan(10.0);
     });
 
+    it('shapes boxes nested thousands deep as fast as flat ones', function () {
+        $started = microtime(true);
+        $clean = $this->message->clean(str_repeat('<div>y<br>', 2499));
+
+        expect(substr_count($clean, 'y'))->toBe(2499)->and($clean)->not->toContain('<div')->toEndWith('<p>y<br></p>')
+            ->and(microtime(true) - $started)->toBeLessThan(10.0);
+    });
+
+    it('shows a stored message again whatever its size once cleaned, as the gate is for what a page sends', function () {
+        $stored = str_repeat('<p>a</p>', RequestMessage::MAX_ELEMENTS + 1);
+
+        expect(fn () => $this->message->clean($stored))->toThrow(InvalidArgumentException::class)
+            ->and($this->message->shown($stored))->toBe($stored)
+            ->and($this->message->shown('<p>a</p><script>alert(1)</script><div>b</div>'))->toBe('<p>a</p><p>b</p>');
+    });
+
     it('keeps a message longer than the sanitizer\'s own default of 20,000 characters whole', function () {
         $long = '<p>'.str_repeat('word ', 9000).'end</p>';
 

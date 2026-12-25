@@ -631,3 +631,71 @@ describe('the redesigned Projects (contract 2.0.0-cj, proposed in 2.0.0-cd)', fu
         expect(InterfaceFlag::query()->where('flag', 'projects_v2')->value('availability'))->toBe('everyone')->and($on())->toBeTrue();
     });
 });
+
+describe('the nine Madad flags, which only the server reads (gt_ and md_)', function () {
+    $nine = ['gt_captions', 'gt_doubt', 'gt_voice', 'gt_read_only', 'md_window', 'md_ear2', 'md_check', 'md_people', 'md_agreed'];
+
+    it('starts every one off, turns each on by itself for the admin\'s lists or everyone, never opt-in', function () use ($nine) {
+        [$listed, $other] = [Fx::user(), Fx::user()];
+        $flags = app(InterfaceFlags::class);
+        $on = fn (User $person): array => array_values(array_filter($nine, fn (string $flag): bool => $flags->active($flag, $person)));
+
+        expect([InterfaceFlags::GT_CAPTIONS, InterfaceFlags::GT_DOUBT, InterfaceFlags::GT_VOICE, InterfaceFlags::GT_READ_ONLY, InterfaceFlags::MD_WINDOW,
+            InterfaceFlags::MD_EAR2, InterfaceFlags::MD_CHECK, InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_AGREED])->toBe($nine)
+            ->and(array_values(array_diff($nine, InterfaceFlags::SERVER_ONLY)))->toBe([])
+            ->and(array_values(array_intersect($nine, InterfaceFlags::names())))->toBe([])
+            ->and($on($listed))->toBe([]);
+        foreach ($nine as $flag) {
+            expect(InterfaceFlags::defaultAvailability($flag))->toBe('off', $flag)->and($flags->forEveryone($flag))->toBeFalse($flag);
+
+            $flags->set($flag, false, 0, [], [$listed->id], 'opt_in');
+            expect(InterfaceFlag::query()->where('flag', $flag)->value('availability'))->toBe('off', $flag)
+                ->and($on($listed))->toBe([$flag])->and($on($other))->toBe([]);
+
+            $flags->set($flag, true, 0, [], []);
+            expect($on($other))->toBe([$flag])->and($flags->forEveryone($flag))->toBeTrue($flag);
+            $flags->set($flag, false, 0, [], [], 'off');
+        }
+    });
+
+    it('never sends one to the apps, not even with all nine on for everyone', function () use ($nine) {
+        $person = Fx::user();
+        $api = $this->api(Fx::token(Fx::device($person, ['workspace_id' => $person->current_workspace_id])));
+        $expectNone = function () use ($api, $nine): void {
+            foreach ([$api->getJson('/api/config'), $api->getJson('/api/account/ui'), $api->putJson('/api/account/ui', ['design' => null])] as $answer) {
+                expect($answer->assertOk()->json('ui_flags'))->toBe(flagsWith());
+                foreach ($nine as $flag) {
+                    expect((string) $answer->getContent())->not->toContain($flag);
+                }
+            }
+        };
+
+        $expectNone();
+        foreach ($nine as $flag) {
+            app(InterfaceFlags::class)->set($flag, true, 0, [], []);
+        }
+        $expectNone();
+    });
+
+    it('lists each on the admin page with its own line, Off until the admin switches it on', function () use ($nine) {
+        Filament::setCurrentPanel('admin');
+        $admin = User::factory()->create();
+        $admin->forceFill(['is_super_admin' => true])->save();
+        $person = Fx::user();
+        $this->actingAs($admin, 'web');
+        $on = fn (): array => array_values(array_filter($nine, fn (string $flag): bool => app(InterfaceFlags::class)->active($flag, $person)));
+
+        $page = Livewire::test(InterfaceFlagsPage::class)->assertOk();
+        foreach ($nine as $flag) {
+            expect(InterfaceFlags::LABELS[$flag] ?? '')->toStartWith('Madad: ')->not->toContain('_');
+            $page->assertSee($flag)->assertSee(InterfaceFlags::LABELS[$flag])->assertSet("data.{$flag}.availability", 'off');
+        }
+        // Saving the page as it opens leaves all nine off.
+        $page->call('save')->assertHasNoErrors();
+        expect($on())->toBe([]);
+
+        Livewire::test(InterfaceFlagsPage::class)->set('data.gt_doubt.people', [$person->id])->set('data.md_window.availability', 'everyone')
+            ->call('save')->assertHasNoErrors()->assertNotified('Saved');
+        expect($on())->toBe(['gt_doubt', 'md_window']);
+    });
+});
