@@ -139,7 +139,7 @@ it('has "Delete your account" in Urdu: a visitor, the form, what is wrong with i
 
     $user = accountPagesReader('ur', ['email' => 'leaving@example.test', 'password' => 'right-password-1']);
     $this->actingAs($user, 'web');
-    expect(expectAllUrdu($this->get('/account/delete')->assertOk()))->toContain('آپ leaving@example.test سے سائن اِن ہیں۔')->toContain('میں نے سمجھ لیا ہے');
+    expect(expectAllUrdu($this->get('/account/delete')->assertOk()))->toContain('آپ leaving@example.test سے سائن اِن ہیں۔ 7 دن بعد یہ اکاؤنٹ')->toContain('میں نے سمجھ لیا ہے');
     expect(expectAllUrdu($this->post('/account/delete', ['password' => 'wrong', 'understood' => '1'])->assertStatus(422)))->toContain('یہ پاس ورڈ غلط ہے۔');
     expect($user->fresh()->deletes_at)->toBeNull();
 
