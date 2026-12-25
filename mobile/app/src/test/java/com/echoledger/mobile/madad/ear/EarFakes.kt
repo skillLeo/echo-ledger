@@ -51,6 +51,7 @@ internal class TestStream(val grant: Grant, private val listener: EarStream.List
     val got = mutableListOf<Byte>()
     var started = false
     var stopped = false
+    var getsThrough = true
 
     /** The newest sound it has not sent. */
     var unsent = 0
@@ -81,9 +82,9 @@ internal class TestStream(val grant: Grant, private val listener: EarStream.List
 
     override fun lostMs(): Long = threwAwayMs
 
-    override fun opened(): Boolean = started
+    override fun opened(): Boolean = started && getsThrough
 
-    override fun streamedMs(): Long = if (started) got.size / 32L else 0
+    override fun streamedMs(): Long = if (opened()) got.size / 32L else 0
 
     fun begins() = listener.event(SttEvent.Started)
 

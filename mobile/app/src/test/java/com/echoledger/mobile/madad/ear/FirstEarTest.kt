@@ -53,8 +53,8 @@ class FirstEarTest {
         tickets = tickets,
         open = { grant, listener -> TestStream(grant, listener).also { streams += it } },
         usage = object : EarUsage {
-            override fun opened(token: SttTokenResponse, streams: Int, streamedMs: () -> Long): () -> Unit =
-                { reports += "${token.grantId} $streams x ${streamedMs()} ms" }
+            override fun opened(token: SttTokenResponse, use: () -> EarUse): () -> Unit =
+                { use().let { reports += "${token.grantId} ${it.streams} x ${it.streamedMs} ms" } }
 
             override fun unused(token: SttTokenResponse) {
                 reports += "${token.grantId} unused"
@@ -345,6 +345,22 @@ class FirstEarTest {
     }
 
     @Test
+    fun `a stream that never got through is not paid for`() {
+        for ((through, report) in listOf(1 to "g 1 x 1000 ms", 0 to "g 2 x 0 ms")) {
+            streams.clear()
+            reports.clear()
+            answer = { ticket("g") }
+            val ear = ear()
+            ear.start()
+            streams.drop(through).forEach { it.getsThrough = false }
+            ear.speak(1_000)
+            ear.stop()
+            streams.forEach { it.finishes() }
+            assertEquals(listOf(report), reports)
+        }
+    }
+
+    @Test
     fun `a ticket that comes after the end opens nothing and is given back`() {
         val ear = ear()
         val late = CompletableDeferred<SttTokenResponse?>()
@@ -418,7 +434,7 @@ class FirstEarTest {
             tickets = tickets,
             open = { grant, listener -> TestStream(grant, listener).also { streams += it } },
             usage = object : EarUsage {
-                override fun opened(token: SttTokenResponse, streams: Int, streamedMs: () -> Long): () -> Unit = {}
+                override fun opened(token: SttTokenResponse, use: () -> EarUse): () -> Unit = {}
 
                 override fun unused(token: SttTokenResponse) = Unit
             },

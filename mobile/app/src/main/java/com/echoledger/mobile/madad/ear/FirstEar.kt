@@ -88,8 +88,10 @@ internal class FirstEar(
         var moveByMs = Long.MAX_VALUE
         val started: Boolean get() = streams.values.all { it.started }
         val over: Boolean get() = streams.values.all { it.over }
-        val report = usage.opened(token, streams.size) {
-            streams.values.filter { it.stream.opened() }.maxOfOrNull { it.stream.streamedMs() } ?: 0
+        val report = usage.opened(token) {
+            // A stream that never got through costs nothing, as on the computer. With none of them the ticket ends at 0 ms.
+            val opened = streams.values.map { it.stream }.filter { it.opened() }
+            EarUse(if (opened.isEmpty()) streams.size else opened.size, opened.maxOfOrNull { it.streamedMs() } ?: 0)
         }
     }
 
