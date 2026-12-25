@@ -54,9 +54,11 @@ impl Timeline {
         *lock(&self.0)
     }
 
-    /// Its first audio comes now, the recording's at `base_ms`: later than when the stream was asked for.
-    pub fn begins_at(&self, base_ms: u64) {
-        self.set(base_ms, Instant::now());
+    /// Its first audio comes now, the recording's at `base_ms`: later than when the stream was asked for, or `behind_ms`
+    /// ago when it goes on for one that broke (a line without a time of its own stands where it arrives).
+    pub fn begins_at(&self, base_ms: u64, behind_ms: u64) {
+        let now = Instant::now();
+        self.set(base_ms, now.checked_sub(Duration::from_millis(behind_ms)).unwrap_or(now));
     }
 
     fn set(&self, base_ms: u64, start: Instant) {
