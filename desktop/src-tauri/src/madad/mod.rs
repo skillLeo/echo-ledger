@@ -8,6 +8,7 @@
 //! - [`apart`]: a fault in the record ends the record, never the app or the recording.
 //! - [`hear`]: "Hear it", the sound of a proof.
 //! - [`relay`]: what a record needs of a relay. [`link`] is that for the real one: messages and jobs out, results in.
+//! - [`piece`]: an older line that is heard again, out of this app's own recording.
 //! - [`call`]: where the second hearing of a call starts and ends: ticket, connection, sound and link.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
@@ -22,17 +23,18 @@ pub mod desk;
 pub mod door;
 pub mod hear;
 pub mod link;
+pub mod piece;
 pub mod recorded;
 pub mod relay;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use madad_record::output::Message;
 use madad_record::record::Captions;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, EventId, Listener, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, EventId, Listener, Manager, WebviewWindow};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::audio::RecordingMode;
@@ -234,6 +236,22 @@ pub fn madad_follow(
             }),
         });
     }
+}
+
+/// Whether every finished line of the call can be heard again, not only the last ones.
+static OLDER: AtomicBool = AtomicBool::new(false);
+
+/// The windows are told when that changes. It is a thing of this app and not of the call, so it is no message of the stream.
+pub fn hears_older(app: &AppHandle, can: bool) {
+    if OLDER.swap(can, Ordering::SeqCst) != can {
+        let _ = app.emit("madad:older", can);
+    }
+}
+
+/// How it is now, for a window that just opened. After that `madad:older` says it.
+#[tauri::command]
+pub fn madad_hears_older() -> bool {
+    OLDER.load(Ordering::SeqCst)
 }
 
 /// What the user does in a window (contract, section 7). It has no answer: what changes comes as messages.
