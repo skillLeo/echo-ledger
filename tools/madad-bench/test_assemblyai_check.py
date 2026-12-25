@@ -14,15 +14,17 @@ import assemblyai_check as check
 
 
 class Vendor(BaseHTTPRequestHandler):
-    """Refuses the field for today's first model, and the next model writes every "um" unless it is told not to."""
-    seen, kept = [], {}
+    """Refuses the field for today's first model, and the next model writes every "um" unless it is told not to. With a transcript it deletes the
+    sound it was made from, as the real one does."""
+    seen, kept, sounds = [], {}, []
 
     def do(self):
         size = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(size)
         i = self.path.rsplit("/", 1)[-1]
         if self.path == "/v2/upload":
-            got = 200, {"upload_url": "https://pretend.example/1"}
+            self.sounds.append(f"https://pretend.example/{len(self.seen)}")
+            got = 200, {"upload_url": self.sounds[-1]}
         elif self.command == "POST":
             ask = json.loads(body)
             self.seen.append(ask)
@@ -32,11 +34,15 @@ class Vendor(BaseHTTPRequestHandler):
                 i = str(len(self.kept) + 1)
                 self.kept[i] = ask
                 got = 200, {"id": i, "status": "queued"}
+        elif self.command == "GET" and self.kept[i]["audio_url"] not in self.sounds:
+            got = 200, {"id": i, "status": "error", "error": "File not found"}
         elif self.command == "GET":
             um = self.kept[i]["speech_models"][0] == "assemblyai-stt-3-7" and "disfluencies" not in self.kept[i]
             got = 200, {"id": i, "status": "completed", "speech_model_used": self.kept[i]["speech_models"][0], "language_code": "en", "text": check.SAID if um else "The new price is 9,000 riyals. We don't deliver on Friday."}
         else:
-            got = 200, {"id": i} if self.kept.pop(i, None) else {}
+            gone = self.kept.pop(i, None)
+            self.sounds[:] = [x for x in self.sounds if not gone or x != gone["audio_url"]]
+            got = 200, {"id": i} if gone else {}
         data = json.dumps(got[1]).encode()
         self.send_response(got[0])
         self.send_header("Content-Length", str(len(data)))

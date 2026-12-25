@@ -57,6 +57,31 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.verdicts("en", "we can't come and we can't pay", [NOT(), NOT()], "we can't come and we can pay"), [("not", "right"), ("not", "wrong")])
         self.assertEqual(self.verdicts("ar", "ما نقدر نجي وما نقدر ندفع", [NOT("ما"), NOT("ما")], "ما نقدر نجي ونقدر ندفع"), [("not", "right"), ("not", "wrong")])
 
+    def test_a_not_is_never_found_inside_another_word(self):
+        """"ما" stands inside "تمام": when the ear lost the "not", that word must not save it."""
+        for truth, heard, verdict in (("تمام، ما نقدر ندفع", "تمام، نقدر ندفع", "wrong"), ("تمام، وما نقدر ندفع", "تمام، ونقدر ندفع", "wrong"), ("تمام، وما نقدر ندفع", "تمام، وما نقدر ندفع", "right")):
+            self.assertEqual(self.verdicts("ar", truth, [NOT("ما")], heard), [("not", verdict)], heard)
+        said = bench_score.said_facts({"lang": "ar", "truth": "تمام، والسعر بخمسة آلاف ريال وما نقدر", "truth_facts": [["amount", 5000, "riyal"], ["not", "not", None]], "words": ["خمسة آلاف ريال", "ما"]})
+        self.assertEqual([(f.start, f.end) for f in said], [(14, 28), (30, 32)])
+
+    def test_two_neighbours_that_changed_places_are_two_mistakes(self):
+        """Side by side, one of them would stand right and the other one would be gone: the line reads as the opposite of what was said."""
+        usd, aed = ("amount", 5000, "dollar", "five thousand dollars"), ("amount", 700, "dirham", "seven hundred dirhams")
+        truth = "the car is five thousand dollars, seven hundred dirhams is the transport"
+        self.assertEqual(self.verdicts("en", truth, [usd, aed], "the car is 700 dirhams, 5,000 dollars is the transport"), [("amount", "wrong")] * 2)
+        self.assertEqual(self.verdicts("en", truth, [usd, aed], "the car is 700 dirhams, 5,000 dollars is the transport", red=["700 dirhams"]), [("amount", "wrong"), ("amount", "marked")])
+        self.assertEqual(self.verdicts("en", truth, [usd, aed], "the car is 5,000 dollars, 700 dirhams is the transport"), [("amount", "right")] * 2)
+        self.assertEqual([v for _, v in self.verdicts("en", "it is five thousand dollars", [usd], "it is 5,000 dollars, 5,000 dollars")], ["right", "never said"])
+
+    def test_a_morning_that_belongs_to_another_word_changes_no_time(self):
+        """"We leave in the morning and arrive at ten": the reader gives the ten its "am", in the true sentence as well. Nobody invented it."""
+        ten = lambda w: ("time", 600, None, w)
+        for lang, truth, day, heard, verdict in (
+                ("ar", "نمشي باجر الصبح ونوصل الساعة عشر", ("باجر", "الساعة عشر"), "نمشي باجر الصبح ونوصل الساعة عشر", "right"), ("ar", "نمشي باجر الصبح ونوصل الساعة عشر", ("باجر", "الساعة عشر"), "نمشي باجر الصبح ونوصل الساعة 10", "right"),
+                ("en", "we leave tomorrow in the morning and arrive at ten o'clock", ("tomorrow", "ten o'clock"), "we leave tomorrow in the morning and arrive at 10 o'clock", "right"),
+                ("en", "we leave tomorrow and arrive at ten o'clock", ("tomorrow", "ten o'clock"), "we leave tomorrow and arrive at 10 pm", "wrong"), ("ar", "نمشي باجر ونوصل الساعة عشر", ("باجر", "الساعة عشر"), "نمشي باجر ونوصل الساعة عشر الصبح", "wrong")):
+            self.assertEqual(self.verdicts(lang, truth, [("day", "tomorrow", None, day[0]), ten(day[1])], heard), [("day", "right"), ("time", verdict)], heard)
+
     def test_two_prices_that_changed_places_are_two_wrong_prices(self):
         facts = [("amount", 500, "dollar", "500 dollars"), ("amount", 300, "dollar", "300 dollars")]
         self.assertEqual(self.verdicts("en", "500 dollars now and 300 dollars later", facts, "300 dollars now and 500 dollars later"), [("amount", "wrong"), ("amount", "wrong")])
@@ -153,6 +178,37 @@ class Lines(unittest.TestCase):
                                    ("we need 3 weeks", ("duration", 3, "week", "3 weeks"), "we need 3"), ("at 5 pm", ("time", 300, "pm", "5 pm"), "at 5"), ("four o'clock", ("time", 240, None, "four o'clock"), "4")):
             self.assertEqual(self.verdicts("en", truth, [fact], heard), [(fact[0], "part lost")], heard)
         self.assertEqual(self.verdicts("en", "it costs 9,000 riyals", [("amount", 9000, "riyal", "9,000 riyals")], "it costs 9,000 dollars"), [("coin", "wrong")])
+
+    def test_a_right_value_among_wrong_words_is_right(self):
+        said = ("code", "07904", None, "zero seven nine zero four")
+        for heard, verdict in (("الأمر مرحباً بكم في مرحلة 07904", "right"), ("الأمر مرحباً بكم في مرحلة 07905", "wrong"), ("الأمر مرحباً بكم في مرحلة", "lost")):
+            self.assertEqual(line("ar", "الـ order number zero seven nine zero four.", [said], heard)[0], [("code", verdict)], heard)
+        self.assertEqual(line("en", "We ordered five chairs.", [("number", 5, None, "five")], "We ordered 8-5 chairs.")[0], [("number", "wrong")])
+
+    def test_two_words_that_are_numbers_are_never_glued_into_a_third(self):
+        said = ("amount", 61000, "rupee", "sixty-one thousand rupees")
+        for heard, verdict in (("سکسٹی ون تاؤزند روپیز", "right"), ("سکسٹین تاؤزند روپیز", "wrong"), ("سکسٹی ٹو تاؤزند روپیز", "wrong")):
+            self.assertEqual(line("ur", "website کی price sixty-one thousand rupees ہوگی۔", [said], f"ویب سائٹ کی پرائز {heard} ہوگی")[0], [("amount", verdict)], heard)
+
+    def test_a_coin_that_only_the_rules_understand_is_lost_for_the_reader(self):
+        for coin, words, ways in (("riyal", "riyals", {"riyals": "right", "rials": "right", "SAR": "right", "reals": "part lost", "reels": "part lost", "riles": "part lost"}),
+                                  ("dirham", "dirhams", {"dirhams": "right", "AED": "right", "derhams": "part lost", "Dohams": "part lost"})):
+            for shown, verdict in ways.items():
+                self.assertEqual(line("en", f"The total is 25,000 {words} with tax.", [("amount", 25000, coin, f"25,000 {words}")], f"The total is 25,000 {shown} with tax.")[0], [("amount", verdict)], shown)
+        for shown, verdict in (("ریالز", "right"), ("رائیلز", "right"), ("ریال", "right"), ("ریلز", "part lost")):
+            self.assertEqual(line("ur", "ہم eighty thousand riyals دیں گے۔", [("amount", 80000, "riyal", "eighty thousand riyals")], f"ہم 80,000 {shown} دیں گے")[0], [("amount", verdict)], shown)
+
+    def test_a_time_with_a_point_is_a_time(self):
+        self.assertEqual(line("ur", "ہم ڈیڑھ بجے ملتے ہیں۔", [("time", 90, None, "ڈیڑھ بجے")], "ہم 1.30 بجے ملتے ہیں")[0], [("time", "right")])
+        self.assertEqual(line("en", "Call me at half past nine.", [("time", 570, None, "half past nine")], "Call me at 9.30.")[0], [("time", "right")])
+        self.assertEqual(line("en", "Call me at half past nine.", [("time", 570, None, "half past nine")], "Call me at 9.13.")[0], [("time", "wrong")])
+
+    def test_a_code_may_have_its_zero_as_a_word(self):
+        """Whoever reads "zero 4772" writes down 04772. Without the zero, or with two digits in the other order, it is another number."""
+        for lang, truth, words, ways in (("ur", "عدنان کا نمبر صفر چار سات سات دو ہے۔", "صفر چار سات سات دو", {"صفر 4772": "right", "0 4772": "right", "04772": "right", "صفر 4727": "wrong", "4772": "wrong"}),
+                                         ("en", "The code is zero four seven seven two today.", "zero four seven seven two", {"zero 4772": "right", "oh 47 72": "right", "zero 4 772 2": "wrong", "4772": "wrong"})):
+            for shown, verdict in ways.items():
+                self.assertEqual(line(lang, truth, [("code", "04772", None, words)], truth.replace(words, shown))[0], [("code", verdict)], shown)
 
     def test_the_reader_is_not_the_captions_fault(self):
         """The reader does not know "ستر لوگ" as 70 people. It stands there as it was said, so the caption is right."""

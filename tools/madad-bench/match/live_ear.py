@@ -1,10 +1,12 @@
 """A live engine as an ear of the bench (the lines are those at the top of ears.py). A clip goes out at the speed of speech, as in a call, and the
 words that the engine calls final come back.
 
-    SONIOX_API_KEY=... python3 live_ear.py [--model stt-rt-v6] [--usd-an-hour 0.12] [--url ws://127.0.0.1:8795/transcribe-websocket]
+    SONIOX_API_KEY=... python3 live_ear.py [--model stt-rt-v6] [--into en] [--usd-an-hour 0.12] [--url ws://127.0.0.1:8795/transcribe-websocket]
 
     {"id": "7", "text": "...", "words": [{"text": "...", "conf": 0.9}], "ms": 640, "first_ms": 420, "cost_usd": 0.0001}
 ms: from the last sound of the voice until the line is settled. first_ms: from its first sound until the first word can be read. Both are measured here.
+--into: the engine translates while it hears, as in a call. Then "translation" is there too, and translated_ms: from the last sound until its last word is settled.
+What was said in the listener's language already is not translated, but it belongs to the line: "Shipment today" + "will arrive, not before."
 
 The start message is the one of the app: the language and English, the end of a line is found by the engine. After the clip comes silence, as in a
 call, until the engine says that the line has ended. The key goes to Soniox, or to a pretend engine on this computer, and nowhere else."""
@@ -121,10 +123,29 @@ def words_of(tokens: list[dict]) -> tuple[str, list[dict]]:
     return " ".join(w["text"] for w in words), words
 
 
-def hear(url: str, key: str, model: str, sound: array, lang: str) -> dict:
+def in_one_language(pieces: list[dict]) -> str:
+    """A line as the listener reads it: the translated pieces, and between them those that were in the listener's language. Often the engine says such a
+    piece once more in its translation ("The remaining 39,000", "We'll pay the remaining 39,000 riyals"); then the translation is enough."""
+    runs = []
+    for t in pieces:
+        kind = t.get("translation_status")
+        if kind == "original" or t["text"] in MARKS:
+            continue
+        if not runs or runs[-1][0] != kind:
+            runs.append([kind, []])
+        runs[-1][1].append(t)
+    if not any(kind == "translation" for kind, _ in runs):
+        return ""
+    texts = [(kind, words_of(run)[0]) for kind, run in runs]
+    key = lambda text: {w.strip(".,;:!?،؛؟۔").lower() for w in text.split()}
+    translated = [key(text) if kind == "translation" else set() for kind, text in texts]
+    return " ".join(text for k, (kind, text) in enumerate(texts) if text and (kind == "translation" or not key(text) <= set().union(*translated[k:])))
+
+
+def hear(url: str, key: str, model: str, sound: array, lang: str, into: str = "") -> dict:
     started = time.monotonic()
     line = Socket(url, {"Authorization": f"Bearer {key}"})
-    came, final = queue.SimpleQueue(), []
+    came, final, other = queue.SimpleQueue(), [], []
 
     def listen() -> None:
         try:
@@ -134,7 +155,7 @@ def hear(url: str, key: str, model: str, sound: array, lang: str) -> dict:
         except (OSError, ValueError):
             came.put((time.monotonic(), {"closed": True}))
     threading.Thread(target=listen, daemon=True).start()
-    at, sent, (from_, to) = {"first": None, "end": None}, 0, voice(sound)
+    at, sent, (from_, to) = {"first": None, "end": None, "translated": None}, 0, voice(sound)
 
     def read(m: tuple) -> bool:
         """True when the engine has said its last. A pause in the middle ends a sentence too: the line is settled at the first end after its last word."""
@@ -143,6 +164,9 @@ def hear(url: str, key: str, model: str, sound: array, lang: str) -> dict:
             raise Failed(word_for(int(x["error_code"])))
         if x.get("closed"):
             raise Failed("network")
+        if any(t.get("translation_status") == "translation" and t.get("is_final") for t in x.get("tokens", [])):
+            at["translated"] = when
+        other.extend(t for t in x.get("tokens", []) if t.get("is_final"))
         tokens = [t for t in x.get("tokens", []) if t.get("translation_status") != "translation"]
         if at["first"] is None and any(t["text"].strip() and t["text"] not in MARKS for t in tokens):
             at["first"] = when
@@ -153,7 +177,7 @@ def hear(url: str, key: str, model: str, sound: array, lang: str) -> dict:
 
     try:
         line.send(json.dumps({"model": model, "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1, "language_hints": [lang] if lang == "en" else [lang, "en"], "language_hints_strict": True,
-                              "enable_language_identification": True, "enable_endpoint_detection": True, "max_endpoint_delay_ms": 1000}))
+                              "enable_language_identification": True, "enable_endpoint_detection": True, "max_endpoint_delay_ms": 1000, **({"translation": {"type": "one_way", "target_language": into}} if into else {})}))
         begin, step = time.monotonic(), STEP_MS * RATE
         while sent < len(sound) or at["end"] is None and sent < len(sound) + SILENCE_MS * RATE:
             piece = sound[sent: sent + step]
@@ -178,12 +202,13 @@ def hear(url: str, key: str, model: str, sound: array, lang: str) -> dict:
         line.s.close()
     text, words = words_of(final)
     after = lambda when, ms: None if when is None else max(0, round((when - begin) * 1000) - ms)
-    return {"text": text, "words": words, "ms": after(at["end"] or time.monotonic(), to), "first_ms": after(at["first"], from_), "sound_ms": sent // RATE, "took_ms": round((time.monotonic() - started) * 1000)}
+    return {"text": text, "words": words, "ms": after(at["end"] or time.monotonic(), to), "first_ms": after(at["first"], from_), "sound_ms": sent // RATE, "took_ms": round((time.monotonic() - started) * 1000), **({"translation": in_one_language(other), "translated_ms": after(at["translated"], to)} if into else {})}
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default="stt-rt-v6")
+    ap.add_argument("--into", default="", choices=["", "en", "ar", "ur"], help="the language of the listener: the engine translates too")
     ap.add_argument("--url", default=VENDOR, help="a pretend engine on this computer in place of the vendor")
     ap.add_argument("--usd-an-hour", type=float, default=0.12, help="the vendor's price for an hour of a stream")
     a = ap.parse_args(argv)
@@ -195,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     if not key:
         say({"ready": False, "error": "no_key"})
         return 3
-    say({"ready": True, "engine": "soniox-live", "family": "soniox", "langs": ["ar", "ur", "en"], "settings": {"model": a.model, "language_hints": "the language and en", "language_hints_strict": True, "max_endpoint_delay_ms": 1000,
+    say({"ready": True, "engine": "soniox-live", "family": "soniox", "langs": ["ar", "ur", "en"], "settings": {"model": a.model, **({"into": a.into, "said in it already": "kept"} if a.into else {}), "language_hints": "the language and en", "language_hints_strict": True, "max_endpoint_delay_ms": 1000,
                                                                                                            "speed": "as spoken"}})
     for text in sys.stdin:
         if not text.strip():
@@ -209,7 +234,8 @@ def main(argv: list[str] | None = None) -> int:
                     sound = array("h", w.readframes(w.getnframes()))
             except (OSError, EOFError, wave.Error):
                 raise Failed("bad_sound") from None
-            got = hear(a.url, key, a.model, sound, x["lang"].split("-")[0])
+            lang = x["lang"].split("-")[0]
+            got = hear(a.url, key, a.model, sound, lang, a.into if a.into != lang else "")
             say({"id": x["id"], **got, "cost_usd": round(got["sound_ms"] * a.usd_an_hour / 3_600_000, 6)})
         except Failed as e:
             say({"id": x["id"], "error": str(e), "ms": round((time.monotonic() - begin) * 1000)})

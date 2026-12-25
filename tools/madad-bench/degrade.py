@@ -41,7 +41,7 @@ def active_power(x: np.ndarray) -> float:
 
 
 def ff(*args: str) -> None:
-    subprocess.run(["ffmpeg", "-y", "-v", "error", *args], check=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *args], check=True, stdin=subprocess.DEVNULL)
 
 
 def phone(src: Path, dst: Path) -> None:

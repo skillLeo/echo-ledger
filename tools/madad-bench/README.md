@@ -39,8 +39,8 @@ many stand there at all. An engine that writes nothing makes no mistake in the f
   call (`MADAD_NAMES`), the others do not, because nobody lists every name; each group has its own row. A name is right in every spelling people use
   for it (the table holds them), also in the other letters. Another word at its place is a wrong name, and so is a name that nobody said.
 
-Not counted yet: two people talking at once. Translations are counted by people or judges who read them, see `translations/`; a round says
-"not measured" as long as no translator can be called.
+Not counted yet: two people talking at once. A round does not count translations. People or judges read them, see `translations/`: `heard.py` lets an
+engine translate lines of a round while it hears them, as in a call, and `translations.py` makes the judges' packets and the numbers.
 
 ## Layers of test sound
 
@@ -75,6 +75,8 @@ A round, with sentences nobody has heard before:
 
 ```
 python3 round.py 7 --rules <commit> --ear2 B --changed "what changed since the last round" --book ROUNDS.md
+python3 round.py 7 --rules <commit> --ear2 B --fresh                      # hears everything again: twice the same command, twice the same table
+python3 round.py 7 --rules <commit> --ear2 B --talks ar,ur                # a look at these kinds of talk as soon as they are heard; the whole round follows
 python3 round.py 7 --rules <commit> --count runs/<folder>                 # counts a finished run again, after the count itself was mended
 python3 one_model.py python3 early.py 7 A                                 # hears the clips of round 7 that are spoken already
 ```
@@ -83,7 +85,14 @@ python3 one_model.py python3 early.py 7 A                                 # hear
 messages of every call. Useful switches: `--sound clean,phone`, `--voices`, `--lines 20`, `--minutes 10` (stops, and the same command goes on
 later), `--usd 1` (stops when paid engines have cost that much), `--fresh --out runs/<name>` (asks everything again).
 
-On a computer that others use too, start everything that loads a large model with `python3 one_model.py <command>`: it waits for its turn.
+A large model waits for its turn by itself: an engine of this computer (`nominal_ms`) takes the turn when it has something new to hear, and only
+then. Start other programs that load one, such as the voices or `same_words.py`, with `python3 one_model.py <command>`.
+
+Counting again needs no engine. When every answer is kept, none is started: no key, no money, no turn. That holds as long as the engine's command
+and its program are the same. Another program is started once, to hear which settings it has now.
+
+An engine that fails three times in a row gets a clip that it has answered before. If it fails there too, the engine is down and the run stops; if
+not, those clips are the trouble, they count as failed, and the run goes on.
 
 ## A round
 
@@ -92,10 +101,14 @@ with new values (the number of the round is the seed), `round_sound.py` lets the
 one commit (`rules.py` builds them), and `round.py` writes one table for each kind of talk (Arabic, Urdu, English, Urdu with English, Arabic with
 English), the five mistakes that cost a user most, and one line for the book.
 
-- Only the first hearing counts. The same number again with other rules takes seconds and shows only whether something got worse.
+- Only the first hearing counts. The same number again with other rules takes seconds, needs no key and shows only whether something got worse.
 - New values in known frames still flatter the rules, because whoever builds them has seen the frames. `MADAD_LOCKED` names a folder with frames that
   no builder has seen. They have their own tables, and their sentences never leave `locked.json`.
 - `python3 new_sentences.py 3 --each 50 --names` makes a round only of sentences that hold a name. Then `round.py 3 ...` as always.
+- `python3 new_sentences.py 4 --each 150 --since 4` takes only wording that is new since round 4: in frames/ it stands under "# round 4". New values in a
+  known sentence show less than a new sentence. Round 4 brings limits ("not more than", "at least"), "nobody", "without", "neither ... nor", today and
+  tomorrow, and months. A new frame has to pass two looks before its round: a reader of the true text finds exactly its facts, or we know why
+  not, and an engine that writes everything right gets everything right.
 - Two prices in two coins in one sentence have a line of their own: when they change places, every number and every coin is still there.
 - `python3 read_check.py 1000 --start 7` asks the rules alone, without sound: do they read what was said, in words and in digits, do two right ears
   agree, does a wrong one get a red line, and the same for translations we wrote ourselves. It tests the rules, never an engine or a translator.
@@ -146,6 +159,9 @@ is much faster. It must write the same words as when it hears them one by one: `
 Needs ffmpeg, opus-tools (`opusenc`, `opusdec`), espeak-ng, Python 3.12 with numpy and mlx-whisper (Apple silicon).
 A run that was stopped goes on where it stopped. A voice nobody could understand is not used (eSpeak's Arabic drops the short vowels),
 and every voice also has its own row, because a mistake of the voice is not a mistake of the ear.
+
+`recordings.py` sets a vendor's old model beside its new one, for finished recordings: made-up recordings with two or three voices, the server's own
+requests, and a table with key facts, words, speakers and times. The commands stand in [match/KEYS-DAY.md](match/KEYS-DAY.md), section 7.
 
 `assemblyai_check.py` asks AssemblyAI one question with a real test key: does a request for a recording take `disfluencies: false`, and what becomes of
 "um" and "uh"? Six short requests, less than one US cent, every transcript deleted right away.
