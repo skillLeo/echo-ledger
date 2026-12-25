@@ -280,6 +280,15 @@ describe("the level and the switches", () => {
     }
   });
 
+  it("after the call a low window ticks only a deal that both sides said yes to", () => {
+    const items = [{ id: "a", version: 1, topic: { id: "a", names: { en: "Website", ar: "a", ur: "a" } }, offer: { value: { kind: "percent", value: 50 }, by: "me", state: "proposed", proof: [] } }] as unknown as AgreedItem[];
+    for (const said of ["draft", "waiting_them", "agreed"] as const) {
+      const { container, unmount } = draw({ as: "row", call: { state: { ...state, state: "ended" }, agreed: { state: said, items } } });
+      expect(container.querySelector(".mds-line")!.hasAttribute("data-good"), said).toBe(said === "agreed");
+      unmount();
+    }
+  });
+
   it("closed, the captions get the room and the level can still be changed", () => {
     const frame = (stripOpen: boolean | undefined, sideView: boolean) => {
       const { container, unmount } = render(<FrameView lang="en" moment="live" time={{ ms: 0, running: false }} assistant="Madad" file={null} them="James" privacy="private" layout="split" onLayout={() => {}} onAction={() => {}} captionsOn ownButtons={false}
