@@ -64,7 +64,7 @@ it('has one price for a model in the server and in the relay, and Groq\'s own fo
     // An hour of cache has no field in relay.toml: the relay works it out (the next test).
     $server = array_map(fn (array $model): array => Arr::except($model['price'], 'cache_write_1h'), (array) config('assist.models'));
 
-    expect($server)->toHaveCount(7)->and(relayPrices())->toEqual($server)
+    expect($server)->toHaveCount(10)->and(relayPrices())->toEqual($server)
         // console.groq.com/docs/model/openai/gpt-oss-120b, 25 December 2026.
         ->and($server['openai/gpt-oss-120b'])->toBe(['input' => 0.33, 'cache_write' => 0.33, 'cache_read' => 0.17, 'output' => 0.71]);
 });

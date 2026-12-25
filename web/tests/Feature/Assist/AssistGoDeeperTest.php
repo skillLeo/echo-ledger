@@ -554,8 +554,8 @@ describe('Go deeper', function () {
 
         assistLive($api, $id, ['type' => 'go_deeper']);
 
-        // Opus's price for the second: 60 x $4 + 5,000 x $0.20 + 20 x $20 per million.
-        expect((float) AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->value('cost_usd'))->toBe(0.00624);
+        // The dearest price for the second, Opus 4.8's: 60 x $5 + 5,000 x $0.50 + 20 x $25 per million.
+        expect((float) AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->value('cost_usd'))->toBe(0.0079);
     });
 });
 

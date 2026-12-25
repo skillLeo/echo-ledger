@@ -100,8 +100,32 @@ it('counts a model the list does not know at the dearest price it knows, never a
     $tokens = ['input' => 1000, 'cached' => 0, 'written' => 0, 'output' => 100];
 
     expect(AssistModels::spec('claude-unknown-9'))->toBeNull()
-        ->and(Pricing::cost('claude-unknown-9', $tokens))->toBe(Pricing::cost('claude-opus-5-5', $tokens))->toBe(6000)
-        ->and(AssistReport::costUsd('claude-unknown-9', $tokens))->toBe(0.006);
+        ->and(Pricing::cost('claude-unknown-9', $tokens))->toBe(Pricing::cost('claude-opus-4-8', $tokens))->toBe(7500)
+        ->and(AssistReport::costUsd('claude-unknown-9', $tokens))->toBe(0.0075);
+});
+
+it('knows the price of every model a declined question can be handed to', function () {
+    // The provider's own lists, read on 25 December 2026 (platform.claude.com/docs/en/build-with-claude/
+    // refusals-and-fallback/reference/fallback-models). A model that comes onto such a route needs a look at that page.
+    $handedTo = [
+        'claude-haiku-5-5' => [],
+        'claude-sonnet-5-5' => ['claude-sonnet-5'],
+        'claude-sonnet-5-6' => ['claude-sonnet-5-5', 'claude-sonnet-5'],
+        'claude-opus-5-5' => ['claude-opus-5', 'claude-opus-4-8'],
+    ];
+    $asked = array_unique(array_merge(...array_map(
+        fn (array $route): array => ($route['options']['fallbacks'] ?? 'none') === 'none' ? [] : array_values($route['models']), array_values(config('assist.routes')))));
+    $tokens = ['input' => 1000, 'cached' => 1000, 'written' => 1000, 'output' => 1000, 'written_hour' => 1000];
+
+    expect($asked)->toContain('claude-sonnet-5-5', 'claude-opus-5-5');
+    foreach ($asked as $model) {
+        expect($handedTo)->toHaveKey($model);
+        foreach ($handedTo[$model] as $other) {
+            expect(AssistModels::spec($other))->not->toBeNull($other)
+                ->and(Pricing::cost($other, $tokens))->toBeGreaterThan(0)->toBeLessThanOrEqual(Pricing::dearest($tokens))
+                ->and(Pricing::bound($other, 4000, 4000, 2948, true))->toBeLessThanOrEqual(Pricing::boundWithFallback($model, 4000, 4000, 2948, true));
+        }
+    }
 });
 
 it('prices a cache kept for an hour as the provider does: twice the input', function () {

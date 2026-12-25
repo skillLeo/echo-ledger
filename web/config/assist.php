@@ -186,6 +186,21 @@ return [
             'options' => ['effort' => 'low'],
             'thinking' => ['medium' => ['effort' => 'medium'], 'more' => ['effort' => 'high']],
         ],
+        // Only for their prices: the models Anthropic may hand a declined question to on a route with `fallbacks` (Go
+        // deeper), Sonnet 5.5's to Sonnet 5, Opus 5.5's to Opus 5 or 4.8. Read 25 December 2026, both under
+        // platform.claude.com/docs/en: build-with-claude/refusals-and-fallback/reference/fallback-models, about-claude/pricing.
+        'claude-sonnet-5' => [
+            'provider' => 'anthropic', 'enabled' => false, 'first_token_timeout_ms' => 4000,
+            'price' => ['input' => 2.00, 'cache_write' => 2.50, 'cache_write_1h' => 4.00, 'cache_read' => 0.20, 'output' => 10.00],
+        ],
+        'claude-opus-5' => [
+            'provider' => 'anthropic', 'enabled' => false, 'first_token_timeout_ms' => 6000,
+            'price' => ['input' => 5.00, 'cache_write' => 6.25, 'cache_write_1h' => 10.00, 'cache_read' => 0.50, 'output' => 25.00],
+        ],
+        'claude-opus-4-8' => [
+            'provider' => 'anthropic', 'enabled' => false, 'first_token_timeout_ms' => 6000,
+            'price' => ['input' => 5.00, 'cache_write' => 6.25, 'cache_write_1h' => 10.00, 'cache_read' => 0.50, 'output' => 25.00],
+        ],
         'openai/gpt-oss-120b' => [
             'provider' => 'groq', 'first_token_timeout_ms' => 2000,
             'price' => ['input' => 0.33, 'cache_write' => 0.33, 'cache_read' => 0.17, 'output' => 0.71],
