@@ -38,7 +38,7 @@ struct Call {
     /// How loud the microphone and the call are.
     levels: [f32; 2],
     measured: u64,
-    /// The finished lines that are marked: the other side was the loud one.
+    /// The finished lines that are marked, with their side: the other side was the loud one.
     marked: Vec<String>,
 }
 
@@ -121,7 +121,7 @@ impl Call {
             if let Input::End(line) = &input
                 && line.echo
             {
-                self.marked.push(line.text.clone());
+                self.marked.push(format!("{:?}: {}", line.side, line.text));
             }
             self.wait(ms);
             let outs = self.record.take(at(ms), input);
@@ -286,9 +286,9 @@ fn two_words_of_theirs(loudspeaker: bool) -> Vec<String> {
 
 #[test]
 fn on_the_loudspeaker_a_price_of_two_words_is_theirs_however_loud_the_microphone_is() {
-    assert_eq!(two_words_of_theirs(true), ["Fifty percent."]);
+    assert_eq!(two_words_of_theirs(true), ["Me: Fifty percent."]);
     // Nobody said that the loudspeaker is on: then the louder side has said it.
-    assert_eq!(two_words_of_theirs(false), [""; 0]);
+    assert_eq!(two_words_of_theirs(false), ["Them: Fifty percent."]);
 }
 
 #[test]

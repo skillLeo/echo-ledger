@@ -55,6 +55,7 @@ import com.echoledger.mobile.madad.call.CallBubble
 import com.echoledger.mobile.madad.call.CallChecks
 import com.echoledger.mobile.madad.call.CallOwner
 import com.echoledger.mobile.madad.ear.EarSide
+import com.echoledger.mobile.madad.ear.EarTickets
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.net.CallEndWorker
 import com.echoledger.mobile.net.CaptionTokens
@@ -1704,11 +1705,13 @@ class RecordingService : LifecycleService() {
     /**
      * The token of [session]'s captions, from the second engine when [secondEngine]. Null: there is none, and the caption
      * bubble says why. [again]: it was refused only because Call Assistant was starting, so it is asked for once more.
+     * [notNow] hears, before anybody is told, that nobody said no and when to ask again at the soonest.
      */
     private suspend fun captionTicket(
         session: Capture,
         clientId: String?,
         secondEngine: Boolean,
+        notNow: (againMs: Long) -> Unit = {},
         again: suspend () -> CaptionTokens.Outcome.Token?
     ): CaptionTokens.Outcome.Token? {
         val api = graph.api() ?: return null
@@ -1764,6 +1767,7 @@ class RecordingService : LifecycleService() {
             }
 
             is CaptionTokens.Outcome.Refused -> {
+                outcome.againMs?.let(notNow)
                 // Around the person's Call Assistant start (API 2.0.0-ch): a token on its way while its session started is
                 // asked for once more, and captions turned on for a start say nothing until its session asks again.
                 when (session.assistCaptions.refused(askedAt, forAStart = session.everyCallCaptions)) {
@@ -2102,8 +2106,10 @@ class RecordingService : LifecycleService() {
         /** On the main thread, as the captions of before ask for theirs. */
         override suspend fun plainTicket(secondEngine: Boolean): SttTokenResponse? =
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                captionTicket(session, session.clientId, secondEngine) {
-                    captionTicket(session, session.clientId, secondEngine) { null }
+                // The ear waits and asks again by itself, and says so.
+                val notNow = { againMs: Long -> throw EarTickets.NotNow(againMs) }
+                captionTicket(session, session.clientId, secondEngine, notNow) {
+                    captionTicket(session, session.clientId, secondEngine, notNow) { null }
                 }?.token
             }
 

@@ -307,8 +307,12 @@ const THROUGH_THE_AIR_MS: u64 = 100;
 fn other_side(levels: &LevelHistory, loudspeaker: u64, now: Now, channel: Channel, start: u64, end: u64) -> bool {
     let line = FinalTurn { wall_ms: now.steady_ms, channel, text: String::new(), start_ms: start, end_ms: end };
     let (from, to) = echo::heard_span(&line);
-    if channel == Channel::System || from >= loudspeaker {
+    if from >= loudspeaker {
         return is_the_other_side(channel, levels.levels(from, to));
+    }
+    if channel == Channel::System {
+        // A loud microphone hears them here. It says nothing about whose words stand in the call.
+        return false;
     }
     if start == end || end > now.rec_ms {
         // The engine gives no times: anywhere in the last seconds.

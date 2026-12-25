@@ -238,6 +238,10 @@ fn holds(words: &[HeardWord], lang: Option<&str>, names: Option<&NameList>) -> V
     };
     for &(first, last, not) in &spans {
         (first + 1..=last).for_each(|place| hold(place, Hold::Never));
+        // "The fifteenth of January": the reader leaves the article out.
+        if !not && first > 0 && words[first - 1].text.eq_ignore_ascii_case("the") {
+            hold(first, Hold::Never);
+        }
         // "We can not": the word that turns the sentence round stays with what it turns round.
         if not {
             hold(first, Hold::Rather);

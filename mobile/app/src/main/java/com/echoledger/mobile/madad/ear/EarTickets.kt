@@ -31,7 +31,7 @@ internal class EarTickets(
     private val translated: suspend (body: JsonObject) -> SttTokenResponse,
     /**
      * Today's captions (`POST /api/stt/token`), from the second engine when that is asked for. Null: there are none, and
-     * whoever was asked has told the person why.
+     * whoever was asked has told the person why. Throws [NotNow] when nobody said no.
      */
     private val plain: suspend (secondEngine: Boolean) -> SttTokenResponse?,
     /** A ticket that came too late for anybody: it costs nothing once the server knows. */
@@ -55,7 +55,10 @@ internal class EarTickets(
     @Volatile
     private var askAfterMs: Long? = null
 
-    /** Streams for the whole call. [everybody]: it has one track. Null: there are none now. */
+    /** Nobody answered, or the server is in trouble: to be asked again, and not sooner than in [againMs]. */
+    class NotNow(val againMs: Long) : IOException("no streams right now")
+
+    /** Streams for the whole call. [everybody]: it has one track. Null: there are none. Throws [NotNow]. */
     suspend fun ask(everybody: Boolean, secondEngine: Boolean): SttTokenResponse? = translating(everybody) ?: plain(secondEngine)
 
     private suspend fun translating(everybody: Boolean): SttTokenResponse? {

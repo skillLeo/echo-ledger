@@ -287,6 +287,84 @@ class FirstEarTest {
     }
 
     @Test
+    fun `a network that is away longer than the first wait is waited for, and the sound of the last ten seconds is heard`() {
+        val ear = ear()
+        ear.start()
+        streams.forEach { it.begins() }
+        ear.speak(1_000)
+        answer = { throw EarTickets.NotNow(0) }
+        streams[0].breaks()
+        streams.forEach { it.finishes() }
+        ear.speak(6_000)
+        assertEquals("nobody answered", 2, asked)
+        assertEquals("shown Reconnecting", captions.last())
+        assertEquals("the ear only begins again with new streams", 1, rules.steps().count { it == "start" })
+        answer = { ticket("g") }
+        ear.speak(15_000)
+        assertEquals(3, asked)
+        val (me, them) = streams.drop(2)
+        assertEquals(EarSide.ME to EarSide.THEM, me.side to them.side)
+        me.says("m")
+        // Asked 5 s and 15 s after the break: what was said until 11 s has given way.
+        assertEquals("heard ME 1 from 11000: m", rules.steps().last())
+        assertArrayEquals(piece(11_000, true), me.got.take(3_200).toByteArray())
+        assertEquals(11_000 * FirstEar.BYTES_PER_MS, me.got.size)
+    }
+
+    @Test
+    fun `what a broken stream left behind gives way little by little, not all at once`() {
+        val ear = ear()
+        ear.start()
+        streams.forEach { it.begins() }
+        ear.speak(9_900)
+        // Nothing of it ever left the phone.
+        streams[0].unsent = 9_900 * FirstEar.BYTES_PER_MS
+        streams[0].breaks()
+        streams.forEach { it.finishes() }
+        ear.speak(5_000)
+        assertEquals("five seconds after the break", 2, asked)
+        assertArrayEquals(
+            "the newest ten seconds",
+            (49 until 149).flatMap {
+                piece(it * 100L, true).toList()
+            }.toByteArray(),
+            streams[2].got.toByteArray()
+        )
+    }
+
+    @Test
+    fun `a no is asked for once, and a server that names a time is not asked before it`() {
+        val ear = ear()
+        ear.start()
+        streams.forEach { it.begins() }
+        answer = { throw EarTickets.NotNow(40_000) }
+        streams[0].breaks()
+        streams.forEach { it.finishes() }
+        thread.pass(5_000)
+        assertEquals(2, asked)
+        thread.pass(39_000)
+        assertEquals("before its time", 2, asked)
+        answer = { null }
+        thread.pass(1_000)
+        assertEquals(3, asked)
+        thread.pass(600_000)
+        assertEquals("a no", 3, asked)
+    }
+
+    @Test
+    fun `sound that was let go while the ear was busy moves no word`() {
+        val ear = ear()
+        ear.start()
+        ear.speak(100)
+        val pieces = (FirstEar.MOST_SOUND_BYTES / 3_200).toInt() + 21
+        // While this runs, everything else of the ear waits.
+        thread.run { repeat(pieces) { n -> ear.sound(EarSide.ME, piece(100, true), 100L + n * 100) } }
+        ear.sound(EarSide.ME, piece(100, true), 100L + pieces * 100)
+        streams[0].says("m")
+        assertEquals("twenty pieces of 100 ms are missing", "heard ME 0 from 2000: m", rules.steps().last())
+    }
+
+    @Test
     fun `sound that waits longer than ten seconds gives way to newer sound`() {
         val ear = ear()
         val late = CompletableDeferred<SttTokenResponse?>()
@@ -376,6 +454,20 @@ class FirstEarTest {
         ear.speak(5_000)
         assertEquals(2, asked)
         assertTrue(streams.isEmpty())
+    }
+
+    @Test
+    fun `a ticket that comes when the ear has gone is given back too`() {
+        val ear = ear()
+        val late = CompletableDeferred<SttTokenResponse?>()
+        answer = { late.await() }
+        ear.start()
+        ear.close()
+        ear.loudspeaker(true)
+        assertEquals("nobody asks rules that are gone", emptyList<String>(), rules.steps())
+        late.complete(ticket("late"))
+        assertEquals(listOf("late unused"), reports)
+        assertTrue(streams.isEmpty() && thread.closed)
     }
 
     @Test

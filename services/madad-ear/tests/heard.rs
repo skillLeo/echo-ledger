@@ -195,7 +195,7 @@ fn an_engine_that_sends_no_times_or_confidence_leaves_them_out() {
     let mut ear = ears.ear(&recording, Channel::Mic, 0);
     for caption in [Caption::Partial { text: "See you".into() }, Caption::Final { text: "See you then.".into(), start_ms: 1_800, end_ms: 2_300 }] {
         let part = ear.part(&caption, 1_900).unwrap();
-        ear.became(&mut ears, part, &Treat::Whole, &Became::default(), false, &|_, _| false, 1_900);
+        ear.became(&mut ears, part, &Treat::Whole, &Became::default(), false, &|_, _, _| false, 1_900);
     }
     let told: Vec<Input> = ears.told().into_iter().map(|told| told.input).collect();
     let [Input::Words(words), Input::End(end)] = told.as_slice() else { panic!("{} messages", told.len()) };

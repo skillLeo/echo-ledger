@@ -303,6 +303,22 @@ class CallServiceTest : AppTest() {
         assertFalse("its end was told to somebody", messages.any { "\"ended\"" in it })
     }
 
+    /** The app can be gone at any moment: a next start finds nothing of the checks that it could send again. */
+    @Test
+    fun `not one word of a call is in a file while it runs`() {
+        MadadLibrary.need()
+        on(true)
+        var with = emptyList<String>()
+        call {
+            pumpUntil("its first sound") { calls.isNotEmpty() }
+            linesCame()
+            with = app.dataDir.walk().filter { file ->
+                file.isFile && file.readBytes().toString(Charsets.ISO_8859_1).let { "Salaam" in it || "Hello" in it }
+            }.map { it.name }.toList()
+        }
+        assertEquals(emptyList<String>(), with)
+    }
+
     private fun pumpFor(ms: Long) {
         val end = System.nanoTime() + ms * 1_000_000
         pumpUntil("some time") { System.nanoTime() > end }
