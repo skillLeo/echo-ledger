@@ -46,9 +46,9 @@ use crate::config::{RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
 use crate::hearing::numbers::row_of;
 use crate::provider::anthropic::API_VERSION;
-use crate::provider::http::{self, Retry};
+use crate::provider::http;
 use crate::provider::{ProviderError, Usage};
-use crate::text::{estimate_tokens, upper_tokens};
+use crate::text::upper_tokens;
 
 pub const MODEL: &str = "claude-haiku-5-5";
 /// All the time there is for one line.
@@ -58,16 +58,13 @@ pub const AT_ONCE: usize = 4;
 /// So many faults in a row, and the call asks nothing for a while.
 pub const FAULTS_IN_A_ROW: u32 = 5;
 pub const PAUSE: Duration = Duration::from_secs(30);
-/// How long the model keeps the file, and when a quiet call asks a tiny question so that it goes on keeping it.
-const CACHE_LIVES: Duration = Duration::from_secs(5 * 60);
+/// The model keeps the file for 5 minutes. After so many a quiet call asks a tiny question, so that it goes on keeping it.
 pub const KEEP_AFTER: Duration = Duration::from_secs(4 * 60);
 /// Writing costs 12.5 times as much as reading.
 pub const KEEP_MOST: u32 = 12;
+/// The longest wait for its answer, when the server allows more.
 const KEEP_WAITS: Duration = Duration::from_secs(10);
-/// A shorter beginning is not kept by the model.
-const CACHE_FROM_TOKENS: u32 = 512;
 const MOST_TOKENS: u32 = 300;
-const NO_RETRY: Retry = Retry { retries: 0, base: Duration::ZERO, max_wait: Duration::ZERO };
 
 // ---- what is asked
 
@@ -142,6 +139,13 @@ pub fn form() -> Value {
         "asks_me": {"type": "boolean"},
         "answer_from": one_of(&["file", "web", "user", "none"]),
     }))
+}
+
+/// The most that this request can cost: nothing of it is in the cache any more, the form of the answer is read as well, and the
+/// answer is as long as it may be.
+fn most_of(body: &Bytes, most_tokens: u32) -> Usage {
+    let everything = std::str::from_utf8(body).map_or(u32::MAX, upper_tokens);
+    Usage { cache_write_tokens: everything, output_tokens: most_tokens, ..Usage::default() }
 }
 
 /// The whole request. Nothing that changes from line to line stands before the cache mark.
@@ -393,15 +397,17 @@ impl FirstLook {
 
     /// An error comes with what it used, when that is known.
     async fn asked(&self, key: &HeaderValue, body: &Bytes, sent: &mut Sent) -> Result<Reply, (WhyNot, Option<Usage>)> {
-        let build = || {
-            let post = self.http.post(&self.url).header("x-api-key", key.clone()).header("anthropic-version", API_VERSION);
-            post.header(CONTENT_TYPE, "application/json").body(body.clone())
-        };
-        let response = http::send(ProviderKind::Anthropic, NO_RETRY, build).await.map_err(|error| {
-            // It said no, so it did nothing. When it is down or the line broke, nobody knows how far it came.
-            let did_nothing = !matches!(error, ProviderError::Unavailable | ProviderError::Timeout);
-            (WhyNot::from(error), did_nothing.then(Usage::default))
+        let post = self.http.post(&self.url).header("x-api-key", key.clone()).header("anthropic-version", API_VERSION);
+        let response = post.header(CONTENT_TYPE, "application/json").body(body.clone()).send().await.map_err(|error| {
+            // Without a connection nothing left. When the line broke later, nobody knows how far the company came.
+            (WhyNot::Down, error.is_connect().then(Usage::default))
         })?;
+        if !response.status().is_success() {
+            let error = http::status_error(ProviderKind::Anthropic, response.status());
+            // It did not take the request, so it did nothing. One that is down does not say how far it came.
+            let did_nothing = error != ProviderError::Unavailable;
+            return Err((WhyNot::from(error), did_nothing.then(Usage::default)));
+        }
         sent.first();
         let answer = response.bytes().await.map_err(|_| (WhyNot::Down, None))?;
         serde_json::from_slice(&answer).map_err(|_| (WhyNot::Unreadable, None))
@@ -614,20 +620,9 @@ impl Looks {
 
     fn request(&self, kind: Kind, language: &'static str, file: &Arc<str>, call: &str, most_tokens: u32, until: Instant) -> Result<Asking, WhyNot> {
         let key = self.look.key().ok_or(WhyNot::NoKey)?;
-        // What it costs when nobody sees how it ends.
-        let kept = estimate_tokens(INSTRUCTION) + estimate_tokens(file);
-        let is_warm = self.kept.as_ref().is_some_and(|kept| kept.file == *file && kept.since.elapsed() < CACHE_LIVES);
-        let mut guess = Usage { input_tokens: estimate_tokens(call) + estimate_tokens(TASK), output_tokens: most_tokens, ..Usage::default() };
-        match (kept < CACHE_FROM_TOKENS, is_warm) {
-            (true, _) => guess.input_tokens += kept,
-            (false, true) => guess.cached_input_tokens = kept,
-            (false, false) => guess.cache_write_tokens = kept,
-        }
         let body = body(file, call, most_tokens);
-        // The most it can cost: nothing of it is in the cache any more, and the form of the answer is read as well.
-        let everything = std::str::from_utf8(&body).map_or(u32::MAX, upper_tokens);
-        let most = Usage { cache_write_tokens: everything, output_tokens: most_tokens, ..Usage::default() };
-        let leave = self.asker.open(Question { kind, model: MODEL, language, most, guess, until })?;
+        let most = most_of(&body, most_tokens);
+        let leave = self.asker.open(Question { kind, model: MODEL, language, most, until })?;
         Ok(Box::pin(self.look.clone().send(key, body, leave)))
     }
 
@@ -676,12 +671,17 @@ impl Looks {
                 return;
             } else {
                 let (file, language) = (kept.file.clone(), kept.language);
+                let wait = self.asker.door().time(Kind::KeepWarm, MODEL).unwrap_or(KEEP_WAITS).min(KEEP_WAITS);
+                let first_look = most_of(&body(&file, NOTHING_NEW, MOST_TOKENS), MOST_TOKENS);
+                // It is kept for the next line. When no line may be asked about any more, the file does not leave for nothing.
+                let is_needed = self.asker.could_ask(Kind::FirstLook, MODEL, &first_look);
+                let asking = is_needed.then(|| self.request(Kind::KeepWarm, language, &file, NOTHING_NEW, 1, Instant::now() + wait));
                 // Without leave for it the file goes out of the cache. The next question writes it anew.
-                let Ok(asking) = self.request(Kind::KeepWarm, language, &file, NOTHING_NEW, 1, Instant::now() + KEEP_WAITS) else {
+                let Some(Ok(asking)) = asking else {
                     self.kept = None;
                     return;
                 };
-                let asking: Asking = Box::pin(async move { timeout(KEEP_WAITS, asking).await.unwrap_or(Err(WhyNot::Late)) });
+                let asking: Asking = Box::pin(async move { timeout(wait, asking).await.unwrap_or(Err(WhyNot::Late)) });
                 if let Some(kept) = &mut self.kept {
                     (kept.since, kept.times, kept.asking) = (Instant::now(), kept.times + 1, Some(asking));
                 }

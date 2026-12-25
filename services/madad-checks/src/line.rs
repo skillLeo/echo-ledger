@@ -35,6 +35,8 @@ pub(crate) struct Seen {
     pub held_back: Vec<&'static str>,
     /// How many cards it had, for their ids.
     pub cards: u32,
+    /// About the memory it takes.
+    pub bytes: usize,
 }
 
 pub(crate) struct Sentence {
@@ -48,6 +50,17 @@ const COMMAS: [char; 4] = [',', '،', ';', '؛'];
 
 fn is_word(fact: &Fact) -> bool {
     matches!(fact.kind.as_str(), "word" | "name")
+}
+
+/// Each value, each word and each fact takes room of its own, however short it is.
+fn bytes(line: &Line, words: usize) -> usize {
+    let mut line = line.clone();
+    // A state that nobody knows cannot be written, and the line would weigh nothing.
+    line.state = State::Clear;
+    line.facts.iter_mut().for_each(|fact| fact.state = State::Clear);
+    let json = serde_json::to_vec(&line).unwrap_or_default();
+    let values = json.iter().filter(|sign| matches!(sign, b',' | b'[' | b'{')).count();
+    size_of::<Seen>() + json.len() + 3 * line.shown.text.len() + 32 * values + 128 * words + line.facts.len() * size_of::<Fact>()
 }
 
 impl Seen {
@@ -71,6 +84,7 @@ impl Seen {
         (line.translation, line.heard, line.ear2) = (None, None, None);
         line.facts.iter_mut().for_each(|fact| fact.readings.clear());
         Seen {
+            bytes: bytes(&line, words.len()),
             lang,
             sentences: sentences(text, &words),
             places: line.facts.iter().map(place).collect(),

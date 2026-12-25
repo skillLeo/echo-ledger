@@ -144,9 +144,17 @@ pub struct Settings {
     /// How many relays call the vendor with this account, one when left out. Each keeps to its part of what the clips may
     /// use ([`crate::quota`]).
     pub relays: Option<u32>,
+    /// The caller counts the calls to the vendor itself, with the limits of our own account. Then the ones of
+    /// [`Info::quota`], which are those of a small plan, do not count too. A vendor that says it is busy is left alone all
+    /// the same.
+    pub counted: bool,
 }
 
 impl Settings {
+    pub(crate) fn quota(&self, info: &Info) -> Quota {
+        if self.counted { Quota::UNKNOWN } else { info.quota }
+    }
+
     /// Turned on for test sound, everything else as usual.
     pub fn on() -> Self {
         Settings { enabled: true, sound: Sound::Test, ..Settings::default() }

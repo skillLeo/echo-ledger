@@ -49,9 +49,9 @@ use crate::config::{RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
 use crate::hearing::numbers::row_of;
 use crate::provider::anthropic::API_VERSION;
-use crate::provider::http::{self, Retry, SseParser};
+use crate::provider::http::{self, SseParser};
 use crate::provider::{ProviderError, Usage};
-use crate::text::{estimate_tokens, upper_tokens};
+use crate::text::upper_tokens;
 
 /// For a card and for what somebody asks.
 pub const MODEL: &str = "claude-opus-5-5";
@@ -68,7 +68,6 @@ pub const MOST_TOKENS: u32 = 1_000;
 /// The fast way of [`MODEL`] costs twice its usual price in every part of it, says the company's page (read on 2026-12-25).
 /// The price list has the usual one.
 const FAST_COSTS: f64 = 2.0;
-const NO_RETRY: Retry = Retry { retries: 0, base: Duration::ZERO, max_wait: Duration::ZERO };
 
 /// What the model gets of the call and of the file.
 const MOST_LINES: usize = 40;
@@ -1002,14 +1001,16 @@ impl SayModel {
 
     /// An error says whether the company has done nothing at all.
     async fn read(&self, key: &HeaderValue, body: &Bytes, stream: &mut Stream, sent: &mut Sent) -> Result<(), (NoAnswer, bool)> {
-        let build = || {
-            let post = self.http.post(&self.url).header("x-api-key", key.clone()).header("anthropic-version", API_VERSION);
-            post.header(CONTENT_TYPE, "application/json").body(body.clone())
-        };
-        let mut response = http::send(ProviderKind::Anthropic, NO_RETRY, build).await.map_err(|error| {
-            // It said no, so it did nothing. When it is down or the line broke, nobody knows how far it came.
-            (NoAnswer::from(error), !matches!(error, ProviderError::Unavailable | ProviderError::Timeout))
+        let post = self.http.post(&self.url).header("x-api-key", key.clone()).header("anthropic-version", API_VERSION);
+        let mut response = post.header(CONTENT_TYPE, "application/json").body(body.clone()).send().await.map_err(|error| {
+            // Without a connection nothing left. When the line broke later, nobody knows how far the company came.
+            (NoAnswer::Down, error.is_connect())
         })?;
+        if !response.status().is_success() {
+            let error = http::status_error(ProviderKind::Anthropic, response.status());
+            // It did not take the request, so it did nothing. One that is down does not say how far it came.
+            return Err((NoAnswer::from(error), error != ProviderError::Unavailable));
+        }
         let (mut parser, mut bytes) = (SseParser::default(), 0);
         while !stream.is_over {
             let part = response.chunk().await.ok().flatten().ok_or((NoAnswer::Down, false))?;
@@ -1358,14 +1359,11 @@ impl Sayings {
         let (file, call) = (file_block(facts), call_block(about, facts, &self.seen(about)));
         let (kind, model) = about.who();
         let body = body(model, &file, &call);
-        // The most it can cost: nothing of it is in the cache, and it writes as much as it may.
+        // The most it can cost, also paid when nobody sees how it ends: nothing of it is in the cache, and it writes as much as it may.
         let everything = std::str::from_utf8(&body).map_or(u32::MAX, upper_tokens);
         let most = Usage { cache_write_tokens: everything, output_tokens: MOST_TOKENS, ..Usage::default() };
-        // And when nobody sees how it ends: never too little.
-        let kept = estimate_tokens(INSTRUCTION) + estimate_tokens(&file);
-        let guess = Usage { input_tokens: estimate_tokens(&call), cache_write_tokens: kept, output_tokens: MOST_TOKENS, ..Usage::default() };
         let asker = Asker::new(self.door.clone(), self.model.books(), &self.call, self.clock);
-        let leave = asker.open(used::Question { kind, model, language: row_of(about.speak.code(), false), most, guess, until })?;
+        let leave = asker.open(used::Question { kind, model, language: row_of(about.speak.code(), false), most, until })?;
         self.counts.sent += 1;
         Ok(Box::pin(self.model.clone().send(key, body, leave)))
     }

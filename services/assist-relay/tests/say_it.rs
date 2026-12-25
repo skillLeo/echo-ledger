@@ -13,7 +13,7 @@ use assist_relay::checks::look::{FAULTS_IN_A_ROW, PAUSE};
 use assist_relay::checks::say::{
     AT_ONCE, Answer, Facts, GIVES_UP, IN_TIME, MODEL, MOST_TOKENS, Reason, SHORT_MODEL, SayCounts, SayId, SayModel, SayPack, Sayings, Source, WhyNot,
 };
-use assist_relay::checks::used::{Asks, COMPANY, CostLine, Costs, Door, Kinds, LogCosts, WhyNot as NoAnswer};
+use assist_relay::checks::used::{Asks, Books, COMPANY, CostLine, Costs, Door, Kinds, LogCosts, WhyNot as NoAnswer};
 use assist_relay::config::{Price, RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::room::{Rooms, Share};
@@ -378,7 +378,7 @@ fn door(money: &Money, asks: &Value) -> Door {
     let asks: Asks = serde_json::from_value(asks.clone()).expect("the rows of the server");
     let rooms = Arc::new(Rooms::default());
     rooms.told(COMPANY, Share::default());
-    Door::new(Arc::new(Shared::new(asks)), rooms, money.clone(), Kinds::default())
+    Door::new(Arc::new(Shared::new(asks)), rooms, &Books::new(prices(), Arc::new(LogCosts)), money.clone(), Kinds::default())
 }
 
 /// Both kinds are on, and may take more than a test asks.
