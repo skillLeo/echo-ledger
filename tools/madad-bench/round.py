@@ -2,6 +2,7 @@
 talk, the five mistakes that cost most, and one line for the book of rounds.
 
     python3 round.py 7 --rules <commit> --ear2 B [--ear1 A] [--each 230] [--changed "what changed since the last round"] [--book ROUNDS.md]
+    python3 round.py 7 --rules <commit> --count runs/<folder>      counts a finished run again, after the counting itself was mended
 
 The same number again with another commit gives the same sentences: that shows whether something got worse, it proves nothing new (a rule may have
 been made for exactly these mistakes). Answers of the engines are kept, so it takes seconds. Only the first hearing of a round counts.
@@ -20,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OPEN = ("ar", "ur", "en", "ur-en", "ar-en")
-NAMES = {"ar": "Arabic", "ur": "Urdu", "en": "English", "ur-en": "Urdu + English", "ar-en": "Arabic + English"}
+NAMES = {"ar": "Arabic", "ur": "Urdu", "en": "English", "ur-en": "Urdu mixed with English", "ar-en": "Gulf Arabic mixed with English"}
 NAMES |= {f"locked-{t}": f"{name}, locked" for t, name in NAMES.items()}
 TALKS = (*OPEN, *(f"locked-{t}" for t in OPEN))
 # What a mistake costs the user, so that the worst one is mended first: a price before a "not", then dates, names, the coin, all others.
@@ -93,8 +94,9 @@ def line(number: int, tables: dict, five: list[dict], commit: str, changed: str,
 
     def one(t: str) -> str:
         x = tables[t]
+        ears = " and ".join(x[f"ear {n} alone: right, of all facts said %"]["%"].__str__() for n in "12" if x.get(f"ear {n} alone: right, of all facts said %"))
         return (f"**{NAMES[t]}**: right without a red line {text(x[A])} · on the screen at all {text(x[B])} · mistakes with a red line {text(x[C])} · wrong price or “not” {x[D]} · {x['red lines a minute']} red a minute, "
-                f"gone in 6 s {text(x['red lines gone in 6 s % (times assumed)'])} · words right {text(x[E])} · {x['1 in 100']}")
+                f"gone in 6 s {text(x['red lines gone in 6 s % (times assumed)'])} · words right {text(x[E])} · the two ears alone {ears} of 100 facts right · {x['1 in 100']}")
     return f"| {number} | {datetime.now():%d %b %H:%M} | {commit} | " + "<br>".join(one(t) for t in TALKS if t in tables) + f"<br>{note} | {changed} | " + "<br>".join(f"{i}. {short(c)}" for i, c in enumerate(five, 1)) + " |\n"
 
 
@@ -103,14 +105,17 @@ def main() -> int:
     ap.add_argument("number", type=int)
     ap.add_argument("--rules", required=True, help="the commit whose rules are measured")
     ap.add_argument("--ear1", default="whisper-large-v3-mlx")
-    ap.add_argument("--ear2", required=True)
+    ap.add_argument("--ear2", default="")
     ap.add_argument("--others", default="")
     ap.add_argument("--each", type=int, default=230, help="sentences with facts for each kind of talk: 230 have about 300 facts")
     ap.add_argument("--sound", default="clean")
     ap.add_argument("--changed", default="")
     ap.add_argument("--note", default="computer voices, local engines, times assumed: no claim")
     ap.add_argument("--book", help="add the round's line to this file")
+    ap.add_argument("--count", type=Path, help="the folder of a finished run: only count it again, nobody hears anything")
     a = ap.parse_args()
+    if not a.ear2 and not a.count:
+        ap.error("--ear2: which engine is the second ear?")
     import rules
     work = Path(os.environ["MADAD_BENCH_WORK"]).expanduser()
     os.environ["MADAD_RULES"] = str(rules.build(a.rules, HERE.parents[1], work / "rules"))
@@ -119,16 +124,26 @@ def main() -> int:
     import new_sentences
     import round_sound
     sentences = WORK / f"rounds/{a.number:03}.jsonl"
-    again = any((WORK / "runs").glob(f"round-{a.number:03}-*/round.json"))
+    ran = a.count and (a.count if a.count.is_absolute() else WORK / a.count)
+    again = json.loads((ran / "round.json").read_text(encoding="utf-8"))["again"] if ran else any((WORK / "runs").glob(f"round-{a.number:03}-*/round.json"))
     if not sentences.exists():
         new_sentences.write(a.number, a.each, WORK / "rounds")
-    round_sound.make(a.number)
     commit = Path(os.environ["MADAD_RULES"]).parent.name
     out = WORK / f"runs/round-{a.number:03}-{commit[:9]}-{datetime.now():%m%d-%H%M}"
+    if ran:
+        import shutil
+        out.mkdir(parents=True)
+        for name in ("rows.jsonl", "reds.jsonl", "manifest.json"):
+            shutil.copy2(ran / name, out / name)
+        about = json.loads((ran / "manifest.json").read_text(encoding="utf-8"))
+        if about["rules"] != os.environ["MADAD_RULES"]:
+            sys.exit(f"that run was made with other rules: {about['rules']}")
+        a.ear1, a.ear2 = (about["ears"].get(k, {}).get("name", "") for k in ("ear 1", "ear 2"))
+    else:
+        round_sound.make(a.number)
     cmd = [sys.executable, str(HERE / "one_model.py"), sys.executable, str(HERE / "bench.py"), "--path", "full", "--set", f"round-{a.number:03}", "--ear1", a.ear1, "--ear2", a.ear2, "--others", a.others, "--sound", a.sound, "--out", str(out)]
-    done = subprocess.run(cmd, stdout=subprocess.DEVNULL)
-    if done.returncode:
-        return done.returncode
+    if not ran and (code := subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode):
+        return code
     rows, reds = ([json.loads(x) for x in (out / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()] for name in ("rows", "reds"))
     minutes = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["minutes"]
     made = bench.way_table(rows, reds, {(r["voice"], r["engine"], r["condition"]): minutes[r["voice"]] for r in rows}, "voice")

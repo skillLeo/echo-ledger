@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 
 import bench_score
 import new_sentences as ns
+from common import RULES
 from counting import count
 
 A = "right of the facts without a red line %"
@@ -96,6 +97,18 @@ class Lines(unittest.TestCase):
                 ("ur", "یہ ten dollars کا ہے", ("amount", 10, "dollar", "ten dollars"), "یہ تین ڈالر کا ہے", "wrong"),
                 ("ur", "contract ten months کا ہے", ("duration", 10, "month", "ten months"), "contract دس منٹ کا ہے", "wrong"),
                 ("ur", "contract ten months کا ہے", ("duration", 10, "month", "ten months"), "contract 10 منتھس کا ہے", "right"),
+                ("ur", "contract ten months کا ہے", ("duration", 10, "month", "ten months"), "contract ٹین منٹس کا ہے", "wrong"),
+                ("ur", "contract ten months کا ہے", ("duration", 10, "month", "ten months"), "contract ٹین منتھس کا ہے", "right"),
+                ("ur", "یہ seventy-four thousand riyals کا ہے", ("amount", 74000, "riyal", "seventy-four thousand riyals"), "یہ سیونٹی فور تھاؤزن ریالز کا ہے", "right"),
+                ("ur", "یہ seventy-four thousand riyals کا ہے", ("amount", 74000, "riyal", "seventy-four thousand riyals"), "یہ سیونٹی فائیو تھاؤزن ریالز کا ہے", "wrong"),
+                ("ur", "یہ eighty-nine thousand riyals کا ہے", ("amount", 89000, "riyal", "eighty-nine thousand riyals"), "یہ نائن تاؤزنڈ ریالز کا ہے", "wrong"),
+                ("ur", "testing January twenty-fifth کو ہوگی", ("date", "25-1", None, "January twenty-fifth"), "testing جنوری 25 کو ہوگی", "right"),
+                ("ur", "testing January twenty-fifth کو ہوگی", ("date", "25-1", None, "January twenty-fifth"), "testing فروری 25 کو ہوگی", "wrong"),
+                # the reference in Python does not know "eleventh" as a word, the shipped rules do
+                *((("ur", "testing the eleventh of April کو ہوگی", ("date", "11-4", None, "the eleventh of April"), "testing دی الیونتھ آف اپریل کو ہوگی", "right"),) if RULES else ()),
+                ("ur", "میٹنگ نو اکتوبر کو ہے", ("date", "9-10", None, "نو اکتوبر"), "میٹنگ نو اکٹوبر کو ہے", "right"),
+                ("ur", "میٹنگ نو اکتوبر کو ہے", ("date", "9-10", None, "نو اکتوبر"), "میٹنگ دو اکٹوبر کو ہے", "wrong"),
+                ("ar", "الموعد خمسة عشر يناير", ("date", "15-1", None, "خمسة عشر يناير"), "الموعد يناير 15", "right"),
                 ("ur", "یہ fifty dollars کا ہے", ("amount", 50, "dollar", "fifty dollars"), "یہ ففٹی ڈالرز کا ہے", "right"),
                 ("ur", "یہ fifty dollars کا ہے", ("amount", 50, "dollar", "fifty dollars"), "یہ فٹ ڈالرز کا ہے", "lost"),
                 ("ur", "یہ thirty-two thousand riyals کا ہے", ("amount", 32000, "riyal", "thirty-two thousand riyals"), "یہ 32,000 ریل کا ہے", "part lost"),

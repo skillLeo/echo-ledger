@@ -109,9 +109,9 @@ def judge(r: dict):
     return count(r["truth"], r["heard"], [f for f in said_facts(r) if not f.soft], mark_places(r["heard"], r.get("marked", []), lang)[0], lang)
 
 
-def alone(r: dict) -> dict:
-    """The same line as ear 1 wrote it, before anybody checked it."""
-    return {k: v for k, v in {**r, "heard": r["ear1"], "marked": []}.items() if k != "not checked"}
+def alone(r: dict, ear: str = "ear1") -> dict:
+    """The same line as one ear wrote it, before anybody checked it."""
+    return {k: v for k, v in {**r, "heard": r.get(ear) or "", "marked": []}.items() if k != "not checked"}
 
 
 def grey(r: dict, facts: list[Verdict]) -> int:

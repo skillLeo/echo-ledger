@@ -28,7 +28,9 @@ many stand there at all. An engine that writes nothing makes no mistake in the f
 - What was said is known, because we chose the values or a person wrote them down. The reader only finds what stands on the screen, and a mistake of
   the reader is no mistake of the caption: such a fact is right, but "the rules do not understand it".
 - A red line covers a fact only where it stands. A grey "Not checked" is no warning.
-- English words that a caption writes in Arabic or Urdu letters (invoice, انوائس) are right and have their own number.
+- English words that a caption writes in Arabic or Urdu letters (invoice, انوائس) are right and have their own number. So are English facts, by what a
+  person reads: "ڈیسمبر 19" is December 19, and "سیون ہنڈر ڈالر" is another price than six hundred dollars. A word the reader knows stays what it is:
+  تین is three and never ten, منٹ is a minute and never a month.
 - One table per language, engine and sound. Never one average across languages.
 - `test_counting.py` holds the count itself to account: a perfect engine gets everything right in every way of writing, and three terrible ones
   (a "not" in every line, every price on the wrong thing, nothing at all) never pass the gate.
@@ -67,6 +69,8 @@ A round, with sentences nobody has heard before:
 
 ```
 python3 round.py 7 --rules <commit> --ear2 B --changed "what changed since the last round" --book ROUNDS.md
+python3 round.py 7 --rules <commit> --count runs/<folder>                 # counts a finished run again, after the count itself was mended
+python3 one_model.py python3 early.py 7 A                                 # hears the clips of round 7 that are spoken already
 ```
 
 `bench.py` writes a folder with `table.md` (to read), `table.json` (to compare), `rows.jsonl`, `manifest.json` and, for the whole way, the

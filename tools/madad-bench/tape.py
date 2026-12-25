@@ -28,17 +28,31 @@ def speech_bounds(x: np.ndarray) -> tuple[int, int]:
     return max(0, (int(loud[0]) - 2) * 160), min(len(x), (int(loud[-1]) + 3) * 160)
 
 
+def spoken(clip: Path) -> np.ndarray:
+    """A clip as it stands on a tape: only its speech, in whole milliseconds, and never so loud that a whole tape is turned down for it."""
+    x = load(clip)
+    a, b = speech_bounds(x)
+    x = x[a: a + (b - a) // RATE * RATE]
+    peak = np.abs(x).max() if len(x) else 0
+    return np.trunc(x * (32000 / peak)) if peak > 32000 else x
+
+
+def alone(clip: Path) -> np.ndarray:
+    """The same clip as the app cuts it out of the tape. Every pause is longer than the edge, so no neighbour is in it."""
+    edge = np.zeros(EDGE_MS * RATE)
+    return np.concatenate([edge, spoken(clip), edge])
+
+
 def clean_tape(rows: list[dict], family: str, voice: str) -> tuple[np.ndarray, list[dict]]:
     order = sorted(rows, key=lambda r: seed("tape", family, voice, r["id"]))
     parts, lines, at = [np.zeros(1000 * RATE)], [], 1000 * RATE
     for r in order:
-        x = load(SOUND / "clean" / family / voice / f"{r['id']}.wav")
-        a, b = speech_bounds(x)
+        x = spoken(SOUND / "clean" / family / voice / f"{r['id']}.wav")
         pause = (500 + seed("pause", family, voice, r["id"]) % 900) * RATE
-        lines.append({"clip": r["id"], "set": r["set"], "lang": r["lang"], "start_ms": at // RATE, "end_ms": (at + b - a) // RATE,
+        lines.append({"clip": r["id"], "set": r["set"], "lang": r["lang"], "start_ms": at // RATE, "end_ms": (at + len(x)) // RATE,
                       "truth": r["text"], "truth_facts": r["facts"]})
-        parts += [x[a:b], np.zeros(pause)]
-        at += b - a + pause
+        parts += [x, np.zeros(pause)]
+        at += len(x) + pause
     parts.append(np.zeros(2000 * RATE))       # room for listening again after the last line
     return np.concatenate(parts), lines
 

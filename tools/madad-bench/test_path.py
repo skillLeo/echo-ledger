@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+import wave
 from datetime import date
 from pathlib import Path as File
 from unittest import mock
@@ -11,6 +12,7 @@ from unittest import mock
 import numpy as np
 
 import bench_score
+import tape
 from bench import complete
 from common import facts_of, key_facts
 from ears import Ear, MoneyOver, Purse, TimeOver, Wanted
@@ -240,6 +242,25 @@ class Judge(unittest.TestCase):
         no = next(f for f in read(other, "en") if f.kind == "not")
         self.assertEqual(change(text, None, other, no, "en"), ((3, 6), (3, 6, "can't")))
         self.assertEqual(change(other, no, text, None, "en"), ((3, 8), (3, 8, "can")))
+
+
+class Tape(unittest.TestCase):
+    def test_a_clip_heard_early_is_the_clip_the_bench_cuts_out_of_its_tape(self):
+        """To the sample: only then is an answer that was kept early the answer to the later question. Odd lengths, and one clip that is too loud."""
+        r = np.random.default_rng(7)
+        rows = [{"id": f"N009-en-{n}", "set": "round-009", "lang": "en", "text": f"line {n}", "facts": []} for n in range(5)]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tape, "SOUND", File(d)):
+            clip = lambda row: File(d) / f"clean/round-009/en/{row['id']}.wav"
+            for n, row in enumerate(rows):
+                clip(row).parent.mkdir(parents=True, exist_ok=True)
+                with wave.open(str(clip(row)), "wb") as w:
+                    w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+                    w.writeframes(np.concatenate([np.zeros(1000 + 7 * n), r.uniform(-1, 1, 16003 + 1237 * n) * (32767 if n == 3 else 9000)]).astype("<i2").tobytes())
+            sound, lines = tape.tape(rows, "round-009", "en", "en", "clean")
+            self.assertEqual(len(lines), 5)
+            for line in lines:
+                now, early = tape.cut(sound, line["start_ms"], line["end_ms"]), tape.alone(clip({"id": line["clip"]}))
+                self.assertTrue(np.array_equal(now.astype("<i2"), early.astype("<i2")), line["clip"])
 
 
 class Processes(unittest.TestCase):

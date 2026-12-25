@@ -24,6 +24,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import product
 
 from common import key_facts
 from key_facts import DATA, Fact, tokens
@@ -101,14 +102,21 @@ def other_letters(said: str, shown: str) -> bool:
 
 def frames(word: str) -> set[tuple]:
     """The consonants of a word, and whether it starts and ends with a vowel: fifty and ففٹی are the same, fit, فٹ and ففٹین are not. Stricter
-    than sound_of, because here a wrong yes would hide a wrong price."""
+    than sound_of, because here a wrong yes would hide a wrong price. "th" (0) is written تھ, ث or ت and never ٹ: منتھ is a month, منٹ a minute."""
     if word.isascii():
-        w = re.sub("igh", "i", re.sub("^hour", "our", re.sub(r"(.)\1+", r"\1", word)))
-        for a, b in SPELL:
-            w = w.replace(a, b)
+        w = re.sub("igh", "i", re.sub("^hour", "our", re.sub("^wednes", "wens", re.sub(r"(.)\1+", r"\1", word))))
+        for x, y in [("th", "0"), *SPELL]:
+            w = w.replace(x, y)
         start = None if word[0] == "y" else word[0] in "aeiou"
-        return {(start, re.sub("[^a-z]|[aeiouyw]", "", w.replace("v", v)), bool(re.search("(y|ee|[oaiw])$", word)) or not v and word.endswith("ve")) for v in ("", "f")}
-    return {(None if word[0] == "ي" else word[0] in "اع", "".join(SOUNDS.get(c, "") for c in word), word[-1] in "ايےو")}
+        return {(start, re.sub("[^a-z0]|[aeiouyw]", "", w.replace("v", v)), bool(re.search("(y|ee|[oaiw])$", word)) or not v and word.endswith("ve")) for v in ("", "f")}
+    signs = [("0",) if c == "ث" else ("t", "0") if c in "تط" else (SOUNDS.get(c, ""),) for c in word.replace("تھ", "ث")]
+    return {(None if word[0] == "ي" else word[0] in "اع", "".join(x), word[-1] in "ايےو") for x in product(*signs)}
+
+
+# Words too short for that: their consonants alone would fit too much. Written out by hand, as people and engines write them.
+SHORT = {w: {letters(x) for x in ways.split()} for w, ways in {
+    "one": "ون", "two": "ٹو", "three": "تھری ثري تري", "four": "فور", "five": "فائیو فایو فايف فايڤ", "six": "سکس سيكس", "seven": "سیون سيفن سفن", "eight": "ایٹ إيت", "nine": "نائن ناين", "ten": "ٹین",
+    "eleven": "الیون إليفن", "twelve": "ٹویلو تويلف", "eighteen": "ایٹین إيتين", "eighty": "ایٹی إيتي", "the": "دی دا ذا ذي", "of": "آف أوف"}.items()}
 
 
 def table_words(x) -> set[str]:
@@ -119,12 +127,16 @@ def table_words(x) -> set[str]:
 
 
 KNOWN = set().union(*(table_words(DATA[k]) for k in ("numbers", "units", "when")))          # words the reader knows: تین is three and never "ten", منٹ is a minute and never a month
+ENGLISH_MONTHS = "january february march april may june july august september october november december".split()
+MONTH_NAMES = {letters(w): ENGLISH_MONTHS[int(key) - 1] for key, names in DATA["when"]["month"].items() for w in names if not w.isascii() and " " not in w}
 NUMBERS = {w for t in ("value", "hundred", "scale") for w in DATA["numbers"]["en"][t] if w.isascii() and w.isalpha()}
 
 
 @lru_cache(maxsize=50_000)
 def spelled(word: str, shown: str) -> bool:
     """Is it this English word in Arabic or Urdu letters? A plural may stand there without its s, hundred and thousand without their d."""
+    if word in SHORT:
+        return shown in SHORT[word]
     if shown in KNOWN or not re.fullmatch("[\u0600-\u06ff]+", shown):
         return False
     short = word[:-1] if word[-1] == "s" or word in NUMBERS and word[-1] == "d" else ""
@@ -259,7 +271,8 @@ def back(said: tuple[str, ...], shown: tuple[str, ...], lang: str) -> tuple[Fact
     out, x, found = [], 0, False
     while x < len(shown):
         for k in (2, 1):                         # سیٹر ڈے is one word: Saturday
-            word = next((w for w in (*said, *sorted(NUMBERS)) if x + k <= len(shown) and spelled(w, letters("".join(shown[x:x + k])))), None)
+            word = MONTH_NAMES.get(letters(shown[x])) if k == 1 else None
+            word = word or next((w for w in (*said, *sorted(NUMBERS)) if x + k <= len(shown) and spelled(w, letters("".join(shown[x:x + k])))), None)
             if word:
                 break
         found |= bool(word)
@@ -352,6 +365,8 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
                 continue
             size = end - i
             english = tuple(w.word for w in T[i:end] if w.word.isascii() and w.word.isalpha()) if lang != "en" else ()
+            if f.kind == "date" and lang != "en":                     # "نو اکٹوبر" and "جنوری 25", also when the day was said in Urdu
+                english += tuple(m for m in ENGLISH_MONTHS if m not in english)
             for k in range(0, min(m - j, size + 5) + 1):
                 e = j + k
                 exact = [g for g, a, b in by_start.get(j, ()) if b == e] if k else []
