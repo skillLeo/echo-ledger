@@ -158,8 +158,8 @@ it('gives a row only while no field of it is missing', function (string $part, a
         expect(givenIds())->not->toContain($id, "{$id} is given without: {$part}")->and(app(Engines::class)->missing($id))->toContain($part);
 
         config($before);
-        app(EngineKeys::class)->key($company) ?? app(EngineKeys::class)->saveKey($company, "pretend-key-of-{$company}-for-calls", 0);
-        EngineKeys::places($company) === [] || app(EngineKeys::class)->savePlace($company, EngineKeys::places($company)[0], 0);
+        app(EngineKeys::class)->key($company) ?? app(EngineKeys::class)->saveKey($company, "pretend-key-of-{$company}-for-calls", null);
+        EngineKeys::places($company) === [] || app(EngineKeys::class)->savePlace($company, EngineKeys::places($company)[0], null);
         switchEngine($id, true);
         expect(givenIds())->toContain($id);
     }
@@ -241,8 +241,8 @@ describe('the real rows', function (): void {
     // Opening one is a decision: its points are done, its line in to_do is gone, and then its name goes in here.
     it('are all shut today, even with every switch on, every key there and every opt-out confirmed', function (): void {
         foreach (array_keys(EngineKeys::COMPANIES) as $company) {
-            app(EngineKeys::class)->saveKey($company, "pretend-key-of-{$company}-for-calls", 0);
-            EngineKeys::places($company) === [] || app(EngineKeys::class)->savePlace($company, EngineKeys::places($company)[0], 0);
+            app(EngineKeys::class)->saveKey($company, "pretend-key-of-{$company}-for-calls", null);
+            EngineKeys::places($company) === [] || app(EngineKeys::class)->savePlace($company, EngineKeys::places($company)[0], null);
             $this->engines->setTrainingOff($company, today()->toDateString(), 0);
         }
         foreach ($this->engines->ids() as $id) {
