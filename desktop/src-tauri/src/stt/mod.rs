@@ -17,6 +17,7 @@ pub mod protocol;
 pub mod resume;
 pub mod seam;
 pub mod shared;
+pub mod sounds;
 pub mod stream;
 pub mod terms;
 
