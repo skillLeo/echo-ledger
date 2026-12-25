@@ -1231,7 +1231,9 @@ The relay believes its own ears and not the app:
 - The deal goes to the server (`POST /api/internal/madad/calls/agreement`, docs/MADAD_API.md) ten seconds after the yes, or
   at once when the call ends; the same message again until it is answered, up to ten minutes after the call. When it does not
   stand any more, that is told at once, with `items: []`. A deal with more than 12 points, or with a value that has no words, is
-  shown and not saved. What is lost: a deal that is not saved yet when the process dies.
+  shown and not saved. What is lost: a deal that is not saved yet when the process dies, and one that was agreed less than ten
+  seconds before our user picks another person for the call: the card with the deal was shown, and it is not saved, because
+  what was agreed with one person is never saved at another.
 - What it cannot see: a line that a changed app leaves out, and sound that was never a call.
 
 ### What the server is told

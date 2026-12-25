@@ -653,7 +653,7 @@ impl Call {
             self.send(reply).await;
         }
         while self.wire.is_some()
-            && let Some((of, data)) = self.agreed.to_say()
+            && let Some((of, data)) = self.agreed.next_word()
         {
             let call = self.record.as_deref();
             let data = &data;
@@ -962,7 +962,6 @@ impl Call {
             return self.no_clip(&asked.line.id, NoClip::Saving).await;
         }
         self.lines.ear1(&asked.line.id, asked.ear1.as_deref());
-        self.agreed.listens(&asked.line);
         self.pausing.line(&asked.line);
         let started = self.pausing.take(&asked);
         if started.is_none() && self.waiting.len() >= MAX_WAITING {
@@ -971,6 +970,7 @@ impl Call {
         let Ok(held) = Hold::of(&self.held, bytes * JOB_COST) else {
             return self.no_clip(&asked.line.id, NoClip::Memory).await;
         };
+        self.agreed.listens(&asked.line);
         if let Some(started) = started {
             // It is being heard already, so it needs neither a clip nor a turn.
             let line_id = asked.line.id.clone();
