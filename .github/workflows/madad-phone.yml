@@ -1,4 +1,4 @@
-# The phone's call screens (mobile/…/madad) on one Linux machine: they are compiled with the whole app, their tests run,
+# The phone's call screens and caption rules (mobile/…/madad and …/captions) on one Linux machine: they are compiled with the whole app, their tests run,
 # and their pictures are drawn and kept for three days (the run's page, "phone-pictures"). Push your branch instead of
 # running Gradle on a shared Mac. No secrets here, and nothing is built that a user could get.
 #
@@ -13,7 +13,7 @@ name: Madad phone
 
 on:
   push:
-    # Branch pushes run only when the call screens or this file changed.
+    # Branch pushes run only when the call screens, the caption rules or this file changed.
     branches: ['**']
     paths:
       - 'mobile/app/src/*/java/com/echoledger/mobile/madad/**'
@@ -21,11 +21,12 @@ on:
       - 'services/madad-record/**'
       - 'services/madad-core/**'
       - 'services/madad-sound/**'
+      - 'mobile/app/src/*/java/com/echoledger/mobile/captions/**'
       - '.github/workflows/madad-phone.yml'
   workflow_dispatch:
     inputs:
       classes:
-        description: Test classes, with a space between them. Empty means the call screens.
+        description: Test classes, with a space between them. Empty means the call screens and the caption rules.
         default: ''
 
 permissions:
@@ -66,7 +67,8 @@ jobs:
           }
           this=':(top).github/workflows/madad-phone.yml'
           screens=false library=false
-          if changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/**' "$this"; then screens=true; fi
+          if changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/**' \
+            ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/captions/**' "$this"; then screens=true; fi
           if [ -z "$CLASSES" ] && changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/keeper/**' \
             ':(top)services/madad-phone' ':(top)services/madad-record' ':(top)services/madad-core' ':(top)services/madad-sound' "$this"; then
             library=true
@@ -147,7 +149,14 @@ jobs:
         run: |
           set -f
           tests=()
-          for name in ${CLASSES:-com.echoledger.mobile.madad.*}; do
+          # Only the packages this branch has: Gradle calls a name without a test an error.
+          if [ -z "$CLASSES" ]; then
+            for package in madad captions; do
+              if [ -d "app/src/test/java/com/echoledger/mobile/$package" ]; then CLASSES="$CLASSES com.echoledger.mobile.$package.*"; fi
+            done
+          fi
+          if [ -z "$CLASSES" ]; then echo "This branch has no test of the call screens yet."; exit 0; fi
+          for name in $CLASSES; do
             [[ "$name" =~ ^[A-Za-z0-9_.*]+$ ]] || { echo "Not a name of a test class: $name"; exit 1; }
             case "$name" in com.*) tests+=(--tests "$name") ;; *) tests+=(--tests "*.$name") ;; esac
           done
