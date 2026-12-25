@@ -15,11 +15,25 @@ const isRule = (proof: Proof | undefined) => proof?.kind === "rule";
 const hasRule = (proof: unknown) => Array.isArray(proof) && proof.some(isRule);
 /** A sentence that leans on a rule may say it in its own words: it does not come at all. */
 const cutSay = (say: Say | undefined) => (hasRule(say?.sources) ? undefined : say);
+/** What was agreed or offered stays without the rule. Was the rule all that stood behind it, then the value is the rule's own
+ *  number and goes too, and with the last value the whole point. */
 const cutAgreed = (agreed: Agreed | undefined): Agreed | undefined => {
-  const without = <T extends { proof: Proof[] }>(part: T) => ({ ...part, proof: part.proof.filter((proof) => !isRule(proof)) });
   const items = Array.isArray(agreed?.items) ? agreed.items : [];
   if (!agreed || !items.some(({ deal, offer }) => hasRule(deal?.proof) || hasRule(offer?.proof))) return agreed;
-  return { ...agreed, items: items.map((item) => ({ ...item, ...(item.deal && { deal: without(item.deal) }), ...(item.offer && { offer: without(item.offer) }) })) };
+  const without = <T extends { proof: Proof[] }>(part: T | undefined): T | undefined => {
+    if (!part || !hasRule(part.proof)) return part;
+    const proof = part.proof.filter((one) => !isRule(one));
+    return proof.length ? { ...part, proof } : undefined;
+  };
+  return {
+    ...agreed,
+    items: items.flatMap((item) => {
+      if (!hasRule(item.deal?.proof) && !hasRule(item.offer?.proof)) return [item];
+      const { deal, offer, ...rest } = item;
+      const [first, second] = [without(deal), without(offer)];
+      return first || second ? [{ ...rest, ...(first && { deal: first }), ...(second && { offer: second }) }] : [];
+    }),
+  };
 };
 
 /** What the page may get of a message. Without its sentence a `say.text` only takes the one before it away. */

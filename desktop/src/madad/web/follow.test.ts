@@ -284,7 +284,17 @@ describe("a rule in other places", () => {
   it("keeps an agreed point without its rule", () => {
     give([CALL[0], message(2, "agreed.changed", agreed)]);
     expect(known().agreed?.items[0].deal?.proof).toEqual([heard]);
-    expect(known().agreed?.items[0].offer?.proof).toEqual([]);
+    // Only a rule stood behind the offer, so its value is the rule's own number: it goes with it.
+    expect(known().agreed?.items[0].offer).toBeUndefined();
+  });
+
+  it("keeps no point at all when only a rule stood behind it, and touches no other", () => {
+    const point = (id: string, deal: unknown) => ({ id, version: 1, topic: "price", deal });
+    const value = { kind: "money", amount: "40000" };
+    const own = point("own", { value, proof: [rule] });
+    const others = [point("heard", { value, proof: [heard] }), point("by-hand", { value, proof: [] }), { id: "empty", version: 1, topic: "price" }];
+    give([CALL[0], message(2, "agreed.changed", { state: "draft", items: [own, ...others] })]);
+    expect(known().agreed).toEqual({ state: "draft", items: others });
   });
 
   it("cuts both from the whole call too", () => {
