@@ -92,7 +92,7 @@ final class CallsThatMustStop
         }
         // What the newest ticket gave, less what the person has no more. The flags and plans read only these two ids.
         $had = array_values(array_intersect(CallRights::ALL, (array) json_decode((string) $row->rights, true)));
-        $user = (new User)->forceFill(['id' => (int) $row->user_id]);
+        $user = (new User)->setRawAttributes(['id' => (int) $row->user_id]);
         $on = array_values(array_intersect($had, $this->rights->switchedOn($user, (int) $row->workspace_id)));
         $has = $this->rights->inPlan($on, $user, (int) $row->workspace_id);
 
