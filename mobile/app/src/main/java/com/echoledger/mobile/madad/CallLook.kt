@@ -16,7 +16,6 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.em
-import com.echoledger.mobile.ui.design.ArabicNaskh
 import com.echoledger.mobile.ui.design.Inter
 import com.echoledger.mobile.ui.design.UrduNastaliq
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -96,7 +95,7 @@ internal fun CallTheme(language: String, dark: Boolean, content: @Composable () 
  */
 internal enum class Letters(val rtl: Boolean, val family: FontFamily) {
     LATIN(false, Inter),
-    ARABIC(true, ArabicNaskh),
+    ARABIC(true, PlexArabic),
     URDU(true, UrduNastaliq);
 
     /** [style] in these letters. Urdu needs the taller line at every size, and is never smaller than its smallest role. */

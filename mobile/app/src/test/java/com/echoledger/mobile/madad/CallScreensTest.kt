@@ -20,7 +20,6 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
-import com.echoledger.mobile.ui.design.ArabicNaskh
 import com.echoledger.mobile.ui.design.Inter
 import com.echoledger.mobile.ui.design.UrduNastaliq
 import kotlinx.serialization.json.JsonNull
@@ -208,8 +207,8 @@ class CallScreensTest {
         fun letters(text: String) = compose.onAllNodes(reads(text), useUnmergedTree = true).onFirst().fetchSemanticsNode()
             .layouts().first().layoutInput.style.fontFamily
         assertEquals(UrduNastaliq, letters(now.say!!.meaning!!.text))
-        assertEquals(ArabicNaskh, letters(now.say!!.text!!))
-        for (key in listOf("L.sayT", "L.another", "bar.9", "phone.wasAgreed")) assertEquals(key, ArabicNaskh, letters(words(key)))
+        assertEquals(PlexArabic, letters(now.say!!.text!!))
+        for (key in listOf("L.sayT", "L.another", "bar.9", "phone.wasAgreed")) assertEquals(key, PlexArabic, letters(words(key)))
         language = "en"
         compose.waitForIdle()
         assertEquals(Inter, letters(words("bar.9")))
