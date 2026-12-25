@@ -238,7 +238,7 @@ final class ScopeGate
             return false;
         }
         $ends = array_map(static fn (array $one): int => $one[1], array_filter(Thing::places($topicWords, $line), static fn (array $one): bool => $clause->holds($one[0], $one[1])));
-        $behind = max($to, ...$ends);
+        $behind = max([$to, ...$ends]); // The thing can stand in another clause: "About the logo. Cancellation confirmed."
         $isHowTo = static fn (string $front): bool => Words::has('how_to', $front, $lang) && Nearby::isOnly(['how_to'], $front, $lang);
         $isDone = static fn (array $one): bool => $one[1] <= $from
             ? $isOnly(['name_between', 'may_between'], $one[1], $from) && ! $isHowTo($text($clause->from, $one[0]))

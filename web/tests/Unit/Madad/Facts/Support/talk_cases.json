@@ -3982,5 +3982,12 @@
 {"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "ar", "t": ["me: لإلغاء الموعد لو سمحت كلمنا."], "c": [["L1", "لإلغاء الموعد", "scope", ["الموعد"]]], "x": "-"},
 {"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "en", "t": ["them: We're actually cancelling the shuttle."], "c": [["L1", "We're actually cancelling the shuttle", "scope", ["shuttle"]]], "x": "offered scope cancelled"},
 {"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "en", "t": ["them: The client is cancelling the hosting."], "c": [["L1", "The client is cancelling the hosting", "scope", ["hosting"]]], "x": "offered scope cancelled"},
-{"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "en", "t": ["me: The delivery can be extra."], "c": [["L1", "The delivery can be extra", "scope", ["delivery"]]], "x": "-"}
+{"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "en", "t": ["me: The delivery can be extra."], "c": [["L1", "The delivery can be extra", "scope", ["delivery"]]], "x": "-"},
+{"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "en", "t": ["them: About the logo. Cancellation confirmed."], "c": [["L1", "Cancellation confirmed", "scope", ["logo"]]], "x": "-"},
+{"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "en", "t": ["them: Cancellation confirmed."], "c": [["L1", "Cancellation confirmed", "scope", ["logo"]]], "x": "-"},
+{"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "en", "t": ["them: The logo is too expensive. We confirm the cancellation."], "c": [["L1", "We confirm the cancellation", "scope", ["logo"]]], "x": "offered scope cancelled"},
+{"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "en", "t": ["me: Cancelling costs 50."], "c": [["L1", "Cancelling costs 50", "scope", ["logo"]]], "x": "-"},
+{"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "ar", "t": ["them: بخصوص الشعار، نبي إلغاء."], "c": [["L1", "نبي إلغاء", "scope", ["الشعار"]]], "x": "offered scope cancelled"},
+{"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "ar", "t": ["me: الإلغاء مجاني."], "c": [["L1", "الإلغاء مجاني", "scope", ["الشعار"]]], "x": "-"},
+{"w": "what is being cancelled is cancelled, and what cannot be included is not included", "l": "en", "t": ["them: Cancellation, please."], "c": [["L1", "Cancellation, please", "scope", []]], "x": "-"}
 ]
