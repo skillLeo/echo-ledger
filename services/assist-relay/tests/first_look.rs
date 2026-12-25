@@ -589,7 +589,7 @@ impl Story {
         match kind.as_str() {
             "call.state" => {
                 let mut out = checks.state(&serde_json::from_value(data.clone()).expect("a state"), *at_ms);
-                out.extend(checks.pack(checks.pick(), pack()));
+                out.extend(checks.pack(checks.pick(), pack()).1);
                 (Step::Quiet, out)
             }
             "agreed.changed" => (Step::Quiet, checks.deal(&serde_json::from_value(data.clone()).expect("the deal"))),
