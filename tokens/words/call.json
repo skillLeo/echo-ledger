@@ -691,7 +691,7 @@
     },
     "card.madeClear": {
       "en": "Made clear for {name}",
-      "ar": "وضّحناها ل{name}",
+      "ar": "وضّحناها مع {name}",
       "ur": "{name} کے لیے واضح کر دیا"
     },
     "card.changedInCall": {
@@ -1085,7 +1085,7 @@
     },
     "phone.cardNote": {
       "en": "The card is in {mine} and {theirs}. {name} can say yes without an app.",
-      "ar": "البطاقة بلغتين: {mine} و{theirs}. يمكن ل{name} الموافقة من دون تطبيق.",
+      "ar": "البطاقة بلغتين: {mine} و{theirs}. بإمكان {name} الموافقة من دون تطبيق.",
       "ur": "کارڈ {mine} اور {theirs} دونوں میں ہے۔ {name} بغیر ایپ کے ہاں کر سکتے ہیں۔",
       "note": "ur from the design (Phone-agreed); en and ar are new"
     },
