@@ -527,6 +527,25 @@ impl Translating {
     }
 }
 
+/// When a reply came, and how much of the stream's sound Soniox had heard by then (it says so in every reply).
+#[derive(Clone, Copy, Debug)]
+struct Moment {
+    came: u64,
+    heard_ms: Option<u64>,
+}
+
+impl Moment {
+    /// How long ago `earlier` was, by the clock and by the sound, whichever is less. After a connection dropped the clock
+    /// is far ahead of the sound, and while the stream catches up the sound is: neither says that a translation is late.
+    fn since(self, earlier: Self) -> u64 {
+        let came = self.came.saturating_sub(earlier.came);
+        match (self.heard_ms, earlier.heard_ms) {
+            (Some(now), Some(then)) => came.min(now.saturating_sub(then)),
+            _ => came,
+        }
+    }
+}
+
 /// A closed line whose translation may still come.
 struct Owed {
     n: u64,
