@@ -7,6 +7,8 @@ talk, the five mistakes that cost most, and one line for the book of rounds.
 --fresh hears everything again, without the kept answers: the same command twice has to give the same table within 1 point.
 The same number again with another commit gives the same sentences: that shows whether something got worse, it proves nothing new (a rule may have
 been made for exactly these mistakes). Answers of the engines are kept, so it takes seconds. Only the first hearing of a round counts.
+The vendors' engines are ears too (ears.py): --ear1 soniox-live --ear2 mai-2 --usd 2, with MADAD_CLIP and each key in its environment variable. Their
+times are measured. A live one hears at the speed of speech: 1,200 sentences in about forty minutes.
 With MADAD_LOCKED (a folder of frames that no builder has seen) each kind of talk has a second table, "locked". Its sentences stand in locked.json
 only, never in the page or in the book: a builder is told the kind of mistake, never the sentence."""
 from __future__ import annotations
@@ -39,8 +41,24 @@ def heard_before(runs: Path, number: int, commit: str) -> bool:
     return any(runs.glob(f"round-{number:03}-*/round.json")) or bool(parts) and not parts[0][1].startswith(f"part-{number:03}-{commit[:9]}-")
 
 
+def vendors(names: list[str]) -> list[str]:
+    """Those that are not on this computer: their times are real, they cost money, and they need no turn for a large model."""
+    from ears import known
+    every = known()
+    return [n for n in names if n in every and every[n].get("nominal_ms") is None]
+
+
+def can_they_start(names: list[str]) -> None:
+    """A key that is missing is said now, and not after the voices have spoken for half an hour."""
+    from ears import Process, known
+    for n in names:
+        Process(n, known()[n]["cmd"]).close()
+
+
 def command(a: argparse.Namespace, out: Path) -> list[str]:
-    cmd = [sys.executable, str(HERE / "one_model.py"), sys.executable, str(HERE / "bench.py"), "--path", "full", "--set", f"round-{a.number:03}", "--ear1", a.ear1, "--ear2", a.ear2, "--others", a.others, "--sound", a.sound, "--out", str(out)]
+    names = [n for n in (a.ear1, a.ear2, *a.others.split(",")) if n]
+    turn = [] if vendors(names) == names else [sys.executable, str(HERE / "one_model.py")]
+    cmd = [*turn, sys.executable, str(HERE / "bench.py"), "--usd", str(a.usd), "--path", "full", "--set", f"round-{a.number:03}", "--ear1", a.ear1, "--ear2", a.ear2, "--others", a.others, "--sound", a.sound, "--out", str(out)]
     return cmd + ["--fresh"] * a.fresh + (["--voices", ",".join(a.talks)] if a.talks else [])
 
 
@@ -149,7 +167,8 @@ def main() -> int:
     ap.add_argument("--each", type=int, default=230, help="sentences with facts for each kind of talk: 230 have about 300 facts")
     ap.add_argument("--sound", default="clean")
     ap.add_argument("--changed", default="")
-    ap.add_argument("--note", default="computer voices, local engines, times assumed: no claim")
+    ap.add_argument("--note", help="what a reader has to know beside the numbers (default: whose voices, whose engines, which times)")
+    ap.add_argument("--usd", type=float, default=1.0, help="stop when the vendors' engines have cost this much in this run")
     ap.add_argument("--book", help="add the round's line to this file")
     ap.add_argument("--fresh", action="store_true", help="hear every sentence again, nothing from the kept answers: the same command twice has to give the same table")
     ap.add_argument("--talks", default=[], type=lambda v: [x.strip() for x in v.split(",") if x.strip()], help="only these kinds of talk (ar,ur), as soon as they are heard: a look, in a folder that begins with part-")
@@ -186,12 +205,18 @@ def main() -> int:
         if about["rules"] != os.environ["MADAD_RULES"]:
             sys.exit(f"that run was made with other rules: {about['rules']}")
         a.ear1, a.ear2 = (about["ears"].get(k, {}).get("name", "") for k in ("ear 1", "ear 2"))
-    else:
+    names = [n for n in (a.ear1, a.ear2, *a.others.split(",")) if n]
+    far = vendors(names)
+    timed = "times measured on this computer" if far == names else f"times of {', '.join(far)} measured on this computer, the others assumed" if far else "times assumed"
+    a.note = a.note or f"computer voices, {'the engines of the vendors' if far == names else 'some engines of vendors' if far else 'local engines'}, {timed}: no claim"
+    if not ran:
+        can_they_start(far)
         round_sound.make(a.number, a.talks or None)
     if not ran and (code := subprocess.run(command(a, out), stdout=subprocess.DEVNULL).returncode):
         return code
     rows, reds = ([json.loads(x) for x in (out / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()] for name in ("rows", "reds"))
-    minutes = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["minutes"]
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    minutes, missing = manifest["minutes"], [f"{ear} ({e['name']}): {e['failed']}" for ear, e in manifest["ears"].items() if e.get("failed")]
     made = bench.way_table(rows, reds, {(r["voice"], r["engine"], r["condition"]): minutes[r["voice"]] for r in rows}, "voice")
     import bench_score
     kinds = {t: bench_score.by_kind([r for r in rows if r["voice"] == t]) for t in TALKS if any(r["voice"] == t for r in rows)}
@@ -205,8 +230,9 @@ def main() -> int:
              (f"Names are key facts here: {len(new_sentences.names_list())} of the {len(new_sentences.NAMES)} invented ones stand on the list of the call. Talking over one another is not in it yet." if with_names else "Names and talking over one another are not in it yet."),
              "Translations: not measured, no translator can be called yet. Two prices that change places would be seen in the lines with two prices in two coins.",
              "The sound is denser with facts than a real call, so the red lines a minute are only for comparing rounds.",
-             "“Locked”: sentences in a wording that no builder of the rules has seen."]
-    (out / "round.md").write_text(page(a.number, tables, five, about, kinds), encoding="utf-8")
+             "“Locked”: sentences in a wording that no builder of the rules has seen.",
+             *([f"**Answers that did not come, also not the second time: {', '.join(missing)}.** The same command asks for them again."] if missing else [])]
+    (out / "round.md").write_text(page(a.number, tables, five, about, kinds).replace("(times assumed)", f"({timed})"), encoding="utf-8")
     (out / "round.json").write_text(json.dumps({"round": a.number, "rules": commit, "again": again, "tables": tables, "kinds": kinds, "five": five, "mistakes": every}, ensure_ascii=False, indent=1), encoding="utf-8")
     if any(map(hidden, rows)):
         (out / "locked.json").write_text(json.dumps(worst([r for r in rows if hidden(r)], folder, 20)[1], ensure_ascii=False, indent=1), encoding="utf-8")

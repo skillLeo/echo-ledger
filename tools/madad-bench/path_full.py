@@ -24,11 +24,12 @@ from record import to_u16
 from settle import settle
 from tape import EDGE_MS, LONGER_MS, cut
 
-FINAL_MS = 700      # ear 1 says "this line is final": 0.4 to 0.9 s after the last word
+FINAL_MS = 700      # ear 1 says "this line is final": 0.4 to 0.9 s after the last word. A live engine says it itself, and its own time counts
 EAR2_MS = 300       # ear 2 starts after a pause of 0.3 s
 LATE_MS = 1500      # then the line settles without ear 2
 HELD_MS = 6000      # so long a fact may wait for another ear, then it is "not checked"
 OR = {"ar": ("أو", "؟"), "ur": ("یا", "؟"), "en": ("or", "?")}
+CANNOT_TELL = -1    # an ear that writes مديفيد again: مو ديفيد or ديفيد? No vote
 WORST = ("ask", "checking", "unsure", "not_checked", "held", "clear")
 
 
@@ -38,6 +39,7 @@ class Reading:
     text: str                  # its words, as a button would show them
     line: str                  # the whole line this ear wrote
     ears: set = field(default_factory=set)
+    whole: bool = False        # its words take the place of the whole word: مو كراتشي for مكراتشي
 
 
 @dataclass
@@ -158,9 +160,25 @@ def silence_counts() -> bool:
     return settle("we will come on Monday", "", "en", {}).word is not None
 
 
+@functools.lru_cache(maxsize=100_000)
+def one_ear(text: str, lang: str):
+    """What the rules make of one ear's text before anybody compares it."""
+    return settle(text, None, lang, {}, **({"names": CALL_NAMES} if CALL_NAMES else {}))
+
+
 def named(text: str, lang: str) -> str:
-    """The names of the call as its list writes them, where the sound is the same. The list never decides what was said."""
+    """The names of the call as its list writes them, where the sound is the same: the list never decides what was said. And in Arabic a "not" that
+    the engine wrote into the word beside it (موكراتشي) apart, as the rules do it for the screen. Every answer is read like this, also those of
+    listen again: the rules' reader alone does not see such a "not"."""
+    if lang == "ar" and text.strip():
+        return one_ear(text, lang).shown
     return CALL_NAMES.write(text, lang) if CALL_NAMES and text else text
+
+
+def may_hold_a_not(text: str, lang: str) -> list[Fact]:
+    """Words such as مديفيد: مو ديفيد or ديفيد? The rules hold them like a "not", and their reader lists none there."""
+    sure = {(f.start, f.end) for f in read(text, lang) if f.kind == "not"}
+    return [f for f in one_ear(text, lang).quiet if f.kind == "not" and (f.start, f.end) not in sure] if lang == "ar" and text.strip() else []
 
 
 def same_name(a: str, b: str, lang: str) -> bool:
@@ -216,7 +234,8 @@ class Path:
         return self.out
 
     def hear(self, ear, line: Line, longer: bool = False) -> dict:
-        got = ear.hear(cut(self.sound, line.item["start_ms"], line.item["end_ms"], longer), line.item["lang"])
+        mixed = "-mixed" if line.item.get("mixed") and getattr(ear, "mixed", False) else ""       # the app tells an engine when the speakers mix English in
+        got = ear.hear(cut(self.sound, line.item["start_ms"], line.item["end_ms"], longer), line.item["lang"] + mixed)
         if got.get("real_ms") is not None:
             self.count["real ms"].setdefault(ear.engine, []).append(got["real_ms"])
         return got
@@ -240,9 +259,9 @@ class Path:
             return
         for w in got.get("words") or []:
             line.sure[w["text"]] = min(w["conf"], line.sure.get(w["text"], 1.0))
-        self.at(line.item["end_ms"] + FINAL_MS, line, lambda: self.finish(line))
-        self.at(line.item["end_ms"] + LATE_MS, line, lambda: self.late(line))
-        self.at(line.item["end_ms"] + HELD_MS, line, lambda: self.nobody(line))
+        final = int(got["ms"]) if getattr(self.ear1, "live", False) else FINAL_MS
+        for wait, what in ((final, self.finish), (max(final, LATE_MS), self.late), (max(final, HELD_MS), self.nobody)):       # nothing settles before it is final
+            self.at(line.item["end_ms"] + wait, line, lambda what=what: what(line))
         self.ask_row(line, 0, *both[1:])
 
     def finish(self, line: Line) -> None:
@@ -497,6 +516,8 @@ class Path:
         words = "error" not in got and got["text"].strip() != "" and not wrong_script(got["text"], line.item["lang"])
         ok = words or "error" not in got and got["text"].strip() == "" and p.kind == "word" and p.readings[1].text == ""       # it heard nothing either
         vote = self.vote(line, p, got["text"], longer) if words else None
+        if vote == CANNOT_TELL:
+            vote, ok = None, False
         self.at(begin + int(got["ms"]), line, lambda: self.act(line, p, doubt, doubt.heard(name, vote, self.now, ok)))
 
     def vote(self, line: Line, p: Point, text: str, longer: bool) -> int | None:
@@ -527,6 +548,8 @@ class Path:
         base = read(known.line, lang)
         words = word_at(known.line, known.fact.start, known.fact.end, text, lang)
         listed = next((f for f in base if (f.start, f.end, f.kind) == (known.fact.start, known.fact.end, known.fact.kind)), None)
+        if p.kind == "not" and not listed and not any(f.kind == "not" for f in read(known.fact.text, lang)):
+            return self.maybe_not(p, k, words, text, lang)
         if listed:
             fact = value_at(listed, base, read(text, lang))
             if fact is listed:
@@ -544,6 +567,16 @@ class Path:
         p.readings.append(Reading(fact, words, text))
         return len(p.readings) - 1
 
+    def maybe_not(self, p: Point, k: int, words: str, text: str, lang: str) -> int | None:
+        """مديفيد may be مو ديفيد. A "not" right beside the name says so, the name alone says no, and such a word again says nothing."""
+        at = text.find(words) if words else -1
+        near = lambda f: at >= 0 and f.start < at + len(words) and at - 2 <= f.end
+        if f := next((f for f in read(text, lang) if f.kind == "not" and near(f)), None):
+            a, b = min(f.start, at), max(f.end, at + len(words))
+            p.readings[k] = Reading(f, text[a:b], text, p.readings[k].ears, whole=True)
+            return k
+        return CANNOT_TELL if any(map(near, may_hold_a_not(text, lang))) else self.nothing(p, words, text)
+
     def nothing(self, p: Point, words: str, text: str) -> None:
         """An ear that hears no such thing at this place: a reading of its own, once for the point, because a question may have to name it."""
         if not any(r.fact is None for r in p.readings):
@@ -558,6 +591,9 @@ class Path:
             p.now, p.edit = 0, None
             return
         r, first = p.readings[k], p.readings[0]
+        if r.whole:
+            p.edit, p.now, line.corrected = (*p.place, r.text), k, True
+            return
         here = first.fact if not p.missing and line.origin == "ear1" else None if p.missing else Fact(p.kind, None, text=line.base[p.place[0]:p.place[1]], start=p.place[0], end=p.place[1])
         p.place, p.edit = change(line.base, here, r.line, r.fact, line.item["lang"])
         p.now, line.corrected = k, True

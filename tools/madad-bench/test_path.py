@@ -102,7 +102,7 @@ class TheWay(unittest.TestCase):
         first, second = "يبدأ في المائة الـ 27.", "يبدأ في 1 27"
         fact = lambda value, words, text: key_facts.Fact("number", value, None, words, text.index(words), text.index(words) + len(words))
         doubt = key_facts.Doubt("number", fact(100, "المائة", first), fact(1, "1", second), "")
-        with mock.patch("path_full.settle", lambda *_: Settled(first, "ear1", [doubt, doubt], None, [], [], "")):
+        with mock.patch("path_full.settle", lambda one, two, *_: Settled(one, "ear1", [doubt, doubt] if two else [], None, [], [], "")):
             m, _ = call([first], Pretend("a", {1: first}), Pretend("b", {1: second}), lang="ar")
         text, asked = end(m)["shown"]["text"], [f for f in end(m)["facts"] if f["state"] == "ask"]
         self.assertEqual([text[slice(*from_u16(text, f["in_shown"]))] for f in asked], ["المائة أو 1؟"])
@@ -282,6 +282,94 @@ class Tape(unittest.TestCase):
                 self.assertTrue(np.array_equal(now.astype("<i2"), early.astype("<i2")), line["clip"])
 
 
+class LiveAndGlued(unittest.TestCase):
+    def test_a_live_ear_says_itself_when_a_line_is_final(self):
+        says = {1: "the price is nine thousand riyals"}
+        at = lambda messages, kind: next(m["at_ms"] for m in messages if m["type"] == kind)
+        for live, ms, final, settled in ((False, 1800, 700, 800), (True, 420, 420, 800), (True, 1800, 1800, 1800), (True, 7000, 7000, 7000)):
+            with self.subTest(live=live, ms=ms):
+                one, two = Pretend("a", says, ms=ms), Pretend("b", says)
+                one.live = live
+                m, items = call([says[1]], one, two)
+                end_ms = items[0]["end_ms"]
+                self.assertEqual((at(m, "line.final") - end_ms, at(m, "line.settled") - end_ms), (final, settled))
+                self.assertEqual(end(m)["facts"][0]["state"], "clear")
+
+    def test_a_live_ear_that_is_late_and_alone_never_settles_before_it_is_final(self):
+        one = Pretend("a", {1: "the price is nine thousand riyals"}, ms=7000)
+        one.live = True
+        m, items = call(["the price is nine thousand riyals"], one, Pretend("b", {}))
+        self.assertEqual(kinds(m)[:2], ["line.final", "line.settled"])
+        self.assertEqual(end(m)["facts"][0]["state"], "not_checked")
+
+    def test_an_engine_is_told_that_english_is_mixed_in(self):
+        asked = []
+
+        class Asks(Pretend):
+            def hear(self, sound, lang, names=()):
+                asked.append((self.engine, lang))
+                return super().hear(sound, lang, names)
+        a, b = Asks("a", {1: "yes"}), Asks("b", {1: "yes"})
+        b.mixed = True
+        sound, items = tape_of(["yes"])
+        for mixed in (True, False):
+            Path(sound, [{**items[0], "mixed": mixed}], a, b).run()
+        self.assertEqual(asked, [("a", "en"), ("b", "en-mixed"), ("a", "en"), ("b", "en")])
+
+    # The rules write a "not" apart that an engine glued to a name (glued.rs). The Python reference does not do it yet, so a small one does it here.
+    CITY = "كراتشي"
+
+    def rules(self, first, second, lang, *_more, **_names):
+        one, two = (t and t.replace("مو" + self.CITY, "مو " + self.CITY) for t in (first, second))
+        s, word = path_full_settle(one, two, lang, {}), "م" + self.CITY
+        if word in one or word in (two or ""):
+            text = one if two is None else two                                 # the doubt stands at this place in ear 2's text, whichever ear wrote the word
+            w = word if word in text else self.CITY
+            f = key_facts.Fact("not", "not", None, w, text.index(w), text.index(w) + len(w))
+            if two is None:
+                s.quiet.append(f)
+            else:
+                s.doubts.append(key_facts.Doubt("not", None, f, "only second"))
+                s.came_from = "ear1"
+        return s
+
+    def glued(self, one, two, more=()):
+        import path_full
+        path_full.one_ear.cache_clear()
+        self.addCleanup(path_full.one_ear.cache_clear)
+        with mock.patch("path_full.settle", self.rules):
+            return call(["نروح مو " + self.CITY], one, two, more, lang="ar")
+
+    def test_a_glued_not_is_written_apart_on_the_screen(self):
+        for a, b in ((f"نروح مو{self.CITY}",) * 2, (f"نروح مو{self.CITY}", f"نروح مو {self.CITY}")):
+            m, items = self.glued(Pretend("a", {1: a}), Pretend("b", {1: b}))
+            self.assertEqual((end(m)["shown"]["text"], [(f["kind"], f["state"]) for f in end(m)["facts"]]), (f"نروح مو {self.CITY}", [("not", "clear")]))
+
+    def test_a_glued_not_that_only_one_ear_heard_is_a_doubt_and_the_next_answer_is_read_the_same_way(self):
+        m, _ = self.glued(Pretend("a", {1: f"نروح {self.CITY}"}), Pretend("b", {1: f"نروح مو{self.CITY}"}), [Pretend("c", {1: f"نروح مو{self.CITY}"})])
+        self.assertIn("fact.checking", kinds(m))
+        fact, = end(m)["facts"]
+        self.assertEqual((fact["state"], end(m)["shown"]["text"]), ("clear", f"نروح مو {self.CITY}"))      # two of three heard it, once it is read apart
+
+    def test_a_word_that_may_hold_a_not_gets_no_vote_from_the_same_word(self):
+        may = f"نروح م{self.CITY}"
+        m, _ = self.glued(Pretend("a", {1: f"نروح {self.CITY}"}), Pretend("b", {1: may}), [Pretend("c", {1: may})])
+        fact, = end(m)["facts"]
+        self.assertIn(fact["state"], ("ask", "unsure"))
+        m, _ = self.glued(Pretend("a", {1: f"نروح {self.CITY}"}), Pretend("b", {1: may}, longer={1: f"نروح {self.CITY}"}), [Pretend("c", {1: f"نروح {self.CITY}"})])
+        fact, = end(m)["facts"]
+        self.assertEqual((fact["state"], end(m)["shown"]["text"]), ("clear", f"نروح {self.CITY}"))
+        for a, b in ((may, may), (may, f"نروح {self.CITY}"), (f"نروح {self.CITY}", may)):
+            with self.subTest(a=a, b=b):
+                m, _ = self.glued(Pretend("a", {1: a}), Pretend("b", {1: b}, longer={1: f"نروح مو {self.CITY}"}), [Pretend("c", {1: f"نروح مو{self.CITY}"})])
+                fact, = end(m)["facts"]
+                self.assertEqual((fact["state"], end(m)["shown"]["text"]), ("clear", f"نروح مو {self.CITY}"))
+                m, _ = self.glued(Pretend("a", {1: a}), Pretend("b", {1: b}, longer={1: f"نروح {self.CITY}"}), [Pretend("c", {1: f"نروح {self.CITY}"})])
+                fact, = end(m)["facts"]
+                self.assertNotIn(fact["state"], ("checking", "held"))
+                self.assertNotIn("مو", end(m)["shown"]["text"])
+
+
 class Processes(unittest.TestCase):
     """A toy engine says how many samples it got; a clip under 200 samples is an error, and every answer costs a cent. In LOG it writes + for a question
     after which more come in the same go, and . for the last one."""
@@ -308,13 +396,22 @@ class Processes(unittest.TestCase):
     def test_answers_are_kept_and_errors_are_not(self):
         e = self.ear()
         self.assertEqual([x.get("text", x.get("error")) for x in self.ask(e, 300, 100)], ["300 samples", "too short"])
-        self.assertEqual((e.asked, e.failed, e.wanted), (2, 1, {}))
+        self.assertEqual((e.asked, e.failed, e.about()["asked twice"], e.wanted), (3, 1, 1, {}))             # what failed is asked once more
         e = self.ear(nominal_ms=500)
         got = self.ask(e, 300, 100)[0]
         self.assertEqual((got["ms"], got["real_ms"], e.asked, e.reused), (500, 7, 1, 1))                   # only the error is asked again
         e = self.ear(version=2)
         self.ask(e, 300)
         self.assertEqual((e.asked, e.reused), (1, 0))                                                      # another version of the engine is another answer
+
+    def test_an_engine_that_is_not_here_is_asked_again_when_it_failed_and_a_model_here_is_not(self):
+        flaky = self.TOY.replace("if n<200 else", "if n<200 and open(LOG).read().count('.')<2 else")
+        for more, asked, text in (({}, 2, "100 samples"), ({"nominal_ms": 500}, 1, None)):
+            with self.subTest(more):
+                (self.d / "log").unlink(missing_ok=True)
+                e = Ear("toy", {"cmd": [sys.executable, "-c", flaky.replace("VERSION", repr(str(more))).replace("LOG", repr(str(self.d / "log")))], **more}, keep=self.d)
+                got, = self.ask(e, 100)
+                self.assertEqual((got.get("text"), e.asked, e.failed), (text, asked, int(text is None)))
 
     def test_three_errors_in_a_row_stop_the_run(self):
         with self.assertRaisesRegex(RuntimeError, "3 errors in a row, last: too short"):
@@ -329,8 +426,8 @@ class Processes(unittest.TestCase):
         self.assertEqual([x["text"] for x in first], [f"{n} samples" for n in range(300, 308)])
         e = self.ear(together=3)                        # two are kept, and an error costs no other clip its answer
         self.assertEqual([x.get("text", x.get("error")) for x in self.ask(e, 300, 320, 100, 307, 321, 322)], ["300 samples", "320 samples", "too short", "307 samples", "321 samples", "322 samples"])
-        self.assertEqual((e.asked, e.reused, e.failed, e.wanted), (4, 2, 1, {}))
-        self.assertEqual((self.d / "log").read_text(), "++.++.+." + "++..")
+        self.assertEqual((e.asked, e.reused, e.failed, e.wanted), (5, 2, 1, {}))
+        self.assertEqual((self.d / "log").read_text(), "++.++.+." + "++." + "+.")
         with self.assertRaisesRegex(RuntimeError, "3 errors in a row"):
             self.ask(self.ear(together=2), 100, 101, 102)
 

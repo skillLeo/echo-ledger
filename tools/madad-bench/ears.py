@@ -10,6 +10,9 @@ Which engines there are stands in ears.json in the work folder: {"<name>": {"cmd
 nominal_ms is for engines on this computer only: how fast it is while it is busy with other work says nothing about the product, and would
 change the result. jobs: so many processes at a time, for engines that are not on this computer. together: so many questions in one go, for a
 local model that can hear clips side by side; every question but the last then says "more": true, and the answers come in the same order.
+The vendors' engines come from match/engines.json, the one list of them. All but the live one need the drivers' command (services/madad-engines):
+MADAD_CLIP is where it stands. ears.json may add to them: {"mai-2": {"more": ["--region", "eastus"]}}.
+live: an ear 1 that hears a call as it is spoken; its ms is when a line is final. mixed: it is told when English is mixed in, as "ar-mixed".
 An engine that is not on this computer also needs "company": "Soniox", who gets the sound: layer3.py sends the sound of real people only to
 companies that the call's file names, and an engine that says neither nominal_ms nor company gets none of it.
 
@@ -38,6 +41,7 @@ import numpy as np
 from common import BENCH, WORK
 
 BUILT_IN = {"whisper-large-v3-mlx": {"cmd": [os.environ.get("MADAD_PYTHON", sys.executable), str(BENCH / "ear_whisper.py")], "nominal_ms": 500, "together": 8}}
+TRIES = 2             # an engine that is not on this computer is asked once more when it failed: a full line or a busy computer is not its mistake
 WAIT_S = 180          # a local model may need a minute to load, and a busy computer longer
 GIVE_UP_AFTER = 3     # errors in a row
 A_DAY_USD = 5.0       # half of what all test runs together may cost in a day
@@ -55,9 +59,24 @@ class MoneyOver(Exception):
     pass
 
 
+def of_vendors() -> dict:
+    file, program, out = BENCH / "match/engines.json", os.environ.get("MADAD_CLIP"), {}
+    for e in json.loads(file.read_text(encoding="utf-8"))["engines"]:
+        if "cmd" in e:
+            cmd = [x.format(python=sys.executable, here=file.parent) for x in e["cmd"]]
+        elif "driver" in e and program:
+            cmd = [program, "--engine", e["driver"], *(["--model", e["model"]] if "model" in e else [])]
+        else:
+            continue
+        out[e["name"]] = {"cmd": cmd, "jobs": e.get("at once", 4), "live": "ear 1" in e["jobs"], "mixed": "driver" in e}
+    return out
+
+
 def known() -> dict:
-    p = WORK / "ears.json"
-    return {**BUILT_IN, **(json.loads(p.read_text(encoding="utf-8")) if p.exists() else {})}
+    p, out = WORK / "ears.json", {**BUILT_IN, **of_vendors()}
+    for name, spec in (json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}).items():
+        out[name] = {**out.get(name, {}), **spec}
+    return {name: {**spec, "cmd": [*spec["cmd"], *spec.get("more", [])]} for name, spec in out.items() if "cmd" in spec}
 
 
 class Purse:
@@ -96,7 +115,7 @@ class Process:
         self.hello = self.read()
         if not self.hello.get("ready"):
             self.close()
-            raise RuntimeError(f"{name} did not start: see {self.log.name}")
+            raise RuntimeError(f"{name} did not start ({self.hello.get('error', 'no reason given')}): see {self.log.name}")
 
     def read(self) -> dict:
         while b"\n" not in self.buffer:
@@ -145,10 +164,12 @@ class Ear:
         if self.spec is None:
             sys.exit(f"unknown engine {name}; known: {', '.join(sorted(known()))}")
         self.engine, self.nominal_ms, self.keep = name, self.spec.get("nominal_ms"), (keep or WORK / "answers") / name
+        self.live, self.mixed = self.spec.get("live", False), self.spec.get("mixed", False)
         self.purse = purse if self.nominal_ms is None else None        # an engine on this computer costs nothing
         self.wanted: dict[str, tuple] = {}
         self.got: dict[str, dict] = {}
         self.hello, self.asked, self.reused, self.failed, self.errors_in_a_row, self.usd = None, 0, 0, 0, 0, 0.0
+        self.tried: dict[str, int] = {}
 
     @staticmethod
     def question(sound: np.ndarray, lang: str, names: tuple[str, ...]) -> str:
@@ -182,7 +203,9 @@ class Ear:
                     if q is not None and (kept := self.kept(p, q)):
                         some.append((q, kept))
                     if some and (q is None or len(some) == self.spec.get("together", 1)):
-                        self.ask(p, some, stop_at)
+                        for again in self.ask(p, some, stop_at):
+                            todo.put(again)
+                            q = q or again
                         some = []
                     if q is None:
                         return
@@ -213,12 +236,14 @@ class Ear:
         self.got[q] = json.loads(file.read_text(encoding="utf-8"))
         return None
 
-    def ask(self, p: Process, some: list[tuple[str, Path]], stop_at: float) -> None:
+    def ask(self, p: Process, some: list[tuple[str, Path]], stop_at: float) -> list[str]:
+        """Returns the questions that failed and are to be asked once more, at the end of the list."""
         if time.monotonic() > stop_at:
             raise TimeOver
         if self.purse:
             self.purse.check()
         self.asked += len(some)
+        again = []
         questions = [(file.stem[:12], sound.astype("<i2").tobytes(), lang, names) for q, file in some for sound, lang, names in [self.wanted[q]]]
         for (q, file), got in zip(some, p.ask(questions)):
             self.usd += got.get("cost_usd", 0.0)
@@ -227,18 +252,23 @@ class Ear:
             got.pop("id")
             self.got[q] = got                       # an error counts as this run's answer, but the next run asks again
             if "error" in got:
-                self.failed += 1
                 self.errors_in_a_row += 1
                 if self.errors_in_a_row >= GIVE_UP_AFTER:
                     raise RuntimeError(f"{self.engine}: {self.errors_in_a_row} errors in a row, last: {got['error']}")
+                self.tried[q] = self.tried.get(q, 0) + 1
+                if self.nominal_ms is None and self.tried[q] < TRIES:
+                    again.append(q)
+                else:
+                    self.failed += 1
                 continue
             self.errors_in_a_row = 0
             file.parent.mkdir(parents=True, exist_ok=True)
             tmp = file.with_name(f".{file.name}.{os.getpid()}.{threading.get_ident()}")
             tmp.write_text(json.dumps(got, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, file)
+        return again
 
     def about(self) -> dict:
         ms = sorted(g["ms"] for g in self.got.values() if g.get("ms") is not None and "error" not in g)
-        return {**{k: v for k, v in (self.hello or {}).items() if k != "ready"}, "asked now": self.asked, "from kept answers": self.reused, "failed": self.failed,
+        return {**{k: v for k, v in (self.hello or {}).items() if k != "ready"}, "asked now": self.asked, "from kept answers": self.reused, "failed": self.failed, "asked twice": len(self.tried),
                 "usd": round(self.usd, 4), "ms on this computer (middle)": ms[len(ms) // 2] if ms else None, **({"ms counted": self.nominal_ms} if self.nominal_ms is not None else {})}

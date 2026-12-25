@@ -85,7 +85,8 @@ def the_way(a, sounds: list[str], ears: list[Ear], stop_at: float, out: Path) ->
                 if c != "clean" and (family, voice) in CLEAN_ONLY:
                     continue
                 x, lines = tape(rows, family, voice, lang, c)
-                lines = [{**line, **words.get(line["clip"], {"words": None})} for line in lines]
+                mixed = by_talk == "voice" and voice.removeprefix("locked-").endswith("-en")
+                lines = [{**line, **words.get(line["clip"], {"words": None}), "mixed": mixed} for line in lines]
                 tapes.append(({"engine": name, "condition": c, "family": family, "voice": voice}, lang, x.astype("<i2"), lines))
                 minutes[lang if by_talk == "lang" else voice, name, c] += len(x) / 16000 / 60
     if not tapes:

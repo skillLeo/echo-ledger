@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import bench_score
 from bench import middle
@@ -170,10 +171,25 @@ class Programs(unittest.TestCase):
             self.assertFalse(rounds.heard_before(runs, 5, later))
             heard(f"round-004-{first[:9]}-0101-0020", 3000)
             self.assertTrue(rounds.heard_before(runs, 4, first))
-        a = argparse.Namespace(number=4, ear1="A", ear2="B", others="", sound="clean", fresh=False, talks=["ar", "ur"])
+        a = argparse.Namespace(number=4, ear1="A", ear2="B", others="", sound="clean", fresh=False, talks=["ar", "ur"], usd=1.0)
         self.assertEqual(rounds.command(a, Path("x"))[-2:], ["--voices", "ar,ur"])
         a.talks = []
         self.assertNotIn("--voices", rounds.command(a, Path("x")))
+
+    def test_only_a_model_on_this_computer_waits_for_its_turn(self):
+        import argparse
+        import round as rounds
+        engines = {"near": {"cmd": ["x"], "nominal_ms": 500}, "live": {"cmd": ["y"], "live": True}, "far": {"cmd": ["z"]}}
+        turn = lambda *names: any("one_model" in x for x in rounds.command(argparse.Namespace(number=4, ear1=names[0], ear2=names[1], others=",".join(names[2:]), sound="clean", fresh=False, talks=[], usd=2.5), Path("x")))
+        with mock.patch("ears.known", lambda: engines):
+            self.assertEqual(rounds.vendors(["near", "live", "far"]), ["live", "far"])
+            self.assertEqual([turn("live", "far"), turn("near", "far"), turn("live", "far", "near")], [False, True, True])
+
+    def test_a_vendor_without_a_key_is_told_before_anything_starts(self):
+        import round as rounds
+        no_key = {"live": {"cmd": [sys.executable, "-c", "print('{\"ready\": false, \"error\": \"no_key\"}')"]}}
+        with mock.patch("ears.known", lambda: no_key), self.assertRaisesRegex(RuntimeError, "no_key"):
+            rounds.can_they_start(["live"])
 
     def test_the_check_without_sound_names_what_was_lost(self):
         from read_check import misread, on_it, same_fact
