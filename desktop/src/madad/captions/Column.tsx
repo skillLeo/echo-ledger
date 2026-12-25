@@ -7,6 +7,7 @@ import { langProps } from "../bidi";
 import { useLine, useLineIds, useLineStore } from "../store/hooks";
 import { columnOf, type ListName } from "../store/lineStore";
 import { paintLine, type LineView } from "../store/paintLine";
+import { faces } from "../styles";
 import { word } from "../words";
 import { CaptionIcon } from "./icons";
 import { Face, clockTime, nameOf } from "./people";
@@ -92,7 +93,7 @@ export const Column = memo(function Column({ list: name, label, view, sizes, ope
   const page = useRef<HTMLDivElement>(null);
   const lines = list.window(start);
 
-  useLayoutEffect(() => stay.attach(box.current!, page.current!), [stay]);
+  useLayoutEffect(() => stay.attach(box.current!, page.current!, faces), [stay]);
   useLayoutEffect(() => stay.holds(lines));
   useLayoutEffect(() => stay.resized(), [stay, sizes]);
   useLayoutEffect(() => {

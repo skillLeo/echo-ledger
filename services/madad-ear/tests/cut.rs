@@ -142,16 +142,16 @@ fn a_price_or_a_date_at_the_edge_waits_until_it_is_whole() {
 fn no_line_ends_between_the_and_a_day_said_with_its_month() {
     let lead = "the first part of the work takes us about a month and the second part of it needs a little more time because the pages have to be written again";
     for date in ["fifteenth of January", "15 January", "3rd of March"] {
-        // A long breath right after "the": the best place of all, if it were one.
+        // A long breath right after "the": the best place of all, if it were one. The next one comes behind "I think".
         let the = lead.split(' ').count() + 5;
-        let words = spoken(&format!("{lead} so we begin on the {date} I think and then we see how it goes on from there"), 60, &[(the, 900)]);
+        let month = the + date.split(' ').count();
+        let words = spoken(&format!("{lead} so we begin on the {date} I think and then we see how it goes on from there"), 60, &[(the, 900), (month + 2, 500)]);
         assert_eq!(words[the - 1].text, "the");
         let mut cuts = 0;
         for heard in the..=words.len() {
             for settled in the..=heard {
                 if let Some(end) = cut(&words[..heard], settled, false, Some("en"), None) {
                     // Before the month was heard nothing says that a date comes.
-                    let month = the + date.split(' ').count();
                     assert!(end < the || end >= month || settled < month, "\"{}\" ({settled} of {heard})", text(&words[..end]));
                     cuts += 1;
                 }

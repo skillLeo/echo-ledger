@@ -1,6 +1,5 @@
 package com.echoledger.mobile.ui.v2.account
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,7 +27,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.echoledger.mobile.R
@@ -51,6 +49,8 @@ import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTextField
+import com.echoledger.mobile.ui.v2.components.PhotoAnswer
+import com.echoledger.mobile.ui.v2.components.rememberPhotoCamera
 import com.echoledger.mobile.ui.v2.settings.focusedIf
 import com.echoledger.mobile.ui.v2.settings.highlightedIf
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -63,15 +63,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The camera app's photo for the profile (cache/camera/profile.jpg): deleted before each launch, so an old photo is
- * never read as the new one, and after the camera answers, taken or not.
+ * The camera app's photo for the profile (cache/camera/profile.jpg): deleted before each launch
+ * ([rememberPhotoCamera]), and after the camera answers, taken or not.
  */
 object CameraPhoto {
-    fun prepare(photo: File) {
-        photo.delete()
-        photo.parentFile?.mkdirs()
-    }
-
     /** The photo's bytes when [taken] (null otherwise, or when it can't be read); the file is gone either way. */
     fun taken(photo: File, taken: Boolean): ByteArray? = try {
         if (taken) runCatching { photo.readBytes() }.getOrNull() else null
@@ -148,9 +143,11 @@ fun ProfilePage(
         uri?.let { scope.launch { upload(withContext(Dispatchers.IO) { readPicture(context, it) }) } }
     }
     val photo = remember { File(context.cacheDir, "camera/profile.jpg") }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+    val take = stringResource(R.string.v2_acct_picture_take)
+    val takePhoto = rememberPhotoCamera { file, answer ->
+        pictureProblem = answer.words(res, take)
         scope.launch {
-            val bytes = withContext(Dispatchers.IO) { CameraPhoto.taken(photo, taken) }
+            val bytes = withContext(Dispatchers.IO) { CameraPhoto.taken(file, answer == PhotoAnswer.Taken) }
             upload(bytes)
         }
     }
@@ -180,18 +177,7 @@ fun ProfilePage(
                     R.string.v2_acct_picture_saving
                 )
             )
-            EchoButton(stringResource(R.string.v2_acct_picture_take), {
-                try {
-                    CameraPhoto.prepare(photo)
-                    camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.exports", photo))
-                } catch (e: ActivityNotFoundException) {
-                    photo.delete()
-                    pictureProblem = res.getString(R.string.v2_acct_no_camera)
-                } catch (e: IllegalArgumentException) {
-                    photo.delete()
-                    pictureProblem = res.getString(R.string.v2_acct_no_camera)
-                }
-            }, Modifier.fillMaxWidth(), kind = EchoButtonKind.Secondary, enabled = !picturing)
+            EchoButton(take, { takePhoto(photo) }, Modifier.fillMaxWidth(), kind = EchoButtonKind.Secondary, enabled = !picturing)
             if (account.avatarVersion != null) {
                 EchoButton(stringResource(R.string.v2_acct_picture_remove), {
                     picturing = true

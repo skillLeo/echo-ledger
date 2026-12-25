@@ -194,6 +194,9 @@ struct Said {
     whole: Option<bool>,
     code: Option<String>,
     sentences: Option<String>,
+    looks: Option<String>,
+    pack: Option<String>,
+    file_id: Option<String>,
     line_id: Option<String>,
     text: Option<String>,
     of: Option<String>,
@@ -330,7 +333,8 @@ impl Way {
     }
 
     /// The relay's `ready`: a connection is open. What has to go first is there when this returns. Give the same message to
-    /// [`Self::heard`] behind it: whether anybody can write a sentence stands in it too.
+    /// [`Self::heard`] behind it: whether anybody can write a sentence or looks at the lines, and what the checks have of the file,
+    /// stand in it too.
     pub fn ready(&mut self, steady_ms: u64, message: &str) -> Says {
         let said = serde_json::from_str::<Said>(message).ok();
         let resumed = said.as_ref().and_then(|said| said.resumed) == Some(true);
@@ -345,15 +349,28 @@ impl Way {
         Says::Is(if resumed { Relay::On } else { Relay::New })
     }
 
-    /// Everything else that the relay says.
-    pub fn heard(&mut self, message: &str) -> Option<Says> {
+    /// Everything else that the relay says, and what the record is told of it, in this order.
+    pub fn heard(&mut self, message: &str) -> Vec<Says> {
         let Some(said) = serde_json::from_str::<Said>(message).ok().filter(|_| message.len() <= MAX_TEXT) else {
             self.counts.unread += 1;
-            return None;
+            return Vec::new();
         };
         let is_ours = said.call.as_deref() == Some(&*self.call);
         // Before the first state of the call the relay has no name for it.
         let is_for_us = is_ours || said.call.is_none();
+        if said.kind == "ready" {
+            // Each connection begins these anew. The relay says there only what is off, and what it has of the file.
+            let all = [
+                sentences(said.sentences.as_deref().unwrap_or("on"), None),
+                looks(said.looks.as_deref().unwrap_or("on")),
+                pack(said.pack.as_deref().unwrap_or("none"), said.file_id),
+            ];
+            return all.into_iter().flatten().filter(|_| is_for_us).collect();
+        }
+        self.one(said, is_ours, is_for_us).into_iter().collect()
+    }
+
+    fn one(&mut self, said: Said, is_ours: bool, is_for_us: bool) -> Option<Says> {
         match (said.kind.as_str(), said.state.as_deref()) {
             ("result" | "not_here", _) => match is_ours.then(|| result(said)) {
                 Some(Read::Result(json)) => {
@@ -369,9 +386,9 @@ impl Way {
                     None
                 }
             },
-            // Each connection begins it anew, and the relay says there only when nobody can.
-            ("ready", _) if is_for_us => sentences(said.sentences.as_deref().unwrap_or("on"), None),
             ("sentences", Some(state)) if is_for_us => sentences(state, None),
+            ("looks", Some(state)) if is_for_us => looks(state),
+            ("pack", Some(state)) if is_for_us => pack(state, said.file_id.clone()),
             // The checks were never away: only the money for sentences is used up.
             ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))).flatten(),
             // Too much of something: the relay takes nothing of this call for a while, and says when it does again.
@@ -534,6 +551,20 @@ fn sentences(state: &str, why: Option<&str>) -> Option<Says> {
     Some(Says::Result(json!({"in": "sentences", "data": data}).to_string()))
 }
 
+/// Whether a model looks at the lines, as the record takes it. A state of a later relay says nothing.
+fn looks(state: &str) -> Option<Says> {
+    matches!(state, "on" | "off").then(|| Says::Result(json!({"in": "looks", "data": {"state": state}}).to_string()))
+}
+
+/// What the checks have of the person's file, as the record takes it. A state of a later relay says nothing.
+fn pack(state: &str, file_id: Option<String>) -> Option<Says> {
+    let mut data = json!({"state": matches!(state, "none" | "reading" | "ready").then_some(state)?});
+    if let Some(file_id) = file_id {
+        data["file_id"] = file_id.into();
+    }
+    Some(Says::Result(json!({"in": "pack", "data": data}).to_string()))
+}
+
 enum Read {
     /// As [`crate::input`] has it.
     Result(String),
@@ -545,8 +576,12 @@ enum Read {
 /// What came of a job, as the record takes it. The words it was made from go with a result: when the line says something else
 /// by now, the record drops it.
 fn result(said: Said) -> Read {
-    let Some(line_id) = said.line_id else { return Read::Unread };
     let input = |input: &str, data: Value| json!({"in": input, "data": data}).to_string();
+    // What the checks say can stand on more than one line. It names them itself, each with the words it was made from.
+    if let (Some(of @ ("card" | "card_gone" | "say" | "say_gone" | "agreed")), Some(data @ Value::Object(_))) = (said.of.as_deref(), &said.data) {
+        return Read::Result(input(of, data.clone()));
+    }
+    let Some(line_id) = said.line_id else { return Read::Unread };
     if said.kind == "not_here" {
         return Read::Unheard(match said.job.as_deref() {
             Some("second_ear") => Some(input("not_heard_again", json!({"line_id": line_id, "why": "not_here"}))),

@@ -43,6 +43,9 @@ final class HintNumbers
      */
     private static ?array $clues = null;
 
+    /** @var list<string>|null */
+    private static ?array $ends = null;
+
     /** [$term] without its amounts, shares, lengths of time, times, dates, codes and numbers over ten. */
     public static function without(string $term): string
     {
@@ -161,9 +164,9 @@ final class HintNumbers
             return true;
         }
         // اکیسویں, "ikkiswen": the twenty-first.
-        $ends = [...Book::data()['numbers']['ur']['ordinal_end'], ...Book::data()['numbers']['ur-Latn']['ordinal_end']];
+        self::$ends ??= array_map(Text::fold(...), [...Book::data()['numbers']['ur']['ordinal_end'], ...Book::data()['numbers']['ur-Latn']['ordinal_end']]);
 
-        return array_any($ends, fn (string $end): bool => str_ends_with($word, Text::fold($end)) && isset($clues[substr($word, 0, -strlen(Text::fold($end)))]));
+        return array_any(self::$ends, fn (string $end): bool => str_ends_with($word, $end) && isset($clues[substr($word, 0, -strlen($end))]));
     }
 
     /** @return array<string, true> */
@@ -203,7 +206,7 @@ final class HintNumbers
         // "Two weeks" and "two riyals" are one word in Arabic.
         $tables = [$data['units']['duration_dual'], $data['units']['currency_dual']];
         foreach (self::LANGS as $lang) {
-            foreach (['value', 'hundreds', 'scale', 'dual_scale', 'prefix_part'] as $name) {
+            foreach (['value', 'hundreds', 'scale', 'scale_after', 'dual_scale', 'prefix_part'] as $name) {
                 $tables[] = $data['numbers'][$lang][$name] ?? [];
             }
             foreach (['hundred', 'half', 'quarter'] as $name) {
