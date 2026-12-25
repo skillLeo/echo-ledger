@@ -765,7 +765,9 @@ trait ManagesAppPages
         return [
             'set' => (bool) $key['set'],
             'last4' => $key['last4'] ?? null,
-            'platform' => ! $context->flag('free_or_key') || ($key['set'] && app(PlanLimits::class)->allows($context->workspaceId(), 'platform_transcription', $this->account()->id)),
+            'platform' => app(PlanLimits::class)->allows($context->workspaceId(), 'platform_transcription', $this->account()->id),
+            // Free's minutes a month, after which the key is used; null on a plan that never uses it, or always.
+            'after' => $context->flag('key_after_minutes') ? number_format((int) app(PlanLimits::class)->limit($context->workspaceId(), 'monthly_minutes', $this->account()->id)) : null,
         ];
     }
 
@@ -788,7 +790,7 @@ trait ManagesAppPages
         }
         $this->groqKey = '';
         SettingsContext::forget();
-        Notification::make()->title(__('Your Groq key is saved'))->body(__('New recordings are transcribed with it.'))->success()->send();
+        Notification::make()->title(__('Your Groq key is saved'))->body($this->context()->flag('key_after_minutes') ? __('It is used once this month\'s minutes are used up.') : __('New recordings are transcribed with it.'))->success()->send();
     }
 
     /** Transcription key › Remove key, confirmed. */
@@ -796,7 +798,8 @@ trait ManagesAppPages
     {
         return Action::make('removeKey')->label(__('Remove key'))->color('danger')
             ->requiresConfirmation()->modalIcon(null)->modalHeading(__('Remove your Groq key?'))
-            ->modalDescription(__("New recordings won't be transcribed until you add a key or upgrade."))
+            ->modalDescription($this->context()->flag('key_after_minutes') ? __('Once this month\'s minutes are used up, new recordings wait for the next month.')
+                : __("New recordings won't be transcribed until you add a key or upgrade."))
             ->modalSubmitActionLabel(__('Remove key'))
             ->action(function (): void {
                 app(TranscriptionKeys::class)->forget($this->account());
