@@ -338,9 +338,9 @@ describe('nobody else reads them', function (): void {
             }
         }
         sort($names);
-        // Who comes next: App\Services\Madad\AfterCall, what the call leaves for the person to confirm (MA-12). The page is its own person's alone (OnTheScreenPageTest).
+        // The page is its own person's alone (OnTheScreenPageTest). Whoever reads these lines somewhere new adds the file here, in the same branch, so that somebody looks at it.
         expect($names)->toBe(['app/Models/TranscriptLineRecords.php', 'app/Services/Madad/CallLines.php'])
-            ->and(array_values(array_diff($reads, ['app/Services/Madad/AfterCall.php', 'app/Models/TranscriptLineRecords.php'])))->toEqualCanonicalizing(['app/Http/Controllers/Api/Madad/CallLinesController.php',
+            ->and(array_values(array_diff($reads, ['app/Models/TranscriptLineRecords.php'])))->toEqualCanonicalizing(['app/Http/Controllers/Api/Madad/CallLinesController.php',
                 'app/Filament/Pages/Madad/OnTheScreen.php', 'app/Services/Accounts/AccountExporter.php', 'app/Services/Madad/CallLines.php', 'app/Services/Madad/ScreenBesideBest.php', 'routes/madad/MA-12b.api.php']);
     });
 
