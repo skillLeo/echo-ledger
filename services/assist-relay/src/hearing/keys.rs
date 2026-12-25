@@ -32,6 +32,8 @@ const COMPANIES: [(&str, &str); 8] = [
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EarsConfig {
+    /// Start at a short pause of the other side, before the live engine has finished the line ([`super::early`]).
+    pub early: bool,
     /// Ids of engines by language, the best first: `ar`, `ar+en` (Arabic with English in it), `ur`, ... and `other`.
     pub row: HashMap<String, Vec<String>>,
     pub engines: HashMap<String, EngineConfig>,

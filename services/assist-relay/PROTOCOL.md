@@ -1151,6 +1151,11 @@ Every text frame is a message of the contract with `call`; at most 64 KiB. A typ
 | `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
 | `listen_again`, `stop_listening`, `translate` | `line_id`, and `fact_id` and `round` where there are any | `not_here`: this relay does not do them yet, and the app ends them itself |
 
+A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
+what they have said since their last line. If the line turns out to be just that, in the language of the line before it,
+nothing is heard twice. If they go on, or it is another line, that answer is thrown away, and the line gets a clip of its
+own. The app sends nothing for this. relay.toml, `[ears] early`, switches it.
+
 Anything else in `do` is left alone. A job is done once. After a break the app gives the jobs of all lines that are still
 open again: a line whose results came meanwhile, or got lost with the connection, gets them again without being heard
 again, one that is being heard gets them when they are there, and one that is gone gets nothing.
@@ -1190,6 +1195,7 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
 | Sound kept | 90 s of each side | the older goes |
 | Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
+| Early starts | 1 at a time, 2 for a line; their clips count as clips cut | the line is heard when it is finished |
 | A frame | 3,220 bytes of sound, 64 KiB of text | the connection closes with `1009` before it is read |
 | A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |
 

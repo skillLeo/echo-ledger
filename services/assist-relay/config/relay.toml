@@ -118,6 +118,10 @@ cuts_at_once = 2
 # Which engine hears a line of a captioned call again, the best first. The next one is asked too when the one before has no
 # answer after patience_ms, or fails. An engine is asked only while the server gives its company's key, when it hears the
 # language, and never when it is of the family that wrote the words live.
+[ears]
+# Start 0.3 s after the other side stops speaking, before the live engine has finished the line. When they go on, the
+# answer is thrown away, but its clip is paid: at most two for a line. It also decodes all sound of that side once.
+early = true
 [ears.row]
 ar = ["mai-2.5", "sada", "munsit", "scribe-v3"]
 # Arabic with English words in it.

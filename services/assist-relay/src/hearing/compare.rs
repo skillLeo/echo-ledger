@@ -5,7 +5,6 @@
 //! letters, and which engine wrote the words live. No language model is asked: it would "improve" words that nobody said.
 
 use std::future::ready;
-use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
@@ -22,28 +21,39 @@ use tokio::time::Instant;
 
 use super::row::{Question, Row};
 
-/// Everything the second engines say about the line of `job`, as it comes, the way the app's keeper takes it. The end when
-/// nobody has anything more to say; dropping it stops them.
-pub fn listen(
+/// Everything the engines hear between `start_ms` and `end_ms`, each with its moment. The end when nobody has anything more
+/// to say; dropping it stops them.
+pub fn heard(
     row: &Row,
     question: Question,
-    job: SecondEar,
     clip_from_ms: u64,
-    names: NameList,
-) -> impl Stream<Item = Value> + Send + use<> {
-    let asked = Instant::now();
-    let job = Arc::new(job);
-    let line = Arc::clone(&job);
+    (start_ms, end_ms): (u64, u64),
+) -> impl Stream<Item = (Instant, Heard)> + Send + use<> {
     let language = Language::new(&question.language, false).code;
     // One whose words all belong to the lines beside this one has not heard it either.
     let is_answer = move |heard: &Heard| {
         is_heard(
-            &of_the_line(heard, clip_from_ms, line.start_ms, line.end_ms).0,
+            &of_the_line(heard, clip_from_ms, start_ms, end_ms).0,
             &language,
         )
     };
     row.hear(question, is_answer)
-        .filter_map(move |heard| ready(answer(&job, &heard, clip_from_ms, asked.elapsed(), &names)))
+        .map(|heard| (Instant::now(), heard))
+}
+
+/// What the app's keeper takes for the line of `job`, for each answer of the engines.
+pub fn compared(
+    heard: impl Stream<Item = (Instant, Heard)> + Send,
+    job: SecondEar,
+    clip_from_ms: u64,
+    names: NameList,
+) -> impl Stream<Item = Value> + Send {
+    let asked = Instant::now();
+    heard.filter_map(move |(at, heard)| {
+        // An answer that was there before the line was finished has kept nobody waiting.
+        let after = at.saturating_duration_since(asked);
+        ready(answer(&job, &heard, clip_from_ms, after, &names))
+    })
 }
 
 /// Whether these words are an answer in this language. No words, or words in the wrong letters (Urdu in Hindi ones), are
@@ -406,15 +416,11 @@ mod tests {
             names: Vec::new(),
             not_family: None,
         };
-        listen(
-            &row,
-            question,
-            job("I agree.", "en"),
-            20_100,
-            NameList::new(&[]),
-        )
-        .collect()
-        .await
+        let job = job("I agree.", "en");
+        let heard = super::heard(&row, question, 20_100, (job.start_ms, job.end_ms));
+        compared(heard, job, 20_100, NameList::new(&[]))
+            .collect()
+            .await
     }
 
     #[tokio::test]

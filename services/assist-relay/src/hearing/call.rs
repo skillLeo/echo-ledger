@@ -11,13 +11,14 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
-use madad_sound::{Format, Sound, frame};
+use madad_sound::{Clip, Format, Side, Sound, frame};
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::calls::{Place, Refused};
-use super::ears::{AFTER_MS, Ask, BEFORE_MS, Listening, Names};
+use super::early::Pausing;
+use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
 use super::limits::{Bucket, Full, Hold, Meter};
 use super::lines::{
     Answer, Checks, Heard, Lines, NotHere, Question, Recording, Reply, SecondEar, Start, State,
@@ -178,6 +179,7 @@ pub(super) struct Call {
     held: Arc<Meter>,
     sound: CallSound,
     lines: Lines,
+    pausing: Pausing,
     names: Arc<Names>,
     waiting: VecDeque<Waiting>,
     listening: FuturesUnordered<Next>,
@@ -229,6 +231,7 @@ impl Call {
             sound_until: None,
             held,
             lines: Lines::default(),
+            pausing: Pausing::default(),
             names,
             waiting: VecDeque::new(),
             listening: FuturesUnordered::new(),
@@ -392,6 +395,7 @@ impl Call {
     fn stop_hearing(&mut self) {
         self.waiting.clear();
         self.listening.clear();
+        self.pausing.forget();
         self.at_work = 0;
         self.lines.stop();
     }
@@ -487,11 +491,19 @@ impl Call {
             self.counts.ahead += 1;
             return;
         }
+        let paused = if self.claims.allows(Right::Ear2) && self.place.calls.ears.starts_early() {
+            self.pausing.hear(&piece)
+        } else {
+            None
+        };
         match self.sound.push(piece, bytes.len() - PIECE_HEAD, now) {
             Ok(()) => self.counts.pieces += 1,
             Err(NotKept::Place) => self.counts.dropped += 1,
             Err(NotKept::Full(Full::Call)) => return self.pause(Why::CallFull, now).await,
             Err(NotKept::Full(Full::Relay)) => return self.pause(Why::RelayFull, now).await,
+        }
+        if let Some(voice) = paused {
+            self.start_early(voice, now).await;
         }
         self.hear(now).await;
     }
@@ -537,7 +549,10 @@ impl Call {
         };
         match heard {
             Heard::State(state) => return self.on_state(state, now),
-            Heard::Line(line) => self.lines.keep(line, now),
+            Heard::Line(line) => {
+                self.pausing.line(&line);
+                self.lines.keep(line, now);
+            }
             Heard::Doubt(line, Question(question)) => {
                 let reply = Reply::Result {
                     call: &self.place.id,
@@ -634,15 +649,25 @@ impl Call {
         if bytes > MAX_JOB {
             return self.no_clip(&line_id, "too_long").await;
         }
-        let held = Hold::of(&self.held, bytes * JOB_COST);
-        match held {
-            Ok(held) if self.waiting.len() < MAX_WAITING => self.waiting.push_back(Waiting {
+        self.pausing.line(&asked.line);
+        let started = self.pausing.take(&asked);
+        let Ok(held) = Hold::of(&self.held, bytes * JOB_COST) else {
+            return self.no_clip(&line_id, "busy").await;
+        };
+        if let Some(started) = started {
+            // It is being heard already, so it needs neither a clip nor a turn.
+            let ask = self.ask(asked, started, held);
+            let answers = self.place.calls.ears.go_on(ask);
+            self.listen(line_id, answers);
+        } else if self.waiting.len() < MAX_WAITING {
+            self.waiting.push_back(Waiting {
                 ready_at_ms: asked.line.end_ms.saturating_add(AFTER_MS + PACKET_MS),
                 give_up: now + SOUND_WAIT,
                 asked,
                 held,
-            }),
-            _ => self.no_clip(&line_id, "busy").await,
+            });
+        } else {
+            self.no_clip(&line_id, "busy").await;
         }
     }
 
@@ -682,13 +707,44 @@ impl Call {
             match self.cut(waiting, now, until).await {
                 Ok(ask) => {
                     let answers = self.place.calls.ears.hear(ask);
-                    let until = Instant::now() + EAR_WAIT;
-                    self.at_work += 1;
-                    self.listening
-                        .push(next_answer(line_id, true, answers, until));
+                    self.listen(line_id, answers);
                 }
                 Err(why) => self.no_clip(&line_id, why).await,
             }
+        }
+    }
+
+    /// Takes what the engines say about a line, as it comes.
+    fn listen(&mut self, line_id: String, answers: Listening) {
+        let until = Instant::now() + EAR_WAIT;
+        self.at_work += 1;
+        self.listening
+            .push(next_answer(line_id, true, answers, until));
+    }
+
+    /// The other side paused after `voice`: an engine starts now. Without a clip or an engine for it, the line is heard when
+    /// it is finished.
+    async fn start_early(&mut self, voice: (u64, u64), now: Instant) {
+        let Some(speech) = self.pausing.speech().cloned() else {
+            return;
+        };
+        let mut held = Hold::none(&self.held);
+        let Ok(clip) = self
+            .clip(Side::Them, voice, &mut held, now, Instant::now())
+            .await
+        else {
+            return;
+        };
+        let started = self.place.calls.ears.start(Early {
+            start_ms: voice.0,
+            end_ms: voice.1,
+            speech: speech.clone(),
+            names: self.names.clone(),
+            clip,
+            held,
+        });
+        if let Some(started) = started {
+            self.pausing.started(voice, speech, started, now);
         }
     }
 
@@ -699,19 +755,49 @@ impl Call {
         until: Instant,
     ) -> Result<Ask, &'static str> {
         let Waiting {
-            asked:
-                SecondEar {
-                    line,
-                    ear1,
-                    words,
-                    facts,
-                },
-            mut held,
-            ..
+            asked, mut held, ..
         } = waiting;
-        let ms = line
-            .end_ms
-            .saturating_sub(line.start_ms)
+        let place = (asked.line.start_ms, asked.line.end_ms);
+        let clip = self
+            .clip(asked.line.side, place, &mut held, now, until)
+            .await?;
+        Ok(self.ask(asked, clip, held))
+    }
+
+    fn ask<C>(&self, asked: SecondEar, clip: C, held: Hold) -> Ask<C> {
+        let SecondEar {
+            line,
+            ear1,
+            words,
+            facts,
+        } = asked;
+        Ask {
+            side: line.side,
+            start_ms: line.start_ms,
+            end_ms: line.end_ms,
+            lang: line.lang,
+            ear1,
+            text: line.heard,
+            words,
+            facts,
+            names: self.names.clone(),
+            clip,
+            held,
+        }
+    }
+
+    /// The sound of one side between two places, with a little around it. `held` counts its bytes too. `until`: how long it
+    /// may wait for its turn.
+    async fn clip(
+        &mut self,
+        side: Side,
+        (from_ms, to_ms): (u64, u64),
+        held: &mut Hold,
+        now: Instant,
+        until: Instant,
+    ) -> Result<Clip, &'static str> {
+        let ms = to_ms
+            .saturating_sub(from_ms)
             .saturating_add(BEFORE_MS + AFTER_MS);
         if ms > MAX_CLIP_MS {
             return Err("too_long");
@@ -730,28 +816,16 @@ impl Call {
             return Err("busy");
         };
         let span = Span {
-            side: line.side,
-            from_ms: line.start_ms,
-            to_ms: line.end_ms,
+            side,
+            from_ms,
+            to_ms,
             before_ms: BEFORE_MS,
             after_ms: AFTER_MS,
         };
         match self.sound.cut(span, now).await {
             Some(Ok(clip)) => {
                 self.place.clips_ms.fetch_add(ms, Ordering::Relaxed);
-                Ok(Ask {
-                    side: line.side,
-                    start_ms: line.start_ms,
-                    end_ms: line.end_ms,
-                    lang: line.lang,
-                    ear1,
-                    text: line.heard,
-                    words,
-                    facts,
-                    names: self.names.clone(),
-                    clip,
-                    held,
-                })
+                Ok(clip)
             }
             Some(Err(why)) => Err(why.code()),
             None => {
@@ -880,6 +954,7 @@ impl Call {
     async fn tick(&mut self, now: Instant) {
         self.sound.age(now);
         self.lines.age(now);
+        self.pausing.age(now);
         if let Some((why, until)) = self.paused
             && until <= now
             && (why != Why::RelayFull || self.place.calls.held.has_room())

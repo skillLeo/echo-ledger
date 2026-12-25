@@ -24,6 +24,7 @@
 mod call;
 mod calls;
 pub mod compare;
+mod early;
 pub mod ears;
 pub mod keys;
 mod limits;

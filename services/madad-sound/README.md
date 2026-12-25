@@ -31,6 +31,7 @@ Example, "them" from 61.9 s, two (much too small) Opus packets:
 
 - Sound is only ever in a `Sound`. It cannot be printed, cloned or serialized, and it is zero in memory once dropped.
 - An error says what is wrong with a message, never what was in it.
+- `Loudness` says how loud each packet is, one number for 20 ms, and keeps the samples to itself.
 
 ## Tests
 

@@ -149,7 +149,11 @@ fn signer() -> CallSigner {
 
 /// The relay as relay.toml sets it up, with the keys of all companies in its row.
 fn relay() -> Relay {
-    let relay = relay_without_keys();
+    relay_with(|_| {})
+}
+
+fn relay_with(change: impl FnOnce(&mut RelayConfig)) -> Relay {
+    let relay = relay_of(change);
     relay.keys(&[
         "azure_mai",
         "openai",
@@ -162,9 +166,14 @@ fn relay() -> Relay {
 }
 
 fn relay_without_keys() -> Relay {
+    relay_of(|_| {})
+}
+
+fn relay_of(change: impl FnOnce(&mut RelayConfig)) -> Relay {
     let mut config = RelayConfig::built_in();
     config.calls.enabled = true;
     config.calls.keys = vec![signer().public()];
+    change(&mut config);
     let stage = Arc::new(Stage::default());
     let for_engines = Arc::clone(&stage);
     let ears = Arc::new(SecondEars::made_by(
@@ -358,7 +367,7 @@ impl App {
         let start_ms = self.at_ms().next_multiple_of(100);
         for n in 0..25 {
             let from_ms = start_ms + n * 100;
-            self.sound(Side::Them, from_ms).await;
+            self.piece(Side::Them, from_ms, voice()).await;
             self.pass(100).await;
         }
         let end_ms = start_ms + 2_000;
@@ -374,8 +383,9 @@ impl App {
         .await;
     }
 
-    async fn sound(&mut self, side: Side, from_ms: u64) {
-        let packets: Vec<Packet> = voice()
+    /// 100 ms of sound.
+    async fn piece(&mut self, side: Side, from_ms: u64, packets: &[Vec<u8>]) {
+        let packets: Vec<Packet> = packets
             .iter()
             .map(|bytes| Packet::new(Format::Opus, bytes).unwrap())
             .collect();
@@ -717,4 +727,167 @@ async fn without_the_right_no_engine_hears_anything_and_the_captions_are_the_sam
             .collect()
     };
     assert_eq!(messages(&without), messages(&beside));
+}
+
+// ---- An early start ----
+
+impl App {
+    /// The other side speaks for `voice_ms`. 0.7 s after that, without going on, the live engine ends the line.
+    async fn says(&mut self, voice_ms: u64, text: &str, lang: &str) {
+        let start_ms = self.speaks(voice_ms).await;
+        self.is_quiet(700).await;
+        self.ends(start_ms, start_ms + voice_ms, text, lang).await;
+    }
+
+    async fn speaks(&mut self, ms: u64) -> u64 {
+        self.plays(ms, voice()).await
+    }
+
+    async fn is_quiet(&mut self, ms: u64) -> u64 {
+        self.plays(ms, silence()).await
+    }
+
+    /// `ms` of this sound, a piece each 100 ms, each sent when it is over. Where it began.
+    async fn plays(&mut self, ms: u64, packets: &[Vec<u8>]) -> u64 {
+        let start_ms = self.at_ms().next_multiple_of(100);
+        for n in 0..ms / 100 {
+            let from_ms = start_ms + n * 100;
+            let wait = (from_ms + 100).saturating_sub(self.at_ms());
+            self.pass(wait).await;
+            self.piece(Side::Them, from_ms, packets).await;
+        }
+        start_ms
+    }
+
+    async fn ends(&mut self, start_ms: u64, end_ms: u64, text: &str, lang: &str) {
+        let words: Vec<Value> = text
+            .split_whitespace()
+            .map(|word| json!({"text": word, "conf": 0.97}))
+            .collect();
+        self.line_ended = self.started + Duration::from_millis(end_ms);
+        self.put(
+            "end",
+            json!({"side": "them", "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang}),
+        )
+        .await;
+    }
+}
+
+fn silence() -> &'static [Vec<u8>] {
+    static SILENCE: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+    SILENCE.get_or_init(|| {
+        let mut encoder = Encoder::new(Format::Opus).unwrap();
+        let mut packet = |_| encoder.encode(&[0; 320]).unwrap().as_ref().to_vec();
+        (0..5).map(&mut packet).collect()
+    })
+}
+
+/// A call whose language is known, and its engines have heard one line.
+async fn after_a_line(relay: &Relay) -> App {
+    relay.stage.does("mai-2.5", says(600, "Good morning."));
+    let mut app = App::new(relay, EAR2).await;
+    app.says(1_000, "Good morning.", "en").await;
+    app.is_quiet(2_000).await;
+    assert_eq!(
+        relay.stage.who(),
+        ["mai-2.5"],
+        "the first line has no early start"
+    );
+    app.seen.clear();
+    app
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_that_starts_at_the_pause_has_the_answer_when_the_line_is_finished() {
+    for (early, after) in [(true, 1_000), (false, 1_400)] {
+        let relay = relay_with(|config| config.ears.early = early);
+        let mut app = after_a_line(&relay).await;
+        relay.stage.does("mai-2.5", says(600, FIFTEEN));
+        app.says(2_000, FIFTEEN, "en").await;
+        app.is_quiet(2_000).await;
+        let states = app.states();
+        assert_eq!(states.last().unwrap().1, "clear");
+        assert!(
+            (after - 200..=after).contains(&states.last().unwrap().0),
+            "early: {early}, {states:?}"
+        );
+        let asked = relay.stage.asked();
+        assert_eq!(asked.len(), 1, "one clip in both cases: {asked:?}");
+        assert!((2_550..=2_700).contains(&asked[0].clip_ms), "{asked:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn who_goes_on_is_heard_again_as_a_whole_and_the_early_words_count_for_nothing() {
+    let relay = relay();
+    let mut app = after_a_line(&relay).await;
+    relay.stage.does("mai-2.5", says(600, "I can pay fifty."));
+    let start_ms = app.speaks(1_000).await;
+    app.is_quiet(400).await;
+    relay.stage.does("mai-2.5", says(600, FIFTEEN));
+    app.speaks(1_000).await;
+    app.is_quiet(700).await;
+    app.ends(start_ms, start_ms + 2_400, FIFTEEN, "en").await;
+    app.is_quiet(2_000).await;
+    assert_eq!(app.states().last().unwrap().1, "clear");
+    assert!(
+        app.now_shown()["facts"][0]["readings"]
+            .as_array()
+            .unwrap()
+            .len()
+            == 1
+    );
+    let clips: Vec<u64> = relay
+        .stage
+        .asked()
+        .iter()
+        .map(|asked| asked.clip_ms)
+        .collect();
+    assert_eq!(clips.len(), 2, "{clips:?}");
+    assert!(clips[0] < 1_700 && clips[1] > 2_900, "{clips:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_line_in_another_language_or_place_gets_a_clip_of_its_own() {
+    // They change to Arabic; or the live engine makes two lines of what was said without a pause.
+    // What is left of it is the beginning of the next one, for which an engine starts again.
+    for (cut_ms, text, lang, clips) in [
+        (0, "أقدر أدفع سبعة آلاف ريال", "ar", 2),
+        (900, FIFTEEN, "en", 3),
+    ] {
+        let relay = relay();
+        let mut app = after_a_line(&relay).await;
+        relay.stage.does("mai-2.5", says(600, text));
+        let start_ms = app.speaks(2_000).await;
+        app.is_quiet(700).await;
+        app.ends(start_ms, start_ms + 2_000 - cut_ms, text, lang)
+            .await;
+        app.is_quiet(2_000).await;
+        let asked = relay.stage.asked();
+        assert_eq!(asked.len(), clips, "{asked:?}");
+        assert_eq!(asked[1].language, lang);
+        assert_eq!(asked[1].clip_ms, 2_600 - cut_ms);
+        assert_eq!(app.states().last().unwrap().1, "clear", "{text}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_starts_early_without_the_right_or_for_our_own_user() {
+    let relay = relay();
+    relay.stage.does("mai-2.5", says(600, FIFTEEN));
+    let mut app = App::new(&relay, &["checks"]).await;
+    app.says(1_000, "Good morning.", "en").await;
+    app.says(2_000, FIFTEEN, "en").await;
+    app.is_quiet(1_000).await;
+    assert_eq!(relay.stage.who(), Vec::<&str>::new());
+
+    let relay = self::relay();
+    let mut app = after_a_line(&relay).await;
+    let start_ms = app.at_ms().next_multiple_of(100);
+    for n in 0..30 {
+        let packets = if n < 20 { voice() } else { silence() };
+        app.piece(Side::Me, start_ms + n * 100, packets).await;
+        app.pass(100).await;
+    }
+    assert_eq!(relay.stage.who(), Vec::<&str>::new());
 }

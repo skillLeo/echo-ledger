@@ -13,9 +13,8 @@ pub const QUIET_MS: u64 = 300;
 /// Early questions for one line.
 pub const EARLY: u8 = 2;
 
-/// The piece that is looked at: one packet of the call's sound.
-const FRAME_MS: u64 = 20;
-const FRAME: usize = 320;
+/// One packet of the call's sound: each has one loudness.
+const FRAME_MS: u64 = madad_sound::PACKET_MS;
 /// Voice this short is a click or a knock.
 const VOICE_MS: u64 = 60;
 /// Less voice than this is a "hm", for which nobody is asked early.
@@ -55,6 +54,8 @@ pub struct Pauses {
     /// A pause was given out, and nobody has spoken since.
     paused: bool,
     early: u8,
+    /// Where the last finished line ends.
+    ended_ms: Option<u64>,
 }
 
 impl Default for Pauses {
@@ -67,26 +68,28 @@ impl Default for Pauses {
             running_ms: 0,
             paused: false,
             early: 0,
+            ended_ms: None,
         }
     }
 }
 
 impl Pauses {
-    /// The next piece of this side's sound, from `start_ms` on. A hole in the sound begins everything anew: nobody knows
-    /// what was said in it.
-    pub fn hear(&mut self, start_ms: u64, samples: &[i16]) -> Option<Turn> {
+    /// How loud the next packets of this side are ([`madad_sound::Loudness`]), from `start_ms` on. A hole in the sound
+    /// begins everything anew: nobody knows what was said in it.
+    pub fn hear(&mut self, start_ms: u64, levels: &[f32]) -> Option<Turn> {
         let mut turn = None;
         if self.next_ms.is_some_and(|next| next != start_ms) {
             turn = self.paused.then_some(Turn::GoesOn);
             *self = Pauses {
                 room: self.room,
+                ended_ms: self.ended_ms,
                 ..Pauses::default()
             };
         }
         let mut at = start_ms;
-        for frame in samples.chunks_exact(FRAME) {
+        for level in levels {
             // The later one counts: a pause that is over before the caller hears of it needs no question.
-            turn = self.frame(at, level(frame)).or(turn);
+            turn = self.frame(at, *level).or(turn);
             at += FRAME_MS;
         }
         self.next_ms = Some(at);
@@ -130,6 +133,11 @@ impl Pauses {
 
     /// The live engine finished a line that ends at `end_ms`: what is said after it belongs to the next one.
     pub fn line_ended(&mut self, end_ms: u64) {
+        // The app sends a line again with each change.
+        if self.ended_ms.is_some_and(|ended| end_ms <= ended) {
+            return;
+        }
+        self.ended_ms = Some(end_ms);
         self.early = 0;
         self.paused = false;
         self.voiced_ms = 0;
@@ -146,16 +154,8 @@ impl Pauses {
 
 /// Whether what was asked early (voice from `early.0` to `early.1`) is the whole finished `line` and nothing else.
 pub fn is_the_line(early: (u64, u64), line: (u64, u64)) -> bool {
-    early.0 <= line.0 + EDGE_MS && early.1 + EDGE_MS >= line.1 && early.0 + 2 * EDGE_MS >= line.0
-}
-
-/// How loud a piece is: 0.0 is digital silence.
-fn level(samples: &[i16]) -> f32 {
-    let sum: f32 = samples
-        .iter()
-        .map(|sample| (f32::from(*sample) / 32_768.0).powi(2))
-        .sum();
-    (sum / samples.len().max(1) as f32).sqrt()
+    let all_of_it = early.0 <= line.0 + EDGE_MS && early.1 + EDGE_MS >= line.1;
+    all_of_it && early.0 + 2 * EDGE_MS >= line.0 && early.1 <= line.1 + 2 * EDGE_MS
 }
 
 #[cfg(test)]
@@ -184,7 +184,7 @@ mod tests {
         fn play(&mut self, level: f32, ms: u64) -> Vec<(u64, Turn)> {
             let mut turns = Vec::new();
             for _ in 0..ms / 100 {
-                let samples: Vec<i16> = (0..1_600)
+                let samples: Vec<f32> = (0..1_600)
                     .map(|i| {
                         self.seed = self
                             .seed
@@ -192,10 +192,13 @@ mod tests {
                             .wrapping_add(1_013_904_223);
                         let noise = (self.seed >> 16) as f32 / 32_768.0 - 1.0;
                         let tone = (i as f32 * 0.08).sin() * level * std::f32::consts::SQRT_2;
-                        ((tone + noise * self.noise * 1.732) * 32_767.0) as i16
+                        tone + noise * self.noise * 1.732
                     })
                     .collect();
-                let turn = self.pauses.hear(self.at, &samples);
+                let loud =
+                    |packet: &[f32]| (packet.iter().map(|s| s * s).sum::<f32>() / 320.0).sqrt();
+                let levels: Vec<f32> = samples.chunks_exact(320).map(loud).collect();
+                let turn = self.pauses.hear(self.at, &levels);
                 self.at += 100;
                 turns.extend(turn.map(|turn| (self.at, turn)));
             }
@@ -316,15 +319,18 @@ mod tests {
                 }
             )]
         );
+        // The same line again, with a price that is clear now: nothing of the next one is forgotten.
+        room.pauses.line_ended(1_500);
+        assert_eq!(room.voice(100), [(3_100, Turn::GoesOn)]);
         // Nothing was said after this one.
-        room.pauses.line_ended(2_500);
+        room.pauses.line_ended(3_100);
         assert_eq!(room.quiet(2_000), []);
     }
 
     #[test]
     fn a_click_and_a_hm_ask_nobody() {
         let mut pauses = Pauses::default();
-        let (click, silence) = ([20_000_i16; FRAME * 2], [0_i16; FRAME * 50]);
+        let (click, silence) = ([0.6; 2], [0.0; 50]);
         assert_eq!(pauses.hear(0, &click), None);
         assert_eq!(pauses.hear(40, &silence), None);
 
@@ -392,6 +398,7 @@ mod tests {
             ((1_200, 3_000), false), // the first word is missing
             ((1_000, 2_800), false), // the last one
             ((600, 3_000), false),   // words of the line before
+            ((1_000, 3_400), false), // of the line after
         ] {
             assert_eq!(is_the_line(early, line), is, "{early:?}");
         }
