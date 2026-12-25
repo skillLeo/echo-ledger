@@ -95,7 +95,9 @@ function useFrameSize(sideView: boolean | null) {
     if (!el) return;
     const read = (w: number, h: number) => setSize((old) => { const now = frameSize(w, h, sideView); return sameSize(old, now) ? old : now; });
     const first = el.getBoundingClientRect();
+    // A window that is not drawn yet has no size of its own; what the core says about it counts all the same.
     if (first.width > 0) read(first.width, first.height);
+    else read(window.innerWidth, window.innerHeight);
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(([entry]) => read(entry.contentRect.width, entry.contentRect.height));
     watch.observe(el);
