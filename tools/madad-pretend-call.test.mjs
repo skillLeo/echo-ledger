@@ -1,0 +1,1109 @@
+// tools/madad-pretend-call/: the check, the player and the reader, against docs/MADAD_CONTRACT.md.
+//   node --test tools/madad-pretend-call.test.mjs
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { networkInterfaces } from 'node:os';
+import { PassThrough } from 'node:stream';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { App } from './madad-pretend-call/app.mjs';
+import { Cards } from './madad-pretend-call/cards.mjs';
+import { checkCall, RULES } from './madad-pretend-call/check.mjs';
+import { main } from './madad-pretend-call/cli.mjs';
+import { isTheDay } from './madad-pretend-call/dates.mjs';
+import { checkRecord, checkStep } from './madad-pretend-call/line.mjs';
+import { MADE, makeCall } from './madad-pretend-call/make.mjs';
+import { countSaid, saysAnother, saysTheSame } from './madad-pretend-call/numbers.mjs';
+import { acceptKey, frame, inTime, serve, toStream } from './madad-pretend-call/play.mjs';
+import { checker } from './madad-pretend-call/schema.mjs';
+import { SENTENCES, the } from './madad-pretend-call/sentences.mjs';
+import { answer, readCall, Reader } from './madad-pretend-call/state.mjs';
+
+const DOCS = new URL('../docs/', import.meta.url);
+const CONTRACT = readFileSync(new URL('MADAD_CONTRACT.md', DOCS), 'utf8');
+const SCHEMA = JSON.parse(readFileSync(new URL('madad-contract.schema.json', DOCS), 'utf8'));
+/** One of docs/madad-samples/, a new copy each time. */
+const sample = (name) => JSON.parse(readFileSync(new URL(`madad-samples/${name}.json`, DOCS), 'utf8'));
+
+describe('schema checker', () => {
+  test('each keyword refuses what it should, and says where', () => {
+    for (const [schema, good, bad, path, text] of [
+      [{ type: 'integer' }, 3, 3.5, '', 'is not integer'],
+      [{ type: ['string', 'null'] }, null, 3, '', 'is not string or null'],
+      [{ type: 'object' }, {}, [], '', 'is not object'],
+      [{ const: 1 }, 1, 2, '', 'is not 1'],
+      [{ enum: ['me', 'them'] }, 'me', 'us', '', 'is not one of me, them'],
+      [{ minimum: 1 }, 1, 0, '', 'is below 1'],
+      [{ maximum: 3 }, 3, 4, '', 'is above 3'],
+      [{ minLength: 2 }, '🙂🙂', '🙂', '', 'has fewer than 2 characters'],
+      [{ pattern: '^[a-z]{2}$' }, 'ar', 'arabic', '', 'does not match ^[a-z]{2}$'],
+      [{ minItems: 1 }, [0], [], '', 'has 0 entries and needs at least 1'],
+      [{ maxItems: 2 }, [4, 8], [4, 8, 9], '', 'has 3 entries and takes at most 2'],
+      [{ uniqueItems: true }, [{ a: 1 }, { a: 2 }], [{ a: 1, b: 2 }, { b: 2, a: 1 }], '', 'has the same entry twice'],
+      [{ items: { type: 'string' } }, ['a'], ['a', 1], '[1]', 'is not string'],
+      [{ required: ['seq'] }, { seq: 1 }, { sep: 1 }, '', 'has no "seq"'],
+      [{ properties: { a: { properties: { b: false } } } }, { a: { c: 1 } }, { a: { b: 1 } }, 'a.b', 'is not allowed here'],
+      [{ allOf: [{ minimum: 1 }, { maximum: 3 }] }, 2, 4, '', 'is above 3'],
+      [{ contains: { const: 'rule' } }, ['call', 'rule'], ['call'], '', 'has no entry of the kind needed here'],
+      [{ if: { type: 'string' }, then: { minLength: 2 }, else: { const: 0 } }, 'ab', 'a', '', 'has fewer than 2 characters'],
+      [{ if: { type: 'string' }, then: { minLength: 2 }, else: { const: 0 } }, 0, 1, '', 'is not 0'],
+      [{ $ref: '#/$defs/side', $defs: { side: { enum: ['me'] } } }, 'me', 'I', '', 'is not one of me'],
+    ]) {
+      const check = checker(schema);
+      assert.deepEqual(check(good).errors, [], JSON.stringify(schema));
+      assert.deepEqual(check(bad).errors.map((e) => [e.path, e.text]), [[path, text]], JSON.stringify(schema));
+    }
+  });
+
+  test('a keyword it does not know stops it, so no rule of the schema is ever left out', () => {
+    assert.throws(() => checker({ properties: { a: { maxLength: 3 } } }), /"maxLength" is not known/);
+    assert.throws(() => checker({ additionalProperties: false }), /a reader ignores fields it does not know/);
+    assert.throws(() => checker({ $ref: '#/$defs/nobody' }), /there is no #\/\$defs\/nobody/);
+    assert.throws(() => checker({ $ref: 'https://example.com/other.json' }), /is not in this file/);
+  });
+
+  test('a field no part of the schema names is allowed and listed, except where any field is welcome', () => {
+    const check = checker({
+      properties: { data: { properties: { vars: { additionalProperties: true } } }, list: { items: { $ref: '#/$defs/fact' } } },
+      allOf: [{ if: { required: ['more'] }, then: { properties: { more: true } } }],
+      $defs: { fact: { properties: { id: {} } } },
+    });
+    const { errors, unknown } = check({ data: { vars: { price: { value: 5 } }, wrds: 1 }, list: [{ id: 1, conf: 1 }], more: 1, moer: 1 });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(unknown.sort(), ['data.wrds', 'list[0].conf', 'moer']);
+  });
+});
+
+/** The rows of the table of the contract that starts with `head`, each as its cells. */
+function table(head) {
+  const start = CONTRACT.indexOf(`\n${head}`) + 1;
+  assert.ok(start > 0, `the contract has no table ${head}`);
+  const rows = CONTRACT.slice(start).split('\n\n')[0].split('\n').slice(2);
+  return rows.map((row) => row.split('|').slice(1, -1).map((cell) => cell.trim()));
+}
+/** What stands between backticks: `end_ms?` and `heard` → [end_ms?, heard]. */
+const named = (cell) => [...cell.matchAll(/`([^`]+)`/g)].map(([, name]) => name);
+const firstColumn = (head) => table(head).flatMap(([cell]) => named(cell));
+
+/** Which part of the schema an example of the contract shows, by a field only that part has. */
+const PART_WITH = {
+  madad_call: 'header', command: 'command', seq: 'envelope', side: 'line', readings: 'fact', title_key: 'card', purpose: 'say.text',
+  items: 'agreed.changed', contract: 'call.state', part: 'call.snapshot',
+};
+
+describe('the contract and its schema', () => {
+  const { $defs } = SCHEMA;
+  /** The fields a part of the schema names, the ones that may be missing with a ? as in the text. */
+  const fields = ({ properties = {}, required = [] }) =>
+    Object.keys(properties).filter((name) => properties[name] !== false).map((name) => (required.includes(name) ? name : `${name}?`));
+  const sameNames = (names, said, what) => assert.deepEqual([...new Set(names)].sort(), [...new Set(said)].sort(), what);
+
+  test('the text and the schema have the same version', () => {
+    const [, version] = CONTRACT.match(/^# .* version ([\d.]+)$/m);
+    assert.equal(SCHEMA.title, `Madad contract ${version}`);
+    assert.equal(table('| Version | Date |')[0][0], version, 'the newest row of the list of changes');
+  });
+
+  test('every example in the text passes the schema', () => {
+    const seen = new Set();
+    for (const [block, json] of CONTRACT.matchAll(/^```json\n([^]*?)^```/gm)) {
+      const example = JSON.parse(json);
+      const [, part] = Object.entries(PART_WITH).find(([field]) => field in example) ?? assert.fail(`an example of no known part: ${block}`);
+      assert.deepEqual(checker(SCHEMA, `#/$defs/${part}`)(example), { errors: [], unknown: [] }, block);
+      seen.add(part);
+    }
+    sameNames(seen, Object.values(PART_WITH), 'the text has an example of each');
+  });
+
+  test('the tables of the text and the schema name the same things', () => {
+    // Fields that come later than the first message about a line, or as soon as one reading has a value.
+    const later = (names) => names.map((name) => ({ end_ms: 'end_ms?', heard: 'heard?', value: 'value?' })[name] ?? name);
+    for (const [names, head] of [
+      [SCHEMA.allOf.map((part) => part.if.properties.type.const), '| Type | When |'],
+      [$defs.kind.enum, '| `kind` | `value` |'],
+      [$defs.command.properties.command.enum, '| Command |'],
+      [$defs.line.properties.state.enum, '| State | Meaning |'],
+      [$defs.proof.properties.kind.enum, '| `kind` | Fields |'],
+      [fields($defs.envelope), '| Field | Rule |\n|---|---|\n| `v`'],
+      [fields($defs.line), '| Field | Rule |\n|---|---|\n| `id` | `"<side>'],
+      [fields($defs.fact), '| Field | Rule |\n|---|---|\n| `id` | `"<line id>'],
+    ]) sameNames(names, later(firstColumn(head)), head);
+
+    for (const [check, titles, level, vars] of table('| `check` |')) {
+      const { then: card } = $defs.card.allOf.find((part) => part.if.properties?.check?.const === Number(check));
+      sameNames(JSON.stringify(card).match(/check\.\w+/g), named(titles).filter((name) => name.startsWith('check.')), `the titles of check ${check}`);
+      assert.equal(card.properties.level.const, level, `the level of check ${check}`);
+      sameNames(fields(card.properties.vars ?? {}), named(vars.replace(/\([^)]*\)/g, '')), `the vars of check ${check}`);
+    }
+  });
+
+  test('each value and unit in the table of the kinds passes, and each name the schema lists stands in the text', () => {
+    const passes = checker(SCHEMA, '#/$defs/valueByKind');
+    for (const [kind, value, unit] of table('| `kind` | `value` |')) {
+      const values = (value.startsWith('`"') ? named(value) : []).map((name) => ({ value: JSON.parse(name) }));
+      for (const example of [...values, ...named(unit).map((name) => ({ unit: name }))]) {
+        assert.deepEqual(passes({ kind: named(kind)[0], ...example }).errors, [], `${kind} ${JSON.stringify(example)}`);
+      }
+    }
+    const listed = (part) => (part instanceof Object ? [...(Array.isArray(part.enum) ? part.enum : []), ...Object.values(part).flatMap(listed)] : []);
+    const names = new Set(listed(SCHEMA).filter((name) => typeof name === 'string'));
+    const stands = (name) => [`\`${name}\``, `"${name}"`, `| ${name} |`].some((form) => CONTRACT.includes(form));
+    // The text says "monday" … "sunday", and shows only "pm" for the half of a day.
+    assert.deepEqual([...names].filter((name) => !stands(name)).sort(), ['am', 'friday', 'saturday', 'thursday', 'tuesday', 'wednesday']);
+  });
+});
+
+describe('samples', () => {
+  const files = readdirSync(new URL('madad-samples/', DOCS), { recursive: true })
+    .filter((name) => name.endsWith('.json')).map((name) => name.replaceAll('\\', '/').replace('.json', ''));
+  const [goodOnes, badOnes] = [files.filter((name) => !name.startsWith('bad/')), files.filter((name) => name.startsWith('bad/'))];
+  const [asMessage, asCommand] = [checker(SCHEMA), checker(SCHEMA, '#/$defs/command')];
+  const check = (one) => ('command' in one ? asCommand : asMessage)(one);
+
+  test('each good one passes, names no field the contract does not know, and its lines are right', () => {
+    for (const name of goodOnes) {
+      const good = sample(name);
+      assert.deepEqual(check(good), { errors: [], unknown: [] }, name);
+      const { line, lines = line ? [line] : [] } = good.data;
+      for (const record of lines) checkRecord(record, (rule, text) => assert.fail(`${name}: ${rule}: ${text}`));
+    }
+  });
+
+  test('each bad one is refused, at the one place it names in "wrong"', () => {
+    assert.ok(badOnes.length > 50);
+    for (const name of badOnes) {
+      const bad = sample(name);
+      const { errors, unknown } = check(bad);
+      assert.deepEqual(errors.map(({ path }) => path), [bad.wrong.split(': ')[0]], `${name}: ${JSON.stringify(errors)}`);
+      assert.deepEqual(unknown, ['wrong'], name);
+    }
+  });
+
+  test('there is one for every message, command, kind and card, and for every field of the schema', () => {
+    const samples = goodOnes.map(sample);
+    const all = (values) => [...new Set(values)].sort();
+    assert.deepEqual(all(samples.map(({ type }) => type).filter(Boolean)), firstColumn('| Type | When |').sort());
+    assert.deepEqual(all(samples.map(({ command }) => command).filter(Boolean)), firstColumn('| Command |').sort());
+    assert.deepEqual(all(samples.flatMap(({ data }) => data.line?.facts ?? []).map(({ kind }) => kind)), firstColumn('| `kind` | `value` |').sort());
+    assert.deepEqual(all(samples.map(({ data }) => data.card?.check).filter(Boolean)).join(), table('| `check` |').map(([check]) => check).join());
+
+    const names = (schema) => Object.entries(schema ?? {}).flatMap(([key, part]) => {
+      const inside = typeof part === 'object' ? names(part) : [];
+      return key === 'properties' ? [...Object.keys(part).filter((name) => part[name] !== false), ...inside] : inside;
+    });
+    const fields = (value) => (typeof value === 'object' && value !== null ? Object.entries(value).flatMap(([key, part]) => [key, ...fields(part)]) : []);
+    const used = new Set(samples.flatMap(fields));
+    const ofFiles = [...Object.keys(SCHEMA.$defs.header.properties), ...Object.keys(SCHEMA.$defs.row.properties)];
+    assert.deepEqual(all(names(SCHEMA)).filter((name) => !used.has(name) && !ofFiles.includes(name)), [], 'no sample shows these fields');
+  });
+});
+
+/** A saved call as bytes: its rows, one on each line. And back. */
+const saved = (rows) => Buffer.from(rows.map((row) => `${typeof row === 'string' ? row : JSON.stringify(row)}\n`).join(''));
+const rowsOf = (call) => call.toString().trimEnd().split('\n').map((row) => JSON.parse(row));
+/** The rules that a call has broken alone, without breaking another one. */
+const provenAlone = new Set();
+/** The rules a call breaks, each once. */
+function broken(rows, options) {
+  const rules = [...new Set(checkCall(Buffer.isBuffer(rows) ? rows : saved(rows), options).errors.map(({ rule }) => rule))];
+  if (rules.length === 1) provenAlone.add(rules[0]);
+  return rules;
+}
+
+/** The smallest calls: nobody speaks. Each state is [state, at_ms] and what is special about it. */
+const SIDES = { me: { lang: 'ar' }, them: { lang: 'en' } };
+function quietCall(states = [['before', 0], ['live', 2000], ['after', 9000], ['ended', 9000]]) {
+  const header = { madad_call: '1.3.0', name: 'quiet', title: 'Nobody speaks', duration_ms: 9000, sides: SIDES, invented: true };
+  const wall = (ms) => `${new Date(Date.UTC(2027, 0, 11, 9) + ms).toISOString().slice(0, 19)}+00:00`;
+  return [header, ...states.map(([state, at_ms, { data, ...more } = {}], i) => ({
+    v: 1, seq: i + 1, type: 'call.state', call: 'c_quiet', at_ms, ...more,
+    data: { contract: '1.3.0', state, captions: 'on', checks: 'on', wall: wall(at_ms), level: 'needed', sides: SIDES, ...data },
+  }))];
+}
+
+describe('check of a whole call', () => {
+  test('the smallest call is good', () => {
+    assert.deepEqual(checkCall(saved(quietCall())), { name: 'quiet', messages: 4, errors: [], notes: [] });
+  });
+
+  test('a row is one message, written as the contract says', () => {
+    const with2 = (change) => quietCall().map((row, i) => (i === 2 ? change(row) : row));
+    for (const [rule, rows] of [
+      ['json', with2(() => '{"v": 1, "seq": 2')],
+      ['json', with2(() => '')],
+      ['json', Buffer.concat([Buffer.from('\ufeff'), saved(quietCall())])],
+      ['json', Buffer.concat([saved(quietCall()), Buffer.from([0x22, 0xff, 0x22, 0x0a])])],
+      ['header', quietCall().slice(1).toSpliced(0, 0, { name: 'quiet' })],
+      ['header', quietCall().map((row, i) => (i === 0 ? { ...row, sides: { me: { lang: 'ur' }, them: { lang: 'en' } } } : row))],
+      ['writing', with2((row) => JSON.stringify({ ...row, data: { ...row.data, app: 'ش' } }).replace('ش', '\\u0634'))],
+      ['writing', with2((row) => JSON.stringify(row).replace('"at_ms":2000', '"at_ms":2000.0'))],
+      ['size', with2((row) => ({ ...row, data: { ...row.data, app: 'ش'.repeat(32 * 1024) } }))],
+      ['schema', with2((row) => ({ ...row, data: { ...row.data, captions: 'yes' } }))],
+      ['schema', with2((row) => ({ ...row, at_ms: undefined }))],
+      ['seq', quietCall().map((row, i) => (i > 2 ? { ...row, seq: row.seq + 1 } : row))],
+      ['seq', quietCall().map((row, i) => (i > 0 ? { ...row, seq: row.seq - 1 || 1 } : row))],
+      ['call-id', with2((row) => ({ ...row, call: 'c_other' }))],
+      ['snapshot', with2((row) => ({ ...row, type: 'call.snapshot', data: { part: 1, last: true, older: 0, call: row.data, agreed: { state: 'none', items: [] }, lines: [] } }))],
+    ]) assert.deepEqual(broken(rows), [rule], JSON.stringify(rows.slice(2, 4)).slice(0, 300));
+    assert.deepEqual(broken(with2((row) => JSON.stringify({ ...row, data: { ...row.data, app: '\\u0634 "1.0" \n' } }))), [], 'the same signs inside a text are fine');
+  });
+
+  test('the two clocks and the states of the call', () => {
+    const paused = (wait_ms, wall = 0) => [
+      ['live', 0], ['paused', 5000], ['live', 5000, { wait_ms, data: { wall: `2027-01-11T09:0${Math.floor((5000 + wait_ms + wall) / 60_000)}:05+00:00` } }],
+    ];
+    const end = [['after', 9000], ['ended', 9000]];
+    const late = (states, ms) => states.map(([state, at_ms, more]) => [state, at_ms, { ...more, data: { wall: new Date(Date.UTC(2027, 0, 11, 9) + at_ms + ms).toISOString() } }]);
+    for (const [rule, states] of [
+      [undefined, [...paused(120_000), ...late(end, 120_000)]],
+      ['wall', [...paused(120_000, 60_000), ...late(end, 180_000)]],
+      ['clock', [['live', 5000], ['live', 4500], ...end]],
+      ['clock', [['live', 0], ['paused', 5000], ['live', 5500], ...end]],
+      ['clock', [['live', 0], ['live', 2000, { wait_ms: 10 }], ...end]],
+      ['clock', [['live', 0], ['after', 9000], ['ended', 9500]]],
+      ['call-state', [['live', 0], ['before', 2000], ...end]],
+      ['call-state', [['live', 0], ['ended', 9000], ['ended', 9000]]],
+      ['call-state', [['live', 0], ['after', 9000]]],
+      ['call-state', []],
+    ]) assert.deepEqual(broken(quietCall(states)), rule ? [rule] : [], JSON.stringify(states));
+  });
+
+  test('a field the contract does not know is refused only when asked for', () => {
+    const rows = quietCall([['live', 0, { data: { mood: 'calm' } }], ['ended', 9000]]);
+    assert.deepEqual(checkCall(saved(rows)).notes.map(({ text }) => text), ['1 fields are not in the contract; --strict names them']);
+    assert.deepEqual(checkCall(saved(rows), { strict: true }).errors, [{ line: 2, rule: 'unknown-field', text: 'data.mood' }]);
+    assert.deepEqual(broken(rows, { strict: true }), ['unknown-field']);
+  });
+
+  test('a mistake says the row and the place, and never what somebody said', () => {
+    const rows = quietCall([['live', 0], ['live', 100, { data: { sides: { me: { lang: 'Khalid' }, them: { lang: 'en', name: ['James'] } } } }], ['ended', 9000]]);
+    const { errors } = checkCall(saved(rows));
+    assert.deepEqual(errors.map(({ line, rule }) => [line, rule]), [[3, 'schema'], [3, 'schema']]);
+    assert.match(errors[1].text, /^data\.sides\.them\.name is not string: a list of 1$/);
+    assert.ok(errors.every(({ rule }) => Object.hasOwn(RULES, rule)));
+  });
+});
+
+/** 'We pay {percent:15%} first.' → its text and the place of each fact. */
+function marked(words) {
+  let text = '';
+  const places = {};
+  for (const [, plain, kind, said] of words.matchAll(/([^{}]+)|\{(\w+):([^{}]+)\}/g)) {
+    if (kind) places[kind] = [text.length, text.length + said.length];
+    text += plain ?? said;
+  }
+  return { text, places };
+}
+
+/** A line of two seconds that both ears heard in the same way. `values`: the kind of a fact → its value and unit. */
+function heardTwice(id, start_ms, words, values = {}) {
+  const [side, n] = id.split('-');
+  const { text, places } = marked(words);
+  const facts = Object.entries(places).map(([kind, place], i) => ({
+    id: `${id}/f${i + 1}`, kind, ...values[kind], state: 'clear', ears: 2, tries: 0, in_heard: place, in_shown: place, sound: [start_ms + 100, start_ms + 900],
+    readings: [{ ...values[kind], text: text.slice(...place), ears: 2 }],
+  }));
+  const said = { heard: { text }, shown: { text, from: 'ear1' }, facts };
+  return { id, side, n: Number(n), rev: 3, state: 'clear', start_ms, end_ms: start_ms + 2000, lang: 'en', ears: 2, ...said };
+}
+
+/** The rules `check` refuses with, each once. */
+function rulesOf(check) {
+  const rules = new Set();
+  check((rule) => rules.add(rule));
+  return [...rules];
+}
+
+describe('check of a line', () => {
+  const record = (line) => rulesOf((refuse) => checkRecord(line, refuse));
+
+  test('a place may say the value of its reading in other words, and never another value', () => {
+    const line = (heard, text = '15%') => {
+      const one = heardTwice('them-3', 5000, `We pay {percent:${heard}} first.`, { percent: { value: 15 } });
+      one.facts[0].readings[0].text = text;
+      return one;
+    };
+    for (const heard of ['15%', 'fifteen percent', '١٥٪', 'خمسة عشر بالمئة', 'پندرہ فیصد']) assert.deepEqual(record(line(heard)), [], heard);
+    for (const heard of ['50%', 'fifty percent', 'خمسون بالمئة', 'fifteen riyals', 'fifteen or fifty percent']) assert.deepEqual(record(line(heard)), ['covers'], heard);
+    assert.deepEqual(record(line('fifteen percent', '50%')), ['readings'], 'a question would show another number');
+  });
+
+  test('while a fact is in doubt its value is the one that stands in the text', () => {
+    const { line } = sample('fact.checking').data;
+    const [fact] = line.facts;
+    assert.deepEqual(record(line), []);
+    for (const state of ['held', 'checking', 'not_checked']) {
+      line.state = fact.state = state;
+      fact.value = 9000;
+      assert.deepEqual(record(line), ['covers'], `${state}: the text says 7,000`);
+      fact.value = 7000;
+      assert.deepEqual(record(line), [], state);
+    }
+    assert.deepEqual(record(sample('kinds/not').data.line), [], 'a "not" that no text says is named in missing');
+  });
+
+  test('an open question shows both readings, in the words and in the translation', () => {
+    for (const [name, one, other] of [
+      ['fact.ask', ['fifteen percent or fifty percent?', 'fifteen percent'], ['15% أو 50%؟', '15%']],
+      ['fact.ask-price-or-time', ['five riyals or five AM?', 'five riyals'], ['بخمسة ريالات أو الخامسة صباحًا؟', 'بستة ريالات']],
+    ]) {
+      const { line } = sample(name).data;
+      assert.deepEqual(record(line), [], name);
+      for (const [part, field, [both, single]] of [[line.shown, 'in_shown', one], [line.translation, 'in_translation', other]]) {
+        const { text } = part;
+        const place = line.facts[0][field];
+        part.text = text.replace(both, single);
+        line.facts[0][field] = [place[0], place[0] + single.length];
+        assert.ok(record(line).includes('question'), `${name}: ${field}`);
+        part.text = text;
+        line.facts[0][field] = place;
+      }
+    }
+  });
+
+  test('when two ears hear two values the fact is never clear in silence', () => {
+    // Ear 1 heard 15% and ear 2 heard 50%, one ear each.
+    const final = heardTwice('them-3', 5000, 'We pay {percent:15%} first.', { percent: { value: 15 } });
+    Object.assign(final, { state: 'held', ears: 1, rev: 1 });
+    Object.assign(final.facts[0], { state: 'held', ears: 1, readings: [{ value: 15, text: '15%', ears: 1 }] });
+    const next = (from, state, more = {}) => {
+      const line = { ...structuredClone(from), state, ears: 2, rev: from.rev + 1 };
+      Object.assign(line.facts[0], { state, readings: [{ value: 15, text: '15%', ears: 1 }, { value: 50, text: '50%', ears: 1 }], ...more });
+      return line;
+    };
+    const step = (type, before, line, data = {}) =>
+      rulesOf((refuse) => checkStep({ type, data: { line, ...(type.startsWith('fact.') && { fact_id: 'them-3/f1' }), ...data }, before, final, highest: 1 }, refuse));
+
+    assert.deepEqual(step('line.settled', final, next(final, 'clear'), { changed: false }), ['doubt'], 'at line.settled');
+    const held = { ...structuredClone(final), ears: 1, rev: 2 };
+    assert.deepEqual(step('fact.clear', held, next(held, 'clear'), { changed: false, by: 'ear2' }), ['doubt'], 'when ear 2 is late');
+    const clear = heardTwice('them-3', 5000, 'We pay {percent:15%} first.', { percent: { value: 15 } });
+    assert.deepEqual(step('line.translation', { ...clear, translation: undefined }, next(clear, 'clear', { ears: 2, readings: [clear.facts[0].readings[0], { value: 50, text: '50%', ears: 1 }] })), ['doubt'], 'and later');
+
+    const settled = next(final, 'checking');
+    assert.deepEqual(step('line.settled', final, settled, { changed: false }), []);
+    const checking = next(settled, 'checking', { tries: 1 });
+    assert.deepEqual(step('fact.checking', settled, checking, { by: 'ears' }), []);
+    const answer = next(checking, 'clear', { tries: 1, ears: 2, readings: [{ value: 15, text: '15%', ears: 2 }, { value: 50, text: '50%', ears: 1 }] });
+    assert.deepEqual(step('fact.clear', checking, answer, { changed: false, by: 'listen_again' }), [], 'the good way');
+  });
+
+  test('when our user taps Listen again and nobody hears more, the fact is not checked again, and only then', () => {
+    const [{ line: before }, { line: after }] = ['fact.not_checked', 'fact.not_checked-after-listen-again'].map((name) => sample(name).data);
+    const as = (state, fact) => ({ ...after, state, facts: [{ ...after.facts[0], state, ...fact }] });
+    const step = (type, from, line, by) => rulesOf((refuse) => checkStep({ type, data: { line, fact_id: 'them-31/f1', by }, before: from, highest: 1 }, refuse));
+    const [heard] = after.facts[0].readings;
+    assert.deepEqual(step('fact.checking', before, as('checking'), 'user'), []);
+    assert.deepEqual(step('fact.not_checked', as('checking'), after), []);
+    const other = { ...heard, value: 50_000, text: '50,000 درہم' };
+    assert.deepEqual(step('fact.not_checked', as('checking'), as('not_checked', { readings: [heard, other] })), ['fact-state'], 'another value');
+    assert.deepEqual(step('fact.not_checked', as('checking'), as('not_checked', { ears: 2, readings: [{ ...heard, ears: 2 }] })), ['fact-state'], 'the same value');
+  });
+});
+
+describe('check of cards and the deal', () => {
+  const topic = { id: 't-website', names: { en: 'Website', ar: 'الموقع', ur: 'ویب سائٹ' } };
+  const riyals = (value) => ({ kind: 'amount', value, unit: 'SAR' });
+  /** The cards of a call in which these lines were said, on Monday 11 January 2027 in Riyadh. */
+  function cardsAfter(...lines) {
+    const broke = new Set();
+    const cards = new Cards(new Map(lines.map((line) => [line.id, { line, phase: 'settled' }])), (rule) => broke.add(rule));
+    const wall = '2027-01-11T23:30:00+03:00';
+    return { broke, cards, open: (card) => (cards.open(card, wall), [...broke]), agree: (state, items, more) => cards.agree({ state, items, ...more }) };
+  }
+  const proofOf = ({ id, side, start_ms, end_ms, shown }) => ({ kind: 'this_call', line_id: id, start_ms, end_ms, said_by: side, quote: shown.text, quote_lang: 'en' });
+  const earlier = sample('agreed.changed').data.items[0].deal.proof;
+
+  test('the agreed value on a card is the deal of its topic', () => {
+    const line = heardTwice('them-5', 20_000, 'So {amount:4,000 riyals} for all.', { amount: { value: 4000, unit: 'riyal' } });
+    const card = (agreed, of = topic) => ({
+      id: 'card-1', check: 1, level: 'amber', title_key: 'check.price_changed', topic: of, vars: { agreed: riyals(agreed), now: riyals(4000) }, proof: earlier,
+      why: { line_id: 'them-5', fact_id: 'them-5/f1' }, since_ms: 23_000,
+    });
+    const deal = [{ id: 'ag-1', version: 1, topic, deal: { value: riyals(5000), proof: earlier } }];
+    for (const [items, one, rules] of [
+      [deal, card(5000), []],
+      [deal, card(6000), ['card']],
+      [deal, card(5000, { ...topic, id: 't-app' }), ['card']],
+      [[{ ...deal[0], deal: undefined }], card(5000), ['card']],
+      [[], card(5000), ['card']],
+    ]) {
+      const { open, agree } = cardsAfter(line);
+      agree('draft', items);
+      assert.deepEqual(open(one), rules, JSON.stringify([items.length, one.vars.agreed, one.topic.id]));
+    }
+  });
+
+  test('the date on a card is the day that was said', () => {
+    const { card } = sample('cards/4-day-off').data;
+    const day = (date, words, values) => {
+      const line = heardTwice('them-196', 20_000, words, values);
+      const about = { ...card, vars: { date, country: 'SA', reason: 'holiday' }, proof: [{ ...card.proof[0], date }], why: { line_id: line.id, fact_id: `${line.id}/f1` } };
+      return cardsAfter(line).open(about);
+    };
+    const [fifteenth, friday] = [{ date: { value: { day: 15, month: 1 } } }, { weekday: { value: 'friday' } }];
+    assert.deepEqual(day('2027-01-15', 'We start on {date:15 January}.', fifteenth), []);
+    assert.deepEqual(day('2027-02-15', 'We start on {date:15 January}.', fifteenth), ['card']);
+    assert.deepEqual(day('2027-01-16', 'We start on {date:15 January}.', fifteenth), ['card']);
+    assert.deepEqual(day('2027-01-15', 'We start on {weekday:Friday}.', friday), []);
+    assert.deepEqual(day('2027-01-14', 'We start on {weekday:Friday}.', friday), ['card']);
+    assert.deepEqual(day('2027-01-25', 'We start in {duration:two weeks}.', { duration: { value: 2, unit: 'week' } }), []);
+    assert.deepEqual(day('2027-01-24', 'We start in {duration:two weeks}.', { duration: { value: 2, unit: 'week' } }), ['card']);
+
+    const line = heardTwice('them-196', 20_000, 'We start on {weekday:Friday}.', friday);
+    const about = { ...card, vars: { date: '2027-01-15', country: 'SA', reason: 'weekend' }, why: { line_id: line.id, fact_id: `${line.id}/f1` } };
+    assert.deepEqual(cardsAfter(line).open(about), ['card'], 'its proof is about 22 February');
+  });
+
+  test('the week on a card is Monday to Sunday, and a day is good when both sides work on it', () => {
+    const { card } = sample('cards/4-day-off').data;
+    const line = heardTwice('them-196', 20_000, 'We start on {date:22 February}.', { date: { value: { day: 22, month: 2 } } });
+    /** The rules the card breaks with these `vars`, one version of it after the other. Riyadh and London are on the phone. */
+    const broke = (...versions) => {
+      const { cards, open } = cardsAfter(line);
+      cards.sides = sample('call.state').data.sides;
+      return versions.map((vars) => open({ ...card, vars: { ...card.vars, ...vars }, why: { line_id: line.id, fact_id: `${line.id}/f1` } })).at(-1);
+    };
+    const week = (from, ...off) => [0, 1, 2, 3, 4, 5, 6].map((i) => ({ date: `2027-02-${from + i}`, off: off.includes(from + i) }));
+    assert.deepEqual(card.vars.days, week(22, 22, 26, 27, 28));
+    assert.deepEqual(broke({}, { better: '2027-02-24' }), [], 'our user takes Wednesday');
+    assert.deepEqual(broke({}, { better: '2027-02-26' }), ['card'], 'a Friday');
+    assert.deepEqual(broke({}, { better: '2027-03-01' }), ['card'], 'a day of the next week');
+    assert.deepEqual(broke({ better: '2027-03-01' }), [], 'the first card may offer it');
+    assert.deepEqual(broke({ better: '2027-02-21', days: undefined }), ['card'], 'Sunday is good in Riyadh and not in London');
+    assert.deepEqual(broke({ better: card.vars.date }), ['card'], 'the day itself');
+    assert.deepEqual(broke({ days: week(22, 22, 26, 27) }), ['card'], 'Sunday stands as a good day');
+    assert.deepEqual(broke({ days: week(22, 26, 27, 28) }), ['card'], 'the holiday stands as a good day');
+    assert.deepEqual(broke({ days: week(21, 21, 22, 26, 27) }), ['card'], 'a week that starts on Sunday');
+    assert.deepEqual(broke({ reason: 'weekend', holiday: undefined }), ['card'], 'Monday is no weekend');
+
+    for (const name of ['4-day-off', '4-day-off-expected']) {
+      const { cards, open } = cardsAfter();
+      cards.sides = sample('call.state').data.sides;
+      assert.deepEqual(open(sample(`cards/${name}`).data.card), ['used'], `${name}: only its line is not there`);
+    }
+  });
+
+  test('"What did I miss?" stands on what was said in the last minute', () => {
+    const said = [
+      heardTwice('them-4', 38_000, 'We are ready on Sunday.'),
+      heardTwice('me-5', 41_000, 'We {not:cannot} pay before that.', { not: { value: 'not' } }),
+      heardTwice('them-5', 44_000, 'The first payment is {percent:15%}.', { percent: { value: 15 } }),
+      { ...heardTwice('both-1', 47_000, 'Good morning.'), side: 'both' },
+    ];
+    /** `ids`: the lines of the points; `doubt`: a line with a fact that is open. */
+    const missed = (ids, { at_ms = 60_000, why = ids.at(-1), text = 'They want 15% first.', doubt } = {}) => {
+      const lines = said.map((line) => (line.id === doubt ? { ...line, facts: [{ ...line.facts[0], state: 'checking' }] } : line));
+      const { broke, cards } = cardsAfter(...lines);
+      cards.say({ id: 'say-1', purpose: 'missed', lang: 'en', points: ids.map((line_id) => ({ line_id, text })), why: { line_id: why } }, at_ms);
+      return [...broke];
+    };
+    assert.deepEqual(missed(['them-4', 'me-5', 'them-5']), []);
+    assert.deepEqual(missed(['them-4', 'them-5'], { at_ms: 100_000 }), [], 'them-4 ended at 40.0 s');
+    assert.deepEqual(missed(['them-4', 'them-5'], { at_ms: 100_001 }), ['missed'], 'a line that is too old');
+    assert.deepEqual(missed(['me-5', 'them-4']), ['missed'], 'not in their order');
+    assert.deepEqual(missed(['them-4', 'me-5'], { why: 'them-4' }), ['missed'], 'the why is not the newest');
+    assert.deepEqual(missed(['both-1']), ['used'], 'everybody on one microphone');
+    assert.deepEqual(missed(['them-99']), ['used'], 'no such line');
+    assert.deepEqual(missed(['me-5'], { doubt: 'me-5', text: 'They pay before that.' }), ['used'], 'nobody knows whether there is a "not"');
+    assert.deepEqual(missed(['them-5'], { doubt: 'them-5' }), ['used'], 'a percent that is in doubt');
+    assert.deepEqual(missed(['them-5'], { doubt: 'them-5', text: 'They talk about the first payment.' }), []);
+  });
+
+  test('a deal both said yes to again is a new version with its own proof, also when the value is the same', () => {
+    const read = heardTwice('me-9', 30_000, 'So {amount:5,000 riyals} for the website?', { amount: { value: 5000, unit: 'riyal' } });
+    const yes = heardTwice('them-12', 33_000, '{yesno:Yes}, that is right.', { yesno: { value: 'yes' } });
+    const old = { id: 'ag-1', version: 1, topic, deal: { value: riyals(5000), proof: earlier } };
+    const offer = (state) => ({ ...old, offer: { value: riyals(5000), by: 'me', state, proof: [proofOf(read)] } });
+    const agreed = (item) => {
+      const { broke, agree } = cardsAfter(read, yes);
+      agree('draft', [old]);
+      agree('draft', [offer('proposed')]);
+      agree('reading_back', [offer('read_back')]);
+      agree('waiting_them', [offer('yes_me')]);
+      agree('agreed', [item], { agreed_at: '2027-01-11T23:29:00+03:00' });
+      return [...broke];
+    };
+    const deal = { value: riyals(5000), proof: [proofOf(read), proofOf(yes)] };
+    assert.deepEqual(agreed({ ...old, version: 2, deal }), []);
+    assert.deepEqual(agreed({ ...old, deal }), ['agreed'], 'no new version');
+    assert.deepEqual(agreed(old), ['agreed'], 'nothing new at all');
+    assert.deepEqual(agreed({ ...old, version: 2, deal: { ...deal, proof: [proofOf(read)] } }), ['agreed'], 'no yes');
+    assert.deepEqual(agreed({ ...old, version: 2, deal: { value: riyals(6000), proof: deal.proof } }), ['agreed'], 'another value than the one that was read');
+  });
+
+  test('our user says by hand that they said yes only while ear 2 is off and the deal waits for it', () => {
+    const read = heardTwice('me-9', 30_000, 'So {amount:5,000 riyals} for the website?', { amount: { value: 5000, unit: 'riyal' } });
+    const yes = heardTwice('them-12', 33_000, '{yesno:Yes}, that is right.', { yesno: { value: 'yes' } });
+    const by = (said_by) => ({ kind: 'user', text: 'Yes', at: '2027-01-11T23:29:00+03:00', said_by });
+    const agreed = (proof, { checks = 'paused', from = 'waiting_them' } = {}) => {
+      const { broke, cards, agree } = cardsAfter(read, yes);
+      cards.checks = checks;
+      const offer = (state) => [{ id: 'ag-1', version: 0, topic, offer: { value: riyals(5000), by: 'me', state, proof: [proofOf(read)] } }];
+      agree('draft', offer('proposed'));
+      agree('reading_back', offer('read_back'));
+      if (from !== 'reading_back') agree(from, offer('yes_me'));
+      agree('agreed', [{ id: 'ag-1', version: 1, topic, deal: { value: riyals(5000), proof: [proofOf(read), ...proof] } }], { agreed_at: '2027-01-11T23:29:00+03:00' });
+      return [...broke];
+    };
+    assert.deepEqual(agreed([by('them')]), []);
+    assert.deepEqual(agreed([by('me'), by('them')], { checks: 'off' }), []);
+    assert.deepEqual(agreed([by('them')], { checks: 'on' }), ['agreed'], 'ear 2 is on');
+    assert.deepEqual(agreed([by('them')], { from: 'reading_back' }), ['agreed'], 'nobody waited for it');
+    assert.deepEqual(agreed([by('them'), proofOf(yes)]), ['agreed'], 'by hand and heard by two ears');
+    assert.deepEqual(agreed([by('me')]), ['agreed'], 'only our own yes');
+    assert.deepEqual(agreed([by(undefined)]), ['agreed'], 'a proof from before 1.3.0 is our own yes');
+    assert.deepEqual(agreed([proofOf(yes)], { from: 'waiting_me' }), ['agreed'], 'nobody sends waiting_me yet');
+  });
+});
+
+describe('made calls', () => {
+  /** A few minutes of each, so the breaks of the long one are in it. */
+  const short = { 'three-hours': 4, 'fast-speaker': 0.5 };
+
+  test('each is a good call, and names no field the contract does not know', () => {
+    for (const name of Object.keys(MADE)) {
+      const { errors, messages } = checkCall(makeCall(name, { minutes: short[name] }), { strict: true });
+      assert.deepEqual(errors, [], name);
+      assert.ok(messages > 300, `${name} has ${messages} messages`);
+    }
+  });
+
+  test('the same seed gives the same bytes, and another seed another call', () => {
+    for (const name of Object.keys(MADE)) {
+      const make = (seed) => makeCall(name, { seed, minutes: short[name] });
+      assert.ok(make(7).equals(make(7)), name);
+      assert.notDeepEqual(rowsOf(make(7)).slice(1).map(({ at_ms }) => at_ms), rowsOf(make(8)).slice(1).map(({ at_ms }) => at_ms), name);
+    }
+  });
+
+  test('when everything goes wrong, every message, state and reason comes', () => {
+    const rows = rowsOf(makeCall('all-wrong')).slice(1);
+    const all = (values) => [...new Set(values)].sort();
+    const reasons = (...types) => all(rows.filter(({ type }) => types.includes(type)).map(({ data }) => data.reason));
+    assert.deepEqual(all(rows.map(({ type }) => type)), firstColumn('| Type | When |').filter((type) => type !== 'call.snapshot').sort());
+    assert.deepEqual(all(rows.map(({ data }) => data.line?.state)).filter(Boolean), firstColumn('| State | Meaning |').sort());
+    assert.deepEqual(reasons('check.gone'), [...SCHEMA.$defs.goneReason.enum].sort());
+    assert.deepEqual(reasons('line.gone'), ['echo', 'empty']);
+    assert.deepEqual(all(rows.map(({ data }) => data.by)).filter(Boolean), ['answer', 'ear2', 'ears', 'listen_again', 'tap', 'user']);
+    assert.ok(rows.some(({ data }) => data.line?.side === 'both') && rows.some(({ wait_ms }) => wait_ms > 40_000));
+
+    assert.deepEqual(all(rows.map(({ data }) => data.purpose)).filter(Boolean), ['missed', 'read_back', 'reply']);
+    const better = rows.map(({ data }) => data.card).filter((card) => card?.check === 4).map(({ id, vars }) => `${id} ${vars.better}`);
+    assert.deepEqual(better, ['card-7 2027-01-14', 'card-7 2027-01-13'], 'our user takes another day');
+    const deals = rows.filter(({ type }) => type === 'agreed.changed').map(({ data: { state, items } }) => ({ state, proof: items.flatMap(({ deal }) => deal?.proof ?? []) }));
+    assert.ok(deals.some(({ state }, i) => state === 'reading_back' && deals[i + 1].state === 'draft'), 'a read back is stopped');
+    assert.ok(deals.some(({ proof }) => proof.some(({ kind, said_by }) => kind === 'user' && said_by === 'them')), 'their yes is given by hand');
+  });
+});
+
+/** What a reader knows after these messages, none of which may be missing. */
+function reads(messages, reader = new Reader()) {
+  for (const { text } of messages) assert.notEqual(reader.take(JSON.parse(text)), 'missing');
+  return reader;
+}
+
+describe('saved calls', () => {
+  const CALLS = new URL('madad-pretend-call/calls/', import.meta.url);
+  const names = readdirSync(CALLS).filter((file) => file.endsWith('.jsonl')).map((file) => file.replace('.jsonl', ''));
+
+  test('each is a good call, and a reader knows at its end what stands beside it', () => {
+    assert.deepEqual(names.sort(), ['story-ar', 'story-en', 'story-ur']);
+    for (const name of names) {
+      const call = readFileSync(new URL(`${name}.jsonl`, CALLS));
+      const { name: called, errors } = checkCall(call, { strict: true });
+      assert.deepEqual([called, errors], [name, []]);
+      assert.equal(String(reads(readCall(call))), readFileSync(new URL(`${name}.end.json`, CALLS), 'utf8'), name);
+    }
+  });
+});
+
+describe('a reader that comes late', () => {
+  const messages = readCall(makeCall('all-wrong'));
+  const whole = String(reads(messages));
+
+  test('ends with exactly the same as one that was there from the start, wherever it comes in', () => {
+    for (let now = 1; now <= messages.length; now += 8) {
+      assert.equal(String(reads(answer(messages, { now }))), whole, `with a snapshot at ${now}`);
+    }
+  });
+
+  test('gets what it missed after a lost connection: the messages, or after two minutes a snapshot', () => {
+    const kinds = new Set();
+    for (const [had, now] of [[1, 9], [60, 61], [100, 180], [150, 400], [200, 200], [250, 421], [420, 421]]) {
+      const got = answer(messages, { from: had + 1, now });
+      kinds.add(JSON.parse(got[0]?.text ?? '{}').type === 'call.snapshot');
+      assert.equal(String(reads(got, reads(messages.slice(0, had)))), whole, `it had ${had} and came back at ${now}`);
+    }
+    assert.equal(kinds.size, 2, 'both ways');
+  });
+
+  test('gets a long call in parts that are not too large, the newest lines first, or only as many lines as it wants', () => {
+    const long = readCall(makeCall('three-hours', { minutes: 25 }));
+    const now = long.length - 40;
+    const parts = answer(long, { now }).map(({ text }) => text).filter((text) => text.includes('"call.snapshot"'));
+    assert.ok(parts.length > 2, `${parts.length} parts`);
+    assert.ok(parts.every((part) => Buffer.byteLength(part) <= 64 * 1024));
+    const starts = parts.slice(1).map((part) => JSON.parse(part).data.lines.map(({ start_ms }) => start_ms));
+    assert.deepEqual(starts.flat(), starts.flat().toSorted((a, b) => b - a));
+
+    const all = reads(long);
+    assert.equal(String(reads(answer(long, { now }))), String(all));
+    const some = reads(answer(long, { now, lines: 10 }));
+    assert.ok(some.lines.size >= 10 && some.lines.size < 30, `${some.lines.size} lines`);
+    for (const [id, line] of some.lines) assert.deepEqual(line, all.lines.get(id));
+    assert.deepEqual([some.last, some.state, some.agreed], [all.last, all.state, all.agreed]);
+  });
+
+  test('gets the lines of a "What did I miss?" that is open, however few it wants', () => {
+    const now = messages.findIndex(({ text }) => JSON.parse(text).data.purpose === 'missed') + 2;
+    const { sentence, lines } = reads(answer(messages, { now, lines: 1 }).slice(0, 1));
+    assert.equal(sentence.points.length, 3);
+    assert.deepEqual(sentence.points.filter(({ line_id }) => !lines.has(line_id)), []);
+  });
+
+  test('keeps one record of each line, however many messages come', () => {
+    const lines = new Set(messages.map(({ text }) => JSON.parse(text).data.line?.id).filter(Boolean));
+    const gone = messages.filter(({ text }) => JSON.parse(text).type === 'line.gone').length;
+    assert.equal(reads(messages).lines.size, lines.size - gone);
+  });
+});
+
+describe('every rule', () => {
+  const wrong = rowsOf(makeCall('all-wrong'));
+  /** The rules the call breaks after `change`, which may give other rows. Then the messages are numbered again. */
+  function after(change) {
+    const rows = structuredClone(wrong);
+    const other = change(rows);
+    return broken((Array.isArray(other) ? other : rows).map((row, i) => (i === 0 ? row : { ...row, seq: i })));
+  }
+  /** What a message of this type says; the first one that fits, or the last one. */
+  const all = (rows, type, fits = () => true) => rows.filter((row) => row.type === type && fits(row.data)).map(({ data }) => data);
+  const first = (...asked) => all(...asked)[0] ?? assert.fail(`no ${asked[1]} fits`);
+  const last = (...asked) => all(...asked).at(-1) ?? assert.fail(`no ${asked[1]} fits`);
+  /** All messages about one line, and the line in the newest of them. */
+  const about = (rows, id) => rows.filter(({ data }) => data?.line?.id === id).map(({ data }) => data);
+  const newest = (rows, id) => about(rows, id).at(-1).line;
+  const remove = (rows, data) => rows.splice(rows.findIndex((row) => row.data === data), 1)[0];
+
+  // A line of our user without a fact, whose translation came late enough to be a message of its own.
+  const plain = last(wrong, 'line.translation', ({ line }) => line.side === 'me' && line.facts.length === 0).line.id;
+  // A line whose price was heard again: "The full price is 50,000 riyals with delivery."
+  const price = first(wrong, 'fact.clear', ({ by, line }) => by === 'listen_again' && line.facts[0].kind === 'amount').line.id;
+  const range = first(wrong, 'line.settled', ({ line }) => line.facts[0]?.range).line.id;
+  // The question nobody answers: what stands in the text is changed from both readings to one.
+  const onlyOne = ({ line: { shown, facts: [fact] } }) => {
+    const { in_shown: [from, to], readings: [{ text }] } = fact;
+    shown.text = shown.text.slice(0, from) + text + shown.text.slice(to);
+    fact.in_shown = [from, from + text.length];
+  };
+
+  const CASES = {
+    'line-id': (rows) => about(rows, plain).forEach(({ line }) => (line.n -= 1)),
+    rev: (rows) => about(rows, plain).slice(1).forEach(({ line }) => (line.rev += 1)),
+    order: (rows) => {
+      const again = rows.find(({ data }) => data === about(rows, plain).at(-1));
+      again.type = 'line.settled';
+      again.data.changed = false;
+    },
+    ends: (rows) => void remove(rows, about(rows, plain).at(-1)),
+    times: (rows) => (newest(rows, plain).end_ms -= 10),
+    length: (rows) => about(rows, plain).forEach(({ line }) => (line.start_ms -= 20_000)),
+    echo: (rows) => about(rows, plain).filter(({ line }) => line.heard).forEach(({ line }) => (line.echo = true)),
+    heard: (rows) => (newest(rows, plain).heard.text += ' x'),
+    words: (rows) => (newest(rows, plain).shown.text += ' x'),
+    changed: (rows) => (first(rows, 'line.settled').changed = true),
+    stable: (rows) => {
+      const words = all(rows, 'line.words', ({ line }) => line.id === plain);
+      words[words.findIndex(({ line }) => line.shown.stable > 0) + 1].line.shown.stable = 0;
+    },
+    translation: (rows) => all(rows, 'line.translation').forEach(({ line }) => delete line.translation.doubt),
+    'line-state': (rows) => (newest(rows, price).state = 'held'),
+    place: (rows) => (newest(rows, price).facts[0].in_shown[1] -= 1),
+    covers: (rows) => {
+      const { shown, facts: [{ in_shown }] } = newest(rows, price);
+      in_shown[1] = shown.text.indexOf(' ', in_shown[1] + 1);
+    },
+    'fact-list': (rows) => JSON.parse(JSON.stringify(rows).replaceAll(`"${price}/f1"`, `"${price}/f2"`)),
+    readings: (rows) => {
+      const messages = about(rows, price);
+      const clear = messages.findIndex(({ line }) => line.state === 'clear');
+      for (const { line: { facts: [{ readings }] } } of messages.slice(clear)) readings.push({ ...readings[1], ears: 1 });
+    },
+    ears: (rows) => (newest(rows, price).facts[0].ears += 1),
+    tries: (rows) => {
+      const [fact] = newest(rows, price).facts;
+      fact.tries = (fact.tries + 1) % 3;
+    },
+    partners: (rows) => about(rows, range).filter(({ line }) => line.end_ms).forEach(({ line }) => (line.facts[1].range.end = 'low')),
+    'fact-state': (rows) => (first(rows, 'fact.clear', ({ by }) => by === 'answer').by = 'listen_again'),
+    doubt: (rows) => {
+      const messages = about(rows, range);
+      const clear = messages.findIndex(({ by }) => by === 'ear2');
+      for (const { line } of messages.slice(clear)) line.facts[0].readings.push({ ...line.facts[0].readings[0], value: 99, text: '99', ears: 1 });
+    },
+    question: (rows) => {
+      const { id } = last(rows, 'fact.ask', ({ line }) => about(rows, line.id).at(-1).line.state === 'ask').line;
+      about(rows, id).filter(({ line }) => line.state === 'ask').forEach(onlyOne);
+    },
+    'late-doubt': (rows) => all(rows, 'fact.checking').forEach((data) => (data.by = 'ears')),
+    answer: (rows) => (first(rows, 'fact.clear', ({ by }) => by === 'tap').by = 'answer'),
+    'one-card': (rows) => void remove(rows, first(rows, 'check.gone', ({ reason }) => reason === 'replaced')),
+    say: (rows) => JSON.parse(JSON.stringify(rows).replaceAll('"say-2"', '"say-1"')),
+    missed: (rows) => {
+      const { why, points } = first(rows, 'say.text', ({ purpose }) => purpose === 'missed');
+      why.line_id = points[0].line_id;
+    },
+    used: (rows) => {
+      const { line, fact_id } = first(rows, 'fact.not_checked');
+      first(rows, 'check.card', ({ card }) => card.check === 4).card.why = { line_id: line.id, fact_id };
+    },
+    proof: (rows) => (first(rows, 'check.card', ({ card }) => card.check === 9).card.proof[0].quote = 'Nobody said this.'),
+    card: (rows) => (first(rows, 'check.card').card.vars.now.value += 1),
+    withdrawn: (rows) => {
+      const gone = remove(rows, first(rows, 'check.gone', ({ reason }) => reason === 'fact_changed'));
+      rows.splice(rows.findIndex(({ type, at_ms }) => type === 'fact.checking' && at_ms === gone.at_ms) + 1, 0, gone);
+    },
+    private: (rows) => (all(rows, 'say.text')[1].text += ' I can pay 40,000 riyals.'),
+    file: (rows) => (first(rows, 'check.card').card.file_id = 'p_somebody_else'),
+    agreed: (rows) => (first(rows, 'agreed.changed', ({ state }) => state === 'agreed').items[0].version -= 1),
+  };
+  for (const [rule, change] of Object.entries(CASES)) test(rule, () => assert.deepEqual(after(change), [rule]));
+
+  test('what was missed goes before one of its lines is doubted', () => {
+    const { id } = first(wrong, 'say.text', ({ purpose }) => purpose === 'missed');
+    assert.deepEqual(after((rows) => void remove(rows, first(rows, 'say.gone', (data) => data.id === id))), ['withdrawn']);
+  });
+
+  /** The rules a small call breaks: a script in the recording app of the made calls. */
+  function small(script, change = () => {}) {
+    const app = new App('small', 'A small call', 1, { sides: SIDES });
+    const rows = rowsOf(app.run((function* () {
+      app.change({ state: 'live' });
+      yield 500;
+      yield* script(app);
+      app.finish();
+    })()));
+    change(rows);
+    return broken(rows);
+  }
+
+  test('one-moving', () => {
+    const together = (wait) => small(function* (app) {
+      const line = app.line({ side: 'them', sentence: SENTENCES[0] }).speak().settle();
+      yield wait ? line.finalAt : app.time + 300;
+      app.line({ side: 'them', sentence: SENTENCES[1] }).speak().settle();
+      yield app.time + 6000;
+    });
+    assert.deepEqual(together(true), []);
+    assert.deepEqual(together(false), ['one-moving']);
+  });
+
+  test('pace', () => {
+    const quick = (change) => small(function* (app) {
+      yield app.line({ side: 'them', sentence: SENTENCES[8] }).speak({ fast: true }).settle().settledAt + 3000;
+    }, change);
+    assert.deepEqual(quick(), []);
+    assert.deepEqual(quick((rows) => (rows.filter(({ type }) => type === 'line.words')[10].at_ms -= 1)), ['pace'], 'eleven in 999 ms');
+  });
+
+  test('limit', () => {
+    const settle = (after) => small(function* (app) {
+      yield app.line({ side: 'me', sentence: the('code'), heard: { code: [{ value: '4471', said: { en: '4471', ar: '4471' } }] } }).speak().settle({ after }).settledAt + 3000;
+    });
+    assert.deepEqual(settle(600), []);
+    assert.deepEqual(settle(1500), ['limit']);
+  });
+
+  test('no rule is without a case that breaks it alone', () => {
+    assert.deepEqual(Object.keys(RULES).filter((rule) => !provenAlone.has(rule)), []);
+  });
+});
+
+describe('numbers and days in words', () => {
+  test('the same number in digits and in words, in three languages', () => {
+    for (const [fact, same, another] of [
+      [{ kind: 'amount', value: 15_000, unit: 'riyal' }, ['15,000 riyals', '15k', 'fifteen thousand riyals', 'خمسة عشر ألف ريال', '١٥٬٠٠٠ ريال', 'پندرہ ہزار ریال'], ['50,000 riyals', 'fifty thousand', 'خمسون ألف ريال']],
+      [{ kind: 'amount', value: 125, unit: 'riyal' }, ['one hundred twenty-five riyals', 'مئة وخمسة وعشرون ريالًا', 'ایک سو پچیس ریال'], ['152 riyals']],
+      [{ kind: 'percent', value: 30 }, ['30%', 'thirty per cent', 'ثلاثين في المئة', 'تیس فیصد'], ['13%', 'thirteen percent', 'تیرہ فیصد']],
+      [{ kind: 'time', value: { min: 590 } }, ['9:50', 'nine fifty', '٩:٥٠'], ['9:15', 'nine fifteen']],
+      [{ kind: 'time', value: { min: 660 } }, ['11 AM', 'الحادية عشرة', 'گیارہ بجے'], ['العاشرة', 'one o’clock']],
+      [{ kind: 'date', value: { day: 13, month: 1 } }, ['13 January', 'the thirteenth of January 13'], ['30 January', 'تیس جنوری']],
+    ]) {
+      for (const words of same) assert.deepEqual([saysAnother(fact, words), countSaid([fact], `Now 7 or ${words}?`)], [false, 1], words);
+      for (const words of another) assert.deepEqual([saysAnother(fact, words), saysTheSame(fact, words)], [true, false], words);
+    }
+    assert.equal(saysTheSame({ kind: 'amount', value: 15, unit: 'riyal' }, '15 dollars'), false, 'another unit');
+    const [thirteen, thirty] = [13, 30].map((value) => ({ kind: 'percent', value }));
+    for (const [readings, words, count] of [
+      [[thirteen, thirty], '13% or 30%?', 2],
+      [[thirteen, thirty], 'thirteen or thirty percent?', 2],
+      [[thirteen, thirty], 'ثلاثة عشر أم ثلاثون بالمئة؟', 2],
+      [[thirteen, thirty], '13% of 13?', 1],
+      [[thirteen, thirty], 'the first part?', 0],
+      [[{ kind: 'amount', value: 4000 }, { kind: 'amount', value: 5000 }], '4 or 5 thousand?', 2],
+      [[{ kind: 'amount', value: 5 }, { kind: 'time', value: { min: 300 } }], 'five riyals or 5 AM?', 2],
+      [[{ kind: 'amount', value: 5 }, { kind: 'time', value: { min: 300 } }], 'five riyals?', 1],
+      [[{ kind: 'time', value: { min: 315 } }, { kind: 'time', value: { min: 350 } }], '5:15 or five fifty?', 2],
+    ]) assert.equal(countSaid(readings, words), count, words);
+    for (const words of ['نصف مليون', 'half a million', 'ڈیڑھ لاکھ']) assert.equal(countSaid([thirteen], words), 1, `not sure about ${words}`);
+  });
+
+  test('the day somebody said, worked out from the date of the call', () => {
+    const today = '2026-12-30'; // a Wednesday
+    for (const [fact, right, wrong] of [
+      [{ kind: 'date', value: { day: 15 } }, ['2027-01-15'], ['2026-12-15', '2027-01-16']],
+      [{ kind: 'date', value: { day: 1, month: 3, year: 2028 } }, ['2028-03-01'], ['2027-03-01']],
+      [{ kind: 'weekday', value: 'monday' }, ['2027-01-04', '2027-01-11'], ['2027-01-05', '2026-12-28', '2027-01-18']],
+      [{ kind: 'day', value: 'tomorrow' }, ['2026-12-31'], ['2026-12-30', '2027-01-01']],
+      [{ kind: 'day', value: 'kal' }, ['2026-12-31', '2026-12-29'], ['2026-12-30']],
+      [{ kind: 'day', value: 'next week' }, ['2027-01-04'], ['2026-12-30', '2027-01-20']],
+      [{ kind: 'day', value: 'next month' }, ['2027-01-20'], ['2027-02-01', '2026-12-31']],
+      [{ kind: 'month', value: 2 }, ['2027-02-10'], ['2027-03-10']],
+      [{ kind: 'duration', value: 10, unit: 'day' }, ['2027-01-09'], ['2027-01-10']],
+      [{ kind: 'duration', value: 2, unit: 'week', soft: true }, ['2027-01-15'], ['2027-01-20']],
+      [{ kind: 'duration', value: 2, unit: 'month' }, ['2027-02-28'], ['2027-03-01']],
+      [{ kind: 'duration', value: 36, unit: 'hour' }, ['2027-01-01'], ['2027-01-02']],
+      [{ kind: 'event', value: 'eid', unit: 'after' }, ['2027-03-12'], []],
+    ]) {
+      for (const date of right) assert.equal(isTheDay(date, fact, today), true, `${date} ${JSON.stringify(fact)}`);
+      for (const date of wrong) assert.equal(isTheDay(date, fact, today), false, `${date} ${JSON.stringify(fact)}`);
+    }
+    const friday = { kind: 'weekday', value: 'friday' };
+    assert.equal(isTheDay('2027-01-29', friday, today), false);
+    assert.equal(isTheDay('2027-01-29', friday, today, [{ kind: 'date', value: { day: 29 } }]), true, 'Friday the 29th');
+  });
+});
+
+describe('command line', () => {
+  const run = (args, input) => spawnSync(process.execPath, [fileURLToPath(new URL('madad-pretend-call/cli.mjs', import.meta.url)), ...args], { input, encoding: 'utf8' });
+  const call = saved(quietCall());
+
+  test('check says good or what is wrong, play sends every message, state gives what a reader knows', () => {
+    const good = run(['check', '-'], call);
+    assert.deepEqual([good.status, good.stdout, good.stderr], [0, 'good: 4 messages\n', '']);
+    const bad = run(['check', '-'], saved(quietCall([['live', 0], ['before', 0], ['ended', 0]])));
+    assert.deepEqual([bad.status, bad.stderr], [1, 'line 3: call-state: the call goes from live to before\n']);
+    assert.match(bad.stdout, /^refused: 1 mistakes in 3 messages\n {2}call-state: a call starts with call\.state/);
+
+    const [, ...messages] = call.toString().split(/(?<=\n)/);
+    assert.equal(run(['play', '-', '--speed', 'max'], call).stdout, messages.join(''));
+    const { stdout } = run(['state', '-'], call);
+    assert.equal(JSON.parse(stdout).call.state, 'ended');
+    assert.equal(JSON.parse(stdout).seq, 4);
+  });
+
+  test('make writes the same bytes as the generator, and every command knows the calls by their names', async (t) => {
+    assert.equal(run(['make', 'all-wrong', '--seed', '3']).stdout, makeCall('all-wrong', { seed: 3 }).toString());
+    const said = t.mock.method(console, 'log', () => {});
+    for (const name of ['all-wrong', 'story-en']) assert.equal(await main(['check', name]), 0, name);
+    assert.match(said.mock.calls.map(({ arguments: [text] }) => text).join(), /^good: \d+ messages,good: 297 messages$/);
+  });
+
+  test('a wrong command is one text on standard error, and the exit code is 2', async (t) => {
+    const said = t.mock.method(console, 'error', () => {});
+    const file = fileURLToPath(import.meta.url); // a file, and no call
+    for (const [args, text] of [
+      [[], /^usage: [^]*story-ar, story-en, story-ur\n {2}three-hours, fast-speaker, all-wrong /], [['sing', file], /^usage: /], [['check'], /^usage: /],
+      [['check', 'nobody'], /^there is no file and no call named nobody$/], [['check', 'all-wrong', '--seed', 'x'], /^--seed is a whole number from 0, not x$/],
+      [['play', file, '--speed', '0'], /^--speed is a number above 0, or max, not 0$/], [['play', file, '--from', 'x'], /^--from is a whole number from 1, not x$/],
+      [['play', file, '--loud'], /--loud/], [['state', file], /^row 1 is not JSON: this is not a saved call$/],
+    ]) {
+      assert.equal(await main(args), 2, args.join(' '));
+      assert.match(said.mock.calls.at(-1).arguments.join(), text);
+    }
+    assert.equal(said.mock.callCount(), 9, 'one text each');
+  });
+});
+
+/** Messages of a pretend call, 1 ms apart. */
+const numbered = (texts) => texts.map((text, i) => ({ id: i + 1, at: i, text }));
+
+/** What a web socket client gives after the call: its texts and how it was closed. */
+function readWebSocket(url) {
+  return new Promise((resolve, reject) => {
+    const texts = [];
+    const socket = new WebSocket(url);
+    socket.onmessage = (event) => texts.push(event.data);
+    socket.onerror = (event) => reject(event.error ?? new Error(`cannot read ${url}`));
+    socket.onclose = ({ code, wasClean }) => resolve({ texts, code, wasClean });
+  });
+}
+
+/** The events of an event stream: [id, text]. */
+const events = (body) => [...body.matchAll(/^id: (\d+)\ndata: (.*)\n\n/gm)].map(([, id, text]) => [Number(id), text]);
+
+/** A reader that speaks the web socket's own language: sends `bytes` when the call has begun and gives all it got. */
+async function rawReader(port, bytes, path = '/') {
+  const socket = connect(port, '127.0.0.1');
+  const parts = [];
+  socket.on('data', (part) => parts.push(part));
+  socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`);
+  socket.write('Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+  await once(socket, 'data');
+  for (const part of bytes) socket.write(part);
+  await once(socket, 'close');
+  const all = Buffer.concat(parts);
+  const end = all.indexOf('\r\n\r\n') + 4;
+  return { head: all.subarray(0, end).toString(), body: all.subarray(end) };
+}
+
+/** A frame as a reader must send it: masked. */
+function masked(first, payload) {
+  const mask = Buffer.from([7, 11, 13, 17]);
+  const data = Buffer.from(payload);
+  const length = data.length < 126 ? [0x80 | data.length] : [0x80 | 126, data.length >> 8, data.length & 0xff];
+  return Buffer.concat([Buffer.from([first, ...length]), mask, data.map((byte, i) => byte ^ mask[i % 4])]);
+}
+
+describe('player', () => {
+  // The lengths where a web socket writes the length in another form, and letters of more than one byte.
+  const messages = numbered(['', 'a', 'نعم 🙂 ٹھیک ہے', ...[125, 126, 127, 65535, 65536, 200_000].map((n) => 'x'.repeat(n))]);
+  let server;
+  let address;
+
+  before(async () => {
+    server = await serve({ messagesFor: ({ from = 1 }) => messages.filter((m) => m.id >= from), speed: Infinity });
+    address = `127.0.0.1:${server.address().port}`;
+  });
+  after(() => server.close());
+
+  test('a web socket gets every message once and in order, also in the longest form of a frame', async () => {
+    const { texts, code, wasClean } = await readWebSocket(`ws://${address}/`);
+    assert.deepEqual(texts, messages.map((m) => m.text));
+    assert.deepEqual([code, wasClean], [1000, true]);
+  });
+
+  test('an event stream gets the same, each with its seq as the id', async () => {
+    const response = await fetch(`http://${address}/`);
+    assert.equal(response.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+    assert.deepEqual(events(await response.text()), messages.map((m) => [m.id, m.text]));
+  });
+
+  test('a whole call comes in all three ways, every message once and in order', async () => {
+    const call = readCall(makeCall('all-wrong'));
+    const texts = call.map(({ text }) => text);
+    const all = await serve({ messagesFor: (asked) => answer(call, asked), speed: Infinity });
+    const { port } = all.address();
+    assert.deepEqual((await readWebSocket(`ws://127.0.0.1:${port}/`)).texts, texts);
+    assert.deepEqual(events(await (await fetch(`http://127.0.0.1:${port}/`)).text()), texts.map((text, i) => [i + 1, text]));
+    assert.deepEqual((await readWebSocket(`ws://127.0.0.1:${port}/?from=400`)).texts, texts.slice(399));
+    all.close();
+    const out = new PassThrough();
+    const read = out.toArray();
+    await toStream(answer(call), Infinity, out);
+    out.end();
+    assert.equal(Buffer.concat(await read).toString(), `${texts.join('\n')}\n`);
+  });
+
+  test('standard output gets the same, one message on each line, also when its reader is slow', async () => {
+    const out = new PassThrough({ highWaterMark: 16 });
+    const read = out.toArray();
+    await toStream(messages, Infinity, out);
+    out.end();
+    assert.equal(Buffer.concat(await read).toString(), messages.map((m) => `${m.text}\n`).join(''));
+  });
+
+  test('a reader may ask for the messages from any seq, and an event stream that comes back asks by itself', async () => {
+    assert.equal((await readWebSocket(`ws://${address}/?from=8`)).texts.length, 2);
+    assert.deepEqual(events(await (await fetch(`http://${address}/?from=8`)).text()).map(([id]) => id), [8, 9]);
+    const back = (last) => fetch(`http://${address}/?from=1`, { headers: { 'last-event-id': last } });
+    assert.deepEqual(events(await (await back('7')).text()).map(([id]) => id), [8, 9]);
+    assert.equal((await back('9')).status, 204, 'nothing is left, so a browser stops asking');
+  });
+
+  test('a question it cannot answer is refused in both ways of asking', async () => {
+    for (const [path, status] of [['?from=0', 400], ['?from=two', 400], ['?from=1.5', 400], ['?from=', 400], ['call', 404]]) {
+      assert.equal((await fetch(`http://${address}/${path}`)).status, status, path);
+      assert.match((await rawReader(server.address().port, [], `/${path}`)).head, new RegExp(`^HTTP/1.1 ${status} `), path);
+    }
+    assert.equal((await fetch(`http://${address}/`, { method: 'POST' })).status, 405);
+  });
+
+  test('the handshake and the frames are those of RFC 6455', async () => {
+    assert.equal(acceptKey('dGhlIHNhbXBsZSBub25jZQ=='), 's3pPLMBiTxaQ9kYGzzhZRbK+xOo=', 'the example in the RFC');
+    assert.deepEqual([...frame(1, 'Hi')], [0x81, 2, 0x48, 0x69]);
+    assert.deepEqual([...frame(1, 'x'.repeat(126)).subarray(0, 4)], [0x81, 126, 0, 126]);
+    assert.deepEqual([...frame(1, 'x'.repeat(65536)).subarray(0, 10)], [0x81, 127, 0, 0, 0, 0, 0, 1, 0, 0]);
+  });
+});
+
+describe('a reader that speaks', () => {
+  // One message now and one in an hour, so the connection stays open until the reader does something.
+  const waiting = [{ id: 1, at: 0, text: 'now' }, { id: 2, at: 3_600_000, text: 'later' }];
+  let server;
+  let port;
+
+  before(async () => {
+    server = await serve({ messagesFor: () => waiting });
+    port = server.address().port;
+  });
+  after(() => server.close());
+
+  const now = [...frame(1, 'now')];
+  const closed = (code) => [...frame(8, [code >> 8, code & 0xff])];
+
+  test('gets a pong for each ping, and its own close code back; what it says is dropped', async () => {
+    const { head, body } = await rawReader(port, [
+      masked(0x81, 'hello'), masked(0x01, 'in two '), masked(0x89, 'still here?'), masked(0x80, 'parts'), masked(0x82, 'x'.repeat(300)), masked(0x88, [0x0f, 0xa1]),
+    ]);
+    assert.match(head, /^HTTP\/1\.1 101 [\s\S]*\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=\r\n/);
+    assert.deepEqual([...body], [...now, ...frame(10, 'still here?'), ...closed(4001)]);
+  });
+
+  test('is understood when its frames come in small pieces', async () => {
+    const bytes = Buffer.concat([masked(0x82, 'x'.repeat(130)), masked(0x89, 'ping'), masked(0x88, [])]);
+    const { body } = await rawReader(port, [...bytes].map((byte) => Buffer.from([byte])));
+    assert.deepEqual([...body], [...now, ...frame(10, 'ping'), ...closed(1000)]);
+  });
+
+  test('is refused when it breaks the protocol', async () => {
+    const huge = Buffer.from([0x82, 0xff, 0, 0, 0, 1, 0, 0, 0, 0]);
+    for (const [what, bytes, code] of [
+      ['a frame without a mask', Buffer.from([0x81, 0x02, 0x48, 0x69]), 1002],
+      ['a long ping', masked(0x89, 'x'.repeat(126)), 1002],
+      ['a ping in parts', masked(0x09, 'x'), 1002],
+      ['an extension nobody agreed on', masked(0xc1, 'x'), 1002],
+      ['four gigabytes', huge, 1009],
+    ]) {
+      assert.deepEqual([...(await rawReader(port, [bytes])).body], [...now, ...closed(code)], what);
+    }
+  });
+});
+
+describe('time and place', () => {
+  const at = (...times) => times.map((time, i) => ({ id: i + 1, at: time, text: '' }));
+  const lasts = async (messages, speed) => {
+    const start = performance.now();
+    await inTime(messages, speed, () => {});
+    return performance.now() - start;
+  };
+
+  test('messages come at their moment, or as many times faster as asked', async () => {
+    // From the first message on, not from 0: a call that is joined late does not wait for its past.
+    assert.ok((await lasts(at(9_000_000, 9_000_030, 9_000_060), 1)) >= 59, 'real time');
+    const fast = await lasts(at(0, 2_500, 5_000), 100);
+    assert.ok(fast >= 49 && fast < 5_000, `100 times faster took ${fast} ms`);
+    assert.ok((await lasts(at(0, 36_000_000), Infinity)) < 5_000, 'max does not wait');
+  });
+
+  test('the server is not reachable on another interface', async () => {
+    const server = await serve({ messagesFor: () => [] });
+    const { address, port } = server.address();
+    assert.equal(address, '127.0.0.1');
+    const others = Object.values(networkInterfaces()).flat().filter((a) => a.family === 'IPv4' && !a.internal);
+    for (const host of ['::1', ...others.map((a) => a.address)]) {
+      const socket = connect({ host, port, timeout: 1000 });
+      const answer = await new Promise((resolve) => {
+        for (const event of ['connect', 'error', 'timeout']) socket.on(event, () => resolve(event));
+      });
+      socket.destroy();
+      assert.notEqual(answer, 'connect', host);
+    }
+    server.close();
+  });
+});

@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-68",
+      "side": "them",
+      "n": 68,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "ur",
+      "ears": 2,
+      "heard": {"text": "میں کل آپ کو بتاؤں گا۔"},
+      "shown": {"text": "میں کل آپ کو بتاؤں گا۔", "from": "ear1"},
+      "translation": {"lang": "en", "text": "I will tell you tomorrow.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-68/f1",
+          "kind": "day",
+          "value": "kal",
+          "two_meanings": ["yesterday", "tomorrow"],
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [4, 6],
+          "in_shown": [4, 6],
+          "in_translation": [16, 24],
+          "sound": [40400, 40900],
+          "readings": [{"value": "kal", "text": "کل", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

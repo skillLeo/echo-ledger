@@ -1,7 +1,7 @@
 // The label editor (LABELS.md 3, flag labels_v2) and what its Create, Save, Delete and Undo send (contract 2.0.0-ce):
 // the name's rules, the 12 presets and grey with a custom colour, the chip as it will look, Enter to save, the server's
 // refusal in the dialog, only what changed sent, the delete question with its count, and Undo where the server allows it.
-// The icon picker has its own tests (iconPicker.test.tsx): this app draws none of the list until its drawings come.
+// The icon picker has its own tests (iconPicker.test.tsx); the drawings come from the shared list (labelIcons.test.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -69,8 +69,11 @@ describe("the label editor", () => {
     const radios = within(within(dialog).getByRole("radiogroup", { name: "Colour" })).getAllByRole("radio");
     expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual([...PRESETS, "Custom colour"]);
     expect(within(dialog).getByRole("radio", { name: "Orange" })).toHaveAttribute("aria-checked", "true");
-    // No drawings yet: no icon picker, and the chip shows the dot.
-    expect(within(dialog).queryByRole("radiogroup", { name: "Icon" })).toBeNull();
+    // The icon picker offers No icon (chosen to start, so the chip shows the dot) and every icon of the shared list.
+    const icons = within(within(dialog).getByRole("radiogroup", { name: "Icon" })).getAllByRole("radio");
+    expect(icons).toHaveLength(1 + 201);
+    expect(icons[0]).toHaveAccessibleName("No icon");
+    expect(icons[0]).toHaveAttribute("aria-checked", "true");
     expect(chip(dialog).querySelector(".el-label-dot")).not.toBeNull();
   });
 

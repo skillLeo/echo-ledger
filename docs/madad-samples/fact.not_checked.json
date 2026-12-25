@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "seq": 317,
+  "type": "fact.not_checked",
+  "call": "c_7f3k",
+  "at_ms": 77900,
+  "data": {
+    "line": {
+      "id": "them-31",
+      "side": "them",
+      "n": 31,
+      "rev": 5,
+      "state": "not_checked",
+      "start_ms": 69500,
+      "end_ms": 71900,
+      "lang": "ur",
+      "ears": 1,
+      "heard": {"text": "مجھے 5,000 درہم کی رسید چاہیے۔"},
+      "shown": {"text": "مجھے 5,000 درہم کی رسید چاہیے۔", "from": "ear1"},
+      "translation": {"lang": "ar", "text": "أحتاج إيصالًا بمبلغ 5,000 درهم.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-31/f1",
+          "kind": "amount",
+          "value": 5000,
+          "unit": "dirham",
+          "state": "not_checked",
+          "ears": 1,
+          "tries": 0,
+          "in_heard": [5, 15],
+          "in_shown": [5, 15],
+          "in_translation": [20, 30],
+          "sound": [69900, 70400],
+          "readings": [{"value": 5000, "unit": "dirham", "text": "5,000 درہم", "ears": 1}]
+        }
+      ]
+    },
+    "fact_id": "them-31/f1"
+  }
+}
