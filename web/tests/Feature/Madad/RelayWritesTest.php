@@ -416,6 +416,12 @@ it('keeps the agreement when the call is filed where it belongs, and when only a
     app(LibraryOrganiser::class)->update($call, ['client_id' => $this->file->id]);
     expect($status($id))->toBe('agreed');
 
+    // Filed under another one before the call, and then the person chose in the call whose it is: its end changes nothing.
+    [$call, $id] = $agreed($other);
+    $call->update(['filed_by' => CaptureSession::FILED_BY_USER]);
+    $call->update(['status' => 'completed', 'ended_at' => now()]);
+    expect($status($id))->toBe('agreed');
+
     [$call, $id] = $agreed();
     $call->forceFill(['client_id' => $other->id, 'filed_by' => CaptureSession::FILED_BY_RULE])->save();
     expect($status($id))->toBe('agreed');
@@ -479,6 +485,8 @@ it('saves nothing without both yes and the line with the value', function (Closu
         'no line with the value' => [$proof(static fn (array $p): array => [$p[1], $p[2]])],
         'without our yes' => [$proof(static fn (array $p): array => [$p[0], $p[2]])],
         'without our yes, two of theirs' => [$proof(static fn (array $p): array => [$p[0], $p[2], $p[2]])],
+        'our yes said by them' => [$proof(static fn (array $p): array => [$p[0], dealLine('them', 11, 110_000, 'So 4,500 riyals for the website.'), $p[2]])],
+        'our yes from an old call' => [$proof(static fn (array $p): array => [$p[0], [...$p[1], 'kind' => 'call', 'recording_id' => Fx::MISSING_ID], $p[2]])],
         'without their yes' => [$proof(static fn (array $p): array => [$p[0], $p[1]])],
         'their yes said by us' => [$proof(static fn (array $p): array => [$p[0], $p[1], dealLine('me', 12, 120_000, 'Yes, that is right.')])],
         'a line of theirs that names us' => [$proof(static fn (array $p): array => [$p[0], $p[1], [...$p[2], 'line_id' => 'me-12']])],
