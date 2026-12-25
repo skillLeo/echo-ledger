@@ -1,0 +1,116 @@
+// The looks of each page of desktop/scripts/screens/madad*.html. A page is found by itself; here stands what it can show. A page that is not
+// here is measured in its first look, and the run says that its looks are missing.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const calls = join(fileURLToPath(import.meta.url), "../../../../tools/madad-pretend-call");
+
+/** The windows: how wide and high, and how much bigger the letters are. A window of 1024 at 200% has 512 to use. */
+export const SIZES = [
+  { name: "1440", width: 1440, height: 900 },
+  { name: "1024", width: 1024, height: 700 },
+  { name: "418", width: 418, height: 860 },
+];
+export const ZOOMS = [1, 1.5, 2];
+/** The side view is never narrower than this: with bigger letters its window is wider. */
+export const NARROWEST = 256;
+
+/** Every message of the saved call in this language. */
+const messages = async (lang) => (await readFile(join(calls, `calls/story-${lang}.jsonl`), "utf8")).split("\n").filter(Boolean).map((text) => JSON.parse(text)).filter(({ type }) => type !== undefined);
+
+/** Moments of a call, found by what happens and not by a time: the story of each language has its own. */
+const MOMENTS = {
+  /** The first card that asks for attention, a moment later, when it stands there. */
+  card: (all) => all.findIndex(({ type }) => type === "check.card") + 3,
+  readBack: (all) => all.findIndex(({ type, data }) => type === "agreed.changed" && data.state === "reading_back") + 3,
+  agreed: (all) => all.findIndex(({ type, data }) => type === "agreed.changed" && data.state === "agreed") + 3,
+};
+const at = async (lang, moment) => { const all = await messages(lang); return { all, here: all.slice(0, MOMENTS[moment](all) + 1) }; };
+
+/** The frame's page gets the whole call and the time at which it stands. */
+const story = (moment) => async (lang) => { const { all, here } = await at(lang, moment); return { query: `story=${here[here.length - 1].at_ms}`, given: { __story: all } }; };
+const ME = { en: "Khalid", ar: "خالد", ur: "خالد" };
+const saved = (moment) => async (lang) => { const { all, here } = await at(lang, moment); return { given: { __whole: all, __saved: { at_ms: here[here.length - 1].at_ms, me: ME[lang], events: here } } }; };
+
+/** The web page follows a call at an address of its own. One for each language, for the whole run. */
+const served = new Map();
+const MOMENT_32 = 147;
+async function source(lang) {
+  if (!served.has(lang)) served.set(lang, (async () => {
+    const { serve } = await import(join(calls, "play.mjs"));
+    const { answer, readCall } = await import(join(calls, "state.mjs"));
+    const all = readCall(await readFile(join(calls, `calls/story-${lang}.jsonl`))).messages;
+    return serve({ messagesFor: (asked) => answer(all, { now: MOMENT_32, ...asked }), speed: 1 });
+  })());
+  return { query: `source=${encodeURIComponent(`http://127.0.0.1:${(await served.get(lang)).address().port}/`)}` };
+}
+export async function endServed() {
+  for (const one of served.values()) { const server = await one; server.closeAllConnections(); await new Promise((done) => server.close(done)); }
+  served.clear();
+}
+
+/** whole: it is a window, so it never scrolls as a page. ready: what must stand there first. Of each look: name, query, `open` (what to press
+ *  first; a missing one is no mistake, it may be inside "More"), `with` (what the page is given), `sizes` when not all three. */
+export const PAGES = {
+  madadFrame: {
+    whole: true,
+    ready: ".mdf, .mdf-small",
+    looks: [
+      { name: "call", query: "moment=live&core=1", with: story("card") },
+      { name: "read back", query: "moment=live&core=1", with: story("readBack") },
+      { name: "agreed", query: "moment=live&core=1", with: story("agreed") },
+      { name: "one column", query: "moment=live&layout=column", with: story("card"), sizes: ["1440", "1024"] },
+      { name: "focus", query: "moment=live&layout=focus", with: story("card"), sizes: ["1440", "1024"] },
+      { name: "paused", query: "moment=paused&privacy=may_show" },
+      { name: "adjust", query: "moment=live&core=1", with: story("card"), open: [".mdf-adjust, .mdf-more-place button, .mdf-bottom button[aria-expanded]", ".mdf-adjust-panel, .mdf-more button >> nth=-1"] },
+      { name: "choose the person", query: "moment=live", open: [".mdf-file"], sizes: ["1440", "1024"] },
+      { name: "who sees it", query: "moment=live&privacy=visible", open: [".mdf-sign"], sizes: ["1440", "1024"] },
+      { name: "before", query: "moment=before&page=ready" },
+      { name: "before, reading", query: "moment=before&page=reading" },
+      { name: "before, nobody", query: "moment=before&page=nobody&file=none" },
+      { name: "before, no sound", query: "moment=before&page=no-sound" },
+      { name: "after", query: "moment=after&page=agreed" },
+      { name: "after, only said", query: "moment=after&page=said" },
+      { name: "after, reading", query: "moment=after&page=reading" },
+      { name: "after, nothing", query: "moment=after&page=nothing" },
+      { name: "small bar", query: "board=small", sizes: ["1024"], whole: false },
+    ],
+  },
+  madadStates: { ready: ".mdw", looks: [{ name: "every caption line", query: "board=looks", sizes: ["1440"] }] },
+  madadWeb: {
+    ready: ".mdwl, .mdc",
+    looks: [
+      { name: "page", query: "board=page", with: source, widths: { 418: 390 } },
+      { name: "cards in the strip", query: "board=cards&buttons=1", sizes: ["1440", "1024"] },
+      { name: "cards in a column", query: "board=cards&place=side&buttons=1", sizes: ["418"] },
+      { name: "cards in one line", query: "board=cards&place=row", sizes: ["1024"] },
+    ],
+  },
+  madadAgreed: {
+    ready: ".mdg, .mdc, .mdf, [data-ready] img",
+    looks: [
+      { name: "every state", query: "board=panel", with: saved("agreed"), sizes: ["1440"] },
+      { name: "window, agreed", query: "board=window", with: saved("agreed"), whole: true },
+      { name: "window, read back", query: "board=window", with: saved("readBack"), whole: true, sizes: ["1440"] },
+      { name: "picture for a chat", query: "board=picture", with: saved("agreed"), sizes: ["1440"] },
+    ],
+  },
+  // The box alone gets its call from its own script (madadBox.mjs). In the frame it stands with the same lines.
+  madadBox: { skip: "the caption box is measured inside the frame" },
+};
+
+/** Whose folder it is, by the class a finding stands in. The first two or three letters say the folder (desktop/src/madad/). */
+export const OWNERS = [
+  [/^mdg/, "agreed/", "design enhancement 2"],
+  [/^mdc/, "cards/", "EL-UX"],
+  [/^mdw(w|l)/, "web/", "EL-UX"],
+  [/^mda/, "adjust/", "design enhancement 1"],
+  [/^mdf/, "frame/", "design enhancement 1"],
+  [/^mdp/, "pages/", "design enhancement 1"],
+  [/^mds/, "strip/", "design enhancement 1"],
+  [/^mdb/, "captions/", "EL-Captions"],
+  [/^mdw/, "captions.css, CaptionLine", "EL-Captions"],
+];
+/** A page of one owner: what stands in no class of a folder is theirs. */
+export const PAGE_OWNERS = { madadPeople: ["people/", "extra worker 1"], madadSide: ["side view", "EL-Fix"], madadAgreed: ["agreed/", "design enhancement 2"], madadWeb: ["web/", "EL-UX"] };

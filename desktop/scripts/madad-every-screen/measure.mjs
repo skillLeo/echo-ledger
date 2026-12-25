@@ -1,0 +1,62 @@
+// One open page, measured: in every size, in its colours, its letters, and with the keyboard alone.
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { escape, walk } from "./keyboard.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const axePath = join(here, "../../node_modules/axe-core/axe.min.js");
+
+/** After a new size: two frames, so the page has laid itself out and React has answered. */
+export const settle = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 40)))));
+
+export async function prepare(page) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.addScriptTag({ path: join(here, "inPage.js") });
+  await settle(page);
+}
+
+/** Which font really draws each text. Only Chromium can say it. */
+async function letters(page, words) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("DOM.enable");
+    await cdp.send("CSS.enable");
+    const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
+    const { nodeIds } = await cdp.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: "[data-words]" });
+    const order = await page.$$eval("[data-words]", (els) => els.map((el) => Number(el.dataset.words)));
+    const used = await Promise.all(nodeIds.map((nodeId) => cdp.send("CSS.getPlatformFontsForNode", { nodeId }).then(({ fonts }) => fonts, () => [])));
+    return used.flatMap((fonts, n) => {
+      const { text, arabic, lang, at, who } = words[order[n]];
+      const found = [];
+      const has = (name) => fonts.some(({ familyName }) => name.test(familyName));
+      const add = (what) => found.push({ what: `${what}: "${text}"`, at, who });
+      for (const { familyName, isCustomFont } of fonts) if (!isCustomFont) add(`letters from the system's font ${familyName}`);
+      if (arabic && lang === "ur" && !has(/Nastaliq/)) add("Urdu that is not in Nastaliq");
+      else if (arabic && lang === "ur" && has(/Plex Sans Arabic|Naskh/)) add("Urdu with letters of the Arabic face");
+      if (arabic && lang === "ar" && has(/Nastaliq/)) add("Arabic in the Urdu face");
+      return found;
+    });
+  } finally {
+    await cdp.detach();
+  }
+}
+
+export const measureLooks = async (page, { lang, engine }) => {
+  const { found, words } = await page.evaluate((given) => window.madadMeasures.looks(given), { lang });
+  return engine === "chromium" ? [...found, ...(await letters(page, words))] : found;
+};
+export const measurePlaces = (page, { whole = false }) => page.evaluate((given) => window.madadMeasures.places(given), { whole });
+export const measureColours = (page) => page.evaluate(() => window.madadMeasures.colours().found);
+
+/** The rest of the rules for people who see or move less. The contrast is measured by us: axe-core says nothing of signs. */
+export async function measureRules(page, { whole = false }) {
+  await page.addScriptTag({ path: axePath });
+  return page.evaluate(async (runOnly) => (await window.axe.run(document, { runOnly, rules: { "color-contrast": { enabled: false } } })).violations.flatMap((v) => v.nodes.slice(0, 5).map((node) => {
+    const el = document.querySelector(node.target[0]);
+    const b = el?.getBoundingClientRect() ?? { x: 0, y: 0, width: 0, height: 0 };
+    return { what: `${v.id} (${v.impact}): ${v.help}, at ${node.target.join(" ")}`, at: [b.x, b.y, b.width, b.height].map(Math.round), who: /\bmd[a-z][\w-]*/.exec(node.target.join(" ") + el?.closest("[class*=md]")?.className)?.[0] ?? "" };
+  })), ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", ...(whole ? ["best-practice"] : [])]);
+}
+
+/** Last, because it moves the page. */
+export const measureKeys = async (page) => [...(await walk(page)), ...(await escape(page))];

@@ -1,0 +1,117 @@
+// The proof of madadEveryScreen.mjs: a made-up window (madad-every-screen/mistakes.html) with one mistake at a time. Each one is found, in the
+// right words, and the same window without a mistake gives nothing, in three languages and with bigger letters.
+//   EL_HEAVY_SHORT=1 sh ~/EchoLedgerTeam/team-kit/heavy.sh node --test scripts/madadEveryScreen.test.mjs
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { dirname, extname, join, normalize } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium, webkit } from "playwright";
+import { measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
+import { Findings, ownerOf } from "./madad-every-screen/report.mjs";
+
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".ttf": "font/ttf", ".woff2": "font/woff2" };
+let server;
+let base;
+const browsers = {};
+
+before(async () => {
+  server = createServer(async (asked, answer) => {
+    const file = normalize(join(desktop, new URL(asked.url, "http://x").pathname));
+    const body = file.startsWith(desktop) && TYPES[extname(file)] ? await readFile(file).catch(() => null) : null;
+    answer.writeHead(body ? 200 : 404, { "content-type": TYPES[extname(file)] ?? "text/plain" }).end(body ?? "");
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  base = `http://127.0.0.1:${server.address().port}/scripts/madad-every-screen/mistakes.html`;
+  [browsers.chromium, browsers.webkit] = await Promise.all([chromium.launch(), webkit.launch()]);
+});
+after(async () => {
+  await Promise.all(Object.values(browsers).map((browser) => browser.close()));
+  server.closeAllConnections();
+  await new Promise((done) => server.close(done));
+});
+
+/** Everything that is found on the page: { places, looks, colours, rules, keys }. */
+async function everything(lang, mistake = "", { engine = "chromium", zoom = 1, keys = false } = {}) {
+  const page = await browsers[engine].newPage({ viewport: { width: Math.round(900 / zoom), height: Math.round(900 / zoom) }, reducedMotion: "reduce" });
+  try {
+    await page.goto(`${base}?lang=${lang}&mistake=${mistake}`);
+    await prepare(page);
+    await settle(page);
+    const only = (all) => all.map(({ what }) => what);
+    const found = [...only((await measurePlaces(page, { whole: true })).found), ...only(await measureLooks(page, { lang, engine }))];
+    if (engine === "chromium") found.push(...only(await measureColours(page)), ...only(await measureRules(page, { whole: true })));
+    if (keys) found.push(...only(await measureKeys(page)));
+    return found;
+  } finally {
+    await page.close();
+  }
+}
+
+describe("a page without a mistake", { concurrency: 3 }, () => {
+  for (const lang of ["en", "ar", "ur"]) it(`gives nothing in ${lang}, also with letters at 150% and in the Mac engine`, async () => {
+    assert.deepEqual(await everything(lang, "", { keys: true }), []);
+    assert.deepEqual(await everything(lang, "", { zoom: 1.5 }), []);
+    assert.deepEqual(await everything(lang, "", { engine: "webkit" }), []);
+  });
+});
+
+/** The mistake, the language in which it is one, and how it must be named. */
+const MISTAKES = [
+  ["play-turned", "ar", /the sign "play" in "اسمعه مرة أخرى" is turned round/],
+  ["arrow-not-turned", "ur", /the arrow "side" in "واپس" does not turn/],
+  ["dots-cut", "en", /چالیس فیصد، جی ہاں۔" is cut at the (top|bottom)/],
+  ["contrast-text", "en", /the text "So it is five thousand.*has 3\.\d\d to 1, it needs 4\.5/],
+  ["contrast-sign", "en", /the sign "play" has 2\.\d\d to 1, it needs 3/],
+  ["price-two-lines", "en", /"5,000 SAR" is in two pieces/],
+  ["price-turned", "ar", /"5,000 SAR" is turned round/],
+  ["number-split", "en", /"5,000/],
+  ["sentence-turned", "ar", /the "\?" at the end stands at the wrong side/],
+  ["page-not-turned", "ur", /the page reads ltr, not rtl/],
+  ["urdu-in-arabic-face", "en", /Urdu that is not in Nastaliq/],
+  ["system-letters", "en", /letters from the system's font Courier/],
+  ["sideways", "en", /the page scrolls sideways by/],
+  ["cut-without-dots", "en", /"The deal so far" is cut at the side by \d+, without "…"/],
+  ["lies-on", "en", /lies on/],
+  ["newest-cut", "en", /the newest line is not whole/],
+  ["moves", "en", /"slide" moves \(transform\)/],
+  ["told-too-early", "en", /"هذا صحيح" is read out though it is not settled/],
+  ["no-name", "en", /button-name/],
+  ["tab-misses", "en", /the keyboard does not reach "Back"/, true],
+  ["focus-not-seen", "en", /nothing shows that the keyboard is on "Back"/, true],
+  ["esc", "en", /Esc does not close what "More" opened/, true],
+];
+
+describe("one mistake at a time", { concurrency: 4 }, () => {
+  for (const [mistake, lang, named, keys = false] of MISTAKES) it(`finds "${mistake}"`, async () => {
+    const found = await everything(lang, mistake, { keys });
+    assert.ok(found.some((what) => named.test(what)), `not named; found: ${JSON.stringify(found, null, 1)}`);
+  });
+
+  it("finds the ones about places in the Mac engine too", async () => {
+    for (const [mistake, lang, named] of MISTAKES.filter(([name]) => ["dots-cut", "price-two-lines", "price-turned", "sentence-turned", "play-turned", "lies-on"].includes(name))) {
+      const found = await everything(lang, mistake, { engine: "webkit" });
+      assert.ok(found.some((what) => named.test(what)), `${mistake} not named; found: ${JSON.stringify(found, null, 1)}`);
+    }
+  });
+
+  it("has every mistake of the page in this list", async () => {
+    const page = await browsers.chromium.newPage();
+    await page.goto(base);
+    assert.deepEqual((await page.evaluate(() => window.mistakes)).sort(), MISTAKES.map(([name]) => name).sort());
+    await page.close();
+  });
+});
+
+describe("the list", () => {
+  it("says a mistake once, with every look it was seen in, and gives it to whose folder it is", () => {
+    const list = new Findings();
+    assert.ok(list.add("madadFrame", "call", { what: "cut by 12", who: "mdf-top", at: [0, 0, 1, 1] }, "en 1440 dark"));
+    assert.equal(list.add("madadFrame", "agreed", { what: "cut by 9", who: "mdf-top", at: [0, 0, 1, 1] }, "ur 418 dark"), null);
+    assert.equal(list.all.length, 1);
+    assert.deepEqual([...list.all[0].looks.keys()], ["call", "agreed"]);
+    assert.deepEqual([ownerOf("madadFrame", "mdf-top"), ownerOf("madadAgreed", "mdww-card"), ownerOf("madadPeople", "")], [["frame/", "design enhancement 1"], ["web/", "EL-UX"], ["people/", "extra worker 1"]]);
+  });
+});

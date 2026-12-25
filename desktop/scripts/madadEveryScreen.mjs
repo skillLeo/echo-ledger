@@ -1,0 +1,166 @@
+// One run over every Madad screen (MC-14a): right to left, big letters, contrast, keyboard. It finds the pages by itself
+// (scripts/screens/madad*.html), opens each look of them (madad-every-screen/looks.mjs) in English, Arabic and Urdu, dark and light, in three
+// widths and with letters at 100, 150 and 200%, in the Windows engine (Chromium) and the Mac engine (WebKit), and writes one list, list.md,
+// with a small picture for each mistake and whose folder it is.
+//   sh ~/EchoLedgerTeam/team-kit/heavy.sh node scripts/madadEveryScreen.mjs <outdir>
+//     [--only=page,page:look]  as madadFrame or "madadFrame:adjust"   [--quick]  one theme, one engine, the sizes 1440 and 418 at 100%
+//     [--langs=en,ar,ur] [--themes=dark,light] [--engines=chromium,webkit] [--jobs=3]
+//     [--built=<folder>]  the built pages are kept there and used again
+// What is measured where: the places of all letters and boxes in every size (dark); colours in light and dark; fonts, signs, movement and the
+// screen reader's text once for each language; the keyboard in the widest and the narrowest window. Its own proof: madadEveryScreen.test.mjs.
+import { build, preview } from "vite";
+import { chromium, webkit } from "playwright";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { endServed, NARROWEST, PAGES, SIZES, ZOOMS } from "./madad-every-screen/looks.mjs";
+import { measureColours, measureKeys, measureLooks, measurePlaces, measureRules, prepare, settle } from "./madad-every-screen/measure.mjs";
+import { Findings, write } from "./madad-every-screen/report.mjs";
+
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = process.argv[2];
+if (!out || out.startsWith("--")) throw new Error("give an output folder");
+const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? dflt).split(",").filter(Boolean);
+const quick = process.argv.includes("--quick");
+const only = arg("only", "").map((one) => one.split(":"));
+const [kept] = arg("built", "");
+const langs = arg("langs", "en,ar,ur");
+const themes = arg("themes", quick ? "dark" : "dark,light");
+const engines = arg("engines", quick ? "chromium" : "chromium,webkit");
+await mkdir(out, { recursive: true });
+
+const screens = join(desktop, "scripts/screens");
+const found = (await readdir(screens)).filter((name) => /^madad.*\.html$/.test(name)).map((name) => name.slice(0, -5)).filter((name) => !PAGES[name]?.skip);
+const pages = found.filter((name) => only.length === 0 || only.some(([page]) => page === name));
+if (pages.length === 0) throw new Error(`no such page; there are: ${found.join(", ")}`);
+const notes = found.filter((name) => !PAGES[name]).map((name) => `${name} has no looks in madad-every-screen/looks.mjs yet: only its first look was measured.`);
+
+// Built once and for development: only then a word without its place and React's own warnings are errors.
+process.env.NODE_ENV = "development";
+const built = kept ?? (await mkdtemp(join(tmpdir(), "madad-every-")));
+if (!pages.every((name) => existsSync(join(built, `scripts/screens/${name}.html`)))) await build({
+  root: desktop, base: "./", mode: "development", logLevel: "error",
+  build: { outDir: built, emptyOutDir: true, minify: false, target: "es2022", reportCompressedSize: false, rollupOptions: { input: Object.fromEntries(pages.map((name) => [name, join(screens, `${name}.html`)])) } },
+});
+const server = await preview({ root: desktop, base: "/", logLevel: "error", build: { outDir: built }, preview: { port: 5261, strictPort: false } });
+const base = server.resolvedUrls.local[0];
+
+const findings = new Findings();
+let looks = 0;
+let pictures = 0;
+const started = performance.now();
+
+/** Each finding is kept once; its picture is cut out of the window while it stands there. */
+async function keep(page, name, look, all, seenIn) {
+  for (const finding of all) {
+    const one = findings.add(name, look, finding, seenIn);
+    if (!one || !one.at) continue;
+    const view = page.viewportSize();
+    const [x, y, w, h] = one.at;
+    const left = Math.max(0, Math.min(x - 24, view.width - 60));
+    const top = Math.max(0, Math.min(y - 24, view.height - 60));
+    const clip = { x: left, y: top, width: Math.max(60, Math.min(w + 48, 720, view.width - left)), height: Math.max(60, Math.min(h + 48, 320, view.height - top)) };
+    one.picture = `${String(++pictures).padStart(3, "0")}.png`;
+    await page.screenshot({ path: join(out, one.picture), clip }).catch(() => { one.picture = undefined; });
+  }
+}
+
+async function measure(browser, engine, name, look, lang, theme) {
+  const spec = PAGES[name] ?? { looks: [] };
+  const whole = look.whole ?? spec.whole ?? false;
+  const { query: more, given } = (await look.with?.(lang)) ?? {};
+  const query = [look.query, more, `lang=${lang}`, `theme=${theme}`, `platform=${engine === "webkit" ? "macos" : "windows"}`].filter(Boolean).join("&");
+  const sizes = SIZES.filter((size) => (look.sizes ?? SIZES.map((s) => s.name)).includes(size.name)).filter((size, n, all) => !quick || n === 0 || n === all.length - 1).map((size) => ({ ...size, width: look.widths?.[size.name] ?? size.width }));
+  const widest = sizes[0];
+  const narrowest = sizes[sizes.length - 1];
+  const colours = theme !== themes[0];
+  let page;
+  let errors = [];
+  const open = async (size) => {
+    await page?.close();
+    page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: theme, reducedMotion: "reduce" });
+    errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    if (given) await page.addInitScript((all) => Object.assign(window, all), given);
+    await page.goto(`${base}scripts/screens/${name}.html?${query}`);
+    await page.waitForSelector(spec.ready ?? "#root > *", { timeout: 30_000 });
+    await prepare(page);
+    for (const what of look.open ?? []) await page.locator(what).first().click({ timeout: 1500 }).catch(() => {});
+    if (look.open) await settle(page);
+  };
+  const tell = (all, size, zoom = 1) => keep(page, name, look.name, all, `${lang} ${size.name}${zoom > 1 ? ` at ${zoom * 100}%` : ""} ${theme}${engine === "webkit" ? " Mac" : ""}`);
+  try {
+    // A pop-up is opened again for each window: it may open from another button there.
+    for (const size of sizes) {
+      if (size === widest || look.open) await open(size);
+      if (colours) {
+        if (size !== widest && size !== narrowest) continue;
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await settle(page);
+        await tell(await measureColours(page), size);
+        looks++;
+        continue;
+      }
+      for (const zoom of quick ? [1] : engine === "webkit" ? (size === sizes[Math.min(1, sizes.length - 1)] ? [1, 2] : [1]) : ZOOMS) {
+        await page.setViewportSize({ width: Math.max(NARROWEST, Math.round(size.width / zoom)), height: Math.round(size.height / zoom) });
+        await settle(page);
+        const { found: places, shortened } = await measurePlaces(page, { whole });
+        await tell(places, size, zoom);
+        for (const text of shortened) findings.short(name, text);
+        looks++;
+      }
+    }
+    if (!colours) {
+      if (sizes.length > 1 || look.open) await open(widest);
+      await page.setViewportSize({ width: widest.width, height: widest.height });
+      await settle(page);
+      await tell(await measureLooks(page, { lang, engine }), widest);
+      if (engine === "chromium") {
+        await tell(await measureColours(page), widest);
+        await tell(await measureRules(page, { whole }), widest);
+        if (lang !== "ar") {
+          await tell(await measureKeys(page), widest);
+          if (narrowest !== widest) { await open(narrowest); await tell(await measureKeys(page), narrowest); }
+        }
+      }
+    }
+    await tell(errors.map((what) => ({ what: `an error of the page: ${what.slice(0, 200)}` })), widest);
+  } catch (e) {
+    await tell([{ what: `could not be measured: ${e.message.split("\n")[0]}` }], widest);
+  } finally {
+    await page?.close();
+  }
+}
+
+/** All looks of one engine, a few pages at a time. */
+async function run(engine) {
+  const browser = await (engine === "webkit" ? webkit : chromium).launch();
+  const waiting = pages.flatMap((name) => (PAGES[name]?.looks ?? [{ name: "first look", query: "" }])
+    .filter((look) => only.length === 0 || only.some(([page, one]) => page === name && (!one || one === look.name)))
+    // The Mac engine draws the same colours: there only the places are measured, in the first theme.
+    .flatMap((look) => langs.flatMap((lang) => (engine === "webkit" ? themes.slice(0, 1) : themes).map((theme) => [name, look, lang, theme]))));
+  const worker = async () => { for (let next = waiting.shift(); next; next = waiting.shift()) await measure(browser, engine, ...next); };
+  try {
+    await Promise.all(Array.from({ length: Number(arg("jobs", "3")[0]) }, worker));
+  } finally {
+    await browser.close();
+  }
+}
+
+try {
+  await Promise.all(engines.map(run));
+} finally {
+  await server.close();
+  await endServed();
+  if (!kept) await rm(built, { recursive: true, force: true });
+}
+const all = await write(out, findings, { looks, seconds: (performance.now() - started) / 1000, notes });
+for (const owner of new Set(all.map((one) => one.owner[1]))) {
+  console.log(`\n${owner}`);
+  for (const one of all.filter((o) => o.owner[1] === owner)) console.log(`  ${one.page} · ${one.what} (${one.first}, ${[...one.looks.values()].flat().length} looks)`);
+}
+console.log(`\n${looks} looks in ${Math.round((performance.now() - started) / 1000)} s, ${all.length} different mistakes: ${join(out, "list.md")}`);
+process.exitCode = all.length > 0 ? 1 : 0;
