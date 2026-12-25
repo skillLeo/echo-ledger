@@ -1741,8 +1741,10 @@ class RecordingServiceTest : AppTest() {
     fun `a helper that goes during a call leaves what it heard, and back it records the rest`() {
         val (_, helper) = armedWithHelper()
         call(helper, 1)
+        audioMode(android.media.AudioManager.MODE_RINGTONE) // another call that rings is not the end of this one
         soundEnds.countDown()
         clockUntil("the person to be told") { "Recording stopped early" in notices() }
+        audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
         pumpUntil("the first part to be saved") { saved() }
         val first = app.graph.recordings.all().single()
         assertTrue("${first.durationMs} ms", first.durationMs >= 3_000)

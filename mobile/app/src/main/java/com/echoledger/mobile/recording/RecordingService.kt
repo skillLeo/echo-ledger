@@ -1393,7 +1393,8 @@ class RecordingService : LifecycleService() {
 
     private fun endBySound(session: Capture) {
         if (capture !== session) return
-        if (session.viaHelper && !PhoneCalls.inCall((getSystemService(AUDIO_SERVICE) as AudioManager).mode)) {
+        // Another call that rings takes the audio mode from the one going on: only a quiet phone is in no call.
+        if (session.viaHelper && (getSystemService(AUDIO_SERVICE) as AudioManager).mode == AudioManager.MODE_NORMAL) {
             // The call's own end, as the helper says it; once more from the helper changes nothing.
             if (session.fromCall) onCallEvent(CallEvent.CallEnded(System.currentTimeMillis()))
             if (capture === session) stopCapture(fromCall = session.fromCall, reason = "call ended")
