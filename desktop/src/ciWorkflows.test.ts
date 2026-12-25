@@ -488,7 +488,14 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
   });
 
   it("the fast checks still run on every branch's push", () => {
-    for (const name of ["web.yml", "relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
+    for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
+  });
+
+  it("the web's whole suites run on v1.1, a main branch, a ci/ branch and by hand, not on a working branch's push", () => {
+    // Both suites on every branch's every push filled the machines: finished branches are tested joined, on one ci/ branch.
+    const trigger = on(read("workflows/web.yml"));
+    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*'\]\n {4}paths:\n/);
+    expect(trigger).toContain("\n  workflow_dispatch:");
   });
 
   it("one alert for a broken v1.1 or release build, never for a working branch, with access to issues and re-runs only", () => {
