@@ -75,7 +75,7 @@ private fun LastAgreed(agreed: Agreed) {
     if (known.isEmpty()) return
     val tone = toneOf("green")
     Part(tone) {
-        PartTitle(Agreed, words.word("phone.lastAgreed"), tone.ink)
+        PartTitle(BothYes, words.word("phone.lastAgreed"), tone.ink)
         for ((topic, value, proof) in known) {
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
                 Word("${own(topic.names.of(words.code))}: ${own(value)}", EchoTokens.Phone.callLastAgreed, app.textPrimary)
@@ -133,7 +133,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
     ) {
         Part(tone) {
             Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
-                Sign(Agreed, tone.ink)
+                Sign(BothYes, tone.ink)
                 val title = Modifier.weight(1f).semantics {
                     heading()
                     liveRegion = LiveRegionMode.Polite

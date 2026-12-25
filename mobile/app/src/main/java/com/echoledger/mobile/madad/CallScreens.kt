@@ -201,9 +201,9 @@ private fun CallBar(now: CallNow, actions: CallActions) {
     val items = listOfNotNull(
         actions.languages?.let { BarItem(EchoIcons.Translate, "bar.2", clear, ink, it) },
         if (canReadBack) {
-            BarItem(Agreed, "bar.7", app.accent, app.textOnAccent) { actions.send(CallCommand.READ_BACK) }
+            BarItem(BothYes, "bar.7", app.accent, app.textOnAccent) { actions.send(CallCommand.READ_BACK) }
         } else {
-            BarItem(Agreed, "bar.7", app.bgSubtle, app.textSecondary, null)
+            BarItem(BothYes, "bar.7", app.bgSubtle, app.textSecondary, null)
         },
         if (isPaused) {
             actions.resume?.let { BarItem(EchoIcons.Play, "bar.11", clear, ink, it) }

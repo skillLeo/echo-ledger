@@ -25,11 +25,11 @@ internal data class CallCommand(val name: String, val data: JsonObject = JsonObj
         val I_SAID_IT = CallCommand("agreed.i_said_it")
         val SEND_CARD = CallCommand("agreed.send_card")
 
-        fun closeCard(id: String) = CallCommand("card.close", id = id, key = "card_id")
-        fun another(id: String) = CallCommand("say.another", id = id)
-        fun closeSay(id: String) = CallCommand("say.close", id = id)
-        fun ask(text: String) = CallCommand("say.ask", id = text, key = "text")
-        fun level(level: String) = CallCommand("level.set", id = level, key = "level")
+        fun closeCard(id: String) = about("card.close", id, key = "card_id")
+        fun another(id: String) = about("say.another", id)
+        fun closeSay(id: String) = about("say.close", id)
+        fun ask(text: String) = about("say.ask", text, key = "text")
+        fun level(level: String) = about("level.set", level, key = "level")
 
         /** [reading]: its place in the fact's list of what was heard. */
         fun pick(why: Why, reading: Int) = CallCommand(
@@ -41,8 +41,8 @@ internal data class CallCommand(val name: String, val data: JsonObject = JsonObj
             }
         )
 
-        private operator fun invoke(name: String, id: String, key: String = "id") =
-            CallCommand(name, JsonObject(mapOf(key to JsonPrimitive(id))))
+        private fun about(name: String, what: String, key: String = "id"): CallCommand =
+            CallCommand(name, JsonObject(mapOf(key to JsonPrimitive(what))))
     }
 }
 

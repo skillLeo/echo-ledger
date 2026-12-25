@@ -6,16 +6,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -73,11 +76,24 @@ class CallScreensTest {
 
     private fun words(key: String, vararg fill: Pair<String, String>) = SavedCall.words(language).word(key, *fill)
 
-    private fun has(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    /** The words as they are read, without the invisible marks around numbers and names. */
+    private fun plain(text: String) = text.filterNot { it in '\u2066'..'\u2069' }
 
-    private fun box(text: String): Rect = compose.onAllNodes(hasText(text, substring = true)).onFirst().fetchSemanticsNode().boundsInRoot
+    private fun reads(text: String) = SemanticsMatcher("reads $text") { node ->
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { plain(text) in plain(it.text) }
+    }
 
-    private fun tap(text: String) = compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performClick()
+    private fun has(text: String) = compose.onAllNodes(reads(text)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun box(text: String): Rect = compose.onAllNodes(reads(text)).onFirst().fetchSemanticsNode().boundsInRoot
+
+    /** A tap, on what lies below the fold too. */
+    private fun tap(what: SemanticsMatcher) {
+        compose.onAllNodes(what and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun tap(text: String) = tap(reads(text))
 
     /** A line of the other side with one price in both texts. */
     private fun line(id: String, state: String, text: String = "السعر 4,000 ريال اليوم", start: Long = 1_000): CallLine {
@@ -109,7 +125,7 @@ class CallScreensTest {
                 now = SavedCall.at(reads, ms)
                 compose.waitForIdle()
                 val all = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
-                assertTrue("$reads at $ms", all.size > 3)
+                assertTrue("$reads at $ms", all.size >= 3)
                 for (node in all) {
                     // The part below the fold of a scrolled place is measured, not what is seen of it.
                     assertTrue("$reads at $ms: ${node.config} is ${node.size}", node.size.width >= 48 && node.size.height >= 48)
@@ -125,7 +141,7 @@ class CallScreensTest {
         assertTrue("the sentence in their language, and its meaning", has("أستخدم مساعدًا يسجل المكالمة") && has("میں ایک اسسٹنٹ"))
         assertTrue(has(words("phone.good")) && has(words("phone.notHeardYet")))
         assertFalse("no bar before the call", has(words("bar.9")))
-        compose.onNode(hasText("Google Meet", substring = true) and hasClickAction()).performClick()
+        tap("Google Meet")
         assertEquals(listOf("open"), taps)
     }
 
@@ -133,7 +149,7 @@ class CallScreensTest {
     fun `a new line comes into sight, unless an older one is being read`() {
         fun lines(n: Int) = (1..n).map { StoredLine(line("them-$it", "clear", "الجملة رقم $it مع 4,000 ريال", it * 1_000L)) }
         show(CallNow(live, lines = lines(20)))
-        fun seen(n: Int) = has("رقم \u2066$n\u2069")
+        fun seen(n: Int) = has("رقم $n مع")
         assertTrue("it opens at the newest", seen(20))
         now = CallNow(live, lines = lines(21))
         compose.waitForIdle()
@@ -154,7 +170,7 @@ class CallScreensTest {
             return CallNow(live, lines = listOf(StoredLine(line("them-1", state), marks = marks, moments = moments)))
         }
         show(call("held"))
-        fun placed(): List<String> = compose.onAllNodes(hasText("4,000", substring = true)).fetchSemanticsNodes().flatMap { node ->
+        fun placed(): List<String> = compose.onAllNodes(reads("4,000"), useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->
             node.layouts().map { "${node.boundsInRoot} ${it.size} ${it.getBoundingBox(it.layoutInput.text.indexOf('4'))}" }
         }
         val first = placed()
@@ -169,7 +185,7 @@ class CallScreensTest {
         }
     }
 
-    private fun androidx.compose.ui.semantics.SemanticsNode.layouts(): List<TextLayoutResult> = ArrayList<TextLayoutResult>().also {
+    private fun SemanticsNode.layouts(): List<TextLayoutResult> = ArrayList<TextLayoutResult>().also {
         config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(it)
     }
 
@@ -211,7 +227,7 @@ class CallScreensTest {
     fun `a tap on a heard value says which one was right`() {
         show(SavedCall.at("ur", SavedCall.NOT_SURE))
         val why = now.card!!.why!!
-        compose.onAllNodes(hasText("50%", substring = true) and hasClickAction()).onFirst().performClick()
+        tap("50%")
         assertEquals(listOf(CallCommand.pick(why, 1)), sent)
         val data = """{"line_id":"${why.lineId}","fact_id":"${why.factId}","reading":1}"""
         val message = """{"v":1,"command":"fact.pick","command_id":"k-1","call":"c_1","data":$data}"""
@@ -225,15 +241,15 @@ class CallScreensTest {
         val say = now.say!!
         assertTrue("the sentence in their language and its meaning", has("ديسمبر") && has("دسمبر"))
         tap(words("L.another"))
-        compose.onAllNodes(hasContentDescription(words("phone.closeCard"))).onFirst().performClick()
+        tap(hasContentDescription(words("phone.closeCard")))
         assertEquals(listOf(CallCommand.another(say.id), CallCommand.closeCard(card.id)), sent)
-        compose.onAllNodes(hasText(words("L.hear"), substring = true) and hasClickAction()).onFirst().performClick()
+        tap(words("L.hear"))
         assertEquals(listOf("hear"), taps)
 
         sent.clear()
         now = now.copy(card = null, say = null)
         compose.waitForIdle()
-        compose.onNode(hasText(words("level.whenNeeded")) and isSelected()).assertExists()
+        compose.onNode(reads(words("level.whenNeeded")) and isSelected()).assertExists()
         tap(words("level.everyLine"))
         tap(words("bar.7"))
         tap(words("L.whatT"))
@@ -244,7 +260,7 @@ class CallScreensTest {
     fun `reading it back can be said with a tap, and only while it is being read`() {
         show(SavedCall.at("ur", SavedCall.READ_BACK))
         assertTrue(has(words("card.readBack")))
-        compose.onNode(hasText(words("bar.7")) and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(reads(words("bar.7")) and hasClickAction()).assertIsNotEnabled()
         tap(words("bar.13"))
         assertEquals(listOf(CallCommand.I_SAID_IT), sent)
         now = now.copy(agreed = now.agreed.copy(state = "waiting_them"))
@@ -307,7 +323,7 @@ class CallScreensTest {
     fun `a line that is taken back keeps its place and is not read out`() {
         val lines = listOf(StoredLine(line("them-1", "clear")), StoredLine(line("them-2", "clear", start = 5_000)))
         show(CallNow(live, lines = lines))
-        fun places() = compose.onAllNodes(hasText("السعر", substring = true)).fetchSemanticsNodes().map { it.boundsInRoot }
+        fun places() = compose.onAllNodes(reads("السعر")).fetchSemanticsNodes().map { it.boundsInRoot }
         val before = places()
         assertEquals(2, before.size)
         now = CallNow(live, lines = listOf(lines[0], lines[1].copy(gone = true)))

@@ -41,12 +41,12 @@ private fun signOf(check: Int): ImageVector = when (check) {
     4 -> Icons.Outlined.Event
     7 -> EchoIcons.Help
     8 -> EchoIcons.Info
-    CHECK_BOTH_YES -> Agreed
+    CHECK_BOTH_YES -> BothYes
     else -> EchoIcons.Warning
 }
 
 /** The double tick: both said yes. */
-internal val Agreed: ImageVector get() = Icons.Outlined.DoneAll
+internal val BothYes: ImageVector get() = Icons.Outlined.DoneAll
 
 /** One card: its title, its values side by side, and what it stands on. A screen reader says it when it comes. */
 @Composable
