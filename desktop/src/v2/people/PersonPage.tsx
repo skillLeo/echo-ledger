@@ -1,10 +1,11 @@
 // Everything about one person or project (design picture 23): what Madad reads and in which order, what it knows with
 // the proof of each fact, the calls, the documents, the person's own rules, and a sentence to try before the call.
-import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Breadcrumbs, Button, Icon, Icons, Menu, Tabs, Toggle } from "../components";
-import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type Person, type PersonLabel, type Proof, type Rule, type Topic, type TryAnswer } from "./data";
-import { useWords } from "./context";
-import { callIcon, LABEL_WORD, proofsWords, Quiet, Said, Square, StateMark } from "./parts";
+import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer } from "./data";
+import { failedWords, useWords } from "./context";
+import { draftOf, isWhole } from "./dialogs";
+import { callIcon, LABEL_WORD, proofsWords, Quiet, ReadMark, Said, Square, StateMark } from "./parts";
 import { TryIt } from "./TryIt";
 import { Whereabouts, type WhereActions } from "./Whereabouts";
 import { dayFull, dayShort, dayYear } from "./when";
@@ -13,6 +14,15 @@ import { timestamp } from "../../lib/format";
 
 export type PersonTab = "facts" | "calls" | "documents" | "rules";
 
+/** How files are added: `choose` opens the computer's own window where the page cannot read a file itself. */
+export interface FileActions {
+  add: (files: (File | string)[]) => void;
+  choose?: () => void;
+  drops?: FileWay["drops"];
+  /** From the choice to the end of its upload. */
+  busy: boolean;
+}
+
 export interface PersonActions extends WhereActions {
   back: () => void;
   rename: () => void;
@@ -20,24 +30,32 @@ export interface PersonActions extends WhereActions {
   /** Left out, the button is not there. */
   openCall?: () => void;
   setLabel: (label: PersonLabel | null) => void;
-  setAuto: (on: boolean) => void;
-  openProof: (proof: Proof) => void;
-  openCallRow: (call: CallRow) => void;
-  openDocument: (doc: DocumentRow) => void;
-  addFiles: (files: File[]) => void;
-  addRule: (text: string) => Promise<void>;
+  setAuto?: (on: boolean) => void;
+  /** What a proof opens; nothing when this app has no way to it, and then no button stands there. */
+  openProof: (proof: Proof) => (() => void) | undefined;
+  openCallRow?: (call: CallRow) => void;
+  openDocument?: (doc: DocumentRow) => void;
+  files: FileActions;
+  fixFact: (topic: Topic) => void;
+  dropFact: (topic: Topic) => void;
+  readRule: (text: string) => Promise<RuleMeaning>;
+  addRule: (rule: RuleDraft) => Promise<void>;
+  /** The words are not clear yet: what is missing is asked in a small window. */
+  askRule: (text: string, meaning: RuleMeaning) => void;
   fixRule: (rule: Rule) => void;
   deleteRule: (rule: Rule) => void;
-  tryIt: (words: string) => Promise<TryAnswer>;
-  /** Says that something was not saved. */
-  failed: (e: unknown) => void;
+  tryIt?: (words: string) => Promise<TryAnswer>;
 }
 
-function FactRow({ topic, name, onOpen }: { topic: Topic; name: string; onOpen: (proof: Proof) => void }) {
+/** What is heard, and not opened to read. */
+export const isHeard = ({ kind, plays }: Proof): boolean => plays !== false && (kind === "call" || kind === "voice_note" || kind === "voice");
+
+function FactRow({ topic, name, actions }: { topic: Topic; name: string; actions: Pick<PersonActions, "openProof" | "fixFact" | "dropFact"> }) {
   const words = useWords();
   const { w } = words;
-  const proof = topic.proofs[0];
-  const paper = proof.kind === "document" || proof.kind === "email" || proof.kind === "web";
+  // The first proof that something here can open.
+  const proof = topic.proofs.find((p) => actions.openProof(p));
+  const hear = !!proof && isHeard(proof);
   return (
     <li className="el-people-fact">
       <div className="el-people-fact__what">
@@ -45,18 +63,21 @@ function FactRow({ topic, name, onOpen }: { topic: Topic; name: string; onOpen: 
         <b dir="auto">{topic.value}</b>
         {topic.before && <span className="el-caption">{w("before", { value: topic.before.value, day: dayShort(topic.before.at, words.lang) })}</span>}
         {topic.promised > 0 && <span className="el-caption">{words.n("promised", topic.promised)}</span>}
+        {topic.notes?.map((note) => <span key={note} className="el-caption" dir="auto">{note}</span>)}
       </div>
       <div className="el-people-fact__why">
         {topic.quote && <p className="el-people-fact__quote" title={topic.quote.text}><Said text={topic.quote.text} lang={topic.quote.lang} /></p>}
         <span className="el-caption">{proofsWords(topic.proofs, words)}</span>
       </div>
       <StateMark topic={topic} name={name} />
-      <Button className="el-people-soft" icon={paper ? Icons.TranscriptIcon : Icons.PlayIcon} aria-label={w(paper ? "openOf" : "hearOf", { what: topic.name })} onClick={() => onOpen(proof)}>{w(paper ? "open" : "hear")}</Button>
+      {proof && <Button className="el-people-soft" icon={hear ? Icons.PlayIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: topic.name })} onClick={actions.openProof(proof)}>{w(hear ? "hear" : "open")}</Button>}
+      <Menu label={w("moreOf", { what: topic.name })} button={{ variant: "quiet", icon: Icons.MoreIcon }}
+        items={[{ label: w("fix"), icon: Icons.RenameIcon, onPick: () => actions.fixFact(topic) }, { label: w("notImportant"), icon: Icons.CloseIcon, onPick: () => actions.dropFact(topic) }]} />
     </li>
   );
 }
 
-function CallLine({ call, onOpen }: { call: CallRow; onOpen: () => void }) {
+function CallLine({ call, onOpen }: { call: CallRow; onOpen?: () => void }) {
   const words = useWords();
   const { w, n, dots } = words;
   const note = call.kind === "voice_note";
@@ -68,12 +89,12 @@ function CallLine({ call, onOpen }: { call: CallRow; onOpen: () => void }) {
         <span className="el-caption">{dots(note ? w("source.voice_note") : call.app ?? w("source.call"), dayFull(call.at, words.lang), note ? timestamp(call.ms) : n("minutes", Math.max(1, Math.round(call.ms / 60_000))))}</span>
       </div>
       <span className="el-caption">{n("facts", call.facts)}</span>
-      <Button className="el-people-soft" icon={Icons.PlayIcon} aria-label={w("hearOf", { what: call.title })} onClick={onOpen}>{w("hear")}</Button>
+      {onOpen && <Button className="el-people-soft" icon={Icons.PlayIcon} aria-label={w("hearOf", { what: call.title })} onClick={onOpen}>{w("hear")}</Button>}
     </li>
   );
 }
 
-function DocumentLine({ doc, onOpen }: { doc: DocumentRow; onOpen: () => void }) {
+function DocumentLine({ doc, onOpen }: { doc: DocumentRow; onOpen?: () => void }) {
   const words = useWords();
   const { w, n, dots } = words;
   return (
@@ -81,44 +102,55 @@ function DocumentLine({ doc, onOpen }: { doc: DocumentRow; onOpen: () => void })
       <span className="el-people-row__icon" aria-hidden="true"><Icon icon={Icons.TranscriptIcon} size="md" /></span>
       <div className="el-people-row__main">
         <b><bdi>{doc.name}</bdi></b>
-        <span className="el-caption">{dots(doc.pages !== null ? n("pages", doc.pages) : doc.rows !== null && n("rows", doc.rows), w("addedOn", { day: dayYear(doc.addedAt, words.lang) }), doc.usedIn > 0 && n("usedIn", doc.usedIn))}</span>
+        <span className="el-caption">{dots(doc.pages !== null ? n("pages", doc.pages) : doc.rows !== null && n("rows", doc.rows), doc.addedAt && w("addedOn", { day: dayYear(doc.addedAt, words.lang) }), doc.usedIn > 0 && n("usedIn", doc.usedIn))}</span>
       </div>
-      <Button className="el-people-soft" aria-label={w("openOf", { what: doc.name })} onClick={onOpen}>{w("open")}</Button>
+      {doc.state && doc.state !== "read" ? <ReadMark state={doc.state} /> : doc.facts !== undefined && <span className="el-caption">{n("facts", doc.facts)}</span>}
+      {onOpen && <Button className="el-people-soft" aria-label={w("openOf", { what: doc.name })} onClick={onOpen}>{w("open")}</Button>}
     </li>
   );
 }
 
 /** Where files are dropped or chosen; the whole field is one button. */
-export function DropField({ title, kinds, onFiles, tall = false }: { title: string; kinds: string; onFiles: (files: File[]) => void; tall?: boolean }) {
+export function DropField({ title, kinds, files, tall = false }: { title: string; kinds: string; files: FileActions; tall?: boolean }) {
+  const { w } = useWords();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const { drops, busy, choose } = files;
+  const take = useRef(files.add);
+  take.current = files.add;
+  // While this field is open, files dropped anywhere on the window are for this person.
+  useEffect(() => drops?.((paths) => take.current(paths)), [drops]);
+  const onFiles = (picked: File[]) => take.current(picked);
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
-    const files = [...e.dataTransfer.files];
-    if (files.length) onFiles(files);
+    const dropped = [...e.dataTransfer.files];
+    if (dropped.length && !drops) onFiles(dropped);
   };
   return (
     <>
-      <button type="button" className={`el-people-drop${tall ? " el-people-drop--tall" : ""}`} data-over={over || undefined} onClick={() => input.current?.click()}
+      <button type="button" className={`el-people-drop${tall ? " el-people-drop--tall" : ""}`} data-over={over || undefined} aria-busy={busy || undefined} onClick={() => { if (!busy) (choose ?? (() => input.current?.click()))(); }}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
-        <b>{title}</b>
-        <span className="el-caption">{kinds}</span>
+        <b role="status">{busy ? w("adding") : title}</b>
+        <span className="el-caption">{choose ? w("dropKindsApp") : kinds}</span>
       </button>
-      <input ref={input} type="file" multiple hidden data-testid="people-files" onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) onFiles(files); }} />
+      {!choose && <input ref={input} type="file" multiple hidden data-testid="people-files" onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ""; if (picked.length) onFiles(picked); }} />}
     </>
   );
 }
 
 function RuleLine({ rule, n, onFix, onDelete }: { rule: Rule; n: number; onFix: () => void; onDelete: () => void }) {
-  const { w } = useWords();
+  const { w, dots } = useWords();
   const [seen, setSeen] = useState(!rule.private);
+  const { op, kind, value, watched } = rule.meaning ?? {};
   return (
     <li className="el-people-row">
       <span className="el-people-number" aria-hidden="true">{n}</span>
       <div className="el-people-row__main">
         {/* A private rule stands behind one press: somebody may be looking at the screen. */}
         {seen ? <span className="el-people-row__rule" dir="auto">{rule.text}</span> : <b>{w("hidden")}</b>}
+        {seen && op && kind && <span className="el-caption">{dots(w(`kind.${kind}`), w(`op.${op}`), value)}</span>}
+        {watched === false && <span className="el-caption">{w("ruleSilent")}</span>}
         {rule.private && <span className="el-caption el-people-row__private"><Icon icon={Icons.LockIcon} />{w("onlyYou")}</span>}
       </div>
       {rule.private && <Button variant="quiet" icon={seen ? Icons.EyeOffIcon : Icons.EyeIcon} aria-label={w(seen ? "hideOf" : "showOf", { n })} onClick={() => setSeen(!seen)}>{w(seen ? "hide" : "show")}</Button>}
@@ -128,30 +160,42 @@ function RuleLine({ rule, n, onFix, onDelete }: { rule: Rule; n: number; onFix: 
   );
 }
 
-function RulesTab({ person, actions, name }: { person: Person; actions: PersonActions; name: string }) {
-  const { w, lang } = useWords();
+function RulesTab({ rules, person, actions, name }: { rules: readonly Rule[]; person: Person; actions: PersonActions; name: string }) {
+  const words = useWords();
+  const { w, lang } = words;
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState<string | null>(null);
   const field = useId();
   const add = (text: string, typed: boolean) => {
     if (!text.trim() || busy) return;
     setBusy(true);
+    setWrong(null);
+    const save = async () => {
+      const clean = text.trim();
+      const meaning = await actions.readRule(clean);
+      // What the words do not say is asked in a window of its own, which has them already.
+      if (isWhole(meaning)) await actions.addRule(draftOf(clean, meaning));
+      else actions.askRule(clean, meaning);
+      if (typed) setDraft("");
+    };
     // The words stay in the field until they are saved.
-    void actions.addRule(text.trim()).then(() => { if (typed) setDraft(""); }, actions.failed).finally(() => setBusy(false));
+    void save().catch((e: unknown) => setWrong(failedWords(e, words))).finally(() => setBusy(false));
   };
-  const ideas = person.ruleIdeas.filter((idea) => !person.rules.some((r) => r.text === idea));
+  const ideas = person.ruleIdeas.filter((idea) => !rules.some((r) => r.text === idea));
   return (
     <div className="el-people-rules">
-      {person.rules.length > 0 && (
+      {rules.length > 0 && (
         <ol className="el-people-rows" aria-label={w("rules")}>
-          {person.rules.map((rule, i) => <RuleLine key={rule.id} rule={rule} n={i + 1} onFix={() => actions.fixRule(rule)} onDelete={() => actions.deleteRule(rule)} />)}
+          {rules.map((rule, i) => <RuleLine key={rule.id} rule={rule} n={i + 1} onFix={() => actions.fixRule(rule)} onDelete={() => actions.deleteRule(rule)} />)}
         </ol>
       )}
       <form className="el-people-rules__add" onSubmit={(e) => { e.preventDefault(); add(draft, true); }}>
         <label className="el-visually-hidden" htmlFor={field}>{w("rulePlace")}</label>
-        <div className="el-input"><input id={field} value={draft} placeholder={w("rulePlace")} dir={fieldDir(draft, w("rulePlace"), lang === "en" ? "en" : "ur")} maxLength={500} onChange={(e) => setDraft(e.target.value)} /></div>
+        <div className="el-input"><input id={field} value={draft} placeholder={w("rulePlace")} dir={fieldDir(draft, w("rulePlace"), lang === "en" ? "en" : "ur")} maxLength={500} onChange={(e) => { setDraft(e.target.value); setWrong(null); }} /></div>
         <Button type="submit" variant="primary" size="lg" loading={busy}>{w("addIt")}</Button>
       </form>
+      {wrong && <p className="el-people-form__failed" role="alert">{wrong}</p>}
       <p className="el-secondary">{w("ruleNote", { name })}</p>
       {ideas.length > 0 && (
         <>
@@ -174,12 +218,12 @@ function RulesTab({ person, actions, name }: { person: Person; actions: PersonAc
 function ReadingOrder({ person }: { person: Person }) {
   const { w, n } = useWords();
   const steps = [
-    [w("thisCall"), w("thisCallAbout")], [w("calls"), n("saved", person.calls.length)], [w("documents"), n("files", person.documents.length)], [w("rules"), n("rules", person.rules.length)],
+    [w("thisCall"), w("thisCallAbout")], [w("calls"), n("saved", person.calls.length)], [w("documents"), n("files", person.documents.length)], ...(person.rules ? [[w("rules"), n("rules", person.rules.length)]] : []),
   ];
   return (
     <section className="el-people-order" aria-label={w("order")}>
       <p>{w("order")}</p>
-      <ol>
+      <ol data-steps={steps.length}>
         {steps.map(([title, about], i) => (
           <li key={title}>
             <span className={`el-people-number${i === 0 ? " el-people-number--on" : ""}`} aria-hidden="true">{i + 1}</span>
@@ -209,7 +253,7 @@ export function PersonPage({ person, tab, onTab, actions, menu }: { person: Pers
               items={[...LABELS.map((l) => ({ label: w(LABEL_WORD[l]), radio: true, checked: label === l, onPick: () => actions.setLabel(l) })), { label: w("label.none"), radio: true, checked: label === null, separator: true, onPick: () => actions.setLabel(null) }]} />
           </div>
           <p className="el-secondary">{w("aboutOne", { name })}</p>
-          <Whereabouts name={name} where={person.where} guess={person.where_guess} setWhere={actions.setWhere} openWhere={actions.openWhere} />
+          <Whereabouts name={name} person={person} setWhere={actions.setWhere} openWhere={actions.openWhere} />
         </div>
         <div className="el-people-head__actions">
           <Button size="lg" onClick={actions.rename}>{w("rename")}</Button>
@@ -220,28 +264,28 @@ export function PersonPage({ person, tab, onTab, actions, menu }: { person: Pers
       </header>
       <ReadingOrder person={person} />
       <div className="el-people-page">
-        <div className="el-people-auto"><Toggle checked={person.auto} onChange={actions.setAuto} label={w("auto", { name })} /></div>
+        {actions.setAuto && person.auto !== undefined && <div className="el-people-auto"><Toggle checked={person.auto} onChange={actions.setAuto} label={w("auto", { name })} /></div>}
         <Tabs<PersonTab> label={person.row.name} value={tab} onChange={onTab} tabs={[
           { value: "facts", label: w("knows"), count: topics.length, countLabel: n("facts", topics.length) },
           { value: "calls", label: w("calls"), count: person.calls.length, countLabel: n("saved", person.calls.length) },
           { value: "documents", label: w("documents"), count: person.documents.length, countLabel: n("files", person.documents.length) },
-          { value: "rules", label: w("rules"), count: person.rules.length, countLabel: n("rules", person.rules.length) },
+          ...(person.rules ? [{ value: "rules" as const, label: w("rules"), count: person.rules.length, countLabel: n("rules", person.rules.length) }] : []),
         ]}>
           {tab === "facts" && (topics.length > 0
-            ? <ul className="el-people-rows" aria-label={w("knows")}>{topics.map((t) => <FactRow key={t.id} topic={t} name={name} onOpen={actions.openProof} />)}</ul>
+            ? <ul className="el-people-rows" aria-label={w("knows")}>{topics.map((t) => <FactRow key={t.id} topic={t} name={name} actions={actions} />)}</ul>
             : <Quiet title={w("knowsNothing")} action={<Button variant="primary" onClick={actions.teach}>{w("teach")}</Button>}>{w("knowsNothingAbout")}</Quiet>)}
           {tab === "calls" && (person.calls.length > 0
-            ? <ul className="el-people-rows" aria-label={w("calls")}>{person.calls.map((c) => <CallLine key={c.id} call={c} onOpen={() => actions.openCallRow(c)} />)}</ul>
+            ? <ul className="el-people-rows" aria-label={w("calls")}>{person.calls.map((c) => <CallLine key={c.id} call={c} onOpen={actions.openCallRow && (() => actions.openCallRow!(c))} />)}</ul>
             : <Quiet title={w("noCalls")}>{w("noCallsAbout", { name })}</Quiet>)}
           {tab === "documents" && (
             <>
-              {person.documents.length > 0 && <ul className="el-people-rows" aria-label={w("documents")}>{person.documents.map((d) => <DocumentLine key={d.id} doc={d} onOpen={() => actions.openDocument(d)} />)}</ul>}
-              <DropField title={w("drop")} kinds={w("dropKinds")} onFiles={actions.addFiles} />
+              {person.documents.length > 0 && <ul className="el-people-rows" aria-label={w("documents")}>{person.documents.map((d) => <DocumentLine key={d.id} doc={d} onOpen={actions.openDocument && (() => actions.openDocument!(d))} />)}</ul>}
+              <DropField title={w("drop")} kinds={w("dropKinds")} files={actions.files} />
             </>
           )}
-          {tab === "rules" && <RulesTab person={person} actions={actions} name={name} />}
+          {tab === "rules" && person.rules && <RulesTab rules={person.rules} person={person} actions={actions} name={name} />}
         </Tabs>
-        <TryIt person={person} ask={actions.tryIt} />
+        {actions.tryIt && <TryIt person={person} ask={actions.tryIt} />}
       </div>
     </>
   );

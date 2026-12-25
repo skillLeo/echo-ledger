@@ -13,7 +13,7 @@ const manner = (label: PersonLabel | null) => (label === "team" || label === "de
 const COUNT_WORD = { meeting: "meetings", interview: "practice", call: "calls" } as const;
 
 export function rowLine(row: PersonRow, words: Words): string {
-  return words.dots(row.label && words.w(LABEL_WORD[row.label]), words.n(COUNT_WORD[manner(row.label)], row.calls), words.n("documents", row.documents));
+  return words.dots(row.parent, row.label && words.w(LABEL_WORD[row.label]), words.n(COUNT_WORD[manner(row.label)], row.calls), !!row.voiceNotes && words.n("voiceNotes", row.voiceNotes), words.n("documents", row.documents));
 }
 
 function whenLine(row: PersonRow, words: Words, now: Date): string {
@@ -63,6 +63,26 @@ function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void }) {
   );
 }
 
+/** The calls that are in no file yet, with one suggestion when there is a reason for it. */
+export function LooseCalls({ data, onFile, onChoose, filing }: { data: ListData; onFile: () => void; onChoose: () => void; filing?: boolean }) {
+  const { w, n } = useWords();
+  const suggested = data.suggestion && data.people.find((p) => p.id === data.suggestion!.personId);
+  if (data.loose.length === 0) return null;
+  return (
+    <section className="el-people-loose" aria-labelledby="el-people-loose-title">
+      <Square name="" icon={Icons.PhoneIcon} />
+      <div className="el-people-loose__text">
+        <h2 id="el-people-loose-title">{n("loose", data.looseCount ?? data.loose.length)}</h2>
+        <p className="el-secondary">{suggested ? w(`loose.${data.suggestion!.reason}` as WordKey, { name: shortName(suggested.name) }) : w("loose.none")}</p>
+      </div>
+      <div className="el-people-loose__actions">
+        {suggested && <Button variant="primary" size="lg" loading={filing} onClick={onFile}>{w("putInFile", { name: shortName(suggested.name) })}</Button>}
+        <Button variant={suggested ? "secondary" : "primary"} size="lg" onClick={onChoose}>{w("chooseMyself")}</Button>
+      </div>
+    </section>
+  );
+}
+
 export function PeopleList({ data, onOpen, onAdd, onFile, onChoose, menu, filing }: {
   data: ListData;
   onOpen: (id: string) => void;
@@ -74,15 +94,13 @@ export function PeopleList({ data, onOpen, onAdd, onFile, onChoose, menu, filing
   menu?: ReactNode;
   filing?: boolean;
 }) {
-  const words = useWords();
-  const { w, n } = words;
+  const { w } = useWords();
   const [query, setQuery] = useState("");
   const [label, setLabel] = useState<PersonLabel | null>(null);
   const counts = useMemo(() => new Map(LABELS.map((l) => [l, data.people.filter((p) => p.label === l).length])), [data.people]);
   // A label whose last person went away is no filter any more.
   const chosen = label && counts.get(label) ? label : null;
   const shown = data.people.filter((p) => (!chosen || p.label === chosen) && matches(p, query));
-  const suggested = data.suggestion && data.people.find((p) => p.id === data.suggestion!.personId);
 
   return (
     <>
@@ -107,19 +125,7 @@ export function PeopleList({ data, onOpen, onAdd, onFile, onChoose, menu, filing
         ? <ul className="el-people-grid" aria-label={w("title")}>{shown.map((row) => <PersonCard key={row.id} row={row} onOpen={() => onOpen(row.id)} />)}</ul>
         : <Quiet title={w("noneFound")}>{w("noneFoundAbout")}</Quiet>}
       <span className="el-visually-hidden" role="status">{query || chosen ? (shown.length ? String(shown.length) : w("noneFound")) : ""}</span>
-      {data.loose.length > 0 && (
-        <section className="el-people-loose" aria-labelledby="el-people-loose-title">
-          <Square name="" icon={Icons.PhoneIcon} />
-          <div className="el-people-loose__text">
-            <h2 id="el-people-loose-title">{n("loose", data.loose.length)}</h2>
-            <p className="el-secondary">{suggested ? w(`loose.${data.suggestion!.reason}` as WordKey, { name: shortName(suggested.name) }) : w("loose.none")}</p>
-          </div>
-          <div className="el-people-loose__actions">
-            {suggested && <Button variant="primary" size="lg" loading={filing} onClick={onFile}>{w("putInFile", { name: shortName(suggested.name) })}</Button>}
-            <Button variant={suggested ? "secondary" : "primary"} size="lg" onClick={onChoose}>{w("chooseMyself")}</Button>
-          </div>
-        </section>
-      )}
+      <LooseCalls data={data} onFile={onFile} onChoose={onChoose} filing={filing} />
     </>
   );
 }

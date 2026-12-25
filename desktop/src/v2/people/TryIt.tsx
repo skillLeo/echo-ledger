@@ -1,7 +1,7 @@
 // What Madad would show in the call for one sentence: the card with its reason and what to say, or that it stays quiet.
 // The same card stands on a person's page (tap a sentence) and in Teach Madad (write one).
 import { useEffect, useRef, useState } from "react";
-import { Icon, Icons } from "../components";
+import { Button, Icon, Icons } from "../components";
 import { shortName, type Person, type PeopleError, type TryAnswer } from "./data";
 import { whyOf } from "./data";
 import { useWords } from "./context";
@@ -31,10 +31,20 @@ export function useTrial(ask: (words: string) => Promise<TryAnswer>): [Trial, (w
 export function TryCard({ trial, apart = false }: { trial: Trial; apart?: boolean }) {
   const words = useWords();
   const { w } = words;
+  // An answer from a private rule stands behind one press, as the rule does.
+  const [shown, setShown] = useState<Trial | null>(null);
   if (trial.state === "none") return null;
   if (trial.state === "looking") return <div className="el-people-answer" data-tone="quiet"><p className="el-people-answer__kind"><Icon icon={Icons.PendingIcon} />{w("looking")}</p></div>;
   if (trial.state === "failed") return <div className="el-people-answer" data-tone="quiet"><p className="el-people-answer__kind"><Icon icon={Icons.WarningIcon} />{w(trial.why === "offline" ? "offline" : "failed")}</p><p className="el-secondary">{w("failedAbout")}</p></div>;
   const { answer } = trial;
+  if (answer.private && shown !== trial) {
+    return (
+      <div className="el-people-answer" data-tone={TONE[answer.kind]}>
+        <p className="el-people-answer__kind"><Icon icon={Icons.LockIcon} />{w("hidden")}</p>
+        <Button onClick={() => setShown(trial)} icon={Icons.EyeIcon}>{w("show")}</Button>
+      </div>
+    );
+  }
   const quiet = answer.kind === "quiet";
   const icon = quiet ? Icons.CheckIcon : answer.kind === "note" ? Icons.RefreshIcon : Icons.WarningIcon;
   const say = answer.say.length > 0 && (

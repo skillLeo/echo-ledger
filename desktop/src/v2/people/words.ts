@@ -1,7 +1,8 @@
 // The words of People & projects in English, Arabic and Urdu. The texts of the design (design/source: Client-files,
 // Client-file, Teach-Madad, First-time) stand here as they are there; the rest was written beside them.
 // needs_native_check: every ar and ur text waits for a native speaker's check before release.
-import type { WindowLang } from "../../madad/words";
+// {assistant} is filled in by itself: its name stands in one place for the whole app (tokens/words/call.json).
+import { word, type WindowLang } from "../../madad/words";
 
 export type PeopleLang = WindowLang;
 type Line = readonly [en: string, ar: string, ur: string];
@@ -9,9 +10,9 @@ type Line = readonly [en: string, ar: string, ur: string];
 const LINES = {
   title: ["People & projects", "الأشخاص والمشاريع", "لوگ اور پروجیکٹ"],
   about: [
-    "Everyone you talk with, in one place. Madad remembers what was said and reminds you in the next call.",
-    "كل من تتحدث معهم في مكان واحد. يتذكر مدد ما قيل ويذكّرك به في المكالمة القادمة.",
-    "جن سے آپ بات کرتے ہیں، سب ایک جگہ۔ مدد یاد رکھتا ہے کہ کیا بات ہوئی اور اگلی کال میں یاد دلاتا ہے۔",
+    "Everyone you talk with, in one place. {assistant} remembers what was said and reminds you in the next call.",
+    "كل من تتحدث معهم في مكان واحد. يتذكر {assistant} ما قيل ويذكّرك به في المكالمة القادمة.",
+    "جن سے آپ بات کرتے ہیں، سب ایک جگہ۔ {assistant} یاد رکھتا ہے کہ کیا بات ہوئی اور اگلی کال میں یاد دلاتا ہے۔",
   ],
   add: ["Add a person or project", "أضف شخصًا أو مشروعًا", "شخص یا پروجیکٹ شامل کریں"],
   search: ["Search a name, a price or a word", "ابحث عن اسم أو سعر أو كلمة", "نام، قیمت یا کوئی لفظ تلاش کریں"],
@@ -77,19 +78,19 @@ const LINES = {
 
   // The calls that are in no file.
   "loose.number": [
-    "One came from {name}’s number. Put it in {name}’s file, so Madad can use it next time.",
-    "إحداها من رقم {name}. ضعها في ملف {name} ليستخدمها مدد في المرة القادمة.",
-    "ایک {name} کے نمبر سے آئی تھی۔ اسے {name} کی فائل میں رکھیں تاکہ مدد اگلی بار اسے استعمال کر سکے۔",
+    "One came from {name}’s number. Put it in {name}’s file, so {assistant} can use it next time.",
+    "إحداها من رقم {name}. ضعها في ملف {name} ليستخدمها {assistant} في المرة القادمة.",
+    "ایک {name} کے نمبر سے آئی تھی۔ اسے {name} کی فائل میں رکھیں تاکہ {assistant} اگلی بار اسے استعمال کر سکے۔",
   ],
   "loose.name": [
-    "{name} is named in one. Put it in {name}’s file, so Madad can use it next time.",
-    "ورد اسم {name} في إحداها. ضعها في ملف {name} ليستخدمها مدد في المرة القادمة.",
-    "ایک میں {name} کا نام آیا ہے۔ اسے {name} کی فائل میں رکھیں تاکہ مدد اگلی بار اسے استعمال کر سکے۔",
+    "{name} is named in one. Put it in {name}’s file, so {assistant} can use it next time.",
+    "ورد اسم {name} في إحداها. ضعها في ملف {name} ليستخدمها {assistant} في المرة القادمة.",
+    "ایک میں {name} کا نام آیا ہے۔ اسے {name} کی فائل میں رکھیں تاکہ {assistant} اگلی بار اسے استعمال کر سکے۔",
   ],
   "loose.none": [
-    "Put a call in a file, so Madad can use it next time.",
-    "ضع المكالمة في ملف ليستخدمها مدد في المرة القادمة.",
-    "کال کو کسی فائل میں رکھیں تاکہ مدد اگلی بار اسے استعمال کر سکے۔",
+    "Put a call in a file, so {assistant} can use it next time.",
+    "ضع المكالمة في ملف ليستخدمها {assistant} في المرة القادمة.",
+    "کال کو کسی فائل میں رکھیں تاکہ {assistant} اگلی بار اسے استعمال کر سکے۔",
   ],
   putInFile: ["Put in {name}’s file", "ضعها في ملف {name}", "{name} کی فائل میں رکھیں"],
   chooseMyself: ["Choose myself", "أختار بنفسي", "میں خود چنوں گا"],
@@ -110,9 +111,8 @@ const LINES = {
 
   // Where the person is, on their page and in its small window.
   whereIs: ["Where is {name}?", "أين {name}؟", "{name} کہاں ہیں؟"],
-  whereWhy: ["So Madad knows the days off and the clock there.", "ليعرف مدد أيام العطلة والوقت هناك.", "تاکہ مدد کو وہاں کی چھٹیوں اور وقت کا پتا ہو۔"],
+  whereWhy: ["So {assistant} knows the days off and the clock there.", "ليعرف {assistant} أيام العطلة والوقت هناك.", "تاکہ {assistant} کو وہاں کی چھٹیوں اور وقت کا پتا ہو۔"],
   isIt: ["{place}?", "\u200f{place}؟", "\u200f{place}؟"],
-  cityCountry: ["{city}, {country}", "\u200f{city}، {country}", "\u200f{city}، {country}"],
   timeThere: ["{time} there now", "الوقت هناك الآن {time}", "وہاں ابھی {time}"],
   yes: ["Yes", "نعم", "ہاں"],
   no: ["No", "لا", "نہیں"],
@@ -120,28 +120,25 @@ const LINES = {
   change: ["Change", "تغيير", "بدلیں"],
   takeAway: ["Take away", "إزالة", "ہٹائیں"],
   placeGone: ["The place is taken away", "تمت إزالة المكان", "جگہ ہٹا دی گئی"],
-  country: ["Country", "البلد", "ملک"],
-  countryHint: ["Type the first letters", "اكتب الحروف الأولى", "پہلے حروف لکھیں"],
-  countryMissing: ["Choose a country from the list.", "اختر بلدًا من القائمة.", "فہرست سے ملک چنیں۔"],
-  countryNone: ["No country with this name", "لا يوجد بلد بهذا الاسم", "اس نام کا کوئی ملک نہیں"],
-  city: ["City", "المدينة", "شہر"],
-  cityHint: ["Only if you know it", "فقط إن كنت تعرفها", "صرف اگر معلوم ہو"],
-  clock: ["Same time as in", "نفس التوقيت في", "وقت کس شہر جیسا ہے"],
-  clockChoose: ["Choose a city", "اختر مدينة", "شہر چنیں"],
+  whichCity: ["Which city?", "أي مدينة؟", "کون سا شہر؟"],
+  place: ["City or country", "المدينة أو البلد", "شہر یا ملک"],
+  placeHint: ["Type the first letters", "اكتب الحروف الأولى", "پہلے حروف لکھیں"],
+  placeMissing: ["Choose a place from the list.", "اختر مكانًا من القائمة.", "فہرست سے جگہ چنیں۔"],
+  placeNone: ["No place with this name", "لا يوجد مكان بهذا الاسم", "اس نام کی کوئی جگہ نہیں"],
 
   // One person's page.
   where: ["Where you are", "أين أنت", "آپ کہاں ہیں"],
   aboutOne: [
-    "Everything about {name} in one place. Madad reads it before the call and remembers it during the call.",
-    "كل ما يخص {name} في مكان واحد. يقرؤه مدد قبل المكالمة ويتذكره أثناءها.",
-    "{name} کی ہر بات ایک جگہ۔ مدد کال سے پہلے سب پڑھتا ہے اور کال کے دوران یاد رکھتا ہے۔",
+    "Everything about {name} in one place. {assistant} reads it before the call and remembers it during the call.",
+    "كل ما يخص {name} في مكان واحد. يقرؤه {assistant} قبل المكالمة ويتذكره أثناءها.",
+    "{name} کی ہر بات ایک جگہ۔ {assistant} کال سے پہلے سب پڑھتا ہے اور کال کے دوران یاد رکھتا ہے۔",
   ],
-  teach: ["Teach Madad", "علّم مدد", "مدد کو سکھائیں"],
+  teach: ["Teach {assistant}", "علّم {assistant}", "{assistant} کو سکھائیں"],
   openCall: ["Open call window", "افتح نافذة المكالمة", "کال ونڈو کھولیں"],
-  order: ["Madad reads in this order", "مدد يقرأ بهذا الترتيب", "مدد اس ترتیب سے پڑھتا ہے"],
+  order: ["{assistant} reads in this order", "{assistant} يقرأ بهذا الترتيب", "{assistant} اس ترتیب سے پڑھتا ہے"],
   thisCall: ["This call", "هذه المكالمة", "یہ کال"],
   thisCallAbout: ["starts when you talk", "تبدأ عندما تتحدث", "جب آپ بات کریں گے"],
-  knows: ["What Madad knows", "ما يعرفه مدد", "مدد کیا جانتا ہے"],
+  knows: ["What {assistant} knows", "ما يعرفه {assistant}", "{assistant} کیا جانتا ہے"],
   calls: ["Calls and voice notes", "المكالمات والصوتيات", "کالز اور وائس نوٹس"],
   onlyCalls: ["Calls", "المكالمات", "کالز"],
   documents: ["Documents", "المستندات", "دستاویزات"],
@@ -158,12 +155,20 @@ const LINES = {
   "state.them": ["{name} said", "قاله {name}", "{name} نے کہا"],
   "state.me": ["You said", "أنت قلته", "آپ نے کہا"],
   "state.noted": ["You wrote it", "أنت كتبته", "آپ نے لکھا"],
+  "state.said": ["Said", "قيل", "کہا گیا"],
+  "state.unsure": ["Was agreed {day}", "تم الاتفاق في {day}", "{day} کو طے ہوا تھا"],
+  "state.cancelled": ["Called off", "أُلغي", "منسوخ ہوا"],
+  wasKept: ["Kept", "تم الوفاء به", "پورا ہوا"],
+  wasBroken: ["Not kept", "لم يتم الوفاء به", "پورا نہیں ہوا"],
+  // What a yes is about when nothing names it.
+  aYes: ["A yes", "موافقة", "ایک ہاں"],
+  moreOf: ["More: {what}", "المزيد: {what}", "مزید: {what}"],
   before: ["Before: {value}, on {day}", "قبل ذلك: {value} في {day}", "پہلے: {value}، {day} کو"],
-  knowsNothing: ["Madad knows nothing here yet", "لا يعرف مدد شيئًا هنا بعد", "مدد ابھی یہاں کچھ نہیں جانتا"],
+  knowsNothing: ["{assistant} knows nothing here yet", "لا يعرف {assistant} شيئًا هنا بعد", "{assistant} ابھی یہاں کچھ نہیں جانتا"],
   knowsNothingAbout: [
-    "Add a call, a file or a few words. Madad finds the prices, dates and promises in it.",
-    "أضف مكالمة أو ملفًا أو بضع كلمات. سيجد مدد الأسعار والتواريخ والوعود فيها.",
-    "کوئی کال، فائل یا چند الفاظ شامل کریں۔ مدد اس میں سے قیمتیں، تاریخیں اور وعدے نکال لے گا۔",
+    "Add a call or a file. {assistant} finds the prices, dates and promises in it.",
+    "أضف مكالمة أو ملفًا. سيجد {assistant} الأسعار والتواريخ والوعود فيها.",
+    "کوئی کال یا فائل شامل کریں۔ {assistant} اس میں سے قیمتیں، تاریخیں اور وعدے نکال لے گا۔",
   ],
   noCalls: ["No calls here yet", "لا مكالمات هنا بعد", "یہاں ابھی کوئی کال نہیں"],
   noCallsAbout: ["Calls with {name} show here.", "تظهر هنا مكالماتك مع {name}.", "{name} کے ساتھ کالز یہاں آئیں گی۔"],
@@ -181,12 +186,15 @@ const LINES = {
   drop: ["Drop a file here, or choose one", "ضع ملفًا هنا أو اختر ملفًا", "فائل یہاں چھوڑیں یا چنیں"],
   dropKinds: ["PDF, Word, Excel, pictures, text and voice notes", "PDF وWord وExcel والصور والنصوص والرسائل الصوتية", "PDF، Word، Excel، تصویریں، متن اور وائس نوٹس"],
 
+  dropKindsApp: ["PDF, Word and text files", "ملفات PDF وWord ونصوص", "PDF، Word اور متن کی فائلیں"],
+  adding: ["Adding", "تتم الإضافة", "شامل ہو رہا ہے"],
+
   // Your rules.
   rulePlace: ["Write a rule in your own words", "اكتب تعليمة بكلماتك", "اپنے الفاظ میں ہدایت لکھیں"],
   ruleNote: [
-    "Madad follows your rules during the call. If {name} asks for something else, you see a check with the rule number.",
-    "يلتزم مدد بتعليماتك أثناء المكالمة. إذا طلب {name} شيئًا مختلفًا يظهر لك تنبيه مع رقم التعليمة.",
-    "مدد کال کے دوران آپ کی ہدایات پر چلتا ہے۔ اگر {name} کچھ اور مانگے تو ہدایت کے نمبر کے ساتھ آپ کو بتا دیا جاتا ہے۔",
+    "{assistant} follows your rules during the call. If {name} asks for something else, you see a check with the rule number.",
+    "يلتزم {assistant} بتعليماتك أثناء المكالمة. إذا طلب {name} شيئًا مختلفًا يظهر لك تنبيه مع رقم التعليمة.",
+    "{assistant} کال کے دوران آپ کی ہدایات پر چلتا ہے۔ اگر {name} کچھ اور مانگے تو ہدایت کے نمبر کے ساتھ آپ کو بتا دیا جاتا ہے۔",
   ],
   ruleIdeas: ["Rules you may need", "تعليمات قد تحتاجها", "یہ ہدایات کام آ سکتی ہیں"],
   onlyYou: ["Only you see this", "أنت فقط ترى هذا", "یہ صرف آپ دیکھتے ہیں"],
@@ -201,21 +209,64 @@ const LINES = {
   remove: ["Delete", "حذف", "حذف کریں"],
   ruleGone: ["Rule deleted", "حُذفت التعليمة", "ہدایت حذف ہو گئی"],
 
+  ruleAsk: ["{assistant} is not sure what this means. Please choose.", "{assistant} غير متأكد من المعنى. اختر من فضلك.", "{assistant} کو اس کا مطلب صاف سمجھ نہیں آیا۔ براہ کرم چنیں۔"],
+  ruleMeans: ["What does it say?", "ماذا تقول التعليمة؟", "ہدایت کیا کہتی ہے؟"],
+  ruleAbout: ["What is it about?", "عمّ تتحدث؟", "یہ کس بارے میں ہے؟"],
+  choose: ["Choose", "اختر", "چنیں"],
+  ruleMoney: ["Which money is it? Write its three letters, for example SAR or AED.", "ما العملة؟ اكتب حروفها الثلاثة، مثل SAR أو AED.", "کون سی کرنسی؟ اس کے تین حروف لکھیں، جیسے SAR یا AED۔"],
+  ruleSilent: [
+    "{assistant} cannot notice when this one is broken, so it stays quiet about it. With a number or a day in it, it can.",
+    "لا يستطيع {assistant} أن يلاحظ مخالفة هذه التعليمة، لذلك يبقى صامتًا. إذا كان فيها رقم أو يوم فسيلاحظ.",
+    "{assistant} یہ نہیں پہچان سکتا کہ اس ہدایت کے خلاف بات ہوئی، اس لیے خاموش رہتا ہے۔ اس میں کوئی رقم یا دن ہو تو پہچان لے گا۔",
+  ],
+  "op.at_least": ["Not less than", "ليس أقل من", "اس سے کم نہیں"],
+  "op.at_most": ["Not more than", "ليس أكثر من", "اس سے زیادہ نہیں"],
+  "op.never": ["Never", "ممنوع تمامًا", "کبھی نہیں"],
+  "kind.price": ["Price", "السعر", "قیمت"],
+  "kind.payment": ["Payment", "الدفع", "ادائیگی"],
+  "kind.date": ["Date", "الموعد", "تاریخ"],
+  "kind.scope": ["What is included", "ما يشمله العمل", "کام میں کیا شامل ہے"],
+  "kind.quantity": ["Quantity", "الكمية", "تعداد"],
+  "kind.person": ["Person", "الشخص", "شخص"],
+  "kind.place": ["Place", "المكان", "جگہ"],
+  "kind.promise": ["Promise", "الوعد", "وعدہ"],
+  "kind.condition": ["Condition", "الشرط", "شرط"],
+  "kind.other": ["Something else", "شيء آخر", "کچھ اور"],
+
+  // Why something was not saved. The words stay in the field.
+  offlineNotSaved: ["You are offline. This was not saved.", "أنت غير متصل. لم يتم الحفظ.", "انٹرنیٹ نہیں چل رہا۔ یہ محفوظ نہیں ہوا۔"],
+  "why.not_allowed": ["You can look at this, but not change it.", "يمكنك رؤية هذا، لكن لا يمكنك تغييره.", "آپ یہ دیکھ سکتے ہیں، بدل نہیں سکتے۔"],
+  "why.fact_changed": ["This was changed somewhere else. Look at it again.", "تغيّر هذا في مكان آخر. راجعه مرة أخرى.", "یہ کہیں اور بدل دیا گیا ہے۔ دوبارہ دیکھیں۔"],
+  "why.fix_needs_value": ["Write one clear value, for example 4,500.", "اكتب قيمة واحدة واضحة، مثل 4,500.", "ایک صاف قیمت لکھیں، جیسے 4,500۔"],
+  "why.fix_needs_day": ["Write one clear day, for example 12 January.", "اكتب يومًا واحدًا واضحًا، مثل 12 يناير.", "ایک صاف دن لکھیں، جیسے 12 جنوری۔"],
+  "why.rule_needs_number": ["Write a number in it, for example 4,500 SAR.", "اكتب فيها رقمًا، مثل 4,500 SAR.", "اس میں رقم لکھیں، جیسے 4,500 SAR۔"],
+  "why.rule_one_number": ["Write only one clear number in it.", "اكتب فيها رقمًا واحدًا واضحًا فقط.", "اس میں صرف ایک صاف رقم لکھیں۔"],
+  "why.rule_needs_money": ["Which money is it? Write it in, for example 4,500 SAR.", "ما العملة؟ اكتبها، مثل 4,500 SAR.", "کون سی کرنسی؟ وہ بھی لکھیں، جیسے 4,500 SAR۔"],
+  "why.rules_full": ["There are 50 rules here already. Delete one first.", "توجد هنا 50 تعليمة بالفعل. احذف واحدة أولًا.", "یہاں پہلے ہی 50 ہدایات ہیں۔ پہلے ایک حذف کریں۔"],
+  "why.rule_changed": ["This rule was changed somewhere else. Look at it again.", "تغيّرت هذه التعليمة في مكان آخر. راجعها مرة أخرى.", "یہ ہدایت کہیں اور بدل دی گئی ہے۔ دوبارہ دیکھیں۔"],
+
+  // Today's pages, one press away.
+  requestFiles: ["Request files", "اطلب ملفات", "فائلیں منگوائیں"],
+  archivedShared: ["Archived and shared", "المؤرشفة والمشتركة", "آرکائیو اور شیئر شدہ"],
+  everything: ["Everything in this project", "كل ما في هذا المشروع", "اس پروجیکٹ میں سب کچھ"],
+
   // Try it before the call.
   try: ["Try it before the call", "جرّبه قبل المكالمة", "کال سے پہلے آزمائیں"],
   tryAbout: ["Tap a sentence {name} could say.", "اضغط على جملة قد يقولها {name}.", "ایسا جملہ دبائیں جو {name} کہہ سکتے ہیں۔"],
   sayThis: ["Say this", "قل هذا", "یہ کہیں"],
   quiet: ["Nothing to fix", "كل شيء سليم", "سب ٹھیک ہے"],
-  quietAbout: ["Madad stays quiet. {words} needs no check.", "يبقى مدد صامتًا. {words} لا تحتاج إلى تنبيه.", "مدد خاموش رہتا ہے۔ {words} پر کچھ بتانے کی ضرورت نہیں۔"],
+  quietAbout: ["{assistant} stays quiet. {words} needs no check.", "يبقى {assistant} صامتًا. {words} لا تحتاج إلى تنبيه.", "{assistant} خاموش رہتا ہے۔ {words} پر کچھ بتانے کی ضرورت نہیں۔"],
   ruleNumber: ["Your rules · number {n}", "تعليماتك · رقم {n}", "آپ کی ہدایات · نمبر {n}"],
-  looking: ["Madad is looking", "مدد يبحث", "مدد دیکھ رہا ہے"],
+  looking: ["{assistant} is looking", "{assistant} يبحث", "{assistant} دیکھ رہا ہے"],
 
-  // Teach Madad.
-  teachAbout: ["Teach Madad about {name}", "علّم مدد عن {name}", "مدد کو {name} کے بارے میں سکھائیں"],
-  teachOnce: ["Do it once. After that, Madad learns more from every call.", "افعلها مرة واحدة. بعدها يتعلم مدد أكثر من كل مكالمة.", "یہ ایک بار کریں۔ اس کے بعد مدد ہر کال سے مزید سیکھتا ہے۔"],
+  // Teach {assistant}.
+  teachAbout: ["Teach {assistant} about {name}", "علّم {assistant} عن {name}", "{assistant} کو {name} کے بارے میں سکھائیں"],
+  teachOnce: ["Do it once. After that, {assistant} learns more from every call.", "افعلها مرة واحدة. بعدها يتعلم {assistant} أكثر من كل مكالمة.", "یہ ایک بار کریں۔ اس کے بعد {assistant} ہر کال سے مزید سیکھتا ہے۔"],
   backTo: ["Back to {name}", "العودة إلى {name}", "{name} پر واپس"],
   step1: ["Add", "أضف", "شامل کریں"],
   step1About: ["Calls, files, text or your own voice", "مكالمات أو ملفات أو نص أو صوتك", "کالز، فائلیں، متن یا آپ کی آواز"],
+  step1AboutFew: ["Calls and files", "مكالمات وملفات", "کالز اور فائلیں"],
+  showAll: ["Show all {n}", "عرض الكل: {n}", "سب دکھائیں: {n}"],
   chooseCalls: ["Choose calls", "اختر مكالمات", "کالز چنیں"],
   uploadFiles: ["Upload files", "ارفع ملفات", "فائلیں اپ لوڈ کریں"],
   pasteText: ["Paste text", "الصق نصًا", "متن پیسٹ کریں"],
@@ -229,7 +280,7 @@ const LINES = {
   pasteAbout: ["A chat, an email or your notes about {name}.", "محادثة أو بريد أو ملاحظاتك عن {name}.", "{name} کے بارے میں چیٹ، ای میل یا آپ کے نوٹس۔"],
   callsNone: ["Every call is already in a file.", "كل المكالمات موجودة في ملفات.", "تمام کالز پہلے ہی کسی فائل میں ہیں۔"],
   step2: ["Check", "راجع", "چیک کریں"],
-  step2About: ["Madad found these. Are they right?", "وجد مدد هذه المعلومات. هل هي صحيحة؟", "مدد کو یہ ملا ہے۔ کیا یہ ٹھیک ہے؟"],
+  step2About: ["{assistant} found these. Are they right?", "وجد {assistant} هذه المعلومات. هل هي صحيحة؟", "{assistant} کو یہ ملا ہے۔ کیا یہ ٹھیک ہے؟"],
   twoPrices: ["Two prices. Which one is right?", "سعران. أيهما الصحيح؟", "دو قیمتیں۔ کون سی ٹھیک ہے؟"],
   twoDates: ["Two dates. Which one is right?", "تاريخان. أيهما الصحيح؟", "دو تاریخیں۔ کون سی ٹھیک ہے؟"],
   twoAnswers: ["Two answers. Which one is right?", "إجابتان. أيهما الصحيحة؟", "دو جواب۔ کون سا ٹھیک ہے؟"],
@@ -241,27 +292,27 @@ const LINES = {
   saved: ["Saved", "تم الحفظ", "محفوظ ہو گیا"],
   allChecked: ["All checked", "تمت مراجعة كل شيء", "سب چیک ہو گیا"],
   allCheckedAbout: ["New facts show here after the next call.", "تظهر المعلومات الجديدة هنا بعد المكالمة القادمة.", "نئی باتیں اگلی کال کے بعد یہاں آئیں گی۔"],
-  nothingFound: ["Add something first. Then Madad shows here what it found.", "أضف شيئًا أولًا، ثم يعرض مدد هنا ما وجده.", "پہلے کچھ شامل کریں۔ پھر مدد یہاں دکھائے گا کہ اسے کیا ملا۔"],
+  nothingFound: ["Add something first. Then {assistant} shows here what it found.", "أضف شيئًا أولًا، ثم يعرض {assistant} هنا ما وجده.", "پہلے کچھ شامل کریں۔ پھر {assistant} یہاں دکھائے گا کہ اسے کیا ملا۔"],
   step3: ["Try", "جرّب", "آزمائیں"],
   step3About: ["See what you will get in the call", "شاهد ما ستحصل عليه في المكالمة", "دیکھیں کہ کال میں آپ کو کیا ملے گا"],
   couldSay: ["What could {name} say?", "ماذا قد يقول {name}؟", "{name} کیا کہہ سکتے ہیں؟"],
   goodAnswer: ["Good answer", "إجابة جيدة", "اچھا جواب"],
   correctIt: ["Correct it", "صحّحه", "اسے درست کریں"],
-  correctAbout: ["What should Madad say here?", "ماذا يجب أن يقول مدد هنا؟", "یہاں مدد کو کیا کہنا چاہیے؟"],
-  thanks: ["Thank you. Madad keeps this.", "شكرًا. سيحتفظ مدد بهذا.", "شکریہ۔ مدد یہ یاد رکھے گا۔"],
-  "gist.quiet": ["Madad stays quiet", "يبقى مدد صامتًا", "مدد خاموش رہتا ہے"],
+  correctAbout: ["What should {assistant} say here?", "ماذا يجب أن يقول {assistant} هنا؟", "یہاں {assistant} کو کیا کہنا چاہیے؟"],
+  thanks: ["Thank you. {assistant} keeps this.", "شكرًا. سيحتفظ {assistant} بهذا.", "شکریہ۔ {assistant} یہ یاد رکھے گا۔"],
+  "gist.quiet": ["{assistant} stays quiet", "يبقى {assistant} صامتًا", "{assistant} خاموش رہتا ہے"],
   "gist.rule": ["Against your rule", "يخالف تعليمتك", "آپ کی ہدایت کے خلاف"],
   "gist.changed": ["Careful: it changed", "انتبه: تغيّر", "خیال رکھیں: بدل گیا"],
   "gist.note": ["A reminder", "تذكير", "ایک یاد دہانی"],
-  madadReady: ["Madad is ready for {name}", "مدد جاهز لـ{name}", "مدد {name} کے لیے تیار ہے"],
-  madadReading: ["Madad is reading", "مدد يقرأ الآن", "مدد پڑھ رہا ہے"],
+  madadReady: ["{assistant} is ready for {name}", "{assistant} جاهز لـ{name}", "{assistant} {name} کے لیے تیار ہے"],
+  madadReading: ["{assistant} is reading", "{assistant} يقرأ الآن", "{assistant} پڑھ رہا ہے"],
 
   // The first time.
   firstAbout: ["Everything about one person or project, in one place.", "كل ما يخص شخصًا أو مشروعًا في مكان واحد.", "ایک شخص یا پروجیکٹ کی ہر بات ایک جگہ۔"],
   firstAgreed: ["You agreed {value}", "اتفقتما على {value}", "{value} طے ہوئے تھے"],
   first1: ["Put calls, voice notes and files inside.", "ضع فيه المكالمات والرسائل الصوتية والملفات.", "کالز، وائس نوٹس اور فائلیں اس میں رکھیں۔"],
-  first2: ["Madad reads them before your call.", "يقرؤها مدد قبل مكالمتك.", "مدد کال سے پہلے سب پڑھ لیتا ہے۔"],
-  first3: ["In the call, Madad reminds you, with proof.", "أثناء المكالمة يذكّرك مدد، ومعه الدليل.", "کال میں مدد ثبوت کے ساتھ یاد دلاتا ہے۔"],
+  first2: ["{assistant} reads them before your call.", "يقرؤها {assistant} قبل مكالمتك.", "{assistant} کال سے پہلے سب پڑھ لیتا ہے۔"],
+  first3: ["In the call, {assistant} reminds you, with proof.", "أثناء المكالمة يذكّرك {assistant}، ومعه الدليل.", "کال میں {assistant} ثبوت کے ساتھ یاد دلاتا ہے۔"],
 } as const satisfies Record<string, Line>;
 
 export type WordKey = keyof typeof LINES;
@@ -280,6 +331,11 @@ const COUNTS = {
     { one: "{n} meeting", other: "{n} meetings" },
     { zero: "لا اجتماعات", one: "اجتماع واحد", two: "اجتماعان", few: "{n} اجتماعات", many: "{n} اجتماعًا", other: "{n} اجتماع" },
     { one: "{n} میٹنگ", other: "{n} میٹنگز" },
+  ],
+  voiceNotes: [
+    { one: "{n} voice note", other: "{n} voice notes" },
+    { one: "رسالة صوتية واحدة", two: "رسالتان صوتيتان", few: "{n} رسائل صوتية", other: "{n} رسالة صوتية" },
+    { one: "{n} وائس نوٹ", other: "{n} وائس نوٹس" },
   ],
   practice: [
     { one: "{n} practice call", other: "{n} practice calls" },
@@ -362,9 +418,9 @@ const COUNTS = {
     { one: "{n} پیغام", other: "{n} پیغامات" },
   ],
   usedIn: [
-    { one: "Madad used it in {n} answer", other: "Madad used it in {n} answers" },
-    { one: "استخدمه مدد في رد واحد", two: "استخدمه مدد في ردّين", few: "استخدمه مدد في {n} ردود", many: "استخدمه مدد في {n} ردًا", other: "استخدمه مدد في {n} رد" },
-    { one: "مدد نے اسے {n} جواب میں استعمال کیا", other: "مدد نے اسے {n} جوابات میں استعمال کیا" },
+    { one: "{assistant} used it in {n} answer", other: "{assistant} used it in {n} answers" },
+    { one: "استخدمه {assistant} في رد واحد", two: "استخدمه {assistant} في ردّين", few: "استخدمه {assistant} في {n} ردود", many: "استخدمه {assistant} في {n} ردًا", other: "استخدمه {assistant} في {n} رد" },
+    { one: "{assistant} نے اسے {n} جواب میں استعمال کیا", other: "{assistant} نے اسے {n} جوابات میں استعمال کیا" },
   ],
   putCalls: [
     { one: "Add {n} call", other: "Add {n} calls" },
@@ -396,7 +452,9 @@ function make(lang: PeopleLang): Words {
   const at = AT[lang];
   const rtl = lang !== "en";
   const own = (value: string | number) => (rtl ? `${FSI}${value}${PDI}` : String(value));
+  const assistant = word("brand.assistant", lang);
   const filled = (line: string, fill: Record<string, string | number>) => line.replace(HOLE, (_, k: string) => {
+    if (k === "assistant") return own(assistant);
     if (!(k in fill)) throw new Error(`people word needs ${k}`);
     return own(fill[k]);
   });
