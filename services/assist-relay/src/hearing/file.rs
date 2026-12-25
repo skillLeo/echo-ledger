@@ -72,8 +72,8 @@ impl<T: Send + 'static> CallFile<T> {
     /// ([`super::Calls::may_have_file`]).
     #[must_use = "when it is true, the other parts of the call have to be told"]
     pub fn ticket(&mut self, claims: &CallClaims, may_have_it: bool) -> bool {
-        let file = claims.file_id.as_deref().zip(claims.file_v);
-        let is_another = self.open.ticket(claims.n, file.filter(|_| may_have_it));
+        let file = claims.file().filter(|_| may_have_it);
+        let is_another = self.open.ticket(claims.n, file);
         self.stop_if(is_another)
     }
 

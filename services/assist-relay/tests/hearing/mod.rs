@@ -46,6 +46,8 @@ pub fn ticket(user: &str, workspace: &str, call: &str) -> CallClaims {
         exp: now + 600,
         jti: "t-1".into(),
         role: None,
+        file_id: None,
+        file_v: None,
     }
 }
 
@@ -62,6 +64,15 @@ pub fn with_rights(rights: Option<&[&str]>) -> CallClaims {
     CallClaims {
         rights: rights.map(|names| names.iter().map(|name| (*name).to_owned()).collect()),
         ..ticket("user-1", "ws-1", "c-1")
+    }
+}
+
+/// The same ticket with a person's file: our user's choice number `file_v`.
+pub fn with_file(file_v: u64, claims: CallClaims) -> CallClaims {
+    CallClaims {
+        file_id: Some(format!("file-{file_v}")),
+        file_v: Some(file_v),
+        ..claims
     }
 }
 

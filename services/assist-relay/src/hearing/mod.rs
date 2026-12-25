@@ -24,6 +24,7 @@
 mod call;
 mod calls;
 pub mod ears;
+pub mod file;
 mod limits;
 pub mod lines;
 mod must_stop;

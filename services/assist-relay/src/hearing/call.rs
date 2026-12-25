@@ -18,6 +18,7 @@ use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::calls::{Place, Refused};
 use super::ears::{AFTER_MS, Ask, BEFORE_MS, Listening};
+use super::file::CallFile;
 use super::limits::{Bucket, Full, Hold, Meter};
 use super::lines::{
     Answer, Checks, Heard, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State, Unread,
@@ -225,6 +226,8 @@ pub(super) struct Call {
     held: Arc<Meter>,
     sound: CallSound,
     lines: Lines,
+    /// The person's file, and what is asked for it. Nothing is yet: `()` becomes what the checks get back.
+    file: CallFile<()>,
     waiting: VecDeque<Waiting>,
     listening: FuturesUnordered<Next>,
     /// The line of each of these, and the way to end it.
@@ -275,6 +278,7 @@ impl Call {
             sound_until: None,
             held,
             lines: Lines::default(),
+            file: CallFile::default(),
             waiting: VecDeque::new(),
             listening: FuturesUnordered::new(),
             ends: Vec::new(),
@@ -344,7 +348,12 @@ impl Call {
                     self.take_ticket(*claims, Instant::now());
                     self.say_rights().await;
                 }
-                Some(Control::NoFile) => self.forget_file(),
+                // The order may be older than the newest ticket.
+                Some(Control::NoFile) => {
+                    if !self.place.calls.may_have_file(&self.claims) {
+                        self.forget_file();
+                    }
+                }
                 Some(Control::Stop) => {
                     self.forget();
                     self.say_paused("stopped").await;
@@ -358,6 +367,7 @@ impl Call {
                 self.on_heard(heard).await;
                 self.hear(Instant::now()).await;
             }
+            Some(()) = self.file.next() => {}
             () = sleep_until(wake_at) => return self.on_time(Instant::now()).await,
         }
         ControlFlow::Continue(())
@@ -423,6 +433,10 @@ impl Call {
         if claims.n >= self.claims.n {
             self.claims = claims;
         }
+        let may_have_file = self.place.calls.may_have_file(&self.claims);
+        if self.file.ticket(&self.claims, may_have_file) {
+            self.file_changed();
+        }
         let left = self
             .claims
             .exp
@@ -442,6 +456,9 @@ impl Call {
         self.forget();
         self.sound = CallSound::new(&self.held, self.place.calls.cutter);
         self.lines = Lines::default();
+        if self.file.begin() {
+            self.file_changed();
+        }
         self.state = UNSAID;
         self.recording = (0, now);
         self.record = Some(record);
@@ -462,6 +479,18 @@ impl Call {
     /// connection may be. A part that brings a file into the call drops it here.
     fn forget_file(&mut self) {
         self.lines.forget_results();
+        if self.file.gone() {
+            self.file_changed();
+        }
+    }
+
+    /// Another file is open now, or none. What was asked for the old one has been stopped. Each part that works with the file
+    /// is told every step, before anything else happens; then the pack of the new file is asked for. What a second engine
+    /// heard stays: it is what was said.
+    fn file_changed(&mut self) {
+        for _file_id in self.file.steps() {
+            // The checks, the deals and the record of the call, with the last `call.state` and this `file_id` in it.
+        }
     }
 
     fn stop_hearing(&mut self) {
@@ -627,7 +656,12 @@ impl Call {
         }
         self.recording = (at_ms, now);
         match heard {
-            Heard::State(state) => return self.on_state(state, now),
+            Heard::State(state, file_id) => {
+                if self.file.picked(file_id.as_deref()) {
+                    self.file_changed();
+                }
+                return self.on_state(state, now);
+            }
             Heard::Line(line) => self.lines.keep(line, now),
             Heard::Gone(line_id) => {
                 self.waiting

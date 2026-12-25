@@ -36,8 +36,6 @@ const LOOK_AT_SWITCH: Duration = Duration::from_secs(5);
 /// of the process with the live answers.
 const CONNECT_EVERY: Duration = Duration::from_secs(1);
 
-/// What the server can take away beside the rights: all that a call knows from the person's file.
-const FILE: &str = "file";
 /// Calls the server took something from, whether they run here or not: as long as a ticket from before may still come (it
 /// may be signed, and end, a leeway later than this relay's clock says), and never more of them than this. The server
 /// names only calls it was asked about.
@@ -174,11 +172,21 @@ impl Until {
     }
 }
 
+/// What a call has at the moment the server is asked about it. An answer is about this, whatever has come since.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Asked {
+    /// The number of its newest ticket.
+    pub n: u64,
+    /// The choice of a file in it. 0: it has none.
+    pub file_v: u64,
+}
+
 /// What the server took from a call, and from which of its tickets.
 #[derive(Debug, Default, Clone)]
 struct Taken {
     call: Until,
-    file: Until,
+    /// Every choice of a file up to this one (`file_v` of a ticket). 0: none.
+    file: u64,
     rights: [Until; Right::ALL.len()],
     /// After this, in seconds since 1970, no ticket from before can come any more.
     until: i64,
@@ -386,19 +394,15 @@ impl Calls {
         }
     }
 
-    /// The server took one right away from these tickets of this call, or the person's file (`file`). A name that stands for
-    /// nothing here changes nothing. A call with no right left stops.
+    /// The server took one right away from these tickets of this call. A name that stands for nothing here changes nothing. A
+    /// call with no right left stops.
     pub fn take_right(&self, id: &str, tickets: Until, right: &str) {
-        let at = Right::ALL.iter().position(|known| known.as_str() == right);
-        if at.is_none() && right != FILE {
+        let Some(at) = Right::ALL.iter().position(|known| known.as_str() == right) else {
             return;
-        }
+        };
         let mut list = self.list();
         let taken = list.mark(id);
-        let before = match at {
-            Some(at) => taken.rights[at].raise(tickets),
-            None => taken.file.raise(tickets),
-        };
+        let before = taken.rights[at].raise(tickets);
         let taken = taken.clone();
         // The server says the same again and again. Once is enough.
         let Some(call) = list
@@ -407,9 +411,6 @@ impl Calls {
             .filter(|call| !before.takes(&call.claims) && tickets.takes(&call.claims))
         else {
             return;
-        };
-        let Some(at) = at else {
-            return call.tell(Control::NoFile);
         };
         if !call.claims.allows(Right::ALL[at]) {
             return;
@@ -420,22 +421,51 @@ impl Calls {
         }
     }
 
-    /// Whether a call may have the person's file with this ticket. A part that brings a file into a call asks first.
-    pub fn may_have_file(&self, claims: &CallClaims) -> bool {
-        let list = self.list();
-        let taken = list.taken.get(&claims.sid);
-        taken.is_none_or(|taken| !taken.file.takes(claims))
+    /// The server has no file for this call: it was deleted, or our user chose none. `file_v`: the choice that the call had
+    /// when the server was asked. It counts for that one and those before it, whatever ticket brings them.
+    ///
+    /// It does not go by the time, as a right does. Our user may pick the next person right after the server has said it, and
+    /// that is another choice. Should that person be gone too, the server says so again, and gives no pack for them.
+    pub fn take_file(&self, id: &str, file_v: u64) {
+        if file_v == 0 {
+            return;
+        }
+        let mut list = self.list();
+        let taken = list.mark(id);
+        let before = taken.file;
+        taken.file = before.max(file_v);
+        // The server says the same again and again. Once is enough.
+        if let Some(call) = list.known.get(id)
+            && let Some((_, now)) = call.claims.file()
+            && before < now
+            && now <= file_v
+        {
+            call.tell(Control::NoFile);
+        }
     }
 
-    /// The calls that run, each with the number of its newest ticket.
-    pub(super) fn running(&self) -> Vec<(String, u64)> {
+    /// Whether this ticket has a file that the server has not taken away. A part that brings a file into a call asks first.
+    pub fn may_have_file(&self, claims: &CallClaims) -> bool {
+        let list = self.list();
+        let gone = list.taken.get(&claims.sid).map_or(0, |taken| taken.file);
+        claims.file().is_some_and(|(_, file_v)| file_v > gone)
+    }
+
+    /// The calls that run, each with what the server is asked about.
+    pub(super) fn running(&self) -> Vec<(String, Asked)> {
         let list = self.list();
         let running = list.known.iter().filter(|(id, call)| {
             let stopped = list.taken.get(*id).map(|taken| taken.call);
             call.running.is_some() && !stopped.is_some_and(|until| until.takes(&call.claims))
         });
         running
-            .map(|(id, call)| (id.clone(), call.claims.n))
+            .map(|(id, call)| {
+                let asked = Asked {
+                    n: call.claims.n,
+                    file_v: call.claims.file().map_or(0, |(_, file_v)| file_v),
+                };
+                (id.clone(), asked)
+            })
             .collect()
     }
 

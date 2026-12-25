@@ -44,7 +44,8 @@ pub(super) struct Sent {
 
 /// What a message says, as far as this relay uses it.
 pub(super) enum Heard {
-    State(State),
+    /// With whose file the app has open. `None`: nobody's.
+    State(State, Option<String>),
     /// The whole line, as it is now.
     Line(Line),
     /// The line is taken back.
@@ -63,7 +64,7 @@ pub(super) enum Heard {
 impl std::fmt::Debug for Heard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Heard::State(_) => "State",
+            Heard::State(..) => "State",
             Heard::Line(_) => "Line",
             Heard::Gone(_) => "Gone",
             Heard::SecondEar(_) => "SecondEar",
@@ -199,6 +200,7 @@ struct With<T> {
 struct StateData {
     state: String,
     checks: String,
+    file_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -255,7 +257,11 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
         return Err(Unread::Broken);
     }
     let heard = match envelope.kind.as_str() {
-        "call.state" => Heard::State(parse::<With<StateData>>(message)?.data.into()),
+        "call.state" => {
+            let mut sent = parse::<With<StateData>>(message)?.data;
+            let file_id = sent.file_id.take();
+            Heard::State(sent.into(), file_id)
+        }
         "line.final" | "line.settled" | "line.translation" => sent_line(message)?,
         kind if kind.starts_with("fact.") => sent_line(message)?,
         "line.gone" => Heard::Gone(parse::<With<GoneData>>(message)?.data.line_id),
@@ -914,7 +920,7 @@ mod tests {
     fn a_state_this_relay_does_not_know_takes_no_sound() {
         let state = |state: &str, checks: &str| {
             let message = json!({"type": "call.state", "call": "c_1", "at_ms": 5, "data": {"state": state, "checks": checks}});
-            let Ok(Heard::State(state)) = read_one(&message) else {
+            let Ok(Heard::State(state, _)) = read_one(&message) else {
                 panic!("a state")
             };
             (state.recording, state.checks)

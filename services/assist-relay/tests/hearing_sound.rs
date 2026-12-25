@@ -1306,10 +1306,13 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
     let close = json!({"type": "close", "code": 4401, "reason": "ticket_refused"});
     assert_eq!(app.next().await, close);
 
-    // A right, and the file, from a call that comes later.
+    // A right, and the first choice of a file, from a call that comes later.
     relay.calls.take_right("c-2", up_to(3), "ear2");
-    relay.calls.take_right("c-2", up_to(3), "file");
-    let with = |n: u64| number(n, ticket("user-1", "ws-1", "c-2"));
+    relay.calls.take_file("c-2", 1);
+    let with = |n: u64| {
+        let file_v = if n == 4 { 2 } else { 1 };
+        number(n, with_file(file_v, ticket("user-1", "ws-1", "c-2")))
+    };
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "ear2").collect();
     let mut app = relay.open(&with(2)).await.unwrap();
     assert_eq!(app.next().await["rights"], json!(left));
@@ -1361,16 +1364,14 @@ async fn a_ticket_that_was_signed_before_the_server_took_something_away_brings_n
         .await;
     assert_eq!(other.next().await["rights"], json!(ALL));
 
-    // The same for a right, and for the file.
+    // The same for a right.
     relay.calls.take_right("c-2", asked_about_1, "web");
-    relay.calls.take_right("c-2", asked_about_1, "file");
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "web").collect();
     assert_eq!(other.next().await["rights"], json!(left));
     for (n, iat, rights) in [(3, said, json!(left)), (4, said + 1, json!(ALL))] {
         let ticket = signed_at(n, "c-2", iat);
         other.say("ticket", json!({"token": signed(&ticket)})).await;
         assert_eq!(other.next().await["rights"], rights, "ticket {n}");
-        assert_eq!(relay.calls.may_have_file(&ticket), n == 4);
     }
 
     let now = Until::now(7);

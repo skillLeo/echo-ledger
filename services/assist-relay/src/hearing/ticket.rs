@@ -92,6 +92,11 @@ pub struct CallClaims {
     /// Only a ticket of another kind has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// The person's file that our user chose for this call, and which of their choices it is. One without the other is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_v: Option<u64>,
 }
 
 impl CallClaims {
@@ -99,6 +104,11 @@ impl CallClaims {
         self.rights
             .as_ref()
             .is_some_and(|names| names.iter().any(|name| name == right.as_str()))
+    }
+
+    /// The person's file that our user chose, and the number of that choice.
+    pub fn file(&self) -> Option<(&str, u64)> {
+        self.file_id.as_deref().zip(self.file_v)
     }
 
     /// Whether any right of this ticket works on the sound of the call. Without one the relay takes none.
@@ -384,6 +394,7 @@ mod tests {
             read.allowed(),
             ["ear2", "again", "checks", "sentences", "web", "agreed"]
         );
+        assert_eq!(read.file(), Some(("55", 2)));
 
         let seed = example["seed_hex"].as_str().unwrap();
         let seed: Vec<u8> = (0..32)
