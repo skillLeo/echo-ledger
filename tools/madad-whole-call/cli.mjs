@@ -1,6 +1,7 @@
 // A whole captioned call on this machine, from two sides of sound to the messages of the call window. The server, the relay
 // and the app's core are the real ones; what only pretends stands under every table (PRETENDS, below).
-// and the app's core are the real ones; what not played stands under every table (NOT_PLAYED, below).
+// and the app's core are the real ones; what only pretends, and what is
+// never played, stands under every table (PRETENDS and NOT_PLAYED, below).
 
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,6 +56,7 @@ async function run({ call: name, fault, folder, built }) {
   };
   await Promise.all(Array.from({ length: AT_ONCE }, player));
   for (const one of PRETENDS) console.log(`only pretends: ${one}`);
+  for (const one of NOT_PLAYED) console.log(`not played: ${one}`);
   console.log(`\n${table([['call', 'says'], ...faults.map((one) => [one, wrong.includes(one) ? 'wrong' : 'ok'])])}`);
   return wrong.length ? 1 : 0;
 }
