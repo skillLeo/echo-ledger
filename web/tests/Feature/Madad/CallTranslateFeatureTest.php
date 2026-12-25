@@ -211,6 +211,8 @@ describe('the public website while gt_captions is off', function () {
         };
         $migration = require database_path('migrations/2027_02_09_000001_plans_name_translated_captions.php');
 
+        // Livewire adds its own styles to one page after a component was drawn, also one an earlier test drew: not to these.
+        $html();
         $with = $html();
         $migration->down();
         $without = $html();
