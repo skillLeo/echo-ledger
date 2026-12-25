@@ -40,7 +40,8 @@ final class MeetingPack
     /** `text` (since v1.8 P4.4): Copy for AI, the transcript with the screens' markers and a line explaining them. */
     public const FORMATS = ['html', 'zip', 'text'];
 
-    public const VIEWS = ['roman', 'english', 'urdu', 'original'];
+    /** Since Madad `arabic` too (an English or Urdu call's Arabic view, where it was made). */
+    public const VIEWS = ['roman', 'english', 'urdu', 'arabic', 'original'];
 
     /**
      * A printed pack stays under about this many pages (since v1.8 P4.4): a longer meeting comes in parts (`part=`),
@@ -244,10 +245,12 @@ final class MeetingPack
             throw new RuntimeException('Could not write the meeting pack.');
         }
         try {
-            $rtl = array_filter($lines, fn (array $l): bool => TranscriptExporter::isRtl($l['text'])) !== [];
-            // An Arabic call shown as itself is set in Naskh as on the console; Urdu (an Arabic call's Urdu view too, and
-            // any other Arabic-script line) in Nastaliq.
-            $arabic = $view === null && LanguageChoice::normalize($transcript->language) === 'ar';
+            // A line of the Arabic view reads right to left also where English names take up more of it.
+            $isRtl = fn (string $text): bool => TranscriptExporter::isRtl($text) || ($view === 'arabic' && TranscriptExporter::isArabicViewLine($text));
+            $rtl = array_filter($lines, fn (array $l): bool => $isRtl($l['text'])) !== [];
+            // An Arabic call shown as itself and the Arabic view of another call are set in Naskh as on the console; Urdu
+            // (an Arabic call's Urdu view too, and any other Arabic-script line) in Nastaliq.
+            $arabic = $view === 'arabic' || ($view === null && LanguageChoice::normalize($transcript->language) === 'ar');
             $font = $arabic ? self::NASKH : self::NASTALIQ;
             $face = $rtl ? self::fontFace($font) : '';
             // "Check amount" (since Madad): the original's words beside a translated line, in the original's own letters.
@@ -288,7 +291,7 @@ final class MeetingPack
             foreach ($items as $item) {
                 if ($item[0] === 'line') {
                     $l = $item[1];
-                    fwrite($out, '<p class="line" dir="'.(TranscriptExporter::isRtl($l['text']) ? 'rtl' : 'auto').'">'
+                    fwrite($out, '<p class="line" dir="'.($isRtl($l['text']) ? 'rtl' : 'auto').'">'
                         .'<span class="at">'.$e(TranscriptExporter::clock($l['start_ms'])).'</span>'
                         .'<span class="who spk-'.($l['channel'] === 2 ? 2 : 1).'">'.$e($l['speaker']).'</span><span class="text">'.CheckMarks::html($l, $language).'</span></p>'."\n");
 

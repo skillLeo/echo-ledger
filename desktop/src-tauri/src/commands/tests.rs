@@ -519,7 +519,7 @@ fn a_recording_s_language_is_one_of_the_keys_its_patch_sends() {
     patch.insert("status".into(), json!("completed"));
     let sent = allowed_patch(&patch, &SESSION_PATCH_KEYS);
     assert_eq!(serde_json::Value::Object(sent), json!({"language": "ur"}), "language goes, anything unknown does not");
-    assert!(EXPORT_VIEWS.contains(&"roman") && !EXPORT_VIEWS.contains(&"original"), "the views an export takes");
+    assert!(EXPORT_VIEWS.contains(&"roman") && EXPORT_VIEWS.contains(&"arabic") && !EXPORT_VIEWS.contains(&"original"), "the views an export takes");
 }
 
 /// The body of `fn name` in `text` (from its line to the next item at the start of a line).

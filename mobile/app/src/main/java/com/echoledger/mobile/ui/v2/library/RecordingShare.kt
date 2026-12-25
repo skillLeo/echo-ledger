@@ -505,6 +505,7 @@ internal suspend fun transcriptPart(vm: MainViewModel, item: LibraryItem, settin
                     "roman" -> v.roman
                     "urdu" -> v.urdu
                     "english" -> v.english
+                    "arabic" -> v.arabic
                     else -> null
                 }
             }

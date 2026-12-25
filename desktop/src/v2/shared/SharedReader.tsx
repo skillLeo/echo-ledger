@@ -35,9 +35,9 @@ export const readOnlyLine = () => t("You can play and read it. Save to my librar
 /** Classic's words when the signed audio link has run out and a fresh one could not be had. */
 export const playbackExpired = () => t("Playback link expired. Open the recording again.");
 const SPEEDS = ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"];
-const VIEW_ORDER: TranscriptView[] = ["roman", "urdu", "english"];
-/** A view's name (Urdu's in its own script, in every language). */
-const viewLabel = (view: TranscriptView) => (view === "roman" ? t("Roman Urdu") : view === "english" ? t("English") : "اردو");
+const VIEW_ORDER: TranscriptView[] = ["roman", "urdu", "english", "arabic"];
+/** A view's name (Urdu's and Arabic's in their own script, in every language). */
+const viewLabel = (view: TranscriptView) => (view === "roman" ? t("Roman Urdu") : view === "english" ? t("English") : view === "arabic" ? "العربية" : "اردو");
 const IN_FLIGHT = new Set(["pending", "submitted", "processing"]);
 const isTranscribing = (status?: string | null) => !!status && IN_FLIGHT.has(status);
 /** The device a recording was made on, in words (the core's own word when it is another). */
@@ -390,7 +390,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
               onStep={(d) => matches.length && setFindAt((findCurrent + d + matches.length) % matches.length)} onClose={() => { setFindOpen(false); setFindQuery(""); }} />}
             <Card>
               <Transcript label={t("Transcript")} grouped segments={segments} renderText={renderText} activeIndex={active >= 0 ? active : undefined} onPlayLine={url ? playFrom : undefined}
-                lang={showAs === "urdu" ? "ur" : showAs === "original" ? normalizeLanguage(tDetail?.language) ?? undefined : undefined}
+                lang={showAs === "urdu" ? "ur" : showAs === "arabic" ? "ar" : showAs === "original" ? normalizeLanguage(tDetail?.language) ?? undefined : undefined}
                 note={(i) => {
                   if (viewText(i) !== null) return views?.kept?.[showAs as TranscriptView]?.includes(i) ? <span className="el-segment__note">{t("· original words")}</span> : null;
                   const check = rawSegments?.[i]?.check;

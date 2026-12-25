@@ -12,7 +12,7 @@ export type Corner = "top_left" | "top_right" | "bottom_left" | "bottom_right";
 /** After a call (contract 1.8.0-e): `ask` (default), a small chip that saves the audio by itself after 12 s, not
  * transcribed; `always_transcribe` or `always_audio`, kept at once with "Saved · Undo". v1.5's `keep` reads as `ask`. */
 /** A Show as view an export can be in. */
-export type ExportView = "roman" | "english" | "urdu";
+export type ExportView = "roman" | "english" | "urdu" | "arabic";
 /** `sessions_transcribe` (docs/API.md "Audio only"). */
 export interface TranscribeStarted {
   started: string[];
@@ -1857,8 +1857,8 @@ export interface LearnOffer {
   client_name: string;
 }
 
-/** A "Show as" reading view of a transcript (since v1.2); the transcript itself never changes. */
-export type TranscriptView = "roman" | "english" | "urdu";
+/** A "Show as" reading view of a transcript (since v1.2); the transcript itself never changes. `arabic` where the server offers it. */
+export type TranscriptView = "roman" | "english" | "urdu" | "arabic";
 export type TranscriptViewsStatus = "unavailable" | "none" | "making" | "ready" | "failed";
 
 /** `GET /api/transcripts/{id}/views`: each view as a list aligned with the segments (null for an empty line). */
@@ -1868,6 +1868,8 @@ export interface TranscriptViewsState {
   roman: (string | null)[] | null;
   english: (string | null)[] | null;
   urdu?: (string | null)[] | null;
+  /** An English or Urdu call in Arabic, while the server offers it; absent on older servers. */
+  arabic?: (string | null)[] | null;
   default?: "original" | TranscriptView;
   /** Lines done per view while making (Phase 1C). */
   progress?: ViewsProgress;
@@ -2936,7 +2938,7 @@ export const api = {
   bulkSessions: (ids: string[], action: BulkAction, clientId: string | null = null, label: string | null = null) =>
     invoke<number>("sessions_bulk", { ids, action, clientId, label }),
   /** One zip file, saved where the person chooses; null when they cancel the save dialog. */
-  /** The finished transcripts of the selected recordings in one zip; `view` (roman | english | urdu) exports each one
+  /** The finished transcripts of the selected recordings in one zip; `view` (roman | english | urdu | arabic) exports each one
    * whose Show as view is ready in it. */
   exportSessions: (ids: string[], format: BulkExportFormat, view?: ExportView) => invoke<string | null>("sessions_export", { ids, format, view }),
   /** Transcribe on an audio-only recording (since v1.8): its transcript starts now. */
