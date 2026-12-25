@@ -20,6 +20,8 @@ use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignUp;
+use App\Services\CredentialVault;
+use App\Services\Accounts\Turnstile;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Mail;
@@ -215,6 +217,19 @@ it('sends a reset link to an account and says the same for an unknown address', 
     Livewire::test(RequestPasswordReset::class)->fillForm(['email' => 'nobody@example.test'])->call('request')->assertNotified('Check your email');
     Mail::assertQueuedCount(1);
     expect($user->fresh()->password)->toBe($user->password);
+});
+
+it('says on the Sign-up page whether request links\' message pages ask for the anti-bot check too', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+    Filament::setCurrentPanel('admin');
+    Livewire::test(SignUpSettings::class)->assertSee("Until then the web sign-up page and request links' message pages ask for no anti-bot check.");
+
+    app(CredentialVault::class)->put('turnstile', 'site_key', '0x4AAAA-site');
+    app(CredentialVault::class)->put('turnstile', 'secret_key', '0x4AAAA-secret');
+    Livewire::test(SignUpSettings::class)->assertSee("and people sending through a request link's message page, pass the anti-bot check first.");
+
+    app(SettingsRepository::class)->set(Turnstile::SETTING, false);
+    Livewire::test(SignUpSettings::class)->assertSee("so a script can sign up and send to request links at will.");
 });
 
 it('switches sign-up on the admin panel\'s Sign-up page (since v1.6 its one place), for staff only', function () {
