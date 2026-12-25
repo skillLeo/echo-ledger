@@ -36,3 +36,38 @@ it('keeps a size and its unit on one line in Urdu', function () {
 
     expect(array_keys($split))->toBe([]);
 });
+
+/** Whether a line laid out by its first strong letter would run left to right though its words are Urdu. */
+function urduRunsLeftToRight(string $line): bool
+{
+    // What does not decide the side: a plural's condition, a value in its own direction, and a value's mark. The product's name is Latin.
+    $seen = (string) preg_replace(['/^(\{\d+\}|\[\d+,(\d+|\*)\])/', '/\x{2068}[^\x{2069}]*\x{2069}/u', '/:brand\b/', '/:[a-zA-Z_]+|\{\w+\}/'], ['', '', 'EchoLedger', ''], $line);
+
+    return preg_match('/\p{Arabic}/u', $seen) === 1 && preg_match('/^[^\p{L}\x{200F}]*(?=\p{L})\p{Latin}/u', $seen) === 1;
+}
+
+it('starts an Urdu line whose first word is Latin with the right-to-left mark', function () {
+    // The console and dir="auto" take a line's side from its first strong letter: without U+200F "Google سے سائن اِن" reads from the wrong end.
+    $wrong = [];
+    foreach ((array) json_decode((string) file_get_contents(__DIR__.'/../../lang/ur.json'), true) as $key => $line) {
+        foreach (str_contains((string) $key, '|') ? explode('|', $line) : [$line] as $one) {
+            if (urduRunsLeftToRight($one)) {
+                $wrong[] = $key;
+            }
+        }
+    }
+    foreach ((array) glob(__DIR__.'/../../lang/ur/*.php') as $file) {
+        foreach (Illuminate\Support\Arr::dot((array) require (string) $file) as $key => $line) {
+            if (is_string($line) && urduRunsLeftToRight($line)) {
+                $wrong[] = basename((string) $file).': '.$key;
+            }
+        }
+    }
+
+    expect($wrong)->toBe([]);
+});
+
+it('tells which Urdu lines would run left to right', function () {
+    expect(array_map(urduRunsLeftToRight(...), ['Google سے سائن اِن', ':brand پر جائیں', '(Mac یا Windows)', '{1} PDF لگائیں', "\u{200F}Google سے سائن اِن", ':count منٹ', ':used · کوئی حد نہیں', "\u{2068}.edu\u{2069} چلتا ہے", 'آپ کی Groq کلید', 'WhatsApp']))
+        ->toBe([true, true, true, true, false, false, false, false, false, false]);
+});

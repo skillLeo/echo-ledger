@@ -172,7 +172,7 @@ it('words the Transcription key page in Urdu on Free, and keeps its English', fu
     settingsUrduAs($this, 'ur');
     expect(settingsUrduHtml($this, '/app/settings/transcription-key'))
         ->toContain('جس پلان میں ٹرانسکرپشن شامل نہیں، اس پر ٹرانسکرپٹس آپ کی اپنی مفت Groq کلید سے بنتے ہیں۔ اس میں تقریباً 2 منٹ لگتے ہیں۔')
-        ->toContain('<label for="el-groq-key">Groq کلید</label>');
+        ->toContain("<label for=\"el-groq-key\">\u{200F}Groq کلید</label>");
     Livewire::test(EditProfile::class, ['subpage' => 'transcription-key'])->set('groqKey', 'short')->call('saveGroqKey')
         ->assertSet('groqKeyError', 'پوری کلید پیسٹ کریں۔ یہ gsk_ سے شروع ہوتی ہے۔');
 

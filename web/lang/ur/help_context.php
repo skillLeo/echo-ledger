@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 /* Help's guide headings in Urdu, by section id (lang/en/help_context.php); the version notes are left out. */
 return [
-    'install-the-windows-app' => 'Windows ایپ انسٹال کریں',
-    'install-the-mac-app' => 'Mac ایپ انسٹال کریں',
+    'install-the-windows-app' => "\u{200F}Windows ایپ انسٹال کریں",
+    'install-the-mac-app' => "\u{200F}Mac ایپ انسٹال کریں",
     'install-the-phone-app' => 'فون ایپ انسٹال کریں',
     'what-works-where' => 'کیا کہاں چلتا ہے',
     'sign-in-on-your-devices' => 'اپنی ڈیوائسز پر سائن اِن کریں',
