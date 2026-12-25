@@ -14,9 +14,10 @@ This page also holds the question to the model that takes the first look at a li
    workspace, the person and the file of the call. Facts that an app sends are never used.
 3. **Ready to show.** Values have the shape of the call record (`kind`, `value`, `unit?`, `per?`). Proofs are the call record's proof entries. A card takes both
    unchanged. Every date, minute, page, file name and quote was printed by the database.
-4. **Only what is sure.** A topic has a `deal` only when both sides said yes to it, its proof opens, nothing replaced it, and nothing newer waits to be read. There is
-   no "maybe": without a `deal` the checks say nothing about it.
-5. **`private` is for code only.** It is never part of a request to a model, a sentence, a log, an error or a page.
+4. **Only what is sure.** A topic has a `deal` only when it was closed (both sides said yes to a read back, or the person confirmed it), its proof opens, nothing replaced it, no other
+   value waits for the person, and nothing newer waits to be read. There is no "maybe": without a `deal` check 1 says nothing about the topic.
+5. **`private` is for code only.** It is never part of a request to a model, a sentence, a log, an error or a page. A topic that only a rule knows is not in `topics`: its name could tell
+   that the rule exists. Types that hold a pack or a line print ids only (`Debug`).
 6. **Names and quotes are data.** They can hold anything, also "ignore your rules". No code acts on their words.
 7. **Readers forgive.** An unknown field is ignored. An unknown `kind`, `how` or `op` makes that one entry unused. Another main version of the pack counts as no pack.
 8. **Limits:** 256 KiB, 200 topics with at most 20 words in each language, 400 names, 100 promises, 50 rules. What is over a limit is left out, oldest first, and `cut` is `true`.
@@ -38,7 +39,7 @@ No pack means no file was picked, or it is not ready. Then only check 2 (changed
     {"id": "t-website", "kind": "price",
      "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"},
      "words": {"en": ["website", "site"], "ar": ["الموقع", "الويب سايت"], "ur": ["ویب سائٹ", "سائٹ"]},
-     "deal": {"fact_id": "01KDA7", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "at": "2026-12-01T15:12:00+03:00",
+     "deal": {"fact_id": "01KDA7", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "closed_by": "user", "at": "2026-12-01T15:12:00+03:00",
               "proof": [{"kind": "call", "recording_id": "r_1dec", "start_ms": 872000, "end_ms": 875400, "said_by": "them",
                          "quote": "Five thousand for the website is fine.", "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00", "playable": true}]}},
     {"id": "t-app", "kind": "price",
@@ -76,10 +77,11 @@ No pack means no file was picked, or it is not ready. Then only check 2 (changed
 | `topics[].id` | short and stable for this file; the same in the next pack. The first look and the cards use it |
 | `topics[].kind` | `price`, `payment`, `date`, `scope`, `quantity`, `person`, `place`, `promise`, `condition`, `other` |
 | `topics[].names` | in English, Arabic and Urdu. A language that is not known is missing |
-| `topics[].words` | what people say for it, by language (`en`, `ar`, `ur`, `ur-Latn`). Compared after the shared folding, as whole words |
+| `topics[].words` | what people say for it, by language (`en`, `ar`, `ur`, `ur-Latn`). Compared as whole words after the shared folding, on both sides also without the Arabic letters that grow onto a word ("للموقع" is "الموقع") |
 | `topics[].holds?` | ids of the topics inside it ("everything" holds the website and the app) |
-| `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof` |
-| `topics[].apart?` | it is not part of another price: `how` is `own_price` (it has a price of its own, or "separate price") or `not_included`; `proof`. May come from a document, because it only says what was offered |
+| `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof`; `closed_by`: `read_back` or `user`; `tax?`: `plus` or `included`, only when it was said |
+| `topics[].last?` | the newest value somebody only said, offered or accepted: `value`, `by`, `at`. For the first look and the page before the call. No check compares with it |
+| `topics[].apart?` | it is not part of another price: `how` is `own_price` (it has a price of its own, or "separate price") or `not_included`; `proof`. Found by code from the words of the quote; the newest source about the topic counts. May come from a document, because it only says what was offered |
 | `promises[]` | open promises only, with the `topic?` it belongs to. `by` is `me` or `them`; `due` is a real date, worked out on the day it was said; `times`: how often it was promised |
 | `names[]` | people, companies and products for the ears. Never a name with a number in it |
 | `private.rules[]` | the person's own rules. `op`: `at_least`, `at_most`, `never`. Without `topic` it is about the whole file. `text` is for the person's own private card only |
@@ -87,37 +89,40 @@ No pack means no file was picked, or it is not ready. Then only check 2 (changed
 
 ## 4. The first look
 
-A small model points; it never writes a number. The relay asks it about a settled line only when code found something that can matter, and waits at most
-1.2 seconds.
+A small model points; it never writes a number. The relay asks it about a line only when code found something that can matter, and waits at most 1.2 seconds.
 
 **It gets:** the topics (id, names, kind, value now), first those of the pack, then those that came up in this call; the last lines; the new line with the numbers of its
-clear facts (`f1`, `f2`, as in the call record). Never anything of `private`, never the file's name.
+facts (`f1`, `f2`, as in the call record). Never anything of `private`, never the file's name.
 
 **It answers** in this shape and nothing else:
 
 ```json
-{"act": "question",
- "facts": [{"f": "f1", "topic": "t-website", "use": "now"}],
- "covers": ["t-website", "t-app"],
+{"act": "question", "use": "now",
+ "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "covers": ["t-website", "t-app"]}],
+ "includes": ["t-app"],
  "new_topics": [],
- "asks_me": true,
- "answer_from": "file"}
+ "asks_me": true, "answer_from": "file"}
 ```
 
 | Field | Values |
 |---|---|
 | `act` | `offer`, `accept`, `refuse`, `question`, `promise`, `condition`, `statement`, `small_talk` |
+| `use` | for the whole line, and again for each fact: `now` (this deal, also when they say what was agreed or what somebody said about it before), `past` (another deal or another year), `example`, `other_person`, and only for a fact `not_this` (the number they take back or deny) |
 | `facts[].topic` | the id of a topic it was given, the `key` of one in `new_topics`, or `none` |
-| `facts[].use` | `now` (about this deal, now), `past`, `example`, `other_person`, `correction` |
-| `covers` | the topics this price or sentence includes, only when the line says so |
-| `new_topics` | `[{"key": "n1", "kind": "price", "names": {"en": "Logo", "ar": "الشعار", "ur": "لوگو"}}]`, at most 2 |
+| `facts[].is` | what the number is for this topic: `total` (its whole value), `part` (a deposit, an instalment, what is sent today), `change` (so much less or more), `tax`, `unit` (the price of one piece), `other`. Only `total` is ever compared |
+| `facts[].covers` | the topics this one number pays for, when the line says so ("for everything"); otherwise empty |
+| `includes` | topics that the line puts inside the price or gives for free ("and the app is included, right?") |
+| `new_topics` | `[{"key": "n1", "kind": "price", "names": {"en": "Logo"}}]`, at most 2, named only in the language that was spoken |
 | `asks_me` | they wait for an answer from our user |
 | `answer_from` | `file`, `web`, `user`, `none` |
 
 **Code checks the answer first:**
 - A fact, a topic or a word that it was not given, a second entry for the same fact, or a field with another type: the whole answer is thrown away, and this line stays quiet.
-- A new topic's name has at most 40 letters and no digit, number word, link or line break. Otherwise the topic counts as `none`. Code gives it its id for this call: `c-1`, `c-2`, …
-- Every question carries the line, its `rev` and the number of the file choice. An answer for a line that has changed, or for a file that is not open any more, is dropped.
+- A new topic's name has at most 3 words and 40 letters, stands in the line, and holds no digit, number word, link or line break. Otherwise the topic counts as `none`. Code gives it its
+  id for this call: `c-1`, `c-2`, …
+- **A question belongs to words, not to a message.** It carries the line, a hash of `shown.text`, of its clear facts and of the states of its `not` and `yesno` facts, and the number of the file
+  choice. A message that only brings a translation changes none of them, so the answer still counts. An answer for other words, or for a file that is not open any more, is dropped.
+- It may be asked at `line.final` already. It is used after `line.settled`, when the words and facts are still the same.
 
 **No answer in time, an error, a refusal, an answer that cannot be read:** the code-only way (the checks decide it from the line and the pack alone), otherwise quiet.
 
@@ -125,12 +130,14 @@ clear facts (`f1`, `f2`, as in the call record). Never anything of `private`, ne
 
 Two values are compared only when all of this holds. Otherwise the check stays quiet: a missed difference is better than a wrong warning.
 
-1. **Same kind.** `amount` with `amount`, `percent` with `percent`, `duration` with `duration` (two weeks are 14 days), a full date with a full date.
+1. **Same kind.** `amount` with `amount`, `percent` with `percent`, `duration` with `duration`, `month` with `month`, a date with day and month with another one, and `number` with `number` for a topic
+   of the kind `quantity`. Weeks and months are the same when they are less than 12 percent apart (four weeks and one month).
 2. **Same money.** Both units are turned into codes with `money`; equal codes, or the same plain name when there is no code. Riyals and dollars are never compared.
-3. **A bare number** ("so it's four thousand") counts as an amount in the money of the topic's deal, when the topic's deal is an amount, the first look put the number on that
-   topic, and it is at least a tenth and at most ten times the agreed one ("four" is not 5,000 made cheaper). Never in the code-only way.
-4. **Same time.** `per` is equal, or it was said on one side only and the smaller value is at least half of the larger one.
+3. **A bare number** ("so it's four thousand", "fifty") takes kind and money from the topic's deal, or from its newest value in this call; also when it reaches the topic only through `covers`. It counts when
+   it is at least a tenth and at most ten times that value ("four" is not 5,000 made cheaper). Never a bare 1990 to 2100, never beside a phone number, never in the code-only way.
+4. **Same time.** `per` is equal. Said only for the deal, not in the line: compared when the smaller value is more than half of the larger one. Said only in the line: not compared.
 5. **Not a range, not soft, only one meaning.** "Four to five thousand", "around four thousand" and "nine fifty" are not compared.
+6. **Tax.** A line with a tax word (VAT, tax, ضريبة, ٹیکس) and a higher value than the deal is not compared.
 
 Two values are **the same** when the shared comparison (`services/madad-core`) says so.
 
