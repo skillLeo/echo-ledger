@@ -556,6 +556,25 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(trigger).toContain("\n  workflow_dispatch:");
   });
 
+  it("the phone's call screens: a run by hand takes names of test classes and nothing else", () => {
+    const step = steps(read("workflows/madad-phone.yml")).find((one) => one.name.startsWith("Compile the app"))!;
+    // The names reach the script through the environment, never as text put into it.
+    expect(step.text).toContain("CLASSES: ${{ inputs.classes }}");
+    const script = step.text.slice(step.text.indexOf("        run: |\n") + "        run: |\n".length).split("\n\n")[0].replace(/^ {10}/gm, "");
+    expect(script).not.toContain("${{");
+    const dir = scratch("madad-phone-");
+    writeFileSync(join(dir, "gradlew"), '#!/bin/sh\nprintf "%s\\n" "$@"\n');
+    chmodSync(join(dir, "gradlew"), 0o755);
+    const ask = (classes: string) => {
+      const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, CLASSES: classes, RUNNER_TEMP: dir, JAVA_HOME_17_X64: dir } });
+      return { status: run.status, tests: run.stdout.split("\n").filter((_, at, all) => all[at - 1] === "--tests") };
+    };
+    expect(ask("")).toEqual({ status: 0, tests: ["com.echoledger.mobile.madad.*"] });
+    expect(ask("CallShotsTest com.echoledger.mobile.ui.*")).toEqual({ status: 0, tests: ["*.CallShotsTest", "com.echoledger.mobile.ui.*"] });
+    for (const bad of ["--init-script=/tmp/x", "$(touch made)", "A;touch made", "../A"]) expect(ask(bad), bad).toEqual({ status: 1, tests: [] });
+    expect(existsSync(join(dir, "made"))).toBe(false);
+  });
+
   it("one alert for a broken v1.1 or release build, never for a working branch, with access to issues and re-runs only", () => {
     const alert = read("workflows/ci-alert.yml");
     expect(alert).toContain("workflows: [Desktop (macOS), Desktop (Windows), Web, Relay, Repository checks]");

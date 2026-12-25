@@ -286,8 +286,8 @@ class Sentence:
     def text(self, how=say, column: str = "own", facts: list | None = None, lost: bool = False, r: random.Random | None = None, pieces: list | None = None) -> str:
         """One of its texts. facts: other values in their places. lost: without its "not". pieces: collects the words of every fact."""
         frame, r, left = getattr(self, column), r or random.Random(self.own + json.dumps(self.facts)), defaultdict(deque)
-        for f, lang in zip(facts or self.facts, self.said_in):
-            left[f[0]].append((f, lang))
+        for m, f, lang in zip(SLOT.finditer(self.own), facts or self.facts, self.said_in):
+            left[m[2]].append((f, lang))
 
         def put(m) -> str:
             if not m[2]:
@@ -320,10 +320,15 @@ def frames(group: str) -> tuple[list, list]:
 
 
 def new(frame: tuple[str, str, str], lang: str, r: random.Random) -> Sentence:
+    """{amount2}: a price in another coin than the one before it. When two such prices change places, no number is wrong and no coin is missing."""
     facts, said_in = [], []
     for m in SLOT.finditer(frame[0]):
         said_in.append(m[1] or lang)
-        facts.append(pick(m[2], m[1] or lang, r) if m[2] else [m[5], m[6] or "not", None])
+        if m[2] == "amount2":
+            one = next(f for f in reversed(facts) if f[0] == "amount")
+            facts.append(next(f for f in iter(lambda: pick("amount", said_in[-1], r), None) if f[1] != one[1] and f[2] != one[2]))
+        else:
+            facts.append(pick(m[2], said_in[-1], r) if m[2] else [m[5], m[6] or "not", None])
     return Sentence(*frame, lang, facts, said_in)
 
 
