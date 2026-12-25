@@ -76,6 +76,7 @@ use App\Http\Middleware\EnsurePlatformAvailable;
 use App\Http\Middleware\EnsureSidebarCustom;
 use App\Http\Middleware\LogLiveTokenAnswer;
 use App\Http\Middleware\RecordAppVersion;
+use App\Http\Middleware\RefuseUnsavedCalls;
 use App\Http\Middleware\TouchDevice;
 use App\Http\Middleware\VerifyAssistRelay;
 use App\Services\Usage\SttGrants;
@@ -123,7 +124,7 @@ Route::get('avatars/{user}/{version}', [AvatarController::class, 'show'])
 
 // Since v1.6 a suspended account's devices are refused on every call (403 account_suspended). Since 2.0.0-ao the app's
 // X-App-Version header keeps the device's app version current before the version checks run.
-Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class, RecordAppVersion::class, EnsurePlatformAvailable::class])->group(function (): void {
+Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class, RecordAppVersion::class, EnsurePlatformAvailable::class, RefuseUnsavedCalls::class])->group(function (): void {
     // Every authenticated route except the upload routes counts against the general per-device limit.
     Route::middleware('throttle:device')->group(function (): void {
         Route::post('devices/rotate-token', [DeviceController::class, 'rotateToken'])->name('api.devices.rotate');
@@ -211,6 +212,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             // Since 2.0.0-m: lists. A rename or delete changes every recording of the person in it, in one transaction.
             Route::post('lists', [ListController::class, 'store'])->middleware($own)->name('api.lists.store');
             Route::put('lists/order', [ListController::class, 'order'])->middleware($own)->name('api.lists.order');
+            // Since 2.0.0-ce, while labels_v2 is on for the person (else 404): the default labels, and Undo of a delete.
+            Route::post('lists/defaults', [ListController::class, 'defaults'])->middleware($own)->name('api.lists.defaults');
+            Route::post('lists/{key}/restore', [ListController::class, 'restore'])->middleware($own)->where('key', '.+')->name('api.lists.restore');
             Route::patch('lists/{key}', [ListController::class, 'update'])->middleware($own)->where('key', '.+')->name('api.lists.update');
             Route::delete('lists/{key}', [ListController::class, 'destroy'])->middleware($own)->where('key', '.+')->name('api.lists.destroy');
             // Since 2.0.0-p: saved views (My views). Any role keeps their own: a view changes nothing of the workspace.

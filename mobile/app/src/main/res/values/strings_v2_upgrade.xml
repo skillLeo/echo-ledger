@@ -22,7 +22,7 @@
     <string name="v2_up_apply">Apply</string>
     <string name="v2_up_note">Note for our team (optional)</string>
     <string name="v2_up_note_hint">For example, an invoice in my company\'s name</string>
-    <string name="v2_up_bank_next">You\'ll see our bank details on the next screen.</string>
+    <string name="v2_up_bank_next">You\'ll see our payment details on the next screen.</string>
     <string name="v2_up_to_pay">To pay</string>
     <string name="v2_up_switch_on">Switch on %1$s</string>
     <string name="v2_up_request">Request %1$s</string>
@@ -72,7 +72,7 @@
     <string name="v2_up_the_amount">the amount</string>
     <string name="v2_up_c_requested">%1$s requested</string>
     <string name="v2_up_t_waiting">Waiting for payment</string>
-    <string name="v2_up_b_waiting">Send %1$s to our bank account, then add a screenshot of the receipt.</string>
+    <string name="v2_up_b_waiting">Send %1$s to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.</string>
     <string name="v2_up_b_reference">Reference %1$s.</string>
     <string name="v2_up_c_checking">Checking your payment</string>
     <string name="v2_up_t_review">In review</string>

@@ -326,7 +326,7 @@ it('reads the Share dialog\'s recording once a request, whatever its fields ask'
 
     DB::enableQueryLog();
     $page->set('mountedActions.0.data.audience', 'password');
-    $reads = collect(DB::getQueryLog())->filter(fn (array $q): bool => str_contains($q['query'], 'from "capture_sessions"') && str_contains($q['query'], '"id" = ?'))->count();
+    $reads = collect(DB::getQueryLog())->filter(fn (array $q): bool => str_contains(plainSql($q['query']), 'from capture_sessions') && preg_match('/(?<![a-z_])id = \?/', plainSql($q['query'])) === 1)->count();
     DB::disableQueryLog();
 
     expect($reads)->toBe(1);

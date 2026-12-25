@@ -35,6 +35,7 @@ import com.echoledger.mobile.ui.v2.settings.PlanPage
 import com.echoledger.mobile.ui.v2.settings.SettingsGoal
 import com.echoledger.mobile.ui.v2.settings.SettingsGroupPage
 import com.echoledger.mobile.ui.v2.settings.VideosPage
+import com.echoledger.mobile.ui.v2.settings.planLimitWords
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import java.time.LocalDate
@@ -232,6 +233,15 @@ class PlanPageParityTest : ScreenTest() {
         showBoth()
         assertTrue(shown("Free plan"))
         assertTrue(shown("Transcripts use your own free Groq key."))
+        assertTrue(!shown("trial minute"))
+        plan = free().copy(trialMinutesLeft = 45)
+        compose.waitForIdle()
+        assertTrue(shown("45 trial minutes left"))
+        plan = free().copy(trialMinutesLeft = 1)
+        compose.waitForIdle()
+        assertTrue(shown("1 trial minute left"))
+        plan = free()
+        compose.waitForIdle()
         press("Upgrade")
         assertEquals(FlowStart("pro"), flows.last())
         press("Choose Business")
@@ -270,7 +280,7 @@ class PlanPageParityTest : ScreenTest() {
         assertTrue(shown("Up to 20"))
         plan = pro(used = 120)
         compose.waitForIdle()
-        assertTrue(meter("Transcription", "120 of 300 min"))
+        assertTrue(meter("Transcription", "180 of 300 min left"))
         assertTrue(shown("Resets "))
         assertTrue(shown("Minutes reset on the 1st of each month."))
         assertTrue(shown("Team members"))
@@ -321,7 +331,7 @@ class PlanPageParityTest : ScreenTest() {
         showBoth()
         assertTrue(shown("Business requested"))
         assertTrue(shown("Waiting for payment"))
-        assertTrue(shown("Send Rs 12,499 to our bank account"))
+        assertTrue(shown("Send Rs 12,499 to the account shown in Payment details (bank transfer or JazzCash)"))
         assertTrue(shown("Reference EL-7K2Q9M."))
         press("Payment details")
         assertEquals(FlowStart("business", step = FlowStep.Pay), flows.last())
@@ -363,17 +373,26 @@ class PlanPageParityTest : ScreenTest() {
         showBoth()
         val words = listOf("Pro پلان", "اس مہینے", "ٹرانسکرپشن", "پلانز", "ہر فیچر دیکھیں")
         runCatching { pumpUntil("Urdu") { words.all(::shown) } }.onFailure { throw AssertionError("missing: " + words.filterNot(::shown)) }
-        assertTrue(
-            meter("ٹرانسکرپشن", "300 منٹ میں سے 120")
-        )
+        assertTrue(meter("ٹرانسکرپشن", "300 میں سے 180 منٹ باقی"))
     }
 
     /** Nothing on the page sells or prices a plan: no price, no Upgrade, no Compare, no Choose, no bank transfer. */
     private fun nothingForSale() {
-        for (words in listOf("Rs ", "Payments are by bank transfer.")) assertTrue(words, !shown(words))
+        for (words in listOf("Rs ", "Payments are by bank transfer or JazzCash.")) assertTrue(words, !shown(words))
         for (words in listOf("Upgrade", "Compare plans", "Choose ")) {
             assertTrue(words, compose.onAllNodes(hasText(words, substring = true) and hasClickAction()).fetchSemanticsNodes().isEmpty())
         }
+    }
+
+    @Test
+    fun theMinutesMeterSaysWhatIsLeftNeverBelowZeroInTheWebsitesWords() {
+        val en = V2Testing.resources(EchoLanguage.English)
+        assertEquals("370 of 600 min left", planLimitWords(en, "monthly_minutes", 230, 600))
+        assertEquals("1,770 of 3,000 min left", planLimitWords(en, "monthly_minutes", 1_230, 3_000))
+        assertEquals("0 of 600 min left", planLimitWords(en, "monthly_minutes", 820, 600))
+        assertEquals("what a plan includes", "600 min", planLimitWords(en, "monthly_minutes", null, 600))
+        val ur = V2Testing.resources(EchoLanguage.Urdu)
+        assertEquals("600 میں سے 370 منٹ باقی", planLimitWords(ur, "monthly_minutes", 230, 600))
     }
 
     @Test
@@ -383,7 +402,7 @@ class PlanPageParityTest : ScreenTest() {
         showBoth()
         assertTrue(shown("Pro plan"))
         assertTrue(shown("Paid until "))
-        assertTrue(meter("Transcription", "120 of 300 min"))
+        assertTrue(meter("Transcription", "180 of 300 min left"))
         nothingForSale()
         // No request card and no every-feature list to buy from.
         assertTrue(!shown("Waiting for payment"))

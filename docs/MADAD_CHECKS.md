@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.0. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.1. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -27,14 +27,16 @@ impl Checks {
     pub fn counts(&self) -> Counts;                              // how often which rule kept it quiet. Never a word, a name or a value
 }
 enum Step { Quiet, Look(LookId) }                                // LookId { line_id, words: hash, pick }
-enum Out { Card(FromChecks<Card>), Gone(Away) }                  // the types of madad-record
+enum Out { Card(FromChecks<Card>), Gone(Away),                   // the types of madad-record
+           Said(Said), Unsaid(String) }                          // what a side said for a topic; all of this line (its id) counts no more
+struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Option<String>, topic: Topic, value: Worth, asked: bool }
 ```
 
 - **Another file:** the `file_id` of `call.state` is not the last one. Then everything goes: pack, topics, values, offers, cards, open questions. `pick` grows by one, so A, B, A is three choices. Nothing of the
   old file is ever sent again, also not as the name of a topic.
 - **Every card carries the open `file_id`,** also a card of check 2. Without a file it carries none.
 - Types that hold words, names or values have no derived `Debug`.
-- `level: captions`, `checks: paused` or `off`: values are remembered, no card is made.
+- `level: captions`, `checks: paused` or `off`: values are remembered, no card is made. `Said` and `Unsaid` still come, except when `checks` is `off`.
 
 ## 2. Which line matters (step A)
 
@@ -52,11 +54,19 @@ A word that belongs to a fact in doubt does not count as a word of a topic.
 1. Only a fact the first look calls `total` and `now`.
 2. **A topic word beats the first look.** When the line holds a word of exactly one other topic and none of the topic it chose, the number is not used.
 3. **"Not".** Arabic and English: "not", "مو", "ليس" take away the number after them when no other word stands between. "No", "لا" take away the number before them, never the one after: "No, four thousand" is a clear
-   four thousand. Urdu: "نہیں", "nahi" take away the number before them when no comma stands between.
+   four thousand. But "لا" with another word between it and the number is a "do not" ("لا أدفع أربعة آلاف"): that number does not count. Urdu: "نہیں", "nahi" take away the number before them when no comma stands
+   between.
 4. **Several values for one topic in one line:** when one of them is the deal, the last one counts ("four thousand. No, five" is five). Otherwise quiet.
 5. **Not a price:** for a topic of the kind `price` the line stays quiet when it holds a word for a part or a change (less, off, discount, deposit, advance, rest, instalment, send, transfer), when the number is a bare
-   1990 to 2100, or when a bare number stands beside a phone number.
+   1990 to 2099 (2000 is a price), or when a bare number stands beside a phone number.
 6. The rest is section 5 of [the pack](MADAD_PACK.md): same kind, same money, same time, no range, not soft, one meaning, tax.
+
+**What is given out as `Said`** ("Agreed in the call" lives from it, crate `services/madad-agreed`): every number that counts by rules 1 to 5 and is no range, not soft and has one meaning, from either side, also when no card
+comes of it. `value` is what the line says; a bare number carries the kind and the money it stands for. `asked` is true for a question.
+
+- One number for several topics (`covers`): the number for the one of them that has a deal, else for the first one, and for every other one the words "included" (a `value` of the kind `text`, with `names`).
+- A topic that a line puts inside the price (`includes`) is given out as "included" too.
+- The line changes, goes, or the first look answers something else for it: first `Unsaid` with its id, then what it says now. Another file is picked: nothing more is needed, everything of the old file is gone.
 
 ## 4. Check 1 · The deal changed
 
@@ -114,7 +124,11 @@ Which card is on the screen, one at a time, how long one waits: that is the reco
 ## 9. The words
 
 `data/words.json`: "included", "agreed", part and change, tax, past and example, for Arabic, English, Urdu and Urdu in Latin letters. They are compared after the shared folding, as whole words, and without the Arabic letters
-that grow onto a word. Each list carries the date of its native check. A word is never written into the code.
+that grow onto a word. Each list carries the date of its native check. A word is never written into the code. It is the same table as `web/resources/madad/facts/words.json`, which reads finished calls; a test keeps the two equal.
+
+**A yes is counted by every word of the answer, not by one.** "Okay, I will ask my boss" and "yes, that is too much" begin with a yes. No list can name everything that takes a yes back, so it is the other way round: every word
+must be known to belong to a yes. Those are the yes itself (`answer` of `madad-core`), a filler, the same value again, the name of the topic, and the words of the list `with_yes` ("that works for me", "let's do it"). One word
+more, and it is no yes. When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
 
 ## 10. Tests
 
@@ -128,4 +142,5 @@ that grow onto a word. Each list carries the date of its native check. A word is
 
 | Version | Date | Why |
 |---|---|---|
+| 1.1 | 2026-12-25 | `Said` and `Unsaid` for "Agreed in the call" · "لا" with a word behind it is a "do not" · a yes is counted by every word of the answer · bare years are 1990 to 2099, without 2000 · one table of words for live and finished calls |
 | 1.0 | 2026-12-25 | First version |

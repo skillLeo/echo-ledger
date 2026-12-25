@@ -29,7 +29,7 @@ function adminChangedSettings(array $overrides = []): array
         'retention_days' => 45,
         'default_language' => 'ur',
         'display_timezone' => 'Asia/Karachi',
-        'provider_live_captions' => 'elevenlabs',
+        'provider_live_captions' => 'azure_mai',
         'provider_dictation' => 'azure_mai',
         'provider_final_transcript' => 'whispercpp_local',
         'provider_voice_note' => 'elevenlabs',
@@ -110,7 +110,7 @@ it('saves every field and reads each one back', function () {
     $stored = Setting::query()->pluck('value', 'key')->all();
     expect($stored)->toMatchArray([
         'retention_days' => 45,
-        'provider.live_captions' => 'elevenlabs',
+        'provider.live_captions' => 'azure_mai',
         'provider.dictation' => 'azure_mai',
         'provider.final_transcript' => 'whispercpp_local',
         'provider.voice_note' => 'elevenlabs',
@@ -133,7 +133,7 @@ it('saves every field and reads each one back', function () {
 
     $settings = app(SettingsRepository::class);
     expect($settings->retentionDays())->toBe(45)
-        ->and($settings->providerFor(SttUseCase::LiveCaptions))->toBe(SttProviderKey::ElevenLabs)
+        ->and($settings->providerFor(SttUseCase::LiveCaptions))->toBe(SttProviderKey::AzureMai)
         ->and($settings->providerFor(SttUseCase::Dictation))->toBe(SttProviderKey::AzureMai)
         ->and($settings->providerFor(SttUseCase::FinalTranscript))->toBe(SttProviderKey::WhisperCppLocal)
         ->and($settings->providerFor(SttUseCase::VoiceNote))->toBe(SttProviderKey::ElevenLabs)
@@ -214,14 +214,14 @@ it('rejects a transcription provider that does not exist', function (string $fie
     expect(Setting::query()->count())->toBe(0);
 })->with(['provider_live_captions', 'provider_dictation', 'provider_final_transcript', 'provider_voice_note']);
 
-it('rejects a batch-only provider for live captions and dictation', function (string $field) {
+it('rejects a provider that is for recordings only for live captions and dictation', function (string $field, string $provider) {
     $this->signInAsAdmin();
 
     adminSettingsPage($this)
-        ->fillForm(adminChangedSettings([$field => 'whispercpp_local']))
+        ->fillForm(adminChangedSettings([$field => $provider]))
         ->call('save')
         ->assertHasFormErrors([$field]);
-})->with(['provider_live_captions', 'provider_dictation']);
+})->with(['provider_live_captions', 'provider_dictation'])->with(['whispercpp_local', 'elevenlabs']);
 
 it('lets every provider be chosen for final transcripts and voice notes', function (string $provider) {
     $this->signInAsAdmin();

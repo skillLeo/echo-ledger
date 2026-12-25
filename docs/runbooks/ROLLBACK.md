@@ -96,8 +96,8 @@ also be done by hand.
    ```
    Every deploy's migrations are rehearsed up, down and up again on a copy of production first
    (deploy/rehearse-migrations.sh), so this is the tested way. If a migration failed halfway, roll back only the ones
-   that ran. Some older migrations cannot be undone on this database: for a rollback that far, restore the database
-   instead (below).
+   that ran. If that count is 0, skip this step: `--step=0` does not mean none, it undoes the release before. Some
+   older migrations cannot be undone on this database: for a rollback that far, restore the database instead (below).
 4. **Put the files back.**
    ```
    while IFS= read -r f; do [ -n "$f" ] && rm -f "$f"; done < <backup folder>/added.txt
@@ -117,7 +117,8 @@ also be done by hand.
 8. **Check after.**
    - Wait 2 minutes (`optimize:clear` empties the cache that holds the scheduler's and the workers' heartbeats), then
      `<CLI PHP> artisan echoledger:preflight` until it says "Ready".
-   - `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`.
+   - In the app folder: `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<server>` (from the repository's
+     `deploy/`, copied with the release).
    - The post-deploy check: `node deploy/smoke/post-deploy.mjs --web https://<server> --relay https://<relay host>`,
      with the same lines as before the deploy.
    - No new `ERROR` lines in `storage/logs/laravel.log`, and one session started from an app shows `attached` in the
