@@ -1,0 +1,3 @@
+/* Only for the pictures of the caption box: the place it has in the call window. */
+html, body, #root { height: 100%; margin: 0; }
+.box-stage { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
