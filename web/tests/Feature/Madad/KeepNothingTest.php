@@ -410,10 +410,40 @@ describe('a recording already open when the person chooses to keep nothing', fun
             ->toBe([$this->staff->id, 'Support opened a recording', ['customer_id' => $this->person->id], null]);
     })->with(['still open' => [false], 'already in Trash' => [true]]);
 
-    it('goes to Trash as before without forever', function () {
+    it('does not come back when an app that crashed sends its files later', function (string $sent) {
+        $this->deleteJson("/api/sessions/{$this->id}?forever=1")->assertNoContent();
+        if ($sent === 'signed in again') {
+            [, $token] = $this->enroll($this->person, platform: 'windows');
+            $this->asToken($token);
+        }
+
+        $body = $sent === 'open' ? Fixtures::openSessionBody(['client_ref' => 'normal-1']) : Fixtures::sessionBody(Fixtures::audio(2000), ['client_ref' => 'normal-1', 'title' => 'Zephyrine Quillfeather']);
+        $this->postJson('/api/sessions', $body)->assertStatus(409)->assertJsonPath('code', 'keep_nothing');
+
+        expect(CaptureSession::withTrashed()->count())->toBe(0)->and(keepNothingLeftovers([$this->id, 'Zephyrine', 'normal-1']))->toBe([]);
+    })->with(['open', 'finished', 'signed in again']);
+
+    it('changes nothing for another person or another recording', function () {
+        $this->deleteJson("/api/sessions/{$this->id}?forever=1")->assertNoContent();
+
+        $this->postJson('/api/sessions', Fixtures::openSessionBody(['client_ref' => 'normal-2']))->assertCreated();
+        [, $token] = $this->enroll($this->teammate, platform: 'windows');
+        $this->asToken($token);
+        $this->postJson('/api/sessions', Fixtures::openSessionBody(['client_ref' => 'normal-1']))->assertCreated();
+    });
+
+    it('leaves no mark when it was saved, so it can still be sent', function () {
+        $session = $this->makeReadySession($this->device, Fixtures::audio(2000), ['client_ref' => 'saved-1']);
+        $this->deleteJson("/api/sessions/{$session->id}?forever=1")->assertStatus(409);
+
+        $this->postJson('/api/sessions', Fixtures::sessionBody(Fixtures::audio(2000), ['client_ref' => 'saved-1']))->assertOk()->assertJsonPath('session.id', $session->id);
+    });
+
+    it('goes to Trash as before without forever, and answers when it is sent again', function () {
         $this->deleteJson("/api/sessions/{$this->id}")->assertNoContent();
 
         expect(CaptureSession::onlyTrashed()->sole()->title)->toBe('Zephyrine Quillfeather');
+        $this->postJson('/api/sessions', Fixtures::sessionBody(Fixtures::audio(2000), ['client_ref' => 'normal-1']))->assertOk()->assertJsonPath('session.id', $this->id);
     });
 });
 

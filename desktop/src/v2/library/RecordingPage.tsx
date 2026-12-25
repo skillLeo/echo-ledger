@@ -4,10 +4,10 @@
 // Export ▸ in the view on screen with PDF and the meeting packs, and Save audio. Under the player: Send to WhatsApp ·
 // Copy (the text at once, its chevron for the other ways) · Export ▾; over the transcript: the Improve line, and
 // Show as (Roman Urdu · اردو · English · Original), as classic. In the account's language (src/i18n).
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import {
   api, errorMessage, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
-  type TranscriptViewsState,
+  type TranscriptViewsState, type ViewCheck,
 } from "../../lib/ipc";
 import { AUDIO_IN_TRASH_TEXT } from "../../lib/ipc";
 import { AudioTrashLine, audioInTrash, type AudioTrashState } from "../storage/AudioTrash";
@@ -15,6 +15,7 @@ import { confirmAction } from "../../lib/confirm";
 import { screenSaid, screensByLine } from "../../lib/screens";
 import { useSessionScreens } from "../../views/main/ScreenMoments";
 import { LineScreens, ScreensStrip, ScreenViewerV2 } from "./screens";
+import { checksOf, checkText } from "../../lib/checkMarks";
 import { itemState } from "../../lib/library";
 import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
 import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, uncertainWord, type PlayerKey } from "../../lib/player";
@@ -33,7 +34,7 @@ import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, VocabularyOfferV2 } from
 import { ImproveAnnouncer, ImproveBanner, ImproveDialog, VersionsDialog, type ImproveSpeakers } from "./improve";
 import { IMPROVE_POLL_MS, improveActive, improveLine, improveRefusal, improveStateOf, jobOf, sameOffer, takeJob, type ImproveOffer, type TrackedJob } from "../../lib/improve";
 import { screenMarker } from "../../lib/screens";
-import { Waveform, Badge, Banner, Button, Card, copyMenuItems, LabelChip, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Tabs, Toggle, Transcript, type Segment } from "../components";
+import { Waveform, Badge, Banner, Button, Card, CheckMark, copyMenuItems, doubted, LabelChip, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Tabs, Toggle, Transcript, type Segment } from "../components";
 import { ContextMenu, Menu, type MenuItem } from "../components/Menu";
 import type { TranscriptMenuEvent } from "../components/media";
 import { contextItems } from "../actions/contextMenus";
@@ -372,6 +373,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   };
   const viewText = (i: number): string | null => (showAs !== "original" && views?.status === "ready" ? views[showAs]?.[i] ?? null : null);
   const exportView = showAs !== "original" && views?.status === "ready" ? showAs : null;
+  /** What to check in the view's line (GT-02): a number, date or time that differs from what was said. */
+  const checks = (i: number) => (viewText(i) !== null ? checksOf(views, showAs, i) : []);
 
   const names = detail.state === "ready" ? detail.value.names : NO_NAMES;
   const segments: Segment[] = useMemo(() => (transcript.state === "ready" && transcript.value
@@ -526,12 +529,16 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     });
   };
   /** A Show as view's "[?word]" marks drawn like the words as heard: underlined, without the brackets. */
-  const viewMarks = (text: string): ReactNode | undefined => {
+  const viewMarks = (text: string, check: readonly ViewCheck[]): ReactNode | undefined => {
     const parts = text.split(/(\[\?[^\]]+\])/);
-    if (parts.length === 1) return undefined;
+    if (parts.length === 1) return check.length ? doubted(text, 0, check) : undefined;
+    let from = 0;
     return parts.map((part, k) => {
+      const at = from;
+      from += part.length;
       const marked = /^\[\?([^\]]+)\]$/.exec(part);
-      return marked ? <span key={k} className="el-word el-word--unsure" title={unsureWord()}>{marked[1]}</span> : part;
+      return marked ? <span key={k} className="el-word el-word--unsure" title={unsureWord()}>{doubted(marked[1], at + 2, check)}</span>
+        : <Fragment key={k}>{doubted(part, at, check)}</Fragment>;
     });
   };
   /** The words a line has in the transcript itself (never a Show as view's): what an edit starts from. */
@@ -540,9 +547,14 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (editing && editLine === i) return <LineEditor text={rawText(i)} onSave={(t) => void saveLine(i, t)} onCancel={() => setEditLine(null)} />;
     if (editing) return <button type="button" className="el-line-edit" aria-label={t("Edit line :n: :text", { n: i + 1, text: rawText(i) })} onClick={(e) => { e.stopPropagation(); setEditLine(i); }}>{rawText(i)}</button>;
     const inLine = matches.map((m, index) => ({ ...m, index })).filter((m) => m.seg === i);
-    if (!inLine.length) return viewText(i) !== null ? viewMarks(segments[i].text) : heardText(i, on);
-    return markParts(segments[i].text, inLine).map((p, k) => (p.match === null ? <span key={k}>{p.text}</span>
-      : <mark key={k} className={p.match === findCurrent ? "el-find el-find--current" : "el-find"}>{p.text}</mark>));
+    if (!inLine.length) return viewText(i) !== null ? viewMarks(segments[i].text, checks(i)) : heardText(i, on);
+    let from = 0;
+    return markParts(segments[i].text, inLine).map((p, k) => {
+      const words = doubted(p.text, from, checks(i));
+      from += p.text.length;
+      return p.match === null ? <span key={k}>{words}</span>
+        : <mark key={k} className={p.match === findCurrent ? "el-find el-find--current" : "el-find"}>{words}</mark>;
+    });
   };
   // The line being played is marked once playing has started, not on a page just opened.
   const active = transcript.state === "ready" && transcript.value && (playing || position > 0) ? activeIndex(transcript.value.segments, position * 1000) : -1;
@@ -711,8 +723,12 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // line being played is drawn again as it plays (its word heard now).
   const parts = useMemo(() => segments.map((_, i) => ({
     text: lineText(i),
-    note: showAs !== "original" && views?.kept?.[showAs]?.includes(i) ? <span className="el-segment__note">· {t("original words")}</span>
-      : viewText(i) === null && tDetail?.segments[i]?.check ? <span className="el-segment__check" dir="auto"><b>{secondHeard()}</b> {tDetail.segments[i].check!.text}</span> : null,
+    note: viewText(i) !== null && (views?.kept?.[showAs as TranscriptView]?.includes(i) || checks(i).length) ? (
+      <>
+        {views?.kept?.[showAs as TranscriptView]?.includes(i) && <span className="el-segment__note">· {t("original words")}</span>}
+        <CheckMark checks={checks(i)} lang={normalizeLanguage(tDetail?.language) ?? undefined} />
+      </>
+    ) : viewText(i) === null && tDetail?.segments[i]?.check ? <span className="el-segment__check" dir="auto"><b>{secondHeard()}</b> {tDetail.segments[i].check!.text}</span> : null,
     title: viewText(i) === null && tDetail?.segments[i]?.uncertain ? unsureLine() : undefined,
     after: (() => {
       const at = screensAfter.get(i);
@@ -746,7 +762,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (!lines.length) return;
     try {
       const after = (i: number) => (screensAfter.get(i) ?? []).map(screenMarker);
-      const body = copiedTranscript(lines, viewText, withTimestamps, unsure, forAi, after);
+      const body = copiedTranscript(lines, viewText, withTimestamps, unsure, forAi, after, (i) => checkText(checks(i), forAi));
       const people = [...new Set(lines.map((l) => l.speaker))];
       // The header's language is the view's when the lines are in one ("Roman Urdu"), as the server writes it.
       await navigator.clipboard.writeText(forAi ? `${aiHeader(item, people, exportView)}\n\n${body}` : body);
@@ -1279,7 +1295,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
         )}
       </Tabs>
       {whatsApp && <WhatsAppDialog item={item} onClose={() => setWhatsApp(false)} say={onMessage}
-        text={lines.length ? copiedTranscript(lines, viewText, false, unsure) : null} hasAudio={detail.state === "ready" && !!detail.value.url} />}
+        text={lines.length ? copiedTranscript(lines, viewText, false, unsure, false, undefined, (i) => checkText(checks(i))) : null} hasAudio={detail.state === "ready" && !!detail.value.url} />}
       {tool === "replace" && transcript.state === "ready" && transcript.value && (
         <ReplaceDialog transcriptId={transcript.value.id} onClose={() => setTool(null)} say={onMessage}
           onReplaced={showTranscript} />
