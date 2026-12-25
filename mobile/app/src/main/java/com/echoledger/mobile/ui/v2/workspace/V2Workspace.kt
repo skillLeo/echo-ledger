@@ -162,7 +162,9 @@ fun V2WorkspaceScreen(
     onOpenAt: (sessionId: String, atMs: Long) -> Unit,
     modifier: Modifier = Modifier,
     /** Request files into this project (UX-09: a button in its header); none when not given. */
-    onRequest: ((projectId: String) -> Unit)? = null
+    onRequest: ((projectId: String) -> Unit)? = null,
+    /** This project's submissions through request links (flag request_messages): a header button once there is one. */
+    onSubmissions: ((projectId: String) -> Unit)? = null
 ) {
     val live by vm.clients.collectAsState()
     val archivedProjects by vm.archivedClients.collectAsState()
@@ -201,6 +203,11 @@ fun V2WorkspaceScreen(
             reload++
         }
     }
+
+    // Whether anything came through a request link into this project (2.0.0-cc), read quietly as the page opens.
+    val messagesOn = onSubmissions != null && settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.REQUEST_MESSAGES] == true
+    var submissions by remember(projectId) { mutableStateOf<com.echoledger.mobile.data.SubmissionsPage?>(null) }
+    LaunchedEffect(projectId, messagesOn) { submissions = if (messagesOn) vm.projectSubmissions(projectId) else null }
 
     val aiNotesInPlan = settings.plan.aiNotes
     val tabs = WorkspaceTab.shown(aiNotesInPlan)
@@ -291,6 +298,20 @@ fun V2WorkspaceScreen(
                             { request(project.id) },
                             kind = EchoButtonKind.Secondary,
                             icon = EchoIcons.RequestFiles
+                        )
+                    }
+                    val got = submissions?.data.orEmpty()
+                    if (onSubmissions != null && got.isNotEmpty()) {
+                        EchoButton(
+                            // Counted while one page holds them all (30); more than that says Submissions.
+                            if (submissions?.nextCursor == null) {
+                                androidx.compose.ui.res.pluralStringResource(R.plurals.v2_req_submissions, got.size, got.size)
+                            } else {
+                                stringResource(R.string.v2_sub_list_title)
+                            },
+                            { onSubmissions(project.id) },
+                            kind = EchoButtonKind.Secondary,
+                            icon = EchoIcons.Inbox
                         )
                     }
                     EchoButton(stringResource(R.string.v2_ws_copy_ai), {

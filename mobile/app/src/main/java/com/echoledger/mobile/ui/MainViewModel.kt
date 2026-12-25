@@ -1683,6 +1683,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun submissions(clientId: String?, cursor: String? = null): com.echoledger.mobile.data.SubmissionsPage? =
         workspaceCall("The submissions could not be loaded.") { it.submissions(clientId, cursor) }
 
+    /** A project's newest submissions, read quietly for its page's Submissions button; null offline or on an error. */
+    suspend fun projectSubmissions(clientId: String): com.echoledger.mobile.data.SubmissionsPage? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.submissions(clientId, null) }.getOrNull()
+    }
+
     suspend fun submission(id: String): com.echoledger.mobile.data.SubmissionDto? =
         workspaceCall("The submission could not be loaded.") { it.submission(id) }
 

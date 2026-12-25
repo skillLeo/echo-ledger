@@ -270,6 +270,8 @@ class ApiSamplesTest {
         // Since v1.8 (contract 1.8.0-b) only a missed_recording item carries its reason and its row's id.
         "activity.data[0].reason",
         "activity.data[0].missed_recording_id",
+        // Only a request_received item carries its submission (contract 2.0.0-cc).
+        "activity.data[0].request_submission_id",
         // A token's grant (API 2.0.0-bx), until the server's samples carry it; stt/token has it only for an engine the
         // server pays for, and an older server never.
         "stt_token.grant_id",
