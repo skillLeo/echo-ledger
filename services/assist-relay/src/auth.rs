@@ -13,6 +13,7 @@ use thiserror::Error;
 
 use crate::config::Secret;
 use crate::domain::{Mode, Plan};
+use crate::internal;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -241,6 +242,11 @@ impl TokenVerifier {
             keys,
             issuer: issuer.into(),
         }
+    }
+
+    /// Whether the server has signed this request ([`internal::sign`]) with a secret that counts now.
+    pub fn signed(&self, timestamp: i64, now: i64, method: &str, path: &str, body: &[u8], signature: &str) -> bool {
+        self.keys.iter().any(|secret| internal::verify(secret, timestamp, now, method, path, body, signature))
     }
 
     /// Verifies `token` at unix time `now` and returns its claims.
