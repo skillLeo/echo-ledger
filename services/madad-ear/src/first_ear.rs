@@ -17,6 +17,9 @@
 //! heard on both sides counts as said by the other people. So it does while the call is on the device's loudspeaker
 //! ([`FirstEar::loudspeaker`]): the microphone lies right beside it and can hear it louder than the call itself is.
 //!
+//! [`FirstEar::sound`] takes the sound itself on its way to the engine, and keeps only how it was: without it no line says
+//! that it was hard to hear.
+//!
 //! [`FirstEar::tick`] at [`FirstEar::due`]: something waits that nobody follows any more.
 
 use madad_core::names::NameList;
@@ -116,6 +119,12 @@ impl FirstEar {
     /// How loud `channel` was just now (RMS, 0 to 1).
     pub fn level(&mut self, channel: Channel, now: Now, rms: f32) {
         self.levels.push(channel, now.steady_ms, rms);
+    }
+
+    /// The next sound of `channel` as its stream gets it (16 kHz), also while no stream is open. The first of `samples` stands
+    /// `at` samples into the recording. It comes before the engine can answer, or its line ends without it.
+    pub fn sound(&self, channel: Channel, at: u64, samples: &[i16]) {
+        self.now.sounds().push(channel, at, samples.iter().copied());
     }
 
     /// The call is on the device's loudspeaker from now on, or no more. A device that never says so is judged by the levels.

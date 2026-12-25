@@ -16,7 +16,7 @@
 //! reads the record counts places in its text. A translation is never touched.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use madad_core::names::NameList;
 use madad_record::input::{Break, End, Gone, GoneReason, HeardWord as KeptWord, Input, Live, OwnTranslation, Words as LineSoFar};
@@ -24,6 +24,7 @@ use madad_record::record::Side;
 
 use crate::cut::{self, translation_share};
 use crate::echo::{self, PartialShow};
+use crate::line_sound::LineSounds;
 use crate::protocol::{HeardLine, HeardTranslation, HeardWord, SttEvent, TRANSLATION_WAIT};
 use crate::seam::{self, Treat};
 use crate::turns::{Caption, Channel, FinalTurn, Heard};
@@ -97,6 +98,7 @@ struct Turn {
     recording: Arc<str>,
     channel: Channel,
     side: Side,
+    sounds: Arc<LineSounds>,
     /// The half a hand-over cut, closed in its stream, waiting for the rest; of a finished turn all of it.
     closed: Vec<Part>,
     now: Option<Part>,
@@ -116,8 +118,8 @@ struct Turn {
 
 impl Turn {
     fn new(of: &Recording, channel: Channel, at: u64) -> Self {
-        let (recording, side) = (of.name.clone(), of.side(channel));
-        Self { recording, channel, side, closed: vec![], now: None, skip: 0, skip_ours: None, over: String::new(), lines: vec![], ear_line: None, text: String::new(), at }
+        let (recording, side, sounds) = (of.name.clone(), of.side(channel), of.sounds.clone());
+        Self { recording, channel, side, sounds, closed: vec![], now: None, skip: 0, skip_ours: None, over: String::new(), lines: vec![], ear_line: None, text: String::new(), at }
     }
 
     fn parts(&self) -> impl Iterator<Item = &Part> {
@@ -326,7 +328,7 @@ impl Turn {
             dialect: None,
             speaker: speaker(line.iter().copied()),
             echo: echo && line.len() < 3,
-            sound: None,
+            sound: self.sounds.of(self.channel, start_ms, end_ms),
             translation: Some(translation).filter(|text| whole && !text.is_empty()),
         };
         if let Some(line) = self.lines.last_mut() {
@@ -410,6 +412,8 @@ pub struct Ears {
     ended: VecDeque<Turn>,
     /// The line a side was in the middle of when its stream broke, until its words come again.
     again: HashMap<Channel, Again>,
+    /// How the recording sounded lately, for as long as somebody uses it.
+    sounds: Weak<LineSounds>,
 }
 
 /// One start of a recording's streams.
@@ -418,9 +422,15 @@ pub struct Recording {
     start: u64,
     name: Arc<str>,
     everybody: bool,
+    sounds: Arc<LineSounds>,
 }
 
 impl Recording {
+    /// Where the sound of the recording is measured, for its lines.
+    pub fn sounds(&self) -> &Arc<LineSounds> {
+        &self.sounds
+    }
+
     fn side(&self, channel: Channel) -> Side {
         match channel {
             _ if self.everybody => Side::Both,
@@ -482,7 +492,10 @@ impl Ears {
         // What the streams before left unfinished stays so; its finished lines may still get their translation.
         let left: Vec<Turn> = self.open.drain().map(|(_, turn)| turn).filter(|turn| !turn.lines.is_empty()).collect();
         self.ended.extend(left);
-        Recording { start: self.starts, name: recording.into(), everybody }
+        // Streams that start again in the same recording go on with what was measured before.
+        let sounds = self.sounds.upgrade().filter(|sounds| sounds.recording() == recording).unwrap_or_else(|| Arc::new(LineSounds::new(recording)));
+        self.sounds = Arc::downgrade(&sounds);
+        Recording { start: self.starts, name: recording.into(), everybody, sounds }
     }
 
     /// The ear on the stream of `channel` in run `run` of `of`.
