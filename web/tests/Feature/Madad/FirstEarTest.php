@@ -686,7 +686,7 @@ describe('a call read without saving', function (): void {
 
 describe('the model in the usage ledger', function (): void {
     it('is the one each engine was granted with, whatever the settings say when the report comes', function (): void {
-        config(['echoledger.stt_fallback.soniox_model' => 'stt-rt-v5']);
+        config(['echoledger.stt_fallback.soniox_model' => 'stt-rt-of-the-settings']);
         $call = ear1Call($this->device);
         // English alone takes another model than the one every other stream runs on.
         app(SettingsRepository::class)->set('assemblyai.fast_english', true);
@@ -705,7 +705,7 @@ describe('the model in the usage ledger', function (): void {
         expect($model('soniox'))->toBe('stt-rt-v6')
             ->and($model('assemblyai'))->toBe($asked['speech_model'])
             // Nothing was granted for it in this call: the settings answer.
-            ->and($model('soniox', 'dictation'))->toBe('stt-rt-v5');
+            ->and($model('soniox', 'dictation'))->toBe('stt-rt-of-the-settings');
     });
 
     it('still knows the name a call was given before the update', function (): void {

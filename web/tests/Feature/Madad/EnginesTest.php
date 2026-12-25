@@ -78,7 +78,7 @@ describe('the answer to the relay', function (): void {
         expect($answer->json())->toBe([
             'engines' => [
                 'pretend-ear' => ['enabled' => true, 'model' => 'pretend-ear-1', 'region' => 'southeastasia', 'timeout_ms' => 4000, 'relays' => 1],
-                'pretend-whisper' => ['enabled' => true, 'model' => 'pretend-whisper-1', 'timeout_ms' => 4000, 'relays' => 1],
+                'pretend-whisper' => ['enabled' => true, 'model' => 'pretend-whisper-3', 'timeout_ms' => 4000, 'relays' => 1],
                 'pretend-judge' => ['enabled' => true, 'model' => 'pretend-judge-1', 'timeout_ms' => 4000, 'opted_out' => true, 'relays' => 1],
             ],
             'models' => array_fill_keys(MODEL_IDS, ['timeout_ms' => 4000]),

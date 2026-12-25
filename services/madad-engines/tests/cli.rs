@@ -246,7 +246,7 @@ fn what_cannot_start_says_why_and_ends() {
         (vec!["--engine", "nobody"], cli::BAD_OPTION, "bad_option", "no engine with this id"),
         (vec!["--engine", "gpt-6.3-astra"], cli::BAD_OPTION, "bad_option", "a judge, not an engine"),
         ([&clip[..], &["--region", "moon"]].concat(), cli::BAD_OPTION, "bad_option", "no such region"),
-        ([&clip[..], &["--model", "universal-3-5-pro"]].concat(), cli::BAD_OPTION, "bad_option", "does not offer this model"),
+        ([&clip[..], &["--model", "universal-9-pro"]].concat(), cli::BAD_OPTION, "bad_option", "does not offer this model"),
         ([&clip[..], &["--timeout-ms", "0"]].concat(), cli::BAD_OPTION, "bad_option", "a number from 1 to 600000"),
         ([&clip[..], &["--parallel", "33"]].concat(), cli::BAD_OPTION, "bad_option", "a number from 1 to 32"),
         ([&clip[..], &[KEY]].concat(), cli::BAD_OPTION, "bad_option", "an option it does not know"),

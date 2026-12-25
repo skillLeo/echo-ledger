@@ -187,7 +187,7 @@ it('knows each engine\'s models and refuses one it does not know', function () {
         ->and(EnginePick::parse('azure_mai:MAI-Transcribe-2.5')?->label())->toBe('Azure Speech (MAI-Transcribe) · MAI-Transcribe-2.5')
         ->and(EnginePick::parse('groq'))->toEqual(new EnginePick(SttProviderKey::Groq, null))
         ->and(EnginePick::parse('elevenlabs:scribe_v9'))->toBeNull()
-        ->and(EnginePick::parse('groq:whisper-1'))->toBeNull()
+        ->and(EnginePick::parse('groq:whisper-9'))->toBeNull()
         ->and(EnginePick::parse('nope'))->toBeNull()
         ->and(EnginePick::chosenModel(SttProviderKey::ElevenLabs, 'scribe_v3'))->toBe('scribe_v3')
         ->and(EnginePick::chosenModel(SttProviderKey::AzureMai, 'scribe_v3'))->toBeNull()

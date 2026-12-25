@@ -1529,7 +1529,7 @@
                 {
                     "audio_url": "https://cdn.assemblyai.com/upload/abc",
                     "speech_models": [
-                        "universal-3-5-pro",
+                        "assemblyai-stt-3-7",
                         "universal-2"
                     ],
                     "multichannel": true,
@@ -5192,7 +5192,7 @@
                 {
                     "audio_url": "https://cdn.assemblyai.com/upload/abc",
                     "speech_models": [
-                        "universal-3-5-pro",
+                        "assemblyai-stt-3-7",
                         "universal-2"
                     ],
                     "multichannel": true,

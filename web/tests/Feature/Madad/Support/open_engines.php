@@ -14,7 +14,7 @@ use App\Services\Madad\Engines;
 /** The made-up rows: one engine and one judge that only listen, one engine that asks for the opt-out. */
 const PRETEND_ENGINES = [
     'pretend-ear' => ['kind' => 'engine', 'vendor' => 'Microsoft', 'models' => ['pretend-ear-1', 'pretend-ear-2']],
-    'pretend-whisper' => ['kind' => 'engine', 'vendor' => 'Groq', 'models' => ['pretend-whisper-1']],
+    'pretend-whisper' => ['kind' => 'engine', 'vendor' => 'Groq', 'models' => ['pretend-whisper-3']],
     'pretend-judge' => ['kind' => 'judge', 'vendor' => 'Google', 'models' => ['pretend-judge-1'], 'needs' => ['the vendor\'s opt-out from training, then --opted-out']],
 ];
 
