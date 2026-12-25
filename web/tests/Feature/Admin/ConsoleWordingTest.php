@@ -144,6 +144,7 @@ describe('the word for a folder', function () {
             'app/Enums/RecordingRole.php' => ['Channel 2 · Client'],
             'app/Stt/TranscriptNormalizer.php' => ['Client'],
             'app/Services/Callers/CallerMatcher.php' => ['Client'],
+            'app/Services/Madad/Facts/Lines.php' => ['Client'],
             'app/Services/Accuracy/ReferenceText.php' => ['(?:speaker(?:[ _-]?[0-9a-z]{1,3})?|me|client)'],
             // The stored speaker labels a Library row's snippet reads (LIST-07), the second channel's among them.
             'app/Models/Transcript.php' => ['/^(Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/'],
