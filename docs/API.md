@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cn (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-co (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-co (proposed 2026-12-25, accepted when merged; built on 2.0.0-cn; see "Request messages (since 2.0.0-cc)"): a submission's ZIP (`GET /api/request-submissions/{id}/zip` and Download all in the web console) leaves out a part the server cannot read and names it in `not-included.txt`, where before the download broke off. It is sent for at most an hour. A `HEAD` request reads sizes only. No call and no field changes. Behind the flag `request_messages`.
 2.0.0-cn (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see "Request messages (since 2.0.0-cc)"): a submission gains `message_cut`. `GET /api/request-submissions` carries a limited amount of message in one answer (about 1 MB, 0.3 MB for one message), so a message past it comes cut: `message_cut` `true`, `message_html` `null` and `message_text` its first 1,000 characters. `GET /api/request-submissions/{id}` and the changes' answers always give it whole. A run of white space in a message is kept as one space, as it is counted, and the markup kept with a message is held closer to its length (`422 message_too_long`). Behind the flag `request_messages`.
 2.0.0-cm (proposed 2026-12-25, accepted when merged; built on 2.0.0-cl; see "Request messages (since 2.0.0-cc)", "In the web console"): the web console's Submissions do what the apps do through the same calls, and Download all is `GET /admin-export/submissions/{id}/zip` behind the console's session, the ZIP of `GET /api/request-submissions/{id}/zip` with its one-at-a-time turn. No API call changes; behind the flag `request_messages`.
 2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
@@ -2537,9 +2538,11 @@ changes its submissions; anyone else's is `404 not_found`.
 - `GET /api/request-submissions/{id}/zip` — `library:read` → `200 application/zip`, sent as it is made, named
   `<sender's name, or "Submission"> <YYYY-MM-DD>.zip`: `message.html` (the cleaned message in a plain page),
   `message.txt`, and the originals in `voice-notes/`, `recordings/`, `screenshots/` and `files/`. Removed parts and
-  audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`. One ZIP at a time for each
-  person (since 2.0.0-cl): another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a
-  `HEAD` request takes no turn.
+  audio in Trash or erased are left out. A part the server cannot read is left out too, and `not-included.txt` in the
+  ZIP names it (since 2.0.0-co). More than 2 GB of parts is `413 too_large`. One ZIP at a time for each person (since
+  2.0.0-cl): another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request
+  takes no turn and reads sizes only. A ZIP is sent for at most an hour (since 2.0.0-co); a download slower than that
+  breaks off.
 - Copy the message: from `message_text` (or `message_html`), of the submission by itself when `message_cut` is `true`;
   there is no call for it.
 - Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}/workspace`)
