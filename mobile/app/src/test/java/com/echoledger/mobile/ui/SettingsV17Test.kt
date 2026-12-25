@@ -319,7 +319,7 @@ class SettingsV17Test : ScreenTest() {
         signedIn(free)
         shoot { UpgradeFlow(vm, "pro", "Roman Urdu, English and Urdu side by side", null, inDialog = false) {} }
         compose.onNodeWithText("Request Pro").assertExists()
-        compose.onNodeWithText("You'll see our bank details on the next screen.").assertExists()
+        compose.onNodeWithText("You'll see our payment details on the next screen.").assertExists()
         capture("upgrade-choose")
     }
 
