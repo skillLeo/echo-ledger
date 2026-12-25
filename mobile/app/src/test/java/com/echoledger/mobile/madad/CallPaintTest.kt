@@ -196,6 +196,16 @@ class CallPaintTest {
     }
 
     @Test
+    fun `half a sentence says that it is not checked also while nobody checks`() {
+        val half = theirs(fact("not_checked")).copy(cut = true)
+        for (checks in listOf("on", "paused", "off")) {
+            val painted = paint(half, call = call(checks))
+            assertEquals(checks, listOf(Piece("9,000", Look.NOT_CHECKED)), painted.big.worn())
+            assertEquals(checks, LineNote.NotChecked, painted.note)
+        }
+    }
+
+    @Test
     fun `the note is what the user can do first, then what runs, then what to be careful with`() {
         val question = Fact.Question("en", "Seven or nine?", Words("ar", "سبعة أو تسعة؟"))
         val all = listOf(fact("ask", "a", question), fact("checking", "b"), fact("not_checked", "c"), fact("clear"))
