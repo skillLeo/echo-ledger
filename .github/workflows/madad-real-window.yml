@@ -7,7 +7,8 @@
 #
 # Never on a working branch's push: only on ci/madad-real-<n>, which names the build in
 # desktop/scripts/madad-real-window/build.txt, or by hand once this file is on the default branch. That file may also choose the
-# tests, on lines of their own: "only: none" and "calls: fifty". No secret is used.
+# tests, on lines of their own: "only: none" and "calls: fifty". "calls: processor" also needs the build of the app that people have
+# today, to compare with: "today: ci/train-<n>". No secret is used.
 name: Madad real window
 
 on:
@@ -22,7 +23,10 @@ on:
         description: Which tests of the window, or none (plain,typing,clock,killed,screen,narrow,busy,shared)
         required: false
       calls:
-        description: Which real recordings, or none (headset,held,server; fifty calls take half an hour, long takes three hours)
+        description: Which real recordings, or none (headset,held,server; fifty calls and processor take half an hour each, long takes three hours)
+        required: false
+      today:
+        description: For processor, the branch of today's app (ci/train-<n>)
         required: false
 
 permissions:
@@ -42,6 +46,8 @@ jobs:
     outputs:
       mac: ${{ steps.find.outputs.mac }}
       windows: ${{ steps.find.outputs.windows }}
+      mac_today: ${{ steps.find.outputs.mac_today }}
+      windows_today: ${{ steps.find.outputs.windows_today }}
       only: ${{ steps.which.outputs.only }}
       calls: ${{ steps.which.outputs.calls }}
     steps:
@@ -67,23 +73,36 @@ jobs:
           GH_REPO: ${{ github.repository }}
           # Read from the environment, never written into the script: a branch name is not trusted text.
           FROM: ${{ inputs.build }}
+          TODAY: ${{ inputs.today }}
+          CALLS: ${{ steps.which.outputs.calls }}
         run: |
           [ -n "$FROM" ] || FROM=$(head -1 desktop/scripts/madad-real-window/build.txt)
           case "$FROM" in ci/madad-desktop-*) ;; *) echo "::error::$FROM is no test build"; exit 1 ;; esac
-          # $1 the workflow, $2 the artifact. Only a run of this repository's own branch, pushed or started by hand: never a
+          case ",$CALLS," in
+            *,processor,*)
+              [ -n "$TODAY" ] || TODAY=$(sed -n 's/^today: *//p' desktop/scripts/madad-real-window/build.txt | tr -d '\r' | head -1)
+              case "$TODAY" in ci/train-*) ;; *) echo "::error::processor needs a build of today's app (today: ci/train-<n>), not '$TODAY'"; exit 1 ;; esac ;;
+            *) TODAY= ;;
+          esac
+          # $1 the branch, $2 the workflow, $3 the artifact. Only a run of this repository's own branch, pushed or started by hand: never a
           # pull request's, whose branch may come from a fork under the same name.
           newest() {
-            gh api -X GET "repos/$GH_REPO/actions/workflows/$1/runs" -f branch="$FROM" -f per_page=20 \
+            gh api -X GET "repos/$GH_REPO/actions/workflows/$2/runs" -f branch="$1" -f per_page=20 \
               --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | "\(.id) \(.head_sha)"' |
             while read -r id sha; do
-              if [ "$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts" -f name="$2" -X GET --jq .total_count)" != 0 ]; then echo "$id $sha"; break; fi
+              if [ "$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts" -f name="$3" -X GET --jq .total_count)" != 0 ]; then echo "$id $sha"; break; fi
             done
           }
           for system in "mac desktop-mac.yml EchoLedger-mac-apple-silicon" "windows desktop-windows.yml EchoLedger-windows-x64"; do
             set -- $system
-            found=$(newest "$2" "$3")
+            found=$(newest "$FROM" "$2" "$3")
             echo "$1=${found%% *}" >> "$GITHUB_OUTPUT"
             echo "$1: ${found:-nothing with $3} ($FROM)" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ -n "$TODAY" ] || continue
+            found=$(newest "$TODAY" "$2" "$3")
+            [ -n "$found" ] || { echo "::error::$TODAY has no $3"; exit 1; }
+            echo "$1_today=${found%% *}" >> "$GITHUB_OUTPUT"
+            echo "$1, today's app: $found ($TODAY)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
   mac:
@@ -189,6 +208,13 @@ jobs:
           path: downloaded
           run-id: ${{ needs.build.outputs.mac }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.build.outputs.mac_today != ''
+        with:
+          name: EchoLedger-mac-apple-silicon
+          path: today
+          run-id: ${{ needs.build.outputs.mac_today }}
+          github-token: ${{ github.token }}
       - name: A virtual sound card (BlackHole)
         run: |
           brew install --cask blackhole-2ch
@@ -206,7 +232,13 @@ jobs:
           hdiutil attach "$(find downloaded -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-dmg
           cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
           hdiutil detach /tmp/echoledger-dmg
-          node desktop/scripts/madad-real-window/call.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-call" --only "$CALLS"
+          if [ -d today ]; then
+            hdiutil attach "$(find today -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-today
+            cp -R "/tmp/echoledger-today/EchoLedger.app" "$RUNNER_TEMP/EchoLedger.app"
+            hdiutil detach /tmp/echoledger-today
+            set -- --today "$RUNNER_TEMP/EchoLedger.app"
+          fi
+          node desktop/scripts/madad-real-window/call.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-call" --only "$CALLS" "$@"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -235,6 +267,13 @@ jobs:
           path: installer
           run-id: ${{ needs.build.outputs.windows }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.build.outputs.windows_today != ''
+        with:
+          name: EchoLedger-windows-x64
+          path: today
+          run-id: ${{ needs.build.outputs.windows_today }}
+          github-token: ${{ github.token }}
       - name: A virtual sound card (VB-Cable)
         id: sound
         shell: pwsh
@@ -246,15 +285,20 @@ jobs:
           SOUND: ${{ steps.sound.outputs.sound }}
         run: |
           if ($env:SOUND -ne 'true') { throw 'VB-Cable did not install on this runner: nothing could be recorded.' }
-          $installer = Get-ChildItem installer -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
-          if (-not $installer) { throw 'No installer in the artifact.' }
-          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru
-          $null = $process.Handle # keeps the exit code readable after it ended
-          if (-not $process.WaitForExit(300000)) { $process.Kill(); throw 'The installer was still running after 300 s.' }
-          if ($process.ExitCode -ne 0) { throw "The installer exited with $($process.ExitCode)." }
-          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger Test'
-          $exe = Join-Path $entry.InstallLocation.Trim('"') 'echoledger-test.exe'
-          node desktop/scripts/madad-real-window/call.mjs --app $exe --out "$env:RUNNER_TEMP/real-call" --only $env:CALLS
+          function Install([string]$folder, [string]$name, [string]$exe) {
+            $installer = Get-ChildItem $folder -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
+            if (-not $installer) { throw "No installer in $folder." }
+            $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru
+            $null = $process.Handle # keeps the exit code readable after it ended
+            if (-not $process.WaitForExit(300000)) { $process.Kill(); throw 'The installer was still running after 300 s.' }
+            if ($process.ExitCode -ne 0) { throw "The installer exited with $($process.ExitCode)." }
+            $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
+            Join-Path $entry.InstallLocation.Trim('"') $exe
+          }
+          $app = Install 'installer' 'EchoLedger Test' 'echoledger-test.exe'
+          $more = @()
+          if (Test-Path today) { $more = @('--today', (Install 'today' 'EchoLedger' 'echoledger-desktop.exe')) }
+          node desktop/scripts/madad-real-window/call.mjs --app $app --out "$env:RUNNER_TEMP/real-call" --only $env:CALLS @more
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

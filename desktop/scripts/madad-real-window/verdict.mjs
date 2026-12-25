@@ -245,3 +245,51 @@ export function manyCalls({ summary, calls, seen }, asked) {
   const went = between.filter((looks) => looks.some(({ windows }) => !callWindow(windows))).length;
   return passed(`${asked} calls in one run of the app: each was sent, the call window came in every one of them within ${Math.ceil(Math.max(...came) / 1000)} s (${COMES_IN / 1000} are allowed) and stood until its end, never two at once; it was gone again after ${went} of ${between.length}`);
 }
+
+/** A minute of soak.csv, by the names in its first line. The Windows script puts every value in quotes. */
+export function minutes(csv) {
+  const [names, ...rows] = csv.trim().split(/\r?\n/).map((line) => line.split(",").map((cell) => cell.replace(/^"|"$/g, "")));
+  return rows.map((row) => Object.fromEntries(names.map((name, i) => [name, row[i]])));
+}
+
+const middle = (numbers) => {
+  const sorted = [...numbers].sort((a, b) => a - b);
+  const half = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
+};
+
+/** The promise: at most a tenth more. Under one point of one core nobody can tell the two apart. */
+const MORE = 1.1;
+const POINT = 1;
+
+/**
+ * How much of the processor a recording with captions takes, against the app that people have today, both on this machine and in turn:
+ * `runs` is `{ app: "today" | "new", summary, minutes, seen, startedAt, endedAt }`. 100 is one core, the app and its page together.
+ */
+export function processor(runs) {
+  const measured = [];
+  for (const [i, { app, summary, minutes: rows, seen, startedAt, endedAt }] of runs.entries()) {
+    const name = `run ${i + 1} (${app} app)`;
+    if (!summary) return unmeasured(`${name}: the recording's own script ended without a summary`);
+    if (summary.failures.length) return failed(`${name}: ${summary.failures.join(" · ")}`);
+    // Without a window on top there are no captions on the screen, and the number says nothing.
+    const during = seen.filter(({ at }) => at >= startedAt + 20_000 && at <= endedAt - 5_000);
+    const empty = during.filter(({ windows }) => !windows.some((w) => w.onTop));
+    if (!during.length || empty.length) return unmeasured(`${name}: no captions window stood on top ${empty.length} of ${during.length} times`);
+    // The first minute has the start of the recording in it.
+    const cores = rows.filter((row) => row.phase === "recording" && Number(row.minute) >= 2 && row.app_cpu_pct !== "" && row.webview_cpu_pct !== "")
+      .map((row) => Number(row.app_cpu_pct) + Number(row.webview_cpu_pct));
+    if (cores.length < 3 || cores.some((n) => !(n > 0))) return unmeasured(`${name}: only ${cores.length} minutes were measured, or one of them is 0`);
+    measured.push({ app, took: middle(cores) });
+  }
+  const of = (app) => measured.filter((run) => run.app === app).map((run) => run.took);
+  const [today, now] = [of("today"), of("new")];
+  if (today.length < 2 || now.length < 2) return unmeasured("each app has to be measured twice");
+  const mean = (list) => list.reduce((sum, n) => sum + n, 0) / list.length;
+  const say = (list) => list.map((n) => n.toFixed(1)).join(" and ");
+  const words = `of one core, the app and its page together: today's app ${say(today)} %, the new one ${say(now)} % (${mean(now) >= mean(today) ? "+" : ""}${Math.round((mean(now) / mean(today) - 1) * 100)} %, at most +10 % is allowed)`;
+  const more = (a, b) => a > b * MORE && a - b > POINT;
+  if (!more(mean(now), mean(today))) return passed(words);
+  // The machine is shared with others: when the two runs of one app are as far apart as the two apps, nobody knows.
+  return more(Math.min(...now), Math.max(...today)) ? failed(words) : unmeasured(`the runs of one app are too far apart to tell: ${words}`);
+}
