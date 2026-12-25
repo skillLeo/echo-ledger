@@ -191,6 +191,7 @@ it('asks the database as often for many facts as for few', function () {
 
         return count(DB::getQueryLog());
     };
+    $count(); // The first call also fills what the server remembers for the next ones.
     $few = $count();
     foreach (range(1, 9) as $n) {
         packSaid($story['after'], packTopic($story['file'], "more-{$n}", 'quantity', ['en' => "More {$n}"]), 600_000 + $n, "More {$n}.", ['value' => ['kind' => 'number', 'value' => $n]]);
