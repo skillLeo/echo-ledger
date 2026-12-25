@@ -164,11 +164,11 @@ impl Table {
         out
     }
 
-    /// One of the two words that were written as one. The "not" itself stands as a whole in its own table.
+    /// One of the two words that were written as one. The "not" itself stands as a whole in its own table, and [`Self::arabic`]
+    /// has already looked behind an "and" in front of them.
     fn of_two(&self, toks: &[Token], i: usize, lang: Lang) -> Option<(usize, Level)> {
         let (word, two) = (toks[i].word.as_str(), &WORDS.joined.two[lang as usize]);
-        let after_and = || arabic_prefixes(word).iter().filter(|(prefix, _)| matches!(*prefix, "و" | "ف")).find_map(|(_, rest)| two.get(rest.as_str()));
-        let [first, then] = two.get(word).or_else(|| if lang == Lang::Ar { after_and() } else { None })?;
+        let [first, then] = two.get(word)?;
         // A longer phrase would need the word after `first`, and that is `then`.
         self.at(toks, i, first).filter(|(len, _)| *len == 1).or_else(|| self.at(toks, i, then))
     }
