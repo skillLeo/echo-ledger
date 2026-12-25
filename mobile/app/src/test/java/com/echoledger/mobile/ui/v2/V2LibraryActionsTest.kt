@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -46,6 +47,7 @@ import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -382,8 +384,44 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("invoice")
         compose.waitUntil(10_000) { server.requestsTo("GET", "/api/search").any { it.url.query.orEmpty().contains("q=invoice") } }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Transcripts").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("the invoice for June").performClick()
+        compose.onNodeWithText("Client: the invoice for June").performClick()
         assertEquals("01JB" to 65_000L, openedAt)
+    }
+
+    @Test
+    fun searchShowsEveryLineFoundInARecordingWithTheWordsMarkedAndHowManyMatched() {
+        seed()
+        server.on(
+            "GET",
+            "/api/search",
+            FakeServer.json(
+                200,
+                """{"data":[{"session":${ServerFixtures.libraryItem("01JB", title = "Rehman and Sons Textiles")},
+                   "hits":[{"transcript_id":"t","segment_index":3,"start_ms":65000,"speaker":"Client","snippet":"the invoice for June",
+                   "highlights":[[4,7]]},
+                   {"transcript_id":"t","segment_index":9,"start_ms":190000,"speaker":"Me","snippet":"send the invoice today",
+                   "highlights":[[9,7]]},
+                   {"transcript_id":"live","segment_index":9,"start_ms":190000,"speaker":"Me","snippet":"send the invoice today?",
+                   "highlights":[[9,7]]}],"hit_count":12}],"next_page":null}"""
+            )
+        )
+        compose.onNodeWithContentDescription("Search recordings").performClick()
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("invoice")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Me: send the invoice today").fetchSemanticsNodes().isNotEmpty() }
+        // Every line, under one row for the recording, which says how many matched in all; a live and a final
+        // transcript's line at the same moment both show.
+        compose.onNodeWithText("Client: the invoice for June").assertExists()
+        compose.onNodeWithText("Me: send the invoice today?").assertExists()
+        compose.onNodeWithText("12 matches").assertExists()
+        // The found word is marked in each line.
+        val line = compose.onNodeWithText("Me: send the invoice today").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.Text].first { it.text == "Me: send the invoice today" }
+        val marked = line.spanStyles.filter { it.item.background != androidx.compose.ui.graphics.Color.Unspecified }
+        assertEquals(listOf("invoice"), marked.map { line.text.substring(it.start, it.end) })
+        // Each line plays from its own moment, and is tall enough for a finger.
+        compose.onNodeWithText("Me: send the invoice today").assertHeightIsAtLeast(EchoTokens.Layout.controlTouchMin)
+        compose.onNodeWithText("Me: send the invoice today").performClick()
+        assertEquals("01JB" to 190_000L, openedAt)
     }
 
     @Test

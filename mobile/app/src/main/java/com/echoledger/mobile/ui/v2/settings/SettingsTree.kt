@@ -158,6 +158,17 @@ object SettingsTree {
         )
     )
 
+    /** Labels' page (under no goal, so not in [SettingsSearch.items]), found by the computer's words. */
+    val labelItems: List<SettingsIndex.Item> = listOf(
+        SettingsIndex.Item(
+            "labels.restore",
+            LABELS_PAGE,
+            "",
+            "Restore default labels",
+            "label labels tags tag lists colours colors icons suggested labels default labels restore"
+        )
+    )
+
     fun goalOf(page: String): SettingsGoal? = goals.firstOrNull { page in it.second }?.first
 
     val pageTitles: Map<String, Int> = mapOf(
@@ -181,10 +192,12 @@ object SettingsTree {
         "privacy" to R.string.v2_set_page_privacy,
         "help" to R.string.v2_set_page_help,
         "about" to R.string.v2_set_page_about,
-        "setup" to R.string.v2_set_page_setup
+        "setup" to R.string.v2_set_page_setup,
+        LABELS_PAGE to R.string.v2_set_page_labels
     )
 
     val itemTitles: Map<String, Int> = mapOf(
+        "labels.restore" to R.string.v2_lb_restore,
         "calls.autorecord" to R.string.v2_set_item_calls_autorecord,
         "calls.auto" to R.string.v2_set_item_calls_auto,
         "calls.after" to R.string.cc_setting_title,
@@ -221,6 +234,7 @@ object SettingsTree {
         "appearance.textsize" to R.string.v2_set_item_appearance_textsize,
         "appearance.language" to R.string.v2_set_item_appearance_language,
         "appearance.swipes" to R.string.v2_set_swipes,
+        "appearance.bottom_bar" to R.string.v2_bar_title,
         "captions.size" to R.string.v2_cap_size_name,
         "captions.lines" to R.string.v2_cap_lines_name,
         "captions.position" to R.string.v2_cap_position_name,
