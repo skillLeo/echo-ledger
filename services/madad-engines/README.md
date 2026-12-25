@@ -23,6 +23,8 @@ let heard = engine.hear(&Clip::new(samples), &Ask::new("ar", &names)).await?;
   `customers`, also when it is left out, or `test`. `Settings::on()` is for test sound. `relays` is how many relays share
   the vendor's account.
 - Make each engine once in a process and keep it: its limits and its deletes are counted there.
+- `hear_and_tell()` says with the answer whether the clip went out. `RateLimited` and `Auth` come from our own checks too,
+  and those cost nothing.
 - An engine these settings do not allow is made all the same, without its driver, and answers with the reason to every
   clip: `NotBuilt`, `NotOptedOut`, `NotForCustomers`.
 - One call is one request to the vendor, or one job. Nothing is tried again here: the next engine in the row is faster

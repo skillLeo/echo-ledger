@@ -106,12 +106,40 @@ impl fmt::Debug for Heard {
     }
 }
 
+/// An answer, and whether the clip went out for it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Told {
+    /// The clip was handed to the engine's driver. False when our own checks answered: the switch, the key, the language, the
+    /// length, or the limit on our calls.
+    pub sent: bool,
+    pub answer: Result<Heard, EngineError>,
+}
+
 /// An engine, ready to be asked.
 pub trait ClipEngine: Send + Sync + fmt::Debug {
     fn info(&self) -> &'static Info;
 
     /// Hears one clip. Dropping the answer before it is there stops the call; a copy the vendor keeps is still deleted.
     fn hear<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Result<Heard, EngineError>>;
+
+    /// [`ClipEngine::hear`], and whether the clip went out: an engine that is busy or without a key can answer the same
+    /// before and after that, and only what went out can cost money. An implementation of its own that does not know counts
+    /// a clip as sent.
+    fn hear_and_tell<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Told> {
+        Box::pin(async move {
+            let answer = self.hear(clip, ask).await;
+            let sent = !matches!(
+                answer,
+                Err(EngineError::Off
+                    | EngineError::NotBuilt
+                    | EngineError::NotOptedOut
+                    | EngineError::NotForCustomers
+                    | EngineError::Unsupported
+                    | EngineError::TooShort)
+            );
+            Told { sent, answer }
+        })
+    }
 
     /// The off switch, also in the middle of a call. An engine that is off answers [`EngineError::Off`] and sends
     /// nothing.
@@ -292,7 +320,8 @@ impl FrontDoor {
         self.driver.as_ref().map_or(Duration::ZERO, |driver| driver.linger())
     }
 
-    async fn checked(&self, clip: &Clip, ask: &Ask<'_>) -> Result<Heard, EngineError> {
+    /// `sent` is set when the clip goes to the driver.
+    async fn checked(&self, clip: &Clip, ask: &Ask<'_>, sent: &mut bool) -> Result<Heard, EngineError> {
         let driver = self.driver.as_ref().map_err(|closed| *closed)?;
         if !self.enabled.load(Ordering::Relaxed) {
             return Err(EngineError::Off);
@@ -312,9 +341,10 @@ impl FrontDoor {
             return Err(EngineError::TooLarge);
         }
         let checked = terms::check(ask.terms, &self.info.terms);
-        let sent = checked.terms.len();
+        let terms_sent = checked.terms.len();
         let pass = if self.waits { self.gate.wait().await } else { self.gate.enter()? };
 
+        *sent = true;
         let started = Instant::now();
         let (code, names) = (language.code.clone(), checked.terms.clone());
         let call = Call { clip: clip.clone(), language, terms: Terms(checked.terms), copies: self.eraser.copies() };
@@ -327,7 +357,7 @@ impl FrontDoor {
             confidence: answer.confidence,
             ms: elapsed_ms(started),
             billed_ms: self.info.price.billed_ms(clip_ms),
-            cost_micro_usd: self.info.price.sound_cost(clip_ms, sent),
+            cost_micro_usd: self.info.price.sound_cost(clip_ms, terms_sent),
             terms_dropped: checked.dropped,
         })
     }
@@ -368,13 +398,18 @@ impl ClipEngine for FrontDoor {
     }
 
     fn hear<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Result<Heard, EngineError>> {
+        Box::pin(async move { self.hear_and_tell(clip, ask).await.answer })
+    }
+
+    fn hear_and_tell<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Told> {
         Box::pin(async move {
             let started = Instant::now();
             self.start_clean_up();
-            let result = self.checked(clip, ask).await;
-            let status = result.as_ref().map_or_else(|error| error.name(), |_| "ok");
+            let mut sent = false;
+            let answer = self.checked(clip, ask, &mut sent).await;
+            let status = answer.as_ref().map_or_else(|error| error.name(), |_| "ok");
             tracing::debug!(event = "engine_heard", engine = self.info.id, status, ms = elapsed_ms(started));
-            result
+            Told { sent, answer }
         })
     }
 
