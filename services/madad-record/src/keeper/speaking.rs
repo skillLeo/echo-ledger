@@ -719,11 +719,12 @@ mod tests {
 
     #[test]
     fn a_price_is_clear_by_one_ear_only_when_that_ear_was_sure() {
+        // 4,000 sounds like no other number that people say. 7,000 is not always one: seven and eleven.
         for (conf, wanted) in [(Some(0.99), "clear"), (Some(0.4), "not_checked"), (None, "not_checked")] {
             let mut call = Call::new();
             call.put(1_000, "relay", json!("away"));
-            let words: Vec<Value> = ["It", "is", "7,000", "riyals."].iter().map(|text| json!({"text": text, "conf": conf})).collect();
-            call.put(3_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 2_000, "end_ms": 2_900, "text": "It is 7,000 riyals.", "lang": "en", "words": words}));
+            let words: Vec<Value> = ["It", "is", "4,000", "riyals."].iter().map(|text| json!({"text": text, "conf": conf})).collect();
+            call.put(3_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 2_000, "end_ms": 2_900, "text": "It is 4,000 riyals.", "lang": "en", "words": words}));
             let facts = &call.newest("line.settled")["line"]["facts"];
             assert_eq!((&facts[0]["kind"], &facts[0]["state"]), (&json!("amount"), &json!(wanted)), "{conf:?}");
         }
