@@ -534,6 +534,7 @@ async fn a_new_ticket_goes_over_the_same_connection_before_the_old_one_ends() {
     // The server says no: this ends the checks, and nothing else.
     *lock(&app.server) = Server::Says(NoTicket::Never);
     until("the end of the connection", || relay.line().closed.is_some()).await;
+    assert_eq!(relay.line().closed, Some(1_000), "the relay hears that it is over, and keeps nothing");
     until("the word for it", || stage.window.state()["checks"] == "paused").await;
     let asked = lock(&app.asked).len();
     stage.hears(0, 900, "The price is 2,000 riyals.");
@@ -683,6 +684,28 @@ async fn a_record_that_begins_again_gets_a_way_of_its_own_and_a_forgotten_one_en
     *lock(&app.recording) = None;
     until("the goodbye", || relay.line().closed == Some(1_000)).await;
     assert_eq!(lock(&app.translated).last(), Some(&None));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_that_quits_in_the_middle_of_a_call_says_goodbye() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    let started = Instant::now();
+    stage.calls.goodbye(Duration::from_secs(20));
+    assert!(started.elapsed() < Duration::from_secs(5), "nothing to wait for without a call");
+    stage.records(0, |_| {});
+    until("the checks", || stage.window.state()["checks"] == "on").await;
+    app.records(0, 500).await;
+    let calls = stage.calls.clone();
+    let took = tokio::task::spawn_blocking(move || {
+        let started = Instant::now();
+        calls.goodbye(Duration::from_secs(20));
+        started.elapsed()
+    });
+    assert!(took.await.unwrap() < Duration::from_secs(5));
+    assert_eq!(relay.line().closed, Some(1_000), "the relay heard it before the app was gone");
+    assert!(!app.hears(Channel::Mic) && !app.hears(Channel::System));
 }
 
 /// Mute and pause belong to the recording: a second link for it, after a fault in its record, opens neither.

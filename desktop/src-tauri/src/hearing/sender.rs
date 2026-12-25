@@ -401,9 +401,13 @@ impl Task {
         let (out, messages) = mpsc::channel(1);
         let writer = tokio::spawn(write(sink, messages));
         let served = self.exchange(&mut stream, &out).await;
-        if matches!(served, Served::Stopped) {
+        // Over for good: a relay that only loses the connection would keep the sound for an app that may come back.
+        if !matches!(served, Served::Lost { .. }) {
             let _ = tokio::time::timeout(GOODBYE, async {
-                self.last_words(&out).await;
+                if matches!(served, Served::Stopped) {
+                    self.last_words(&out).await;
+                }
+                let _ = out.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() }))).await;
                 drop(out);
                 // Until the relay has the goodbye too, or its answer comes.
                 while let Some(Ok(_)) = stream.next().await {}
@@ -488,7 +492,7 @@ impl Task {
         left.max(policy.refresh_retry)
     }
 
-    /// The call is over: everything that was handed over still goes, sound and text, then the goodbye.
+    /// The call is over: everything that was handed over still goes, sound and text.
     async fn last_words(&mut self, out: &mpsc::Sender<Message>) {
         self.pieces.close();
         while let Ok(piece) = self.pieces.try_recv() {
@@ -501,7 +505,6 @@ impl Task {
                 return;
             }
         }
-        let _ = out.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() }))).await;
     }
 }
 

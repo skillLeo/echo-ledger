@@ -25,7 +25,7 @@ pub mod relay;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use madad_record::output::Message;
 use madad_record::record::Captions;
@@ -98,6 +98,15 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         }
     });
     *runs = Some(Runs { door, calls, listens });
+}
+
+/// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
+pub fn app_ends() {
+    const WAIT: Duration = Duration::from_millis(500);
+    let ran = runs().take();
+    if let Some(ran) = ran {
+        ran.calls.goodbye(WAIT);
+    }
 }
 
 /// Ear 1's words go to the worker for as long as both are there.

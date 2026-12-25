@@ -4,6 +4,8 @@
 //!
 //! - with the last message of the record, or when the window's switch goes off,
 //! - when another record takes its place: a new call, or the same one after a fault in its record,
+//! - when the app quits in the middle of it ([`Calls::goodbye`]): a relay that only loses the connection keeps the sound for
+//!   an app that may come back,
 //! - when the recording is over and the record never said so ([`FORGOTTEN`]). A record that broke in a release build keeps
 //!   its link for good (`super::apart`), so nothing here waits for a link to be dropped.
 //!
@@ -12,6 +14,7 @@
 //! and go on whatever becomes of it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -84,6 +87,8 @@ struct Run {
     way: Arc<Way>,
     sender: Sender,
     over: AtomicBool,
+    /// Its other end goes with the connection.
+    gone: Mutex<Receiver<()>>,
 }
 
 impl Calls {
@@ -134,6 +139,16 @@ impl Calls {
         }
     }
 
+    /// The app quits: the relay hears that the call is over and lets go of its sound. It waits for that at most this long,
+    /// and not at all when no call runs.
+    pub fn goodbye(&self, wait: Duration) {
+        let run = self.lock().run.clone();
+        if let Some(run) = run {
+            self.end(&run);
+            let _ = run.gone.lock().unwrap_or_else(|p| p.into_inner()).recv_timeout(wait);
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Current> {
         self.now.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -147,17 +162,19 @@ impl Calls {
             self.stop(&before);
         }
         let way = Arc::new(Way::new(call.clone(), door));
+        let (held, gone) = channel();
         let sender = {
             let _within = self.runtime.enter();
             // What it tells is of the connection alone, and the record hears that from the way.
-            sender::spawn(self.tickets(recording.clone()), way.clone(), self.policy.clone(), Arc::new(|_| {}))
+            let on_event = Arc::new(move |_| drop(held.clone()));
+            sender::spawn(self.tickets(recording.clone()), way.clone(), self.policy.clone(), on_event)
         };
         let muted = *now.muted(&recording);
         for side in [Channel::Mic, Channel::System] {
             self.here.listen(&recording, side, (!muted[side.index()]).then(|| sender.sink()));
         }
         self.here.translate(Some(&recording));
-        let run = Arc::new(Run { recording, way, sender, over: AtomicBool::new(false) });
+        let run = Arc::new(Run { recording, way, sender, over: AtomicBool::new(false), gone: Mutex::new(gone) });
         now.run = Some(run.clone());
         self.runtime.spawn(self.clone().watch(run.clone()));
         Box::new(Line { calls: self.clone(), run, sides: None })
