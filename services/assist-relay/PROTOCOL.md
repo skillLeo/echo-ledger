@@ -1196,7 +1196,8 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
   That right does not come back with the same ticket.
 - `error` `{"code", "message"}`: `bad_message`, `other_call` (it names another call, whether there is one or not),
-  `bad_sound`, `not_allowed`, `ticket_refused`. At most one a second, never with anything of what was sent.
+  `bad_sound`, `not_allowed` (sound although `sound` is false: once for a ticket), `ticket_refused`. At most one a second,
+  never with anything of what was sent.
 
 ### Limits of a call
 
