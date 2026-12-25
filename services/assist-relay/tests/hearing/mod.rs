@@ -68,6 +68,15 @@ pub fn with_rights(rights: Option<&[&str]>) -> CallClaims {
     }
 }
 
+/// The same ticket without the right that makes a call keep the text of its lines: what it holds is sound and nothing else.
+pub fn sound_only(claims: CallClaims) -> CallClaims {
+    let rights = claims.rights.map(|mut names| {
+        names.retain(|name| name != "agreed");
+        names
+    });
+    CallClaims { rights, ..claims }
+}
+
 /// The same ticket with a person's file: our user's choice number `file_v`.
 pub fn with_file(file_v: u64, claims: CallClaims) -> CallClaims {
     CallClaims {
