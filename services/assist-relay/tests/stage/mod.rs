@@ -1,0 +1,614 @@
+//! What the tests of a captioned call share: engines and a judge that only pretend, the relay as relay.toml sets it up, and the
+//! app with its real keeper on the other side of the connection. All words and names are invented, and the clock is the test's own.
+
+#![allow(
+    dead_code,
+    unreachable_pub,
+    missing_debug_implementations,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "not every test file uses everything, and a test may end here"
+)]
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use assist_relay::config::{RelayConfig, Shared};
+use assist_relay::hearing::ears::SecondEars;
+use assist_relay::hearing::ticket::{CALL_AUDIENCE, CallClaims, CallSigner};
+use assist_relay::hearing::{Calls, Wire};
+use assist_relay::time::unix_now;
+use futures_util::{SinkExt, StreamExt};
+use madad_engines::engine::Pending;
+use madad_engines::{
+    Ask, Choice, Clip, ClipEngine, EngineError, Heard, Info, Judge, JudgeAsk, Verdict, registry,
+};
+use madad_record::{Input, Job, Keeper, Now, Out, Settings};
+use madad_sound::frame::write;
+use madad_sound::{Encoder, Format, Packet, Side};
+use serde_json::{Value, json};
+use tokio::io::DuplexStream;
+use tokio::time::{Instant, sleep, timeout_at};
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::Role;
+
+// ---- Engines that pretend ----
+
+/// What an engine does with a clip.
+#[derive(Debug, Clone, Copy)]
+pub struct Does {
+    pub after_ms: u64,
+    pub says: Result<&'static str, EngineError>,
+}
+
+pub fn says(after_ms: u64, words: &'static str) -> Does {
+    Does {
+        after_ms,
+        says: Ok(words),
+    }
+}
+
+pub fn fails(after_ms: u64, error: EngineError) -> Does {
+    Does {
+        after_ms,
+        says: Err(error),
+    }
+}
+
+/// What a judge does with a question.
+#[derive(Debug, Clone, Copy)]
+pub enum Says {
+    /// It chooses the reading with these words in it.
+    Reading(&'static str),
+    A,
+    /// Words of its own: never a vote.
+    Other(&'static str),
+    CannotTell,
+}
+
+/// One clip an engine was asked to hear.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub engine: &'static str,
+    pub language: String,
+    pub names: Vec<String>,
+    pub clip_ms: u64,
+}
+
+/// One question a judge was asked: everything it got beside the clip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Judged {
+    pub judge: &'static str,
+    pub sentence: String,
+    pub a: String,
+    pub b: String,
+    pub clip_ms: u64,
+}
+
+/// What every engine and judge does, and what they were asked.
+#[derive(Debug, Default)]
+pub struct Stage {
+    /// One after the other; the last one for every clip after it.
+    pub does: Mutex<HashMap<&'static str, VecDeque<Does>>>,
+    pub asked: Mutex<Vec<Asked>>,
+    pub judge: Mutex<Option<(u64, Says)>>,
+    pub judged: Mutex<Vec<Judged>>,
+}
+
+impl Stage {
+    pub fn does(&self, engine: &'static str, does: Does) {
+        self.does_first(engine, &[does]);
+    }
+
+    /// The first clip gets the first answer, and the last answer is for every clip after it.
+    pub fn does_first(&self, engine: &'static str, does: &[Does]) {
+        let mut all = self.does.lock().unwrap();
+        all.insert(engine, does.iter().copied().collect());
+    }
+
+    /// What the first judge does. Without this no judge answers.
+    pub fn judge_says(&self, after_ms: u64, says: Says) {
+        *self.judge.lock().unwrap() = Some((after_ms, says));
+    }
+
+    pub fn judged(&self) -> Vec<Judged> {
+        self.judged.lock().unwrap().clone()
+    }
+
+    pub fn asked(&self) -> Vec<Asked> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    /// Which engines were asked, in their order. Forgets it.
+    pub fn who(&self) -> Vec<&'static str> {
+        let asked = std::mem::take(&mut *self.asked.lock().unwrap());
+        asked.into_iter().map(|asked| asked.engine).collect()
+    }
+}
+
+#[derive(Debug)]
+pub struct Pretends {
+    pub info: &'static Info,
+    pub stage: Arc<Stage>,
+}
+
+impl ClipEngine for Pretends {
+    fn info(&self) -> &'static Info {
+        self.info
+    }
+
+    fn hear<'a>(
+        &'a self,
+        clip: &'a Clip,
+        ask: &'a Ask<'a>,
+    ) -> Pending<'a, Result<Heard, EngineError>> {
+        self.stage.asked.lock().unwrap().push(Asked {
+            engine: self.info.id,
+            language: ask.language.to_owned(),
+            names: ask.terms.to_vec(),
+            clip_ms: clip.ms(),
+        });
+        let does = self
+            .stage
+            .does
+            .lock()
+            .unwrap()
+            .get_mut(self.info.id)
+            .and_then(|does| match does.len() {
+                0 | 1 => does.front().copied(),
+                _ => does.pop_front(),
+            })
+            .unwrap_or(fails(0, EngineError::Network));
+        Box::pin(async move {
+            sleep(Duration::from_millis(does.after_ms)).await;
+            Ok(Heard {
+                engine: self.info.id,
+                model: self.info.models[0],
+                text: does.says?.to_owned(),
+                words: Vec::new(),
+                confidence: None,
+                ms: does.after_ms,
+                billed_ms: clip.ms(),
+                cost_micro_usd: self.info.price.sound_cost(clip.ms(), ask.terms.len()),
+                terms_dropped: 0,
+            })
+        })
+    }
+
+    fn set_enabled(&self, _: bool) {}
+
+    fn copies_gone(&self, _: Duration) -> Pending<'_, bool> {
+        Box::pin(async { true })
+    }
+
+    fn copies_left(&self) -> u64 {
+        0
+    }
+
+    fn give_way(&self, _: Duration) {}
+}
+
+#[derive(Debug)]
+pub struct PretendsJudge {
+    pub info: &'static Info,
+    pub stage: Arc<Stage>,
+}
+
+impl Judge for PretendsJudge {
+    fn info(&self) -> &'static Info {
+        self.info
+    }
+
+    fn decide<'a>(
+        &'a self,
+        clip: &'a Clip,
+        ask: &'a JudgeAsk<'a>,
+    ) -> Pending<'a, Result<Verdict, EngineError>> {
+        self.stage.judged.lock().unwrap().push(Judged {
+            judge: self.info.id,
+            sentence: ask.sentence.to_owned(),
+            a: ask.a.to_owned(),
+            b: ask.b.to_owned(),
+            clip_ms: clip.ms(),
+        });
+        let does = *self.stage.judge.lock().unwrap();
+        let choice = does.map(|(_, says)| match says {
+            Says::Reading(words) if ask.a.contains(words) => Choice::A,
+            Says::Reading(words) if ask.b.contains(words) => Choice::B,
+            Says::A => Choice::A,
+            Says::Other(words) => Choice::Other(words.to_owned()),
+            Says::Reading(_) | Says::CannotTell => Choice::CannotTell,
+        });
+        Box::pin(async move {
+            let (after_ms, choice) = does
+                .zip(choice)
+                .map(|((ms, _), choice)| (ms, choice))
+                .ok_or(EngineError::Network)?;
+            sleep(Duration::from_millis(after_ms)).await;
+            Ok(Verdict {
+                judge: self.info.id,
+                model: self.info.models[0],
+                choice,
+                ms: after_ms,
+                cost_micro_usd: 1_000,
+            })
+        })
+    }
+
+    fn set_enabled(&self, _: bool) {}
+
+    fn give_way(&self, _: Duration) {}
+}
+
+// ---- The relay ----
+
+pub struct Relay {
+    pub calls: Arc<Calls>,
+    pub ears: Arc<SecondEars>,
+    pub stage: Arc<Stage>,
+}
+
+pub fn signer() -> CallSigner {
+    CallSigner::new("test-key", &[7; 32]).unwrap()
+}
+
+/// The relay as relay.toml sets it up, with the keys of all companies in its row.
+pub fn relay() -> Relay {
+    relay_with(|_| {})
+}
+
+pub fn relay_with(change: impl FnOnce(&mut RelayConfig)) -> Relay {
+    let relay = relay_of(change);
+    relay.keys(&[
+        "azure_mai",
+        "openai",
+        "elevenlabs",
+        "groq",
+        "echonova",
+        "munsit",
+        "gemini",
+    ]);
+    relay
+}
+
+pub fn relay_without_keys() -> Relay {
+    relay_of(|_| {})
+}
+
+pub fn relay_of(change: impl FnOnce(&mut RelayConfig)) -> Relay {
+    let mut config = RelayConfig::built_in();
+    config.calls.enabled = true;
+    config.calls.keys = vec![signer().public()];
+    change(&mut config);
+    let stage = Arc::new(Stage::default());
+    let (for_engines, for_judges) = (Arc::clone(&stage), Arc::clone(&stage));
+    let ears = Arc::new(SecondEars::made_by(
+        config.ears.clone(),
+        config.again.clone(),
+        Box::new(move |id, _, _| {
+            Ok(Arc::new(Pretends {
+                info: registry::info(id).unwrap(),
+                stage: Arc::clone(&for_engines),
+            }))
+        }),
+        Box::new(move |id, _, _| {
+            Ok(Arc::new(PretendsJudge {
+                info: registry::info(id).unwrap(),
+                stage: Arc::clone(&for_judges),
+            }))
+        }),
+    ));
+    let calls = Calls::new(Arc::new(Shared::new(config)), "echoledger", ears.clone());
+    Relay { calls, ears, stage }
+}
+
+impl Relay {
+    /// What the server says about the companies' keys.
+    pub fn keys(&self, companies: &[&str]) {
+        self.new_keys(companies, "a");
+    }
+
+    pub fn new_keys(&self, companies: &[&str], key: &str) {
+        use assist_relay::hearing::ears::Ears;
+        let keys: serde_json::Map<String, Value> = companies
+            .iter()
+            .map(|company| ((*company).to_owned(), json!({"key": key})))
+            .collect();
+        let given = serde_json::from_value(json!({"keys": keys})).unwrap();
+        self.ears.take_keys(given);
+    }
+}
+
+// ---- The app: its keeper on one side of the connection, the relay on the other ----
+
+pub const EAR2: &[&str] = &["ear2"];
+pub const AGAIN: &[&str] = &["ear2", "again"];
+pub const CALL: &str = "c-1";
+
+pub struct App {
+    pub call: &'static str,
+    pub keeper: Keeper,
+    pub socket: WebSocketStream<DuplexStream>,
+    pub started: Instant,
+    /// Every message the windows get, with the time since the end of the last line.
+    pub seen: Vec<(u64, Value)>,
+    /// What came from the relay for a line that nobody can hear.
+    pub no_clip: Vec<String>,
+    /// What the relay said about the checks of this call: the code, and the words for the user.
+    pub told: Vec<(String, String)>,
+    /// The jobs the keeper gave beside those for a second ear.
+    pub jobs: Vec<&'static str>,
+    pub line_ended: Instant,
+}
+
+impl App {
+    pub async fn new(relay: &Relay, rights: &[&str]) -> App {
+        App::in_call(relay, rights, CALL).await
+    }
+
+    pub async fn in_call(relay: &Relay, rights: &[&str], call: &'static str) -> App {
+        App::of(relay, rights, call, "user-1").await
+    }
+
+    pub async fn of(relay: &Relay, rights: &[&str], call: &'static str, user: &str) -> App {
+        let now = unix_now();
+        let claims = CallClaims {
+            iss: "echoledger".into(),
+            aud: CALL_AUDIENCE.into(),
+            sub: user.into(),
+            ws: "ws-1".into(),
+            sid: call.into(),
+            dev: "device-1".into(),
+            n: 1,
+            rights: Some(rights.iter().map(|right| (*right).to_owned()).collect()),
+            iat: now,
+            exp: now + 600,
+            jti: "t-1".into(),
+            role: None,
+        };
+        let claims = relay.calls.admit(&signer().sign(&claims)).unwrap();
+        let (near, far) = tokio::io::duplex(1024 * 1024);
+        relay.calls.connect(claims, Wire::new(Box::new(far)));
+        let state = json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:00:00+03:00", "level": "needed",
+            "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": "p_1"});
+        let first = Now {
+            steady_ms: 1_000_000,
+            rec_ms: 0,
+        };
+        let state = serde_json::from_value(state).unwrap();
+        let (keeper, out) = Keeper::new(
+            call,
+            first,
+            state,
+            Settings {
+                hear_all_of_me: true,
+            },
+        );
+        let started = Instant::now();
+        let mut app = App {
+            call,
+            keeper,
+            socket: WebSocketStream::from_raw_socket(near, Role::Client, None).await,
+            started,
+            seen: Vec::new(),
+            no_clip: Vec::new(),
+            told: Vec::new(),
+            jobs: Vec::new(),
+            line_ended: started,
+        };
+        app.give(out).await;
+        app
+    }
+
+    pub fn at_ms(&self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
+
+    pub fn now(&self) -> Now {
+        Now {
+            steady_ms: 1_000_000 + self.at_ms(),
+            rec_ms: self.at_ms(),
+        }
+    }
+
+    pub async fn send(&mut self, message: &Value) {
+        let text = Message::Text(message.to_string().into());
+        self.socket.send(text).await.expect("sent");
+    }
+
+    /// What the keeper says goes to the windows and to the relay, its jobs to the relay.
+    pub async fn give(&mut self, out: Vec<Out>) {
+        for out in out {
+            match out {
+                Out::Send(message) => {
+                    let after = self.line_ended.elapsed().as_millis() as u64;
+                    let message: Value = serde_json::from_str(&message.json).unwrap();
+                    self.send(&message).await;
+                    self.seen.push((after, message));
+                }
+                Out::Do(Job::SecondEar(job)) => {
+                    let mut message = json!({"type": "job", "call": self.call, "at_ms": self.at_ms(), "do": "second_ear", "data": job});
+                    message["data"]["ear1"] = json!("soniox-rt-v6");
+                    self.send(&message).await;
+                }
+                Out::Do(Job::ListenAgain(job)) => self.job("listen_again", &json!(job)).await,
+                Out::Do(Job::StopListening {
+                    line_id,
+                    fact_id,
+                    round,
+                }) => {
+                    let job = json!({"line_id": line_id, "fact_id": fact_id, "round": round});
+                    self.job("stop_listening", &job).await;
+                }
+                Out::Do(_) => {}
+            }
+        }
+    }
+
+    async fn job(&mut self, name: &'static str, data: &Value) {
+        self.jobs.push(name);
+        let message = json!({"type": "job", "call": self.call, "at_ms": self.at_ms(), "do": name, "data": data});
+        self.send(&message).await;
+    }
+
+    /// Our user does something in a window.
+    pub async fn command(&mut self, command: &str, data: Value) {
+        let id = format!("k-{}", self.at_ms());
+        self.put(
+            "command",
+            json!({"command": command, "command_id": id, "call": self.call, "data": data}),
+        )
+        .await;
+    }
+
+    pub async fn put(&mut self, name: &str, data: Value) {
+        let input: Input = serde_json::from_value(json!({"in": name, "data": data})).unwrap();
+        let out = self.keeper.take(self.now(), input);
+        self.give(out).await;
+    }
+
+    /// A result of the relay, as the app gives it to its keeper.
+    pub async fn on_result(&mut self, result: &Value) {
+        if result["type"] == "checks" {
+            let word = |name: &str| result[name].as_str().unwrap_or_default().to_owned();
+            self.told.push((word("code"), word("message")));
+            return;
+        }
+        assert_eq!(result["type"], "result", "{result}");
+        let (name, mut data) = match result["of"].as_str().unwrap() {
+            "ear2" => ("settled", result["data"].clone()),
+            "fact" => ("fact", result["data"].clone()),
+            other => panic!("{other}"),
+        };
+        if let Some(why) = data.get("no_clip") {
+            self.no_clip.push(why.as_str().unwrap().to_owned());
+            return;
+        }
+        if name == "settled" {
+            data["line_id"] = result["line_id"].clone();
+            data["made_from"] = result["text"].clone();
+        }
+        self.put(name, data).await;
+    }
+
+    /// Lets `ms` go by: the keeper's clock runs, and everything the relay says is taken.
+    pub async fn pass(&mut self, ms: u64) {
+        let until = Instant::now() + Duration::from_millis(ms);
+        loop {
+            let due = self
+                .keeper
+                .next_ms()
+                .map(|due| self.started + Duration::from_millis(due.saturating_sub(1_000_000)));
+            let wake = due.map_or(until, |due| due.min(until));
+            match timeout_at(wake, self.socket.next()).await {
+                Ok(Some(Ok(Message::Text(text)))) => {
+                    let message: Value = serde_json::from_str(text.as_str()).unwrap();
+                    if message["type"] != "ready" {
+                        self.on_result(&message).await;
+                    }
+                }
+                Ok(Some(Ok(_))) => {}
+                Ok(other) => panic!("the connection ended: {other:?}"),
+                Err(_) => {
+                    let out = self.keeper.tick(self.now());
+                    self.give(out).await;
+                    if Instant::now() >= until {
+                        return;
+                    }
+                    // The keeper's clock counts whole milliseconds.
+                    sleep(Duration::from_millis(1)).await;
+                }
+            }
+        }
+    }
+
+    /// The same without the keeper: how many messages the relay sent.
+    pub async fn quiet(&mut self, ms: u64) -> usize {
+        let until = Instant::now() + Duration::from_millis(ms);
+        let mut messages = 0;
+        while let Ok(Some(Ok(_))) = timeout_at(until, self.socket.next()).await {
+            messages += 1;
+        }
+        messages
+    }
+
+    /// The other side says `text` for two seconds, and the live engine ends the line. `unsure`: a word it is not sure of.
+    pub async fn line(&mut self, text: &str, lang: &str, unsure: &str) {
+        let start_ms = self.at_ms().next_multiple_of(100);
+        for n in 0..25 {
+            let from_ms = start_ms + n * 100;
+            self.piece(Side::Them, from_ms, voice()).await;
+            self.pass(100).await;
+        }
+        let end_ms = start_ms + 2_000;
+        let words: Vec<Value> = text
+            .split_whitespace()
+            .map(|word| json!({"text": word, "conf": if word == unsure { 0.4 } else { 0.97 }}))
+            .collect();
+        self.line_ended = Instant::now();
+        self.put(
+            "end",
+            json!({"side": "them", "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang}),
+        )
+        .await;
+    }
+
+    /// 100 ms of sound.
+    pub async fn piece(&mut self, side: Side, from_ms: u64, packets: &[Vec<u8>]) {
+        let packets: Vec<Packet> = packets
+            .iter()
+            .map(|bytes| Packet::new(Format::Opus, bytes).unwrap())
+            .collect();
+        let piece = write(side, from_ms, &packets).unwrap().as_ref().to_vec();
+        self.socket
+            .send(Message::Binary(piece.into()))
+            .await
+            .expect("sent");
+    }
+
+    /// The states the last line's only fact went through after `line.final`, each with its time after the end of the line.
+    pub fn states(&self) -> Vec<(u64, String)> {
+        let mut states: Vec<(u64, String)> = Vec::new();
+        for (after, message) in &self.seen {
+            let kind = message["type"].as_str().unwrap();
+            let Some(fact) = message.pointer("/data/line/facts/0") else {
+                continue;
+            };
+            if kind.starts_with("line.") || kind.starts_with("fact.") {
+                let state = fact["state"].as_str().unwrap().to_owned();
+                if states.last().is_none_or(|(_, last)| *last != state) {
+                    states.push((*after, state));
+                }
+            }
+        }
+        states
+    }
+
+    /// The last line as the windows have it now.
+    pub fn now_shown(&self) -> &Value {
+        let lines = self.seen.iter().rev();
+        lines
+            .filter_map(|(_, message)| message.pointer("/data/line"))
+            .next()
+            .expect("a line")
+    }
+}
+
+/// 100 ms of an invented voice.
+pub fn voice() -> &'static [Vec<u8>] {
+    static VOICE: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+    VOICE.get_or_init(|| {
+        let mut encoder = Encoder::new(Format::Opus).unwrap();
+        let mut packet = |packet: usize| {
+            let samples = std::array::from_fn(|n| {
+                let at = (packet * 320 + n) as f32 / 16_000.0;
+                ((at * 140.0 * std::f32::consts::TAU).sin() * 9_000.0) as i16
+            });
+            encoder.encode(&samples).unwrap().as_ref().to_vec()
+        };
+        (0..5).map(&mut packet).collect()
+    })
+}

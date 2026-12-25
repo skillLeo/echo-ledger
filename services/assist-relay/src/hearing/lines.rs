@@ -8,13 +8,14 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use madad_record::input::{By, Name};
+use madad_record::output::ListenAgain;
 use madad_record::record;
 use madad_sound::Side;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::Instant;
 
-use super::compare;
+use super::again::{self, Known, Open, Wrote};
 
 /// A line is of no use here once its sound is gone.
 const KEPT_FOR: Duration = Duration::from_secs(90);
@@ -27,7 +28,7 @@ const MAX_LINE_BYTES: usize = 6_000;
 /// More names than any company listens for.
 const MAX_NAMES: usize = 500;
 /// The longest id that is given back in an answer.
-const MAX_ID_BYTES: usize = 40;
+pub(super) const MAX_ID_BYTES: usize = 40;
 
 /// A message of the recording app, as far as this relay uses it.
 #[derive(Debug)]
@@ -37,13 +38,20 @@ pub(super) enum Heard {
     Line(Line),
     /// The line is taken back.
     Gone(String),
-    /// Two ears do not agree on a fact of this line, and what goes back about it.
-    Doubt(Line, Question),
+    /// The line, and the facts in it that are open.
+    Open(Line, Vec<Open>),
     /// The names of this call.
     Names(Names),
     /// Hear this line again.
     SecondEar(SecondEar),
-    /// A job for a part this relay does not have yet.
+    /// Our user wants a fact heard again.
+    ListenAgain(Box<Open>),
+    /// A doubt was closed in the app: nobody listens to this fact any more.
+    StopListening {
+        fact_id: String,
+        round: u32,
+    },
+    /// A job for a part this relay does not have yet, or one to listen again that it cannot read.
     NotHere(NotHere),
     /// A newer ticket for this call.
     Ticket(String),
@@ -127,15 +135,6 @@ impl std::fmt::Debug for Word {
             .field("start_ms", &self.start_ms)
             .field("end_ms", &self.end_ms)
             .finish_non_exhaustive()
-    }
-}
-
-/// That a fact stays open: a [`madad_record::input::FactNews`].
-pub(super) struct Question(pub Value);
-
-impl std::fmt::Debug for Question {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Question")
     }
 }
 
@@ -227,6 +226,17 @@ struct DoubtData {
 }
 
 #[derive(Deserialize)]
+struct SettledData {
+    line: record::Line,
+}
+
+#[derive(Deserialize)]
+struct StopData {
+    fact_id: String,
+    round: u32,
+}
+
+#[derive(Deserialize)]
 struct NamesData {
     names: Vec<Name>,
 }
@@ -264,8 +274,22 @@ pub(super) fn read(message: &[u8], call: &str) -> Result<(u64, Heard), Unread> {
     }
     let heard = match envelope.kind.as_str() {
         "call.state" => Heard::State(parse::<With<StateData>>(message)?.data.into()),
-        "line.final" | "line.settled" | "line.translation" => sent_line(message)?,
-        "fact.checking" => doubt(message)?,
+        "line.final" | "line.translation" => sent_line(message)?,
+        "line.settled" => with_open(message, |message| {
+            Some(again::open(
+                &parse::<With<SettledData>>(message).ok()?.data.line,
+            ))
+        })?,
+        "fact.checking" => with_open(message, |message| {
+            let sent = parse::<With<DoubtData>>(message).ok()?.data;
+            // When our user asked for it, a job comes for that.
+            let is_ours = sent.by == By::Ears;
+            is_ours.then(|| {
+                again::open_one(&sent.line, &sent.fact_id)
+                    .into_iter()
+                    .collect()
+            })
+        })?,
         kind if kind.starts_with("fact.") => sent_line(message)?,
         "names" => {
             let mut names = parse::<With<NamesData>>(message)?.data.names;
@@ -304,19 +328,18 @@ fn sent_line(message: &[u8]) -> Result<Heard, Unread> {
     }))
 }
 
-/// A fact is in doubt. The ears found it themselves, and no part listens again yet: that goes back at once. When our user
-/// asked for it, a job `listen_again` comes too, and is answered.
-fn doubt(message: &[u8]) -> Result<Heard, Unread> {
+/// A line, with the facts that `find` finds open in it. A record this relay cannot read has none: the app then ends them
+/// itself.
+fn with_open(
+    message: &[u8],
+    find: impl FnOnce(&[u8]) -> Option<Vec<Open>>,
+) -> Result<Heard, Unread> {
     let heard = sent_line(message)?;
     let Heard::Line(line) = heard else {
         return Ok(heard);
     };
-    let question = parse::<With<DoubtData>>(message)
-        .ok()
-        .filter(|sent| sent.data.by == By::Ears)
-        .and_then(|sent| compare::stays_open(&sent.data.line, &sent.data.fact_id));
-    Ok(match question {
-        Some(question) => Heard::Doubt(line, Question(question)),
+    Ok(match find(message).filter(|open| !open.is_empty()) {
+        Some(open) => Heard::Open(line, open),
         None => Heard::Line(line),
     })
 }
@@ -342,6 +365,24 @@ fn job(message: &[u8], job: Option<&str>) -> Result<Heard, Unread> {
         Some("translate") => "translate",
         _ => return Ok(Heard::Other),
     };
+    match job {
+        "listen_again" => {
+            if let Ok(sent) = parse::<With<ListenAgain>>(message) {
+                let ids = [&sent.data.line_id, &sent.data.fact_id, &sent.data.fact.id];
+                if ids.into_iter().any(|id| id.len() > MAX_ID_BYTES) {
+                    return Err(Unread::Broken);
+                }
+                return Ok(Heard::ListenAgain(Box::new(sent.data.into())));
+            }
+        }
+        "stop_listening" => {
+            if let Ok(sent) = parse::<With<StopData>>(message) {
+                let StopData { fact_id, round } = sent.data;
+                return Ok(Heard::StopListening { fact_id, round });
+            }
+        }
+        _ => {}
+    }
     let asked = parse::<With<NotHere>>(message)?.data;
     let ids = [Some(&asked.line_id), asked.fact_id.as_ref()];
     if ids.into_iter().flatten().any(|id| id.len() > MAX_ID_BYTES) {
@@ -417,6 +458,8 @@ pub struct Answer {
     pub of: &'static str,
     /// What it found, in that part's own shape.
     pub data: Value,
+    /// What a second engine wrote. It stays in the relay, for the case that somebody has to listen again.
+    pub wrote: Option<Wrote>,
 }
 
 /// Which part it comes from. Never what was heard.
@@ -449,6 +492,7 @@ enum Work {
 struct Kept {
     line: Line,
     work: Work,
+    known: Known,
     /// When it came.
     since: Instant,
 }
@@ -459,7 +503,7 @@ impl Kept {
             Work::Done { results, .. } => results.iter().map(String::len).sum(),
             _ => 0,
         };
-        self.line.heard.len() + results
+        self.line.heard.len() + self.known.bytes() + results
     }
 }
 
@@ -527,6 +571,29 @@ impl Lines {
             .map(|kept| &kept.line)
     }
 
+    /// The line and what is known of who heard it, for a listen of a fact in it. `None`: its sound is gone, or it was taken
+    /// back.
+    pub(super) fn to_listen(&mut self, id: &str) -> Option<(&Line, &Known)> {
+        self.find(id)
+            .filter(|kept| kept.work != Work::Gone)
+            .map(|kept| (&kept.line, &kept.known))
+    }
+
+    /// Whose model wrote its words live, as the app says it.
+    pub(super) fn ear1(&mut self, id: &str, name: Option<&str>) {
+        if let Some(kept) = self.find(id) {
+            kept.known.ear1 = name.map(str::to_owned);
+        }
+    }
+
+    /// What a second engine wrote for it.
+    pub(super) fn wrote(&mut self, id: &str, wrote: Wrote) {
+        if let Some(kept) = self.find(id).filter(|kept| kept.work != Work::Gone) {
+            kept.known.wrote(wrote);
+        }
+        self.fit();
+    }
+
     /// It was heard, with one more result or with none. `told`: an app is there to take it.
     pub(super) fn done(&mut self, id: &str, result: Option<String>, told: bool) {
         let Some(kept) = self.find(id) else { return };
@@ -560,7 +627,8 @@ impl Lines {
     /// The app took the line back. Its id is kept, so that a job that was on its way is not done.
     pub(super) fn remove(&mut self, id: &str) {
         if let Some(kept) = self.find(id) {
-            (kept.work, kept.line.heard) = (Work::Gone, String::new());
+            (kept.work, kept.line.heard, kept.known) =
+                (Work::Gone, String::new(), Known::default());
         }
     }
 
@@ -584,7 +652,12 @@ impl Lines {
     }
 
     fn add(&mut self, line: Line, work: Work, since: Instant) {
-        self.0.push_back(Kept { line, work, since });
+        self.0.push_back(Kept {
+            line,
+            work,
+            known: Known::default(),
+            since,
+        });
         self.fit();
     }
 
@@ -686,12 +759,13 @@ mod tests {
     }
 
     #[test]
-    fn a_doubt_of_the_ears_goes_back_as_a_question_with_both_readings() {
-        let Ok(Heard::Doubt(line, Question(question))) = read_one(&doubted("them-4/f1", "ears"))
-        else {
+    fn a_doubt_of_the_ears_is_open_and_without_a_listener_a_question_with_both_readings() {
+        let Ok(Heard::Open(line, open)) = read_one(&doubted("them-4/f1", "ears")) else {
             panic!("a doubt")
         };
         assert_eq!((line.id.as_str(), line.rev), ("them-4", 8));
+        assert_eq!(open.len(), 1);
+        let question = open[0].stays_open().expect("a question").data;
         assert_eq!(question["fact"]["state"], "ask");
         assert_eq!(question["fact"]["readings"].as_array().unwrap().len(), 2);
         assert_eq!(
@@ -703,6 +777,59 @@ mod tests {
         for message in [doubted("them-4/f1", "user"), doubted("them-4/f9", "ears")] {
             assert!(matches!(read_one(&message), Ok(Heard::Line(_))));
         }
+    }
+
+    #[test]
+    fn a_settled_line_brings_every_fact_that_is_open_and_no_other() {
+        let settled = |state: &str, ears: u32| {
+            let mut message = doubted("them-4/f1", "ears");
+            message["type"] = json!("line.settled");
+            let fact = &mut message["data"]["line"]["facts"][0];
+            fact["state"] = json!(state);
+            fact["ears"] = json!(ears);
+            if ears == 2 {
+                fact["readings"] = json!([{"value": 15, "text": "fifteen percent", "ears": 2}]);
+            }
+            read_one(&message)
+        };
+        for (state, ears) in [("checking", 1), ("held", 2)] {
+            let Ok(Heard::Open(_, open)) = settled(state, ears) else {
+                panic!("{state}")
+            };
+            assert_eq!(open.len(), 1, "{state}");
+        }
+        for state in ["clear", "ask", "unsure", "picked", "kept"] {
+            assert!(
+                matches!(settled(state, 2), Ok(Heard::Line(_))),
+                "{state} is over"
+            );
+        }
+    }
+
+    #[test]
+    fn a_job_to_listen_again_brings_the_fact_and_one_to_stop_names_it() {
+        let fact = doubted("them-4/f1", "ears")["data"]["line"]["facts"][0].clone();
+        let asked = json!({"line_id": "them-4", "side": "them", "start_ms": 1000, "end_ms": 2500, "lang": "en", "shown": "I can pay fifteen percent first.",
+            "fact_id": "them-4/f1", "fact": fact, "round": 2});
+        let Ok(Heard::ListenAgain(open)) = job(json!("listen_again"), asked.clone()) else {
+            panic!("a job")
+        };
+        assert_eq!(
+            (open.line_id.as_str(), open.fact.id.as_str(), open.round),
+            ("them-4", "them-4/f1", 2)
+        );
+        assert!(!format!("{open:?}").contains("fifteen"));
+        let mut long = asked;
+        long["fact_id"] = json!("x".repeat(41));
+        assert!(matches!(
+            job(json!("listen_again"), long),
+            Err(Unread::Broken)
+        ));
+        let stop = json!({"line_id": "them-4", "fact_id": "them-4/f1", "round": 2});
+        let Ok(Heard::StopListening { fact_id, round }) = job(json!("stop_listening"), stop) else {
+            panic!("a job")
+        };
+        assert_eq!((fact_id.as_str(), round), ("them-4/f1", 2));
     }
 
     #[test]
@@ -804,10 +931,14 @@ mod tests {
     }
 
     #[test]
-    fn a_job_for_a_later_part_is_named_and_an_unknown_one_is_no_mistake() {
-        for name in ["listen_again", "stop_listening", "translate"] {
-            let data =
-                json!({"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "shown": "words"});
+    fn a_job_nobody_here_can_do_is_named_and_an_unknown_one_is_no_mistake() {
+        // The first has no fact in it, and the second no round that can be read.
+        for (name, round) in [
+            ("listen_again", json!(2)),
+            ("stop_listening", Value::Null),
+            ("translate", json!(2)),
+        ] {
+            let data = json!({"line_id": "them-2", "fact_id": "them-2/f1", "round": round, "shown": "words"});
             let Ok(Heard::NotHere(asked)) = job(json!(name), data) else {
                 panic!("{name}")
             };
@@ -817,7 +948,7 @@ mod tests {
                     job: name,
                     line_id: "them-2".into(),
                     fact_id: Some("them-2/f1".into()),
-                    round: Some(2)
+                    round: (name != "stop_listening").then_some(2)
                 }
             );
             assert!(matches!(

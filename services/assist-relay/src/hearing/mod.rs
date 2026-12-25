@@ -20,7 +20,10 @@
 //!    the stream is dropped: keep the `Ask` in it, and copy no sound out.
 //! 5. When the sound is gone already (`too_old`), or is missing (`gap`, `not_yet`, `empty`, `too_long`, `busy`), it is not asked
 //!    at all: the app gets the result `{"no_clip": "too_old"}` at once.
+//!
+//! A fact that two ears heard differently is listened to again ([`again`]), with a longer clip of the same line.
 
+pub mod again;
 mod call;
 mod calls;
 pub mod compare;
