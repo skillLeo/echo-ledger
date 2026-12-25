@@ -21,11 +21,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -34,60 +31,36 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
+import com.echoledger.mobile.ui.v2.components.EchoButton
+import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.LocalPageMargin
-import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import com.echoledger.mobile.util.AppClock
-import java.io.IOException
 import java.time.OffsetDateTime
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-/** What our user does with a fact; without [answer], a viewer's page, they only read. */
-internal class FactActions(val answer: Answer?, val open: (Fact, Step) -> Unit)
 
 /** One person (picture 23): what waits for a tap first, then what counts now, promises, offers, and what else is known. */
 @Composable
-internal fun PersonScreen(id: String, look: ClientDto?, around: PeopleAround, onBack: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PersonScreen(
+    id: String,
+    look: ClientDto?,
+    around: PeopleAround,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Opens "Teach Madad"; without it there is no such button. */
+    onTeach: (() -> Unit)? = null
+) {
     val words = LocalPeopleWords.current
-    val toasts = LocalEchoToasts.current
     val scope = rememberCoroutineScope()
     val reading = rememberReading { around.source.person(id) }
     val again: () -> Unit = { scope.launch { reading.again() } }
-    var busy by remember { mutableStateOf(false) }
-    var sheet by remember { mutableStateOf<Sheet?>(null) }
-    val answer: Answer = { fact, verdict, text ->
-        if (!busy) {
-            busy = true
-            scope.launch {
-                val trouble = try {
-                    // Once it is on its way it arrives, also when the page closes meanwhile.
-                    withContext(NonCancellable) { around.source.answer(fact.id, verdict, text) }
-                    null
-                } catch (e: IOException) {
-                    Trouble.of(e)
-                }
-                // Taken, or the page is not the newest: it is read again, and the sheet of the old fact goes.
-                val renew = trouble == null || trouble == Trouble.Changed || trouble == Trouble.Gone
-                if (renew) reading.again()
-                busy = false
-                val shown = sheet
-                if (renew || shown == null) {
-                    sheet = null
-                    toasts.show(words.of(trouble.line()))
-                } else {
-                    sheet = shown.copy(trouble = trouble)
-                }
-            }
-        }
-    }
-    val actions = FactActions(answer.takeIf { !around.viewer }) { fact, step -> sheet = Sheet(fact, step) }
+    val desk = rememberFactDesk(around.source) { reading.again() }
+    val actions = desk.actions(around.viewer)
     val margin = LocalPageMargin.current
     val load = reading.now
     val here = (load as? Load.Here<PersonAnswer>)?.answer
@@ -105,13 +78,19 @@ internal fun PersonScreen(id: String, look: ClientDto?, around: PeopleAround, on
                 here != null && page != null -> {
                     if (load.old) item("stale") { Stale(R.string.md_pe_stale, again) }
                     item("head") { Head(here, now) }
-                    facts(page, words.short(name), busy, actions)
+                    if (onTeach != null && !page.isEmpty) {
+                        item("teach") { EchoButton(words.of(R.string.md_pe_teach), onTeach, kind = EchoButtonKind.Secondary) }
+                    }
+                    facts(page, words.short(name), desk.busy, actions)
                     if (page.isEmpty) {
                         item("empty") {
                             EchoEmptyState(
                                 words.of(R.string.md_pe_knows_nothing),
                                 words.of(R.string.md_pe_knows_nothing_about),
-                                icon = EchoIcons.Ask
+                                icon = EchoIcons.Ask,
+                                actionLabel = onTeach?.let { words.of(R.string.md_pe_teach) },
+                                onAction = { onTeach?.invoke() },
+                                primary = true
                             )
                         }
                     }
@@ -127,11 +106,11 @@ internal fun PersonScreen(id: String, look: ClientDto?, around: PeopleAround, on
             }
         }
     }
-    sheet?.let { FactSheet(it, words.short(name), busy, around, actions.answer) { next -> sheet = next } }
+    desk.sheet?.let { FactSheet(it, words.short(name), desk.busy, around, actions.answer) { next -> desk.sheet = next } }
 }
 
 @StringRes
-private fun Trouble?.line(): Int = when (this) {
+internal fun Trouble?.line(): Int = when (this) {
     null -> R.string.md_pe_saved
     Trouble.Changed, Trouble.Gone -> R.string.md_pe_meanwhile
     Trouble.ReadOnly -> R.string.md_pe_read_only
@@ -188,7 +167,7 @@ private fun LazyListScope.part(key: String, @StringRes title: Int, facts: List<F
 
 /** Somebody said yes: is that right? The value and its proof first, then the three answers. */
 @Composable
-private fun WaitingFact(fact: Fact, name: String, busy: Boolean, actions: FactActions) {
+internal fun WaitingFact(fact: Fact, name: String, busy: Boolean, actions: FactActions) {
     val words = LocalPeopleWords.current
     CardBox(onOpen = null, strong = true) {
         Column(

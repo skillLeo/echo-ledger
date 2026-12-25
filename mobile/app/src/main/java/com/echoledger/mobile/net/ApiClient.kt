@@ -1445,6 +1445,71 @@ class ApiClient(
         call(request, null as KSerializer<Unit>?)
     }
 
+    /** `GET /api/madad/projects/{project}/sources`: what the file was taught from, the newest first. */
+    suspend fun sources(id: String): com.echoledger.mobile.madad.people.SourcesAnswer = call(
+        request("madad/projects/${segment(id)}/sources").get().build(),
+        com.echoledger.mobile.madad.people.SourcesAnswer.serializer()
+    )!!
+
+    /** `POST …/sources/text`: pasted text as one more source. The same text again within 10 minutes is the same source. */
+    suspend fun addSourceText(id: String, text: String) {
+        val body = buildJsonObject { put("text", text) }.toString().toRequestBody(jsonType)
+        call(request("madad/projects/${segment(id)}/sources/text").post(body).build(), null as KSerializer<Unit>?)
+    }
+
+    /** `POST …/try`: what a call would show if the other side said this. */
+    suspend fun trySentence(id: String, text: String): com.echoledger.mobile.madad.people.Tried {
+        val request = request("madad/projects/${segment(id)}/try").post(sentOnce(buildJsonObject { put("text", text) })).build()
+        return call(request, com.echoledger.mobile.madad.people.Tried.serializer())!!
+    }
+
+    /** `GET …/old-calls`: earlier calls that nobody read, what reading them costs and how far it is. */
+    suspend fun oldCalls(id: String): com.echoledger.mobile.madad.people.OldCalls =
+        call(request(oldCallsPath(id)).get().build(), com.echoledger.mobile.madad.people.OldCallsAnswer.serializer())!!.data
+
+    /** `POST …/old-calls/read`: the yes to exactly these [calls] for this sum. It costs more by now: 409, and nothing is read. */
+    suspend fun readOldCalls(id: String, calls: Int, usd: Double): com.echoledger.mobile.madad.people.OldCalls {
+        val yes = buildJsonObject {
+            put("calls", calls)
+            put("usd", usd)
+        }
+        return toOldCalls(id, "read", yes)
+    }
+
+    /** `POST …/old-calls/stop`: what is read stays. */
+    suspend fun stopOldCalls(id: String): com.echoledger.mobile.madad.people.OldCalls = toOldCalls(id, "stop", buildJsonObject {})
+
+    /** `POST …/old-calls/voice`: which voice of a recording is our user's; [voice] null is "Not sure". */
+    suspend fun myVoice(id: String, recording: String, voice: String?, usd: Double): com.echoledger.mobile.madad.people.OldCalls {
+        val answer = buildJsonObject {
+            put("recording_id", recording)
+            put("voice", voice)
+            put("usd", usd)
+        }
+        return toOldCalls(id, "voice", answer)
+    }
+
+    private fun oldCallsPath(id: String) = "madad/projects/${segment(id)}/old-calls"
+
+    private suspend fun toOldCalls(id: String, what: String, body: JsonObject) = call(
+        request("${oldCallsPath(id)}/$what").post(sentOnce(body)).build(),
+        com.echoledger.mobile.madad.people.OldCallsAnswer.serializer()
+    )!!.data
+
+    /** A body that costs money: where a line breaks after it began to go out, the network code does not send it a second time. */
+    private fun sentOnce(json: JsonObject): okhttp3.RequestBody {
+        val body = json.toString().toRequestBody(jsonType)
+        return object : okhttp3.RequestBody() {
+            override fun contentType() = body.contentType()
+
+            override fun contentLength() = body.contentLength()
+
+            override fun isOneShot() = true
+
+            override fun writeTo(sink: okio.BufferedSink) = body.writeTo(sink)
+        }
+    }
+
     // ---- Client workspaces (since 1.4) -------------------------------------------------------------------------
 
     /** `GET /api/clients/{id}/workspace`: brief, memory, call notes, files and the AI budget. */
