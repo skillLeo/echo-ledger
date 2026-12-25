@@ -29,6 +29,8 @@ use App\Http\Middleware\VisitorLanguage;
 use App\Livewire\ActivityBell;
 use App\Livewire\Shell\Sidebar;
 use App\Livewire\Shell\Topbar;
+use App\Models\User;
+use App\Services\BrowserNotifications;
 use App\Services\Staff\StaffAccess;
 use App\Support\AssistName;
 use App\Support\Brand;
@@ -45,6 +47,7 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Filament\PanelProvider;
+use Filament\Support\Facades\FilamentAsset;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
@@ -107,6 +110,21 @@ class AppPanelProvider extends PanelProvider
         // reading them in Urdu (VisitorLanguage).
         FilamentView::registerRenderHook(PanelsRenderHook::SIMPLE_LAYOUT_END, fn (): View => view('filament.visitor.language-picker'), scopes: [Login::class, Register::class]);
         FilamentView::registerRenderHook(PanelsRenderHook::HEAD_END, fn (): View|string => ! auth()->check() && app()->isLocale('ur') && Filament::getCurrentPanel()?->getId() === 'app' ? view('filament.visitor.urdu-face') : '');
+        self::echoOnlyWhenBroadcasting();
+    }
+
+    /**
+     * Filament's Laravel Echo client (echo.js, about 90 KB) serves only broadcast notifications. With broadcasting off
+     * ('log' or 'null') the bell polls instead, so no page of either panel loads it; a real driver brings it back.
+     */
+    public static function echoOnlyWhenBroadcasting(): void
+    {
+        $off = in_array(config('broadcasting.default'), [null, '', 'log', 'null'], true);
+        foreach (FilamentAsset::getScripts(['filament/filament']) as $script) {
+            if ($script->getId() === 'echo') {
+                $script->loadedOnRequest($off);
+            }
+        }
     }
 
     /** The trail or the subtitle the app's page draws no copy of itself (the page being rendered decides). */
@@ -190,6 +208,9 @@ class AppPanelProvider extends PanelProvider
             ->topbarLivewireComponent(Topbar::class)
             // C6: a quiet notice while the browser is offline.
             ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View => view('filament.offline-banner')))
+            // PARITY 95: while the person has browser notifications on, the script that asks for new items and shows them.
+            ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View|string => ($user = auth()->user()) instanceof User && BrowserNotifications::settings($user)['on']
+                ? view('filament.browser-notify') : ''))
             // PR-H09: the account menu's Send feedback window, once on the page, wherever the new account menu is drawn.
             ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View|string => (ConsoleV2::shell() || ConsoleV2::frame()) && auth()->check()
                 ? view('filament.v2.send-feedback') : ''))

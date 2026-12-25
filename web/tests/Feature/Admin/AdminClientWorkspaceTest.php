@@ -217,21 +217,22 @@ describe('ask', function () {
 
 describe('polling', function () {
     it('refreshes only while the brief is being made, a file read or notes written', function () {
-        expect(workspacePage($this)->html())->not->toContain('wire:poll');
+        // The quick refresh only while something is being made; the live lists' quiet check (filament.v2.live-watch) is always there.
+        expect(workspacePage($this)->html())->not->toContain('="refreshWorkspace"')->toContain('data-live-watch="10s"');
 
         $brief = ClientBrief::query()->create(['workspace_id' => $this->client->workspace_id, 'client_id' => $this->client->id, 'status' => 'working', 'sections' => ClientBrief::emptySections()]);
         expect(workspacePage($this)->html())->toContain('wire:poll.5s="refreshWorkspace"');
 
         $brief->update(['status' => 'ready']);
         $file = ClientFile::query()->create(['workspace_id' => $this->client->workspace_id, 'client_id' => $this->client->id, 'user_id' => $this->admin->id, 'name' => 'a.pdf', 'mime' => 'application/pdf', 'size_bytes' => 1, 'status' => 'extracting']);
-        expect(workspacePage($this, 'files')->html())->toContain('wire:poll');
+        expect(workspacePage($this, 'files')->html())->toContain('wire:poll.5s="refreshWorkspace"');
 
         $file->update(['status' => 'ready']);
         $note = CallNote::query()->create(['workspace_id' => $this->client->workspace_id, 'client_id' => $this->client->id, 'capture_session_id' => workspaceCall($this)->id, 'status' => 'pending', 'language' => 'en']);
-        expect(workspacePage($this)->html())->toContain('wire:poll');
+        expect(workspacePage($this)->html())->toContain('wire:poll.5s="refreshWorkspace"');
 
         $note->update(['status' => 'ready', 'sections' => []]);
-        expect(workspacePage($this)->html())->not->toContain('wire:poll');
+        expect(workspacePage($this)->html())->not->toContain('="refreshWorkspace"');
     });
 });
 

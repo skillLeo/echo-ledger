@@ -474,7 +474,7 @@ fn the_server_s_list_wins_when_empty_or_readable_and_one_with_no_readable_pin_ke
 #[test]
 fn every_config_read_moves_the_pins_with_the_server_but_never_onto_a_later_sign_in() {
     let dir = tempfile::tempdir().unwrap();
-    let state = crate::AppState::load(dir.path().to_path_buf(), true);
+    let state = crate::AppState::load(dir.path().to_path_buf(), None);
     let (a, b) = (pin(1), pin(2));
     let config = |pins: Vec<String>| crate::net::models::ServerConfig { pins: Some(pins), ..Default::default() };
     state.note_sign_in("https://ledger.example.test", &[a.clone(), b.clone()], "dev-a", "Work laptop").unwrap();

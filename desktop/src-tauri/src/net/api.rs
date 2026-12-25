@@ -79,6 +79,20 @@ pub fn budget_sentence(needed: u64, left: u64) -> String {
     }
 }
 
+/// A `403` from `POST /api/stt/token` (pure). `feature_not_in_plan` (API 2.0.0-ch: live captions or dictation are not in
+/// the person's plan) comes back as that code with the app's sentence, its `feature` and its `lowest_plan` key, so the
+/// windows can offer the plan that has it; anything else as the server's error.
+pub fn stt_token_refusal(body: &serde_json::Value) -> AppError {
+    if body["code"].as_str() != Some("feature_not_in_plan") {
+        return ApiClient::error_of(403, None, body);
+    }
+    let text = |key: &str| body[key].as_str().map(str::trim).filter(|v| !v.is_empty() && v.len() <= 64).map(str::to_string);
+    let feature = text("feature");
+    let lowest = text("lowest_plan").filter(|p| crate::plan::is_plan_key(p));
+    let detail = json!({"text": crate::plan::feature_text_with(feature.as_deref(), lowest.as_deref()), "feature": feature, "lowest_plan": lowest});
+    AppError::coded("feature_not_in_plan", detail)
+}
+
 impl ApiClient {
     pub fn new(base_url: &str, pins: &[String], token: Option<String>) -> AppResult<Self> {
         let base = base_url.trim().trim_end_matches('/').to_string();
@@ -1140,6 +1154,20 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `GET /api/clients?archived=1` (since 2.0.0-ai): every project, the archived ones included (their `archived_at`
+    /// set). An older server answers its usual list.
+    pub async fn clients_with_archived(&self) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url("clients")).query(&[("archived", "1")]))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/clients/{id}/archive` or `…/unarchive` (since 2.0.0-ai), with every subproject in it: `{"data": <client>}`.
+    pub async fn archive_client(&self, id: &str, archived: bool) -> AppResult<serde_json::Value> {
+        let action = if archived { "archive" } else { "unarchive" };
+        let resp = self.authed(self.http.post(self.url(&format!("clients/{id}/{action}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
     /// `POST /api/stt/token`. `session_id` (the open session, since v1.1) is required by v1.1 servers for
     /// `live_captions` and is only sent when `Some`, so v1 servers see the v1 body. `language` (since v1.1.2) is the
     /// recording's language chip; none lets the server use the session's, the client's or the console default.
@@ -1168,6 +1196,10 @@ impl ApiClient {
     ) -> AppResult<SttTokenResponse> {
         let body = stt_token_body(use_case, channels, client_id, session_id, language, fallback);
         let resp = self.authed(self.http.post(self.url("stt/token")))?.json(&body).send().await?;
+        if resp.status().as_u16() == 403 {
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            return Err(stt_token_refusal(&body));
+        }
         Self::parse(resp).await
     }
 
@@ -1633,9 +1665,13 @@ impl ApiClient {
     }
 
     /// `POST /api/lists` (since 2.0.0-m): a new, empty list at the end; without a colour the server picks the one
-    /// fewest lists have.
-    pub async fn create_list(&self, name: &str, color: Option<&str>) -> AppResult<ListResponse> {
-        let resp = self.authed(self.http.post(self.list_url(None)?))?.json(&json!({ "name": name, "color": color })).send().await?;
+    /// fewest lists have. `icon` (since 2.0.0-ce) is sent only when given, so an older server sees what it knows.
+    pub async fn create_list(&self, name: &str, color: Option<&str>, icon: Option<&str>) -> AppResult<ListResponse> {
+        let mut body = json!({ "name": name, "color": color });
+        if let Some(icon) = icon {
+            body["icon"] = json!(icon);
+        }
+        let resp = self.authed(self.http.post(self.list_url(None)?))?.json(&body).send().await?;
         Self::parse(resp).await
     }
 
@@ -1648,6 +1684,22 @@ impl ApiClient {
     /// `DELETE /api/lists/{key}` (since 2.0.0-m): the label comes off its recordings, which stay.
     pub async fn delete_list(&self, key: &str) -> AppResult<ListDeleted> {
         let resp = self.authed(self.http.delete(self.list_url(Some(key))?))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/lists/{key}/restore` (contract 2.0.0-ce): within the minute after a delete, from any device, the list
+    /// comes back with its name, colour, icon and place, and its label goes back on the recordings that lost it.
+    pub async fn restore_list(&self, key: &str) -> AppResult<ListRestored> {
+        let url = format!("{}/restore", self.list_url(Some(key))?);
+        let resp = self.authed(self.http.post(url))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/lists/defaults` (contract 2.0.0-ce, while labels_v2 is on): adds the default labels the person lacks,
+    /// in their language, at the end of the row.
+    pub async fn add_default_lists(&self) -> AppResult<ListDefaults> {
+        let url = format!("{}/defaults", self.list_url(None)?);
+        let resp = self.authed(self.http.post(url))?.send().await?;
         Self::parse(resp).await
     }
 
@@ -1818,10 +1870,67 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `PATCH /api/request-links/{id}` (since 2.0.0-cc): changes a link's message settings; `200 {"data": link}`.
+    pub async fn update_request_link(&self, id: &str, body: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.patch(self.url(&format!("request-links/{id}"))))?.json(body).send().await?;
+        Self::parse(resp).await
+    }
+
     /// `DELETE /api/request-links/{id}` (since v1.5): the upload page stops working.
     pub async fn revoke_request_link(&self, id: &str) -> AppResult<()> {
         let resp = self.authed(self.http.delete(self.url(&format!("request-links/{id}"))))?.send().await?;
         Self::ok_empty(resp).await
+    }
+
+    /// `GET /api/request-submissions` (since 2.0.0-cc): a page of submissions, newest first (`data`, `next_cursor`).
+    pub async fn request_submissions(&self, query: &[(&str, String)]) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url("request-submissions")).query(query))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/request-submissions/{id}` (since 2.0.0-cc).
+    pub async fn request_submission(&self, id: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("request-submissions/{id}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/request-submissions/{id}/move` (since 2.0.0-cc): the whole submission, or some of its parts.
+    pub async fn move_request_submission(&self, id: &str, body: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("request-submissions/{id}/move"))))?.json(body).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `DELETE /api/request-submissions/{id}/parts/{part}` (since 2.0.0-cc): one part out to Trash for 7 days.
+    pub async fn remove_submission_part(&self, id: &str, part: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.delete(self.url(&format!("request-submissions/{id}/parts/{part}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/request-submissions/{id}/parts/{part}/restore` (since 2.0.0-cc): a removed part back.
+    pub async fn restore_submission_part(&self, id: &str, part: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("request-submissions/{id}/parts/{part}/restore"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `DELETE /api/request-submissions/{id}` (since 2.0.0-cc): its recordings to Trash, the rest erased.
+    pub async fn delete_request_submission(&self, id: &str) -> AppResult<()> {
+        let resp = self.authed(self.http.delete(self.url(&format!("request-submissions/{id}"))))?.send().await?;
+        Self::ok_empty(resp).await
+    }
+
+    /// `GET /api/request-submissions/{id}/zip` (since 2.0.0-cc): the submission's ZIP, streamed into `path` (the place
+    /// the save dialog gave) through `<name>.part` beside it, renamed once complete. Through the client that follows no
+    /// redirect and has no total timeout (a large ZIP is made as it is sent): an answer that points anywhere else is a
+    /// refusal, and nothing is written.
+    pub async fn save_request_submission_zip(&self, id: &str, path: &std::path::Path) -> AppResult<u64> {
+        let resp = self.authed(self.live.get(self.url(&format!("request-submissions/{id}/zip"))))?.send().await?;
+        if resp.status().is_redirection() {
+            return Err(AppError::msg("The server sent the download somewhere else, so nothing was saved."));
+        }
+        if !resp.status().is_success() {
+            return Err(Self::error(resp).await);
+        }
+        stream_to_file(resp, path).await
     }
 
     /// `GET /api/links/resolve?url=` (since v1.5): what a share, project or request link of this server is for the

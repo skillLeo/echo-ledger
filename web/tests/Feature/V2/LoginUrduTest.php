@@ -177,7 +177,8 @@ it('words the sign-in steps in Urdu once the console is in Urdu, with the addres
 it('tells a suspended account in each language', function (string $language, string $title, string $why) {
     $this->person->forceFill(['suspended_at' => now()])->save();
     app()->setLocale($language);
-    Livewire::test(Login::class)->fillForm(['email' => 'farah@example.test'])->call('authenticate')->assertHasFormErrors(['email' => $why]);
+    // Once its password is right: the email step says nothing of it.
+    Livewire::test(Login::class)->fillForm(['email' => 'farah@example.test', 'password' => 'a-good-password-42'])->call('authenticate')->assertHasFormErrors(['email' => $why]);
     session()->put('account.suspended', true);
     Livewire::test(Login::class);
     expect(signInNotices())->toContain("{$title} · {$why}");

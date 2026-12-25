@@ -12,4 +12,6 @@ return [
     'password_not_set' => 'نہیں رکھا',
     'plan_yours' => '(آپ کا)',
     'reset_page' => 'واپس لائیں',
+    'quiet_from' => 'سے',
+    'quiet_to' => 'تک',
 ];

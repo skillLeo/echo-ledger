@@ -10,6 +10,7 @@ use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Models\Recording;
 use App\Models\Transcript;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
@@ -151,6 +152,7 @@ final class ShortNoteCheck
         $skip = match (true) {
             ! $reuse && ! $this->prep->available() => 'no_ffmpeg',
             app(BudgetGuard::class)->limitReached() || app(PlanLimits::class)->minutesReached($session->workspace_id, $session->user_id) => 'limit_reached',
+            AiOff::is(AiOff::TRANSCRIPTION) => 'turned_off',
             default => null,
         };
         if ($skip !== null) {

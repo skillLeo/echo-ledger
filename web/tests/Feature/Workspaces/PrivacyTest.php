@@ -3,12 +3,16 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Pages\Upgrade\CardPaymentDone;
 use App\Filament\Support\CommandPalette;
 use App\Jobs\MakeCallNotesJob;
+use App\Jobs\RefreshClientBriefJob;
 use App\Mail\ShareReceivedMail;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientBrief;
+use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
 use App\Models\FilingRule;
 use App\Models\Screen;
@@ -19,6 +23,7 @@ use App\Models\Workspace;
 use App\Services\Callers\CallerMatcher;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
 use App\Services\Projects\FilingRules;
 use App\Services\ShareLinks;
 use App\Services\Sharing\RequestLinks;
@@ -106,7 +111,7 @@ it('answers an admin of the workspace the same 404 on the routes of a recording'
     $token = Fx::token($b['aliceDevice']);
 
     foreach (["/api/sessions/{$s}", "/api/transcripts/{$t}", "/api/sessions/{$s}/screens", "/api/sessions/{$s}/pack?format=html", "/api/transcripts/{$t}/export?format=txt",
-        "/api/sessions/{$s}/shares", "/api/clients/{$b['client']->id}/workspace", "/api/clients/{$b['client']->id}/bundle"] as $uri) {
+        "/api/sessions/{$s}/shares", "/api/clients/{$b['client']->id}/workspace", "/api/clients/{$b['client']->id}/overview", "/api/clients/{$b['client']->id}/bundle"] as $uri) {
         $this->api($token)->getJson($uri)->assertNotFound();
     }
     expect(collect($this->api($token)->getJson('/api/library?limit=100')->json('data'))->pluck('id')->all())->not->toContain($s)
@@ -145,7 +150,9 @@ it('never shows a member\'s content to the owner on any console page, widget or 
             continue; // one upgrade request's pages: the person's own only (UpgradeFlowPagesTest)
         }
         $response = $this->get($page::getUrl());
-        if (! in_array($response->status(), [200, 403], true) || ($leaks = privacyLeaks((string) $response->getContent(), $b)) !== []) {
+        // The card payment's thank-you page is not there at all while card payments are off for the person.
+        $expected = $page === CardPaymentDone::class && ! app(InterfaceFlags::class)->active(InterfaceFlags::CARD_PAYMENTS, auth()->user()) ? [404] : [200, 403];
+        if (! in_array($response->status(), $expected, true) || ($leaks = privacyLeaks((string) $response->getContent(), $b)) !== []) {
             $failures[] = "{$page}: {$response->status()} ".implode(', ', $leaks ?? []);
         }
     }
@@ -221,6 +228,26 @@ describe('the ways across', function () {
 
         $ids = collect($this->api(Fx::token($b['aliceDevice']))->getJson('/api/library?folder=shared&limit=100')->assertOk()->json('data'))->pluck('id')->all();
         expect($ids)->toContain($b['session']->id)->not->toContain($stray->id);
+    });
+
+    it('gives a sent project no Overview, and sends neither its description, its files\' count nor its maker\'s last activity', function () {
+        Mail::fake();
+        Queue::fake();
+        $b = privacyWorld();
+        app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+        unscoped(fn () => $b['client']->update(['description' => 'BOB-SECRET-DESCRIPTION', 'icon' => 'briefcase', 'color_token' => 'teal']));
+        unscoped(fn () => ClientFile::query()->create(['workspace_id' => $b['client']->workspace_id, 'user_id' => $b['bob']->id, 'client_id' => $b['client']->id,
+            'name' => 'BOB-SECRET-FILE.pdf', 'mime' => 'application/pdf', 'size_bytes' => 10, 'status' => 'ready']));
+        $this->api(Fx::token($b['device']))->postJson("/api/clients/{$b['client']->id}/send", ['to' => [$b['alice']->email]])->assertCreated();
+        $this->app['auth']->forgetGuards();
+        $alice = Fx::token($b['aliceDevice']);
+
+        $sent = collect($this->api($alice)->getJson('/api/shared-with-me')->assertOk()->json('data'))->firstWhere('client.id', $b['client']->id);
+        expect($sent['client'])->toMatchArray(['id' => $b['client']->id, 'description' => null, 'file_count' => 0, 'last_activity_at' => null, 'icon' => 'briefcase', 'color_token' => 'teal'])
+            ->and(json_encode($sent))->not->toContain('BOB-SECRET-DESCRIPTION');
+        $this->api($alice)->getJson("/api/clients/{$b['client']->id}/overview")->assertNotFound()->assertJsonPath('code', 'client_not_found');
+        Queue::assertNotPushed(RefreshClientBriefJob::class);
+        expect(unscoped(fn () => ClientBrief::query()->count()))->toBe(0);
     });
 
     it('opens a member\'s share link for anyone, the owner of the workspace signed in or not', function () {

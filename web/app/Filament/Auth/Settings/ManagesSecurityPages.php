@@ -427,7 +427,9 @@ trait ManagesSecurityPages
 
     public function signOutBrowser(string $id): void
     {
-        $done = app(WebSessions::class)->revoke($this->account()->id, $id, session()->getId());
+        $sessions = app(WebSessions::class);
+        $session = $sessions->sessionOf($this->account()->id, $id);
+        $done = $session !== null && $sessions->revoke($this->account()->id, $session, session()->getId());
         Notification::make()->title($done ? __('Browser signed out') : __('That browser was already signed out'))->success()->send();
     }
 
@@ -462,8 +464,10 @@ trait ManagesSecurityPages
             ->whereIn('ip', array_values(array_filter(array_column($browsers, 'ip'))))
             ->orderByDesc('last_used_at')->get(['ip', 'country'])->unique('ip')->pluck('country', 'ip');
 
+        // The page shows each browser by its public id: another browser's session id would sign in as the person.
         return array_map(fn (array $browser): array => [
             ...$browser,
+            'id' => WebSessions::publicId($this->account()->id, $browser['id']),
             'country' => $browser['current'] ? (ClientCountry::of(request()) ?? $countries[$browser['ip']] ?? null) : ($countries[$browser['ip']] ?? null),
         ], $browsers);
     }

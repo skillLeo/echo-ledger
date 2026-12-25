@@ -38,7 +38,8 @@ export function updateLine(status: UpdateStatus): string {
     case "up_to_date":
     case "failed":
     case "unavailable":
-      return status.message ?? "";
+      // The core's sentences (updates.rs) in the window's language; one with the updater's own words stays as it came.
+      return status.message ? t(status.message) : "";
     default:
       return t("EchoLedger looks for updates when it starts and every 6 hours.");
   }

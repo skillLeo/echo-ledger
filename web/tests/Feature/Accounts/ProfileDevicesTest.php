@@ -38,7 +38,8 @@ function plantBrowser(User $user, string $id, string $agent = 'Mozilla/5.0 (Wind
 /** The line under the row titled [$title] on Settings › Sign-in & security ([$html]): when it was last active, and where. */
 function securityRowLine(string $html, string $title): string
 {
-    preg_match('~<span class="el-set-title">'.preg_quote(e($title), '~').'</span>\s*<span class="el-set-sub">([^<]*)</span>~', $html, $row);
+    // A browser's line carries an id: its Sign out button points at it (aria-describedby), so a screen reader says which.
+    preg_match('~<span class="el-set-title">'.preg_quote(e($title), '~').'</span>\s*<span class="el-set-sub"(?: id="el-browser-\d+")?>([^<]*)</span>~', $html, $row);
     expect($row)->not->toBeEmpty();
 
     return trim(html_entity_decode($row[1], ENT_QUOTES | ENT_HTML5));

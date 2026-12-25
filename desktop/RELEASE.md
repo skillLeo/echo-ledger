@@ -62,7 +62,9 @@ What an installed app needs to update itself (v1.6, P3.2):
   old signed package cannot be offered under a newer version number.
 - The private key (`desktop-updater.key`, made with `npx tauri signer generate --ci`) never enters the repo or GitHub.
   The release shell sets `TAURI_SIGNING_PRIVATE_KEY` to the key file's content and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
-  to an empty string. Windows is built there with the release config, which turns the updater artifacts on:
+  to an empty string. On release day the Windows installer CI attached to the GitHub Release is signed there ("Release
+  day" below, step 3), so the download and the update are one build. A Windows release shell can instead build and
+  sign it with the release config, which turns the updater artifacts on:
   ```bash
   npm run tauri build -- --config src-tauri/tauri.release.conf.json            # Windows: the NSIS installer + .sig
   ```
@@ -79,10 +81,15 @@ certificate. A Mac build from a branch other than main or v1.1 is ad hoc and is 
 
 1. Tag the release on main or v1.1 (`git tag v1.8.1 && git push origin v1.8.1`) and wait for "Desktop (macOS)" to pass
    on both chips. Its "Check the signature" step must say "Signed with the self-signed identity".
-2. In the release shell, download both chips' artifacts of that run, one folder each:
+2. In the release shell, download both chips' artifacts of that run, one folder each. Only this repository's own green
+   run of the tag at the tag's commit counts (the tag's push, or a run started by hand on the tag), never a pull
+   request's and never another branch's at the same commit:
    ```bash
-   run=$(gh run list --workflow desktop-mac.yml --branch v1.8.1 --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-   gh run download "$run" -n EchoLedger-mac-apple-silicon -D release/mac-arm
+   export GH_REPO=skillLeo/echo-ledger TAG=v1.8.1
+   commit=$(git rev-parse "$TAG^{commit}")
+   run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/desktop-mac.yml/runs" -f head_sha="$commit" -f status=success \
+     --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .head_branch == env.TAG and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+   gh run download "${run:?no green run of the tag yet}" -n EchoLedger-mac-apple-silicon -D release/mac-arm
    gh run download "$run" -n EchoLedger-mac-intel -D release/mac-intel
    ```
 3. With the updater key in the environment (`TAURI_SIGNING_PRIVATE_KEY` = the key file's content,
@@ -114,7 +121,97 @@ certificate. A Mac build from a branch other than main or v1.1 is ad hoc and is 
 5. On a Mac with the previous self-signed version: Settings → About → Check for updates, restart, and the microphone,
    system audio and Screen Recording are still allowed (the first self-signed build asks once for all three).
 
+## Release day: the update feed, step by step
+What installed apps read is `<server>/downloads/desktop.json`. Nobody writes that file: `DownloadsController::desktop`
+builds it on each request from the releases that `echoledger:publish-release` stored with a signature. It offers the
+newest signed version and lists only the platforms published at that version (`darwin-aarch64`, `darwin-x86_64`,
+`windows-x86_64`). Each package URL is `<address>/downloads/files/<name>`, on the address the feed was asked on when
+it is `APP_URL` or one of `ECHOLEDGER_OTHER_URLS` (`web/app/Support/ServerNames.php`), else on `APP_URL`. The app takes
+a package only from the server it is signed in to (same scheme, host and port), so the address apps sign in to must be
+one of those. Today `APP_URL` and the repository variable `ECHOLEDGER_DEFAULT_SERVER` are the same address (checked
+24 Dec 2026). If the main host ever moves (to echoledger.app, say), change the two together and list the old address
+in `ECHOLEDGER_OTHER_URLS`: installed apps keep signing in to the old address, and their feed keeps listing packages
+on it. The answer may be cached for 5 minutes (`Cache-Control: max-age=300`). Apps check about 45 s after they start and then every 6 hours,
+so every running app has the update within about 6 hours of the publish. A Microsoft Store (MSIX) install never checks:
+the Store updates it (`updates::runs`, and the "updater off" row of `src-tauri/src/package_check.rs`, which passed on a
+real MSIX install).
+
+The order, with `v=1.9.0` standing for the release's version:
+1. **The version, then the tag.** The release commit carries `$v` everywhere: `node tools/release-version.mjs "$v" <phone
+   version code>` sets it in the seven files that hold it (desktop/package.json and its lock, Cargo.toml and its lock,
+   tauri.conf.json, the test that holds it, and the phone's versionName and versionCode), and refuses a version that
+   is not above the newest `v*` tag or a phone code that is not above every installed build (installed apps would never
+   update to it). Run the desktop tests, commit, then `git tag "v$v" && git push origin "v$v"` on main or v1.1.
+   "Desktop (macOS)" and "Desktop (Windows)" build it and attach the `.dmg` files and the Windows installer to the
+   tag's GitHub Release, which they create. The GitHub Release is public before any app is offered the update: that is
+   expected. Only the server publish (step 5) starts updates.
+2. **Sign the Mac packages** in the release shell, one folder per chip ("Releasing the Mac build" above, steps 2 and 3:
+   `scripts/release-mac.sh`).
+3. **Sign the Windows installer that is on the GitHub Release.** CI has no updater key, so its installer has no `.sig`.
+   Sign that exact file in the same release shell, so the GitHub download and the update are the same build. The
+   updater installs the NSIS installer itself:
+   Like the Mac's, only this repository's own green run of the tag at its commit; and the installer is signed only when
+   it is byte for byte a file of the tag's GitHub Release (its SHA-256 is one of the Release's asset digests, whatever
+   the file is called there):
+   ```bash
+   export GH_REPO=skillLeo/echo-ledger TAG="v$v"
+   commit=$(git rev-parse "$TAG^{commit}")
+   run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/desktop-windows.yml/runs" -f head_sha="$commit" -f status=success \
+     --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .head_branch == env.TAG and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+   gh run download "${run:?no green run of the tag yet}" -n EchoLedger-windows-x64 -D ../release/windows
+   setup=$(find ../release/windows -name "EchoLedger_${v}_x64-setup.exe")
+   sum=$(shasum -a 256 "$setup" | cut -d' ' -f1)
+   if gh release view "$TAG" --json assets --jq '.assets[].digest' | grep -qx "sha256:$sum"; then
+     npx --no-install tauri signer sign --app-version "$v" "$setup"     # writes "$setup.sig"
+   else
+     echo "Not a file of the GitHub Release $TAG: nothing signed." >&2
+   fi
+   ```
+4. **Check every signature as the installed apps will**, before anything goes to the server (from `desktop/`):
+   ```bash
+   node scripts/check-updater-signature.mjs --version "$v" \
+     ../release/mac-arm/release/EchoLedger.app.tar.gz ../release/mac-arm/release/EchoLedger.app.tar.gz.sig \
+     ../release/mac-intel/release/EchoLedger.app.tar.gz ../release/mac-intel/release/EchoLedger.app.tar.gz.sig \
+     "$setup" "$setup.sig"
+   ```
+   One `ok` line per package, or `REFUSED` with why. It checks what every installed app checks: the key is the one
+   in `src-tauri/tauri.conf.json` (key id `FBF4156A0A9B5B35`), the signature is of that very file with its trusted
+   comment intact, and it names `version:$v` (`requireSignedVersion`). A refused signature would be refused by every
+   app, so nothing goes to the server until each line says `ok`.
+5. **Publish on the server.** Copy the files there, then publish the three desktop builds one after the other (Android
+   as in mobile/RELEASE.md):
+   ```bash
+   php artisan echoledger:publish-release "EchoLedger_${v}_x64-setup.exe" --platform=windows --app-version="$v" \
+     --signature="EchoLedger_${v}_x64-setup.exe.sig"
+   php artisan echoledger:publish-release "EchoLedger_${v}_aarch64.dmg" --platform=macos-arm --app-version="$v" \
+     --updater-file=EchoLedger.app.tar.gz --signature=EchoLedger.app.tar.gz.sig     # files of release/mac-arm
+   php artisan echoledger:publish-release "EchoLedger_${v}_x64.dmg" --platform=macos-intel --app-version="$v" \
+     --updater-file=EchoLedger.app.tar.gz --signature=EchoLedger.app.tar.gz.sig     # files of release/mac-intel
+   ```
+   While only some are published, the other apps read "Your server has an update, but not for this computer yet" and
+   stay as they are.
+6. **Check the feed:** the version, the three platforms, each URL on the server's own address, and each URL downloads,
+   then each package against its signature exactly as the feed gives them
+   (`node scripts/check-updater-signature.mjs --manifest "https://<server>/downloads/desktop.json"`):
+   ```bash
+   curl -s "https://<server>/downloads/desktop.json" | jq '{version, platforms: (.platforms | map_values(.url))}'
+   curl -s "https://<server>/downloads/desktop.json" | jq -r '.platforms[].url' | while read -r url; do
+     curl -sI "$url" | head -1
+   done
+   ```
+7. **On a test device with the previous version:** Settings → About → Check for updates, Restart, and the new version
+   starts. Then remove older GitHub Releases.
+
+To see the whole update work without real keys, run "Desktop (update dry run)"
+(`.github/workflows/desktop-update-dryrun.yml`, `scripts/update-dryrun.sh`) on a GitHub macOS runner. It builds N
+and N+1 with throwaway keys, signs N+1 as `scripts/release-mac.sh` does, and serves a feed shaped like the server's on
+localhost. It checks that N finds N+1, verifies, keeps, installs and restarts as N+1, and that a package signed with
+another key, or offered under another version, is refused. It passed every case on 24 Dec 2026 (1.6.0 to 1.6.1).
+
 ## Privacy checklist per release
-- No telemetry/analytics crates (`cargo tree | findstr /i "sentry analytics telemetry"` must be empty).
+- No telemetry or analytics crates (`cargo tree | findstr /i "analytics telemetry"` must be empty). The one exception is
+  `sentry` (error reports, `src/error_reports.rs`, owner's decision of 23 Dec): `cargo tree -e features -i sentry` shows
+  only the features `backtrace`, `contexts`, `panic` and `reqwest`, and a release build gets its DSN only from the
+  repository variable `SENTRY_DSN_DESKTOP` (docs/runbooks/MONITORING.md).
 - Provider keys never in the binary: `strings` the installer for `sk_`, `xi-api-key`, AssemblyAI key formats.
 - Device token lives only in the OS keychain (Windows Credential Manager / macOS Keychain).

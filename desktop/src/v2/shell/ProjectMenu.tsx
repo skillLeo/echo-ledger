@@ -27,10 +27,10 @@ export const projectItems = (ctx: ActionContext) =>
     .map((i) => ({ ...i, shortcut: undefined }));
 
 /** The menu for one project, and what opens it at a point (the pointer) or under an element (the keyboard). */
-export function useProjectMenu(): { openAt: (project: { id: string; name: string; pinned?: boolean }, at: { x: number; y: number }) => void; view: ReactNode } {
+export function useProjectMenu(): { openAt: (project: { id: string; name: string; pinned?: boolean; archived?: boolean }, at: { x: number; y: number }) => void; view: ReactNode } {
   const [open, setOpen] = useState<{ name: string; ctx: ActionContext; at: { x: number; y: number } } | null>(null);
-  const openAt = (project: { id: string; name: string; pinned?: boolean }, at: { x: number; y: number }) => {
-    const ctx: ActionContext = { platform: mac() ? "macos" : "windows", targets: [project.id], state: { pinned: !!project.pinned } };
+  const openAt = (project: { id: string; name: string; pinned?: boolean; archived?: boolean }, at: { x: number; y: number }) => {
+    const ctx: ActionContext = { platform: mac() ? "macos" : "windows", targets: [project.id], state: { pinned: !!project.pinned, archived: !!project.archived } };
     const items = projectItems(ctx);
     // Nothing here can do anything for a project: no menu.
     if (!items.length) return;

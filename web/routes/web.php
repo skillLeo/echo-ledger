@@ -15,6 +15,7 @@ use App\Http\Controllers\Auth\EmailRestoreController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\InvitationController;
 use App\Http\Controllers\Auth\JoinController;
+use App\Http\Controllers\BrowserNotificationsController;
 use App\Http\Controllers\BrowserTimezoneController;
 use App\Http\Controllers\CardCheckoutController;
 use App\Http\Controllers\ConsoleUploadController;
@@ -32,6 +33,7 @@ use App\Http\Controllers\SiteController;
 use App\Http\Controllers\StudentEmailController;
 use App\Http\Controllers\WorkspaceSwitchController;
 use App\Http\Middleware\AccountGate;
+use App\Http\Middleware\ConsoleLanguage;
 use App\Http\Middleware\EnsureConsoleAccess;
 use App\Http\Middleware\EnsureWorkspaceMember;
 use App\Http\Middleware\NoReferrerOnInvites;
@@ -182,6 +184,11 @@ Route::middleware([AuthenticateSession::class, 'throttle:share'])->group(functio
 
 // Request links (v1.5): a public page where anyone with the link sends files (no account), chunked like Upload.
 Route::get('/r/{token}', [RequestLinkPageController::class, 'show'])->middleware('throttle:share')->name('request.show');
+// Since 2.0.0-cc a message page's send token, after the anti-bot check.
+Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.sends');
+// The same 10 an hour per address as a send (they count together); 100 a day per link (RequestSubmissions).
+Route::post('/r/{token}/submissions', [RequestLinkPageController::class, 'submit'])
+    ->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.submissions');
 Route::middleware('throttle:request-upload')->prefix('/r/{token}/files')->name('request.files.')->group(function (): void {
     Route::post('/', [RequestLinkPageController::class, 'store'])->name('store');
     Route::post('/{upload}/chunks/{index}', [RequestLinkPageController::class, 'chunk'])->whereNumber('index')->name('chunk');
@@ -217,6 +224,10 @@ Route::middleware([AuthenticateSession::class, 'throttle:account', NoReferrerOnI
 // A notification of the bell opened (since v1.6.1): marked read, then where it is about. Only the person's own.
 Route::get('/notices/{notification}/open', NoticeOpenController::class)
     ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, 'throttle:account'])->name('notices.open');
+
+// The console page's check for browser notifications (PARITY 95): the person's own items, while they have them on.
+Route::get('/notices/browser', BrowserNotificationsController::class)
+    ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, ConsoleLanguage::class, 'throttle:browser-notify'])->name('notices.browser');
 
 // The browser's time zone, sent once by a console page while the person has none (BrowserTimezone).
 Route::post('/account/timezone', BrowserTimezoneController::class)

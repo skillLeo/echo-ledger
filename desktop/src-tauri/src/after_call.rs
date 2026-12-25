@@ -337,8 +337,9 @@ enum Shown {
 #[derive(Debug, Default)]
 pub struct Surfaces {
     shown: Option<Shown>,
-    /// Recently kept recordings that finished uploading: their server session, for an Undo that raced the upload.
-    uploaded: HashMap<String, (String, Instant)>,
+    /// Recently kept recordings that finished uploading: their server session and the sign-in it was uploaded in, for an
+    /// Undo that raced the upload.
+    uploaded: HashMap<String, (String, crate::owner::SignIn, Instant)>,
     /// Recordings undone while an upload may still be running for them.
     undone: HashSet<String>,
 }
@@ -580,15 +581,16 @@ impl Surfaces {
         held
     }
 
-    /// `id` finished uploading as server session `session`; entries older than [`UNDO_UPLOADED_FOR`] are dropped.
-    pub fn uploaded(&mut self, id: &str, session: &str, now: Instant) {
-        self.uploaded.retain(|_, (_, at)| now.saturating_duration_since(*at) < UNDO_UPLOADED_FOR);
-        self.uploaded.insert(id.to_string(), (session.to_string(), now));
+    /// `id` finished uploading as server session `session` in sign-in `sign_in`; entries older than [`UNDO_UPLOADED_FOR`]
+    /// are dropped.
+    pub fn uploaded(&mut self, id: &str, session: &str, sign_in: crate::owner::SignIn, now: Instant) {
+        self.uploaded.retain(|_, (_, _, at)| now.saturating_duration_since(*at) < UNDO_UPLOADED_FOR);
+        self.uploaded.insert(id.to_string(), (session.to_string(), sign_in, now));
     }
 
-    /// The server session of `id` when it finished uploading a moment ago.
-    pub fn uploaded_session(&self, id: &str, now: Instant) -> Option<String> {
-        self.uploaded.get(id).filter(|(_, at)| now.saturating_duration_since(*at) < UNDO_UPLOADED_FOR).map(|(s, _)| s.clone())
+    /// The server session of `id` and the sign-in it was uploaded in, when it finished uploading a moment ago.
+    pub fn uploaded_session(&self, id: &str, now: Instant) -> Option<(String, crate::owner::SignIn)> {
+        self.uploaded.get(id).filter(|(_, _, at)| now.saturating_duration_since(*at) < UNDO_UPLOADED_FOR).map(|(s, sign_in, _)| (s.clone(), sign_in.clone()))
     }
 
     /// An upload of `id` is to be deleted when it ends (`saved_undo`): its confirmation goes.
@@ -905,8 +907,9 @@ mod tests {
     fn an_upload_that_ends_after_undo_is_reported_once() {
         let mut s = Surfaces::default();
         let t0 = Instant::now();
-        s.uploaded("a", "01SESSION", t0);
-        assert_eq!(s.uploaded_session("a", t0 + Duration::from_secs(5)).as_deref(), Some("01SESSION"));
+        let sign_in = crate::owner::SignIn { number: 3, signed_in: true, owner: None };
+        s.uploaded("a", "01SESSION", sign_in.clone(), t0);
+        assert_eq!(s.uploaded_session("a", t0 + Duration::from_secs(5)), Some(("01SESSION".to_string(), sign_in)), "with the sign-in it went in");
         assert_eq!(s.uploaded_session("a", t0 + UNDO_UPLOADED_FOR), None);
         s.show_done(done("a", CallChoice::Transcribe), t0);
         s.undo("a");

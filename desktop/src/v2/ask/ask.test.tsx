@@ -4,6 +4,7 @@ import MainApp from "../../views/main/MainApp";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import { AskV2, OFFLINE, TRY_AGAIN, askFailureWords, citationValue } from "./AskV2";
+import { CONNECTION_WORDS } from "../../lib/connection";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -66,7 +67,7 @@ describe("Ask v2 (as on the phone)", () => {
   });
 
   it("a failed answer says so in plain words, with Ask again", async () => {
-    fail("client_ask", "Network error: error sending request");
+    fail("client_ask", "EchoLedger couldn't reach the server. Try again in a moment.");
     render(<AskV2 projects={PROJECTS} {...props()} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Your question" }), { target: { value: "When is the delivery?" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
@@ -80,7 +81,8 @@ describe("Ask v2 (as on the phone)", () => {
   });
 
   it("failures: the connection only when offline, the server's own sentence for people, else Try again", () => {
-    expect(askFailureWords("Network error: dns error", true)).toBe(OFFLINE);
+    // The core's sentence for a failed connection (error.rs Connection), whichever went wrong.
+    for (const words of CONNECTION_WORDS) expect(askFailureWords(words, true)).toBe(OFFLINE);
     expect(askFailureWords("This month's AI budget ($5.00) is used up. Raise it in Settings → AI.", false)).toBe(OFFLINE);
     expect(askFailureWords("This month's AI budget ($5.00) is used up. Raise it in Settings → AI.", true)).toBe("This month's AI budget ($5.00) is used up. Raise it in Settings → AI.");
     expect(askFailureWords("AI isn't set up on the server yet. Ask the person who runs the console.", true)).toBe("AI isn't set up on the server yet. Ask the person who runs the console.");
