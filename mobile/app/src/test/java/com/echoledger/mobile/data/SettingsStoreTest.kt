@@ -232,7 +232,8 @@ class SettingsStoreTest : AppTest() {
     fun `clearing the pairing of an unpaired phone is harmless`() = runBlocking {
         store.clearPairing()
         store.clearPairing()
-        assertEquals(AppSettings(), store.current())
+        // Only the sign-in count moves on, at every sign-out: a read begun before it changes nothing after it.
+        assertEquals(AppSettings(signIns = 2), store.current())
     }
 
     // ---- corrupt and foreign data --------------------------------------------------------------------------------------
