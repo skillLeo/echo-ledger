@@ -224,7 +224,7 @@ export class Machine {
    */
   async play({ events = [], mutes = [] } = {}) {
     const { folder, ports, call, paired } = this;
-    const files = { messages: join(folder, 'messages.jsonl'), began: join(folder, 'began.txt'), report: join(folder, 'report.json') };
+    const files = { messages: join(folder, 'messages.jsonl'), late: join(folder, 'late.jsonl'), began: join(folder, 'began.txt'), report: join(folder, 'report.json') };
     const plan = join(folder, 'plan.json');
     writeFileSync(plan, JSON.stringify({
       server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${this.toRelay.port}`, companies: `127.0.0.1:${this.toSoniox.port}`, token: paired.token, project: paired.project, picks: Boolean(call.file),
@@ -240,7 +240,7 @@ export class Machine {
     await playing;
     this.app = undefined;
     if (code !== 0) throw new Error(`the app's core stopped, its last words:\n${readFileSync(this.log('app'), 'utf8').slice(-3000)}`);
-    return { report: JSON.parse(readFileSync(files.report, 'utf8')), messages: readFileSync(files.messages) };
+    return { report: JSON.parse(readFileSync(files.report, 'utf8')), messages: readFileSync(files.messages), late: readFileSync(files.late, 'utf8') };
   }
 
   /** Lets each event happen at its place in the call, counted from the first sample that was said. */
@@ -284,7 +284,14 @@ export class Machine {
     const field = (name) => shown.match(new RegExp(`name="${name}"[^>]*value="([^"]*)"`))?.[1] ?? '';
     const cookie = page.headers.getSetCookie().map((one) => one.split(';')[0]).join('; ');
     const answer = await fetch(base + url, { method: 'POST', redirect: 'manual', headers: { cookie }, body: new URLSearchParams({ answer: 'yes', fingerprint: field('fingerprint'), code: field('code') }) });
-    return { made: made.status, page: page.status, shown, answer: answer.status, headers: Object.fromEntries(page.headers) };
+    const copy = await (await fetch(`${base}${url}/copy`)).text();
+    return { made: made.status, page: page.status, shown, copy, answer: answer.status, headers: Object.fromEntries(page.headers) };
+  }
+
+  /** Which saved agreement is the one of this call, as the app asks for it when the call is over. */
+  async agreementOf(session) {
+    const answer = await fetch(`http://127.0.0.1:${this.ports.server}/api/madad/calls/${session}/agreement`, { headers: { authorization: `Bearer ${this.paired.token}`, accept: 'application/json' } });
+    return { status: answer.status, ...(await answer.json()).data };
   }
 
   async stop() {

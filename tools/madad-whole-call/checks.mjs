@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkCall } from '../madad-pretend-call/check.mjs';
 import { readCall as readMessages } from '../madad-pretend-call/state.mjs';
+import { keptOf, noYesOf } from './agreed.mjs';
 import { lineOf, MODEL } from './call.mjs';
 
 /** The contract's 1.5 s from a line's end to `line.settled`, and what a busy machine may add to a timer. */
@@ -189,7 +190,7 @@ function endOf({ line: { n, ends }, row }) {
 }
 
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
-export function checksOf({ call, bytes, report, server, page, requests, holding, file, folder, secrets, fault = {} }) {
+export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
   const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], happens = [], starts = 1 } = fault;
   const one_ear = [...by_one, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
   const checks = [];
@@ -262,10 +263,12 @@ export function checksOf({ call, bytes, report, server, page, requests, holding,
     add('the private rule stays with us', [!asked && 'the checking model was never asked', holding(call.file.rule.text) && 'it went to a company'].filter(Boolean), `in none of ${asked} questions to the checking model`);
   }
 
-  if (call.deal) {
+  if (call.deal?.yes) {
     add('both sides say yes, and it is saved once', dealOf({ call, times, file, server, report }), `${call.deal.topic}, ${call.deal.shown}, with the green card`);
     add('the client sees it and says yes', pageOf({ call, page, server }), 'the page has the point, and nothing private');
+    add('the same price stands everywhere', keptOf({ call, times, late: after_call, kept, server, page }), 'in the call, in a window opened after it, in the saved agreement, on the page and in its copy');
   }
+  if (call.deal?.no_yes) add('"I will see" is no yes', noYesOf({ call, times, late: after_call, kept, server }), 'no green card, nothing saved, and the price is still only an offer');
 
   // Of our user only what can hurt is heard again: a line with a fact.
   const by_two = said.filter(({ line, row }) => row && !one_ear.includes(line.n) && (line.side === 'them' || row.line?.facts.length));

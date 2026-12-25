@@ -77,6 +77,8 @@ struct Plan {
     tapes: Both<PathBuf>,
     recording: PathBuf,
     messages: PathBuf,
+    /// What a window gets that opens when the call is over.
+    late: PathBuf,
     /// Written when the first sample is said, so that a fault can come at its place in the call.
     began: PathBuf,
     report: PathBuf,
@@ -223,6 +225,8 @@ async fn a_whole_call() {
     door.put(Order::Recorded(None, ended));
     // The desk waits for the last results before it says that the call has ended.
     tokio::time::timeout(Duration::from_secs(20), closed).await.expect("the last message of the call").unwrap();
+    let late = Late(std::fs::File::create(&plan.late).unwrap());
+    door.put(Order::Follow { label: "late".into(), from: None, lines: None, reader: Box::new(late) });
     door.put(Order::Stop);
 
     // The way to the relay ends by itself, within a second. It says in the app's log how much went out and came back.
@@ -637,6 +641,20 @@ impl Window {
         let file = std::fs::File::create(&plan.messages).unwrap();
         let ((began, begins), (closed, waits)) = (oneshot::channel(), oneshot::channel());
         (Self { file, still: Mutex::default(), began: Mutex::new(Some(began)), closed: Mutex::new(Some(closed)) }, begins, waits)
+    }
+}
+
+/// A window that opens when the call is over: what it gets is the record of the call as it is kept.
+struct Late(std::fs::File);
+
+impl Reader for Late {
+    fn is_there(&self) -> bool {
+        true
+    }
+
+    fn give(&self, message: &Message) -> bool {
+        writeln!(&self.0, "{}", message.json).unwrap();
+        true
     }
 }
 
