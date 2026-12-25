@@ -92,7 +92,7 @@ pub fn began(app: &AppHandle, recording: &str) -> bool {
 
 /// `yes.mark` of tokens/words/call.json, in the languages of the call window.
 const MARK: [(&str, &str); 3] =
-    [("en", "You pressed “Everybody said yes”"), ("ar", "ضغطتَ «وافق الجميع»"), ("ur", "آپ نے «سب نے ہاں کہا» دبایا")];
+    [("en", "You pressed “Everybody said yes”"), ("ar", "ضغطتَ «وافق الجميع»"), ("ur", "آپ نے ”سب نے ہاں کہا“ دبایا")];
 
 fn mark(language: &str) -> &'static str {
     MARK.iter().find(|(of, _)| *of == language).unwrap_or(&MARK[0]).1
