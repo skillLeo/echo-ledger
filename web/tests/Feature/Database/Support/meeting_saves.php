@@ -56,6 +56,8 @@ function putBackWhatWasThere(object $test): void
         }
     }
     DB::statement('set session foreign_key_checks = 1');
+    // RefreshDatabase builds all tables again for the next test when it finds no transaction open here.
+    DB::beginTransaction();
 }
 
 /**

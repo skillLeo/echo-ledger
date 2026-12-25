@@ -28,9 +28,10 @@ stops an out-of-date save but the rules below.
 Two requests that lock the same rows in a different order stop each other (a deadlock). Lock from the top down and leave
 out what you do not need:
 
-1. what is used once: a pairing or sign-in code, a card licence, a request link
+1. what is used once: a pairing or sign-in code, a card licence, a request link and what was sent through it
+   (`request_submissions`)
 2. the workspace, then its members' roles and its invitations
-3. the person (`users`)
+3. the person (`users`), then their label lists (`label_lists`)
 4. a token the person was given: a practice's speech grants, then a streaming grant
 5. the transcript, then its recording's session; a call (`assist_sessions`); a project's file that is only quoted
 6. the project (`clients`)
@@ -41,7 +42,8 @@ its workspace. So whoever writes there while holding a token locks the person be
 another project locks the recording and then, through the key, the project: never take a project before its recordings.
 
 Deleting a project is the one place that reaches files and facts after the project's row (the database deletes them with
-it). It holds the workspace first. So hold the workspace too (`sharedLock()` is enough) where you lock a file or a fact
+it, and takes the project off its request links and submissions: those are locked first of all). It holds the workspace
+before the project. So hold the workspace too (`sharedLock()` is enough) where you lock a file or a fact
 before its project.
 
 Several rows of one kind are locked in one query. Where two places still take them one after the other, pass

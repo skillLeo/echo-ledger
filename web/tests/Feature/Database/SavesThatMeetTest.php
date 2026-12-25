@@ -367,8 +367,10 @@ describe('a run somebody else went on with', function () {
 
     it('is started again once when its message and the hourly check bring the same words in Hindi letters', function () {
         [$message, $check] = [($this->read)(), ($this->read)()];
-        app(TranscriptStore::class)->complete($message, ($this->said)('नमस्ते आप कैसे हैं'));
-        app(TranscriptStore::class)->complete($check, ($this->said)('नमस्ते आप कैसे हैं'));
+        // Long enough to be judged (ScriptCheck::MIN_LETTERS).
+        $words = ($this->said)(str_repeat('नमस्ते आप कैसे हैं ', 4));
+        app(TranscriptStore::class)->complete($message, $words);
+        app(TranscriptStore::class)->complete($check, $words);
 
         Queue::assertPushed(TranscribeFinalJob::class, 1);
         expect(($this->read)()->only(['status', 'provider_job_id']))->toBe(['status' => TranscriptStatus::Pending, 'provider_job_id' => null])
