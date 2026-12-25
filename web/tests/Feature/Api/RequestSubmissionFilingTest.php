@@ -8,6 +8,7 @@ use App\Jobs\FileRequestSubmissionJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\Plan;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\ClientAi\ClientWorkspace;
@@ -146,4 +147,27 @@ it('names the message\'s file safely from the sender\'s words', function () {
     expect(RequestSubmissionFiling::messageName(null))->toBe('Message.txt')
         ->and(RequestSubmissionFiling::messageName("a\u{202E}b\\c/d\ne"))->toBe('Message from a b c d e.txt')
         ->and(mb_strlen(RequestSubmissionFiling::messageName(str_repeat('ب', 300))))->toBe(100);
+});
+
+it('files a held document at the storage limit, as its bytes are counted already, but takes no room for new bytes', function () {
+    filingLink($this, true);
+    $doc = str_repeat('Scope of work. ', 200);
+    $id = filingUpload($this, $doc, 'scope.txt');
+    app('auth')->forgetGuards();
+    $sid = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => $this->sendToken])->postJson($this->path.'/submissions', [
+        'message_html' => '<p>Signed.</p>', 'sender_name' => 'Ahmed', 'upload_ids' => [$id],
+    ])->assertCreated()->json('data.id');
+    // Exactly full with the held document: filing it moves its bytes, the message's file would be new ones.
+    Plan::personal()->update(['storage_bytes' => strlen($doc)]);
+    app(StorageMeter::class)->refresh($this->device->user_id);
+
+    filingRun($submission = RequestSubmission::acrossPeople()->findOrFail($sid));
+    expect(RequestUpload::query()->findOrFail($id)->client_file_id)->not->toBeNull()
+        ->and(ClientFile::query()->withoutGlobalScopes()->where('client_id', $this->project->id)->pluck('name')->all())->toBe(['scope.txt'])
+        ->and($submission->fresh()->message_file_id)->toBeNull();
+
+    // With room for the message's few bytes, it is filed too.
+    Plan::personal()->update(['storage_bytes' => strlen($doc) + 500]);
+    filingRun($submission);
+    expect($submission->fresh()->message_file_id)->not->toBeNull();
 });
