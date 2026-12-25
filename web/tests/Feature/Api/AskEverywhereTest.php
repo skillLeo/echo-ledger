@@ -379,7 +379,7 @@ it('reads a heavy account\'s transcripts ten at a time, only the columns it sear
     // Three batches of 10, each only the columns the search uses, never the text or meta of the rows.
     // The check of the answer's numbers reads one more thing of the recordings it was made from: their language.
     expect($reads)->toHaveCount(4)
-        ->and(array_pop($reads)->sql)->toStartWith('select distinct "language" from "transcripts"')
+        ->and(plainSql(array_pop($reads)->sql))->toStartWith('select distinct language from transcripts')
         ->and(array_map(fn (QueryExecuted $q): int => count(array_filter($q->bindings, fn ($b): bool => in_array($b, $ids, true))), $reads))->toBe([10, 10, 10]);
     foreach ($reads as $read) {
         expect(plainSql($read->sql))->toStartWith('select id, capture_session_id, kind, status, segments from transcripts');
