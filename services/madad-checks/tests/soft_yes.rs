@@ -164,11 +164,17 @@ fn quiet_while_the_checks_do_not_speak() {
 fn a_line_longer_than_anybody_speaks_is_quiet_and_asks_no_model() {
     let mut checks = asked_for_the_payment();
     let long = |times: usize| format!("{}the app is 4000 riyals, inshallah.", "and we will see ".repeat(times));
-    for (id, text) in [("them-3", long(400)), ("them-4", "5, ".repeat(101) + "and the app, inshallah.")] {
-        let (step, out) = checks.line(&line(id, 8_000, &text));
-        assert!(step == Step::Quiet && out.is_empty(), "{id}");
+    let many = line("them-4", 8_000, &("5 riyals. ".repeat(101) + "And the app, inshallah."));
+    assert!(many.facts.len() > 100, "{} facts", many.facts.len());
+    for too_long in [line("them-3", 8_000, &long(400)), many] {
+        let (step, out) = checks.line(&too_long);
+        assert!(step == Step::Quiet && out.is_empty(), "{}", too_long.id);
     }
     assert_eq!(asks(&hear(&mut checks, &line("them-5", 16_000, &long(20)))), ["t-app"], "a long one that somebody can say");
+    // It grew after it was finished: what it brought goes.
+    let mut longer = line("them-5", 16_000, &long(400));
+    longer.rev = 2;
+    assert_eq!(hear(&mut checks, &longer), [gone("them-5")]);
 }
 
 #[test]

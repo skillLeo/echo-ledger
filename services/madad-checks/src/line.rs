@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
 use madad_core::key_facts::{LANGS, guess_lang, language};
-use madad_core::text::{Token, tokens, utf16_offset};
+use madad_core::text::{Token, tokens};
 use madad_record::record::{Fact, Line, Proof, Side, State};
 use serde_json::Value;
 
@@ -83,24 +83,28 @@ fn bytes(line: &Line, words: usize) -> usize {
 
 impl Seen {
     pub fn new(line: &Line) -> Self {
+        let mut line = line.clone();
+        (line.translation, line.heard, line.ear2) = (None, None, None);
+        line.facts.iter_mut().for_each(|fact| fact.readings.clear());
+        // Such a line is not even cut into words. It keeps its place, empty and as if it was still moving: what an earlier version
+        // of it brought is taken back.
+        if line.shown.text.len() > MOST_BYTES || line.facts.len() > MOST_FACTS {
+            (line.shown.text, line.facts, line.state) = (String::new(), Vec::new(), State::Moving);
+        }
         let text = &line.shown.text;
         let lang = line.lang.as_deref().map_or_else(|| guess_lang(text), language);
         let lang = LANGS.into_iter().find(|known| *known == lang).unwrap_or("en");
         let words = tokens(text, lang);
-        let units: Vec<Range<usize>> = {
-            // Places count UTF-16 units, words count characters. Nearly every text has only letters that are one of both.
-            let is_same = text.chars().all(|c| c.len_utf16() == 1);
-            let unit = |chars: usize| if is_same { chars } else { utf16_offset(text, chars) };
-            words.iter().map(|word| unit(word.start)..unit(word.end)).collect()
-        };
+        // Places count UTF-16 units, words count characters: how many units stand before each character, and before the end.
+        let units: Vec<usize> = std::iter::once(0).chain(text.chars().scan(0, |units, c| {
+            *units += c.len_utf16();
+            Some(*units)
+        })).collect();
         let place = |fact: &Fact| {
             let [from, to] = fact.in_shown;
-            let first = units.iter().position(|word| word.end > from).unwrap_or(units.len());
-            first..units.iter().rposition(|word| word.start < to).map_or(first, |last| (last + 1).max(first))
+            let first = words.iter().position(|word| units[word.end] > from).unwrap_or(words.len());
+            first..words.iter().rposition(|word| units[word.start] < to).map_or(first, |last| (last + 1).max(first))
         };
-        let mut line = line.clone();
-        (line.translation, line.heard, line.ear2) = (None, None, None);
-        line.facts.iter_mut().for_each(|fact| fact.readings.clear());
         Seen {
             bytes: bytes(&line, words.len()),
             lang,
@@ -119,10 +123,9 @@ impl Seen {
         }
     }
 
-    /// Finished, from one of the two sides, no loudspeaker, and not longer than anybody speaks.
+    /// Finished, from one of the two sides, and no loudspeaker.
     pub fn is_spoken(&self) -> bool {
-        let is_too_long = self.line.shown.text.len() > MOST_BYTES || self.line.facts.len() > MOST_FACTS;
-        !is_too_long && matches!(self.line.side, Side::Me | Side::Them) && !self.line.echo && !matches!(self.line.state, State::Moving | State::Unknown)
+        matches!(self.line.side, Side::Me | Side::Them) && !self.line.echo && !matches!(self.line.state, State::Moving | State::Unknown)
     }
 
     /// It may be used: every "not" and every "yes" in it is clear, and of its values at least one. Beside a value in doubt another

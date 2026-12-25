@@ -268,8 +268,12 @@ impl Checks {
         if line.state == State::Moving {
             return None;
         }
+        let at = self.known.position(&line.id);
+        if at.is_some_and(|at| line.rev <= self.known.lines[at].line.rev) {
+            return None;
+        }
         let mut seen = Seen::new(line);
-        let Some(at) = self.known.position(&line.id) else {
+        let Some(at) = at else {
             if self.known.is_too_old(&seen) {
                 return None;
             }
@@ -278,9 +282,6 @@ impl Checks {
             return self.make_room(at, out);
         };
         let old = &self.known.lines[at];
-        if line.rev <= old.line.rev {
-            return None;
-        }
         let is_same = old.hash == seen.hash;
         // The same words have the same facts.
         let is_clear = |fact: &Fact| fact.state == State::Clear;
