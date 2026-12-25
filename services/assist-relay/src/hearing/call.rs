@@ -32,6 +32,7 @@ use super::wire::{Frame, Lost, Wire};
 use crate::auth::LEEWAY_SECS;
 use crate::checks::pack::{Brought, Whose};
 use crate::checks::run::{CallChecks, Say};
+use crate::checks::used::NO_MORE_ANSWERS;
 use crate::config::{CallsConfig, RelayConfig};
 use crate::session::close;
 use crate::time::unix_now;
@@ -593,6 +594,17 @@ impl Call {
     async fn go_on_checking(&mut self) {
         if let Some(pack) = self.checks.wants_pack(Instant::now()) {
             self.file.ask(pack);
+        }
+        if self.wire.is_some() && self.checks.tells_no_money() {
+            let (call, message) = (self.record.as_deref(), NO_MORE_ANSWERS);
+            let (state, code) = ("on", "no_more_answers");
+            let reply = Reply::Checks {
+                call,
+                state,
+                code,
+                message,
+            };
+            self.send(reply.text()).await;
         }
         if self.wire.is_some()
             && let Some(can_write) = self.checks.sentences_changed()

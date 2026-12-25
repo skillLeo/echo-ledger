@@ -228,7 +228,10 @@ impl Pass {
 
     /// It left. `is_busy`: the company answered "too many".
     pub(crate) fn answered(self, is_busy: bool) {
-        self.over(true, is_busy.then_some(EngineError::RateLimited { retry_after: None }));
+        self.over(
+            true,
+            is_busy.then_some(EngineError::RateLimited { retry_after: None }),
+        );
     }
 
     /// There is an answer. When the question never left, the company knows nothing of it; and one that is busy is left alone

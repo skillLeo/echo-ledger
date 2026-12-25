@@ -11,11 +11,14 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use assist_relay::checks::used::NO_MORE_ANSWERS;
 use assist_relay::config::Secret;
 use assist_relay::hearing::Until;
 use assist_relay::hearing::ticket::CallClaims;
-use checks::{A_MOMENT, KEY, World, cards, james, pack, price, said, say_price, state, total_of, with_file};
-use hearing::{App, number, signed, ticket};
+use assist_relay::internal::ENGINE_ROWS_PATH;
+use axum::http::Method;
+use checks::{A_MOMENT, KEY, World, cards, james, pack, price, said, say_price, state, switches, total_of, with_file};
+use hearing::{App, Says, Server, number, signed, ticket};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
 use tokio::time::{Instant, sleep};
@@ -261,12 +264,68 @@ async fn a_call_never_asks_more_than_its_money_and_its_limits_let_it() {
     let world = World::simple().await;
     world.switch(|rows| rows["asks"]["first_look"]["most_asks"] = json!(3));
     let mut app = world.call(&james()).await;
+    let mut told = Vec::new();
     for n in 1..=6 {
         say_price(&mut app, n, 7_000 + n * 10).await;
-        app.stay(Duration::from_millis(60)).await;
+        told.extend(app.stay(Duration::from_millis(60)).await.into_iter().filter(|message| message["type"] == "checks"));
     }
     assert_eq!(world.model.times(), 3);
+    // Our user hears it once, and the rules go on without a model.
+    assert_eq!(told.iter().map(|told| (told["state"].clone(), told["code"].clone(), told["message"].clone())).collect::<Vec<_>>(), [(json!("on"), json!("no_more_answers"), json!(NO_MORE_ANSWERS))]);
     assert!(world.bills.0.lock().unwrap().iter().all(|bill| bill.call == "c-1" && bill.kind == "first_look" && bill.how == "measured"));
+}
+
+/// The connection breaks, the call is over in the relay, and then the app comes back to it.
+#[tokio::test]
+async fn a_call_that_comes_back_does_not_begin_to_count_again() {
+    let world = World::simple().await;
+    world.switch(|rows| rows["asks"]["first_look"]["most_asks"] = json!(2));
+    let mut app = world.call(&james()).await;
+    for n in 1..=2 {
+        say_price(&mut app, n, 7_000 + n * 10).await;
+        app.stay(A_MOMENT).await;
+    }
+    assert_eq!(world.model.times(), 2);
+    drop(app);
+    // The relay sees that nobody is there. Then more time goes by than it waits for the app.
+    sleep(Duration::from_millis(200)).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(world.relay.config.get().calls.wait_secs + 1)).await;
+    tokio::time::resume();
+    sleep(Duration::from_millis(200)).await;
+    let mut app = world.call(&number(2, james())).await;
+    app.at_ms = 60_000;
+    say_price(&mut app, 31, 7_500).await;
+    assert_eq!(cards(&app.stay(A_MOMENT).await).iter().map(said).collect::<Vec<_>>(), [Some(7_500)], "the code alone has a card for it");
+    assert_eq!(world.model.times(), 2, "both questions of this call were sent before");
+}
+
+/// A switch that an admin turned off while the server is away may not stay on for ever: 15 minutes without an answer, and
+/// nothing is asked any more.
+#[tokio::test]
+async fn a_server_that_is_silent_for_long_switches_the_questions_off() {
+    let world = World::simple().await;
+    let server = Server::at(Method::GET, ENGINE_ROWS_PATH);
+    let mut rows = switches();
+    with_writer(&mut rows);
+    server.says(Says::Answer(rows));
+    world.relay.calls.fetch_engine_rows(server.start().await);
+    server.is_asked(1).await;
+    sleep(Duration::from_millis(300)).await;
+    let sentences = async |call: &str| {
+        let mut app = world.relay.open(&CallClaims { sid: call.into(), ..james() }).await.expect("a place");
+        app.next().await["sentences"].clone()
+    };
+    assert_eq!(sentences("c-1").await, Value::Null, "missing means on");
+    server.says(Says::Fault);
+    server.after(Duration::from_secs(13 * 60)).await;
+    assert_eq!(sentences("c-2").await, Value::Null, "a short break changes nothing");
+    server.after(Duration::from_secs(2 * 60)).await;
+    assert_eq!(sentences("c-3").await, "off");
+    let mut app = world.call(&CallClaims { sid: "c-4".into(), ..james() }).await;
+    say_price(&mut app, 1, 7_000).await;
+    assert_eq!(cards(&app.stay(A_MOMENT).await).len(), 1, "the code alone");
+    assert_eq!(world.model.times(), 0);
 }
 
 // ---- whether somebody can write a sentence

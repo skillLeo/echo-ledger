@@ -39,7 +39,7 @@ async fn pick(app: &mut App<DuplexStream>, n: u64, file_id: &str) {
 }
 
 /// Four questions to the model and one pack are on their way, at another place each time, and then the other file is opened.
-/// Gives the number of cards that came for the new one.
+/// Gives how often a card came for the new one.
 async fn eight_changes(run: u64) -> usize {
     let world = World::with(|_| total_of("t-website")).await;
     world.model.takes_ms.store(30 + run, Ordering::SeqCst);
@@ -77,16 +77,22 @@ async fn eight_changes(run: u64) -> usize {
         }
         // From here on the relay knows. What comes now was made for the new choice, or it is only the end of a card.
         let mut came = app.stay(Duration::from_millis(110)).await;
-        line += 1;
-        app.at_ms = u64::from(line) * 2_000 + 1_000;
-        say_price(&mut app, line, wrong).await;
-        came.extend(app.stay(A_MOMENT).await);
+        // They say the price that is wrong for the new file. On a busy machine its pack may still be on its way: they say it again.
+        for more in 0..20 {
+            line += 1;
+            app.at_ms = u64::from(line) * 2_000 + 1_000;
+            say_price(&mut app, line, wrong + 10 * more).await;
+            came.extend(app.stay(A_MOMENT).await);
+            if cards(&came).iter().any(Value::is_object) {
+                right += 1;
+                break;
+            }
+        }
         for message in &came {
             assert!(!is_foreign(&message.to_string(), n), "run {run}, choice {n}: {message}");
         }
-        let new: Vec<Value> = cards(&came).into_iter().filter(Value::is_object).collect();
-        assert!(new.iter().all(|card| card["file_id"] == file_id && said(card) == Some(u64::from(wrong))), "run {run}, choice {n}: {new:?}");
-        right += new.len();
+        let is_new = |card: &Value| card["file_id"] == file_id && said(card).is_some_and(|said| (wrong..wrong + 200).contains(&u32::try_from(said).unwrap()));
+        assert!(cards(&came).iter().filter(|card| card.is_object()).all(is_new), "run {run}, choice {n}: {came:?}");
     }
     // A question has one file in it: that of the moment it was made.
     for body in world.model.asked.lock().unwrap().iter() {
@@ -105,8 +111,8 @@ async fn two_hundred_changes_with_five_requests_on_their_way_bring_nothing_of_th
     for run in runs {
         right += run.await.expect("a call");
     }
-    println!("{right} cards of the new file after 200 changes, none of an old one");
-    assert!(right >= 180, "the checks went on for the new file: {right}");
+    println!("200 changes: nothing of an old file, and {right} times a card of the new one");
+    assert_eq!(right, 200, "the checks go on for the new file");
 }
 
 /// Our user picked the wrong person and puts it right at once: the right file is there without a wait.

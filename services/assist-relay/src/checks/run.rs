@@ -33,7 +33,7 @@ use tokio::time::Instant;
 
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
 use super::pack::{self, Brought, Whose};
-use super::used::{Asks, COMPANY, Door, Kinds};
+use super::used::{Asks, COMPANY, Door, Kind, Kinds};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -43,9 +43,7 @@ use crate::provider::anthropic;
 /// The newest ends of cards that a new connection is told again.
 const MOST_GONE: usize = 64;
 /// The kinds of question that write something our user can say, or answer what they ask.
-const WRITERS: [&str; 3] = ["sentence", "short_reply", "answer"];
-/// A US cent in millionths of a dollar.
-const CENT: u64 = 10_000;
+const WRITERS: [Kind; 3] = [Kind::Sentence, Kind::ShortReply, Kind::Answer];
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
 const PACK_EVERY: Duration = Duration::from_secs(2);
 /// A file that was just opened does not wait for that, for so many of them in a row.
@@ -480,10 +478,16 @@ impl CallChecks {
             return false;
         }
         let asks = self.kit.asks.get();
-        WRITERS.iter().any(|kind| {
-            let (sent, micros) = self.kinds.used(kind);
-            asks.get(*kind).is_some_and(|row| !row.models.is_empty() && sent < row.most_asks && micros < row.most_cents.saturating_mul(CENT))
+        WRITERS.into_iter().any(|kind| {
+            let Some(row) = asks.get(kind.name()) else { return false };
+            let (sent, _) = self.kinds.used(kind);
+            sent < row.most_asks && row.models.iter().any(|model| self.door.closed(kind, model).is_none())
         })
+    }
+
+    /// `true` once in a call: a question to a model found no money. The rules go on without one.
+    pub fn tells_no_money(&self) -> bool {
+        self.door.tells_no_money()
     }
 
     /// For the first message of a connection: whether somebody can write a sentence.
@@ -558,7 +562,10 @@ fn text(data: &str, at: &str) -> Option<String> {
 mod tests {
     use serde_json::json;
 
+    use super::super::look::MODEL;
+    use super::super::used::{Asker, Question};
     use super::*;
+    use crate::provider::Usage;
 
     fn whose() -> Whose {
         Whose { call: "c-1".into(), person: "31".into(), workspace: "12".into() }
@@ -692,24 +699,36 @@ mod tests {
         assert!(checks.to_say().is_none());
     }
 
-    #[test]
-    fn nobody_writes_once_the_kinds_that_write_have_used_what_one_call_may_use() {
-        let model = "claude-opus-5-5";
+    /// The checks of a call whose sentences have these limits, a way to ask for one, and a sentence of about a cent.
+    fn with_writer(most_asks: u32, most_cents: u64) -> (CallChecks, Asker, Question) {
         let kit = Arc::new(Kit::new(Arc::new(Shared::new(RelayConfig::built_in()))));
         kit.take_key(Some(Secret::new("made-up-key-of-the-checks")));
-        let writer = json!({"models": [model], "timeout_ms": 1_500, "most_asks": 2, "most_cents": 10});
         let rows = json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
-                          "asks": {"sentence": writer}});
+                          "asks": {"sentence": {"models": [MODEL], "timeout_ms": 1_500, "most_asks": most_asks, "most_cents": most_cents}}});
         kit.take_rows(&serde_json::from_value(rows).expect("rows"));
+        let (books, now) = (kit.look.books(), Instant::now());
+        let most = Usage { input_tokens: 10_000, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: 0 };
         let mut checks = CallChecks::new(kit, whose(), Money::of(50), Kinds::default());
         assert_eq!(checks.sentences_changed(), Some(false), "no ticket allows it yet");
         checks.allow_sentences(true);
         assert_eq!(checks.sentences_changed(), Some(true));
+        let asker = Asker::new(checks.door.clone(), books, "c-1", now);
+        (checks, asker, Question { kind: Kind::Sentence, model: MODEL, language: "en", most, guess: most, until: now + Duration::from_secs(9) })
+    }
 
-        checks.door.open("sentence", model, 20_000).expect("the first").settle(15_000, false);
+    #[tokio::test]
+    async fn nobody_writes_once_the_kinds_that_write_have_used_what_one_call_may_use() {
+        let (mut checks, asker, sentence) = with_writer(2, 10);
+        asker.open(sentence).expect("the first").sent().answered(None);
         assert_eq!(checks.sentences_changed(), None);
-        checks.door.open("sentence", model, 20_000).expect("the second").settle(15_000, false);
+        asker.open(sentence).expect("the second").sent().answered(None);
         assert_eq!(checks.sentences_changed(), Some(false), "both questions of this call were sent");
         assert_eq!(checks.sentences_changed(), None);
+
+        // The next one may cost more than is left for sentences.
+        let (mut checks, asker, sentence) = with_writer(99, 1);
+        let dear = Question { most: Usage { input_tokens: 1_000_000, ..sentence.most }, ..sentence };
+        assert!(asker.open(dear).is_err());
+        assert_eq!((checks.sentences_changed(), checks.tells_no_money(), checks.tells_no_money()), (Some(false), true, false));
     }
 }

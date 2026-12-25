@@ -12,7 +12,7 @@ use assist_relay::budget::cost_micros;
 use assist_relay::checks::look::{
     AT_ONCE, CostLine, Costs, FAULTS_IN_A_ROW, FirstLook, IN_TIME, KEEP_AFTER, KEEP_MOST, LogCosts, LookCounts, Looks, MODEL, PAUSE, WhyNot, form,
 };
-use assist_relay::checks::used::{Asks, COMPANY, Door, Kinds};
+use assist_relay::checks::used::{Asks, COMPANY, Door, Kind, Kinds};
 use assist_relay::config::{MockLatency, RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::room::{Rooms, Share};
@@ -328,7 +328,11 @@ impl Call {
     }
 
     fn of(look: Arc<FirstLook>, purse: Arc<Purse>) -> Call {
-        Call { checks: open_call(), looks: Looks::new(look, wide_open(), "c_1", Instant::now()), purse }
+        Call::behind(wide_open(), look, purse)
+    }
+
+    fn behind(door: Door, look: Arc<FirstLook>, purse: Arc<Purse>) -> Call {
+        Call { checks: open_call(), looks: Looks::new(look, door, "c_1", Instant::now()), purse }
     }
 
     /// A line that needs the first look. It waits only when somebody was asked.
@@ -1085,6 +1089,40 @@ async fn a_file_that_is_closed_or_cannot_be_kept_is_let_go() {
 }
 
 // ---- many calls
+
+// ---- when it may not be asked
+
+#[tokio::test]
+async fn without_money_or_the_switch_nobody_is_asked_and_the_checks_go_on() {
+    let claude = Claude::start(|_| total_of("t-website")).await;
+    let limits = |asks: u32, cents: u64| json!({"timeout_ms": 1_200, "most_asks": asks, "most_cents": cents});
+    let off = Door::new(Arc::new(Shared::new(Asks::new())), Arc::default(), Money::of(50), Kinds::default());
+    for (door, why, is_told) in [
+        // Without any money the call has said that all of its checks are used up. That is more than this.
+        (door(Money::of(0), limits(9, 9)), WhyNot::NoMoney, false),
+        (door(Money::of(50), limits(0, 9)), WhyNot::NoMoney, true),
+        (door(Money::of(50), limits(9, 0)), WhyNot::NoMoney, true),
+        (off, WhyNot::Off, false),
+    ] {
+        let purse = Arc::new(Purse::default());
+        let look = look_of(&claude, Arc::new(Shared::new(Some(Secret::new(KEY)))), purse.clone());
+        let mut call = Call::behind(door.clone(), look, purse.clone());
+        // More than the faults after which a company is left alone: this is no fault of it.
+        for n in 1..=FAULTS_IN_A_ROW + 1 {
+            let id = asked(call.checks.line(&price(n, 4_000 + n)).0);
+            call.looks.ask(&mut call.checks, &id);
+            if call.waits(&id) {
+                assert_eq!(call.next().await.0, Some(why));
+            }
+            assert!(!call.waits(&id), "the line goes on without a model");
+        }
+        let counts = call.looks.counts();
+        assert_eq!((counts.no_money + counts.off, counts.paused, counts.sent), (FAULTS_IN_A_ROW + 1, 0, 0), "{why:?}");
+        assert_eq!((purse.lines().len(), door.closed(Kind::FirstLook, MODEL)), (0, Some(why)));
+        assert_eq!((door.tells_no_money(), door.tells_no_money()), (is_told, false), "once in a call");
+    }
+    assert_eq!(claude.times(), 0);
+}
 
 /// The live answers of the relay beside 200 calls with a first look every two seconds, about twenty times as many as people
 /// speak. The same limit as in speed_gate.rs.
