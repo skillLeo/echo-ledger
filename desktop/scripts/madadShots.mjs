@@ -128,4 +128,4 @@ try {
   await server.close();
 }
 await writeFile(join(out, "measures.json"), JSON.stringify(report, null, 2));
-for (const r of report) console.log(`${r.picture}: ${r.rows} rows measured, ${r.collisions.length} reach a neighbour${r.collisions.length ? ` (${r.collisions.map((c) => `${c.lang} ${c.kind} ${Math.max(c.intoAbove ?? 0, c.intoBelow ?? 0)} px`).join(", ")})` : ""}, ${r.errors.length} errors${r.errors.length ? ` (${r.errors[0]})` : ""}`);
+for (const r of report) console.log(`${r.picture}: ${r.rows || (r.picture.includes(themes[0]) ? "NO" : "the same")} rows measured, ${r.collisions.length} reach a neighbour${r.collisions.length ? ` (${r.collisions.map((c) => `${c.lang} ${c.kind} ${Math.max(c.intoAbove ?? 0, c.intoBelow ?? 0)} px`).join(", ")})` : ""}, ${r.errors.length} errors${r.errors.length ? ` (${r.errors[0]})` : ""}`);

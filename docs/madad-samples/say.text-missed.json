@@ -7,6 +7,7 @@
   "data": {
     "id": "say-19",
     "purpose": "missed",
+    "command_id": "k-96",
     "lang": "ar",
     "why": {"line_id": "them-236"},
     "points": [
