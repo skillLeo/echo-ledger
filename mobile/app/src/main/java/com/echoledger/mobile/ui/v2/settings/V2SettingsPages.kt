@@ -33,6 +33,7 @@ import com.echoledger.mobile.core.Activity
 import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.notify.Notifications
+import com.echoledger.mobile.ui.manualPayments
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
@@ -271,6 +272,14 @@ internal fun quietTime(typed: String): String {
     return if (t.length == 4 && t.all(Char::isDigit)) t.substring(0, 2) + ":" + t.substring(2) else t.take(HHMM)
 }
 
+/** Plan & payments' name and line; the Google Play build sells nothing, so there they speak of the plan only. */
+private fun planKindWords(): Pair<Int, Int> =
+    if (manualPayments) {
+        R.string.v2_ntf_plan_payments to R.string.v2_ntf_plan_payments_help
+    } else {
+        R.string.v2_ntf_plan to R.string.v2_ntf_plan_help
+    }
+
 /** A kind of notification's name and line, in the screen's language. */
 private fun kindWords(category: NotifyCategory): Pair<Int, Int> = when (category) {
     NotifyCategory.RECORDING -> R.string.v2_ntf_recording to R.string.v2_ntf_recording_help
@@ -281,7 +290,7 @@ private fun kindWords(category: NotifyCategory): Pair<Int, Int> = when (category
     NotifyCategory.SHARING -> R.string.v2_ntf_sharing to R.string.v2_ntf_sharing_help
     NotifyCategory.ACCOUNT -> R.string.v2_ntf_account to R.string.v2_ntf_account_help
     NotifyCategory.USAGE -> R.string.v2_ntf_usage to R.string.v2_ntf_usage_help
-    NotifyCategory.PLAN_PAYMENTS -> R.string.v2_ntf_plan_payments to R.string.v2_ntf_plan_payments_help
+    NotifyCategory.PLAN_PAYMENTS -> planKindWords()
     NotifyCategory.STORAGE -> R.string.v2_ntf_storage to R.string.v2_ntf_storage_help
     NotifyCategory.LIVE_TRANSLATE -> R.string.v2_ntf_live_translate to R.string.v2_ntf_live_translate_help
     NotifyCategory.UPDATES -> R.string.v2_ntf_updates to R.string.v2_ntf_updates_help

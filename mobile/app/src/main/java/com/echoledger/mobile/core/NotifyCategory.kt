@@ -137,6 +137,10 @@ enum class NotifyCategory(
 
     enum class Level { LOW, DEFAULT, HIGH }
 
+    /** The kind's name and line in English. Without [payments] (the Google Play build) Plan & payments is about the plan only. */
+    fun words(payments: Boolean): Pair<String, String> =
+        if (this == PLAN_PAYMENTS && !payments) "Plan" to "Changes to your plan and when it ends" else title to description
+
     companion object {
         /** The Android channel of the question after a call (part of Recording; it pops up but never makes a sound). */
         const val AFTER_CALL_CHANNEL = "decisions_headsup"

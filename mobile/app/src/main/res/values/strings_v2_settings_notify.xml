@@ -33,6 +33,8 @@
     <string name="v2_ntf_usage_help">Close to or at the monthly limit</string>
     <string name="v2_ntf_plan_payments">Plan &amp; payments</string>
     <string name="v2_ntf_plan_payments_help">Your plan request, payment checks and your plan ending</string>
+    <string name="v2_ntf_plan">Plan</string>
+    <string name="v2_ntf_plan_help">Changes to your plan and when it ends</string>
     <string name="v2_ntf_live_translate">Live Translate</string>
     <string name="v2_ntf_live_translate_help">Live Translate is running</string>
     <string name="v2_ntf_updates">App updates</string>

@@ -135,6 +135,10 @@
     <string name="c_plan_payments_d">Your plan request, payment checks and your plan ending</string>
     <string name="c_plan_payments_t">Checking your payment</string>
     <string name="c_plan_payments_b">This is how a payment update looks. Nothing was sent.</string>
+    <string name="c_plan">Plan</string>
+    <string name="c_plan_d">Changes to your plan and when it ends</string>
+    <string name="c_plan_t">Your plan ends soon</string>
+    <string name="c_plan_b">This is how a plan update looks. Nothing was sent.</string>
     <string name="c_live_translate">Live Translate</string>
     <string name="c_live_translate_d">Live Translate is running</string>
     <string name="c_live_translate_t">Live Translate</string>

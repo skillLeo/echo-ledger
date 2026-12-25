@@ -54,4 +54,13 @@ class NotifyCategoryTest {
         assertFalse(allowed(NotifyCategory.SHARING, off = listOf("sharing"), at = 12 * 60))
         assertFalse("switched off even if critical", allowed(NotifyCategory.READINESS, off = listOf("readiness")))
     }
+
+    @Test
+    fun `without payments, Plan & payments is about the plan only and nothing else changes`() {
+        for (c in NotifyCategory.entries) {
+            assertEquals(c.title to c.description, c.words(payments = true))
+            if (c != NotifyCategory.PLAN_PAYMENTS) assertEquals(c.title to c.description, c.words(payments = false))
+        }
+        assertEquals("Plan" to "Changes to your plan and when it ends", NotifyCategory.PLAN_PAYMENTS.words(payments = false))
+    }
 }
