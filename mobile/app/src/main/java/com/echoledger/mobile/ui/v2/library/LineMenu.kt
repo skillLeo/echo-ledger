@@ -85,7 +85,9 @@ fun SpeakersSheet(
     onSave: (names: Map<String, String>, rememberForProject: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var draft by remember(labels, names != null) { mutableStateOf(labels.associateWith { names?.get(it).orEmpty() }) }
+    // The names the fields were filled with: one changed on another device since then was not changed here.
+    val filled = remember(labels, names != null) { labels.associateWith { names?.get(it).orEmpty() } }
+    var draft by remember(filled) { mutableStateOf(filled) }
     var keep by remember { mutableStateOf(false) }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_speakers)) {
         Column(
@@ -109,7 +111,7 @@ fun SpeakersSheet(
                 if (failed) EchoBanner(stringResource(R.string.v2_rec_speakers_failed), EchoBannerKind.Error)
                 EchoButton(
                     stringResource(R.string.v2_rec_save),
-                    { onSave(namesToSend(names, draft, keep), keep) },
+                    { onSave(namesToSend(filled, draft, names, keep), keep) },
                     Modifier.fillMaxWidth(),
                     loading = saving
                 )
@@ -119,14 +121,19 @@ fun SpeakersSheet(
 }
 
 /**
- * What Save sends of the names as typed ([now]): only the speakers whose name the person changed, "" for one they took
- * away, so a name nobody touched is never written over. To [keep] names for the project when none changed: the ones
- * there are.
+ * What Save sends of the names as [typed]: only the speakers whose name the person changed from what the field was
+ * [filled] with, "" for one they took away, so a name nobody touched here is never written over. To [keep] names for the
+ * project when none changed: the ones there are by [now].
  */
-internal fun namesToSend(before: Map<String, String>, now: Map<String, String>, keep: Boolean): Map<String, String> {
-    val typed = now.mapValues { (_, name) -> name.trim() }
-    val changed = typed.filter { (label, name) -> name != before[label].orEmpty().trim() }
-    return if (changed.isEmpty() && keep) typed.filterValues { it.isNotEmpty() } else changed
+internal fun namesToSend(
+    filled: Map<String, String>,
+    typed: Map<String, String>,
+    now: Map<String, String>,
+    keep: Boolean
+): Map<String, String> {
+    val changed = typed.mapValues { (_, name) -> name.trim() }.filter { (label, name) -> name != filled[label].orEmpty().trim() }
+    if (changed.isNotEmpty() || !keep) return changed
+    return typed.keys.associateWith { now[it].orEmpty().trim() }.filterValues { it.isNotEmpty() }
 }
 
 /** In the place of the speakers' fields until their names are known: placeholders, or that they could not be read. */

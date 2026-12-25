@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -302,7 +303,8 @@ internal fun PillToolbar(
         }
         val captionsIcon = if (s.captions) Icons.Rounded.ClosedCaptionDisabled else Icons.Rounded.ClosedCaption
         val pauseIcon = if (s.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause
-        Row(Modifier.padding(top = 2.dp)) {
+        // One row; where the screen is narrower than its seven buttons, the last ones go under it at their full size.
+        FlowRow(Modifier.padding(top = 2.dp)) {
             PillButton(captionsIcon, if (s.captions) "Hide captions" else "Show captions", showHint) { onEvent(PillEvent.ToggleCaptions) }
             PillButton(pauseIcon, if (s.paused) "Resume" else "Pause", showHint) { onEvent(PillEvent.TogglePause) }
             PillButton(Icons.Rounded.Stop, if (s.stopArmed) "Tap again to stop recording" else "Stop", showHint, PILL_REC, s.stopArmed) {
