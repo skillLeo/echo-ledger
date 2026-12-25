@@ -164,6 +164,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         assistant: crate::assist::stop::said(),
         names: crate::assist::stop::names(app),
         share_windows: share_windows_now(app),
+        call_window: recording.as_ref().is_some_and(|r| r.mode == crate::audio::RecordingMode::Call) && crate::overlay::call::switched_on(),
     };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
@@ -1633,12 +1634,12 @@ pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStat
     Ok(status(&app))
 }
 
-/// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say.
+/// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say, in a
+/// call too.
 #[tauri::command]
 pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> bool {
     let settings = app.state::<AppState>().settings();
-    let (title, body) = category.test_text();
-    crate::notifications::show(&app, &settings, category, &title, &body)
+    crate::notifications::show_test(&app, &settings, category)
 }
 
 /// "Notify me when ready" (Phase 1C): the activity poll shows this recording's "Transcript ready" even when
@@ -2004,7 +2005,7 @@ fn os_version() -> String {
 mod tests;
 
 /// What the recording pill shows (section 4.3).
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingState {
     pub active: bool,

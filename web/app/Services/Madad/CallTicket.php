@@ -66,6 +66,7 @@ final class CallTicket
         private readonly SettingsRepository $settings,
         private readonly AssistPlans $plans,
         private readonly Workspaces $workspaces,
+        private readonly CheckSwitches $switches,
     ) {}
 
     /**
@@ -112,6 +113,12 @@ final class CallTicket
         }
         if ($row->client_id !== null) {
             $claims += ['file_id' => $row->client_id, 'file_v' => $row->file_version];
+        }
+
+        // Asked after the call has its row: for who had none before, a check that went off for new people is off.
+        $off = $this->switches->offFor($user);
+        if ($off !== []) {
+            $claims['quiet'] = $off;
         }
 
         return $this->answer($url, [...$claims, 'cents' => $row->held_cents], $now) + ['rights' => $rights];
@@ -176,7 +183,9 @@ final class CallTicket
                 ->where('created_at', '>', now()->subHours(self::MAX_CALL_HOURS)->subSeconds(self::STOPPED_SECONDS)))
                 // It is over a moment ago: the relay hears it with its next question, and may spend until then.
                 ->orWhere(fn ($q) => $q->where('ticket_ends_at', '>', now()->subSeconds(self::LEEWAY_SECONDS))
-                    ->whereIn('capture_session_id', $calls()->where('updated_at', '>', now()->subSeconds(self::STOPPED_SECONDS)))))
+                    ->where(fn ($q) => $q->whereIn('capture_session_id', $calls()->where('updated_at', '>', now()->subSeconds(self::STOPPED_SECONDS)))
+                        // Its recording was erased for good, nobody knows when: held until its ticket ends.
+                        ->orWhereNotIn('capture_session_id', $calls()))))
             ->sum('held_cents');
 
         return max(0, (int) config('madad.MA-04d.month_cents') - $this->spent($user) - $held);

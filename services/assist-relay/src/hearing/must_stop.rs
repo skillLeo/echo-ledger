@@ -13,7 +13,7 @@ use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
-use super::calls::{Calls, Until};
+use super::calls::{Asked, Calls, Until};
 use crate::internal::InternalApi;
 
 /// Where the server is asked.
@@ -23,6 +23,8 @@ const ASK_EVERY: Duration = Duration::from_secs(15);
 const ANSWER_WAIT: Duration = Duration::from_secs(4);
 /// Calls in one question. For more of them there are more questions, at the same time.
 const MAX_ASKED: usize = 1_000;
+/// What the server can take away beside the rights: all that a call knows from the person's file.
+const FILE: &str = "file";
 
 #[derive(Serialize)]
 struct Question<'a> {
@@ -62,8 +64,8 @@ impl Calls {
         });
     }
 
-    /// `asked`: each call with the number of its ticket now.
-    async fn ask_about(&self, server: &InternalApi, asked: &[(String, u64)]) {
+    /// `asked`: each call with what it has now.
+    async fn ask_about(&self, server: &InternalApi, asked: &[(String, Asked)]) {
         let question = Question {
             calls: asked.iter().map(|(id, _)| id.as_str()).collect(),
         };
@@ -87,17 +89,22 @@ impl Calls {
     }
 
     /// Does what the server says, for the calls it was asked about and no others. It counts for every ticket signed before
-    /// this answer, also for one that this relay has not seen yet.
-    fn obey(&self, answer: &MustStop, asked: &[(String, u64)]) {
-        let asked: HashMap<&str, u64> = asked.iter().map(|(id, n)| (id.as_str(), *n)).collect();
+    /// this answer, also for one that this relay has not seen yet; for a file it counts for the choice it was asked about.
+    fn obey(&self, answer: &MustStop, asked: &[(String, Asked)]) {
+        let asked: HashMap<&str, Asked> = asked
+            .iter()
+            .map(|(id, asked)| (id.as_str(), *asked))
+            .collect();
         for Without { call, right } in &answer.without {
-            if let Some(n) = asked.get(call.as_str()) {
-                self.take_right(call, Until::now(*n), right);
+            match asked.get(call.as_str()) {
+                Some(asked) if right == FILE => self.take_file(call, asked.file_v),
+                Some(asked) => self.take_right(call, Until::now(asked.n), right),
+                None => {}
             }
         }
         for call in &answer.stop {
-            if let Some(n) = asked.get(call.as_str()) {
-                self.stop(call, Until::now(*n));
+            if let Some(asked) = asked.get(call.as_str()) {
+                self.stop(call, Until::now(asked.n));
             }
         }
     }

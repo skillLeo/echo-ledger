@@ -9,13 +9,13 @@ use App\Services\Madad\Facts\Lines;
 require_once __DIR__.'/Support/gate_world.php';
 
 /*
-| How people talk about a price, a day and what is in it: about a thousand invented lines in English, Arabic, Urdu and
+| How people talk about a price, a day and what is in it: more than two thousand invented lines in English, Arabic, Urdu and
 | Roman Urdu (Support/talk_cases.json). One row: "w" what it shows, "l" the language the engine names, "t" the lines, "c"
 | the claims [line, quote, kind, words for the topic, line of the yes, quote of the yes], "x" the fact that must come out
 | ("-" none, "+" any). A row marked "open" still comes out wrong: that number may only go down.
 */
 
-const TALK_STILL_OPEN = 19;
+const TALK_STILL_OPEN = 17;
 
 /** @return array<string, list<array<string, mixed>>> the rows by what they show */
 function talkRows(): array
@@ -44,7 +44,7 @@ function talkMiss(array $row): ?string
         default => $facts === $row['x'],
     };
 
-    return $isRight ? null : "row {$row['n']}: ".implode(' / ', $row['t'])." → {$outcome}, not {$row['x']}";
+    return $isRight ? null : "row {$row['n']}: ".implode(' / ', array_map(fn (string|array $line): string => is_array($line) ? $line[0] : $line, $row['t']))." → {$outcome}, not {$row['x']}";
 }
 
 it('hears what people mean', function (string $what) {

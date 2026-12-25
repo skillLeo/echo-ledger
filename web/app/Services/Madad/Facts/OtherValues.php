@@ -45,6 +45,10 @@ final class OtherValues
         if ($words === []) {
             // "chaar paanch hazaar", "4-5", "جمعرات جمعہ". A comma or a full stop parts them, "Thursday 14 January" is one
             // day, and in "five five thousand" somebody only starts again.
+            // "300 riyals one hour": the first one is whole, the second says something else.
+            if (! $isDay && $one->unit !== null && $one->kind !== $next->kind) {
+                return false;
+            }
             $isPair = $isDay ? $one->kind === $next->kind && $one->value !== $next->value && ! self::isDenied($line, $one) : ! self::isStutter($one, $next, $lang);
 
             return $isPair && preg_match('/^[\s\-–—~]*$/u', $between) === 1;

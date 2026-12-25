@@ -18,15 +18,18 @@ use App\Models\ClientBrief;
 use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
 use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
 use App\Services\CredentialVault;
+use App\Services\Deletions\DeletedKinds;
 use App\Services\Documents\DocumentText;
 use App\Services\Madad\KeyFacts\NoteCheck;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
@@ -34,6 +37,8 @@ use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
+use App\Services\Views\SaidNumbers;
+use App\Services\Views\SureWords;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
@@ -42,6 +47,7 @@ use App\Support\PictureMetadata;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -58,6 +64,9 @@ use ZipArchive;
 final class ClientWorkspace
 {
     public const DEFAULT_BUDGET_USD = 5.0;
+
+    /** Behind a line of the notes, the memory and the brief that somebody has to check. */
+    private const VERIFY = '(verify)';
 
     /** Files the brief and Ask can read. */
     public const FILE_TYPES = [
@@ -419,7 +428,7 @@ final class ClientWorkspace
         $out = [];
         // The words as the engine kept them, without the signs of a word it was not sure of ("[?fifteen] thousand").
         $words = array_map(fn (array $s): string => preg_replace('/\[\?([^\]]*)\]/u', '$1', TranscriptViews::withoutAlternatives((string) ($s['text'] ?? ''))) ?? '', $segments);
-        $currencies = self::neverCosts(fn (): array => NoteCheck::currencies($words, $call), null);
+        $numbers = new NoteCheck($words, $call, $notes, $names);
         foreach (array_keys(CallNote::SECTIONS) as $key) {
             $items = [];
             foreach (is_array($sections[$key] ?? null) ? $sections[$key] : [] as $item) {
@@ -442,9 +451,11 @@ final class ClientWorkspace
                     $clean['kind'] = in_array($item['kind'] ?? null, ['add', 'remove', 'modify'], true) ? $item['kind'] : 'modify';
                 }
                 // All its lines and its whole text: a number cut in half at the end would look like a wrong one.
-                $said = array_map(fn (int $i): string => $words[$i], $lines);
-                $check = self::neverCosts(fn (): array => NoteCheck::doubts($text, $said, $call, $notes, $names, $currencies), []);
-                if ($check !== []) {
+                $check = self::neverCosts(fn (): array => $numbers->doubts($text, $lines));
+                if ($check === null) {
+                    // Not checked must not look like right.
+                    $clean['verify'] = $clean['verify'] || preg_match('/\p{N}/u', $text) !== 0;
+                } elseif ($check !== []) {
                     $clean['verify'] = true;
                     $clean['check'] = $check;
                 }
@@ -457,22 +468,19 @@ final class ClientWorkspace
     }
 
     /**
-     * What [$check] of the notes' numbers says, or [$otherwise] when it breaks: the notes are paid for by then, and stay.
+     * What [$check] of the notes' numbers says, or null when it breaks: the notes are paid for by then, and stay.
      *
-     * @template T of array|null
-     *
-     * @param  Closure(): T  $check
-     * @param  T  $otherwise
-     * @return T
+     * @param  Closure(): list<array{kind: string, shown: string, heard: string|null}>  $check
+     * @return list<array{kind: string, shown: string, heard: string|null}>|null
      */
-    private static function neverCosts(Closure $check, ?array $otherwise): ?array
+    private static function neverCosts(Closure $check): ?array
     {
         try {
             return $check();
         } catch (Throwable $e) {
             Log::warning('The numbers of a call note were not checked', ['error' => $e::class]); // never its words
 
-            return $otherwise;
+            return null;
         }
     }
 
@@ -491,7 +499,7 @@ final class ClientWorkspace
                     'workspace_id' => $note->workspace_id,
                     'client_id' => $note->client_id,
                     'kind' => $kind,
-                    'text' => mb_substr($prefix.$item['text'].(($item['verify'] ?? false) ? ' (verify)' : ''), 0, 500),
+                    'text' => mb_substr($prefix.$item['text'].(($item['verify'] ?? false) ? ' '.self::VERIFY : ''), 0, 500),
                     'happened_on' => $day,
                     'source_type' => 'call',
                     'source_id' => $session->id,
@@ -542,37 +550,44 @@ final class ClientWorkspace
         }
         // Since v1.5 (Phase 1C) the views add their own ("view_check"): those stay, with their ids; this run's earlier
         // fixes still open are put aside for the new ones.
-        $suggestions = $transcript->meta['suggestions'] ?? [];
-        $suggestions = is_array($suggestions) ? $suggestions : [];
-        foreach ($suggestions as $n => $s) {
-            if (is_array($s) && ($s['reason'] ?? null) !== 'view_check' && ($s['status'] ?? 'open') === 'open') {
-                $suggestions[$n]['status'] = 'stale';
+        $transcript->changeMeta(function (array $meta) use ($fixes): array {
+            $suggestions = is_array($meta['suggestions'] ?? null) ? $meta['suggestions'] : [];
+            foreach ($suggestions as $n => $s) {
+                if (is_array($s) && ($s['reason'] ?? null) !== 'view_check' && ($s['status'] ?? 'open') === 'open') {
+                    $suggestions[$n]['status'] = 'stale';
+                }
             }
-        }
-        $transcript->forceFill(['meta' => [...($transcript->meta ?? []), 'suggestions' => [...$suggestions, ...array_slice($fixes, 0, 10)]]])->save();
+
+            return [...$meta, 'suggestions' => [...$suggestions, ...array_slice($fixes, 0, 10)]];
+        });
     }
 
     /** Accepts (the words are changed in that line, as an edit) or dismisses one suggestion. */
     public function decideFix(Transcript $transcript, int $id, bool $accept, ?string $author = null): Transcript
     {
-        $suggestions = $transcript->meta['suggestions'] ?? [];
-        $fix = $suggestions[$id] ?? null;
-        if (! is_array($fix) || ($fix['status'] ?? 'open') !== 'open') {
-            throw new ApiError(404, 'suggestion_not_found', 'That suggestion is no longer open.');
-        }
-        $suggestions[$id]['status'] = $accept ? 'accepted' : 'dismissed';
-        $transcript->forceFill(['meta' => [...($transcript->meta ?? []), 'suggestions' => $suggestions]])->save();
-        if (! $accept) {
-            return $transcript;
-        }
-        $text = (string) (($transcript->segments ?? [])[(int) $fix['line']]['text'] ?? '');
-        $pos = mb_strpos($text, (string) $fix['from']);
-        if ($pos === false) {
-            return $transcript;
-        }
-        $fixed = mb_substr($text, 0, $pos).$fix['to'].mb_substr($text, $pos + mb_strlen((string) $fix['from']));
+        return DB::transaction(function () use ($transcript, $id, $accept, $author): Transcript {
+            $fix = null;
+            $transcript->changeMeta(function (array $meta) use ($id, $accept, &$fix): array {
+                $fix = $meta['suggestions'][$id] ?? null;
+                if (! is_array($fix) || ($fix['status'] ?? 'open') !== 'open') {
+                    throw new ApiError(404, 'suggestion_not_found', 'That suggestion is no longer open.');
+                }
+                $meta['suggestions'][$id]['status'] = $accept ? 'accepted' : 'dismissed';
 
-        return app(TranscriptEditor::class)->edit($transcript, [(int) $fix['line'] => $fixed], $author);
+                return $meta;
+            });
+            if (! $accept) {
+                return $transcript;
+            }
+            $text = (string) (($transcript->segments ?? [])[(int) $fix['line']]['text'] ?? '');
+            $pos = mb_strpos($text, (string) $fix['from']);
+            if ($pos === false) {
+                return $transcript;
+            }
+            $fixed = mb_substr($text, 0, $pos).$fix['to'].mb_substr($text, $pos + mb_strlen((string) $fix['from']));
+
+            return app(TranscriptEditor::class)->edit($transcript, [(int) $fix['line'] => $fixed], $author);
+        });
     }
 
     // ---- Brief -----------------------------------------------------------------------------------------------------
@@ -612,7 +627,7 @@ final class ClientWorkspace
             return $brief;
         }
         $brief->fill([
-            'sections' => ClientBrief::clean($result['sections']),
+            'sections' => $notes === [] ? ClientBrief::clean($result['sections']) : self::signed(ClientBrief::clean($result['sections']), $notes),
             'status' => 'ready',
             'error' => null,
             'edited' => false,
@@ -621,6 +636,61 @@ final class ClientWorkspace
         ])->save();
 
         return $brief;
+    }
+
+    /**
+     * A brief made from call notes, with "(verify)" behind each line that comes from a line to check (it is nearer to one
+     * than to any sure line), or that has a number no sure line of the notes has: the model dropped the sign, or the
+     * number is its own.
+     *
+     * @param  array<string, mixed>  $sections  as ClientBrief::clean() gives them
+     * @param  list<string>  $notes  noteText() of each call
+     * @return array<string, mixed>
+     */
+    private static function signed(array $sections, array $notes): array
+    {
+        $sure = $unsure = [];
+        foreach (explode("\n", implode("\n", $notes)) as $line) {
+            if (! str_starts_with($line, '- ')) {
+                continue;
+            }
+            if (str_contains($line, self::VERIFY)) {
+                $unsure[] = self::wordsOf(str_replace(self::VERIFY, '', $line));
+            } else {
+                // Without the moment at the end: "[12:30]" is no time anybody named.
+                $sure[] = preg_replace('/ \[\d+(?::\d\d)+\]$/', '', $line) ?? $line;
+            }
+        }
+        $sureWords = array_map(self::wordsOf(...), $sure);
+        $toCheck = function (string $line) use ($unsure, $sureWords): bool {
+            $near = self::nearest($line, $unsure);
+
+            // A line without a number has to be mostly the same words: two lines that only share "the" are strangers.
+            return $near > self::nearest($line, $sureWords) && ($near >= 0.5 || preg_match('/\p{N}/u', $line) === 1);
+        };
+        // Notes are in English or Roman Urdu (read as Urdu, both are), the brief is in English.
+        $sign = fn (string $line): string => str_contains($line, self::VERIFY) || (! $toCheck($line) && SureWords::keepsNumbers($line, $sure, 'ur', 'en')) ? $line
+            : mb_substr($line, 0, ClientBrief::MAX_LINE - mb_strlen(self::VERIFY) - 1).' '.self::VERIFY;
+
+        return array_map(fn (mixed $section): mixed => is_array($section) ? array_map($sign, $section) : $sign((string) $section), $sections);
+    }
+
+    /**
+     * How near [$line] is to the nearest of [$others]: the share of the words of both that both have, 0 to 1.
+     *
+     * @param  list<array<string, int>>  $others  wordsOf() of each
+     */
+    private static function nearest(string $line, array $others): float
+    {
+        $words = self::wordsOf($line);
+
+        return max([0.0, ...array_map(fn (array $of): float => count(array_intersect_key($words, $of)) / max(1, count($words + $of)), $others)]);
+    }
+
+    /** @return array<string, int> the words of a line, each once */
+    private static function wordsOf(string $line): array
+    {
+        return array_flip(preg_split('/[^\p{L}\p{M}\p{N}]+/u', mb_strtolower($line), -1, PREG_SPLIT_NO_EMPTY) ?: []);
     }
 
     /**
@@ -653,7 +723,7 @@ final class ClientWorkspace
             $lines[] = $section['heading'].':';
             foreach ($section['items'] as $item) {
                 $lines[] = '- '.(isset($item['kind']) ? ucfirst((string) $item['kind']).': ' : '').$item['text']
-                    .' ['.self::clock((int) ($item['at_ms'] ?? 0)).']'.(($item['verify'] ?? false) ? ' (verify)' : '');
+                    .' ['.self::clock((int) ($item['at_ms'] ?? 0)).']'.(($item['verify'] ?? false) ? ' '.self::VERIFY : '');
             }
         }
 
@@ -741,7 +811,12 @@ final class ClientWorkspace
             $file->delete();
             throw $e;
         }
-        $file->forceFill(['path' => $relative])->save();
+        // Its project was deleted while it was encrypted: the row went with it, and nothing would ever find the file again.
+        if (ClientFile::query()->withoutGlobalScopes()->whereKey($file->id)->update(['path' => $relative]) === 0) {
+            $files->erase($relative);
+            throw new ApiError(404, 'client_not_found', 'Project not found.');
+        }
+        $file->refresh();
         if (! $image) {
             ExtractClientFileJob::dispatch($file->id);
         }
@@ -805,14 +880,30 @@ final class ClientWorkspace
         }
     }
 
-    /** Deletes a file and its encrypted original. A request message's text file is then never filed again. */
+    /**
+     * Deletes a file from its project, with its encrypted original. What a request message brought stays with that
+     * message: a screenshot or document goes back to it, and of its words only this copy goes, never filed again by
+     * itself (the change of the submission tells a run again so).
+     */
     public function deleteFile(ClientFile $file): void
     {
-        RequestSubmission::acrossPeople()->where('message_file_id', $file->id)->update(['message_removed_at' => now()]);
+        if (app(RequestSubmissionChanges::class)->backToMessage($file)) {
+            return;
+        }
+        RequestSubmission::acrossPeople()->where('message_file_id', $file->id)->get()
+            ->each(static fn (RequestSubmission $submission) => $submission->forceFill(['message_file_id' => null])->save());
+        $this->eraseFile($file);
+    }
+
+    /** [$file] and its encrypted original, no more: a message whose words it held keeps them. */
+    public function eraseFile(ClientFile $file): void
+    {
+        $parts = RequestUpload::query()->where('client_file_id', $file->id)->get(); // the row's end takes their link to it
         if ($file->path !== null) {
             Storage::disk('recordings')->delete($file->path);
         }
         $file->delete();
+        DeletedKinds::partsGone($parts);
     }
 
     private function original(ClientFile $file): ?string
@@ -958,7 +1049,59 @@ final class ClientWorkspace
             $citations[json_encode([$entry['type'], $passage['id'], $where])] = $entry;
         }
 
-        return ['answer' => $result['answer'], 'citations' => array_values($citations)];
+        return ['answer' => $this->withDoubts($result['answer'], $result['parts'] ?? [], $brief, $memory, $passages, $question, $language), 'citations' => array_values($citations)];
+    }
+
+    /**
+     * An answer with "(verify)" behind each sentence that has a number, price, date or time nobody said: read against the
+     * lines the sentence names, or against everything the model was given when it names none.
+     *
+     * @param  list<array{start: int, end: int, from: list<array{passage: int, first: int, last: int}>}>  $parts
+     * @param  array<string, mixed>  $brief
+     * @param  list<string>  $memory
+     * @param  list<array<string, mixed>>  $passages
+     */
+    private function withDoubts(string $answer, array $parts, array $brief, array $memory, array $passages, string $question, string $language): string
+    {
+        $calls = array_values(array_unique(array_column(array_filter($passages, static fn (array $p): bool => $p['kind'] === 'call'), 'id')));
+        $languages = $calls === [] ? [] : Transcript::query()->withoutGlobalScopes()->whereIn('capture_session_id', $calls)
+            ->where('kind', TranscriptKind::Final)->distinct()->pluck('language')->map(LanguageChoice::normalize(...))->unique()->values()->all();
+        $spoken = count($languages) === 1 ? $languages[0] : null;
+        $lines = $first = $label = $names = [];
+        foreach ($passages as $p => $passage) {
+            $first[$p] = count($lines);
+            foreach ($passage['blocks'] as $block) {
+                // "[2:05] Ali: ..." without the clock, which nobody said.
+                $line = (string) preg_replace('/^\[[\d:]+\]\s*/u', '', $block);
+                if ($passage['kind'] === 'call' && preg_match('/^([^:]{1,60}): /u', $line, $m) === 1) {
+                    $names[$m[1]] = true;
+                    $line = mb_substr($line, mb_strlen($m[0]));
+                }
+                $lines[] = $line;
+            }
+        }
+        foreach ($passages as $p => $passage) {
+            // "On 12 December you agreed": the day of the call stands in its name.
+            $label[$p] = count($lines);
+            $lines[] = (string) $passage['label'];
+        }
+        $context = count($lines);
+        array_push($lines, ...array_values(array_filter(Arr::flatten($brief), is_string(...))), ...array_merge([], ...array_map(static fn (string $m): array => preg_split('/\R/u', $m) ?: [], $memory)));
+        $sources = [];
+        foreach ($parts as $part) {
+            $from = [];
+            foreach ($part['from'] as $at) {
+                if (isset($first[$at['passage']])) {
+                    array_push($from, ...range($first[$at['passage']] + $at['first'], $first[$at['passage']] + min($at['last'], count($passages[$at['passage']]['blocks']) - 1)));
+                    $from[] = $label[$at['passage']];
+                } elseif ($at['passage'] < 0 && $context < count($lines)) {
+                    array_push($from, ...range($context, count($lines) - 1));
+                }
+            }
+            $sources[] = ['start' => $part['start'], 'end' => $part['end'], 'lines' => $from];
+        }
+
+        return SaidNumbers::of($lines, $spoken, $answer, $language, array_keys($names), $question)->signed($answer, $sources);
     }
 
     /** "Copy for AI": the brief, the memory and the last [$notes] call notes, ready to paste into a chat project. */

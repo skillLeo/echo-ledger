@@ -17,6 +17,9 @@ final class Nearby
     /** A longer sentence behind a value is about something else. */
     private const MAX_REFUSAL = 8;
 
+    /** "Can't go any lower than that": so many words from the "not" to "lower than that". */
+    private const BEFORE_THAN = 4;
+
     /**
      * A phrase of [$list] stands there: in the sentence, in the part between two commas, in that part before the piece with
      * no other number in between, or at the piece with at most so many words between them ([before, after]; null: not
@@ -35,12 +38,28 @@ final class Nearby
             }
             $stands = match (true) {
                 $where === 'sentence' => true,
-                $where === 'clause' => ! self::isForNumber($here, $from, $to, 0),
+                $where === 'clause' => ! self::isForNumber($here, $from, $to, 0) && ! ($list === 'rejected' && self::isBelowThis($here, $from)),
                 $where === 'before' => $to <= $here->from && ! self::isForNumber($here, $from, $to, PHP_INT_MAX),
                 default => ($where[0] !== null && $to <= $here->from && self::words($line, $to, $here->from) <= $where[0])
                     || ($where[1] !== null && $from >= $here->to && self::words($line, $here->to, $from) <= $where[1]),
             };
             if ($stands) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * "6,800 and I can't go below that", "اس سے نیچے نہیں آ سکتے": what is refused behind the value is another price, a lower or a
+     * higher one. The "not" stands right in front of those words or anywhere behind them.
+     */
+    private static function isBelowThis(Span $here, int $at): bool
+    {
+        $clause = $here->clause();
+        foreach (Words::spans('than_this', $here->line->text, $here->line->lang()) as [$from, $to]) {
+            if ($from >= $here->to && $clause->holds($from, $to) && $at >= $here->to && ($at >= $to || self::words($here->line, $at, $from) <= self::BEFORE_THAN)) {
                 return true;
             }
         }
@@ -105,6 +124,10 @@ final class Nearby
         $lang = $line->lang();
         $tags = Words::spans('tags', $line->text, $lang);
         $first = self::firstWord($clause);
+        // "What do you say, 3,000?" asks for a yes; in front of the value and without a pause it only tries: "وش رأيك أعطيك ٣ آلاف".
+        if (array_filter(Words::spans('what_you_think', $line->text, $lang), static fn (array $span): bool => $clause->holds($span[0], $span[1]) && $span[1] <= $here->from) !== []) {
+            return true;
+        }
         foreach (['asks' => false, 'asks_first' => true] as $list => $mustBeFirst) {
             foreach (self::free($list, $line) as [$from, $to]) {
                 if ($clause->holds($from, $to) && ! self::isInside($from, $to, $tags) && (! $mustBeFirst || $from === $first) && ! self::isNextQuestion($here, $clause, $from, $to)) {
@@ -171,8 +194,9 @@ final class Nearby
     {
         $harmless = Words::spans('harmless', $line->text, $line->lang());
         $numbers = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number', 'percent'], true)));
+        $spans = [...Words::spans($list, $line->text, $line->lang()), ...($list === 'elsewhere' ? Others::spans($line) : []), ...($list === 'past' ? Verbs::were($line) : []), ...($list === 'condition' ? Verbs::conditions($line) : [])];
 
-        return array_values(array_filter(Words::spans($list, $line->text, $line->lang()), static fn (array $span): bool => ! self::isInside($span[0], $span[1], $numbers)
+        return array_values(array_filter($spans, static fn (array $span): bool => ! self::isInside($span[0], $span[1], $numbers)
             && array_filter($harmless, static fn (array $free): bool => $span[0] < $free[1] && $span[1] > $free[0] && $span[1] - $span[0] <= $free[1] - $free[0]) === []));
     }
 
@@ -191,7 +215,9 @@ final class Nearby
                 || self::isAnswer($here, $from, $to)
                 || (self::word($line, $from, $to) === 'no' && ($from < $here->from || self::isForWhatFollows($here->clause(), $to)))
                 || ($from >= $here->to && self::isForSomeNoun($here, $from, $to))
-                || ($isCount && $from >= $here->to && self::isNextThing($here, $from));
+                || ($isCount && $from >= $here->to && self::isNextThing($here, $from))
+                || self::isBelowThis($here, $from)
+                || self::isPurpose($here, $from, $to);
             if (! $isForOther) {
                 return true;
             }
@@ -218,6 +244,25 @@ final class Nearby
         }
 
         return array_values(array_filter($nots, static fn (array $not): bool => $clause->holds($not[0], $not[1]) && ! self::isInside($not[0], $not[1], $free, touching: true)));
+    }
+
+    /**
+     * "Four instalments so that it isn't too much for you", "عشان ما تثقل عليك", "تاکہ آپ پر بوجھ نہ پڑے": what shall not happen is told
+     * behind the value. "عشان" is "because" too, so the verb must be about you or it: "عشان ما نبي" is a refusal.
+     */
+    private static function isPurpose(Span $here, int $from, int $to): bool
+    {
+        [$line, $clause] = [$here->line, $here->clause()];
+        $lang = $line->lang();
+        foreach (Words::spans('so_that', $line->text, $lang) as [$start, $end]) {
+            if ($start >= $here->to && $clause->holds($start, $end) && $from >= $start) {
+                $next = Text::tokens(mb_substr($line->text, $from, $clause->to - $from, 'UTF-8'), $lang);
+
+                return $lang !== 'ar' || preg_match('/^(?:ما?)?[يت]\p{L}{2}/u', ($to - $from > 3 ? $next[0]->word : $next[1]->word ?? '')) === 1;
+            }
+        }
+
+        return false;
     }
 
     /** English and Arabic say the "not" in front of the value it is for, Urdu says it behind: "چار ہزار نہیں، پانچ ہزار". */
@@ -291,8 +336,9 @@ final class Nearby
         $clause = $here->clause();
         foreach (self::free('first', $line) as [$from, $to]) {
             $next = Text::tokens(mb_substr($line->text, $to, $clause->to - $to, 'UTF-8'), $lang);
-            $isTime = Book::for($lang)->at('duration', $next, 0) !== null
-                || array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'duration' && $fact->start >= $to && self::words($line, $to, $fact->start) === 0) !== [];
+            // "The first instalment is 4,000": a part of the money, no time.
+            $isTime = ! in_array(Book::for($lang)->at('duration', $next, 0)[0] ?? 'installment', ['installment'], true)
+                || array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'duration' && $fact->unit !== 'installment' && $fact->start >= $to && self::words($line, $to, $fact->start) === 0) !== [];
             if ($clause->holds($from, $to) && $isTime) {
                 return true;
             }

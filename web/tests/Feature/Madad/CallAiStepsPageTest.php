@@ -1,0 +1,181 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Admin\Pages\CallAiSteps;
+use App\Models\AuditEvent;
+use App\Services\Madad\AiSteps;
+use App\Services\Madad\Engines;
+use Filament\Facades\Filament;
+use Tests\Feature\Admin\Support\AdminTestHelpers;
+
+/*
+ * Admin › AI in calls: each kind of question a call asks a model, with its switch, its time limit and the most questions and
+ * money of one call. A kind whose model is not open cannot be switched on, not even by a request made by hand.
+ */
+
+require_once __DIR__.'/Support/open_engines.php';
+
+uses(AdminTestHelpers::class);
+
+beforeEach(function () {
+    config(['madad.open' => true]);
+    $this->provesOnSignIn = true;
+    $this->freezeSecond();
+    $this->openPage = function (): object {
+        Filament::setCurrentPanel('admin');
+
+        return $this->panelComponent(CallAiSteps::class)->assertOk();
+    };
+    $this->text = fn (object $page): string => (string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($page->html())));
+    $this->row = fn (string $id): array => array_intersect_key((array) app(AiSteps::class)->row($id), array_flip(['on', 'timeout_ms', 'most_asks', 'most_cents', 'by']));
+});
+
+it('opens for super admins only, and only while the door is open', function () {
+    $this->actingAs($this->makeRegularUser(), 'web');
+    expect(CallAiSteps::canAccess())->toBeFalse();
+
+    $this->signInAsAdmin();
+    expect(CallAiSteps::canAccess())->toBeTrue();
+    config(['madad.open' => false]);
+    expect(CallAiSteps::canAccess())->toBeFalse();
+    $this->panelComponent(CallAiSteps::class)->assertForbidden();
+});
+
+it('shows every kind with what stops when it is off, and no switch that can be used while its model is off', function () {
+    $this->signInAsAdmin();
+    $page = ($this->openPage)();
+    $text = ($this->text)($page);
+
+    foreach (app(AiSteps::class)->ids() as $id) {
+        expect($text)->toContain(app(AiSteps::class)->row($id)['name']);
+    }
+    expect($text)->toContain('First switch on claude-haiku-5-5 or claude-sonnet-5-6 under Engines for calls.')->toContain('It is not built yet.')
+        ->toContain('The captions, the live translation and the checks by code go on without any of it.')->not->toContain('Changed by');
+    foreach (array_keys(config('madad.MM-14b.asks')) as $id) {
+        $page->assertFormFieldDisabled("asks.{$id}.on")->assertFormFieldEnabled("asks.{$id}.seconds");
+        expect(substr_count($text, app(AiSteps::class)->row($id)['name']))->toBeGreaterThan(0);
+    }
+    $page->assertFormFieldDoesNotExist('asks.second_look.on')->assertFormFieldDoesNotExist('asks.judge.on')
+        ->assertSet('data.asks.first_look', ['on' => false, 'seconds' => 1.2, 'asks' => 1000, 'cents' => 15]);
+});
+
+it('has words of its own for each kind', function () {
+    openEngines();
+    $about = (new ReflectionClassConstant(CallAiSteps::class, 'ABOUT'))->getValue();
+
+    expect(array_keys($about))->toEqualCanonicalizing(app(AiSteps::class)->ids());
+});
+
+it('switches a kind on and off with its limits, and says who did it and when', function () {
+    openEngines();
+    $admin = $this->signInAsAdmin(['name' => 'Ada Admin']);
+
+    $page = ($this->openPage)()->assertFormFieldEnabled('asks.first_look.on')
+        ->fillForm(['asks' => ['first_look' => ['on' => true, 'seconds' => 1.5, 'asks' => 800, 'cents' => 12]]])->call('save')->assertHasNoFormErrors()->assertNotified('Saved');
+    expect(($this->row)('first_look'))->toBe(['on' => true, 'timeout_ms' => 1500, 'most_asks' => 800, 'most_cents' => 12, 'by' => $admin->id])
+        ->and(app(AiSteps::class)->row('sentence')['at'])->toBeNull()->and(($this->text)($page))->toContain('Changed by Ada Admin on ');
+
+    ($this->openPage)()->fillForm(['asks' => ['first_look' => ['on' => false]]])->call('save')->assertHasNoFormErrors();
+    expect(($this->row)('first_look'))->toMatchArray(['on' => false, 'timeout_ms' => 1500, 'most_asks' => 800, 'most_cents' => 12])
+        ->and(AuditEvent::query()->where('event', 'settings_changed')->orderBy('id')->pluck('summary')->all())->toBe([
+            'AI in calls: First look on, 1.5 s, 800 questions, 12 cents', 'AI in calls: First look off, 1.5 s, 800 questions, 12 cents',
+        ]);
+});
+
+it('changes nothing and says so when nothing was changed', function () {
+    openEngines();
+    app(AiSteps::class)->set('first_look', true, 2000, 10, 20, 0);
+    $this->signInAsAdmin();
+
+    ($this->openPage)()->call('save')->assertHasNoFormErrors()->assertNotified('Nothing to save');
+    expect(AuditEvent::query()->where('event', 'settings_changed')->count())->toBe(0)->and(($this->row)('first_look')['by'])->toBe(0);
+});
+
+it('takes numbers within their range only', function (string $id, string $field, mixed $value, bool $fits) {
+    openEngines();
+    $this->signInAsAdmin();
+
+    $page = ($this->openPage)()->fillForm(['asks' => [$id => ['on' => true, $field => $value]]])->call('save');
+    $fits ? $page->assertHasNoFormErrors() : $page->assertHasFormErrors(["asks.{$id}.{$field}"]);
+    expect(($this->row)($id)['on'])->toBe($fits);
+})->with([
+    ['first_look', 'seconds', 0.5, true], ['first_look', 'seconds', 0.4, false], ['first_look', 'seconds', 10, true], ['first_look', 'seconds', 10.1, false], ['first_look', 'seconds', '', false],
+    ['before_call', 'seconds', 60, true], ['before_call', 'seconds', 61, false], ['after_call', 'seconds', 600, true], ['after_call', 'seconds', 601, false],
+    ['first_look', 'asks', 5000, true], ['first_look', 'asks', 5001, false], ['first_look', 'asks', 0, false], ['first_look', 'asks', 1.5, false],
+    ['first_look', 'cents', 1000, true], ['first_look', 'cents', 1001, false], ['first_look', 'cents', 0, false], ['first_look', 'cents', '', false],
+]);
+
+it('switches nothing on whose model is off, whatever the browser sends', function () {
+    openEngines();
+    $this->signInAsAdmin();
+
+    // Open when the page was opened, not any more when it is saved.
+    $page = ($this->openPage)()->fillForm(['asks' => ['sentence' => ['on' => true]]]);
+    app(Engines::class)->set('claude-opus-5-5', false, 4000, 0);
+    $page->call('save')->assertNotNotified('Saved');
+    expect(($this->row)('sentence')['on'])->toBeFalse();
+
+    // Its switch cannot be used, and is sent all the same.
+    ($this->openPage)()->assertFormFieldDisabled('asks.sentence.on')->set('data.asks.sentence.on', true)->call('save');
+    expect(($this->row)('sentence')['on'])->toBeFalse();
+});
+
+it('switches off a kind that is on although its model is off by now', function () {
+    openEngines();
+    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
+    app(Engines::class)->set('claude-opus-5-5', false, 4000, 0);
+    $this->signInAsAdmin();
+
+    ($this->openPage)()->assertFormFieldEnabled('asks.sentence.on')->fillForm(['asks' => ['sentence' => ['on' => false]]])->call('save')->assertHasNoFormErrors();
+    expect(($this->row)('sentence')['on'])->toBeFalse();
+});
+
+it('never brings back from an old page what somebody switched off in the meantime', function () {
+    openEngines();
+    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
+    $this->signInAsAdmin();
+
+    $old = ($this->openPage)();
+    app(AiSteps::class)->set('sentence', false, 1500, 75, 130, 0);
+    $old->fillForm(['asks' => ['first_look' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
+
+    expect(($this->row)('sentence')['on'])->toBeFalse()->and(($this->row)('first_look')['on'])->toBeTrue();
+});
+
+it('writes only the fields changed on an old page over the row as it is saved now', function (array $meanwhile, array $here, array $row, string $log) {
+    openEngines();
+    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
+    $this->signInAsAdmin();
+
+    $old = ($this->openPage)();
+    app(AiSteps::class)->set('sentence', ...$meanwhile);
+    $old->fillForm(['asks' => ['sentence' => $here]])->call('save')->assertHasNoFormErrors()->assertNotified('Saved')->assertSet('data.asks.sentence.on', false);
+
+    expect(($this->row)('sentence'))->toMatchArray($row)->and(AuditEvent::query()->where('event', 'settings_changed')->sole()->summary)->toBe($log);
+})->with([
+    'switched off there, other seconds here' => [[false, 1500, 75, 130, 0], ['seconds' => 2], ['on' => false, 'timeout_ms' => 2000, 'most_asks' => 75, 'most_cents' => 130], 'AI in calls: What to say off, 2 s, 75 questions, 130 cents'],
+    'other numbers there, switched off here' => [[true, 3000, 60, 100, 0], ['on' => false], ['on' => false, 'timeout_ms' => 3000, 'most_asks' => 60, 'most_cents' => 100], 'AI in calls: What to say off, 3 s, 60 questions, 100 cents'],
+]);
+
+it('writes nothing when somebody else already made the same change', function () {
+    openEngines();
+    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
+    $this->signInAsAdmin();
+
+    $old = ($this->openPage)();
+    app(AiSteps::class)->set('sentence', false, 1500, 75, 130, 0);
+    $old->fillForm(['asks' => ['sentence' => ['on' => false]]])->call('save')->assertHasNoFormErrors()->assertNotified('Nothing to save');
+
+    expect(($this->row)('sentence'))->toMatchArray(['on' => false, 'by' => 0])->and(AuditEvent::query()->where('event', 'settings_changed')->count())->toBe(0);
+});
+
+it('asks for the proof before anything changes', function () {
+    openEngines();
+    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
+    $this->provesOnSignIn = false;
+    $this->signInAsAdmin();
+
+    ($this->openPage)()->fillForm(['asks' => ['sentence' => ['on' => false]]])->call('save')->assertHasErrors();
+    expect(($this->row)('sentence')['on'])->toBeTrue();
+});
