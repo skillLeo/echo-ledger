@@ -67,6 +67,50 @@ it('files the recording under the client whose contact has that number, in the c
         ->and($session->caller_name)->toBe('Omar Khan')->and($session->displayTitle())->toBe('Call with Omar Khan');
 });
 
+it('files a call by its number whichever way the contact and the call write it', function (string $home, string $abroad) {
+    $client = acme($this, ['phone' => $home]);
+    $away = Client::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'name' => 'Away']);
+    $call = fn (string $number): ?string => CaptureSession::query()->findOrFail($this->createSession($this->bytes, ['client_ref' => uniqid(), 'caller' => ['number' => $number, 'source' => 'phone']])
+        ->assertCreated()->json('session.id'))->client_id;
+
+    expect($call($abroad))->toBe($client->id)->and($call($home))->toBe($client->id)->and($call((string) preg_replace('/\D+/', '', $abroad)))->toBe($client->id);
+    // The other way round: the contact with its country's code, the call without.
+    $client->contacts()->sole()->delete();
+    $away->contacts()->create(['name' => 'Omar Khan', 'phone' => $abroad]);
+    expect($call($home))->toBe($away->id)->and($call($abroad))->toBe($away->id);
+})->with([
+    'Saudi Arabia' => ['050 123 4567', '+966 50 123 4567'],
+    'Emirates' => ['050 123 4567', '+971 50 123 4567'],
+    'Emirates, landline' => ['04 123 4567', '+971 4 123 4567'],
+    'Qatar' => ['3312 3456', '+974 3312 3456'],
+    'Bahrain' => ['3612 3456', '+973 3612 3456'],
+    'Kuwait' => ['5012 3456', '+965 5012 3456'],
+    'Oman' => ['9212 3456', '+968 9212 3456'],
+    'Pakistan' => ['0300 1234567', '+92 300 1234567'],
+    'United Kingdom' => ['07700 900123', '+44 7700 900123'],
+]);
+
+it('files nothing by a local number that people of two countries have, unless one is written exactly so', function () {
+    $riyadh = acme($this, ['name' => 'Omar Khan', 'phone' => '+966 50 123 4567']);
+    $dubai = Client::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'name' => 'Dubai']);
+    $dubai->contacts()->create(['name' => 'Sara Ahmed', 'phone' => '+971 50 123 4567']);
+    $call = fn (array $caller): CaptureSession => CaptureSession::query()->findOrFail($this->createSession($this->bytes, ['client_ref' => uniqid(), 'caller' => $caller])->assertCreated()->json('session.id'));
+
+    $open = $call(['number' => '050 123 4567', 'source' => 'phone']);
+    expect($open->client_id)->toBeNull()->and($open->caller_name)->toBeNull()->and($open->language)->toBeNull()
+        ->and($call(['number' => '+966 50 123 4567'])->client_id)->toBe($riyadh->id)
+        ->and($call(['number' => '+971 50 123 4567'])->client_id)->toBe($dubai->id)
+        // Its name still says who it is.
+        ->and($call(['number' => '050 123 4567', 'name' => 'Sara Ahmed'])->client_id)->toBe($dubai->id);
+
+    // The person files one by hand: that contact is written the local way, and the next call goes there by itself.
+    $bilal = $call(['number' => '050 123 4567', 'name' => 'Bilal Aziz', 'source' => 'contacts']);
+    expect($bilal->client_id)->toBeNull();
+    $this->patchJson("/api/sessions/{$bilal->id}", ['client_id' => $dubai->id])->assertOk();
+    expect($call(['number' => '0501234567'])->client_id)->toBe($dubai->id)->and($dubai->contacts()->count())->toBe(2)
+        ->and($call(['number' => '+966 50 123 4567'])->client_id)->toBe($riyadh->id);
+});
+
 it('titles a SIM phone call by the number when the caller is not a contact', function () {
     $id = $this->createSession($this->bytes, ['source_app' => 'phone_call', 'caller' => ['number' => '+92 345 0001112', 'source' => 'phone']])->assertCreated()->json('session.id');
     $bare = $this->createSession($this->bytes, ['client_ref' => 'bare', 'source_app' => 'phone_call'])->json('session.id');

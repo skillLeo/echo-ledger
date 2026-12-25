@@ -1,6 +1,7 @@
 // Every moment of every doubt of a saved call in the whole call window (MC-05a): nothing may move but the words themselves.
 //   node scripts/madadMoments.mjs <outdir> [--calls=story-en,story-ar,story-ur | --calls=<file>] [--engines=chromium,webkit] [--themes=dark,light]
-//     [--sizes=1440,1024] [--built=<folder>] [--no-frames]
+//     [--sizes=1440,1024] [--built=<folder>] [--no-frames] [--page=live]
+// --page=live: the real page of the window (scripts/screens/madadLive.html), as the core opens it; without its pictures of the frame.
 // The call goes on in one window (scripts/screens/madadFrame.html, window.madadTo). At each message about a doubt the places of all
 // lines, of their rows and of the strip are read just before it and just after it; the same with the lines scrolled up, and when the
 // button that asks for a line again comes and goes; in Chromium axe-core reads the list while the button is seen. The window speaks the language in the call's name. One table: moment, picture, what moved.
@@ -24,7 +25,10 @@ const engines = arg("engines", "chromium,webkit");
 const themes = arg("themes", "dark,light");
 const sizes = arg("sizes", "1440,1024").map((width) => [Number(width), Number(width) > 1200 ? 900 : 700]);
 const [kept] = arg("built", "");
-const frames = !process.argv.includes("--no-frames");
+const live = arg("page", "")[0] === "live";
+const frames = !live && !process.argv.includes("--no-frames");
+const NOTE_GOES_MS = 1700;
+const PAGE = `scripts/screens/${live ? "madadLive" : "madadFrame"}.html`;
 await mkdir(out, { recursive: true });
 
 const calls = [];
@@ -58,7 +62,7 @@ function moved(before, after) {
 
 process.env.NODE_ENV = "development";
 const built = kept ?? (await mkdtemp(join(tmpdir(), "madad-moments-")));
-if (!existsSync(join(built, "scripts/screens/madadFrame.html"))) await build({ root: desktop, base: "./", mode: "development", logLevel: "error", build: { outDir: built, emptyOutDir: true, minify: false, reportCompressedSize: false, rollupOptions: { input: join(desktop, "scripts/screens/madadFrame.html") } } });
+if (!existsSync(join(built, PAGE))) await build({ root: desktop, base: "./", mode: "development", logLevel: "error", build: { outDir: built, emptyOutDir: true, minify: false, target: "es2022", reportCompressedSize: false, rollupOptions: { input: join(desktop, PAGE) } } });
 const server = await preview({ root: desktop, base: "/", logLevel: "error", build: { outDir: built }, preview: { port: 5246, strictPort: false } });
 const table = [];
 let hidden = 0;
@@ -73,16 +77,34 @@ async function watch(browser, engine, theme, [width, height], call, up) {
   const say = (moment, what, picture = "") => table.push({ where, moment, picture, wrong: [...what, ...errors.splice(0)] });
   try {
     await page.addInitScript((given) => { window.__story = given; }, call.messages);
-    await page.goto(`${server.resolvedUrls.local[0]}scripts/screens/madadFrame.html?moment=live&again=1&story=${call.moments[0].ms}&lang=${call.lang}&theme=${theme}&platform=${engine === "webkit" ? "macos" : "windows"}`);
+    const which = live ? "core=hand" : `moment=live&again=1&story=${call.moments[0].ms}&theme=${theme}`;
+    await page.goto(`${server.resolvedUrls.local[0]}${PAGE}?${which}&lang=${call.lang}&platform=${engine === "webkit" ? "macos" : "windows"}`);
+    const to = async (ms) => {
+      await page.evaluate((at) => window.madadTo(at), ms);
+      // The real page draws a message when it has the time for it.
+      if (live) await page.waitForTimeout(250);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    };
+    if (live) {
+      // It follows the call once its page stands; what is said before that waits.
+      await page.waitForFunction(() => window.madadLive !== undefined, undefined, { timeout: 30_000 });
+      await page.waitForFunction((at) => { window.madadTo(at); return document.querySelector(".mdw-line") !== null; }, call.moments[0].ms, { timeout: 30_000, polling: 250 });
+    }
     await page.waitForSelector(".mdw-line", { timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
-    const to = async (ms) => { await page.evaluate((at) => window.madadTo(at), ms); await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); };
     for (const { name, side, ms, what, is } of call.moments) {
       if (is === "message") await to(ms - 1);
       const before = await page.evaluate(places);
       await to(ms);
       // Nothing is said between "just before" and "just after" one message, so every place has to be the same. Between other moments the talk goes on.
       say(`${name} ${what}`, is === "message" ? moved(before, await page.evaluate(places)) : []);
+      // "Clear" stands under its line for a second and a half of the page's own time (MOMENT_MS), and the call goes by faster here. It goes, the button may
+      // come in its place, and nothing moves.
+      if (live && what.startsWith("2 s after")) {
+        const noted = await page.evaluate(places);
+        await page.waitForTimeout(NOTE_GOES_MS);
+        say(`${name} its note has gone, ${what}`, moved(noted, await page.evaluate(places)));
+      }
       // With the wheel: only a person's own scrolling leaves the newest line, never a script's.
       if (up && what === "just before") {
         await page.hover(`.mdb-column[data-list=${side}] .mdb-box`);

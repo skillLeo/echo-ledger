@@ -140,6 +140,7 @@ describe('the unusual-usage alert', function () {
     it('is set on the Settings page, 6 hours by default', function () {
         expect(app(UnusualUsage::class)->hoursPerDay())->toBe(6);
         $this->actingAs(Fx::superAdmin(), 'web');
+        WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
         Livewire::test(Settings::class)->set('activeTab', 'privacy')->assertSee('records more than')
             ->fillForm(['abuse_hours_per_day' => 9])->call('save')->assertHasNoFormErrors();
         expect(app(UnusualUsage::class)->hoursPerDay())->toBe(9);

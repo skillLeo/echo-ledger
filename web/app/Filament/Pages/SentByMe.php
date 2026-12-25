@@ -70,6 +70,7 @@ class SentByMe extends Page implements HasTable
         $opens = ['project' => ClientResource::canAccess(), 'session' => CaptureSessionResource::canAccess()];
 
         return $table
+            ->pluralModelLabel(fn (): string => (string) $this->getTitle()) // what a screen reader calls the list
             ->query(fn (): Builder => SentItem::query()->where('from_user_id', $this->person()->id)->where('workspace_id', (int) CurrentWorkspace::id())
                 ->with(['recipient', 'captureSession' => fn ($query) => $query->withTrashed(), 'client']))
             ->defaultSort('sent_at', 'desc')

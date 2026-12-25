@@ -37,6 +37,10 @@
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile { padding-block: var(--el-space-4); }
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile-value { white-space: nowrap; }
 .mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
+/* A number is whole or not there at all: the name in front of it ends in "…". */
+.mds-tile-state > .mds-asks { display: flex; gap: var(--el-space-4); }
+.mds-asks > span:first-child { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.mds-asks > span:last-child { flex: none; }
 .mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
 .mds-tile[data-tone="care"] > .mds-tile-state { color: var(--el-role-warning-default); }
@@ -102,7 +106,9 @@
 .mdf[data-strip="stack"] .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
 .mdf[data-strip="stack"] .mds-good .mds-tile { display: contents; }
 .mdf[data-strip="stack"] .mds-good .mds-tile > * { align-self: center; }
-.mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet { display: none; }
+/* A value such as "50%" has its own direction; its place in the row is the window's. */
+.mdf[data-strip="stack"] .mds-good .mds-tile-value { justify-self: start; }
+.mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet:not(.mds-used) { display: none; }
 /* The heading of the green card says it for every tile that agrees. */
 .mdf[data-strip="stack"] .mds-in .mdc[data-tone="green"] .mds-tile[data-tone="good"] > .mds-tile-state { display: none; }
 .mdf[data-stacked] .mds-over .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

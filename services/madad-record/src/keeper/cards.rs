@@ -11,7 +11,7 @@ use super::places::{at, overlap, units};
 use super::secrets::{Secret, is_own};
 use super::{Keeper, Phase};
 use crate::facts;
-use crate::input::{Away, By, FromChecks, MadeFrom, Reason};
+use crate::input::{Away, By, FromChecks, FromDeal, MadeFrom, Reason};
 use crate::record::{
     Agreed, AgreedItem, AgreedState, Card, CardLevel, Checks, Deal, Fact, Level, Line, Moment, Names, Offer, OfferState, Proof, Purpose, Say, Side, State, Why, Worth,
 };
@@ -94,7 +94,7 @@ fn never_waits(card: &Card) -> bool {
 }
 
 /// The most important first: a question, then what changed in the deal, a deadline, a day off, a hint.
-fn rank(card: &Card) -> usize {
+pub fn rank(card: &Card) -> usize {
     [7, 1, 2, 3, 4, 6, 5, 9, 8].iter().position(|check| *check == card.check).unwrap_or(9)
 }
 
@@ -611,8 +611,8 @@ impl Keeper {
 
     // ---- the deal
 
-    pub(super) fn agreed(&mut self, from: FromChecks<Agreed>) {
-        let FromChecks { made_from, item: mut deal } = from;
+    pub(super) fn agreed(&mut self, from: FromDeal) {
+        let FromDeal { made_from, item: mut deal, keeps } = from;
         if !self.is_of_this_file(deal.file_id.as_ref()) {
             return;
         }
@@ -629,7 +629,49 @@ impl Keeper {
             self.counts.old_text += 1;
             return;
         }
+        if !keeps.is_empty() {
+            self.keep_known(&mut deal, &keeps);
+        }
         self.set_deal(deal);
+    }
+
+    /// Points that the relay names and does not know ([`FromDeal`]). Each stays as it is here, with what was said about it since.
+    /// Its proofs were looked at when it came, and what lost one is gone.
+    fn keep_known(&self, deal: &mut Agreed, keeps: &[String]) {
+        let known = &self.help.deal;
+        let mut new = std::mem::take(&mut deal.items);
+        for old in &known.items {
+            let is_kept = keeps.contains(&old.id);
+            match new.iter().position(|item| item.id == old.id).map(|i| new.remove(i)) {
+                Some(mut item) => {
+                    if is_kept {
+                        // The agreed value, said once more, is no new offer.
+                        item.offer.take_if(|offer| offer.state == OfferState::Proposed && old.deal.as_ref().is_some_and(|deal| deal.value == offer.value));
+                        item.deal.clone_from(&old.deal);
+                    }
+                    deal.items.push(item);
+                }
+                None if is_kept => {
+                    let mut old = old.clone();
+                    // A read back that the relay does not know has ended.
+                    if let Some(offer) = &mut old.offer {
+                        offer.state = OfferState::Proposed;
+                    }
+                    deal.items.push(old);
+                }
+                None => {}
+            }
+        }
+        deal.items.append(&mut new);
+        if matches!(deal.state, AgreedState::None | AgreedState::Draft | AgreedState::Agreed) {
+            let is_open = deal.items.iter().any(|item| item.offer.is_some());
+            let is_agreed = !is_open && deal.items.iter().any(|item| item.deal.is_some()) && [deal.state, known.state].contains(&AgreedState::Agreed);
+            (deal.state, deal.agreed_at) = match () {
+                () if is_agreed => (AgreedState::Agreed, deal.agreed_at.take().or_else(|| known.agreed_at.clone())),
+                () if deal.items.is_empty() => (AgreedState::None, None),
+                () => (AgreedState::Draft, None),
+            };
+        }
     }
 
     pub(super) fn set_deal(&mut self, deal: Agreed) {
@@ -1093,6 +1135,87 @@ pub(super) mod tests {
         assert!(deal["items"][0].get("offer").is_none() && deal["items"][0].get("deal").is_some());
         assert!(deal["items"][1].get("deal").is_none());
         assert_eq!(deal["items"][1]["offer"]["state"], "proposed");
+    }
+
+    /// A point as a relay sends it: the offer and the deal are said by them at 4,000 riyals.
+    fn point(k: u64, version: u64, more: &[(&str, u64)]) -> Value {
+        let mut item = json!({"id": format!("ag-{k}"), "version": version, "topic": {"id": format!("t-{k}"), "names": {"en": "Point", "ar": "نقطة", "ur": "نکتہ"}}});
+        for (name, value) in more {
+            let value = json!({"kind": "amount", "value": value, "unit": "SAR"});
+            item[*name] = json!({"value": value, "proof": [quote(2, 3_000, "Now it is 4,000 riyals.")]});
+            if *name == "offer" {
+                item[*name]["by"] = json!("them");
+                item[*name]["state"] = json!("proposed");
+            }
+        }
+        item
+    }
+
+    /// Both sides agreed on two points. Then another relay goes on, which knows only that there are two.
+    fn agreed_before() -> Call {
+        let mut call = call();
+        let items = [point(1, 2, &[("deal", 4_000)]), point(2, 1, &[("deal", 4_000)])];
+        call.put(6_000, "agreed", json!({"made_from": [], "item": {"state": "agreed", "agreed_at": "2026-12-22T11:00:06+03:00", "items": items}}));
+        assert_eq!(call.newest("agreed.changed")["items"].as_array().map(Vec::len), Some(2));
+        call
+    }
+
+    fn from_another_relay(call: &mut Call, at: u64, state: &str, items: &[Value], keeps: &[&str]) {
+        call.put(at, "agreed", json!({"made_from": [], "item": {"state": state, "items": items}, "keeps": keeps}));
+    }
+
+    #[test]
+    fn a_relay_that_begins_in_the_call_takes_nothing_away_that_it_does_not_know() {
+        let mut call = agreed_before();
+        let before = call.newest("agreed.changed").clone();
+        let sent = call.sent.len();
+        from_another_relay(&mut call, 6_100, "none", &[], &["ag-1", "ag-2"]);
+        assert_eq!(call.kinds(sent), [""; 0], "nothing changed for our user");
+
+        // A new offer stands beside what is agreed. The same value once more is none.
+        from_another_relay(&mut call, 6_200, "draft", &[point(1, 2, &[("offer", 4_000)])], &["ag-1", "ag-2"]);
+        assert_eq!(call.kinds(sent), [""; 0], "that is what is agreed");
+        from_another_relay(&mut call, 6_300, "draft", &[point(1, 2, &[("offer", 4_100)])], &["ag-1", "ag-2"]);
+        let deal = call.newest("agreed.changed").clone();
+        assert_eq!((&deal["state"], deal.get("agreed_at")), (&json!("draft"), None));
+        assert_eq!((&deal["items"][0]["deal"], &deal["items"][0]["offer"]["value"]["value"]), (&before["items"][0]["deal"], &json!(4_100)));
+        assert_eq!(deal["items"][1], before["items"][1]);
+
+        // Both say yes to it, so the point is of the new relay from then on.
+        call.put(
+            6_400,
+            "agreed",
+            json!({"made_from": [], "item": {"state": "agreed", "agreed_at": "2026-12-22T11:00:06.400+03:00", "items": [point(1, 3, &[("deal", 4_100)])]}, "keeps": ["ag-2"]}),
+        );
+        let deal = call.newest("agreed.changed").clone();
+        assert_eq!((&deal["state"], &deal["agreed_at"]), (&json!("agreed"), &json!("2026-12-22T11:00:06.400+03:00")));
+        assert_eq!((&deal["items"][0]["version"], &deal["items"][0]["deal"]["value"]["value"]), (&json!(3), &json!(4_100)));
+        assert_eq!(deal["items"][1], before["items"][1]);
+
+        // Our user takes the other one out: the relay names it no more.
+        from_another_relay(&mut call, 6_500, "agreed", &[point(1, 3, &[("deal", 4_100)])], &[]);
+        assert_eq!(call.newest("agreed.changed")["items"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn a_relay_that_names_a_point_makes_no_deal_of_it() {
+        // Nothing was agreed before: names alone are nothing.
+        let mut call = call();
+        let sent = call.sent.len();
+        from_another_relay(&mut call, 6_000, "none", &[], &["ag-1", "ag-9"]);
+        assert_eq!(call.kinds(sent), [""; 0]);
+        from_another_relay(&mut call, 6_100, "draft", &[point(1, 1, &[("offer", 4_000)])], &["ag-1", "ag-9"]);
+        let deal = call.newest("agreed.changed").clone();
+        assert_eq!((&deal["state"], deal["items"].as_array().map(Vec::len)), (&json!("draft"), Some(1)));
+        assert!(deal["items"][0].get("deal").is_none());
+
+        // A deal that such a relay sends for a point it does not know is not taken either.
+        let mut call = agreed_before();
+        let before = call.newest("agreed.changed").clone();
+        let sent = call.sent.len();
+        from_another_relay(&mut call, 6_100, "agreed", &[point(1, 2, &[("deal", 4_300)])], &["ag-1", "ag-2"]);
+        assert_eq!(call.kinds(sent), [""; 0]);
+        assert_eq!(call.newest("agreed.changed"), &before);
     }
 
     #[test]

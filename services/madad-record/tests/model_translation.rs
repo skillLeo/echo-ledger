@@ -80,6 +80,62 @@ fn every_row(path: &str) {
     assert!(marked.len() * 100 <= good * 3, "{} of {good}: {marked:?}", marked.len());
 }
 
+/// "No problem" and ما عليك أمر ("please") may lose their "not" in another language. It excuses no other one.
+#[test]
+fn a_polite_not_hides_no_real_one() {
+    let rows = [
+        ("ar", "ما عليك أمر، أرسل العقد", "Please send the contract", false),
+        ("ar", "ما عليك أمر، لا ترسل العقد", "Please send the contract", true),
+        ("ar", "ما في مشكلة، ما نقدر نسلم يوم الأحد", "Fine, we can deliver on Sunday", true),
+        ("ar", "ما في مشكلة في العقد", "There is a problem with the contract", true),
+        ("ar", "المبلغ لا يزيد عن 5,000 ريال", "The amount is more than 5,000 riyals", true),
+        ("ur", "فکر نہ کریں، ہم کل بھیجیں گے", "It is all right, we will send it tomorrow", false),
+        ("ur", "فکر نہ کریں، ہم کل نہیں بھیجیں گے", "It is all right, we will send it tomorrow", true),
+        ("ur", "نہیں بھیجیں گے", "We will send it", true),
+    ];
+    let mut wrong = Vec::new();
+    for (from, line, answer, must) in rows {
+        for way in WAYS {
+            let call = play(&Row { from, to: "en", line, names: Vec::new() }, None, answer, way);
+            let is_right = if must { !came_through(&call, answer) } else { !is_marked(call.now()) };
+            wrong.extend((!is_right).then(|| format!("{line} {way:?}: {}", call.now()["translation"])));
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// "Not more than 5,000" that became "more than 5,000": every number is right, and only the "not" of the limit is gone. A
+/// translation may say the same limit in words of its own.
+#[test]
+fn a_limit_that_lost_its_not_never_stands_without_a_mark() {
+    let rows = [
+        ("en", "ar", "The amount is not more than 5,000 riyals", "المبلغ أكثر من 5,000 ريال", true),
+        ("en", "ar", "The amount is not more than 5,000 riyals", "المبلغ لا يزيد عن 5,000 ريال", false),
+        ("en", "ar", "The amount is not more than 5,000 riyals", "المبلغ 5,000 ريال كحد أقصى", false),
+        ("en", "ur", "The amount is not more than 5,000 riyals", "رقم 5,000 ریال سے زیادہ ہے", true),
+        ("en", "ur", "The amount is not more than 5,000 riyals", "رقم 5,000 ریال سے زیادہ نہیں ہے", false),
+        ("en", "ar", "It takes no less than 10 days", "يستغرق أقل من 10 أيام", true),
+        ("en", "ar", "It takes no less than 10 days", "يستغرق على الأقل 10 أيام", false),
+        ("ar", "en", "المبلغ لا يقل عن 5,000 ريال", "The amount is less than 5,000 riyals", true),
+        ("ar", "en", "المبلغ لا يقل عن 5,000 ريال", "The amount is at least 5,000 riyals", false),
+        ("ar", "ur", "الخصم ما يزيد عن 15%", "رعایت 15% سے زیادہ ہے", true),
+        ("ur", "en", "رقم 5,000 ریال سے زیادہ نہیں ہے", "The amount is more than 5,000 riyals", true),
+        ("ur", "en", "رقم 5,000 ریال سے زیادہ نہیں ہے", "The amount is at most 5,000 riyals", false),
+        // The "not" that nobody said
+        ("en", "ar", "The amount is more than 5,000 riyals", "المبلغ لا يزيد عن 5,000 ريال", true),
+        ("ar", "en", "المبلغ يزيد عن 5,000 ريال", "The amount is not more than 5,000 riyals", true),
+    ];
+    let mut wrong = Vec::new();
+    for (from, to, line, answer, must) in rows {
+        for way in WAYS {
+            let call = play(&Row { from, to, line, names: Vec::new() }, None, answer, way);
+            let is_right = if must { !came_through(&call, answer) } else { !is_marked(call.now()) };
+            wrong.extend((!is_right).then(|| format!("{line} {way:?}: {}", call.now()["translation"])));
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
 #[test]
 fn a_wrong_number_never_stands_without_a_mark() {
     every_row("madad-core/data/translation_cases.json");
@@ -150,6 +206,14 @@ fn translation_in(call: &Call, kind: &str) -> (String, bool) {
     (translation["text"].as_str().expect("a text").to_string(), translation["state"] == "settled" && !is_marked(line))
 }
 
+/// The words of the table with the full stop of the line behind them.
+fn with_its_stop(text: &str, lang: &str) -> String {
+    match text.ends_with(char::is_alphanumeric) {
+        true => format!("{text}{}", if lang == "ur" { "۔" } else { "." }),
+        false => text.to_string(),
+    }
+}
+
 /// Every form of the table, in every direction, with the relay there and gone.
 #[test]
 fn a_line_that_is_only_a_yes_has_its_translation_at_once_and_asks_nobody() {
@@ -158,13 +222,13 @@ fn a_line_that_is_only_a_yes_has_its_translation_at_once_and_asks_nobody() {
         for (from, all) in row["said"].as_object().expect("the languages") {
             for (to, wanted) in row["write"].as_object().expect("the languages").iter().filter(|(to, _)| from[..2] != to[..2]) {
                 for (said, relay) in texts(all).into_iter().flat_map(|said| [(said, "on"), (said, "away")]) {
-                    let line = format!("{said}.");
+                    let (line, wanted) = (format!("{said}."), with_its_stop(wanted.as_str().unwrap(), to));
                     let mut call = Call::new(from, to, &[]);
                     call.put(500, "relay", json!(relay));
                     call.end(&line, from);
-                    assert_eq!(translation_in(&call, "line.final"), (wanted.as_str().unwrap().to_string(), true), "{line} {from}-{to} {relay}");
+                    assert_eq!(translation_in(&call, "line.final"), (wanted.clone(), true), "{line} {from}-{to} {relay}");
                     call.until(20_000);
-                    assert_eq!(call.now()["translation"]["text"], *wanted, "{line}");
+                    assert_eq!(call.now()["translation"]["text"], wanted, "{line}");
                     assert_eq!((call.asked.len(), call.lines("line.translation").count()), (0, 0), "{line} {from}-{to} {relay}");
                     lines += 1;
                 }
@@ -176,7 +240,14 @@ fn a_line_that_is_only_a_yes_has_its_translation_at_once_and_asks_nobody() {
 
 #[test]
 fn okay_thank_you_and_yes_as_they_are_said() {
-    for (line, from, to, wanted) in [("Okay.", "en", "ar", "تمام"), ("شكراً", "ar", "en", "Thank you"), ("جی ہاں", "ur", "en", "Yes")] {
+    for (line, from, to, wanted) in [
+        ("Okay.", "en", "ar", "تمام."),
+        ("Okay.", "en", "ur", "ٹھیک ہے۔"),
+        ("ٹھیک ہے۔", "ur", "en", "Okay."),
+        ("Thank you!", "en", "ar", "شكرا!"),
+        ("شكراً", "ar", "en", "Thank you"),
+        ("جی ہاں", "ur", "en", "Yes"),
+    ] {
         for relay in ["on", "away"] {
             let mut call = Call::new(from, to, &[]);
             call.put(500, "relay", json!(relay));
@@ -197,7 +268,7 @@ fn okay_thank_you_and_yes_as_they_are_said() {
 /// the text may change.
 #[test]
 fn a_yes_that_ear_1_has_translated_keeps_its_words_when_they_are_right() {
-    for (live, at_the_end, settled) in [("موافق", ("موافق", false), "تمام"), ("حسنا.", ("حسنا.", true), "حسنا."), ("تم", ("تمام", true), "تمام")] {
+    for (live, at_the_end, settled) in [("موافق", ("موافق", false), "تمام."), ("حسنا.", ("حسنا.", true), "حسنا."), ("تم", ("تمام.", true), "تمام.")] {
         let mut call = Call::new("en", "ar", &[]);
         call.live("Okay.", Some(live));
         call.end("Okay.", "en");
@@ -216,7 +287,7 @@ fn words_that_become_a_yes_have_its_translation_in_the_same_message() {
     assert_eq!(call.asked.len(), 1, "that is no yes");
     let heard = json!({"line_id": "them-1", "made_from": "Yet.", "shown": {"text": "Yes.", "from": "ear2"}, "ears": 1, "ear2": {"ms": 900, "agrees": false}, "facts": []});
     call.put(2_900, "settled", heard);
-    assert_eq!((translation_in(&call, "line.settled"), call.asked.len()), (("نعم".to_string(), true), 1));
+    assert_eq!((translation_in(&call, "line.settled"), call.asked.len()), (("نعم.".to_string(), true), 1));
 
     // Or our user wanted the word to be heard again, with the translation of "Yet." there or still on its way.
     for is_translated in [true, false] {
@@ -234,7 +305,7 @@ fn words_that_become_a_yes_have_its_translation_in_the_same_message() {
         fact["readings"].as_array_mut().expect("readings").push(json!({"value": "Yes", "text": "Yes", "ears": 2}));
         call.put(4_000, "fact", json!({"line_id": "them-1", "made_from": "Yet.", "round": 2, "by": "listen_again", "words": "Yes", "fact": fact}));
         let clear = call.lines("fact.clear").next().unwrap_or_else(|| panic!("no fact.clear {is_translated}: {}", call.now()));
-        assert_eq!((&clear["shown"]["text"], &clear["translation"]["text"], &clear["translation"]["state"]), (&json!("Yes."), &json!("نعم"), &json!("settled")), "{is_translated}");
+        assert_eq!((&clear["shown"]["text"], &clear["translation"]["text"], &clear["translation"]["state"]), (&json!("Yes."), &json!("نعم."), &json!("settled")), "{is_translated}");
         assert!(!is_marked(clear) && call.asked.len() == 1, "{is_translated}");
     }
 }

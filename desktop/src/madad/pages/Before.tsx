@@ -1,6 +1,6 @@
 // The page before a call: on your side what works and what you want, on their side what was agreed last, what is still open and
 // three sentences you may need. "You are ready" stands there only while every check is good.
-import { useId, useRef, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { langProps } from "../bidi";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -19,6 +19,8 @@ export interface BeforeProps {
   onGoal: (goal: string) => void;
   /** The field was left. */
   onGoalLeft?: () => void;
+  /** Others may see the window: what was typed, often a limit, stands there only while the person writes it. */
+  goalCovered?: boolean;
   /** Null: a check cannot be opened yet, so it is no button. */
   onCheck: ((kind: Check["kind"]) => void) | null;
   /** Null: nobody can be picked yet. */
@@ -46,15 +48,17 @@ export const GOAL_LETTERS = 300;
 const ICON: Record<Check["kind"], FrameIconName> = { my_voice: "mic", their_voice: "speaker", my_language: "languages", their_language: "languages" };
 const NAME: Record<Check["kind"], WordKey> = { my_voice: "bar.0", their_voice: "bar.1", my_language: "before.youSpeak", their_language: "before.theySpeak" };
 
-export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onCheck, onPick, onHear, hearing, onWhere = null, findPlaces = null, onWhich = null, onConfirm = null, first, oneColumn }: BeforeProps) {
+export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, goalCovered, onCheck, onPick, onHear, hearing, onWhere = null, findPlaces = null, onWhich = null, onConfirm = null, first, oneColumn }: BeforeProps) {
   const id = useId();
   const { them, file, where } = data;
   const head = useRef<HTMLHeadingElement>(null);
+  const [writes, setWrites] = useState(false);
   const name = them?.name ?? "";
   const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
   // Every kind has to be looked at: with none of them nothing is known.
   const ready = (Object.keys(ICON) as Check["kind"][]).every((kind) => data.checks.some((c) => c.kind === kind)) && data.checks.every((c) => c.state === "ok");
   const wrong = data.checks.some((c) => c.state === "wrong");
+  const covered = Boolean(goalCovered && goal && !writes);
   const says = ready ? "L.ready" : wrong ? "before.fixFirst" : data.unheard ? null : "before.checking";
   // One question at a time: what the deal is comes before what is only good to know.
   const which = onWhich ? data.which?.[0] : undefined;
@@ -84,7 +88,8 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
           </CheckRow>
         ))}
       </div>
-      <label className="mdp-goal"><span className="mdp-quiet">{w("L.goalQ")}</span><input type="text" value={goal} dir={goal ? "auto" : undefined} maxLength={GOAL_LETTERS} onChange={(e) => onGoal(e.target.value)} onBlur={onGoalLeft} /></label>
+      <label className="mdp-goal"><span className="mdp-quiet">{w("L.goalQ")}</span><input type="text" value={covered ? "" : goal} placeholder={covered ? w("side.privateOnly") : undefined} dir={goal && !covered ? "auto" : undefined} maxLength={GOAL_LETTERS}
+        onFocus={() => setWrites(true)} onChange={(e) => onGoal(e.target.value)} onBlur={() => { setWrites(false); onGoalLeft?.(); }} /></label>
     </section>
   );
   const theirs = (
@@ -138,7 +143,7 @@ function Brief({ lang, icon, tone, name, known, none }: { lang: WindowLang; icon
     <section className="mdp-brief" aria-label={name}>
       <h3 data-tone={known.length > 0 ? tone : undefined}><FrameIcon name={icon} />{name}</h3>
       {known.length === 0 && <p className="mdp-quiet">{none}</p>}
-      {known.map((k) => <p key={k.id} className="mdp-known"><strong><Words lang={lang}>{k.text}</Words></strong><span className="mdp-quiet"><Words lang={lang}>{k.from}</Words></span></p>)}
+      {known.map((k) => <p key={k.id} className="mdp-known"><strong><Words lang={lang} whole>{k.text}</Words></strong><span className="mdp-quiet"><Words lang={lang}>{k.from}</Words></span></p>)}
     </section>
   );
 }

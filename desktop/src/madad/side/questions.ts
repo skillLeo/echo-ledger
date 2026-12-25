@@ -13,7 +13,7 @@ export interface Question {
   text?: string;
   /** When it went off. */
   at?: number;
-  state: "looking" | "unsure" | "answered";
+  state: "looking" | "unsure" | "answered" | "used_up";
   say?: Say;
 }
 
@@ -49,9 +49,11 @@ export interface QuestionsOf {
   file_id: string | undefined;
   /** Sends the question and gives the `command_id` it went off with. */
   onAsk: ((text: string) => string) | null;
+  /** The suggested answers of this call are used up: what still waits says so at once. */
+  used?: boolean;
 }
 
-export function useQuestions({ of, whole, say, gone, file_id, onAsk }: QuestionsOf) {
+export function useQuestions({ of, whole, say, gone, file_id, onAsk, used }: QuestionsOf) {
   const [now, setNow] = useState<{ of?: unknown; whole?: number; file_id?: string; list: readonly Question[] }>({ of, whole, file_id, list: [] });
   const mine = (one: typeof now) => (one.of !== of || one.file_id !== file_id ? [] : one.whole === whole ? one.list : afterWhole(one.list, say));
   const list = mine(now);
@@ -61,11 +63,13 @@ export function useQuestions({ of, whole, say, gone, file_id, onAsk }: Questions
   useEffect(() => { if (whole !== undefined) change((old) => old); }, [whole]);
   useEffect(() => { if (say && (say.file_id === undefined || say.file_id === file_id)) change((old) => withAnswer(old, say)); }, [of, whole, say, file_id]);
   useEffect(() => { if (gone && NOT_TRUE.has(gone.reason)) change((old) => without(old, gone.id)); }, [gone]);
+  // One that was on its way to an answer already still gets it: it takes this place as a late one does.
+  useEffect(() => { if (used && looking) change((old) => old.map((one) => (one.state === "looking" ? { ...one, state: "used_up" } : one))); }, [used, looking]);
   useEffect(() => {
     if (!first) return;
     const end = setTimeout(() => change((old) => old.map((one) => (one.id === looking ? { ...one, state: "unsure" } : one))), Math.min(ANSWER_MS, Math.max(0, (first.at ?? 0) + ANSWER_MS - Date.now())));
     return () => clearTimeout(end);
-  }, [looking]);
+  }, [looking, whole]);
   const add = onAsk && ((text: string) => {
     const id = onAsk(text);
     change((old) => [...old, { id, text, at: Date.now(), state: "looking" }]);

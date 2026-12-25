@@ -59,13 +59,15 @@ export interface SettingsContext {
   callRules?: boolean;
   /** Every window private in calls with its own switch (CA-A4, the ca_privacy_v2 flag). */
   privacyV2?: boolean;
+  /** The new design's Settings pages (the ui_v2.settings flag). */
+  settingsV2?: boolean;
   /** The Call Assistant's screen help (the ca_screen_help flag): its keys during calls. */
   screenHelp?: boolean;
   /** Show on my phone (the ca_phone_view flag, V23-33). */
   phoneView?: boolean;
   /** The captions and the card small by default (the ui_compact_floating flag, RD-1): their size keys. */
   compactFloating?: boolean;
-  /** The call window (the md_window flag): which devices are a headset. */
+  /** The call window (the md_window flag) of an app whose "Hear it" plays: which devices are a headset. */
   callWindow?: boolean;
   /** Labels v2 (the labels_v2 flag): Settings › Labels. */
   labelsV2?: boolean;
@@ -102,6 +104,13 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
       // Settings › Call Assistant: with screen help or Show on my phone.
       case "assistant":
         return !!ctx.screenHelp || !!ctx.phoneView;
+      // With ca_privacy_v2 Live Translate follows Private during calls: its own choice has no row.
+      case "share_privacy.hiding":
+        return !ctx.privacyV2;
+      // Rows of the new design's page only (v2/settings/pages/SharePrivacyV2.tsx).
+      case "share_privacy.main_timed":
+      case "share_privacy.learn":
+        return !!ctx.settingsV2;
       case "key":
       case "key.saved":
         // Shown on a plan without transcription of its own, or whenever a key is saved.

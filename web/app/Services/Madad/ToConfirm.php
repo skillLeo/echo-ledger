@@ -144,6 +144,19 @@ final class ToConfirm
     }
 
     /**
+     * Whether at least half of these lines are in letters and a language that can be compared here. Where they are not, that
+     * no point was found says nothing.
+     *
+     * @param  array<mixed>  $rows  the lines of a transcript, or those that stood on the screen
+     */
+    public static function readable(array $rows): bool
+    {
+        $lines = self::lines($rows);
+
+        return 2 * count(array_filter($lines, static fn (array $line): bool => $line['lang'] !== null)) >= count($lines);
+    }
+
+    /**
      * How often the screen was right where it said "clear", for the weekly table: numbers only, a row for each language.
      * Only a line's record says "clear", so plain captions count nothing. A value the captions corrected themselves counts
      * as wrong: it stood there as settled. So does a "not" that is missing in a clear line: "I agree" for "I do not agree" is

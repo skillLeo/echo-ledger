@@ -10,8 +10,10 @@ import "../styles";
 import "../pages/pages.css";
 import "./agreed.css";
 
-/** The newest thing known about the card that was sent. `at`: date and time with offset. */
+/** The newest thing known about the card's page. `ready`: there is a link, and nobody knows whether it was sent. `at`: date and time
+ *  with offset. */
 export type PageAnswer =
+  | { state: "ready"; version: number; at: string }
   | { state: "sent"; version: number; at: string }
   | { state: "yes"; version: number; at: string }
   | { state: "different"; version: number; at: string; words: string }
@@ -27,6 +29,7 @@ export interface ClientAnswerProps {
 }
 
 const LOOK: Record<PageAnswer["state"], { icon: FrameIconName; tone: "agreed" | "said" | "open"; title: WordKey }> = {
+  ready: { icon: "clock", tone: "open", title: "agreed.pageReady" },
   sent: { icon: "clock", tone: "open", title: "agreed.pageSent" },
   yes: { icon: "readBack", tone: "agreed", title: "agreed.pageYes" },
   different: { icon: "warn", tone: "said", title: "agreed.pageDifferent" },

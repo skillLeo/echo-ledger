@@ -40,7 +40,7 @@ describe("the parts that the call window's pages load", () => {
 
   it("says of every button whose work is not connected that it does not work yet, and names both sides", () => {
     const { container } = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
-    for (const name of ["Your voice", "Their voice", "Languages", "Start", "No file"]) {
+    for (const name of ["Your voice", "Their voice", "Languages", "Start"]) {
       const b = button(name);
       expect(b.getAttribute("aria-disabled"), name).toBe("true");
       expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent, name).toBe(word("after.notYet", "en"));
@@ -220,6 +220,54 @@ describe("the strip in the call", () => {
     expect(told().pop()).toMatchObject({ command: "level.set", call: "c_next_strip", data: { level: "captions" } });
   });
 
+  it("asks for a line again with the button under it: this call, this line, and only while the call goes on and its sound is there", async () => {
+    respondAll({ madad_command: undefined });
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    const call = "c_again";
+    const line = (n: number, start_ms: number) => ({ id: `them-${n}`, side: "them", n, rev: 1, start_ms, end_ms: start_ms + 900, lang: "en", ears: 2, state: "clear", heard: { text: "I can pay 15% first." }, shown: { text: "I can pay 15% first.", from: "ear1" }, facts: [] });
+    let seq = 0;
+    const message = (type: string, at_ms: number, data: unknown) => ({ ...story[0], call, seq: ++seq, type, at_ms, data });
+    const state = (change: object) => ({ ...story[0].data, state: "live", checks: "on", ...change });
+    const wishes = () => callsOf("madad_command").map(({ command }) => command as { command: string; call: string; data: unknown }).filter(({ command }) => command === "line.listen_again");
+    const askers = () => [...document.querySelectorAll<HTMLElement>(".mdg-again")];
+
+    // The first line began 90 seconds ago: the relay may not have its sound any more.
+    await hear([message("call.state", 0, state({})), message("line.settled", 2_000, { line: line(1, 1_000), changed: false }), message("line.settled", 91_000, { line: line(2, 90_000), changed: false })]);
+    expect(askers().map((one) => one.closest(".mdw-line")!.textContent?.includes("15%"))).toEqual([true]);
+    fireEvent.click(askers()[0]);
+    fireEvent.click(askers()[0]);
+    expect(wishes()).toEqual([expect.objectContaining({ command: "line.listen_again", call, data: { line_id: "them-2" } })]);
+
+    // Nobody listens without the checks, and after the call.
+    for (const off of [{ checks: "paused" }, { state: "after" }]) {
+      await hear([message("call.state", 92_000, state({}))]);
+      expect(askers()).toHaveLength(1);
+      await hear([message("call.state", 92_000, state(off))]);
+      expect(askers(), JSON.stringify(off)).toHaveLength(0);
+    }
+  });
+
+  it("says that the suggested answers are used up and asks for none any more, until the next call", async () => {
+    respondAll({ madad_command: undefined });
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    const [first] = story;
+    if (first.type !== "call.state") throw new Error("a call says first how it stands");
+    let seq = 0;
+    const state = (call: string, more: object = {}) => hear([{ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", ...more } }]);
+    const field = () => screen.queryByRole("textbox", { name: /^Write in Arabic/ });
+    await state("c_used");
+    await hear([{ ...story.find(({ type }) => type === "line.settled")!, call: "c_used", seq: ++seq }]);
+    press("Help me answer");
+    await state("c_used", { sentences: "off", sentences_why: "used_up" });
+    expect(cards().textContent).toContain("Suggested answers are used up for this call. Captions and checks go on.");
+    expect([field(), screen.queryByRole("button", { name: "Help me answer" })]).toEqual([null, null]);
+    expect(callsOf("madad_command")).toHaveLength(1);
+    seq = 0;
+    await state("c_after_used");
+    expect(cards().textContent).not.toContain("used up");
+    expect(field()).not.toBeNull();
+  });
+
   it("keeps nothing half written for another call or another customer, and all of it while only the file is found", async () => {
     respondAll({ madad_command: undefined });
     render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
@@ -356,5 +404,78 @@ describe("the side panel and the page before a call", () => {
       expect(document.querySelectorAll(".mdf-strip")).toHaveLength(room);
       page.unmount();
     }
+  });
+});
+
+describe("the deal in the call", () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const story = readFileSync(join(ROOT, "tools/madad-pretend-call/calls/story-en.jsonl"), "utf8").split("\n").filter(Boolean).slice(1).map((line) => ({ ...(JSON.parse(line) as CallEvent), call: "c_deal" }) as CallEvent);
+  const paint = () => new Promise((done) => setTimeout(done, 200));
+  const hear = (messages: readonly unknown[]) => act(async () => { messages.forEach((message) => theLine()!.onmessage(message)); await paint(); });
+  const page = () => document.querySelector<HTMLElement>(".mdf-proof");
+
+  it("is read back from the bottom bar, step by step, and the keyboard goes back to the button that started it", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    respondAll({ madad_command: undefined, madad_card: null });
+    const view = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    let seq = 0;
+    const until = (at_ms: number) => { const next = story.filter((message) => message.seq > seq && message.at_ms <= at_ms); seq = next[next.length - 1].seq; return hear(next); };
+    const told = () => callsOf("madad_command").map(({ command }) => command as { command: string; call: string; data: unknown }).map(({ command, call, data }) => [command, call, data]);
+
+    await until(547_800);
+    const start = button("Read back");
+    start.focus();
+    fireEvent.click(start);
+    expect(told()).toEqual([["agreed.read_back", "c_deal", {}]]);
+    expect(page()!.textContent).toContain(word("L.agTitle", "en"));
+
+    await until(551_000);
+    // The keyboard is on the page, and stays there when its button goes.
+    expect(document.activeElement).toBe(page());
+    const said = button("I said it");
+    said.focus();
+    fireEvent.click(said);
+    expect(told().slice(1)).toEqual([["agreed.i_said_it", "c_deal", {}]]);
+    await until(561_000);
+    expect(page()!.textContent).toMatch(/Waiting for .*James.*yes/);
+    expect(page()!.contains(document.activeElement)).toBe(true);
+    // Two ears listen: only they can hear the yes.
+    expect(screen.queryByRole("button", { name: "I heard the yes" })).toBeNull();
+
+    await until(575_000);
+    expect(page()!.textContent).toContain("Both sides said yes at 11:09 AM.");
+    expect(button("Send on WhatsApp").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.keyDown(page()!, { key: "Escape" });
+    expect(page()).toBeNull();
+    expect(document.activeElement).toBe(start);
+    // It stands in its tab from now on.
+    fireEvent.click(button("Agreed"));
+    expect(document.querySelector(".mdf-panel-body")!.textContent).toContain("Both sides said yes at 11:09 AM.");
+    view.unmount();
+  }, 30_000);
+});
+
+describe("the two buttons after a call", () => {
+  it("open its recording in the main window, and close this one; a call of which nothing is kept has no recording to open", async () => {
+    const answer = { kept: true, state: "ready", file: null, steps: [], open: [], learned: [] };
+    respondAll({ madad_after: answer, madad_filing: null, madad_people: [], call_goal: "", madad_open_recording: undefined });
+    const onClose = vi.fn();
+    const [first] = fastCall({ minutes: 1, facts: true });
+    render(<CallFrame onClose={onClose} onEnlarge={() => {}} />);
+    const over = (call: string, seq: number) => act(async () => {
+      theLine()!.onmessage({ ...first, call, seq, data: { ...first.data, state: "after" } });
+      await new Promise((done) => setTimeout(done, 200));
+    });
+    await over("c_over", 1);
+    fireEvent.click(button("Open recording"));
+    expect(callsOf("madad_open_recording")).toEqual([{ call: "c_over" }]);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(button("Done"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    respondAll({ madad_after: { ...answer, kept: false } });
+    await over("c_read", 1);
+    expect(screen.queryByRole("button", { name: "Open recording" })).toBeNull();
+    expect(button("Done")).toBeTruthy();
   });
 });

@@ -512,6 +512,8 @@ fn while_proofs_are_off_nothing_plays_and_a_recording_opens_as_it_always_did() {
     };
     guard(module, "pub fn play(", "if !ON {\n        return done(End::TextOnly(Why::Off));\n    }");
     guard(module, "pub fn could_play(", "if !ON {\n        return Err(Why::Off);\n    }");
+    // Settings ask nothing about a device either.
+    guard(include_str!("../src/madad/hear.rs"), "pub async fn madad_headsets(", "if !play::ON {\n        return None;\n    }");
 
     // The warm-up stands behind one question, and a stream's opening goes through it.
     let mac = include_str!("../src/audio/platform/macos.rs");
@@ -910,7 +912,7 @@ mod measure {
         // (b) The first proof of a call, after a second of whatever this computer plays by itself.
         let from = recording.wait(Duration::from_secs(1));
         let before = from..recording.wait(Duration::from_secs(1));
-        let (first, first_at) = proof(&mut recording, Duration::from_secs(3), headphones);
+        let (first, first_at) = proof(&mut recording, Duration::from_secs(3), headphones.clone());
         // (c) Another app's tone must be found, or the silence above says nothing.
         let theirs = another_app_plays(&mut recording);
 
@@ -933,7 +935,7 @@ mod measure {
                 // The recording opens again on the new device.
                 recording.wait(Duration::from_secs(5));
                 say(&format!("the output changed; our own sound is left out: {}", left_out()));
-                again = Some(proof(&mut recording, Duration::from_secs(3), headphones));
+                again = Some(proof(&mut recording, Duration::from_secs(3), headphones.clone()));
             } else {
                 say("after a change of the headset: NOT MEASURED, nothing changed in 20 s");
             }

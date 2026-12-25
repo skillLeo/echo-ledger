@@ -147,7 +147,7 @@ final class MarkerSearch
     {
         self::noFake(Queue::class, Bus::class);
         $found = [];
-        foreach (Schema::getTableListing(schemaQualified: false) as $table) {
+        foreach (Schema::getTableListing(Schema::getCurrentSchemaListing(), schemaQualified: false) as $table) {
             foreach (DB::table($table)->get() as $row) {
                 foreach ((array) $row as $column => $value) {
                     $found = [...$found, ...self::at("table {$table}.{$column}", $value, $markers, $rawOnly, $except)];

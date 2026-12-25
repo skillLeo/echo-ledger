@@ -107,8 +107,11 @@ final class ResealSecrets extends Command
             $this->info('Run again with --apply to seal them with the current key.');
         } elseif ($totals['old'] > $totals['resealed']) {
             $this->info('Some values changed while this ran: run it again.');
+        } elseif ($all->getPreviousKeys() === []) {
+            $this->info('Nothing stored needs an old key now.');
         } else {
-            $this->info('Nothing needs the old key now. Run once more to check, then remove APP_PREVIOUS_KEYS and run php artisan optimize.');
+            // A running call or practice keeps text sealed in the cache for up to 3 hours (LiveContext::TTL_SECONDS).
+            $this->info('Nothing stored needs the old key now. Keep APP_PREVIOUS_KEYS until 3 hours after the last run that sealed something again: a call or practice still running can need it until then. Then run this once more. If it still counts 0 for the old key, remove APP_PREVIOUS_KEYS and run php artisan optimize. Links signed with the old key stop working then.');
         }
 
         return self::SUCCESS;

@@ -4,17 +4,19 @@
 //
 // A tab is seen in a screen share, and a page can always be shared: so the title never says who is called, and of a card
 // with a rule of the person's own only its title is known here (withoutRules.ts).
-import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Component, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AdjustPanel, useCallTheme, useChoices, type CallChoices } from "../adjust";
 import { SHOWN, Switch } from "../adjust/Switch";
-import { AgreedPanel } from "../agreed";
+import { AgreedPanel } from "../agreed/AgreedPanel"; // not from "../agreed": that also loads the sending of a card, which only the computer app has
 import { answersOf, CheckCardView, SayCard, type AnyCard } from "../cards";
 import { EmptyStrip, FrameView, type Moment } from "../frame/FrameView";
 import { FrameIcon } from "../frame/icons";
+import { PopUp } from "../frame/PopUp";
 import { menuProps } from "../frame/menuText";
 import type { FrameSize } from "../frame/size";
 import { LineStoreProvider, useCall, useLine, useLineStore } from "../store/hooks";
 import type { Agreed, CallState, Fact } from "../store/events";
+import { Coming } from "../strip/Coming";
 import { DealTiles, tileOf, TILES } from "../strip/DealTiles";
 import { inDigits, isOver, placesFor } from "../strip/shown";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -100,14 +102,18 @@ function Call({ lang, assistant, file, links, filePanel, status, time }: CallPag
       signs={moment !== "after" && <span className="mdww-follows"><FrameIcon name="screen" /><span>{word("web.follows", lang)}</span></span>}
       stripHead={<Shown lang={lang} level={state?.level} choices={choices} onChange={change} />}
       strip={(as) => {
+        const inPlace = (id: string, name: string, kind: string, draw: (row: boolean) => ReactNode) => (as === "row"
+          ? <InOneLine key={id} name={name} line={draw(true)}>{draw(false)}</InOneLine>
+          // Under each other each card is as high as it needs, and the strip scrolls: nothing has to fit.
+          : <div className={`mds-place mdww-card ${kind}`} tabIndex={-1}>{as === "stack" ? draw(false) : <Coming key={id}>{draw(false)}</Coming>}</div>);
         const cards = [
-          places.check && card && <CardGuard key="check" of={card}><div className="mds-place mdww-card mdww-card--check"><Check card={card} lang={lang} name={name} digits={choices.digits} row={as === "row"} deal={deal} /></div></CardGuard>,
+          places.check && card && <CardGuard key="check" of={card}>{inPlace(card.id, word("switch.check", lang), "mdww-card--check", (row) => <Check card={card} lang={lang} name={name} digits={choices.digits} row={row} deal={deal} />)}</CardGuard>,
           // After the call nothing comes any more, so what both sides said stands where the checks were.
           places.check && !card && isOver(state) && deal && <CardGuard key="deal" of={deal}><DealSoFar agreed={deal} lang={lang} name={them} digits={choices.digits} as={as} /></CardGuard>,
-          places.say && say && <CardGuard key="say" of={say}><div className="mdww-card"><SayCard say={say} lang={lang} name={name} lineStart={(id) => store.line(id)?.record.start_ms} digits={choices.digits} row={as === "row"} /></div></CardGuard>,
+          places.say && say && <CardGuard key="say" of={say}>{inPlace(say.id, word("L.whatT", lang), "", (row) => <SayCard say={say} lang={lang} name={name} lineStart={(id) => store.line(id)?.record.start_ms} digits={choices.digits} row={row} />)}</CardGuard>,
         ].filter(Boolean);
         if (!cards.length) return <EmptyStrip lang={lang} as={as} />;
-        return as === "row" ? cards[0] : cards;
+        return cards;
       }}
       panel={(tab) => (tab === "agreed" ? deal && <CardGuard of={deal}><AgreedPanel agreed={deal} say={say} lang={lang} name={name} file={file?.name} assistant={assistant} digits={choices.digits} /></CardGuard> : tab === "file" ? <FilePanel lang={lang} href={links.file}>{filePanel}</FilePanel> : null)}
       adjust={({ onClose, side }) => <AdjustPanel lang={lang} captionLang={captionLang} choices={choices} onChange={change} side={side} onClose={onClose} />}
@@ -124,6 +130,21 @@ function Call({ lang, assistant, file, links, filePanel, status, time }: CallPag
         </div>
       )}
     </FrameView>
+  );
+}
+
+/** A low page has one line for a card: a press opens the whole of it over the lines of the call, as in the call window. */
+function InOneLine({ name, line, children }: { name: string; line: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const from = useRef<HTMLSpanElement>(null);
+  const id = useId();
+  return (
+    <>
+      <span ref={from} className="mds-row" data-full>
+        <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>{line}</button>
+      </span>
+      {open && <PopUp id={id} label={name} from={from} onClose={() => setOpen(false)} className="mdf-over mds-over"><Coming>{children}</Coming></PopUp>}
+    </>
   );
 }
 

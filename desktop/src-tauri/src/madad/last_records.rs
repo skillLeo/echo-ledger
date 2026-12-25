@@ -10,8 +10,8 @@
 //!   with the account and the workspace it was sent as. It goes with that account only.
 //!
 //! It is deleted as soon as the server has it or says that it never will, at once when the recording is saved as audio only
-//! or deleted, and after [`KEPT_FOR`] in any case. It holds what people said, like the captions that wait beside the
-//! recording: nothing of it is ever in a log line or an error.
+//! or deleted (in the library here too), and after [`KEPT_FOR`] in any case. It holds what people said, like the captions
+//! that wait beside the recording: nothing of it is ever in a log line or an error.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, File};
@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use madad_record::output::Message;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -102,7 +103,8 @@ struct Uploaded {
 
 /// A file in [`FOLDER`].
 struct Waits {
-    whose: Whose,
+    /// `None`: another program held the file when it was looked at. Nobody sends it before it could be read.
+    whose: Option<Whose>,
     /// Not before this moment. `None`: now.
     again: Option<Instant>,
     pause: Duration,
@@ -113,6 +115,15 @@ struct Inner {
     uploaded: VecDeque<Uploaded>,
     /// By session. Read from the disk once; only this process writes there.
     waiting: Option<BTreeMap<String, Waits>>,
+}
+
+/// Why a file could not be read.
+#[derive(Debug, PartialEq, Eq)]
+enum Unread {
+    /// It is gone, or no lines of a call: no use to anybody.
+    Useless,
+    /// The disk or another program (a virus scanner) refuses it now, and nothing says that it is broken.
+    NotNow,
 }
 
 /// What an answer of the server means for the file.
@@ -220,7 +231,7 @@ impl LastRecords {
         let file = item.dir.join(FILE);
         if item.transcribe
             && let Ok(made) = fs::metadata(&file).and_then(|of| of.modified())
-            && let Some(mut kept) = read(&file)
+            && let Ok(mut kept) = read_last_chance::<Kept>(&file)
         {
             kept.whose = whose.clone();
             self.wait(&mut inner, session, &kept, Some(made));
@@ -238,6 +249,11 @@ impl LastRecords {
         while inner.uploaded.len() > REMEMBERED {
             inner.uploaded.pop_front();
         }
+    }
+
+    /// The session a recording went to since the app started.
+    pub fn session_of(&self, recording: &str) -> Option<String> {
+        self.inner().uploaded.iter().find(|one| one.recording == recording).map(|one| one.session.clone())
     }
 
     /// This session is deleted: its lines are never sent, also when they are not written yet.
@@ -279,14 +295,38 @@ impl LastRecords {
     }
 
     fn due(&self, current: Option<&Owner>, now: Instant) -> Vec<String> {
-        self.waiting(&mut self.inner())
+        let mut inner = self.inner();
+        self.look_again(&mut inner, now);
+        self.waiting(&mut inner)
             .iter()
             .filter(|(_, waits)| {
-                may_upload(waits.whose.owner.as_ref(), current)
-                    && waits.again.is_none_or(|again| again <= now)
+                waits
+                    .whose
+                    .as_ref()
+                    .is_some_and(|whose| may_upload(whose.owner.as_ref(), current))
+                    && waits.may_go(now)
             })
             .map(|(session, _)| session.clone())
             .collect()
+    }
+
+    /// The files that could not be read before: whose they are, now that they can.
+    fn look_again(&self, inner: &mut Inner, now: Instant) {
+        let unread: Vec<String> = self
+            .waiting(inner)
+            .iter()
+            .filter(|(_, waits)| waits.whose.is_none() && waits.may_go(now))
+            .map(|(session, _)| session.clone())
+            .collect();
+        for session in unread {
+            match read::<Whose>(&self.waiting_file(&session)) {
+                Ok(whose) => {
+                    self.waiting(inner).insert(session, Waits::new(Some(whose)));
+                }
+                Err(Unread::Useless) => self.delete(inner, &session),
+                Err(Unread::NotNow) => self.pause(inner, &session, None),
+            }
+        }
     }
 
     /// Sends what is due, for `current`, the account `api` is signed in as, while this computer is in `workspace`. Without a
@@ -298,9 +338,16 @@ impl LastRecords {
         }
         for session in self.due(current, Instant::now()) {
             let file = self.waiting_file(&session);
-            let Some(kept) = read(&file) else {
-                self.delete(&mut self.inner(), &session);
-                continue;
+            let kept = match read::<Kept>(&file) {
+                Ok(kept) => kept,
+                Err(Unread::Useless) => {
+                    self.delete(&mut self.inner(), &session);
+                    continue;
+                }
+                Err(Unread::NotNow) => {
+                    self.pause(&mut self.inner(), &session, None);
+                    continue;
+                }
             };
             let same = kept
                 .whose
@@ -323,7 +370,7 @@ impl LastRecords {
         }
     }
 
-    /// The files that wait for the server. What can't be read is no use to anybody.
+    /// The files that wait for the server. What is no file of lines goes.
     fn waiting<'a>(&self, inner: &'a mut Inner) -> &'a mut BTreeMap<String, Waits> {
         inner.waiting.get_or_insert_with(|| {
             let mut waiting = BTreeMap::new();
@@ -333,7 +380,12 @@ impl LastRecords {
                     .and_then(|name| name.to_str())
                     .and_then(|name| name.strip_suffix(".json"))
                     .filter(|session| safe_id(session));
-                match session.zip(whose(&file)) {
+                let whose = match read::<Whose>(&file) {
+                    Ok(whose) => Some(Some(whose)),
+                    Err(Unread::NotNow) => Some(None),
+                    Err(Unread::Useless) => None,
+                };
+                match session.zip(whose) {
                     Some((session, whose)) => {
                         waiting.insert(session.to_string(), Waits::new(whose));
                     }
@@ -350,7 +402,7 @@ impl LastRecords {
         match written {
             Ok(()) => {
                 self.waiting(inner)
-                    .insert(session.to_string(), Waits::new(kept.whose.clone()));
+                    .insert(session.to_string(), Waits::new(Some(kept.whose.clone())));
             }
             Err(e) => failed("kept", &e),
         }
@@ -372,12 +424,16 @@ impl LastRecords {
 }
 
 impl Waits {
-    fn new(whose: Whose) -> Self {
+    fn new(whose: Option<Whose>) -> Self {
         Self {
             whose,
             again: None,
             pause: FIRST_PAUSE,
         }
+    }
+
+    fn may_go(&self, now: Instant) -> bool {
+        self.again.is_none_or(|again| again <= now)
     }
 }
 
@@ -412,12 +468,23 @@ fn write(path: &Path, kept: &Kept, made: Option<SystemTime>) -> std::io::Result<
     whole
 }
 
-fn read(path: &Path) -> Option<Kept> {
-    serde_json::from_slice(&fs::read(path).ok()?).ok()
+fn read<T: DeserializeOwned>(path: &Path) -> Result<T, Unread> {
+    let bytes = fs::read(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => Unread::Useless,
+        _ => Unread::NotNow,
+    })?;
+    serde_json::from_slice(&bytes).map_err(|_| Unread::Useless)
 }
 
-fn whose(path: &Path) -> Option<Whose> {
-    serde_json::from_slice(&fs::read(path).ok()?).ok()
+/// For a file whose folder goes next: a scanner that looks at a new file lets it go within a moment.
+fn read_last_chance<T: DeserializeOwned>(path: &Path) -> Result<T, Unread> {
+    for _ in 0..3 {
+        match read(path) {
+            Err(Unread::NotNow) => std::thread::sleep(Duration::from_millis(50)),
+            answer => return answer,
+        }
+    }
+    read(path)
 }
 
 fn names(folder: &Path) -> Vec<PathBuf> {

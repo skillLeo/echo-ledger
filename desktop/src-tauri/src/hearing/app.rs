@@ -1,11 +1,13 @@
 //! What the second hearing of a call needs of this app (`madad::call::Here`).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use super::sender::NoTicket;
@@ -15,7 +17,7 @@ use crate::audio::RecordingMode;
 use crate::audio::recorder::CheckSink;
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
-use crate::madad::call::Here;
+use crate::madad::call::{Here, Person};
 use crate::my_account::AccountReply;
 use crate::net::api::{ApiClient, EarSide};
 use crate::stt::heard::{Languages, ears};
@@ -32,11 +34,11 @@ impl Here for App {
         self.0.state::<AppState>().session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(recording)
     }
 
-    fn ticket(&self, session: String) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
+    fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
         let state = self.0.state::<AppState>();
         let pins = crate::assist::relay_pins(state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref());
         let api = state.api();
-        Box::pin(async move { ticket(&api.map_err(|_| NoTicket::Later)?, &session, pins).await })
+        Box::pin(async move { ticket(&api.map_err(|_| NoTicket::Later)?, &session, &person, pins).await })
     }
 
     fn listen(&self, recording: &str, side: Channel, sink: Option<CheckSink>) {
@@ -51,6 +53,14 @@ impl Here for App {
             languages(&crate::words::language(), state.recording_language(recording).as_deref(), is_picked)
         });
         ears().translate(languages);
+    }
+
+    fn folder(&self, recording: &str) -> Option<PathBuf> {
+        Some(self.0.state::<AppState>().data_dir.join("recordings").join(recording))
+    }
+
+    fn hears_older(&self, can: bool) {
+        crate::madad::hears_older(&self.0, can);
     }
 }
 
@@ -69,9 +79,16 @@ fn languages(reads: &str, speaks: Option<&str>, is_picked: bool) -> Option<Langu
     Some(Languages { me: side(ours, into(speaks.unwrap_or(reads))?), them: side(speaks, into(reads)?) })
 }
 
-/// `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket with which this call goes to the relay.
-pub async fn ticket(api: &ApiClient, session: &str, pins: Vec<String>) -> Result<RelayGrant, NoTicket> {
-    let answer = api.account_request("POST", &format!("madad/calls/{session}/ticket"), &serde_json::json!({})).await;
+/// `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket with which this call goes to the relay, and with
+/// it the file of the person our user picked. When the server does not have that person (deleted a moment ago, or shared
+/// with him no more), the call goes on without a file: it never loses its second hearing for that.
+pub async fn ticket(api: &ApiClient, session: &str, person: &Person, pins: Vec<String>) -> Result<RelayGrant, NoTicket> {
+    let path = format!("madad/calls/{session}/ticket");
+    let mut answer = api.account_request("POST", &path, &asked(person)).await;
+    let is_unknown = |reply: &AccountReply| reply.status == 422 || reply.code.as_deref() == Some("file_not_found");
+    if matches!(person, Person::Is(_)) && answer.as_ref().is_ok_and(is_unknown) {
+        answer = api.account_request("POST", &path, &asked(&Person::Nobody)).await;
+    }
     if answer.as_ref().is_ok_and(is_turned_off) {
         ears().turned_off(Instant::now());
     }
@@ -82,6 +99,14 @@ pub async fn ticket(api: &ApiClient, session: &str, pins: Vec<String>) -> Result
 /// no stream that runs.
 fn is_turned_off(reply: &AccountReply) -> bool {
     (reply.status, reply.code.as_deref(), reply.feature.as_deref()) == (403, Some("turned_off"), Some("madad"))
+}
+
+fn asked(person: &Person) -> Value {
+    match person {
+        Person::AsBefore => json!({}),
+        Person::Nobody => json!({"file_id": null}),
+        Person::Is(id) => json!({"file_id": id}),
+    }
 }
 
 /// What the server's answer means (pure). A no of the server is one for this call: the person, the plan, the money, or a

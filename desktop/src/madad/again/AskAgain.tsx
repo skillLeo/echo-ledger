@@ -18,6 +18,8 @@ export interface Again {
   ask: (line_id: string, at?: TextRange) => void;
   /** The time of the call, also while nobody speaks. */
   now: () => number;
+  /** Older lines too: the relay can hear them out of this app's own recording (`useHearsOlder` in older.ts). */
+  older?: boolean;
 }
 const AgainContext = createContext<Again | null>(null);
 export const AgainProvider = AgainContext.Provider;
@@ -56,7 +58,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   const { record } = line;
   const { id, start_ms } = record;
   const listening = isListening(record);
-  const can = canAskAgain(line, painted.note, call, again.now());
+  const can = canAskAgain(line, painted.note, call, again.now(), again.older);
 
   // The wish has arrived, or nothing has answered.
   useEffect(() => {
@@ -68,7 +70,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
 
   // The button goes when the line is too old, also when no message comes.
   useEffect(() => {
-    if (!can) return;
+    if (!can || again.older) return;
     const end = setTimeout(() => setTooOld((n) => !n), Math.max(0, start_ms + STILL_HEARD_MS - again.now()) + 50);
     return () => clearTimeout(end);
   }, [again, can, start_ms]);
@@ -81,7 +83,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
 
   const ask = (at?: TextRange) => {
     // Asked at the moment of the press: the sound may have gone since the line was drawn.
-    if (asked || !canAskAgain(line, painted.note, call, again.now())) return;
+    if (asked || !canAskAgain(line, painted.note, call, again.now(), again.older)) return;
     setAsked(true);
     again.ask(id, at);
   };
@@ -122,8 +124,9 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     if (!step) return;
     const all = oneStop(event.currentTarget.closest(".mdb-box"));
     const next = all[all.indexOf(event.currentTarget) + step];
-    event.preventDefault();
+    // Past the last button the key belongs to the box again: it scrolls, or opens the whole line.
     if (!next) return;
+    event.preventDefault();
     next.focus();
     oneStop(next.closest(".mdb-box"));
   };

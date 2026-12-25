@@ -21,6 +21,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -158,6 +159,8 @@ pub struct Way {
     /// What still waits of the whole call for the pages, the newest lines first.
     whole: VecDeque<Arc<str>>,
     names: Vec<Name>,
+    /// A newer ticket that came before this connection's first `call.state`: it goes right behind that.
+    ticket: Option<String>,
     /// Where the recording was, and when.
     at: (u64, u64),
     counts: Counts,
@@ -184,6 +187,8 @@ struct Said {
     state: Option<String>,
     count: Option<u32>,
     whole: Option<bool>,
+    code: Option<String>,
+    sentences: Option<String>,
     line_id: Option<String>,
     text: Option<String>,
     of: Option<String>,
@@ -207,6 +212,7 @@ impl Way {
             is_followed: false,
             whole: VecDeque::new(),
             names: Vec::new(),
+            ticket: None,
             at: (0, steady_ms),
             counts: Counts::default(),
         }
@@ -247,17 +253,19 @@ impl Way {
     /// The sides of the call, when `out` is a state of it.
     pub fn sides(out: &Out) -> Option<Sides> {
         #[derive(Deserialize)]
-        struct Whole {
-            data: Data,
-        }
-        #[derive(Deserialize)]
         struct Data {
             sides: Sides,
         }
-        match out {
-            Out::Send(message) if message.kind == "call.state" => serde_json::from_str::<Whole>(&message.json).ok().map(|whole| whole.data.sides),
-            _ => None,
+        state_of::<Data>(out).map(|data| data.sides)
+    }
+
+    /// Whose file our user picked for the call, when `out` is a state of it: `Some(None)` is nobody's.
+    pub fn picked(out: &Out) -> Option<Option<String>> {
+        #[derive(Deserialize)]
+        struct Data {
+            file_id: Option<String>,
         }
+        state_of::<Data>(out).map(|data| data.file_id)
     }
 
     /// The last message of the call was given.
@@ -304,7 +312,8 @@ impl Way {
         Some(json)
     }
 
-    /// The relay's `ready`: a connection is open. What has to go first is there when this returns.
+    /// The relay's `ready`: a connection is open. What has to go first is there when this returns. Give the same message to
+    /// [`Self::heard`] behind it: whether anybody can write a sentence stands in it too.
     pub fn ready(&mut self, steady_ms: u64, message: &str) -> Says {
         let said = serde_json::from_str::<Said>(message).ok();
         let resumed = said.as_ref().and_then(|said| said.resumed) == Some(true);
@@ -326,6 +335,8 @@ impl Way {
             return None;
         };
         let is_ours = said.call.as_deref() == Some(&*self.call);
+        // Before the first state of the call the relay has no name for it.
+        let is_for_us = is_ours || said.call.is_none();
         match (said.kind.as_str(), said.state.as_deref()) {
             ("result" | "not_here", _) => match is_ours.then(|| result(said)) {
                 Some(Read::Result(json)) => {
@@ -341,6 +352,11 @@ impl Way {
                     None
                 }
             },
+            // Each connection begins it anew, and the relay says there only when nobody can.
+            ("ready", _) if is_for_us => sentences(said.sentences.as_deref().unwrap_or("on"), None),
+            ("sentences", Some(state)) if is_for_us => sentences(state, None),
+            // The checks were never away: only the money for sentences is used up.
+            ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))).flatten(),
             // Too much of something: the relay takes nothing of this call for a while, and says when it does again.
             ("checks", Some("paused")) => Some(Says::Is(Relay::Away)),
             ("checks", Some("on")) => Some(Says::Is(Relay::On)),
@@ -371,8 +387,11 @@ impl Way {
 
     /// A newer ticket is there, and the relay is still connected with the old one.
     pub fn ticket(&mut self, steady_ms: u64, token: &str) {
-        if self.stage == Stage::Open {
-            self.ours(steady_ms, "ticket", self.now_ms(steady_ms), json!({"data": {"token": token}}));
+        match self.stage {
+            Stage::Open => self.ours(steady_ms, "ticket", self.now_ms(steady_ms), json!({"data": {"token": token}})),
+            Stage::Greets => self.ticket = Some(token.to_string()),
+            // The next connection opens with the newest one.
+            Stage::Away => {}
         }
     }
 
@@ -413,6 +432,9 @@ impl Way {
         self.stage = Stage::Open;
         self.put(steady_ms, json, About::State(state));
         self.put_names(steady_ms);
+        if let Some(token) = self.ticket.take() {
+            self.ticket(steady_ms, &token);
+        }
     }
 
     /// Somebody wants the call checked. Before its first state nobody has said otherwise.
@@ -457,6 +479,7 @@ impl Way {
         self.counts.dropped += self.texts.len() as u64;
         self.texts.clear();
         self.whole.clear();
+        self.ticket = None;
     }
 
     /// What nobody at the relay may have any more goes.
@@ -481,6 +504,16 @@ impl Way {
             self.counts.dropped += 1;
         }
     }
+}
+
+/// Whether anybody can write a sentence, as the record takes it. A state of a later relay says nothing.
+fn sentences(state: &str, why: Option<&str>) -> Option<Says> {
+    let data = match (state, why) {
+        ("on" | "off", None) => json!({"state": state}),
+        ("off", Some(why)) => json!({"state": state, "why": why}),
+        _ => return None,
+    };
+    Some(Says::Result(json!({"in": "sentences", "data": data}).to_string()))
 }
 
 enum Read {
@@ -523,17 +556,26 @@ fn result(said: Said) -> Read {
     }
 }
 
-fn state_in(message: &Message) -> Option<State> {
-    #[derive(Deserialize)]
-    struct Whole {
-        data: Data,
+/// This part of a state of the call; `None` when `out` is something else.
+fn state_of<T: DeserializeOwned>(out: &Out) -> Option<T> {
+    match out {
+        Out::Send(message) if message.kind == "call.state" => serde_json::from_str::<Whole<T>>(&message.json).ok().map(|whole| whole.data),
+        _ => None,
     }
+}
+
+#[derive(Deserialize)]
+struct Whole<T> {
+    data: T,
+}
+
+fn state_in(message: &Message) -> Option<State> {
     #[derive(Deserialize)]
     struct Data {
         state: Moment,
         captions: Captions,
         checks: Checks,
     }
-    let Data { state, captions, checks } = serde_json::from_str::<Whole>(&message.json).ok()?.data;
+    let Data { state, captions, checks } = serde_json::from_str::<Whole<Data>>(&message.json).ok()?.data;
     Some(State { moment: state, captions, checks })
 }

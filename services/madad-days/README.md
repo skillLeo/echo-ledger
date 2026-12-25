@@ -17,7 +17,7 @@ own words, what it says. `data/days/<country>.json` holds one country.
 | `who` | a list. `everyone`: public offices, banks and private firms, by law. `private`: private firms only, by the labour law. `government`: public offices. `banks`: banks, for a payment that is due |
 | `state` | `fixed`: the same date every year. `announced`: the government named the date. `expected`: follows the moon or a list that is not out yet, and may move by a day |
 | `why` | how the dates follow from the source |
-| `sources` | ids in `data/sources.json`; at least one |
+| `sources` | ids in `data/sources.json`; at least one. The first one stands on a card as its proof (`days::source`) |
 
 `weekend` holds the usual days off (`days`), the days with half a day's work (`half`, missing means none), the days
 every employer owes (`by_law`) and, for one part of a country, `where`. `moved.given_back` says what happens when a
@@ -72,6 +72,12 @@ speaker is and the speaker's country. The server does the same in `web/app/Servi
   of the past ("Monday ko bhej diya tha"), which the reader's `which_day` knows.
 - **The caller keeps finished sentences away in English and Arabic.** No verb is read here: "I sent it on Friday" gives the
   coming Friday, like "I send it on Friday". Ask only about a promise or a plan.
+- "11 to 15 January", "11 & 15 January", "January 11 and 15", "January 11, 15 and 20" and "every other Friday" are more than one day: `Unclear`. A
+  number with a counted word behind it is no day ("on January 11 and 15 people come"): the list is `counted`, and a word
+  that is not in it costs the day, never gives a wrong one.
+- "We start on Monday" is Monday; "start" and "end" say a part of a month only with their "of". "Early" is a part of a
+  week, a month or a year, and a time of the day beside a day ("early Monday"). So are minutes and hours beside a day ("30
+  minutes on Friday"), unless they are counted from it ("2 hours before Friday": `Unclear`).
 - Working days ("in five working days") are unclear on purpose: they would need the days off of both sides.
 
 The words in Arabic and Urdu wait for a native reader (`needs_native_check`). After a change to the table copy it to

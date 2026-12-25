@@ -32,6 +32,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
+use crate::audio::live_feed::LiveSink;
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
 use crate::net::models::UsageReport;
@@ -962,11 +963,9 @@ impl LiveCaptions {
         let (mut senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
         if let (Some(kept), Some(inputs)) = (&spec.kept, inputs) {
             for (channel, sender) in &mut senders {
-                let behind = kept.kept(*channel);
-                let from_ms = kept.hand(*channel, std::mem::replace(sender, inputs[channel.index()].clone()));
+                kept.hand(*channel, std::mem::replace(sender, inputs[channel.index()].clone()));
                 if let Some(socket) = entry.runs[0].sockets.iter().find(|socket| socket.channel == *channel) {
-                    let now = Instant::now();
-                    socket.timeline.set(from_ms, now.checked_sub(behind).unwrap_or(now));
+                    kept.timed_by(*channel, socket.timeline.clone());
                 }
             }
         }
@@ -991,7 +990,7 @@ impl LiveCaptions {
             });
             // From here on, not from the moment a stream is there: what is said while the first one opens is kept too.
             for channel in &spec.channels {
-                app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(inputs[channel.index()].clone()));
+                app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(kept.sink(*channel, inputs[channel.index()].clone())));
             }
             *call = Some(KeptCall { kept, inputs });
         }
@@ -1009,6 +1008,20 @@ impl LiveCaptions {
         }
         call.iter().for_each(|call| call.kept.park());
         call.is_some()
+    }
+
+    /// `to` as the capture takes it, when it is `channel`'s sender of the kept call.
+    pub fn kept_sink(&self, channel: Channel, to: &UnboundedSender<Vec<u8>>) -> Option<LiveSink> {
+        let call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        let call = call.as_ref().filter(|call| call.inputs[channel.index()].same_channel(to))?;
+        Some(call.kept.sink(channel, to.clone()))
+    }
+
+    /// The timelines of run `generation` of the one stream, one per channel; none once another one runs.
+    pub fn timelines(&self, generation: u64) -> Vec<(Channel, Arc<handover::Timeline>)> {
+        let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        let run = live.as_ref().filter(|live| live.generation == generation).and_then(|live| live.runs.first());
+        run.map(|run| run.sockets.iter().map(|socket| (socket.channel, socket.timeline.clone())).collect()).unwrap_or_default()
     }
 
     /// Asks every session to terminate (they flush their final turn first).

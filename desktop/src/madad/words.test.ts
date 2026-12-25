@@ -20,11 +20,11 @@ describe("the call window's words", () => {
   it("has the assistant's name in one place, so it changes in one minute", () => {
     const name = word("brand.assistant", "en");
     expect(entries.filter(([key, { en, ar, ur }]) => key !== "brand.assistant" && [en, ar, ur].some((text) => text.includes(name)))).toEqual([]);
-    const here = dirname(fileURLToPath(import.meta.url));
-    const written = readdirSync(here, { recursive: true, encoding: "utf8" })
+    const madad = dirname(fileURLToPath(import.meta.url));
+    const written = [madad, join(madad, "../v2/people")].flatMap((folder) => readdirSync(folder, { recursive: true, encoding: "utf8" })
       .filter((file) => /\.(tsx?|css)$/.test(file) && !file.includes(".test."))
       // What a comment says is on no screen.
-      .filter((file) => readFileSync(join(here, file), "utf8").replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "").match(new RegExp(`(?<![\\w-])${name}(?![\\w-])`)));
+      .filter((file) => readFileSync(join(folder, file), "utf8").replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "").match(new RegExp(`(?<![\\w-])${name}(?![\\w-])`))));
     expect(written).toEqual([]);
   });
 

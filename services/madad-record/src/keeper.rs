@@ -13,6 +13,9 @@ mod speaking;
 mod testing;
 mod translate;
 
+/// How important a card is: the lowest number goes first. For whoever shows one card without a call.
+pub use cards::rank as rank_of_card;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use madad_core::names::{NameIn, NameList};
@@ -275,6 +278,7 @@ impl Keeper {
             Input::CardGone(away) => self.card_gone(&away),
             Input::Say(say) => self.say(say),
             Input::SayGone(away) => self.say_gone(&away),
+            Input::Sentences(said) => self.sentences(said),
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }
@@ -298,6 +302,7 @@ impl Keeper {
                 | Input::CardGone(_)
                 | Input::Say(_)
                 | Input::SayGone(_)
+                | Input::Sentences(_)
                 | Input::Agreed(_)),
             ) => self.take(now, input),
             _ => {

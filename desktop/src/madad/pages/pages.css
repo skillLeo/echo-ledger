@@ -32,7 +32,7 @@
 .mdp-check > .mdf-icon:first-child { color: var(--el-role-text-secondary); }
 .mdp-help { font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
 .mdp-goal { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: auto; padding-block-start: var(--el-space-8); }
-.mdp-head > h2:focus:not(:focus-visible) { outline: none; }
+:is(.mdp-head, .mdp-side) > h2:focus:not(:focus-visible) { outline: none; }
 .mdp-there { display: flex; align-items: center; gap: var(--el-space-4); margin-inline-start: auto; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-variant-numeric: tabular-nums; }
 .mdp-there > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mdp-where { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
@@ -55,7 +55,9 @@
 .mdp-brief > h3 { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdp-brief > h3[data-tone="good"] { color: var(--el-role-success-default); }
 .mdp-brief > h3[data-tone="care"] { color: var(--el-role-warning-default); }
+.mdf[data-strip="row"] .mdf-strip-note > .mdp-asks { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 .mdp-known { display: flex; flex-direction: column; }
+.mdp-whole { white-space: nowrap; }
 .mdp-known > strong, .mdp-learned > strong { font-size: var(--el-desktop-text-page-title-size); line-height: var(--el-desktop-text-page-title-line); font-weight: 600; }
 .mdp .mdp-title { margin-block-start: var(--el-space-4); color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdp-sentence { display: flex; align-items: center; gap: var(--el-space-12); padding: var(--el-space-12); padding-inline-start: var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
@@ -81,6 +83,9 @@ label.mdp-step { cursor: pointer; }
 .mdp-step > .mdf-icon { color: var(--el-role-text-secondary); }
 .mdp-step > input { flex: none; inline-size: var(--el-icon-md); block-size: var(--el-icon-md); margin: 0; accent-color: var(--el-role-accent-default); }
 .mdp-step[data-done] .mdp-value { color: var(--el-role-text-secondary); text-decoration: line-through; }
+/* "Keep this call in James's file?": a question about the whole call, so it stands above what came of it. */
+.mdp-keep { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); padding: var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); overflow-wrap: anywhere; }
+.mdp-keep > .mdp-words { flex: 1; flex-basis: calc(var(--el-space-64) * 3); }
 .mdp-open { flex-wrap: wrap; border-color: var(--mdp-care); background: var(--el-role-warning-soft); }
 .mdp-open > .mdf-icon { color: var(--el-role-warning-default); }
 .mdp-open > .mdp-words { flex-basis: calc(var(--el-space-64) * 2); }
@@ -122,6 +127,12 @@ label.mdp-step { cursor: pointer; }
 .mdf[data-side] .mdf-strip:has(.mdp-practice[data-alone]) { flex: none; }
 .mdf[data-side] .mdf-strip:has(.mdp-practice[data-alone]) > .mdf-strip-cards { block-size: auto; }
 .mdp-learned { display: flex; flex: 1 0 calc(var(--el-space-64) * 3.5); flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
+/* The narrowest window: the answers go under each other, and what stood beside each other too. */
+.mdf[data-bars] .mdp-learned-acts { flex-wrap: wrap; }
+.mdf[data-bars="signs"] .mdp-two { grid-template-columns: minmax(0, 1fr); }
+.mdf[data-bars="signs"] .mdp-practice { flex: 0 1 auto; }
+.mdf[data-bars="signs"] .mdp-practice .mdp-act { padding: var(--el-space-4) var(--el-space-8); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.mdf[data-bars="signs"] .mdf-strip-cards:has(.mdp-practice) .mdf-hold { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 .mdp-learned-acts { display: flex; align-items: center; gap: var(--el-space-4); min-block-size: var(--mdf-press); margin-block-start: auto; }
 .mdp-learned-acts > .mdf-holder { flex: 1 1 auto; }
 .mdp-learned-acts .mdp-act { inline-size: 100%; padding-inline: var(--el-space-8); }
@@ -142,6 +153,7 @@ label.mdp-step { cursor: pointer; }
 .mdp-person strong { font-weight: 600; }
 .mdp-person > .mdf-icon { color: var(--el-role-accent-text); }
 .mdp-person-icon { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); }
+.mdp-pick-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); }
 .mdp-pick-acts { display: flex; gap: var(--el-space-8); padding-block-start: var(--el-space-12); border-block-start: var(--mdf-line); }
 .mdp-pick-acts > .mdf-holder { flex: 1; min-inline-size: 0; }
 .mdp-pick-acts .mdp-act { inline-size: 100%; overflow-wrap: anywhere; }

@@ -1,17 +1,22 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { after } from "../../../scripts/screens/madadPagesData";
+import type { AfterData } from "./data";
 import type { LearnedAnswer } from "./LearnedCards";
 import { AFTER_EVERY_MS, AFTER_LATER_MS, useAfter, type AfterCore } from "./useAfter";
+
+/** The answers here stand as the page shows them. */
+type Core = AfterCore<AfterData>;
+const read = (now: AfterData) => now;
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 const wait = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
-const page = (core: Partial<AfterCore>) => renderHook(() => useAfter("a", { load: async () => after("en", "agreed"), answer: async () => undefined, ...core }));
+const page = (core: Partial<Core>) => renderHook(() => useAfter("a", { load: async () => after("en", "agreed"), answer: async () => undefined, read, ...core }));
 
 describe("the page after a call", () => {
   it("looks again until the call is read, and then no more", async () => {
-    const load = vi.fn<AfterCore["load"]>().mockResolvedValue(after("en", "reading"));
+    const load = vi.fn<Core["load"]>().mockResolvedValue(after("en", "reading"));
     const { result } = page({ load });
     expect(result.current.data).toBeNull();
     await wait();
@@ -27,7 +32,7 @@ describe("the page after a call", () => {
 
   it("keeps what is there when a look fails, and looks again", async () => {
     const half = { ...after("en", "agreed"), reading: true };
-    const load = vi.fn<AfterCore["load"]>().mockResolvedValueOnce(half).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(after("en", "agreed"));
+    const load = vi.fn<Core["load"]>().mockResolvedValueOnce(half).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(after("en", "agreed"));
     const { result } = page({ load });
     await wait();
     await wait(AFTER_EVERY_MS);
@@ -37,7 +42,7 @@ describe("the page after a call", () => {
   });
 
   it("asks nothing more once the window is closed", async () => {
-    const load = vi.fn<AfterCore["load"]>().mockResolvedValue(after("en", "reading"));
+    const load = vi.fn<Core["load"]>().mockResolvedValue(after("en", "reading"));
     const { unmount } = page({ load });
     await wait();
     unmount();
@@ -60,7 +65,7 @@ describe("the page after a call", () => {
   });
 
   it("an answer that did not arrive is asked for again, with what was typed", async () => {
-    const answer = vi.fn<AfterCore["answer"]>().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
+    const answer = vi.fn<Core["answer"]>().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
     const { result } = page({ answer });
     await wait();
     const first = () => result.current.data!.learned[0];
@@ -73,8 +78,8 @@ describe("the page after a call", () => {
 
   it("says what is missing in a correction, and shows the value as the server has read it", async () => {
     const page_ = after("en", "agreed");
-    const load = vi.fn<AfterCore["load"]>().mockResolvedValue(page_);
-    const answer = vi.fn<AfterCore["answer"]>().mockRejectedValueOnce({ code: "fix_needs_value" }).mockRejectedValueOnce({ code: "fix_needs_day" }).mockResolvedValue(undefined);
+    const load = vi.fn<Core["load"]>().mockResolvedValue(page_);
+    const answer = vi.fn<Core["answer"]>().mockRejectedValueOnce({ code: "fix_needs_value" }).mockRejectedValueOnce({ code: "fix_needs_day" }).mockResolvedValue(undefined);
     const { result } = page({ load, answer });
     await wait();
     const first = () => result.current.data!.learned[0];
@@ -92,7 +97,7 @@ describe("the page after a call", () => {
 
   it("looks again when the fact was changed somewhere else meanwhile", async () => {
     const page_ = after("en", "agreed");
-    const load = vi.fn<AfterCore["load"]>().mockResolvedValueOnce(page_).mockResolvedValue({ ...page_, learned: page_.learned.slice(1) });
+    const load = vi.fn<Core["load"]>().mockResolvedValueOnce(page_).mockResolvedValue({ ...page_, learned: page_.learned.slice(1) });
     const { result } = page({ load, answer: async () => { throw { code: "fact_changed" }; } });
     await wait();
     await act(() => result.current.onAnswer("l0", { answer: "right" }));
@@ -105,9 +110,9 @@ describe("the page after a call", () => {
     const two = { ...after("en", "agreed"), them: { name: "Sara" } };
     let late = (_page: typeof one) => {};
     let failed = (_error: unknown) => {};
-    const first = { load: vi.fn<AfterCore["load"]>().mockResolvedValueOnce(one).mockImplementation(() => new Promise((ok) => { late = ok; })), answer: () => new Promise<void>((_ok, no) => { failed = no; }) };
-    const second = { load: vi.fn<AfterCore["load"]>().mockResolvedValue(two), answer: async () => undefined };
-    const { result, rerender } = renderHook(({ call, core }: { call: string; core: AfterCore }) => useAfter(call, core), { initialProps: { call: "a", core: first } });
+    const first = { read, load: vi.fn<Core["load"]>().mockResolvedValueOnce(one).mockImplementation(() => new Promise((ok) => { late = ok; })), answer: () => new Promise<void>((_ok, no) => { failed = no; }) };
+    const second = { read, load: vi.fn<Core["load"]>().mockResolvedValue(two), answer: async () => undefined };
+    const { result, rerender } = renderHook(({ call, core }: { call: string; core: Core }) => useAfter(call, core), { initialProps: { call: "a", core: first } });
     await wait();
     act(() => { void result.current.onAnswer("l0", { answer: "right" }); });
     expect(result.current.data?.learned[0].answer).toBe("right");
@@ -125,7 +130,7 @@ describe("the page after a call", () => {
   });
 
   it.each([{ status: 404 }, { status: 403 }, { code: "not_found" }, { code: "not_allowed" }])("stops at a call that is gone or not for this person (%o), and says so", async (error) => {
-    const load = vi.fn<AfterCore["load"]>().mockResolvedValueOnce(after("en", "reading")).mockRejectedValue(error);
+    const load = vi.fn<Core["load"]>().mockResolvedValueOnce(after("en", "reading")).mockRejectedValue(error);
     const { result } = page({ load });
     await wait();
     expect(result.current.gone).toBe(false);
@@ -134,7 +139,7 @@ describe("the page after a call", () => {
   });
 
   it("asks less often when the reading takes long or nobody answers", async () => {
-    const load = vi.fn<AfterCore["load"]>().mockRejectedValue(new Error("offline"));
+    const load = vi.fn<Core["load"]>().mockRejectedValue(new Error("offline"));
     const { result } = page({ load });
     await wait(60 * 60_000);
     expect(load.mock.calls.length).toBeLessThan(80);
@@ -147,7 +152,7 @@ describe("the page after a call", () => {
   it("asks for the page again after each answer: an answered promise leaves the other lists", async () => {
     const page_ = after("en", "agreed");
     for (const answer of ["right", "not_important"] as const) {
-      const load = vi.fn<AfterCore["load"]>().mockResolvedValueOnce(page_).mockResolvedValue({ ...page_, open: [] });
+      const load = vi.fn<Core["load"]>().mockResolvedValueOnce(page_).mockResolvedValue({ ...page_, open: [] });
       const { result } = page({ load });
       await wait();
       expect(result.current.data!.open).not.toEqual([]);

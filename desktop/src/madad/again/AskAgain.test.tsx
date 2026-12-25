@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CaptionLine } from "../CaptionLine";
 import type { CallEvent, CallState, FinishedLine } from "../store/events";
 import { LineStoreProvider, useLine } from "../store/hooks";
 import { createLineStore } from "../store/lineStore";
@@ -22,21 +23,14 @@ let now: number;
 const ask = vi.fn<Again["ask"]>();
 const again: Again = { ask, now: () => now };
 
-/** A caption line as CaptionLine.tsx draws it: two rows, and the button after them. */
+/** A caption line with the button in its place. */
 function Drawn({ id, old, lang, pointed }: { id: string; old: boolean; lang: WindowLang; pointed?: boolean }) {
   const line = useLine(id);
-  const painted = line && paintLine(line, { uiLang: lang, old, pointed, call: { ...callState, state: "live", checks: "on" } });
-  if (!line || !painted) return null;
-  return (
-    <div className={`mdw-line mdw-line--${painted.side}`}>
-      <p className="mdw-small">{painted.small?.segments.map(({ text }, n) => <span key={n}>{text}</span>)}</p>
-      <p className="mdw-big">{painted.big.segments.map(({ text }, n) => <span key={n}>{text}</span>)}</p>
-      <AskAgain line={line} painted={painted} />
-    </div>
-  );
+  const painted = line && paintLine(line, { uiLang: lang, old, pointed, hearsName: "Adam", call: { ...callState, state: "live", checks: "on" } });
+  return line && painted ? <CaptionLine line={painted} under={<AskAgain line={line} painted={painted} />} /> : null;
 }
 
-function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true, pointed }: { state?: Partial<CallState>; lang?: WindowLang; provider?: boolean; pointed?: boolean } = {}) {
+function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true, pointed, older }: { state?: Partial<CallState>; lang?: WindowLang; provider?: boolean; pointed?: boolean; older?: boolean } = {}) {
   const store = createLineStore();
   let seq = 0;
   const send = (type: CallEvent["type"], data: unknown) => act(() => {
@@ -46,7 +40,7 @@ function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true,
   send("call.state", { ...callState, state: "live", checks: "on", ...state });
   for (const line of lines) send("line.settled", { line, changed: false });
   const all = <div className="mdb-box">{lines.map(({ id }, n) => <Drawn key={id} id={id} old={n < lines.length - 1} lang={lang} pointed={pointed} />)}</div>;
-  render(<LineStoreProvider value={store}>{provider ? <AgainProvider value={again}>{all}</AgainProvider> : all}</LineStoreProvider>);
+  render(<LineStoreProvider value={store}>{provider ? <AgainProvider value={older === undefined ? again : { ...again, older }}>{all}</AgainProvider> : all}</LineStoreProvider>);
   return { send };
 }
 const buttons = () => screen.queryAllByRole("button");
@@ -117,6 +111,22 @@ describe("the button that asks for a line again", () => {
     expect(buttons()).toEqual([]);
   });
 
+  it("stays on every line when the app can hand older ones over", () => {
+    now = 3_600_000;
+    show([lineOf(1), lineOf(2), lineOf(3)], { older: true });
+    expect(buttons()).toHaveLength(3);
+    act(() => void vi.advanceTimersByTime(120_000));
+    expect(buttons()).toHaveLength(3);
+    fireEvent.click(buttons()[0]);
+    expect(ask).toHaveBeenCalledExactlyOnceWith("them-1", undefined);
+  });
+
+  it("stands on no older line when the app cannot", () => {
+    now = 3_600_000;
+    show([lineOf(1), lineOf(2)], { older: false });
+    expect(buttons()).toEqual([]);
+  });
+
   it("sends nothing when the sound went between the drawing and the press", () => {
     show([lineOf(1)]);
     now = 1001 + STILL_HEARD_MS;
@@ -170,6 +180,17 @@ describe("a press on a word", () => {
     expect(ask.mock.calls).toEqual([["them-1", [10, 13]]]);
   });
 
+  it("finds a value behind \"Adam hears:\", which stands before the translation of your newest line", () => {
+    show([lineOf(1, { id: "me-1", side: "me" })]);
+    const before = document.querySelector(".mdw-small")!.textContent!.indexOf(MEANT);
+    expect(before).toBeGreaterThan(5);
+    // As far into the row as the value is into the translation: no word of it stands there.
+    press("small", 12);
+    expect(ask).not.toHaveBeenCalled();
+    press("small", before + 12);
+    expect(ask.mock.calls).toEqual([["me-1", [10, 13]]]);
+  });
+
   it("does nothing between two words, and nothing while words are marked to be copied", () => {
     show([lineOf(1)]);
     press("small", 9);
@@ -193,5 +214,13 @@ describe("with the keyboard", () => {
     fireEvent.keyDown(buttons()[1], { key: "ArrowDown" });
     fireEvent.keyDown(buttons()[2], { key: "ArrowDown" });
     expect(document.activeElement).toBe(buttons()[2]);
+  });
+
+  it("takes an arrow only while there is a button to go to: past the last one it scrolls the lines", () => {
+    show([lineOf(1), lineOf(2)]);
+    buttons()[1].focus();
+    /** Whether the button took the key. */
+    const takes = (key: string) => !fireEvent.keyDown(document.activeElement!, { key });
+    expect([takes("ArrowDown"), takes("ArrowUp"), takes("ArrowUp"), takes("ArrowDown")]).toEqual([false, true, false, true]);
   });
 });
