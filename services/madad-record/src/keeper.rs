@@ -232,6 +232,10 @@ impl Keeper {
             self.counts.late += 1;
             return std::mem::take(&mut self.out);
         }
+        // A card tells a rule of our user also when nobody can show it.
+        if let Input::Card(from) = &input {
+            self.remember_secrets(&from.item);
+        }
         if !input.is_known() {
             self.counts.unreadable += 1;
             return std::mem::take(&mut self.out);

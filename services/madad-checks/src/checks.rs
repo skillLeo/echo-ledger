@@ -1,0 +1,521 @@
+//! One call. Messages, the pack and the answers of the first look go in; cards and what was said come out.
+//!
+//! A line is checked when it is its turn: its words are settled, the first look has answered, and what was said before it is
+//! known. "Fifty." means something only after "How much is the first payment?", and "four thousand" is bargaining only when our
+//! side spoke in between.
+
+use madad_record::input::{Away, FromChecks, Reason};
+use madad_record::record::{Agreed, CallState, Card, Line, State};
+use serde::Serialize;
+
+use crate::card::{Finding, Proofs, What};
+use crate::count::Counts;
+use crate::days::Days;
+use crate::known::Known;
+use crate::line::Seen;
+use crate::look::{self, Look, LookId, LookQuestion, Looked};
+use crate::pack::{Deal, Pack};
+use crate::promises::Promises;
+use crate::quiet::Quiet;
+use crate::rules::Rules;
+use crate::said::{self, Counted, Said};
+
+/// The checks of one call.
+#[derive(Default)]
+pub struct Checks {
+    pick: u32,
+    known: Known,
+    days: Days,
+    promises: Promises,
+    rules: Rules,
+    quiet: Quiet,
+    /// Given out and not taken back.
+    cards: Vec<Open>,
+    /// How many topics came up in this call. It goes on when another file is open, so an id never means two things.
+    topics: u32,
+    counts: Counts,
+}
+
+/// What a line needs next.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Step {
+    Quiet,
+    /// A small model has to look at it: `Checks::question` holds what it is asked, `look` or `no_look` takes the answer.
+    Look(LookId),
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Out {
+    /// A new card, or a changed one with the same id.
+    Card(FromChecks<Card>),
+    Gone(Away),
+    /// What a side said for a topic.
+    Said(Said),
+    /// Nothing of the line with this id counts any more.
+    Unsaid(String),
+}
+
+/// What our user does with a card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tap {
+    NotImportant,
+    Wrong,
+    Close,
+}
+
+/// A line whose turn it is, as every check gets it.
+pub(crate) struct Case<'a> {
+    pub known: &'a Known,
+    /// Its place in `known.lines`.
+    pub at: usize,
+    /// `seen.look` says whether the first look was asked and what it answered. It is never still on its way.
+    pub seen: &'a Seen,
+    /// The numbers of it that count, each for one topic. Without an answer of the first look there are none.
+    pub numbers: &'a [Counted<'a>],
+    /// The cards that were given out and not taken back.
+    pub cards: &'a [Open],
+}
+
+/// What a check finds in a line.
+///
+/// The same line comes again when something it stands on has changed. Then the check says again all that is still right, and a
+/// card that is missing goes. So what a check wants to say only once in a call it remembers together with the line.
+#[derive(Default)]
+pub(crate) struct Found {
+    pub cards: Vec<Finding>,
+    /// The ids of open cards that have their answer now: they said the agreed price again, somebody named a day that is good.
+    pub answered: Vec<String>,
+    /// The rules that kept it quiet, for the counts.
+    pub kept_quiet: Vec<&'static str>,
+}
+
+/// A card that was given out.
+pub(crate) struct Open {
+    pub id: String,
+    pub line_id: String,
+    pub finding: Finding,
+    /// Every line of this call it stands on.
+    stands_on: Vec<String>,
+}
+
+/// So long after its end a line may still wait for the second ear (1.5 s) and for the first look (1.2 s). The lines behind it
+/// wait with it, no longer.
+const ON_ITS_WAY_MS: u64 = 3_000;
+
+impl Checks {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // ---- the call and its file
+
+    /// Every `call.state`, with its `at_ms`: `wall` is the time of day at that moment.
+    pub fn state(&mut self, call: &CallState, at_ms: u64) -> Vec<Out> {
+        let mut out = Vec::new();
+        if self.known.take_state(call, at_ms) {
+            // Another file: nothing of the old one is left, and no answer for it counts any more.
+            self.pick += 1;
+            self.days.forget();
+            self.promises.forget();
+            self.rules.forget();
+            self.quiet.forget();
+            self.close(Reason::FileChanged, |_| true, &mut out);
+        }
+        out
+    }
+
+    /// The number of the file choice. The pack is asked for with it: open one file, another, and the first one again are three.
+    pub fn pick(&self) -> u32 {
+        self.pick
+    }
+
+    /// The pack of the open file. One of another choice, or not newer than the one that is there, is dropped.
+    pub fn pack(&mut self, pick: u32, pack: Pack) -> Vec<Out> {
+        let mut out = Vec::new();
+        let is_newer = self.known.pack.as_ref().is_none_or(|old| old.version() < pack.version());
+        if pick == self.pick && self.known.file_id() == Some(pack.file_id()) && is_newer {
+            self.known.pack = Some(pack);
+            // An open card stands on a deal and its proof. They may be other ones now.
+            for open in &self.cards {
+                self.known.check_again(&open.line_id);
+            }
+            self.go_on(&mut out);
+        }
+        out
+    }
+
+    /// The deal of this call, whenever it changed. What both sides said yes to wins over the pack.
+    pub fn deal(&mut self, agreed: &Agreed) -> Vec<Out> {
+        let mut out = Vec::new();
+        if agreed.file_id.as_deref() == self.known.file_id() {
+            let deals = agreed.items.iter().filter_map(|item| {
+                let deal = item.deal.as_ref()?;
+                Some((item.topic.id.clone(), Deal { value: deal.value.clone(), proof: Proofs::new(deal.proof.iter().cloned())? }))
+            });
+            // Both said yes to another value: a card about it has its answer.
+            let closed = self.known.take_deals(deals.collect());
+            self.close(Reason::Answered, |open| open.finding.topic.as_ref().is_some_and(|topic| closed.contains(&topic.id)), &mut out);
+        }
+        out
+    }
+
+    // ---- the lines
+
+    /// Every message with a finished line in it, also when only its state changed.
+    pub fn line(&mut self, line: &Line) -> (Step, Vec<Out>) {
+        let mut out = Vec::new();
+        let step = match self.take_line(line, &mut out) {
+            Some(at) => self.ask(at),
+            None => Step::Quiet,
+        };
+        self.go_on(&mut out);
+        (step, out)
+    }
+
+    pub fn line_gone(&mut self, line_id: &str) -> Vec<Out> {
+        let mut out = Vec::new();
+        if let Some(at) = self.known.position(line_id) {
+            self.take_back(at, Reason::LineGone, &mut out);
+            self.known.lines.remove(at);
+            self.go_on(&mut out);
+        }
+        out
+    }
+
+    /// Its place among the lines. `None`: there is nothing new in it.
+    fn take_line(&mut self, line: &Line, out: &mut Vec<Out>) -> Option<usize> {
+        if line.state == State::Moving {
+            return None;
+        }
+        let mut seen = Seen::new(line);
+        let Some(at) = self.known.position(&line.id) else {
+            if self.known.is_too_old(&seen) {
+                return None;
+            }
+            self.counts.lines += u32::from(seen.is_spoken());
+            return Some(self.known.add(seen));
+        };
+        let old = &self.known.lines[at];
+        if line.rev <= old.line.rev {
+            return None;
+        }
+        let is_same = old.hash == seen.hash;
+        if !is_same || !seen.counts() {
+            // What stood on it goes before anything new comes.
+            self.take_back(at, Reason::FactChanged, out);
+        }
+        let old = &mut self.known.lines[at];
+        if is_same {
+            // An answer belongs to words. It is still good when only a state changed or a translation came.
+            seen.look = std::mem::replace(&mut old.look, Looked::NotAsked);
+            seen.is_checked = old.is_checked;
+            seen.said = std::mem::take(&mut old.said);
+            seen.kept_quiet = std::mem::take(&mut old.kept_quiet);
+        }
+        seen.cards = old.cards;
+        *old = seen;
+        Some(at)
+    }
+
+    /// Asks for the first look when the line needs it: once for the same words, and already before the second ear has answered.
+    fn ask(&mut self, at: usize) -> Step {
+        let seen = &self.known.lines[at];
+        let is_new = matches!(seen.look, Looked::NotAsked) && seen.may_be_asked() && !self.known.is_off();
+        if !is_new || !(said::matters(&self.known, seen) || self.days.asks(&self.known, seen) || self.promises.asks(&self.known, seen)) {
+            return Step::Quiet;
+        }
+        self.counts.looks += 1;
+        let seen = &mut self.known.lines[at];
+        seen.look = Looked::Waiting;
+        Step::Look(LookId { line_id: seen.line.id.clone(), words: seen.hash, pick: self.pick })
+    }
+
+    // ---- the first look
+
+    /// The data part of the question to the model. Nothing else writes one.
+    pub fn question(&self, id: &LookId) -> Option<LookQuestion> {
+        look::question(&self.known, self.waiting(id)?)
+    }
+
+    /// The answer. For other words, another file or a question that is over, it is dropped.
+    pub fn look(&mut self, id: &LookId, answer: Look) -> Vec<Out> {
+        let mut out = Vec::new();
+        if let Some(at) = self.waiting(id) {
+            let fitting = look::read(&answer, &self.known, &self.known.lines[at]);
+            *(if fitting.is_some() { &mut self.counts.answers } else { &mut self.counts.lies }) += 1;
+            self.known.lines[at].look = fitting.map_or(Looked::Lies, Looked::Fits);
+            self.go_on(&mut out);
+        }
+        out
+    }
+
+    /// No answer: late, down, refused, or no JSON. What comes later for it is dropped.
+    pub fn no_look(&mut self, id: &LookId) -> Vec<Out> {
+        let mut out = Vec::new();
+        if let Some(at) = self.waiting(id) {
+            self.known.lines[at].look = Looked::Late;
+            self.go_on(&mut out);
+        }
+        out
+    }
+
+    fn waiting(&self, id: &LookId) -> Option<usize> {
+        let at = self.known.position(&id.line_id).filter(|_| id.pick == self.pick)?;
+        let seen = &self.known.lines[at];
+        (seen.hash == id.words && matches!(seen.look, Looked::Waiting)).then_some(at)
+    }
+
+    // ---- our user
+
+    /// The card came back in the stream: our user can see it.
+    pub fn shown(&mut self, card_id: &str) {
+        self.quiet.shown(card_id);
+    }
+
+    /// The recording app has taken the card away already.
+    pub fn tap(&mut self, card_id: &str, tap: Tap) -> Vec<Out> {
+        self.quiet.tapped(card_id, tap);
+        self.cards.retain(|open| open.id != card_id);
+        Vec::new()
+    }
+
+    /// `card.day`: our user takes another day of the week on the card. The same card with this day, or nothing.
+    pub fn day(&mut self, card_id: &str, date: &str) -> Vec<Out> {
+        let card = self.cards.iter().find(|open| open.id == card_id).and_then(|open| {
+            let What::DayOff(card, proofs) = &open.finding.what else { return None };
+            let what = What::DayOff(self.days.day(&self.known, card, date)?, proofs.clone());
+            Finding { what, ..open.finding.clone() }.card(card_id, self.known.line(&open.line_id)?, &self.known)
+        });
+        card.map(Out::Card).into_iter().collect()
+    }
+
+    /// How often it spoke, and which rule kept it quiet. Never a word, a name or a value.
+    pub fn counts(&self) -> Counts {
+        self.counts.clone()
+    }
+
+    // ---- one line after the other
+
+    /// Checks every line whose turn has come, in the order of speech.
+    fn go_on(&mut self, out: &mut Vec<Out>) {
+        let now = self.known.lines.last().map_or(0, Seen::end_ms);
+        for at in 0..self.known.lines.len() {
+            let seen = &self.known.lines[at];
+            if seen.is_on_its_way() && now < seen.end_ms() + ON_ITS_WAY_MS {
+                return;
+            }
+            if !seen.is_checked && seen.counts() && !matches!(seen.look, Looked::Waiting) {
+                self.check(at, out);
+            }
+        }
+    }
+
+    fn check(&mut self, at: usize, out: &mut Vec<Out>) {
+        self.known.take_topics(at, &mut self.topics);
+        self.known.lines[at].is_checked = true;
+        let known = &self.known;
+        let (numbers, mut kept_quiet) = said::counted(known, at);
+        let said = said::said(known, at, &numbers);
+        let (mut findings, mut answered) = (Vec::new(), Vec::new());
+        // An answer that does not fit its question: the whole line stays quiet.
+        if known.may_speak() && !matches!(known.lines[at].look, Looked::Lies) {
+            let case = Case { known, at, seen: &known.lines[at], numbers: &numbers, cards: &self.cards };
+            for found in [self.days.check(&case), self.promises.check(&case), self.rules.check(&case)] {
+                findings.extend(found.cards);
+                answered.extend(found.answered);
+                kept_quiet.extend(found.kept_quiet);
+            }
+        }
+        let seen = &mut self.known.lines[at];
+        if seen.kept_quiet != kept_quiet {
+            kept_quiet.iter().for_each(|rule| self.counts.kept_quiet(rule));
+            seen.kept_quiet = kept_quiet;
+        }
+        if !self.known.is_off() {
+            self.tell(at, said, out);
+        }
+        self.close(Reason::Answered, |open| answered.contains(&open.id), out);
+        self.show(at, findings, out);
+    }
+
+    /// Gives out what the line says for its topics. The lines behind it are checked again: a bare number of theirs may mean
+    /// something else now.
+    fn tell(&mut self, at: usize, said: Vec<Said>, out: &mut Vec<Out>) {
+        let seen = &mut self.known.lines[at];
+        if seen.said == said {
+            return;
+        }
+        if seen.said.iter().any(|old| !said.contains(old)) {
+            seen.said.clear();
+            out.push(Out::Unsaid(seen.line.id.clone()));
+        }
+        out.extend(said.iter().filter(|new| !seen.said.contains(new)).cloned().map(Out::Said));
+        seen.said = said;
+        self.known.check_again_after(at);
+    }
+
+    /// Gives out the cards of the line, and takes back those of it that are not right any more.
+    fn show(&mut self, at: usize, findings: Vec<Finding>, out: &mut Vec<Out>) {
+        let line_id = self.known.lines[at].line.id.clone();
+        self.close(Reason::FactChanged, |open| open.line_id == line_id && !findings.contains(&open.finding), out);
+        for finding in findings {
+            if self.cards.iter().any(|open| open.line_id == line_id && open.finding == finding) {
+                continue;
+            }
+            let seen = &self.known.lines[at];
+            let id = match self.quiet.speaks(&self.known, seen, &finding) {
+                Ok(instead_of) => instead_of.unwrap_or_else(|| format!("card-{line_id}-{}", seen.cards + 1)),
+                Err(rule) => {
+                    self.counts.kept_quiet(rule);
+                    continue;
+                }
+            };
+            let Some(card) = finding.card(&id, seen, &self.known) else { continue };
+            let is_new = self.cards.iter().all(|open| open.id != id);
+            self.cards.retain(|open| open.id != id);
+            self.counts.cards += u32::from(is_new);
+            self.known.lines[at].cards += u32::from(is_new);
+            self.quiet.given(&id, &finding);
+            let stands_on = card.made_from.iter().map(|from| from.line_id.clone()).collect();
+            self.cards.push(Open { id, line_id: line_id.clone(), finding, stands_on });
+            out.push(Out::Card(card));
+        }
+    }
+
+    // ---- taking back
+
+    /// What the line said counts no more, and every card that stands on it goes.
+    fn take_back(&mut self, at: usize, reason: Reason, out: &mut Vec<Out>) {
+        let id = self.known.lines[at].line.id.clone();
+        self.close(reason, |open| open.stands_on.contains(&id), out);
+        let seen = &mut self.known.lines[at];
+        seen.is_checked = false;
+        if !seen.said.is_empty() {
+            seen.said.clear();
+            out.push(Out::Unsaid(id));
+            self.known.check_again_after(at);
+        }
+    }
+
+    /// Its line is checked again, because a card may still be right on other ground. Not when it has its answer.
+    fn close(&mut self, reason: Reason, goes: impl Fn(&Open) -> bool, out: &mut Vec<Out>) {
+        for open in self.cards.extract_if(.., |open| goes(open)) {
+            if reason != Reason::Answered {
+                self.known.check_again(&open.line_id);
+            }
+            out.push(Out::Gone(Away { id: open.id, reason }));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use madad_record::record::Worth;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn percent(value: u32) -> Worth {
+        serde_json::from_value(json!({"kind": "percent", "value": value})).expect("a value")
+    }
+
+    fn line(id: &str, rev: u32, start_ms: u64, text: &str, state: &str) -> Line {
+        let (side, n) = id.split_once('-').expect("an id like them-5");
+        let to = text.find('.').expect("a number and a dot");
+        let fact = json!({"id": format!("{id}/f1"), "kind": "percent", "value": 1, "state": state, "in_shown": [0, to]});
+        let line = json!({"id": id, "side": side, "n": n.parse::<u32>().expect("a number"), "rev": rev, "state": state, "start_ms": start_ms, "end_ms": start_ms + 900, "lang": "en",
+                          "ears": 2, "shown": {"text": text, "from": "ear1"}, "facts": [fact]});
+        serde_json::from_value(line).expect("a line")
+    }
+
+    fn open_call() -> Checks {
+        let mut checks = Checks::new();
+        checks.state(&state("p_test"), 0);
+        for line in [line("them-1", 1, 0, "Fifty percent. That is good.", "clear"), line("them-2", 1, 60_000, "Thirty percent. Now.", "clear")] {
+            checks.line(&line);
+        }
+        checks
+    }
+
+    fn state(file_id: &str) -> CallState {
+        let side = json!({"lang": "en"});
+        serde_json::from_value(json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
+                                      "sides": {"me": side, "them": side}, "file_id": file_id}))
+        .expect("a state of the call")
+    }
+
+    /// As check 2 will find it: them-2 says 30 percent, them-1 said 50.
+    fn finding(checks: &Checks) -> Finding {
+        let proof = Proofs::new(checks.known.lines[0].quote(Some(0))).expect("a proof that opens");
+        Finding { topic: None, fact_id: Some("them-2/f1".into()), what: What::SameCall { before: percent(50), now: percent(30), proof } }
+    }
+
+    fn show(checks: &mut Checks, findings: Vec<Finding>) -> Vec<Value> {
+        let mut out = Vec::new();
+        checks.show(1, findings, &mut out);
+        sent(out)
+    }
+
+    fn sent(out: Vec<Out>) -> Vec<Value> {
+        out.iter().map(|out| serde_json::to_value(out).expect("it can be sent")).collect()
+    }
+
+    fn gone(id: &str, reason: &str) -> Value {
+        json!({"gone": {"id": id, "reason": reason}})
+    }
+
+    #[test]
+    fn a_card_says_where_it_comes_from() {
+        let mut checks = open_call();
+        let one = finding(&checks);
+        let card = json!({"card": {
+            "made_from": [{"line_id": "them-2", "text": "Thirty percent. Now."}, {"line_id": "them-1", "text": "Fifty percent. That is good."}],
+            "item": {
+                "id": "card-them-2-1", "check": 2, "level": "amber", "title_key": "check.changed_in_call", "file_id": "p_test",
+                "vars": {"before": {"kind": "percent", "value": 50}, "now": {"kind": "percent", "value": 30}},
+                "proof": [{"kind": "this_call", "line_id": "them-1", "fact_id": "them-1/f1", "start_ms": 0, "end_ms": 900, "said_by": "them", "quote": "Fifty percent.", "quote_lang": "en"}],
+                "why": {"line_id": "them-2", "fact_id": "them-2/f1"},
+            },
+        }});
+        assert_eq!(show(&mut checks, vec![one.clone()]), [card]);
+        assert!(show(&mut checks, vec![one]).is_empty(), "the same line again: the card is there");
+        assert_eq!(show(&mut checks, vec![]), [gone("card-them-2-1", "fact_changed")], "it is not right any more");
+        assert_eq!(checks.counts().cards, 1);
+    }
+
+    #[test]
+    fn a_card_goes_before_what_it_stands_on() {
+        // The line it comes from, and the line of its proof.
+        for id in ["them-1", "them-2"] {
+            let mut checks = open_call();
+            let one = finding(&checks);
+            show(&mut checks, vec![one.clone()]);
+            let start_ms = if id == "them-1" { 0 } else { 60_000 };
+            let (_, out) = checks.line(&line(id, 2, start_ms, "Fifteen percent.", "checking"));
+            assert_eq!(sent(out), [gone("card-them-2-1", "fact_changed")], "{id}");
+            assert!(checks.cards.is_empty());
+
+            let mut checks = open_call();
+            show(&mut checks, vec![one]);
+            assert_eq!(sent(checks.line_gone(id)), [gone("card-them-2-1", "line_gone")], "{id}");
+        }
+    }
+
+    #[test]
+    fn a_card_of_another_file_goes_and_a_new_one_has_a_new_id() {
+        let mut checks = open_call();
+        let one = finding(&checks);
+        show(&mut checks, vec![one.clone()]);
+        assert_eq!(sent(checks.state(&state("p_other"), 70_000)), [gone("card-them-2-1", "file_changed")]);
+        assert!(checks.known.lines.is_empty());
+
+        let mut checks = open_call();
+        show(&mut checks, vec![one.clone()]);
+        show(&mut checks, vec![]);
+        assert_eq!(show(&mut checks, vec![one])[0]["card"]["item"]["id"], "card-them-2-2");
+        // Our user closed it: the recording app has taken it away, so nothing goes a second time.
+        assert!(checks.tap("card-them-2-2", Tap::NotImportant).is_empty());
+        assert!(checks.line_gone("them-2").is_empty());
+    }
+}

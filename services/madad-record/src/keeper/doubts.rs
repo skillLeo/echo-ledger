@@ -73,6 +73,12 @@ impl Entry {
         Shape { line: self.line.clone(), asked: self.asked.clone(), waiting: self.waiting.clone() }
     }
 
+    /// Whether news about this fact waits for the translation of its words.
+    fn is_pending(&self, id: &str) -> bool {
+        let pending = self.work.as_ref().and_then(|work| work.translating.pending.as_ref());
+        pending.is_some_and(|pending| pending.changes.iter().any(|change| change.fact.id == id))
+    }
+
     /// The open things of the line, also of one in which everything was closed.
     pub(super) fn work_from(&mut self, ended_at: u64) -> &mut Work {
         self.work.get_or_insert_with(|| Box::new(Work { ended_at, held_from: ended_at, ear2: false, words: Vec::new(), agreed: Vec::new(), doubts: Vec::new(), translating: Default::default() }))
@@ -689,8 +695,7 @@ impl Keeper {
         if entry.fact(id).is_none_or(|fact| fact.state != State::Checking) {
             return;
         }
-        let is_pending = entry.work.as_ref().and_then(|work| work.translating.pending.as_ref()).is_some_and(|pending| pending.changes.iter().any(|change| change.fact.id == *id));
-        if is_pending {
+        if entry.is_pending(id) {
             self.release(i, None);
         } else if entry.waiting.iter().any(|one| one.id == *id) {
             // It is clear and waits for another one, so that one has to end.
@@ -739,6 +744,10 @@ impl Keeper {
 
     /// No second ear said anything about a fact in time.
     fn end_held(&mut self, i: usize, id: &str) {
+        if self.lines[i].is_pending(id) {
+            // An ear has said it, and only the translation of its words is not there yet.
+            self.release(i, None);
+        }
         let entry = &self.lines[i];
         let Some(fact) = entry.fact(id).filter(|fact| fact.state == State::Held).cloned() else { return };
         let agreed = entry.work.as_ref().and_then(|work| work.agreed.iter().find(|one| one.id == *id)).cloned();
@@ -1057,6 +1066,23 @@ mod tests {
         let line = &call.sent.last().expect("a message")["data"]["line"];
         let fact = &line["facts"][0];
         (line["shown"]["text"].as_str().unwrap().into(), fact["value"].as_u64().unwrap(), fact["state"].as_str().unwrap().into())
+    }
+
+    #[test]
+    fn a_quiet_check_that_waits_for_its_translation_is_clear_when_the_time_is_over() {
+        let mut call = Call::new();
+        let mut held = percent(15, "held", [1, 1]);
+        (held["tries"], held["readings"]) = (json!(0), json!([{"value": 15, "text": "fifteen percent", "ears": 1}]));
+        call.line(1_000, TEXT, json!([held]));
+        call.put(3_000, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": "أستطيع الدفع أولًا."}));
+        call.until(5_000);
+        assert_eq!(call.newest("line.translation")["line"]["translation"]["text"], "أستطيع الدفع أولًا.");
+        // The line ended at 2,000, and nobody translates the new words.
+        call.put(7_300, "fact", json!({"line_id": "them-1", "made_from": TEXT, "round": 1, "by": "listen_again", "words": "fifty percent", "fact": percent(50, "clear", [1, 3])}));
+        call.until(20_000);
+        let news: Vec<(&str, u64)> =
+            call.sent.iter().filter_map(|message| Some((message["type"].as_str()?, message["at_ms"].as_u64()?))).filter(|(kind, _)| kind.starts_with("fact.")).collect();
+        assert_eq!(news, [("fact.clear", 7_950)]);
     }
 
     #[test]
