@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Models\AiFeedback;
 use App\Models\Device;
 use App\Models\DeviceReport;
+use App\Services\Madad\CallNumbers;
+use App\Services\Madad\CheckSwitches;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -124,6 +126,13 @@ Schedule::command('sanctum:prune-expired --hours=24')->daily();
 Schedule::command('echoledger:prune-cache')->dailyAt('04:45')->withoutOverlapping(30);
 // And the tokens of devices 90 days without a call (Expired): refused since then, removed here.
 Schedule::call(static fn (): int => Device::pruneExpiredTokens())->daily()->name('prune-expired-device-tokens')->withoutOverlapping(30);
+
+// Checks during calls that were wrong too often go off for new people. At midnight only: at the moment of a "wrong" it would
+// say when that call was.
+Schedule::call(static fn () => app(CheckSwitches::class)->look())->daily()->name('madad-check-switches')->withoutOverlapping(30);
+// Who called a check wrong is forgotten each night, as soon as nothing needs it: when the week is over (a hash), and a day after
+// the call's last ticket (its own row).
+Schedule::call(static fn () => CallNumbers::forgetMarks())->daily()->name('madad-forget-check-marks')->withoutOverlapping(30);
 
 // Since v1.5, the connector: Passport's used and expired tokens and codes, and apps that registered but never connected.
 Schedule::command('passport:purge --hours=168')->daily();
