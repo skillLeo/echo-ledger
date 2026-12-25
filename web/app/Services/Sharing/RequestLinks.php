@@ -289,9 +289,9 @@ final class RequestLinks
         $coming += (int) RequestUpload::query()->whereIn('request_link_id', $links)->whereNotNull('request_send_id')->where($alive)
             ->get(['size_bytes', 'chunk_size_bytes', 'received_chunks'])
             ->sum(fn (RequestUpload $held): int => min($held->size_bytes, count($held->received_chunks ?? []) * $held->chunk_size_bytes));
-        // A message kept with its submission (not filed as a file) holds its words, as stored (encrypted): they count
-        // too, so messages alone cannot pass the storage either (RequestSubmissions checks each one).
-        $coming += (int) RequestSubmission::acrossPeople()->where('user_id', $link->user_id)->whereNull('message_file_id')
+        // A message's words kept with its submission, as stored (encrypted), filed or not (a filed one's text file is a
+        // copy): they count too, so messages alone cannot pass the storage either (RequestSubmissions checks each one).
+        $coming += (int) RequestSubmission::acrossPeople()->where('user_id', $link->user_id)
             ->sum(DB::raw('COALESCE(LENGTH(message_html), 0) + COALESCE(LENGTH(message_text), 0)'));
         try {
             app(PlanLimits::class)->assertStorage($link->workspace_id, $coming + $incoming, (int) $link->user_id);
