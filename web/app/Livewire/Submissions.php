@@ -13,8 +13,10 @@ use App\Models\RequestSubmission;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\MessageBudget;
 use App\Services\Sharing\RequestMessage;
 use App\Services\Sharing\RequestSubmissionChanges;
+use App\Services\Sharing\RequestSubmissionFiling;
 use App\Services\Sharing\RequestSubmissionView;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -52,6 +54,9 @@ class Submissions extends Component implements HasActions, HasSchemas
     /** How many cards show at first, and how many more Show more adds. */
     public const PAGE = 30;
 
+    /** The most cards on the page at once: each action draws them all again. Past them, Next and Previous turn the page. */
+    public const MOST = 60;
+
     /** A project's id, or null: the Library's Submissions (no project). */
     #[Locked]
     public ?string $clientId = null;
@@ -59,6 +64,14 @@ class Submissions extends Component implements HasActions, HasSchemas
     /** How many cards show: only Show more (on the server) adds to it, never the page. */
     #[Locked]
     public int $shown = self::PAGE;
+
+    /** How many newer cards are before the first one here (Next and Previous). */
+    #[Locked]
+    public int $start = 0;
+
+    /** The submission whose long message shows whole, or null: one at a time (MessageBudget). */
+    #[Locked]
+    public ?string $opened = null;
 
     /** Whether [$user] (by default the signed-in person) sees submissions: the flag on for them in this workspace. */
     public static function shownTo(?User $user = null): bool
@@ -82,7 +95,25 @@ class Submissions extends Component implements HasActions, HasSchemas
 
     public function showMore(): void
     {
-        $this->shown += self::PAGE;
+        $this->shown = min(self::MOST, $this->shown + self::PAGE);
+    }
+
+    public function next(): void
+    {
+        $this->start += $this->shown;
+        $this->shown = self::MOST;
+    }
+
+    public function previous(): void
+    {
+        $this->start = max(0, $this->start - self::MOST);
+        $this->shown = self::MOST;
+    }
+
+    /** Shows a long message whole, in place of the one opened before. */
+    public function openMessage(string $submission): void
+    {
+        $this->opened = $this->submission(['submission' => $submission])->id;
     }
 
     /** Whether the signed-in person changes submissions here: the flag on and the whole console (the small one reads). */
@@ -229,13 +260,19 @@ class Submissions extends Component implements HasActions, HasSchemas
         abort_unless(self::shownTo(), 404);
         $query = self::query($this->clientId);
         $total = (clone $query)->count();
-        $submissions = app(RequestSubmissionView::class)->many($query->orderByDesc('created_at')->orderByDesc('id')->limit($this->shown)->get());
+        // The page's last card moved or deleted: the page before it.
+        while ($this->start > 0 && $this->start >= $total) {
+            $this->previous();
+        }
+        $found = $query->orderByDesc('created_at')->orderByDesc('id')->offset($this->start)->limit($this->shown)->get();
+        $submissions = app(RequestSubmissionView::class)->many($found, new MessageBudget, $this->opened);
         $places = collect($submissions)->flatMap(fn (array $s): array => array_column($s['parts'], 'client_id'))->filter()->unique()->values()->all();
         $cleaner = app(RequestMessage::class);
 
         return view('livewire.submissions', [
             'submissions' => $submissions,
-            'more' => $total > count($submissions),
+            'waiting' => RequestSubmissionFiling::onTheWay($found),
+            'more' => $total > $this->start + count($submissions),
             'projects' => Client::query()->withoutGlobalScopes()->whereIn('id', $places)->where('user_id', (int) auth()->id())->pluck('name', 'id')->all(),
             'zone' => app(SettingsRepository::class)->consoleTimezone(),
             'time' => Shell::timeFormat(),

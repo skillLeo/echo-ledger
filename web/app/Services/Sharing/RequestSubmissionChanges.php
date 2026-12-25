@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Sharing;
 
 use App\Exceptions\ApiError;
+use App\Exceptions\RecordingUndecryptable;
 use App\Jobs\FileRequestSubmissionJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -238,7 +239,7 @@ final class RequestSubmissionChanges
      * documents are erased at once. Parts moved to another project than the submission's stay there and leave it.
      * Allowed or not is decided before anything changes; the row goes first, locked, so a filing run waits for it and
      * files nothing after; the stored files go once that is saved. Nothing of the sender's stays behind: the bell's item
-     * (its title has their name) goes with it, and its uploads keep no name, sum or type of what they sent (each row
+     * (its title has their name) goes with it, and its uploads keep no name, size, sum or type of what they sent (each row
      * stays, so a link's files and a day's voice notes count as they did).
      */
     public function delete(RequestSubmission $submission, User $maker): void
@@ -257,7 +258,7 @@ final class RequestSubmissionChanges
                 $files = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->get();
                 $kept = RequestUpload::query()->where('request_submission_id', $submission->id)->whereNotNull('path')->get();
                 // Before the row goes: its uploads lose their link to it then (request_submission_id null on delete).
-                RequestUpload::query()->where('request_submission_id', $submission->id)->update(['name' => '', 'sha256' => '', 'mime' => null, 'error' => null]);
+                RequestUpload::query()->where('request_submission_id', $submission->id)->update(['name' => '', 'sha256' => '', 'size_bytes' => 0, 'mime' => null, 'error' => null]);
                 User::query()->find($submission->user_id)?->notifications()->where('dedupe_key', ActivityFeed::REQUEST_RECEIVED.':'.$submission->id)->delete();
                 $submission->delete();
 
@@ -288,6 +289,43 @@ final class RequestSubmissionChanges
         });
         $this->files->erase($erase);
         app(StorageMeter::class)->refresh($maker->id);
+    }
+
+    /**
+     * A project's [$file] that is a screenshot or document of a submission, deleted from the project: it goes back to its
+     * submission, which alone deletes it. False for any other file (the message's text file too: the submission has the
+     * words), and when its stored original is gone or cannot be read: nothing is left to give back, so it is deleted as
+     * any other. A storage that does not answer throws, and nothing changes.
+     */
+    public function backToMessage(ClientFile $file): bool
+    {
+        $sent = RequestUpload::query()->where('client_file_id', $file->id)->whereNotNull('request_submission_id')->first(['id', 'request_submission_id']);
+        $submission = $sent === null ? null : RequestSubmission::acrossPeople()->find($sent->request_submission_id);
+        if ($sent === null || ! $submission instanceof RequestSubmission) {
+            return false;
+        }
+        [$back, $erase] = DB::transaction(function () use ($submission, $sent, $file): array {
+            // Read again under the lock: moved, taken out or deleted a moment ago, it is no longer this file's to give back.
+            $held = RequestSubmissionFiling::held($submission);
+            $upload = $held === null ? null : RequestUpload::query()->lockForUpdate()->find($sent->id);
+            $now = ClientFile::query()->withoutGlobalScopes()->find($file->id);
+
+            if (! $now instanceof ClientFile || $upload?->client_file_id !== $file->id) {
+                return [$now === null, null];
+            }
+            if (! $this->files->exists((string) $now->path)) {
+                return [false, null];
+            }
+            try {
+                return [true, $this->rehold($upload, $now, removed: false)];
+            } catch (RecordingUndecryptable) {
+                // Read whole before anything is written: nothing has changed yet.
+                return [false, null];
+            }
+        });
+        $this->files->erase($erase);
+
+        return $back;
     }
 
     /**

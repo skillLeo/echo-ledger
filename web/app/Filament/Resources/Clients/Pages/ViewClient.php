@@ -697,7 +697,9 @@ class ViewClient extends ViewRecord
             ->requiresConfirmation()
             ->color('danger')
             ->modalHeading(__('Remove this file?'))
-            ->modalDescription(__('The file and the text read from it are deleted. The brief keeps what it has until it is made again.'))
+            ->modalDescription(fn (array $arguments): string => ClientFile::query()->where('client_id', $this->client()->id)->find($arguments['file'] ?? null)?->request_submission_id !== null
+                ? __('It came with a request message and stays with it in Submissions. Only the copy in this project is deleted.')
+                : __('The file and the text read from it are deleted. The brief keeps what it has until it is made again.'))
             ->modalSubmitActionLabel(__('Remove'))
             ->action(function (array $arguments): void {
                 $file = ClientFile::query()->where('client_id', $this->client()->id)->find($arguments['file'] ?? null);
