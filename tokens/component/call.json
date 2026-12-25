@@ -116,6 +116,58 @@
         "$description": "Always free under the newest line, so its small words come and go without moving a caption"
       }
     },
+    "box": {
+      "side-min": {
+        "$type": "dimension",
+        "$value": "240px",
+        "$description": "No side of the two gets narrower than this, wherever the line between them stands"
+      },
+      "fade": {
+        "$type": "dimension",
+        "$value": "64px",
+        "$description": "Older lines fade out at the top over this height"
+      },
+      "column-max": {
+        "$type": "dimension",
+        "$value": "860px",
+        "$description": "One column: the lines get no wider"
+      },
+      "column-less": {
+        "$type": "dimension",
+        "$value": "4px",
+        "$description": "One column: the newest line is this much smaller than with two sides"
+      },
+      "face": {
+        "$type": "dimension",
+        "$value": "30px",
+        "$description": "One column: the round picture beside a line"
+      },
+      "focus-max": {
+        "$type": "dimension",
+        "$value": "980px",
+        "$description": "Only the last line: it gets no wider"
+      },
+      "focus-more": {
+        "$type": "dimension",
+        "$value": "14px",
+        "$description": "Only the last line: it is this much bigger than with two sides"
+      },
+      "focus-original": {
+        "$type": "dimension",
+        "$value": "17px",
+        "$description": "Only the last line: the small row above it"
+      },
+      "focus-original-line": {
+        "$type": "dimension",
+        "$value": "26px",
+        "$description": "Its line height"
+      },
+      "focus-face": {
+        "$type": "dimension",
+        "$value": "36px",
+        "$description": "Only the last line: the round picture above it"
+      }
+    },
     "mark": {
       "wave": {
         "$type": "dimension",

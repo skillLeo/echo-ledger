@@ -1554,6 +1554,12 @@
       "ar": "الانتقال إلى EchoLedger",
       "ur": "EchoLedger پر جائیں",
       "note": "New text, not in the design"
+    },
+    "line.newest": {
+      "en": "Newest",
+      "ar": "الأحدث",
+      "ur": "تازہ ترین",
+      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
     }
   }
 }
