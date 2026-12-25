@@ -42,6 +42,7 @@ use live_feed::LiveSink;
 use notes::RecordingNotes;
 use platform::{CaptureBackend, Streams};
 use recorder::{Recorder, RecordingOutput};
+use sleep::{SleepClock, SystemClock};
 use types::{AudioChunk, BackendKind, Channel};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -55,7 +56,7 @@ pub enum RecordingMode {
     MicNote,
 }
 
-/// A moment of a recording: which one (`client_ref`), and its own clock then (paused time left out).
+/// A moment of a recording: which one (`client_ref`), and its own clock then (paused time and sleep left out).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Moment {
     pub recording: String,
@@ -247,9 +248,16 @@ impl Active {
     }
 }
 
-#[derive(Default)]
 pub struct CaptureController {
     active: Mutex<Option<Active>>,
+    /// What recorded time is counted with.
+    sleep_clock: Box<dyn SleepClock + Sync>,
+}
+
+impl Default for CaptureController {
+    fn default() -> Self {
+        Self { active: Mutex::default(), sleep_clock: Box::new(SystemClock) }
+    }
 }
 
 fn streams_for(mode: RecordingMode) -> Streams {
@@ -280,9 +288,9 @@ impl CaptureController {
         self.lock().as_ref().is_some_and(|a| a.backend.is_none())
     }
 
-    /// Recorded time of the current recording (paused time excluded); 0 when idle.
+    /// Recorded time of the current recording (paused time and sleep excluded); 0 when idle.
     pub fn elapsed_ms(&self) -> u64 {
-        self.lock().as_ref().map(|a| a.clock.elapsed_ms(Instant::now())).unwrap_or(0)
+        self.lock().as_ref().map(|a| a.clock.elapsed_ms(self.sleep_clock.read())).unwrap_or(0)
     }
 
     pub fn info(&self) -> Option<RecordingInfo> {
@@ -291,7 +299,7 @@ impl CaptureController {
 
     /// The current recording and its recorded time now, read together; none when idle.
     pub fn moment(&self) -> Option<Moment> {
-        self.lock().as_ref().map(|a| Moment { recording: a.info.client_ref.clone(), elapsed_ms: a.clock.elapsed_ms(Instant::now()) })
+        self.lock().as_ref().map(|a| Moment { recording: a.info.client_ref.clone(), elapsed_ms: a.clock.elapsed_ms(self.sleep_clock.read()) })
     }
 
     pub fn levels(&self) -> [f32; 2] {
@@ -448,7 +456,7 @@ impl CaptureController {
             keepalive: tx,
             thread,
             link,
-            clock: RecordingClock::new(now),
+            clock: RecordingClock::new(self.sleep_clock.read()),
             notes: RecordingNotes::default(),
             running_since: now,
             system_since: now,
@@ -468,7 +476,7 @@ impl CaptureController {
         backend.stop(); // joins the capture threads: every captured packet is in the channel now
         drop(backend);
         let _ = active.keepalive.send(pause_marker());
-        let now = Instant::now();
+        let now = self.sleep_clock.read();
         active.notes.paused(active.clock.elapsed_ms(now));
         active.clock.pause(now);
         *active.link.levels.lock().unwrap_or_else(|p| p.into_inner()) = [0.0, 0.0];
@@ -492,10 +500,9 @@ impl CaptureController {
         match open(active.streams, active.keepalive.clone()) {
             Ok(backend) => {
                 active.backend = Some(backend);
-                let now = Instant::now();
-                let paused_ms = active.clock.paused_at.map_or(0, |at| now.saturating_duration_since(at).as_millis() as u64);
-                active.notes.resumed(paused_ms);
-                active.clock.resume(now);
+                let (now, at) = (Instant::now(), self.sleep_clock.read());
+                active.notes.resumed(active.clock.paused_ms(at));
+                active.clock.resume(at);
                 active.running_since = now;
                 active.look_at_system_from(now);
                 Ok(())
@@ -512,7 +519,7 @@ impl CaptureController {
     pub fn mark(&self, tag: Option<&str>, note: Option<&str>) -> AppResult<MarkerDto> {
         let mut guard = self.lock();
         let active = guard.as_mut().ok_or_else(|| AppError::msg("Nothing is recording."))?;
-        let at_ms = active.clock.elapsed_ms(Instant::now());
+        let at_ms = active.clock.elapsed_ms(self.sleep_clock.read());
         active.notes.mark(at_ms, tag, note).ok_or_else(|| AppError::msg("This recording already has 500 bookmarks."))
     }
 
@@ -900,5 +907,99 @@ mod pause_tests {
             heard.extend(piece.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
         }
         assert_eq!((at(&heard, BEFORE), at(&heard, PAUSED), at(&heard, AFTER)), (16_000, 0, 16_000));
+    }
+}
+
+/// Recorded time when the computer sleeps, on clocks moved by hand.
+#[cfg(test)]
+mod sleep_tests {
+    use super::sleep::Reading;
+    use super::*;
+
+    #[derive(Clone)]
+    struct Hand(Arc<Mutex<Reading>>);
+
+    impl SleepClock for Hand {
+        fn read(&self) -> Reading {
+            *self.0.lock().unwrap()
+        }
+    }
+
+    impl Hand {
+        fn awake(&self, seconds: u64) {
+            self.0.lock().unwrap().awake_ns += seconds * 1_000_000_000;
+        }
+        fn sleep(&self, seconds: u64) {
+            self.0.lock().unwrap().asleep_ns += seconds * 1_000_000_000;
+        }
+    }
+
+    struct Devices {
+        _tx: Sender<AudioChunk>,
+    }
+
+    impl CaptureBackend for Devices {
+        fn kind(&self) -> BackendKind {
+            BackendKind::CoreAudioTap
+        }
+        fn stop(&mut self) {}
+    }
+
+    fn devices(_: Streams, tx: Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError> {
+        Ok(Box::new(Devices { _tx: tx }))
+    }
+
+    /// A call that has just begun, on a computer that has been awake and asleep before.
+    fn call(root: &Path) -> (CaptureController, Hand) {
+        let hand = Hand(Arc::new(Mutex::new(Reading { awake_ns: 100_000_000_000, asleep_ns: 7_000_000_000 })));
+        let controller = CaptureController { sleep_clock: Box::new(hand.clone()), ..CaptureController::default() };
+        controller.start_on(root, RecordingMode::Call, "test", None, devices).unwrap();
+        (controller, hand)
+    }
+
+    #[test]
+    fn the_timer_the_bookmarks_and_the_moment_of_a_picture_leave_out_each_sleep() {
+        let dir = tempfile::tempdir().unwrap();
+        let (controller, hand) = call(dir.path());
+        hand.awake(10);
+        assert_eq!((controller.elapsed_ms(), controller.mark(None, None).unwrap().at_ms), (10_000, 10_000), "no sleep");
+        hand.sleep(60);
+        assert_eq!((controller.elapsed_ms(), controller.mark(None, None).unwrap().at_ms), (10_000, 10_000), "right after it");
+        hand.awake(5);
+        hand.sleep(3_600);
+        hand.awake(2);
+        assert_eq!((controller.elapsed_ms(), controller.mark(None, None).unwrap().at_ms), (17_000, 17_000), "a second one");
+        assert_eq!(controller.moment().unwrap().elapsed_ms, 17_000);
+        // A pause right after a sleep begins where the recording stood.
+        hand.sleep(60);
+        controller.pause().unwrap();
+        hand.awake(4);
+        controller.resume_on(devices).unwrap();
+        hand.awake(1);
+        assert_eq!(controller.elapsed_ms(), 18_000);
+        assert_eq!(controller.detach().unwrap().pauses, [PauseDto { at_ms: 17_000, paused_ms: 4_000 }]);
+    }
+
+    #[test]
+    fn a_pause_is_as_long_as_it_was_with_the_sleep_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (controller, hand) = call(dir.path());
+        hand.awake(10);
+        controller.pause().unwrap();
+        hand.awake(3);
+        hand.sleep(60);
+        hand.awake(2);
+        assert_eq!(controller.elapsed_ms(), 10_000, "it stands still");
+        controller.resume_on(devices).unwrap();
+        hand.awake(5);
+        assert_eq!(controller.elapsed_ms(), 15_000);
+        // Closed for three days in a pause: the server refuses a recording with a pause longer than one.
+        controller.pause().unwrap();
+        hand.sleep(3 * 24 * 60 * 60);
+        controller.resume_on(devices).unwrap();
+        hand.awake(1);
+        assert_eq!(controller.elapsed_ms(), 16_000);
+        let day = 24 * 60 * 60 * 1_000;
+        assert_eq!(controller.detach().unwrap().pauses, [PauseDto { at_ms: 10_000, paused_ms: 65_000 }, PauseDto { at_ms: 15_000, paused_ms: day }]);
     }
 }
