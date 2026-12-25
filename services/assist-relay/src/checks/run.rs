@@ -33,7 +33,7 @@ use tokio::time::Instant;
 
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
 use super::pack::{self, Brought, Whose};
-use super::used::{Asks, COMPANY, Door, Kind, Kinds};
+use super::used::{Asks, COMPANY, Door, Kinds, WRITERS};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -42,8 +42,6 @@ use crate::provider::anthropic;
 
 /// The newest ends of cards that a new connection is told again.
 const MOST_GONE: usize = 64;
-/// The kinds of question that write something our user can say, or answer what they ask.
-const WRITERS: [Kind; 3] = [Kind::Sentence, Kind::ShortReply, Kind::Answer];
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
 const PACK_EVERY: Duration = Duration::from_secs(2);
 /// A file that was just opened does not wait for that, for so many of them in a row.
@@ -143,7 +141,6 @@ pub(crate) struct CallChecks {
     whose: Whose,
     door: Door,
     money: Money,
-    kinds: Kinds,
     /// The ticket allows them.
     allowed: bool,
     /// The ticket allows sentences.
@@ -206,7 +203,6 @@ impl CallChecks {
             whose,
             door,
             money,
-            kinds,
             allowed: false,
             may_write: false,
             told_can_write: true,
@@ -474,9 +470,7 @@ impl CallChecks {
         }
         let asks = self.kit.asks.get();
         WRITERS.into_iter().any(|kind| {
-            let Some(row) = asks.get(kind.name()) else { return false };
-            let (sent, _) = self.kinds.used(kind);
-            sent < row.most_asks && row.models.iter().any(|model| self.door.closed(kind, model).is_none())
+            asks.get(kind.name()).is_some_and(|row| row.models.iter().any(|model| self.door.closed(kind, model).is_none()))
         })
     }
 
@@ -558,7 +552,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::look::MODEL;
-    use super::super::used::{Asker, Question};
+    use super::super::used::{Asker, Kind, Question};
     use super::*;
     use crate::provider::Usage;
 
