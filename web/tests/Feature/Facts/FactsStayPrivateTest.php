@@ -225,6 +225,7 @@ it('shows Bob\'s private rule on no address of the website, signed in as Bob', f
         'admin.screens.media' => route('admin.screens.media', [$picture->id, 'image']),
         'admin.sessions.pack' => route('admin.sessions.pack', [$b['session']->id, 'html']),
         'admin.sessions.ai-export' => route('admin.sessions.ai-export', [$b['session']->id, 'zip']),
+        'admin.submissions.zip' => route('admin.submissions.zip', $b['requestSubmission']->id),
         'screens.media' => URL::temporarySignedRoute('screens.media', now()->addHour(), ['screen' => $picture->id, 'variant' => 'image']),
         'notices.open' => route('notices.open', $notice),
         'share.show' => $recording, 'share.audio' => "{$recording}/audio", 'share.download' => "{$recording}/download",
@@ -260,12 +261,13 @@ it('shows Bob\'s private rule on no address of the website, signed in as Bob', f
         ->and($shut)->toBe([], 'These pages did not open, so nothing was searched.');
     expectRuleNowhere($shown);
     expectFactsNotShownYet($shown);
-    expectLookedInto($shown, ['admin.transcripts.export', 'admin.sessions.pack', 'share.show', 'share.project', 'share.project.session', 'request.show', 'request.show as a message']);
+    expectLookedInto($shown, ['admin.transcripts.export', 'admin.sessions.pack', 'admin.submissions.zip', 'share.show', 'share.project', 'share.project.session', 'request.show', 'request.show as a message']);
 });
 
 it('shows Bob\'s private rule on no page, tab, widget or search of the console, signed in as Bob', function (bool $allOn) {
     $b = privateDoorsWorld();
     if ($allOn) {
+        config(['madad.open' => true]);
         foreach (InterfaceFlags::all() as $flag) {
             app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
         }
@@ -326,7 +328,8 @@ it('shows Bob\'s private rule on no page, tab, widget or search of the console, 
 
     expect($missing)->toBe([], 'A new page with an id, or a resource of a new model, in the console: say above with which record of Bob\'s it opens.')
         // Workspace is a page of its own, opened above; a person on a paid plan has no transcription key of their own.
-        ->and($shut)->toBe([...($allOn ? [] : ['Ask' => 403, 'Live' => 403, 'SentByMe' => 403, 'CardPaymentDone' => 404]), 'settings/transcription-key' => 404, 'settings/workspace' => 302],
+        ->and($shut)->toBe([...($allOn ? [] : ['Ask' => 403, 'Live' => 403, 'SentByMe' => 403, 'CardPaymentDone' => 404]), 'settings/transcription-key' => 404,
+            ...($allOn ? [] : ['settings/labels' => 404]), 'settings/workspace' => 302],
             'Other pages than these did not open, so nothing was searched there.');
     expectRuleNowhere($shown);
     expectFactsNotShownYet($shown);
@@ -523,6 +526,7 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
 
 it('shows staff nothing a project knows: every page, customer, widget, search and export of the admin panel', function (bool $supportAllowed) {
     $this->provesOnSignIn = true;
+    config(['madad.open' => true]); // Pages about calls are there for staff only while it is.
     $b = privateDoorsWorld();
     // Staff find an account by its address: the planted word there shows what they were shown.
     $b['bob']->forceFill(['email' => strtolower(PRIVATE_DOORS_PLANT).'@example.test', 'support_access_until' => $supportAllowed ? now()->addHour() : null])->save();

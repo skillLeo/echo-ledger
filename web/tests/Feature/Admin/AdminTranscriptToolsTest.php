@@ -69,6 +69,14 @@ describe('editing', function () {
             ->and($this->client->fresh()->speaker_names)->toBe(['Me' => 'Sam', 'Client' => 'Jane']);
     });
 
+    it('takes a name away when its field is cleared, here and in the project (BW-123 is about the apps only)', function () {
+        $this->session->update(['speaker_names' => ['Me' => 'Sam', 'Client' => 'Jane']]);
+        $this->client->update(['speaker_names' => ['Me' => 'Sam', 'Client' => 'Jane']]);
+        toolsPage($this)->callAction('speakers', data: ['names' => [0 => '', 1 => 'Jane'], 'remember' => true])->assertHasNoActionErrors();
+
+        expect($this->session->fresh()->speaker_names)->toBe(['Client' => 'Jane'])->and($this->client->fresh()->speaker_names)->toBe(['Client' => 'Jane']);
+    });
+
     it('finds and replaces, then restores the original from the history', function () {
         toolsPage($this)->callAction('replace', data: ['find' => 'acme limited', 'replace' => 'Acme Ltd', 'whole_word' => true])
             ->assertNotified('Replaced 1 time');
