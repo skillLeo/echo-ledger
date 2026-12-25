@@ -305,8 +305,14 @@ impl<'a> Sheet<'a> {
                 Some(when @ ("past" | "example" | "other_person")) if is_careful => when,
                 _ => "now",
             };
+            // The sheet says it when a number is only a part of the price, a change, the tax or the price of one, and when one price
+            // pays for several points. A careless look does not.
+            let sheet = row.filter(|_| is_careful);
+            let is = sheet.and_then(|row| row["is"].as_str()).unwrap_or("total");
+            let pays_for = sheet.into_iter().flat_map(|row| list(&row["covers"])).filter_map(Value::as_str);
+            let covers: Vec<&Value> = pays_for.filter_map(|point| self.topics(point).next()).map(|topic| &topic["id"]).collect();
             facts.push(match topic {
-                Some(topic) => json!({"f": fact["f"], "topic": topic["id"], "is": "total", "use": when, "covers": []}),
+                Some(topic) => json!({"f": fact["f"], "topic": topic["id"], "is": is, "use": when, "covers": covers}),
                 None => json!({"f": fact["f"], "topic": "none", "is": "other", "use": when, "covers": []}),
             });
         }

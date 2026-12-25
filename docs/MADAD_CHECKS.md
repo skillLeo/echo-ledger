@@ -127,8 +127,10 @@ taking something back (`takes_back`, `filler`, a yes, a no in front). Then it go
 5. **"Not important"** closes the topic for this call, unless the value moves further away. **"Wrong"** closes it for the whole call.
 6. A fact, a line or a deal it stands on changes: the card goes first (`fact_changed`, `line_gone`), then the line is checked again.
 7. **Only asked for.** "Can the website be 4,000?", "What if we take a hundred?" say of nothing that it was agreed: no card from checks 1 and 2, and an open card stays as it is. It is said, and the card comes,
-   - at once when a question only hangs on ("so it is 4,000, right?") or is about what was agreed ("wasn't it 4,000?", "is the website 4,000?");
-   - when our side answers with a plain yes within two lines: a yes to the newest number only. This card stays when "Agreed in the call" makes that yes the new deal, because our user has to see what it changed. It goes when they say the old price again or another one.
+   - at once when a question only hangs on ("so it is 4,000, right?", and any other three words or fewer behind the last comma), or when it is about what was said ("wasn't it 4,000?", "you said it could be 4,000, didn't you?": a "can" or an "if" in it changes nothing), or about how it stands ("is the website 4,000?", but not "is it possible for 4,000?");
+   - when our side answers with a yes (section 9) within two lines, and later when the yes names the number again. It is a yes to their newest number only, and behind another question of theirs it answers that one;
+   - when "Agreed in the call" makes the value the deal, also when nobody heard our yes.
+   A card that our own yes raised stays when that yes becomes the new deal, because our user has to see what it changed. It goes when they say the old price again or another one.
 
 Which card is on the screen, one at a time, how long one waits: that is the recording app's part, not this crate's.
 
@@ -140,6 +142,7 @@ that grow onto a word. Each list carries the date of its native check. A word is
 **A yes is counted by every word of the answer, not by one.** "Okay, I will ask my boss" and "yes, that is too much" begin with a yes. No list can name everything that takes a yes back, so it is the other way round: every word
 must be known to belong to a yes. Those are the yes itself (`answer` of `madad-core`), a filler, the same value again, the name of the topic, and the words of the list `with_yes` ("that works for me", "let's do it"). One word
 more, and it is no yes. The same holds for a price that nobody has read (section 7). When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
+Behind a question that wants a value (section 8, point 7) some words more are a yes: "I can do that", "إي", "ہو جائے گا" (list `yes_to_a_wish`).
 
 ## 10. Tests
 
@@ -154,7 +157,7 @@ more, and it is no yes. The same holds for a price that nobody has read (section
 
 | Version | Date | Why |
 |---|---|---|
-| 1.2 | 2026-12-25 | Section 8, point 7: a value that is only asked for makes no card until our side says yes to it |
+| 1.2 | 2026-12-25 | Section 8, point 7: a value that is only asked for makes no card until our side says yes to it or both agree on it · a question about what was said is one, whatever else stands in it |
 | 1.1.1 | 2026-12-25 | After the review: "this or that?" is quiet · a number nobody can use counts as a value · too far away, another length of time and somebody else's price are quiet · without the model every word has to be known, and a card is taken back there too |
 | 1.1 | 2026-12-25 | `Said` and `Unsaid` for "Agreed in the call" · "لا" with a word behind it is a "do not" · a yes is counted by every word of the answer · bare years are 1990 to 2099, without 2000 · one table of words for live and finished calls |
 | 1.0 | 2026-12-25 | First version |

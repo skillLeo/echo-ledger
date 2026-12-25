@@ -65,6 +65,12 @@ pub(crate) enum List {
     BesideAYes,
     /// "yeah right", "go on", فهمت: they begin like a yes and are none.
     NeverYes,
+    /// "let me think", "I will ask", بفكر: right behind a yes they take it back.
+    Hesitates,
+    /// "if", "only when", بشرط
+    Condition,
+    /// "too much", "impossible", غالي
+    Rejected,
     /// "agreed", "you said", اتفقنا, طے: they tell what was agreed.
     Agreed,
     /// "last year", "for example", "my cousin", عميل ثاني: another deal, no deal at all, or somebody else's.
@@ -84,7 +90,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 33] = [
+    pub const ALL: [List; 36] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -110,6 +116,9 @@ impl List {
         List::WithYes,
         List::BesideAYes,
         List::NeverYes,
+        List::Hesitates,
+        List::Condition,
+        List::Rejected,
         List::Agreed,
         List::Elsewhere,
         List::NotIncluded,
@@ -147,6 +156,9 @@ impl List {
             List::WithYes => "with_yes",
             List::BesideAYes => "beside_a_yes",
             List::NeverYes => "never_yes",
+            List::Hesitates => "hesitates",
+            List::Condition => "condition",
+            List::Rejected => "rejected",
             List::Agreed => "agreed",
             List::Elsewhere => "elsewhere",
             List::NotIncluded => "not_included",

@@ -21,6 +21,9 @@ use crate::words::{self, List};
 /// So many lines of talk behind a question, and one of them is its answer, when that is a yes alone.
 const ANSWERED_WITHIN: usize = 2;
 
+/// Whoever goes on so soon is still in the same breath.
+const GOES_ON_WITHIN_MS: u64 = 4_000;
+
 /// Whether a rule keeps a check quiet. Every such rule comes through here under its own name, so that a test can take out one of
 /// them and see which dialogue goes wrong.
 pub(crate) fn quiet_when(rule: &'static str, holds: bool) -> bool {
@@ -164,7 +167,7 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
         is_near &= n < ANSWERED_WITHIN;
         let has_number = seen.numbers().next().is_some();
         if seen.line.side == Side::Me {
-            if (is_near || has_number) && is_our_yes(known, seen, finding) {
+            if (is_near || has_number) && is_our_yes(known, seen, finding) && !is_taken_back(known, seen, finding) {
                 return true;
             }
         } else if has_number {
@@ -176,15 +179,27 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
     false
 }
 
+/// It holds no number but the one that was asked for.
+fn names_no_other(seen: &Seen, finding: &Finding) -> bool {
+    let now = values(finding).1;
+    seen.numbers().all(|(_, fact)| now.is_some_and(|now| fact.value == now.value))
+}
+
+/// "Okay." · "I will ask my boss.": who goes on like this at once has not said yes.
+fn is_taken_back(known: &Known, yes: &Seen, finding: &Finding) -> bool {
+    let next = known.lines.iter().skip_while(|line| line.line.id != yes.line.id).skip(1).find(|line| line.is_spoken());
+    let goes_on = |next: &&Seen| next.line.side == yes.line.side && next.line.start_ms <= yes.end_ms() + GOES_ON_WITHIN_MS;
+    let takes_back = |next: &Seen| [List::Hesitates, List::Condition, List::Rejected].iter().any(|list| next.holds(*list)) || !names_no_other(next, finding);
+    next.filter(goes_on).is_some_and(takes_back)
+}
+
 /// "Okay, fine", also "okay, six weeks": a yes, and every word of the answer belongs to it. "Okay, I will ask my boss" is none, and
 /// no list can name all that may stand behind an "okay".
 fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     const YES: [List; 3] = [List::YesWeak, List::YesStrong, List::YesToAWish];
     const BESIDE: [List; 4] = [List::WithYes, List::BesideAYes, List::Plain, List::CallsYou];
-    let now = values(finding).1;
-    let is_same_number = seen.numbers().all(|(_, fact)| now.is_some_and(|now| fact.value == now.value));
     let is_asking = seen.sentences.iter().any(Sentence::has_question_mark);
-    if !seen.counts() || is_asking || !is_same_number || seen.holds(List::NeverYes) {
+    if !seen.counts() || is_asking || !names_no_other(seen, finding) || seen.holds(List::NeverYes) {
         return false;
     }
     let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
