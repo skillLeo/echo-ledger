@@ -255,7 +255,7 @@ class ChoosePlan extends Page
     {
         $key = $e->extra()['request']['plan'] ?? null;
         if (! is_string($key) || $key === '') {
-            return $e->getMessage();
+            return $e->said();
         }
 
         // The plan's name as UpgradeRequests writes it: its name, else its key.

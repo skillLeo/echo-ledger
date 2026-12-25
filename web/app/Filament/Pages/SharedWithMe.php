@@ -14,8 +14,8 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\LiveList;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PersonAvatar;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\V2Tables;
 use App\Models\CaptureSession;
 use App\Models\SentItem;
@@ -168,7 +168,7 @@ class SharedWithMe extends Page implements HasTable
         try {
             $copy = app(Teammates::class)->save($this->person(), $workspace, $item);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }

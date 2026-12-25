@@ -106,7 +106,7 @@ final class SharingActions
                         'view' => is_string($data['view'] ?? null) ? $data['view'] : null,
                     ], self::author());
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -139,7 +139,7 @@ final class SharingActions
                 try {
                     $sent = app(Teammates::class)->send($user, $target(), array_values((array) $data['to']), $data['note'] ?? null);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -203,7 +203,7 @@ final class SharingActions
                         return $record;
                     });
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
                     $action->halt();
 
                     return;
@@ -241,7 +241,7 @@ final class SharingActions
                         return $record;
                     });
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
                     $action->halt();
 
                     return;
@@ -272,7 +272,7 @@ final class SharingActions
                 try {
                     $moved = app(ProjectTree::class)->delete($record, $user instanceof User ? $user : null);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
