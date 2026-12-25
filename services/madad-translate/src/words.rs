@@ -31,7 +31,7 @@ pub(crate) struct Table {
     denies: bool,
 }
 
-/// Arabic: a "not" that is one word with what it denies.
+/// A "not" that is one word with what it denies; all but `two` are Arabic.
 struct Joined {
     /// Around it, as in Egypt: "متبعتوش". `look` only looks like that: "مندهش".
     start: Vec<String>,
@@ -41,10 +41,12 @@ struct Joined {
     look: HashSet<String>,
     /// In front of it, as in fast speech: "موموافق". Only with the words of the list.
     before: Vec<(String, HashSet<String>)>,
+    /// Of every language: a "not" and its neighbour that were written as one word, and the two of them. "مموافق" also says "agreed".
+    two: [HashMap<String, [String; 2]>; LANGS.len()],
 }
 
 impl Joined {
-    fn load(d: &J) -> Self {
+    fn load(d: &J, two: [HashMap<String, [String; 2]>; LANGS.len()]) -> Self {
         let folded = |v: &J| list(v).flat_map(|w| tokens(w, Lang::Ar.tag())).map(|t| t.word).collect::<HashSet<String>>();
         let owned = |v: &J| list(v).map(str::to_string).collect::<Vec<_>>();
         let around = &d["around"];
@@ -54,6 +56,7 @@ impl Joined {
             left: around["left"].as_u64().expect("joined.around.left") as usize,
             look: folded(&around["words"]),
             before: list_of(&d["before"]).flat_map(|b| owned(&b["start"]).into_iter().map(|start| (start, folded(&b["then"])))).collect(),
+            two,
         }
     }
 
@@ -149,7 +152,7 @@ impl Table {
         let (mut out, mut i) = (Vec::new(), 0);
         while i < toks.len() {
             let word = &toks[i].word;
-            let found = self.at(toks, i, word).or_else(|| if lang == Lang::Ar { self.arabic(toks, i, word) } else { None });
+            let found = self.at(toks, i, word).or_else(|| if lang == Lang::Ar { self.arabic(toks, i, word) } else { None }).or_else(|| self.of_two(toks, i, lang));
             match found {
                 Some((len, level)) => {
                     out.push(Hit { at: i, len, level });
@@ -159,6 +162,15 @@ impl Table {
             }
         }
         out
+    }
+
+    /// One of the two words that were written as one. The "not" itself stands as a whole in its own table.
+    fn of_two(&self, toks: &[Token], i: usize, lang: Lang) -> Option<(usize, Level)> {
+        let (word, two) = (toks[i].word.as_str(), &WORDS.joined.two[lang as usize]);
+        let after_and = || arabic_prefixes(word).iter().filter(|(prefix, _)| matches!(*prefix, "و" | "ف")).find_map(|(_, rest)| two.get(rest.as_str()));
+        let [first, then] = two.get(word).or_else(|| if lang == Lang::Ar { after_and() } else { None })?;
+        // A longer phrase would need the word after `first`, and that is `then`.
+        self.at(toks, i, first).filter(|(len, _)| *len == 1).or_else(|| self.at(toks, i, then))
     }
 
     /// The word without what is written together with it: "و", "ال", and a "not".
@@ -194,6 +206,11 @@ fn lists(group: &J, lang: Lang) -> Vec<(&J, bool)> {
     out
 }
 
+/// Every word of `first` with every word of `then`, and whether the two stand beside each other or are written as one word.
+fn together(groups: &J) -> impl Iterator<Item = (&str, &str, bool)> {
+    list_of(groups).flat_map(|group| list(&group["first"]).flat_map(move |first| list(&group["then"]).map(move |then| (first, then, group["apart"] == true))))
+}
+
 impl Words {
     fn load() -> Self {
         let d: J = serde_json::from_str(include_str!("../data/words.json")).expect("data/words.json");
@@ -215,6 +232,10 @@ impl Words {
                     }
                 }
             }
+            if denies {
+                let as_written = |(first, then, apart): (&str, &str, bool)| J::from(format!("{first}{}{then}", if apart { " " } else { "" }));
+                rows.extend(keys(&together(&d["joined"]["together"][lang.tag()]).map(as_written).collect(), lang).into_iter().map(|key| (key, Level::Sure)));
+            }
             Table::new(rows, denies)
         };
         let all = [("other", Level::Other), ("sure", Level::Sure), ("maybe", Level::Maybe), ("weak", Level::Weak), ("near", Level::Near)];
@@ -223,6 +244,11 @@ impl Words {
             never_added: g["rule"].as_str().is_some_and(|rule| rule.contains("never added")),
             tables: LANGS.map(|lang| table(g, lang, &all, false, name == "not")),
         };
+        let two = LANGS.map(|lang| {
+            let word = |text: &str| read(text, lang, &apart[lang as usize]).into_iter().next().map(|token| token.word);
+            let as_one = together(&d["joined"]["together"][lang.tag()]).filter(|(_, _, apart)| !apart);
+            as_one.filter_map(|(first, then, _)| Some((word(&format!("{first}{then}"))?, [word(first)?, word(then)?]))).collect()
+        });
         let one = |v: &J, lang: Lang| keys(v, lang).into_iter().flatten().collect::<HashSet<String>>();
         let groups = d["groups"].as_object().expect("groups");
         let opposites = d["opposites"].as_array().expect("opposites");
@@ -242,7 +268,7 @@ impl Words {
             ma: one(&d["what"]["ma"], Lang::Ar),
             ma_own: one(&d["what"]["own"], Lang::Ar),
             what: LANGS.map(|lang| one(&d["what"][lang.tag()], lang)),
-            joined: Joined::load(&d["joined"]),
+            joined: Joined::load(&d["joined"], two),
             apart,
         }
     }

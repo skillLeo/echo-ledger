@@ -118,6 +118,22 @@ fn an_agreement_that_looks_like_a_question() {
     assert_eq!(fault("هل تقبلون العرض؟", None, "You accept the offer.", "ar", "en", &none), Some("agreed"));
 }
 
+/// A "not" that an engine wrote into the word beside it ("مموافق", "نہیںہیں") is a "not" all the same.
+#[test]
+fn a_not_inside_another_word_is_never_lost() {
+    let table = table("not_family.json");
+    let none = NameList::new(&[]);
+    let mut wrong = Vec::new();
+    for row in table["lines"].as_array().unwrap() {
+        let text = |field: &str| row[field].as_str().unwrap();
+        let found = fault(text("line"), None, text("answer"), text("from"), text("to"), &none);
+        if found.is_some() != (row["lost"] == true) {
+            wrong.push(format!("{} {found:?}: {} | {}", text("id"), text("line"), text("answer")));
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// "أنا مو موافق" is "I don't agree", and "I agree" is the dearest mistake there is. Every way to say a "not", slow and
 /// fast, against every way to say it in the other language, and against its opposite.
 #[test]
