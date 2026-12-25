@@ -19,7 +19,7 @@ use tokio::time::sleep;
 /// The file of this person as it is at one choice: a word stands in it that is in no other file, and in no other choice of the
 /// same person. James sells, so 8,000 is worse than his 5,000; Sara buys, so 5,000 is worse than her 8,000.
 fn choice(n: u64) -> (&'static str, String, Value, u32) {
-    let (file_id, right, wrong) = if n % 2 == 0 { ("p_james", 5_000, 8_000) } else { ("p_sara", 8_000, 5_000) };
+    let (file_id, right, wrong) = if n.is_multiple_of(2) { ("p_james", 5_000, 8_000) } else { ("p_sara", 8_000, 5_000) };
     let mark = format!("CHOICE{n}X");
     let mut pack = pack(file_id, right);
     pack["version"] = json!(n + 1);

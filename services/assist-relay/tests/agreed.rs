@@ -50,14 +50,21 @@ impl Server {
     }
 }
 
+/// Whether one was left. Two at the same moment never take the same one.
+fn one_less(left: &AtomicUsize) -> bool {
+    let mut now = left.load(Ordering::SeqCst);
+    while now > 0 {
+        match left.compare_exchange(now, now - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(other) => now = other,
+        }
+    }
+    false
+}
+
 async fn save(Of(server): Of<Arc<Server>>, body: String) -> Response {
     server.tries.fetch_add(1, Ordering::SeqCst);
-    let less = |left: usize| left.checked_sub(1);
-    if server
-        .faults
-        .try_update(Ordering::SeqCst, Ordering::SeqCst, less)
-        .is_ok()
-    {
+    if one_less(&server.faults) {
         return StatusCode::BAD_GATEWAY.into_response();
     }
     let body = serde_json::from_str(&body).expect("JSON");
