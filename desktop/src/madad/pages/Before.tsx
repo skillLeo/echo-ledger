@@ -147,7 +147,7 @@ function Brief({ lang, icon, tone, name, known, none }: { lang: WindowLang; icon
     <section className="mdp-brief" aria-label={name}>
       <h3 data-tone={known.length > 0 ? tone : undefined}><FrameIcon name={icon} />{name}</h3>
       {known.length === 0 && <p className="mdp-quiet">{none}</p>}
-      {known.map((k) => <p key={k.id} className="mdp-known"><strong><Words lang={lang}>{k.text}</Words></strong><span className="mdp-quiet"><Words lang={lang}>{k.from}</Words></span></p>)}
+      {known.map((k) => <p key={k.id} className="mdp-known"><strong><Words lang={lang} whole>{k.text}</Words></strong><span className="mdp-quiet"><Words lang={lang}>{k.from}</Words></span></p>)}
     </section>
   );
 }

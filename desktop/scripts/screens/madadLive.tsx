@@ -4,8 +4,9 @@
 //     hand: the call of window.__story goes on to where window.madadTo(ms) says; window.madadAsked: the lines that were asked for again
 //     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
 //     side=1: the narrow window beside the call · around=picked,shared: what is known before and after the call (madadAround.ts)
-//   window.madadLive: show(on) as the core opens and closes the window · follow(address) the next call on the same channel ·
-//     told: the commands of its buttons · state() what the page knows · painted: how often something on it changed, by the second
+//   window.madadLive: show(on) as the core opens and closes the window · follow(address, from) the next call on the same channel, or the
+//     same one from this message on · told: the commands of its buttons · does: what it asked of the window · state() what the page
+//     knows · painted: how often something on it changed, by the second
 import type { Channel } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -24,6 +25,8 @@ localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: lang === "ur", acco
 const asked: string[] = [];
 /** What the window told the core. */
 const told: CallCommand[] = [];
+/** What it asked of the window itself. */
+const does: string[] = [];
 let channel: Channel<CallMessage> | undefined;
 let line: EventSource | undefined;
 
@@ -56,8 +59,9 @@ const facts = { side: params.get("side") === "1", onTop: false, shown: false, li
 const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   // Who the running call is with is the core's to say: the page hears it with the call's state.
   ...around((params.get("around") ?? "").split(","), (params.get("spoken") ?? "en") as "en", (file_id) => hands.give("call.state", { ...theCall().store().call().state, file_id })),
-  call_window: ({ does }) => {
-    if (does === "ready" && params.get("shown") !== "0") void emit("call:show", true);
+  call_window: ({ does: what }) => {
+    does.push(String(what));
+    if (what === "ready" && params.get("shown") !== "0") void emit("call:show", true);
   },
   call_facts: () => facts,
   privacy_concealed: () => false,
@@ -101,7 +105,7 @@ await import("../../src/main");
 const { theCall } = await import("../../src/madad/live/LiveCall");
 const hands = {
   show: (on: boolean) => emit("call:show", on),
-  follow: (address: string) => play(address),
+  follow: (address: string, from?: number) => play(address, from),
   /** One more message of this call, as if the core had it now: an answer to what the page asked. */
   give(type: string, data: unknown) {
     line?.close();
@@ -117,6 +121,7 @@ const hands = {
   },
   asked,
   told,
+  does,
   painted,
   state() {
     const store = theCall().store();

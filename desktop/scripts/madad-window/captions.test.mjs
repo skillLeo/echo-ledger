@@ -94,11 +94,13 @@ test("two streams of one side that hear the same sound say the same sentences", 
   const { ask } = await server("two", "--captions", file);
   const token = async () => (await ask("POST", "stt/token", { channels: ["client"] }))[1].grants[0];
   const [old, young] = [await stream(await token()), await stream(await token())];
-  // At the pace of a call a run ends in both within a moment. Here the pieces come faster, so each piece is heard by both first.
+  // At the pace of a call a run ends in both within a moment. Here the pieces come faster, so neither may run ahead: the
+  // engine says every 240 ms of sound how far it is, and between the ends of two sentences there is more than that.
+  const behind = (one, sent) => sent - (one.messages.at(-1)?.total_audio_proc_ms ?? 0) > 250;
   for (const [i, piece] of sound(40).entries()) {
     old.socket.send(piece);
     young.socket.send(piece);
-    if (i % 4 === 0) await new Promise((go) => setTimeout(go, 1));
+    await until(() => !behind(old, (i + 1) * 50) && !behind(young, (i + 1) * 50));
   }
   await Promise.all([old.end(), young.end()]);
   const [first, second] = [old, young].map((one) => numbersIn(one.tokens("original")));
@@ -110,6 +112,9 @@ test("two streams of one side that hear the same sound say the same sentences", 
 test("the numbers of one side never come twice", () => {
   const side = new Sentences("me");
   assert.deepEqual([side.now(), side.ends(1, 0), side.ends(2, 400), side.now(), side.ends(1, 5_000), side.ends(1, 5_100), side.ends(2, 9_000)], [10_001, 10_001, 10_001, 10_002, 10_002, 10_003, 10_004]);
+  // The second stream's sound comes in one piece: it ends two within the moment, and they are two.
+  const late = new Sentences("me");
+  assert.deepEqual([late.ends(1, 0), late.ends(2, 100), late.ends(2, 200), late.ends(1, 300)], [10_001, 10_001, 10_002, 10_002]);
   assert.deepEqual(numbersIn("In 2026 10,001 of 10001 and 20001, not 123456"), [10_001, 20_001]);
 });
 

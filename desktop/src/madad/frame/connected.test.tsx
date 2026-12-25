@@ -247,6 +247,27 @@ describe("the strip in the call", () => {
     }
   });
 
+  it("says that the suggested answers are used up and asks for none any more, until the next call", async () => {
+    respondAll({ madad_command: undefined });
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    const [first] = story;
+    if (first.type !== "call.state") throw new Error("a call says first how it stands");
+    let seq = 0;
+    const state = (call: string, more: object = {}) => hear([{ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", ...more } }]);
+    const field = () => screen.queryByRole("textbox", { name: /^Write in Arabic/ });
+    await state("c_used");
+    await hear([{ ...story.find(({ type }) => type === "line.settled")!, call: "c_used", seq: ++seq }]);
+    press("Help me answer");
+    await state("c_used", { sentences: "off", sentences_why: "used_up" });
+    expect(cards().textContent).toContain("Suggested answers are used up for this call. Captions and checks go on.");
+    expect([field(), screen.queryByRole("button", { name: "Help me answer" })]).toEqual([null, null]);
+    expect(callsOf("madad_command")).toHaveLength(1);
+    seq = 0;
+    await state("c_after_used");
+    expect(cards().textContent).not.toContain("used up");
+    expect(field()).not.toBeNull();
+  });
+
   it("keeps nothing half written for another call or another customer, and all of it while only the file is found", async () => {
     respondAll({ madad_command: undefined });
     render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
@@ -432,4 +453,29 @@ describe("the deal in the call", () => {
     expect(document.querySelector(".mdf-panel-body")!.textContent).toContain("Both sides said yes at 11:09 AM.");
     view.unmount();
   }, 30_000);
+});
+
+describe("the two buttons after a call", () => {
+  it("open its recording in the main window, and close this one; a call of which nothing is kept has no recording to open", async () => {
+    const answer = { kept: true, state: "ready", file: null, steps: [], open: [], learned: [] };
+    respondAll({ madad_after: answer, madad_filing: null, madad_people: [], call_goal: "", madad_open_recording: undefined });
+    const onClose = vi.fn();
+    const [first] = fastCall({ minutes: 1, facts: true });
+    render(<CallFrame onClose={onClose} onEnlarge={() => {}} />);
+    const over = (call: string, seq: number) => act(async () => {
+      theLine()!.onmessage({ ...first, call, seq, data: { ...first.data, state: "after" } });
+      await new Promise((done) => setTimeout(done, 200));
+    });
+    await over("c_over", 1);
+    fireEvent.click(button("Open recording"));
+    expect(callsOf("madad_open_recording")).toEqual([{ call: "c_over" }]);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(button("Done"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    respondAll({ madad_after: { ...answer, kept: false } });
+    await over("c_read", 1);
+    expect(screen.queryByRole("button", { name: "Open recording" })).toBeNull();
+    expect(button("Done")).toBeTruthy();
+  });
 });

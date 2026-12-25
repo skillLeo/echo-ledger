@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\Device;
 use App\Services\Madad\Pack\BeforeCall;
+use App\Services\Madad\Pack\NameForms;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -21,6 +22,7 @@ final class BeforeCallController extends Controller
         $device = $request->user();
         $own = Client::query()->whereKey($project)->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->first()
             ?? throw new NotFoundHttpException;
+        NameForms::wanted($own);
 
         return response()->json(BeforeCall::of($own))->header('Cache-Control', 'no-store, private');
     }

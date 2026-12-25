@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad;
 
+use App\Services\CredentialVault;
 use App\Services\Madad\Costs\CallCosts;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Carbon;
@@ -13,7 +14,8 @@ use Illuminate\Support\Carbon;
  * questions and how much money one call may take of it. The kinds that listen are not here: they are rows of Engines.
  *
  * Everything is off until somebody switches it on in Admin › AI in calls. A row that is missing, broken or out of range is off
- * too, and never "without a limit". A kind is asked only while one of its models is open in Engines.
+ * too, and never "without a limit". A kind is asked only while one of its models is open in Engines, and none is while Madad
+ * in calls is switched off (CallSwitch).
  *
  * The relay gets its kinds with give(). What this server asks itself goes through ask(), before every single question.
  */
@@ -46,7 +48,13 @@ final class AiSteps
 
     private const SAVED = 'madad.ask.';
 
-    public function __construct(private readonly SettingsRepository $settings, private readonly Engines $engines) {}
+    public function __construct(
+        private readonly SettingsRepository $settings,
+        private readonly Engines $engines,
+        private readonly CredentialVault $vault,
+        private readonly CompanyRoom $room,
+        private readonly CallSwitch $calls,
+    ) {}
 
     /** @return list<string> a kind that is new in CallCosts::STEPS is here by itself, off */
     public function ids(): array
@@ -125,6 +133,9 @@ final class AiSteps
      */
     public function give(): array
     {
+        if (! $this->calls->on()) {
+            return [];
+        }
         $give = [];
         foreach (array_diff($this->ids(), self::OURS) as $id) {
             if ($this->missing($id) === []) {
@@ -137,7 +148,8 @@ final class AiSteps
 
     /**
      * For a question of this server itself, right before it is sent: the models and the time limit, or null, and then it is not
-     * sent. Reads the switch again each time, because a job can run for minutes.
+     * sent. Reads the switch and the company's key again each time, because a job can run for minutes, and asks nothing of a
+     * company that told us to wait (CompanyRoom). It trusts [$asks] and [$cents]: count first, then ask (docs/MADAD_API.md).
      *
      * @param  int  $asks  how often this call was asked for this before
      * @param  float  $cents  what that has cost
@@ -147,13 +159,20 @@ final class AiSteps
     public function ask(string $id, int $asks, float $cents, float $next): ?array
     {
         $this->settings->flush();
-        if (! in_array($id, self::OURS, true) || $this->missing($id) !== []) {
+        $this->vault->flush();
+        if (! $this->calls->on() || ! in_array($id, self::OURS, true) || $this->missing($id) !== []) {
             return null;
         }
         $row = (array) $this->row($id);
         $counts = $asks >= 0 && $cents >= 0.0 && $next >= 0.0 && is_finite($cents + $next);
 
-        return $counts && $asks < $row['most_asks'] && $cents < $row['most_cents'] && $cents + $next <= $row['most_cents'] ? $this->asked($row) : null;
+        if (! $counts || $asks >= $row['most_asks'] || $cents >= $row['most_cents'] || $cents + $next > $row['most_cents']) {
+            return null;
+        }
+        $asked = $this->asked($row);
+        $asked['models'] = array_values(array_filter($asked['models'], fn (string $model): bool => $this->room->of((string) ($this->engines->row($model)['company'] ?? ''))['wait_seconds'] === 0));
+
+        return $asked['models'] === [] ? null : $asked;
     }
 
     /**

@@ -43,7 +43,7 @@ afterEach(fn () => Fx::cleanupDisks());
  *
  * @return array{user: User, device: Device, client: Client, door: ProjectFacts, topic: ClientTopic, fact: string}
  */
-function wayCall(string $project = 'Harbor Foods'): array
+function agreedWayCall(string $project = 'Harbor Foods'): array
 {
     $user = Fx::user();
     $device = Fx::device($user);
@@ -89,7 +89,7 @@ function wayPress(string $address, TestResponse $page, array $with = ['answer' =
 }
 
 it('goes the whole way: agreed in a call, sent, opened, yes, shown, a second version, something different, taken back', function (): void {
-    $w = wayCall();
+    $w = agreedWayCall();
     $phone = Fx::device($w['user']);
 
     // The call. What both said is a deal once the person taps "Right"; the card holds the same value.
@@ -160,7 +160,7 @@ it('goes the whole way: agreed in a call, sent, opened, yes, shown, a second ver
 });
 
 it('keeps two agreements of two people apart on the whole way', function (): void {
-    [$one, $two] = [wayCall('Harbor Foods'), wayCall('Atlas Travel')];
+    [$one, $two] = [agreedWayCall('Harbor Foods'), agreedWayCall('Atlas Travel')];
     [$first, $other] = [wayCard($one, '5,000'), wayCard($two, '7,000')];
     [$here, $there] = [waySend($one, $first, 'press-1'), waySend($two, $other, 'press-1')];
 

@@ -183,6 +183,35 @@ test("narrow: all of it in the window, or what was not", () => {
   assert.match(look(() => ({ place: [200, 60] })).words, /partly outside the screen/);
 });
 
+/** What the app asks its page (PAGE in stands.rs), of a page 512 × 310 with these lists of lines: `[left, top, right, bottom]` each. */
+function pageSays(lists) {
+  const asks = readFileSync(new URL("../../src-tauri/src/smoke/stands.rs", import.meta.url), "utf8").match(/const PAGE: &str = r#"(.*?)"#;/s)[1];
+  const at = ([left, top, right, bottom]) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  const lines = lists.flatMap(({ box, lines }) => {
+    const list = box && { getBoundingClientRect: () => at(box) };
+    return lines.map((line) => ({ getBoundingClientRect: () => at(line), closest: (what) => (what === ".mdb-box" ? list : null) }));
+  });
+  const page = { querySelectorAll: (what) => (what === ".mdw-line" ? lines : []), documentElement: { scrollWidth: 512 } };
+  const { cut, newest } = JSON.parse(new Function("document", "innerWidth", "innerHeight", "devicePixelRatio", `return ${asks}`)(page, 512, 310, 2));
+  return { cut, newest };
+}
+
+test("the page counts a line as there only where its own list shows it", () => {
+  const me = { box: [0, 40, 180, 170], lines: [[10, 60, 170, 90], [10, 120, 170, 160]] };
+  const them = { box: [180, 40, 512, 170], lines: [[190, 20, 500, 60], [190, 100, 500, 168]] };
+  assert.deepEqual(pageSays([me, them]), { cut: 0, newest: true });
+  // Inside the window, and behind the strip and the bottom bar.
+  assert.deepEqual(pageSays([me, { ...them, lines: [[190, 180, 500, 220]] }]), { cut: 0, newest: false });
+  assert.deepEqual(pageSays([{ ...me, lines: [[10, 150, 170, 190]] }, them]), { cut: 0, newest: false }, "the other side's newest line does not speak for this one");
+  assert.deepEqual(pageSays([me, { ...them, lines: [[190, 0, 500, 38]] }]), { cut: 0, newest: false }, "scrolled away at the top");
+  // Inside the window, and under what stands beside the list.
+  assert.deepEqual(pageSays([{ ...me, lines: [[10, 120, 200, 160]] }, them]), { cut: 1, newest: true });
+  // A list that reaches out of the window shows only what is in the window.
+  assert.deepEqual(pageSays([{ box: [180, 40, 560, 340], lines: [[190, 280, 540, 330]] }]), { cut: 1, newest: false });
+  assert.deepEqual(pageSays([{ box: null, lines: [[10, 60, 170, 90]] }]), { cut: 1, newest: false });
+  assert.deepEqual(pageSays([]), { cut: 0, newest: false });
+});
+
 test("narrow: ordinary letters, a wide screen, no line and an older build prove nothing", () => {
   const page = { lines: 5, wide: 430, high: 310, beyond: false, cut: 0, newest: true };
   const small = { place: [80, 60], size: [860, 620], display: [0, 0, 1024, 768], scale: 1, page };

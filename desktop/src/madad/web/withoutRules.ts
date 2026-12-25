@@ -12,8 +12,9 @@ export function cutCard(card: CheckCard | HiddenCard): CheckCard | HiddenCard {
   return { id, check, level, title_key, private: true };
 }
 
-/** A sentence that leans on a rule may say it in its own words: it does not come at all. */
-const cutSay = (say: Say | undefined) => (hasRule(say?.sources) ? undefined : say);
+/** A sentence that leans on a rule may say it in its own words: it does not come at all. The relay sends an empty one in its place. */
+const cutSay = (say: Say | undefined) => (say?.id && !hasRule(say.sources) ? say : undefined);
+
 /** What the page may get of a message. Without its sentence a `say.text` only takes the one before it away. */
 function cut(message: CallEvent): CallEvent {
   switch (message.type) {

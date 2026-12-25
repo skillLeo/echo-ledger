@@ -220,7 +220,7 @@ final class CallTicket
 
     /**
      * The rights that are on for the person and in their plan; with none, the reason. While Madad in calls is switched off,
-     * no plan has them.
+     * nobody hears a word about their plan.
      *
      * @return non-empty-list<string>
      */
@@ -230,7 +230,8 @@ final class CallTicket
         if ($on === []) {
             throw new ApiError(403, 'turned_off', 'Checks during calls are turned off for now. Captions keep working.', ['feature' => 'call_checks']);
         }
-        $planned = $this->calls->on() ? $this->rights->inPlan($on, $user, $workspaceId) : [];
+        $this->calls->check();
+        $planned = $this->rights->inPlan($on, $user, $workspaceId);
         if ($planned === []) {
             throw Entitlements::locked((string) config("madad.MA-04d.rights.{$on[0]}.feature"));
         }

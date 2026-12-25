@@ -31,12 +31,25 @@ test("a sentence that is lost, doubled, made up or on the wrong side is found", 
   const doubled = good();
   doubled.lines.push({ ...doubled.lines[20], from: 290_000, to: 291_000 });
   assert.match(wrongIn(events(doubled), call), /^1 sentences stand in the lines twice \(10012\)$/);
+  // In one line, as when a new stream takes over and both have heard it.
+  const together = good();
+  together.lines[20].numbers.push(10_012);
+  assert.match(wrongIn(events(together), call), /^1 sentences stand in the lines twice \(10012\)$/);
   const invented = good();
   invented.lines[20].numbers.push(10_900);
   assert.match(wrongIn(events(invented), call), /that nobody said \(10900\)/);
   const strayed = good();
   strayed.lines[20].side = "them";
   assert.match(wrongIn(events(strayed), call), /^1 sentences stand on the wrong side \(10012\)$/);
+});
+
+test("a translation that stands under another sentence is found, and one that is not there yet is none", () => {
+  const other = good();
+  other.lines[20].translated = [10_013];
+  assert.match(wrongIn(events(other), call), /^1 translations stand under another sentence \(10013\)$/);
+  const later = good();
+  later.lines[20].translated = [];
+  assert.equal(wrongIn(events(later), call), null);
 });
 
 test("the same sound in two lines is found, also when their sentences differ", () => {

@@ -133,6 +133,15 @@ describe("an opened proof", () => {
     expect(screen.getByRole("button", { name: new RegExp(word("L.hear", lang)) }).getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("says when the answer could not be saved, and still asks", () => {
+    const asks = (unkept?: boolean) => still({ cannot: "headphones", ask: { device: "External Headphones", unkept, onAnswer: () => {} } });
+    const { rerender } = open(call, { sound: asks() });
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(<ProofPanel {...base} proof={call} sound={asks(true)} />);
+    expect(screen.getByRole("alert").textContent).toBe(word("after.notSaved", "en"));
+    expect(button("Headset")).toBeTruthy();
+  });
+
   it("puts the keyboard on the play button after the answer, and leaves one that stands somewhere else", () => {
     const asks = still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer: () => {} } });
     const { rerender } = open(call, { sound: asks });
@@ -476,6 +485,23 @@ describe("Ask", () => {
   };
   const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Ask Madad. Only you see it." });
   const write = (words: string) => { fireEvent.change(field(), { target: { value: words } }); fireEvent.submit(field()); };
+
+  it("says at once that the suggested answers are used up, also under a question that still waits, and takes an answer that was on its way", () => {
+    vi.useFakeTimers();
+    const { ask, list, rerender, result } = start();
+    expect(ask("First?")).toBe(true);
+    rerender({ used: true, onAsk: null });
+    expect([list(), result.current.ask]).toEqual([[["First?", "used_up", undefined]], null]);
+    // Not "I am not sure" after a while: nobody looked it up.
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(list()).toEqual([["First?", "used_up", undefined]]);
+    render(<Panel questions={result.current.questions} onAsk={null} why="Suggested answers are used up for this call. Captions and checks go on." />);
+    expect(document.querySelector(".mdx-question")!.textContent).toBe("You asked: First?Suggested answers are used up for this call.");
+    expect(document.querySelector("form")!.textContent).toBe("Suggested answers are used up for this call. Captions and checks go on.");
+    expect([field().disabled, document.querySelector(".mdx-looking")]).toEqual([true, null]);
+    rerender({ used: true, onAsk: null, say: answer("late", { command_id: "k-1" }) });
+    expect(list()).toEqual([["First?", "answered", "late"]]);
+  });
 
   it("sends what was written, never nothing, and keeps the words while they cannot go", () => {
     const onAsk = vi.fn(() => true);

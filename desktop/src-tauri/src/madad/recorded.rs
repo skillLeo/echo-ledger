@@ -63,6 +63,8 @@ impl Recorded {
             } else {
                 Checks::On
             },
+            sentences: None,
+            sentences_why: None,
             wall,
             level: Level::Needed,
             // Without a chosen language each line says its own, and it is translated when that is not our user's.
