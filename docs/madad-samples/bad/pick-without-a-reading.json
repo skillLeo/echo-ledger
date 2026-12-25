@@ -1,0 +1,8 @@
+{
+  "wrong": "data: the place of the reading in readings",
+  "v": 1,
+  "command": "fact.pick",
+  "command_id": "k-81",
+  "call": "c_7f3k",
+  "data": {"line_id": "them-142", "fact_id": "them-142/f1"}
+}

@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "seq": 230,
+  "type": "fact.unsure",
+  "call": "c_7f3k",
+  "at_ms": 52300,
+  "data": {
+    "line": {
+      "id": "me-19",
+      "side": "me",
+      "n": 19,
+      "rev": 8,
+      "state": "unsure",
+      "start_ms": 46400,
+      "end_ms": 48900,
+      "lang": "ar",
+      "ears": 2,
+      "heard": {"text": "نحتاج اللوحة قبل الافتتاح."},
+      "shown": {"text": "نحتاج اللوحة قبل الافتتاح.", "from": "ear1"},
+      "translation": {"lang": "en", "text": "We need the sign before the opening.", "state": "settled"},
+      "facts": [
+        {
+          "id": "me-19/f1",
+          "kind": "word",
+          "value": "اللوحة",
+          "state": "unsure",
+          "ears": 1,
+          "tries": 3,
+          "in_heard": [6, 12],
+          "in_shown": [6, 12],
+          "in_translation": [8, 16],
+          "sound": [46800, 47300],
+          "readings": [
+            {"value": "اللوحة", "text": "اللوحة", "ears": 1},
+            {"value": "اللوحات", "text": "اللوحات", "ears": 1}
+          ]
+        }
+      ]
+    },
+    "fact_id": "me-19/f1"
+  }
+}

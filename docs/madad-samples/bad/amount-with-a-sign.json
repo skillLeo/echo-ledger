@@ -1,0 +1,55 @@
+{
+  "wrong": "data.line.facts[0].unit: SAR or riyal",
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-70",
+      "side": "them",
+      "n": 70,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "en",
+      "ears": 2,
+      "heard": {"text": "It costs 500 riyals a month."},
+      "shown": {"text": "It costs 500 riyals a month.", "from": "ear1"},
+      "translation": {"lang": "ur", "text": "اس کا خرچ ماہانہ 500 ریال ہے۔", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-70/f1",
+          "kind": "amount",
+          "value": 500,
+          "unit": "ر.س",
+          "per": "month",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [9, 19],
+          "in_shown": [9, 19],
+          "in_translation": [17, 25],
+          "sound": [40400, 40900],
+          "readings": [{"value": 500, "unit": "riyal", "text": "500 riyals", "ears": 2}]
+        },
+        {
+          "id": "them-70/f2",
+          "kind": "per",
+          "value": "month",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [20, 27],
+          "in_shown": [20, 27],
+          "in_translation": [10, 16],
+          "sound": [41100, 41600],
+          "readings": [{"value": "month", "text": "a month", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

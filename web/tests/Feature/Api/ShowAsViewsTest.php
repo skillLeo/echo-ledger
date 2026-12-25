@@ -12,6 +12,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
+use App\Services\Madad\KeyFacts\Book;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptStore;
@@ -26,6 +27,7 @@ use App\Stt\Data\Segment;
 use Filament\Facades\Filament;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Psr\Http\Message\RequestInterface;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -468,6 +470,97 @@ it('asks once more for a translation that changes a number, and keeps it marked 
         // A map of line indexes, also for line 0 alone.
         ->and($response->getContent())->toContain('"check":{"english":{"0":[{"kind":"amount"');
     expect($transcript->fresh()->meta['views']['kept'])->toBe([]);
+});
+
+it('keeps the first answers, marked to check, when the second request fails, and sends no third one after two failures', function () {
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    $fake = new class implements TranscriptConverter
+    {
+        /** @var list<int> the lines of each request */
+        public array $asked = [];
+
+        public function convert(array $lines, string $language, array $views): array
+        {
+            $this->asked[] = count($lines);
+            if (count($lines) === 1) {
+                throw new RuntimeException('did not answer in time');
+            }
+
+            // The first line of every part says 50,000 for 15,000.
+            return ['lines' => array_map(fn (string $text): array => ['roman' => fakeRoman($text), 'urdu' => $text,
+                'english' => str_contains($text, 'قیمت') ? 'The price is 50,000 rupees' : 'How are you'], $lines),
+                'input_tokens' => 10, 'output_tokens' => 10, 'model' => 'claude-sonnet-5-5'];
+        }
+    };
+    app()->instance(TranscriptConverter::class, $fake);
+    $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => 'ur', 'status' => 'completed']);
+    // Three parts of two lines: each second line fills its part.
+    $long = trim(str_repeat('آپ کیسے ہیں ', intdiv(TranscriptViews::CHUNK_CHARS, 12) - 3));
+    $segments = [];
+    foreach (range(0, 5) as $n) {
+        $segments[] = ['channel' => 2, 'speaker' => 'Client', 'start_ms' => $n * 1000, 'end_ms' => $n * 1000 + 900, 'text' => $n % 2 === 0 ? 'قیمت پندرہ ہزار روپے ہے' : $long];
+    }
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'ur', 'text' => 'x', 'segments' => $segments]);
+
+    app(TranscriptViews::class)->make($transcript);
+
+    $state = $this->getJson("/api/transcripts/{$transcript->id}/views")->assertOk()->json();
+    expect($fake->asked)->toBe([2, 1, 2, 1, 2])
+        ->and($state['status'])->toBe('ready')
+        ->and($state['error'])->toBeNull()
+        ->and($state['english'][4])->toBe('The price is 50,000 rupees')
+        ->and($state['english'][5])->toBe('How are you')
+        ->and(array_keys($state['check']))->toBe(['english'])
+        ->and(array_keys($state['check']['english']))->toBe([0, 2, 4])
+        ->and($state['check']['english'][4][0]['heard'])->toBe('پندرہ ہزار روپے');
+});
+
+it('marks a wrong number in Roman Urdu, the view an Urdu call opens in', function () {
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    app()->instance(TranscriptConverter::class, new class implements TranscriptConverter
+    {
+        public function convert(array $lines, string $language, array $views): array
+        {
+            return ['lines' => array_map(fn (string $text): array => ['roman' => 'qeemat 50,000 rupay hai', 'urdu' => $text, 'english' => 'The price is 15,000 rupees'], $lines),
+                'input_tokens' => 10, 'output_tokens' => 10, 'model' => 'claude-sonnet-5-5'];
+        }
+    });
+    $transcript = urduTranscript($this);
+    $transcript->forceFill(['segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 1000, 'text' => 'قیمت پندرہ ہزار روپے ہے']]])->save();
+
+    app(TranscriptViews::class)->make($transcript);
+
+    $state = $this->getJson("/api/transcripts/{$transcript->id}/views")->assertOk()->json();
+    expect($state['default'])->toBe('roman')
+        ->and($state['roman'])->toBe(['qeemat 50,000 rupay hai'])
+        ->and($state['check'])->toBe(['roman' => [[['kind' => 'amount', 'heard' => 'پندرہ ہزار روپے', 'shown' => '50,000 rupay', 'at' => [7, 19]]]]]);
+});
+
+it('makes the views without the check when the key facts reader fails, and tells nobody why', function () {
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    fakeConverter();
+    $transcript = urduTranscript($this);
+    Log::spy();
+    // Its tables are gone.
+    $tables = new ReflectionProperty(Book::class, 'data');
+    $books = new ReflectionProperty(Book::class, 'books');
+    [$before, $booksBefore] = [$tables->getValue(), $books->getValue()];
+    $tables->setValue(null, []);
+    $books->setValue(null, []);
+    try {
+        app(TranscriptViews::class)->make($transcript);
+    } finally {
+        $tables->setValue(null, $before);
+        $books->setValue(null, $booksBefore);
+    }
+
+    $state = app(TranscriptViews::class)->state($transcript->fresh());
+    expect($state['status'])->toBe('ready')
+        ->and($state['error'])->toBeNull()
+        ->and($state['english'])->toBe(['E: آپ کیسے ہیں', 'E: میں ٹھیک ہوں'])
+        ->and($state['check'])->toEqual((object) []);
+    Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $message === 'Key facts of a view were not checked'
+        && array_keys($context) === ['error', 'at'])->atLeast()->once();
 });
 
 it('has nothing to check when every translation keeps its numbers, and for views made before the check', function () {
