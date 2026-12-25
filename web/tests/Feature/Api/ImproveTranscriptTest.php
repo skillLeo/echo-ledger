@@ -385,6 +385,8 @@ it('tells the person when an Improve is done or failed, in Activity and its noti
     $done = improvable($this, 'ur');
     $failed = improvable($this, 'ur');
     $readyBefore = readyCount($this, $done);
+    // Later than the quick transcripts' own items: Activity goes by the second, and two in one second have no order.
+    $this->travel(1)->minutes();
     $doneJob = $this->postJson("/api/sessions/{$done->id}/improve", [])->json('job');
     $failedJob = $this->postJson("/api/sessions/{$failed->id}/improve", [])->json('job');
 

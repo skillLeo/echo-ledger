@@ -174,4 +174,4 @@ it('never fails the call when the version cannot be kept', function () {
     configWithVersion($this, $token, '2.2.0');
 
     expect($device->fresh()->app_version)->toBe('2.1.0');
-});
+})->skip(fn (): bool => ! onSqlite(), 'refuses the write with a trigger in SQLite\'s own words');
