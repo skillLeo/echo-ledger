@@ -89,8 +89,8 @@ it('puts pinned first, then the latest activity, with each card\'s counts its fo
     $html = ($this->page)('/app/clients');
 
     expect(allProjectsNames($html))->toBe(['Beta', 'Acme Holdings', 'Quiet'])
-        ->and($html)->toContain('data-project-line>4 recordings · 1 file · Last call Dec 24</span>')
-        ->toContain('data-project-line>1 recording · Last call Dec 14</span>')
+        ->and($html)->toContain('data-project-line>4 recordings · 1 file · Last call 24 Dec</span>')
+        ->toContain('data-project-line>1 recording · Last call 14 Dec</span>')
         ->toContain('data-project-line>No recordings yet</span>')
         ->toMatch('~data-v2-object="project" data-v2-object-id="'.$this->beta->id.'" data-v2-object-pinned="1"~')
         ->toContain('data-project-pinned')
@@ -208,7 +208,7 @@ it('says the line, the tabs and Sort in Urdu', function () {
 
 it('makes the counts line from what a card holds', function () {
     expect(AllProjectsV2::line(0, 2, null))->toBe('No recordings yet · 2 files')
-        ->and(AllProjectsV2::line(1, 0, '2026-12-24 14:00:00'))->toBe('1 recording · Last call Dec 24')
+        ->and(AllProjectsV2::line(1, 0, '2026-12-24 14:00:00'))->toBe('1 recording · Last call 24 Dec')
         ->and(AllProjectsV2::matches('acmé', 'ACME Holdings'))->toBeTrue()
         ->and(AllProjectsV2::matches('zeta', 'ACME Holdings'))->toBeFalse();
 });

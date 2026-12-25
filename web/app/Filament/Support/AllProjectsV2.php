@@ -111,7 +111,8 @@ final class AllProjectsV2
         }
         if ($count > 0 && $last !== null) {
             $zone = app(SettingsRepository::class)->displayTimezone();
-            $parts[] = __('Last call :date', ['date' => ConsoleDates::day(Carbon::parse($last, 'UTC')->setTimezone($zone))]);
+            // The day as the apps' card (desktop dayMonth) and the panel's rows write it: "24 Dec", "24 دسمبر".
+            $parts[] = __('Last call :date', ['date' => ConsoleDates::format(Carbon::parse($last, 'UTC')->setTimezone($zone), 'j M', 'j F')]);
         }
 
         return implode(' · ', $parts);
