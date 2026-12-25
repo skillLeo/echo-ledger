@@ -9,15 +9,15 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 require_once dirname(__DIR__).'/Support/call_tickets.php';
 
 return [
-    'api.madad.calls.ticket' => ['method' => 'POST', 'right' => 'stt:token', 'answer' => 200,
+    // The app has to know why there is no ticket, so a flag that is off is 403 with turned_off.
+    'api.madad.calls.ticket' => ['method' => 'POST', 'right' => 'stt:token', 'flag' => CALL_FLAGS, 'off' => 403, 'answer' => 200,
         'make' => function (Device $owner): array {
             callTicketsSetUp();
             callChecksFor($owner);
 
             return ['uri' => '/api/madad/calls/'.Fx::session($owner->user, $owner, ['status' => SessionStatus::Recording])->id.'/ticket'];
         }],
-    // It takes no id at all, so there is none to mix: an address with one does not exist.
-    'api.internal.madad.call-keys' => ['method' => 'GET', 'answer' => 200,
-        'make' => fn (Device $owner): array => ['uri' => '/api/internal/madad/call-keys'],
-        'mixes' => fn (Device $owner, Device $stranger): array => [['uri' => '/api/internal/madad/call-keys/'.$stranger->id]]],
+    // The public keys: they name nobody and are sent nothing.
+    'api.internal.madad.call-keys' => ['method' => 'GET', 'nobodys' => true, 'answer' => 200,
+        'make' => fn (Device $owner): array => ['uri' => '/api/internal/madad/call-keys']],
 ];
