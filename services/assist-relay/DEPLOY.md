@@ -411,6 +411,7 @@ mysqldump --single-transaction -u <DB_USERNAME> -p <DB_DATABASE> | gzip > "$BACK
 $PHP artisan down
 # 3. Upload the release's code over the app folder (.env and public/.htaccess stay as they are); then
 #    composer install --no-dev --optimize-autoloader with the same PHP if composer.lock changed
+$PHP artisan migrate:status | grep -c Pending                       # write it down: a rollback undoes exactly this many
 $PHP artisan migrate --force && $PHP artisan optimize:clear && $PHP artisan optimize
 $PHP artisan up
 $PHP artisan echoledger:preflight                                   # every check OK

@@ -47,46 +47,37 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 | | |
 |---|---|
 | **Pre-checks** | Step 1 healthy. A database backup that `gzip -t` passes, **before** `artisan down`. No queued jobs (`select queue, count(*) from jobs group by queue` is empty) and no live call (Admin › Live Assist). The `.env` lines the release needs are there. |
-| **Run** | web/DEPLOY.md "Updating" on the shared hosting: `artisan down`, upload the code (`.env`, `public/.htaccess` and `storage/` stay), `migrate --force`, `optimize:clear`, `optimize`, `artisan up`; wait 2 minutes; `php artisan echoledger:preflight` until it ends with "Ready"; `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`. |
+| **Run** | web/DEPLOY.md "Updating" on the shared hosting: `artisan down`, upload the code (`.env`, `public/.htaccess` and `storage/` stay), count the pending migrations and write the number down (below), `migrate --force`, `optimize:clear`, `optimize`, `artisan up`; wait 2 minutes; `php artisan echoledger:preflight` until it ends with "Ready"; `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`. |
 | **Owner** | Any new key the release needs goes into Admin › API Credentials (never in a chat or a file). |
 | **Check** | Preflight "Ready". One token mint: a test account starts one session, the answer is `201` with `relay.url` and `relay.token`, and the relay's journal shows `attached`. Then the post-deploy check: every line `ok` except, before step 3, possibly the manifest line. |
-| **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. Step by step, from the deploy's backup folder: docs/runbooks/ROLLBACK.md. |
+| **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, undo the counted migrations while the new code is still there (below), the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. Step by step, from the deploy's backup folder: docs/runbooks/ROLLBACK.md. |
 
-### The migrations, rehearsed (23 Dec 2026)
+### The migrations: count them on the day
 
-From the code production runs (8d8747387, 18 Dec) to v1.1: **9 new migrations**; none of the earlier ones changed.
+Never use a number from an earlier release. The 9 migrations rehearsed on 23 Dec 2026 went live that day and more have
+followed, so undoing 9 now would take out tables and columns people use.
 
-**How it was rehearsed:**
-- A throwaway MariaDB 11.8 database at production's schema, with the plan values set by hand as on production.
-- 1,000,000 rows each in `assist_usage` (312 MB) and `assist_suggestions` (517 MB), far more than production holds
-  today, so the real times are shorter.
-- A second connection kept writing to `assist_usage` and reading `assist_suggestions` every 0.1 s, to see what waits.
+- **The day before,** if the release adds any: rehearse them on a copy of production with
+  deploy/rehearse-migrations.sh (up, down and up again; its first lines say how).
+- **Count them** after the upload and before `migrate --force`. The first line lists them, the second prints the number
+  to write down:
 
-It has **not** been run on a copy of production's data yet. When the owner runs the restore test
-(docs/runbooks/BACKUP_RESTORE.md, with `--keep`), run `php artisan migrate --force` on that copy and add its times here.
+  ```
+  php artisan migrate:status --pending
+  php artisan migrate:status | grep -c Pending
+  ```
 
-| Migration | Time at 1M rows | What waits |
-|---|---|---|
-| `2027_01_24_000001_add_screen_looks_to_plans` | 0.1 s | nothing (the 4 plans) |
-| `2027_01_25_000001_call_assistant_prep_items` | 20–23 s | **writes to `assist_usage`**: a column becomes nullable and gets a foreign key, so the table is copied. The probe's one long wait (an insert held 11.5 s) comes from this migration, the only one that copies a table. The rest is new tables. |
-| `2027_01_26_000001_add_e2e_ms_to_assist_suggestions` | 0.2 s | nothing (columns added instantly) |
-| `2027_01_26_000002_add_route_to_assist_usage` | 1 s | nothing (instant columns; the index is built online) |
-| `2027_01_27_000001_add_call_assistant_counts_to_plans` | 0.5 s | nothing (plans, one instant column, a new table) |
-| `2027_01_27_000002_create_practice_speech_grants` | 0.3 s | nothing (a new table) |
-| `2027_01_28_000001_add_shown_index_to_assist_suggestions` | 2 s | nothing (built online; reads stayed under 40 ms) |
-| `2027_01_29_000001_launch_plan_values_on_a_fresh_install` | < 0.01 s | changes nothing on production: plans set by hand are left as they are (checked: no `launch_plan_values_moved` table) |
-| `2027_01_29_000002_free_plan_description_names_its_transcription` | < 0.01 s | the Free plan's description, only while it holds the old text |
-| **All 9** | **26–29 s** | `migrate:rollback --step=9` undoes all 9 in 9.7 s |
+  It must be the number that was rehearsed, or 0 if the release adds none. If it is not, stop and find out why before
+  migrating.
+- **After `migrate --force`** the second line prints 0.
+- **Rolling back:** while the new code is still there, undo exactly the number you wrote down:
 
-**What this means on the day:**
-- **Before `artisan down`:** `select count(*) from assist_usage;` gives the scale. The slow migration takes about
-  23 s per million rows; today that is seconds.
-- **During the migrations:** they run inside `artisan down` (step 2), so nobody waits on them.
-- **Rolling back:** if step 2 is rolled back, these 9 undo with `php artisan migrate:rollback --step=9`. The rule
-  "restore the backup instead of rolling back far" is about older migrations.
-- **The post-deploy check on the copy (served locally over HTTPS):** 11 ok. The 2 misses are expected on a copy:
-  `/healthz` (no scheduler or backup runs there), and `/downloads/desktop.json` (no desktop build published, as on
-  production today).
+  ```
+  php artisan migrate:rollback --step=<the number> --force
+  ```
+
+  If a migration failed, undo only the ones that ran: the number, less what still says Pending. If the answer is 0,
+  skip this command: `--step=0` does not mean none, it undoes the last release's migrations.
 
 ## Step 3: the apps (**Owner**: a release to users)
 
