@@ -29,10 +29,13 @@ final class RequestSubmissions
     /** Characters of list markers and link addresses the plain-text copy may have beyond the counted ones. */
     private const COPY_ALLOWANCE = 10_000;
 
-    /** Bytes of cleaned HTML a counted character may take (tags, a table's cells), and bytes beyond those. */
-    private const HTML_PER_CHAR = 40;
+    /**
+     * Bytes of cleaned HTML a counted character may take (four in UTF-8, and its share of tags), and bytes beyond those:
+     * room for the tags of the most elements a page may send (RequestMessage::MAX_ELEMENTS), a table's cells say.
+     */
+    private const HTML_PER_CHAR = 6;
 
-    private const HTML_ALLOWANCE = 100_000;
+    private const HTML_ALLOWANCE = 200_000;
 
     public function __construct(private readonly RequestMessage $message) {}
 

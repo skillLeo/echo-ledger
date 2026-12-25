@@ -2,6 +2,8 @@
 //! with a file open, and invented lines, prices and packs.
 #![allow(dead_code, reason = "each test file uses its own part")]
 
+pub mod story;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -84,11 +86,23 @@ impl Files {
     }
 }
 
+/// Whether one was left. Two at the same moment never take the same one.
+fn one_less(left: &AtomicUsize) -> bool {
+    let mut now = left.load(Ordering::SeqCst);
+    while now > 0 {
+        match left.compare_exchange(now, now - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(other) => now = other,
+        }
+    }
+    false
+}
+
 pub async fn give(Of(files): Of<Arc<Files>>, body: Bytes) -> Response {
     let asked: Value = serde_json::from_slice(&body).expect("JSON");
     files.asked.lock().unwrap().push(asked.clone());
     sleep(Duration::from_millis(files.takes_ms.load(Ordering::SeqCst))).await;
-    if files.faults.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+    if one_less(&files.faults) {
         return (StatusCode::BAD_GATEWAY, "MARKQUOTE").into_response();
     }
     let pack = files.packs.lock().unwrap().get(asked["file_id"].as_str().expect("a file")).cloned();
@@ -166,9 +180,9 @@ impl World {
         if let Some(file_id) = &claims.file_id {
             app.say("call.state", state(Some(file_id))).await;
         }
-        // What stood agreed in the file comes at once. Before anybody says a word there is nothing else to tell.
-        let first = app.stay(A_MOMENT).await;
-        assert!(first.iter().all(|message| message["of"] == "agreed"), "{first:?}");
+        // What was agreed before the call is told as soon as the file is there. That has its own tests (`agreed.rs`).
+        let came = app.stay(A_MOMENT).await;
+        assert!(came.iter().all(|message| message["of"] == "agreed"), "{came:?}");
         app
     }
 }
@@ -192,7 +206,11 @@ pub fn state(file_id: Option<&str>) -> Value {
 /// is the other way round. A price that is better for our user has no card. The app of the file has a price of its own, so only the model can say what a
 /// number is for. Whatever must never leave the relay has a word in it that stands nowhere else.
 pub fn pack(file_id: &str, website: u32) -> Value {
-    let kind = if file_id == "p_sara" { "client" } else { "supplier" };
+    // Who sells has a lowest price, who buys a highest one.
+    let (kind, op, limit, rule) = match file_id {
+        "p_sara" => ("client", "at_least", 4_567, "MARKRULE: not below 4,567 for the website"),
+        _ => ("supplier", "at_most", 14_567, "MARKRULE: not above 14,567 for the website"),
+    };
     let proof = |quote: &str| json!([{"kind": "document", "file_id": "f_MARKDOC", "name": "MARKDOC.pdf", "page": 2, "quote": quote, "quote_lang": "en"}]);
     json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": file_id, "kind": kind, "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"},
            "topics": [
@@ -202,8 +220,7 @@ pub fn pack(file_id: &str, website: u32) -> Value {
                 "apart": {"how": "own_price", "proof": proof("MARKQUOTE for the app")}},
            ],
            "names": [{"id": "n-1", "kind": "person", "en": "MARKPERSON", "ar": "MARKPERSON", "ur": "MARKPERSON"}],
-           "private": {"rules": [{"id": "r-MARKRULE", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4_567, "unit": "SAR"},
-                                  "text": "MARKRULE: not below 4,567 for the website"}]}})
+           "private": {"rules": [{"id": "r-MARKRULE", "topic": "t-website", "kind": "price", "op": op, "value": {"kind": "amount", "value": limit, "unit": "SAR"}, "text": rule}]}})
 }
 
 /// The other side says a price for the website: their line number `n`, with the number in this state.

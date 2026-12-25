@@ -1146,7 +1146,7 @@ set up, with `model`, `timeout_ms` and `relays`; in `companies` what this relay 
 of our customers were told "too many". An engine that is not named, that lacks one of these or whose company is not there
 gets no sound any more, 20 seconds after it was switched off at the latest, also for a line that is being heard: the next
 one is asked. A clip that finds no room does not leave and costs nothing. Before the first answer nothing is open; an
-answer that does not come or has another form changes nothing for 15 minutes, and after that nothing is open. The relay
+answer that does not come or has another form changes nothing for one minute, and after that nothing is open. The relay
 counts in its memory: after a restart the count of a day begins at 0 again, so on a day with restarts a company may get more
 than `a_day` (at most that much once more for each restart). Set it below the company's own limit.
 
@@ -1221,7 +1221,9 @@ on its way. The checks pause with `call.state` `checks`; what is said meanwhile 
 contract (section 6.3, services/madad-agreed); a call without a file can collect points, and only one with a file is read back.
 The relay believes its own ears and not the app:
 
-- `agreed.changed` of an app is never read. What stands in a `line.*` or `fact.*` counts as far as the relay heard it
+- Of an app's `agreed.changed` only the id, the topic and the `version` of each item are read, never a value, a state or a
+  yes: a relay that begins in the middle of a call counts on from there. The app sends its last one right behind the
+  `call.state` on each new connection. What stands in a `line.*` or `fact.*` counts as far as the relay heard it
   itself: a fact it did not hear is not clear, and a line with words that the relay did not give out is taken as it was heard.
   So a price that our user typed or corrected is not in a deal until somebody says it.
 - Their yes is a line with a yes that two ears heard, after the reading, and the words of each ear must be a yes. What they say
@@ -1230,7 +1232,12 @@ The relay believes its own ears and not the app:
   `agreed.they_said_yes` closes the deal. When an ear is back, such a deal stays for as long as its lines say the same.
 - The deal goes to the server (`POST /api/internal/madad/calls/agreement`, docs/MADAD_API.md) ten seconds after the yes, or
   at once when the call ends; the same message again until it is answered, up to ten minutes after the call. When it does not
-  stand any more, that is told at once, with `items: []`. A deal with more than 12 points, or with a value that has no words, is
+  stand any more, that is told at once, with `items: []`. `keeps` (left out when empty) names the topics, each with its `id`
+  and `names`, that were agreed in this call before this relay was there: the server leaves them as it has them, and takes away
+  what stands in neither. When our user picks another person for the call, or nobody, a saved deal is taken back too, with
+  neither of the two: it was never agreed with the one before, also when another relay saved it. A file that the server takes
+  away, and a last `call.state` without a file, change nothing of what is saved. A deal with more than 12 points, or with a
+  value that has no words, is
   shown and not saved. What is lost: a deal that is not saved yet when the process dies, and one that was agreed less than ten
   seconds before our user picks another person for the call: the card with the deal was shown, and it is not saved, because
   what was agreed with one person is never saved at another.
@@ -1288,7 +1295,8 @@ it passes on.
     same card, changed. A new connection is told every open card once more, after the app has named its record. The green card
     of a deal is one too (`check: 9`).
   - `of: "agreed"`, without `line_id` and `text`: the deal of this call, in the same form: `item` is what stands in
-    `agreed.changed`. It comes each time it changes, and once more on a new connection.
+    `agreed.changed`. It comes each time it changes, and once more on a new connection. `keeps` (missing: none) are the
+    ids of points that were agreed before this relay was there: the app keeps what it has of them.
   - `of: "card_gone"`, without `line_id` and `text`: `{"id", "reason"}`, with a reason of the contract (section 6): `answered`,
     `fact_changed`, `line_gone`, `file_changed`, or `expired` when the ticket allows no checks any more.
 - `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do, or cannot read.

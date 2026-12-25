@@ -6,7 +6,6 @@ mod stage;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use assist_relay::hearing::Until;
 use madad_engines::EngineError;
 use madad_sound::{Encoder, Format, Side};
 use serde_json::{Value, json};
@@ -290,7 +289,7 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
     // The next engine is asked after 900 ms.
     app.pass(800).await;
     assert_eq!(relay.stage.asked().len(), 3);
-    relay.calls.take_right(CALL, Until::now(1), "file");
+    relay.calls.take_file(CALL, 1);
     app.pass(8_000).await;
     assert_eq!(app.now_shown()["ears"], 1, "one ear, and no answer");
     relay

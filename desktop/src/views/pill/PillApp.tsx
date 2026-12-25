@@ -107,7 +107,7 @@ const screenLine = (e: unknown) => {
   const said = errorMessage(e);
   return SCREEN_PRESS_WORDS.includes(said) ? said : FAILED.screens;
 };
-/** Stop hiding (from the share menu) that failed: the main window is still hidden. */
+/** Stop hiding, or a window to show (from the share menus), that failed: it is still hidden. */
 const FAILED_SHOW = "Couldn't show in screen shares";
 /** How long a failed control's line stays when Retry isn't pressed. */
 const FAILED_MS = 8000;
@@ -772,7 +772,7 @@ export default function PillApp() {
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
               onShareToggle: share.toggle,
               // Through the core, as the menu bar's pick (the pill's own command changes only the pill).
-              onShareWindow: (which) => void run("shares", () => api.pillShareWindow(which), FAILED.shares),
+              onShareWindow: (which, shown) => void run("shares", () => api.pillShareWindow(which), shown ? FAILED_SHOW : FAILED.shares),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),

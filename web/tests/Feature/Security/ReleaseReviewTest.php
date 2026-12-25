@@ -199,6 +199,7 @@ function sessionRoutes(User $user): array
         'an export' => ['GET', "/admin-export/transcripts/{$transcript->id}/txt", []],
         'a meeting pack' => ['GET', "/admin-export/sessions/{$session->id}/pack/html", []],
         'an export for AI' => ['GET', "/admin-export/sessions/{$session->id}/ai/zip", []],
+        'a submission as a ZIP' => ['GET', '/admin-export/submissions/'.Str::ulid().'/zip', []],
         'an upload' => ['POST', '/admin-upload/recordings', ['name' => 'a.ogg', 'size' => 10, 'sha256' => str_repeat('a', 64)]],
         'switching workspace' => ['POST', "/admin-workspaces/{$user->current_workspace_id}/switch", []],
     ];
@@ -367,6 +368,8 @@ it('M1 still lets the super admin make an engine the default', function () {
 
     $modal = Livewire::test(ViewCaptureSession::class, ['record' => $session->id])->mountAction('engine_results');
     expect(implode('', array_map('strval', (array) ($modal->effects['partials'] ?? []))))->toContain('Make default for');
+    // It asks for a code first (tests/Feature/Admin/ServerWideChangesProofTest.php); here one was given a moment ago.
+    WebProof::remember();
     Livewire::test(ViewCaptureSession::class, ['record' => $session->id])->call('pickEngine', $run->id)->assertOk();
 
     expect((new SettingsRepository)->get('routing.final'))->not->toBe($before);

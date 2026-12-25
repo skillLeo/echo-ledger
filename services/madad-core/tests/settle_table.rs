@@ -42,8 +42,14 @@ fn stood(s: &Stood, shown: &str) -> J {
 
 /// Every place of an entry holds the words of its reading.
 fn places_hold(s: &Stood, ear1: &str, ear2: Option<&str>) -> bool {
+    // a "not" that was written into a name stands apart in the reading, not in the ear's own text
+    let joined = |text: &str| text.replace('ؤ', "و").replace(' ', "");
     let holds = |text: &str, f: &Option<Fact>, place: Option<(usize, usize)>| {
-        f.as_ref().is_none_or(|f| place.is_some_and(|(start, end)| f.text.is_empty() || text.chars().skip(start).take(end - start).collect::<String>() == f.text || f.start != start as i64))
+        f.as_ref().is_none_or(|f| {
+            place.is_some_and(|(start, end)| {
+                f.text.is_empty() || joined(&text.chars().skip(start).take(end - start).collect::<String>()) == joined(&f.text) || f.start != start as i64
+            })
+        })
     };
     holds(ear1, &s.ear1, s.in_ear1) && ear2.is_none_or(|e| holds(e, &s.ear2, s.in_ear2))
 }
@@ -53,7 +59,7 @@ fn cases() {
     let d = data();
     let list = names(&d);
     let cases = d["cases"].as_array().unwrap();
-    assert!(cases.len() >= 100, "the table lost cases: {}", cases.len());
+    assert!(cases.len() >= 120, "the table lost cases: {}", cases.len());
     let mut bad = Vec::new();
     for c in cases {
         let confidence: Vec<(String, f64)> =

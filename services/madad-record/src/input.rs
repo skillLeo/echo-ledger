@@ -63,7 +63,7 @@ pub enum Input {
     Say(FromChecks<Say>),
     SayGone(Away),
     /// The deal of this call, with all its items.
-    Agreed(FromChecks<Agreed>),
+    Agreed(FromDeal),
 
     // ---- the user, from any window
     /// Section 7. A `command_id` that was already seen counts once.
@@ -302,6 +302,18 @@ pub struct FromChecks<T> {
     /// Every line of this call it stands on (`why` and the `this_call` proofs) with the exact `shown.text` it was made from.
     pub made_from: Vec<MadeFrom>,
     pub item: T,
+}
+
+/// The deal, as in section 6.3.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FromDeal {
+    pub made_from: Vec<MadeFrom>,
+    pub item: Agreed,
+    /// The ids of points that stay as they are here. The relay was not there when both sides agreed on them, or our user confirmed
+    /// the yes by hand while it was away: it knows which points there are, and not what was agreed. When one of them stands in
+    /// `item` too, that is what was said about it since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keeps: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

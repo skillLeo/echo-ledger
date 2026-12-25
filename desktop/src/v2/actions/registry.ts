@@ -178,6 +178,7 @@ export function setAssistantNames(on: boolean) {
 
 export { assistantName } from "../../lib/assistantName";
 import { assistantName } from "../../lib/assistantName";
+import { peopleNames, placeEnglish, placeText } from "../../lib/placeNames";
 
 /** Whether the menus use the new name: the context's state says it (the menu bar's), else the window's flag. */
 export const namesIn = (ctx?: ActionContext) => (typeof ctx?.state?.assistantNames === "boolean" ? ctx.state.assistantNames : assistantNamesOn);
@@ -210,6 +211,11 @@ export function actionLabel(id: string, ctx: ActionContext, lang: Lang | undefin
       const label = `${a.label} ${what.charAt(0).toLocaleLowerCase()}${what.slice(1)}`;
       return ctx.platform === "macos" ? macTitle(label) : label;
     }
+  }
+  // The place of the projects has its own words (lib/placeNames.ts), which this file's list does not hold.
+  if (id === "go.projects" && peopleNames()) {
+    if (!inEnglish(lang)) return placeText("name");
+    return ctx.platform === "macos" ? macTitle(placeEnglish("name")) : placeEnglish("name");
   }
   const words = stateWords(a, ctx);
   if (words) return shownWords(a, words.label, ctx.platform, lang, namesIn(ctx), !!words.line);

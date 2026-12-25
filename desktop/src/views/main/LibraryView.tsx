@@ -17,7 +17,7 @@ import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasU
 import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, Waveform } from "./TranscriptTools";
 import { ShareDialog } from "./ShareDialog";
 import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, whenPart, whenParts, type UnsureMarkers } from "../../lib/format";
-import { bookmarksOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
+import { bookmarksOf, namesOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
 import { GROUP_LABELS, groupBy, loadChoice, loadOpened, rememberOpened, saveChoice, toggleGroup, type GroupKey, type LibraryViewChoice } from "../../lib/libraryGroups";
 import { GroupHeader, ViewMenu } from "./LibraryGrouping";
 import { SourceAppBadge, SourceDeviceBadge } from "../../components/SourceBadge";
@@ -256,7 +256,9 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const [activeWordIndex, setActiveWordIndex] = useState(-1);
   const [nowMs, setNowMs] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [speakerNames, setSpeakerNames] = useState<Record<string, string>>({});
+  // null until the recording's own answer came: Speakers can't save before that.
+  const [speakerNames, setSpeakerNames] = useState<Record<string, string> | null>(null);
+  const [namesFailed, setNamesFailed] = useState(false);
   const [rate, setRate] = useState(1);
   const [skipSilence, setSkipSilence] = useState(false);
   const [follow, setFollow] = useState(true);
@@ -530,7 +532,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     setPlaybackUrl(null);
     setPreparingAudio(false);
     setBookmarks([]);
-    setSpeakerNames({});
+    setSpeakerNames(null);
+    setNamesFailed(false);
     setPlaybackError(null);
     setActiveSegment(-1);
     setActiveWordIndex(-1);
@@ -567,10 +570,13 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
             setPreparingAudio(false);
           }));
           setBookmarks(bookmarksOf(d));
-          const names = d.speaker_names;
-          setSpeakerNames(names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {});
+          setSpeakerNames(namesOf(d));
         })
-        .catch(() => latest() && setPlaybackUrl(null));
+        .catch(() => {
+          if (!latest()) return;
+          setPlaybackUrl(null);
+          setNamesFailed(true);
+        });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id, finalId, liveId, finalStatus, transcriptAttempt]);
@@ -807,13 +813,13 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   // each screen ("[Screen 7 at 14:32: …]") after the line of its moment.
   /** The text Send to WhatsApp sends: what Copy text copies, in the view being read. */
   const whatsAppText = (): string => {
-    const segments = (transcript?.segments ?? []).map((seg) => ({ ...seg, speaker: speakerName(speakerNames, seg.speaker) }));
+    const segments = (transcript?.segments ?? []).map((seg) => ({ ...seg, speaker: speakerName(speakerNames ?? undefined, seg.speaker) }));
     return copiedTranscript(segments, viewText, false, unsure);
   };
   const copy = async (withTimestamps: boolean, forAi = false) => {
     if (!transcript) return;
     try {
-      const segments = transcript.segments.map((s) => ({ ...s, speaker: speakerName(speakerNames, s.speaker) }));
+      const segments = transcript.segments.map((s) => ({ ...s, speaker: speakerName(speakerNames ?? undefined, s.speaker) }));
       const after = (i: number) => (screensAfter.get(i) ?? []).map(screenMarker);
       await navigator.clipboard.writeText(copiedTranscript(segments, viewText, withTimestamps, unsure, forAi, after));
       notify(forAi ? "Copied for AI, with the note on unsure words" : withTimestamps ? "Copied with timestamps" : "Copied", false, NO_TARGET);
@@ -1112,7 +1118,15 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     }
   };
 
-  const saveSpeakers = async (names: Record<string, string | null>, remember: boolean): Promise<boolean> => {
+  const readNamesAgain = () => {
+    if (!current) return;
+    const token = selection.current;
+    setNamesFailed(false);
+    api.session(current.id).then((d) => token === selection.current && setSpeakerNames(namesOf(d)))
+      .catch(() => token === selection.current && setNamesFailed(true));
+  };
+
+  const saveSpeakers = async (names: Record<string, string>, remember: boolean): Promise<boolean> => {
     if (!current) return false;
     try {
       const id = current.id;
@@ -1703,7 +1717,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                         </div>
                       )}
                       {panel === "replace" && <ReplaceBar onReplace={replaceAll} onClose={() => setPanel(null)} />}
-                      {panel === "speakers" && <SpeakersPanel labels={speakerLabels(transcript.segments)} names={speakerNames} hasClient={!!current.client} onSave={saveSpeakers} onClose={() => setPanel(null)} />}
+                      {panel === "speakers" && <SpeakersPanel labels={speakerLabels(transcript.segments)} names={speakerNames} failed={namesFailed} onReload={readNamesAgain}
+                        hasClient={!!current.client} onSave={saveSpeakers} onClose={() => setPanel(null)} />}
                       {panel === "history" && <HistoryPanel transcriptId={transcript.id} edited={!!transcript.edited_at} onRestore={restore} onClose={() => setPanel(null)} />}
                       {!readOnly && <LearnOfferBar offer={learn[0] ?? null} onAnswer={(yes) => void answerLearn(yes)} />}
                       {learn.length === 0 && !readOnly && <VocabularyHint terms={vocabTerms} clientName={current.client?.name ?? null} onAdd={(t) => void addToVocabulary(t)} onDismiss={() => setVocabTerms([])} />}
@@ -1718,7 +1733,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                       <div className="segments" ref={segmentsRef} lang={showAs === "original" ? normalizeLanguage(transcript.language) ?? undefined : showAs === "urdu" ? "ur" : undefined}>
                         {transcript.segments.map((s, i) => {
                           const inView = viewText(i);
-                          const name = speakerName(speakerNames, s.speaker);
+                          const name = speakerName(speakerNames ?? undefined, s.speaker);
                           // A turn shows its speaker once: following lines of the same speaker keep the label for screen
                           // readers but hide it on screen (.cont), which groups the lines into a speaker block.
                           const cells = (

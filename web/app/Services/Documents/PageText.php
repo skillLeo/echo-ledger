@@ -30,6 +30,24 @@ final class PageText
     /** The Arabic script: letters, vowel signs, digits, marks and joined shapes (not U+FEFF, which is no letter). */
     private const ARABIC = '/[\x{0600}-\x{06FF}\x{0750}-\x{077F}\x{0870}-\x{08FF}\x{FB50}-\x{FDFF}\x{FE70}-\x{FEFC}]/u';
 
+    /** Signs nobody sees: soft hyphen, joiners, direction signs, spaces without a width. */
+    private const UNSEEN = '[\x{00AD}\x{034F}\x{061C}\x{180E}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FE00}-\x{FE0F}\x{FEFF}]';
+
+    /** What stands between the threes of a number instead of a comma: a space of any width, or the sign of Swiss papers. */
+    private const GAP = '[ \x{00A0}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}\'´`\x{02BC}\x{2018}\x{2019}\x{2032}]';
+
+    /**
+     * Digits a person may read as one number and a program as several: in threes with a gap ("15 000", "15'000"; "3 100 g"
+     * looks the same), or with a sign that nobody sees between them or beside their comma. The parts of a date with such a
+     * sign beside the stroke, as Arabic programs write it, stay parts. After four digits (a year) or a
+     * time a gap is one only before a 0, which begins no number of its own: "10:30 100 people", but the scale "1:15 000".
+     */
+    private const DOUBTFUL = '/(?<!\p{Nd})(?<!\p{Nd}[.,:\/٬٫،])\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+(?:(?:'
+        .self::UNSEEN.'++[.,٬٫،]?+'.self::UNSEEN.'*+'
+        .'|[.,٬٫،]'.self::UNSEEN.'++'
+        .'|(?:(?<!\p{Nd}{4}|\p{Nd}:\p{Nd}|\p{Nd}:\p{Nd}{2}|\p{Nd}:\p{Nd}{3})|(?='.self::UNSEEN.'*+'.self::GAP.self::UNSEEN.'*+[0٠۰]))'.self::UNSEEN.'*+'.self::GAP.self::UNSEEN.'*+(?=\p{Nd}{3}(?!\p{Nd}))'
+        .')\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+)++/u';
+
     /** Seconds for all runs on one file together: with what is left to do here, a file is answered in 10. */
     private const SECONDS = 8;
 
@@ -83,10 +101,9 @@ final class PageText
 
         $pages = [];
         foreach ($found['pages'] as $number => $page) {
-            $numbers = self::numbers($page['text']);
-            foreach ($page['hidden'] as $piece) {
-                $numbers = PdfPage::without($numbers, self::numbers($piece));
-            }
+            // Every number of a hidden piece goes, the doubtful ones too: nothing it says may stay. All at once: a page can
+            // have thousands of hidden pieces, and as many numbers.
+            $numbers = PdfPage::without(self::numbers($page['text']), array_merge(...array_map(self::digits(...), $page['hidden'])));
             [$text, $by, $state] = [$page['text'], PdfPage::CODE, PdfPage::GOOD];
             if (in_array($number, $forModel, true)) {
                 $read = $texts[$number] ?? null;
@@ -124,11 +141,18 @@ final class PageText
     /**
      * The numbers written in digits (Latin, Arabic or Urdu), as values, in their order and as often as they stand there;
      * a date or a time as its parts. A code (05512) and a number of more than 15 digits stay their digits: as values two
-     * different ones could look the same.
+     * different ones could look the same. What may be one number or several (DOUBTFUL) is left out: "15 000" must confirm
+     * neither 15 nor 15000, so a person looks at it.
      *
      * @return list<int|float|string>
      */
     public static function numbers(string $text): array
+    {
+        return self::digits((string) preg_replace(self::DOUBTFUL, ' ', $text));
+    }
+
+    /** @return list<int|float|string> */
+    private static function digits(string $text): array
     {
         preg_match_all('/\p{Nd}+(?:[.,:\/٬٫،]\p{Nd}+)*/u', self::spaced($text), $found);
         $out = [];

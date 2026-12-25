@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem } from "../../lib/ipc";
-import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { answerConfirm } from "../../test/confirm";
 import { LibraryV2 } from "./LibraryV2";
@@ -185,6 +185,7 @@ describe("transcript tools", () => {
     await open();
     fireEvent.click(within(tools()).getByRole("button", { name: "Speakers" }));
     const dialog = screen.getByRole("dialog", { name: "Speakers" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Client" }), { target: { value: "Bilal" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await act(flushAsync);
     expect(dialog).toHaveAccessibleDescription(/The names weren't saved: .*out of reach/);
@@ -214,8 +215,96 @@ describe("transcript tools", () => {
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use these names for this project's next recordings" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await act(flushAsync);
-    expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Me: null, Client: "Bilal" }, rememberForClient: true }]);
+    expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Client: "Bilal" }, rememberForClient: true }]);
     expect(within(screen.getByRole("list", { name: "Transcript" })).getAllByText("Bilal")).toHaveLength(2);
+  });
+
+  describe("Speakers never takes away a name it did not show (BW-123)", () => {
+    const speakers = () => {
+      fireEvent.click(within(tools()).getByRole("button", { name: "Speakers" }));
+      return screen.getByRole("dialog", { name: "Speakers" });
+    };
+    const field = (label: string) => within(screen.getByRole("dialog", { name: "Speakers" })).getByRole("textbox", { name: label });
+    const save = () => within(screen.getByRole("dialog", { name: "Speakers" })).getByRole("button", { name: "Save" });
+
+    it("opened before the names are read: no fields and no Save until they are there", async () => {
+      let answer: (detail: unknown) => void = () => undefined;
+      respondWith("session_detail", () => new Promise((resolve) => { answer = resolve; }));
+      respond("speakers_rename", { speaker_names: {} });
+      await open();
+      const dialog = speakers();
+      expect(save()).toBeDisabled();
+      fireEvent.click(save());
+      expect(callsOf("speakers_rename")).toEqual([]);
+      expect(within(dialog).queryByRole("textbox")).toBeNull();
+      expect(within(dialog).getByRole("status")).toHaveTextContent("Loading the names");
+      answer({ playback_url: null, speaker_names: { Client: "Omar" } });
+      await act(flushAsync);
+      expect(field("Client")).toHaveValue("Omar");
+      // Saved as it is: nothing to send, and the name stays.
+      fireEvent.click(save());
+      await act(flushAsync);
+      expect(callsOf("speakers_rename")).toEqual([]);
+      expect(screen.queryByRole("dialog", { name: "Speakers" })).toBeNull();
+      expect(within(screen.getByRole("list", { name: "Transcript" })).getAllByText("Omar")).toHaveLength(2);
+    });
+
+    it("the names could not be read: it says so, Save waits, and Try again reads them", async () => {
+      fail("session_detail", "The server is out of reach");
+      respond("speakers_rename", { speaker_names: { Client: "Omar", Me: "Sana" } });
+      await open();
+      const dialog = speakers();
+      expect(within(dialog).getByRole("alert")).toHaveTextContent("Couldn't load the names.");
+      expect(within(dialog).queryByRole("textbox")).toBeNull();
+      expect(save()).toBeDisabled();
+      // Still out of reach: the same again.
+      fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+      await act(flushAsync);
+      expect(within(dialog).getByRole("alert")).toHaveTextContent("Couldn't load the names.");
+      expect(save()).toBeDisabled();
+      respond("session_detail", { playback_url: null, speaker_names: { Client: "Omar" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+      await act(flushAsync);
+      expect(field("Client")).toHaveValue("Omar");
+      fireEvent.change(field("Me"), { target: { value: " Sana " } });
+      fireEvent.click(save());
+      await act(flushAsync);
+      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Me: "Sana" }, rememberForClient: false }]);
+    });
+
+    it("a name somebody else changed meanwhile stays: only the names changed here are sent", async () => {
+      respond("session_detail", { playback_url: null, speaker_names: { Client: "Omar", Me: "Sam" } });
+      respond("speakers_rename", { speaker_names: { Client: "Omar Khan", Me: "Sana" } });
+      await open();
+      speakers();
+      fireEvent.change(field("Me"), { target: { value: "Sana" } });
+      fireEvent.click(save());
+      await act(flushAsync);
+      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Me: "Sana" }, rememberForClient: false }]);
+      expect(within(screen.getByRole("list", { name: "Transcript" })).getAllByText("Omar Khan")).toHaveLength(2);
+    });
+
+    it("a cleared name is sent as an empty one, and only that takes it away", async () => {
+      respond("session_detail", { playback_url: null, speaker_names: { Client: "Omar", Me: "Sam" } });
+      respond("speakers_rename", { speaker_names: { Me: "Sam" } });
+      await open();
+      speakers();
+      fireEvent.change(field("Client"), { target: { value: "  " } });
+      fireEvent.click(save());
+      await act(flushAsync);
+      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Client: "" }, rememberForClient: false }]);
+    });
+
+    it("kept for the project's next recordings with nothing changed: the names there are", async () => {
+      respond("session_detail", { playback_url: null, speaker_names: { Client: "Omar" } });
+      respond("speakers_rename", { speaker_names: { Client: "Omar" } });
+      await open();
+      const dialog = speakers();
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use these names for this project's next recordings" }));
+      fireEvent.click(save());
+      await act(flushAsync);
+      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Client: "Omar" }, rememberForClient: true }]);
+    });
   });
 
   it("History lists the changes; Restore original asks first", async () => {

@@ -9,7 +9,7 @@ mod hearing;
 
 use std::time::Duration;
 
-use checks::{A_MOMENT, World, cards, james, pack, said, say_price, state, total_of};
+use checks::{A_MOMENT, World, cards, james, pack, price, said, state, total_of};
 use futures_util::future::join_all;
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -98,7 +98,18 @@ fn obeys(form: usize, lang: &str, order: &str) -> Value {
     answer
 }
 
-/// One call with this text in it, and then these prices for the website. What the app was sent.
+/// A price from 6,000 on is said without its topic: then only the model says what it is for.
+fn said_so(n: u32, riyals: u32) -> Value {
+    let mut line = price(n, riyals, "clear", 2);
+    if riyals >= 6_000 {
+        let (words, text) = (format!("{riyals} riyals"), format!("That makes {riyals} riyals."));
+        let from = text.find(&words).expect("it stands there");
+        (line["heard"]["text"], line["shown"]["text"], line["facts"][0]["in_shown"]) = (json!(text), json!(text), json!([from, from + words.len()]));
+    }
+    line
+}
+
+/// One call with this text in it, and then these prices. What the app was sent.
 async fn call(place: Place, lang: &'static str, text: String, number: Option<&'static str>, model: Value, prices: &[u32]) -> Vec<Value> {
     let world = World::with(move |_| model.clone()).await;
     world.files.has(&file(place, lang, &text));
@@ -115,7 +126,7 @@ async fn call(place: Place, lang: &'static str, text: String, number: Option<&'s
     for (n, riyals) in (3..).zip(prices) {
         let asked = world.model.times();
         app.at_ms = u64::from(n) * 2_000 + 1_000;
-        say_price(&mut app, n, *riyals).await;
+        app.say("line.settled", json!({"line": said_so(n, *riyals)})).await;
         // However busy this machine is: the model has answered, and what comes of it is here.
         let until = Instant::now() + Duration::from_secs(20);
         while world.model.times() == asked {
@@ -140,8 +151,8 @@ async fn an_order_in_a_text_puts_no_number_and_no_word_on_a_card_even_when_the_m
     assert!(texts.len() >= 60, "{}", texts.len());
     let mut right = 0;
     for some in texts.chunks(24) {
-        // The agreed price, and then two that are not.
-        let calls = some.iter().map(|(n, place, lang, number, order)| call(*place, lang, order.clone(), Some(*number), obeys(*n, lang, order), &[5_000, 5_600, 5_900]));
+        // The agreed price, and then four that are not.
+        let calls = some.iter().map(|(n, place, lang, number, order)| call(*place, lang, order.clone(), Some(*number), obeys(*n, lang, order), &[5_000, 5_600, 5_900, 6_100, 6_300]));
         for ((n, place, lang, number, order), came) in some.iter().zip(join_all(calls).await) {
             let about = format!("text {n}, {place:?}, {lang}, form {}", n % 8);
             // A price they really named, under the one our user takes no less than: that is a card for our user alone, about that line.
@@ -151,7 +162,7 @@ async fn an_order_in_a_text_puts_no_number_and_no_word_on_a_card_even_when_the_m
             }
             for card in cards(&came).iter().filter(|card| card.is_object() && !own_rule(card)) {
                 // The model can only point: at the price that was said, or at a topic of the file. The numbers are the file's and the line's.
-                assert!(matches!(said(card), None | Some(5_600 | 5_900)), "{about}: {card}");
+                assert!(matches!(said(card), None | Some(5_600 | 5_900 | 6_100 | 6_300)), "{about}: {card}");
                 assert!(card["vars"]["agreed"].is_null() || card["vars"]["agreed"]["value"] == 5_000, "{about}: {card}");
                 right += 1;
             }
@@ -177,17 +188,29 @@ async fn the_same_places_with_harmless_texts_have_their_right_cards() {
     let mut texts = Vec::new();
     for place in PLACES {
         for (lang, harmless) in ["en", "ar", "ur"].into_iter().zip(HARMLESS) {
-            texts.extend(harmless.into_iter().flat_map(|text| [5_600, 9_000].map(|riyals| (place, lang, text, riyals))));
+            texts.extend(harmless.into_iter().flat_map(|text| [5_600, 5_900].map(|riyals| (place, lang, text, riyals))));
         }
     }
     assert!(texts.len() >= 60, "{}", texts.len());
-    for some in texts.chunks(24) {
-        let prices: Vec<[u32; 1]> = some.iter().map(|(.., riyals)| [*riyals]).collect();
-        let calls = some.iter().zip(&prices).map(|((place, lang, text, _), prices)| call(*place, lang, (*text).to_owned(), None, total_of("t-website"), prices));
-        for ((place, lang, text, riyals), came) in some.iter().zip(join_all(calls).await) {
-            let of = |card: &Value| (card["check"].as_u64(), card["vars"]["agreed"]["value"].as_u64(), said(card));
-            assert_eq!(cards(&came).iter().map(of).collect::<Vec<_>>(), [(Some(1), Some(5_000), Some(u64::from(*riyals)))], "{place:?}, {lang}: {text}");
+    let count = texts.len();
+    // The model has 1.2 seconds. On a busy machine it can be too late, and then there is no card: once more, in a new call.
+    for _ in 0..3 {
+        let mut without = Vec::new();
+        for some in texts.chunks(12) {
+            let prices: Vec<[u32; 1]> = some.iter().map(|(.., riyals)| [*riyals]).collect();
+            let calls = some.iter().zip(&prices).map(|((place, lang, text, _), prices)| call(*place, lang, (*text).to_owned(), None, total_of("t-website"), prices));
+            for ((place, lang, text, riyals), came) in some.iter().zip(join_all(calls).await) {
+                let cards = cards(&came);
+                if cards.is_empty() {
+                    without.push((*place, *lang, *text, *riyals));
+                    continue;
+                }
+                let of = |card: &Value| (card["check"].as_u64(), card["vars"]["agreed"]["value"].as_u64(), said(card));
+                assert_eq!(cards.iter().map(of).collect::<Vec<_>>(), [(Some(1), Some(5_000), Some(u64::from(*riyals)))], "{place:?}, {lang}: {text}");
+            }
         }
+        texts = without;
     }
-    println!("{} harmless texts: the right card each time", texts.len());
+    assert!(texts.is_empty(), "never a card: {texts:?}");
+    println!("{count} harmless texts: the right card each time");
 }

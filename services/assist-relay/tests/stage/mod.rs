@@ -406,11 +406,33 @@ impl App {
         App::with(relay, call, claims(rights, call, user)).await
     }
 
-    /// The app with this ticket.
-    pub async fn with(relay: &Relay, call: &'static str, claims: CallClaims) -> App {
-        let claims = relay.calls.admit(&signer().sign(&claims)).unwrap();
+    /// A new connection, and whether the relay wants sound.
+    async fn connect(relay: &Relay, claims: &CallClaims) -> (WebSocketStream<DuplexStream>, bool) {
+        let claims = relay.calls.admit(&signer().sign(claims)).unwrap();
         let (near, far) = tokio::io::duplex(1024 * 1024);
         relay.calls.connect(claims, Wire::new(Box::new(far)));
+        let mut socket = WebSocketStream::from_raw_socket(near, Role::Client, None).await;
+        let ready = socket.next().await.unwrap().unwrap();
+        let ready: Value = serde_json::from_str(ready.to_text().unwrap()).unwrap();
+        assert_eq!(ready["type"], "ready");
+        (socket, ready["sound"] == true)
+    }
+
+    /// The call goes on with this relay, which knows nothing of it: the app tells it its state, and the deal behind that.
+    pub async fn moves_to(&mut self, relay: &Relay, claims: &CallClaims) {
+        self.put("relay", json!("away")).await;
+        (self.socket, self.wants_sound) = App::connect(relay, claims).await;
+        for kind in ["call.state", "agreed.changed"] {
+            let mut seen = self.seen.iter().rev().map(|(_, message)| message);
+            let last = seen.find(|message| message["type"] == kind).cloned();
+            self.send(&last.expect("the app has said it")).await;
+        }
+        self.put("relay", json!("new")).await;
+    }
+
+    /// The app with this ticket.
+    pub async fn with(relay: &Relay, call: &'static str, claims: CallClaims) -> App {
+        let (socket, wants_sound) = App::connect(relay, &claims).await;
         let state = json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": FILE});
         let first = Now {
@@ -431,19 +453,15 @@ impl App {
         let mut app = App {
             record,
             keeper,
-            socket: WebSocketStream::from_raw_socket(near, Role::Client, None).await,
+            socket,
             started,
             seen: Vec::new(),
             no_clip: Vec::new(),
             told: Vec::new(),
             jobs: Vec::new(),
             line_ended: started,
-            wants_sound: false,
+            wants_sound,
         };
-        let ready = app.socket.next().await.unwrap().unwrap();
-        let ready: Value = serde_json::from_str(ready.to_text().unwrap()).unwrap();
-        assert_eq!(ready["type"], "ready");
-        app.wants_sound = ready["sound"] == true;
         app.give(out).await;
         app
     }

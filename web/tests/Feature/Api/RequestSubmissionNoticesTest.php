@@ -8,11 +8,16 @@ use App\Models\Client;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
+use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\RequestSends;
 use App\Services\Sharing\RequestSubmissionNotices;
+use App\Services\Workspaces\CurrentWorkspace;
+use App\Services\Workspaces\WorkspaceEraser;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
@@ -56,7 +61,7 @@ function noticeSubmit(object $test, array $body): array
 /** A submission on the test's link, made directly (the page's own limits are not what these tests are about). */
 function noticeSubmission(object $test, array $attributes = []): RequestSubmission
 {
-    $link = RequestLink::query()->withoutGlobalScopes()->where('user_id', $test->maker->id)->sole();
+    $link = RequestLink::query()->withoutGlobalScopes()->where('user_id', $test->maker->id)->oldest()->orderBy('id')->firstOrFail();
 
     return RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $link->workspace_id, 'user_id' => $link->user_id,
         'sender_name' => 'Ahmed', 'message_html' => '<p>Hi</p>', 'message_text' => 'Hi', 'message_chars' => 2, ...$attributes]);
@@ -135,4 +140,19 @@ it('shows a stranger\'s words in the email as plain text: the start only, no lin
         ->toContain('Your account is locked')->toContain('https://ledger.test/app/sessions')
         ->and($mail->excerpt)->toEndWith('…')->and(mb_strlen((string) $mail->excerpt))->toBeLessThanOrEqual(RequestReceivedMail::EXCERPT_CHARS + 1)
         ->and($mail->envelope()->subject)->toStartWith('New message and 2 files from [Your account is locked](https：//evil․example/login)');
+});
+
+it('takes the bell\'s items about a workspace\'s submissions with it when it is erased, and leaves the maker\'s others', function () {
+    [$id] = noticeSubmit($this, ['message_html' => '<p>Hi</p>', 'sender_name' => 'Ahmed']);
+    expect(noticeItems($this))->toHaveCount(1);
+    // Another workspace's submission rings the same bell.
+    $elsewhere = app(Workspaces::class)->createFor($this->maker, 'Another workspace');
+    ['link' => $link] = CurrentWorkspace::runAs($elsewhere->id, fn (): array => app(RequestLinks::class)->create($elsewhere->id, $this->maker->id, null, 'Papers', null, 20, 100));
+    $kept = noticeSubmission($this, ['request_link_id' => $link->id, 'workspace_id' => $elsewhere->id, 'sender_name' => 'Sara']);
+    app(RequestSubmissionNotices::class)->received($kept);
+
+    app(WorkspaceEraser::class)->erase(Workspace::query()->findOrFail($this->device->workspace_id), $this->maker->fresh());
+
+    expect(RequestSubmission::acrossPeople()->pluck('id')->all())->toBe([$kept->id])
+        ->and(noticeItems($this)->pluck('data')->map(fn (array $data): string => json_encode($data))->implode(''))->toContain('Sara')->not->toContain('Ahmed');
 });

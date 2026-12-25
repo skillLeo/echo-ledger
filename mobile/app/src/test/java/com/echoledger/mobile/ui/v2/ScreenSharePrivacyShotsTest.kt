@@ -314,7 +314,7 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
 
     /** The words a floating window shows (as PrivateWindowsTest's captionTexts). */
     private fun texts(window: android.view.View): List<String> {
-        val root = (window as android.view.ViewGroup).getChildAt(0) as androidx.compose.ui.node.RootForTest
+        val root = com.echoledger.mobile.testsupport.composeRootOf(window)
         val texts = mutableListOf<String>()
         fun walk(node: androidx.compose.ui.semantics.SemanticsNode) {
             val key = androidx.compose.ui.semantics.SemanticsProperties.Text
