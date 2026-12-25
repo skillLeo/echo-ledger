@@ -8,17 +8,28 @@ use App\Models\Concerns\BelongsToClient;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasFixedValues;
 use App\Models\Concerns\OwnedByMaker;
+use App\Services\Madad\AgreementOnPage;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use LogicException;
 
 /**
- * "Agreed": a deal read back and said yes to by both sides. The points are frozen as shown on the card and the
- * client's page (each with its fact, both names, both languages), so the agreement stands on its own: it stays when
- * the call it was agreed in goes. A change makes a new version; the earlier one stays readable and is never deleted
- * with it.
+ * "Agreed": a deal read back and said yes to by both sides. Its text is frozen in all its languages as the card and the
+ * client's page show it, so the agreement stands on its own: it stays when the call it was agreed in goes. A change
+ * makes a new version; the earlier one stays readable, keeps its own yes and is never deleted with it.
+ *
+ * `text` is the exact text, `text_hash` its fingerprint (SHA-256) and `yes_hash` the fingerprint a yes was said to. The
+ * text of a version never changes (refused here), and from the first yes on the database refuses another fingerprint
+ * too. It cannot read the sealed text, so a text written past this class is found by `fits`: such a version is not given
+ * out any more. Sealing the text again after a change of the server's key changes none of the three.
+ *
+ * @phpstan-import-type Shown from AgreementOnPage
+ *
+ * @phpstan-type Point array{topic?: string|null, fact?: string|null, value?: array<string, mixed>|null}
  *
  * @property string $id
  * @property int $workspace_id
@@ -29,8 +40,10 @@ use Illuminate\Support\Carbon;
  * @property string|null $previous_id the version this one changed
  * @property int $version
  * @property string $status one of STATUSES
- * @property list<array<string, mixed>> $points the frozen points
- * @property string|null $languages the two languages of the card, as "en,ar"
+ * @property string $text the exact text (exactText)
+ * @property string $text_hash its SHA-256
+ * @property string|null $yes_hash the SHA-256 of the text the yes was said to
+ * @property string $languages the languages of the text, as "en,ar"
  * @property array<string, mixed>|null $lines the read-back line and both yes lines, each with where it stands
  * @property Carbon|null $agreed_at
  * @property Carbon|null $sent_at
@@ -48,9 +61,19 @@ class ClientAgreement extends Model
 
     public const CLIENT_ANSWERS = ['yes', 'different'];
 
+    /** What the client may write under "Something is different". */
+    public const NOTE_LETTERS = 500;
+
+    /** Never changed once the version is there. */
+    private const FROZEN = ['root_id', 'previous_id', 'version', 'text', 'text_hash', 'languages'];
+
+    /** Written once, with the yes. */
+    private const ONCE = ['lines', 'agreed_at', 'yes_hash'];
+
+    /** The fingerprints and the languages are read from the text, never given. */
     protected $fillable = [
-        'workspace_id', 'user_id', 'client_id', 'capture_session_id', 'root_id', 'previous_id', 'version', 'status', 'points',
-        'languages', 'lines', 'agreed_at', 'sent_at', 'withdrawn_at', 'client_answer', 'client_note', 'client_answered_at',
+        'workspace_id', 'user_id', 'client_id', 'capture_session_id', 'root_id', 'previous_id', 'version', 'status', 'text',
+        'lines', 'agreed_at', 'sent_at', 'withdrawn_at', 'client_answer', 'client_note', 'client_answered_at',
     ];
 
     /** @var array<string, mixed> */
@@ -61,7 +84,7 @@ class ClientAgreement extends Model
     {
         return [
             'version' => 'integer',
-            'points' => 'encrypted:array',
+            'text' => 'encrypted',
             'lines' => 'encrypted:array',
             'agreed_at' => 'datetime',
             'sent_at' => 'datetime',
@@ -69,6 +92,95 @@ class ClientAgreement extends Model
             'client_note' => 'encrypted',
             'client_answered_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $agreement): void {
+            if (! $agreement->exists || $agreement->isDirty('text')) {
+                $agreement->languages = self::languagesOf((string) $agreement->text, $agreement->version)
+                    ?? throw new LogicException('An agreement shows who it is from, when the call was and every point, the same in each of its languages.');
+                $agreement->text_hash = hash('sha256', $agreement->text);
+            }
+            if ($agreement->yes_hash === null && ($agreement->agreed_at !== null || $agreement->client_answer === 'yes')) {
+                $agreement->yes_hash = $agreement->text_hash;
+            }
+        });
+        static::updating(function (self $agreement): void {
+            $changed = array_merge($agreement->isDirty(self::FROZEN) ? ['text'] : [],
+                array_filter(self::ONCE, fn (string $column): bool => $agreement->getRawOriginal($column) !== null && $agreement->isDirty($column)));
+            if ($changed !== []) {
+                throw new LogicException('A version of an agreement never changes; a change is a new version.');
+            }
+        });
+    }
+
+    /**
+     * The exact text of a version, as it is sealed and as its fingerprint counts it: its number, a random key (nobody who
+     * has only the table can find a price by guessing), what is shown in each language, and what each line is about, in
+     * the same order. Code writes every date and number in it, never an AI.
+     *
+     * @param  Shown  $shown  by language, in the order of the card
+     * @param  list<Point>  $points
+     */
+    public static function exactText(int $version, array $shown, array $points = []): string
+    {
+        return json_encode(['version' => $version, 'key' => bin2hex(random_bytes(16)), 'shown' => $shown, 'points' => $points],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    }
+
+    /** @return Shown */
+    public function shown(): array
+    {
+        return json_decode($this->text, true, flags: JSON_THROW_ON_ERROR)['shown'];
+    }
+
+    /** @return list<Point> */
+    public function points(): array
+    {
+        return json_decode($this->text, true, flags: JSON_THROW_ON_ERROR)['points'];
+    }
+
+    /** False when the text is not the one this version was made with: then nobody may be shown it as agreed. */
+    public function fits(): bool
+    {
+        try {
+            $text = $this->text;
+        } catch (DecryptException) {
+            return false;
+        }
+
+        return hash_equals($this->text_hash, hash('sha256', $text)) && self::languagesOf($text, $this->version) === $this->languages
+            && ($this->yes_hash === null || hash_equals($this->yes_hash, $this->text_hash));
+    }
+
+    /**
+     * The languages of an exact text, as "en,ar"; null when it is not whole. Each language says all of it, in the same
+     * number of lines: a client who reads the other language must not miss a point.
+     */
+    private static function languagesOf(string $text, int $version): ?string
+    {
+        $all = json_decode($text, true);
+        $shown = is_array($all) && ($all['version'] ?? null) === $version ? $all['shown'] ?? null : null;
+        if (! is_array($shown) || $shown === [] || count($shown) > 3) {
+            return null;
+        }
+        $said = fn (mixed $words): bool => is_string($words) && trim($words) !== '';
+        $lines = null;
+        foreach ($shown as $language => $page) {
+            $points = $page['points'] ?? null;
+            if (preg_match('/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/', (string) $language) !== 1 || ! $said($page['from'] ?? null) || ! $said($page['when'] ?? null)
+                || ! is_array($points) || $points === [] || ! array_is_list($points) || count($points) !== ($lines ??= count($points))) {
+                return null;
+            }
+            foreach ($points as $point) {
+                if (! is_array($point) || array_keys($point) !== [0, 1] || ! $said($point[0]) || ! $said($point[1])) {
+                    return null;
+                }
+            }
+        }
+
+        return implode(',', array_keys($shown));
     }
 
     /** @return BelongsTo<Client, $this> */

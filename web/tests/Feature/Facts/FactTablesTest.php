@@ -382,12 +382,12 @@ describe('the deal', function () {
 });
 
 describe('private and secret', function () {
-    it('keeps words, values, points and rules encrypted, and a rule private by default', function () {
+    it('keeps words, values, agreements and rules encrypted, and a rule private by default', function () {
         $w = factsWorld();
         $fact = factsFact($w, ['quote' => 'four thousand five hundred riyals', 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'],
             'answer' => ['segment_index' => 1, 'quote' => 'yes that works']]);
         $rule = factsRule($w);
-        $agreement = factsAgreement($w, ['points' => [['fact' => $fact->id, 'en' => 'Website 4,500 SAR']], 'lines' => ['yes' => ['quote' => 'yes that works']],
+        $agreement = factsAgreement($w, ['shown' => factsShown('4,500'), 'points' => [['fact' => $fact->id, 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR']]], 'lines' => ['yes' => ['quote' => 'yes that works']],
             'client_note' => 'the logo is extra']);
 
         $raw = json_encode([
@@ -402,7 +402,9 @@ describe('private and secret', function () {
             ->and($fact->fresh()->answer['quote'])->toBe('yes that works')
             ->and($rule->fresh()->text)->toBe('Never below 4,321 riyals')
             ->and($rule->fresh()->private)->toBeTrue()
-            ->and($agreement->fresh()->client_note)->toBe('the logo is extra');
+            ->and($agreement->fresh()->client_note)->toBe('the logo is extra')
+            ->and($agreement->fresh()->shown())->toBe(factsShown('4,500'))
+            ->and($agreement->fresh()->points()[0]['value']['value'])->toBe(4500);
     });
 
     it('gives the same fact the same keyed fingerprint, and keeps it once per file', function () {

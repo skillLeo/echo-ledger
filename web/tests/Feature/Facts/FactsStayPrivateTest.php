@@ -615,7 +615,8 @@ it('keeps the words of rules, facts and agreements out of every table, the queue
     // Then the ways writing a rule, a fact or an agreement goes wrong: refused by its own checks, or by the database.
     $facts = ProjectFacts::of($c, (int) $b['client']->workspace_id, (int) $b['bob']->id);
     $rule = ['kind' => 'price', 'op' => 'at_least', 'text' => 'MARKRULEBOB never below 4,321', 'value' => ['type' => 'amount', 'n' => 4321, 'unit' => 'SAR', 'text' => 'MARKRULEBOB']];
-    $points = ['capture_session_id' => $s, 'status' => 'agreed', 'points' => [['en' => 'MARKDEALBOB: 5,000 SAR']], 'client_note' => 'MARKDEALBOB note', 'languages' => 'en', 'agreed_at' => now()];
+    $shown = ['en' => ['from' => 'Khalid', 'when' => 'Tuesday 5 January 2027, 8:00 AM', 'points' => [['MARKDEALBOB website', '5,000 SAR']]]];
+    $deal = ['capture_session_id' => $s, 'status' => 'agreed', 'client_note' => 'MARKDEALBOB note', 'agreed_at' => now()];
     $quote = ['kind' => 'price', 'value' => ['type' => 'amount', 'n' => 5000, 'unit' => 'SAR'], 'status' => 'said', 'source_type' => 'user', 'quote' => 'MARKFACTBOB five thousand riyals',
         'language' => 'en', 'happened_at' => now(), 'made_by' => 'user', 'reader' => 'kf-1'];
     $tries = [
@@ -624,8 +625,10 @@ it('keeps the words of rules, facts and agreements out of every table, the queue
         fn () => DB::transaction(fn () => ClientRule::query()->forceCreate([...$rule, 'id' => $b['facts']['rules'][0], 'client_id' => $c, 'workspace_id' => $b['client']->workspace_id, 'user_id' => $b['bob']->id])),
         fn () => $facts->addFact([...$quote, 'kind' => 'made_up']),
         fn () => $facts->addFact([...$quote, 'topic_id' => (string) Str::ulid()]),
-        fn () => $facts->addAgreement([...$points, 'status' => 'made_up']),
-        fn () => $facts->addAgreement([...$points, 'capture_session_id' => (string) Str::ulid()]),
+        fn () => $facts->addAgreement($shown, [], [...$deal, 'status' => 'made_up']),
+        fn () => $facts->addAgreement($shown, [], [...$deal, 'capture_session_id' => (string) Str::ulid()]),
+        fn () => $facts->addAgreement(['en' => [...$shown['en'], 'when' => '']], [], $deal),
+        fn () => DB::transaction(fn () => DB::table('client_agreements')->where('id', $b['facts']['agreements'][0])->update(['text' => Crypt::encryptString('MARKDEALBOB other'), 'text_hash' => str_repeat('0', 64)])),
     ];
     $payload = json_decode((string) DB::table('jobs')->where('payload', 'like', '%ShareReceivedMail%')->value('payload'), true);
     $refused = 0;
@@ -660,7 +663,7 @@ it('keeps the words of rules, facts and agreements out of every table, the queue
     expectLookedInto($raw, ['clients.name', 'transcripts.text', 'client_memory_items.text', 'notifications.data', 'audit_events.summary', 'jobs.payload', 'failed_jobs.exception', 'the log']);
     // And it did read the project's own tables: under their encryption the words are there.
     $opened = array_map(privateDoorsDecrypted(...), $raw);
-    expect(array_keys(privateDoorsWith($opened, ['RULE', 'FACT', 'DEAL'])))->toContain('client_rules.text', 'client_rules.value', 'client_facts.quote', 'client_facts.answer', 'client_agreements.points', 'client_agreements.client_note');
+    expect(array_keys(privateDoorsWith($opened, ['RULE', 'FACT', 'DEAL'])))->toContain('client_rules.text', 'client_rules.value', 'client_facts.quote', 'client_facts.answer', 'client_agreements.text', 'client_agreements.client_note');
 });
 
 it('keeps every event about what a project knows among the ones staff see without their words', function () {

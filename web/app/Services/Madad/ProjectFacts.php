@@ -28,8 +28,11 @@ use LogicException;
  *
  * It opens only with the project, its workspace and its maker together: `ProjectFacts::of($project, $workspace,
  * $person)` throws when one is missing, when they do not belong together, and when somebody else is signed in. A
- * queue job, the relay and a public page have nobody signed in, so they pass the three from their own row. It never
- * answers "no rows" instead of throwing. Every query below names the three again.
+ * queue job and the relay have nobody signed in, so they pass the three from their own row. It never answers "no rows"
+ * instead of throwing. Every query below names the three again.
+ *
+ * A page that anybody with a link can open never gets this door. The page of an agreement gets `onPage`: one version,
+ * its text only, and one answer to it.
  *
  * It gives plain rows, not models, so no caller can walk from a row to another one. Ids passed in must be of this
  * project; others are refused. The person's rules have their own methods: no list of facts ever holds one.
@@ -37,7 +40,11 @@ use LogicException;
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, confirmed_at: ?Carbon, asked_at: ?Carbon}
  * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string}
- * @phpstan-type AgreementRow array{id: string, root_id: ?string, version: int, status: string, points: list<array<string, mixed>>, lines: ?array<string, mixed>, languages: ?string, recording_id: ?string, agreed_at: ?Carbon, sent_at: ?Carbon, withdrawn_at: ?Carbon, client_answer: ?string, client_note: ?string, client_answered_at: ?Carbon}
+ *
+ * @phpstan-import-type Shown from AgreementOnPage
+ * @phpstan-import-type Point from ClientAgreement
+ *
+ * @phpstan-type AgreementRow array{id: string, root_id: ?string, version: int, status: string, shown: Shown, points: list<Point>, fingerprint: string, lines: ?array<string, mixed>, recording_id: ?string, agreed_at: ?Carbon, sent_at: ?Carbon, withdrawn_at: ?Carbon, client_answer: ?string, client_note: ?string, client_answered_at: ?Carbon}
  */
 final class ProjectFacts
 {
@@ -234,18 +241,24 @@ final class ProjectFacts
 
     // ---- Agreements ----------------------------------------------------------------------------------------------
 
-    /** @return list<AgreementRow> newest first */
+    /**
+     * Every version, newest first. One whose text is not the text it was made with is left out and reported: nobody may
+     * see it as agreed.
+     *
+     * @return list<AgreementRow>
+     */
     public function agreements(): array
     {
         return array_values($this->rows(ClientAgreement::class)->orderByDesc('created_at')->orderByDesc('version')->orderByDesc('id')->get()
-            ->map(fn (ClientAgreement $agreement): array => [
+            ->filter(self::fits(...))->map(fn (ClientAgreement $agreement): array => [
                 'id' => $agreement->id,
                 'root_id' => $agreement->root_id,
                 'version' => $agreement->version,
                 'status' => $agreement->status,
-                'points' => $agreement->points,
+                'shown' => $agreement->shown(),
+                'points' => $agreement->points(),
+                'fingerprint' => $agreement->text_hash,
                 'lines' => $agreement->lines,
-                'languages' => $agreement->languages,
                 'recording_id' => $agreement->capture_session_id,
                 'agreed_at' => $agreement->agreed_at,
                 'sent_at' => $agreement->sent_at,
@@ -257,14 +270,71 @@ final class ProjectFacts
     }
 
     /**
-     * Saves an agreement with its frozen points.
+     * Saves a version of an agreement. Its text is frozen from here on: a change is a new version, with `root_id` and
+     * `previous_id`.
      *
-     * @param  array<string, mixed>  $agreement  the columns of client_agreements
+     * @param  Shown  $shown  what the card and the client's page show, by language
+     * @param  list<Point>  $points  what each of its lines is about, in the same order
+     * @param  array<string, mixed>  $agreement  the other columns of client_agreements
      * @return string its id
      */
-    public function addAgreement(array $agreement): string
+    public function addAgreement(array $shown, array $points = [], array $agreement = []): string
     {
-        return ClientAgreement::query()->create([...$agreement, ...$this->keys()])->id;
+        return ClientAgreement::query()->create([...$agreement, 'text' => ClientAgreement::exactText((int) ($agreement['version'] ?? 1), $shown, $points), ...$this->keys()])->id;
+    }
+
+    /**
+     * For the client's page and nothing else (the test of this door names its one caller): the newest sent version of one
+     * agreement. The page is open to whoever has the link, also to somebody signed in to another account, so it never
+     * opens this door. The ids are those of the link's own row: [$agreementId] is version 1.
+     *
+     * @return AgreementOnPage|null null when nothing was sent, when it was taken back, when the ids do not belong
+     *                              together and when the text is not the one the version was made with
+     */
+    public static function onPage(string $agreementId, string $projectId, int $workspaceId, int $userId): ?AgreementOnPage
+    {
+        $door = new self($projectId, $workspaceId, $userId);
+        $agreement = $door->newestSent($agreementId);
+
+        return $agreement === null ? null : new AgreementOnPage(
+            id: $agreement->id,
+            version: $agreement->version,
+            shown: $agreement->shown(),
+            fingerprint: $agreement->text_hash,
+            answer: $agreement->client_answer,
+            answeredAt: $agreement->client_answered_at,
+            save: fn (string $fingerprint, string $answer, ?string $words): bool => $door->saveAnswer($agreementId, $fingerprint, $answer, $words),
+        );
+    }
+
+    private function newestSent(string $agreementId, bool $lock = false): ?ClientAgreement
+    {
+        $newest = $this->rows(ClientAgreement::class)->where(fn (Builder $q) => $q->whereKey($agreementId)->orWhere('root_id', $agreementId))
+            ->whereNotNull('sent_at')->orderByDesc('version')->when($lock, fn (Builder $q) => $q->lockForUpdate())->first();
+
+        return $newest !== null && $newest->withdrawn_at === null && self::fits($newest) ? $newest : null;
+    }
+
+    private function saveAnswer(string $agreementId, string $fingerprint, string $answer, ?string $words): bool
+    {
+        $words = $answer === 'different' && $words !== null && trim($words) !== '' ? $words : null;
+        if (! in_array($answer, ClientAgreement::CLIENT_ANSWERS, true) || mb_strlen((string) $words) > ClientAgreement::NOTE_LETTERS) {
+            throw new LogicException('An answer is yes, or different with at most '.ClientAgreement::NOTE_LETTERS.' letters.');
+        }
+
+        return DB::transaction(function () use ($agreementId, $fingerprint, $answer, $words): bool {
+            $agreement = $this->newestSent($agreementId, lock: true);
+            if ($agreement === null || ! hash_equals($agreement->text_hash, $fingerprint)) {
+                return false;
+            }
+
+            return $agreement->update([
+                'status' => $answer === 'yes' ? 'confirmed' : 'different',
+                'client_answer' => $answer,
+                'client_note' => $words,
+                'client_answered_at' => now(),
+            ]);
+        });
     }
 
     // ---- Counts --------------------------------------------------------------------------------------------------
@@ -321,6 +391,16 @@ final class ProjectFacts
         $row = $this->rows($model)->whereKey($id)->when($lock, fn (Builder $q) => $q->lockForUpdate())->first();
 
         return $row ?? throw new LogicException(class_basename($model).' of this project not found.');
+    }
+
+    private static function fits(ClientAgreement $agreement): bool
+    {
+        if ($agreement->fits()) {
+            return true;
+        }
+        report(new LogicException("The text of agreement {$agreement->id} is not the one it was made with."));
+
+        return false;
     }
 
     /** @return FactRow */

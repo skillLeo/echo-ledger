@@ -27,6 +27,12 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
 
+/**
+ * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives
+ * it one version of one agreement and takes one answer. Only the class that finds the link belongs here.
+ */
+const ONE_DOOR_PAGE = [];
+
 /** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
 const ONE_DOOR_RULE_READERS = ['app/Services/Madad/ProjectFacts.php'];
 
@@ -71,9 +77,13 @@ it('lets nothing in the application name the tables or models behind the door', 
     $allowed = ONE_DOOR_FILES;
     sort($allowed);
 
+    // Everything of the door but the page's one method.
+    $more = array_map(fn (string $text): string => str_replace(['use App\Services\Madad\ProjectFacts;', 'ProjectFacts::onPage('], '', $text), $code);
+
     // The search finds what is there: every allowed file names them, and no other file does.
     expect($named)->toBe($allowed)
-        ->and(oneDoorNamedIn($code, '/\bProjectFacts\b/'))->toBe(ONE_DOOR_CALLERS)
+        ->and(oneDoorNamedIn($more, '/\bProjectFacts\b/'))->toBe(ONE_DOOR_CALLERS)
+        ->and(oneDoorNamedIn($code, '/ProjectFacts::onPage\(/'))->toBe(ONE_DOOR_PAGE)
         ->and(oneDoorNamedIn($code, '/\bprivateRules\b/'))->toBe(ONE_DOOR_RULE_READERS);
 });
 
@@ -125,7 +135,8 @@ it('refuses every id of another file, also of the same person and workspace', fu
                 fn () => $door->replaceFact($o['facts'][0], $w['facts'][0]),
                 fn () => $door->removeRule($o['rules'][0]),
                 fn () => $door->addRule(['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
-                fn () => $door->addAgreement(['points' => [], 'capture_session_id' => $o['session']->id]),
+                fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $o['session']->id]),
+                fn () => $door->addAgreement(factsShown(), [], ['root_id' => $o['agreements'][0], 'version' => 3]),
                 fn () => $door->addFact(['kind' => 'other', 'status' => 'said', 'quote' => 'x', 'source_type' => 'user', 'made_by' => 'user', 'topic_id' => $o['topics'][1]]),
             ];
             foreach ($cases as $case) {

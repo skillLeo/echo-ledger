@@ -15,6 +15,7 @@ use App\Models\ClientTopic;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Workspaces\Workspaces;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -103,11 +104,30 @@ function factsRule(array $w, array $attributes = []): ClientRule
         'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'SAR'], 'text' => 'Never below 4,321 riyals', ...$attributes]);
 }
 
-/** @param  array<string, mixed>  $attributes */
+/**
+ * What the card and the client's page show, in English and Arabic.
+ *
+ * @return array<string, array{from: string, when: string, points: list<array{0: string, 1: string}>}>
+ */
+function factsShown(string $website = '5,000'): array
+{
+    return [
+        'en' => ['from' => 'Khalid', 'when' => 'Tuesday 5 January 2027, 8:00 AM', 'points' => [['Website', "{$website} SAR"], ['First payment', '50% before the work starts']]],
+        'ar' => ['from' => 'خالد', 'when' => 'الثلاثاء 5 يناير 2027، 8:00 ص', 'points' => [['الموقع', "{$website} ريال"], ['الدفعة الأولى', '50% قبل بدء العمل']]],
+    ];
+}
+
+/**
+ * A version both sides said yes to in the call of [$w].
+ *
+ * @param  array<string, mixed>  $attributes  `shown` and `points` make its text
+ */
 function factsAgreement(array $w, array $attributes = []): ClientAgreement
 {
+    ['shown' => $shown, 'points' => $points] = $attributes + ['shown' => factsShown(), 'points' => []];
+
     return ClientAgreement::query()->create(['client_id' => $w['client']->id, 'capture_session_id' => $w['session']->id, 'status' => 'agreed',
-        'points' => [['en' => 'Website: 5,000 SAR', 'ar' => 'الموقع: 5,000 ريال']], 'languages' => 'en,ar', 'agreed_at' => now(), ...$attributes]);
+        'text' => ClientAgreement::exactText($attributes['version'] ?? 1, $shown, $points), 'agreed_at' => now(), ...Arr::except($attributes, ['shown', 'points'])]);
 }
 
 /** @param  array<string, mixed>  $attributes */
@@ -129,9 +149,10 @@ function factsFill(array $w, string $name = 'ONE'): array
     $everything = factsTopic($w, 'everything', 'scope', "MARKTOPIC{$name} all");
     $site = factsTopic($w, 'website-price', 'price', "MARKTOPIC{$name} site");
     $everything->cover($site);
-    $points = ['points' => [['en' => "MARKDEAL{$name}: 5,000 SAR"]], 'lines' => ['yes' => ['quote' => "MARKDEAL{$name} yes"]], 'client_note' => "MARKDEAL{$name} note"];
-    $v1 = factsAgreement($w, $points);
-    $v2 = factsAgreement($w, ['root_id' => $v1->id, 'previous_id' => $v1->id, 'version' => 2, ...$points]);
+    $deal = ['shown' => ['en' => ['from' => 'Khalid', 'when' => 'Tuesday 5 January 2027, 8:00 AM', 'points' => [["MARKDEAL{$name} website", '5,000 SAR']]]],
+        'points' => [['topic' => $site->id]], 'lines' => ['yes' => ['quote' => "MARKDEAL{$name} yes"]], 'client_note' => "MARKDEAL{$name} note"];
+    $v1 = factsAgreement($w, $deal);
+    $v2 = factsAgreement($w, ['root_id' => $v1->id, 'previous_id' => $v1->id, 'version' => 2, ...$deal]);
     $words = ['topic_id' => $site->id, 'quote' => "MARKFACT{$name} five thousand riyals", 'answer' => ['segment_index' => 1, 'quote' => "MARKFACT{$name} yes"]];
     $noCall = ['capture_session_id' => null, 'transcript_id' => null];
     $new = factsFact($w, ['agreement_id' => $v2->id, 'closed_by' => 'read_back', 'happened_at' => now()->subHour(), ...$words]);

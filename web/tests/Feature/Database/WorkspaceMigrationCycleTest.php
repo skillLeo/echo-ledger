@@ -2505,7 +2505,8 @@ it('adds the facts with proof of a project, empty for every project, and takes t
     }
     $db->table('client_topic_covers')->insert(['topic_id' => $all, 'covered_topic_id' => $price]);
     $db->table('client_rules')->insert(['id' => $rule = (string) Str::ulid(), 'topic_id' => $price, 'kind' => 'price', 'op' => 'at_least', 'text' => 'x', ...$inProject, ...$made]);
-    $agreement = ['capture_session_id' => $call, 'status' => 'agreed', 'points' => 'x', ...$inProject, ...$made];
+    [$text, $other] = [str_repeat('1', 64), str_repeat('2', 64)];
+    $agreement = ['capture_session_id' => $call, 'status' => 'agreed', 'text' => 'x', 'text_hash' => $text, 'yes_hash' => $text, 'languages' => 'en,ar', 'agreed_at' => $now, ...$inProject, ...$made];
     $db->table('client_agreements')->insert(['id' => $first, ...$agreement]);
     $db->table('client_agreements')->insert(['id' => $second, 'root_id' => $first, 'previous_id' => $first, 'version' => 2, ...$agreement]);
     $fact = ['topic_id' => $price, 'kind' => 'price', 'said_by' => 'them', 'quote' => 'x', 'made_by' => 'after_call', ...$inProject, ...$made];
@@ -2522,6 +2523,13 @@ it('adds the facts with proof of a project, empty for every project, and takes t
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('a', 64), ...$ofCall]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('d', 64), ...$ofCall, 'client_id' => (string) Str::ulid()]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), 'root_id' => $first, 'version' => 2, ...$agreement]))->toThrow(QueryException::class)
+        // A yes stands only with the text it was said to: no other text under it, and no yes that does not name its text.
+        ->and(fn () => $db->table('client_agreements')->where('id', $first)->update(['text' => 'y', 'text_hash' => $other]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_agreements')->where('id', $first)->update(['yes_hash' => $other]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), ...$agreement, 'yes_hash' => null]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), ...$agreement, 'yes_hash' => null, 'agreed_at' => null, 'client_answer' => 'yes']))->toThrow(QueryException::class)
+        ->and($db->table('client_agreements')->where('id', $first)->update(['text' => 'sealed again', 'status' => 'different', 'client_answer' => 'different']))->toBe(1)
+        ->and($db->table('client_agreements')->where('id', $first)->value('text_hash'))->toBe($text)
         // A call is read once, and a deal needs both sides and somebody who closed it: never a document's word alone,
         // never a call without the yes, never a yes that nobody read back or confirmed.
         ->and(fn () => $db->table('client_fact_sources')->insert(['id' => (string) Str::ulid(), ...$read]))->toThrow(QueryException::class)
