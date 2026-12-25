@@ -74,6 +74,7 @@ describe('the answer to the relay', function (): void {
                 'pretend-judge' => ['enabled' => true, 'model' => 'pretend-judge-1', 'timeout_ms' => 4000, 'opted_out' => true, 'relays' => 1],
             ],
             'models' => array_fill_keys(MODEL_IDS, ['timeout_ms' => 4000]),
+            'asks' => [],
             'companies' => [
                 'azure_mai' => ['at_once' => null, 'streams' => null, 'a_minute' => 299, 'a_day' => null, 'wait_seconds' => 0],
                 'groq' => ['at_once' => null, 'streams' => null, 'a_minute' => 4, 'a_day' => 49, 'wait_seconds' => 0],
@@ -88,7 +89,7 @@ describe('the answer to the relay', function (): void {
             switchEngine($id, false);
         }
 
-        expect(enginesAnswer()->getContent())->toBe('{"engines":{},"models":{},"companies":{}}');
+        expect(enginesAnswer()->getContent())->toBe('{"engines":{},"models":{},"asks":{},"companies":{}}');
     });
 
     it('holds no key, no person and no call', function (): void {
