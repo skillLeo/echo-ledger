@@ -8,6 +8,8 @@ import { MarkSquare, SayIcon } from "./callIcons";
 import { inOrder, proofIcon, proofWords, Said, saidIn } from "./parts";
 import type { PeopleLang } from "./words";
 
+/** A sentence that is offered to try has its marks already. */
+const bare = (text: string) => text.replace(/^[“"«”]|[”"»“]$/g, "");
 /** What was written stands apart from our own sentence around it. */
 const QUOTED: Record<PeopleLang, (text: string) => string> = { en: (text) => `“${text}”`, ar: (text) => `«${text}»`, ur: (text) => `”${text}“` };
 
@@ -61,7 +63,7 @@ export function TryCard({ trial, apart = false }: { trial: Trial; apart?: boolea
     <>
       <div className="el-people-answer" data-tone={TONE[answer.kind]}>
         <p className="el-people-answer__kind"><Icon icon={icon} /><span>{quiet ? w("quiet") : inOrder(answer.title)}</span></p>
-        {quiet ? <p className="el-people-answer__text">{w("quietAbout", { words: QUOTED[words.lang](trial.words) })}</p>
+        {quiet ? <p className="el-people-answer__text">{w("quietAbout", { words: QUOTED[words.lang](bare(trial.words)) })}</p>
           : answer.text.split("\n").filter(Boolean).map((line) => <p key={line} className="el-people-answer__text">{inOrder(line)}</p>)}
         {answer.proof && <p className="el-people-answer__proof"><Icon icon={proofIcon(answer.proof)} />{proofWords(answer.proof, words)}</p>}
         {!answer.proof && answer.ruleNumber !== null && <p className="el-people-answer__proof"><Icon icon={Icons.SelectIcon} />{w("ruleNumber", { n: answer.ruleNumber })}</p>}
