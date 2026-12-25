@@ -507,9 +507,10 @@ describe("when the checks of the call are used up", () => {
 
   it("stands beside answers that are used up, each in its own place", () => {
     draw({ actions: all(), call: { state: { ...used, sentences: "off", sentences_why: "used_up" } } });
-    expect([".mds-place--check", ".mds-place--say"].map((one) => document.querySelector(one)!.textContent!.match(/[A-Z][^.]*\./g))).toEqual([
-      ["Checks are used up for this call.", "The captions go on."], ["Suggested answers are used up for this call."],
-    ]);
+    const [check, answers] = [".mds-place--check", ".mds-place--say"].map((one) => document.querySelector(one)!.textContent);
+    expect(check).toContain("Checks are used up for this call. The captions go on.");
+    // "Captions and checks go on" would be wrong here.
+    expect(answers).toBe(word("L.whatT", "en") + "Suggested answers are used up for this call.");
   });
 });
 
