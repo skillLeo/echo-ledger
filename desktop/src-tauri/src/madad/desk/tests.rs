@@ -992,6 +992,115 @@ fn the_relay_gets_everything_in_order_and_its_results_come_back() {
     assert_eq!(far, (1..=lock(&window.seen).last).collect::<Vec<_>>());
 }
 
+/// A deal as the relay makes it: one price with our user's yes. The other side's is still missing.
+fn deal(version: u64, price: u64) -> FromRelay {
+    let proof = json!([{"kind": "user", "text": "I said it", "at": wall(), "said_by": "me"}]);
+    let offer = json!({"value": {"kind": "amount", "value": price, "unit": "SAR"}, "by": "them", "state": "yes_me", "proof": proof});
+    let topic = json!({"id": "t-1", "names": {"en": "Point", "ar": "نقطة", "ur": "نکتہ"}});
+    let item = json!({"state": "waiting_them", "items": [{"id": "ag-1", "version": version, "topic": topic, "offer": offer}]});
+    FromRelay::Result(json!({"in": "agreed", "data": {"made_from": [], "item": item}}).to_string())
+}
+
+#[test]
+fn a_relay_that_takes_part_again_gets_the_last_deal_right_behind_the_state() {
+    let (mut rig, window) = Rig::with_call();
+    let call = lock(&rig.far).calls[0].clone();
+    let says = |says| Order::Relay {
+        call: call.clone(),
+        says,
+    };
+    // What the relay got since `from`: a state in short, a deal with its version, a job.
+    let got = |rig: &Rig, from: usize| -> Vec<String> {
+        let name = |got: &Value| match got["type"].as_str() {
+            Some("call.state") => {
+                let state = ["state", "checks", "captions"].map(|name| &got["data"][name]);
+                let [state, checks, captions] = state;
+                format!("{state}, checks {checks}, captions {captions}").replace('"', "")
+            }
+            Some("agreed.changed") => format!("deal {}", got["data"]["items"][0]["version"]),
+            Some(other) => other.to_string(),
+            None => "job".to_string(),
+        };
+        lock(&rig.far).got[from..].iter().map(name).collect()
+    };
+    // Only its states and deals.
+    let states = |rig: &Rig, from: usize| -> Vec<String> {
+        let mut got = got(rig, from);
+        got.retain(|got| got.contains("checks") || got.starts_with("deal"));
+        got
+    };
+    let count = |rig: &Rig| lock(&rig.far).got.len();
+    rig.line(1_100, "I can pay fifteen percent now");
+    rig.put(2_400, says(deal(1, 4_000)));
+
+    // It was away for a moment and still knows the call. What is open is asked behind the deal.
+    rig.put(2_500, says(FromRelay::Is(Relay::Away)));
+    let from = count(&rig);
+    rig.put(2_600, says(FromRelay::Is(Relay::On)));
+    let back = "live, checks on, captions on";
+    assert_eq!(got(&rig, from)[..3], [back, "deal 1", "job"]);
+
+    // It is lost, and our user says by hand that the other side said yes: a version it never heard of. Then it is there
+    // again, and knows nothing of the call.
+    lock(&rig.far).is_away = true;
+    rig.line(4_100, "Good morning");
+    rig.put(
+        6_000,
+        command(&call, "k-1", "agreed.they_said_yes", json!({})),
+    );
+    lock(&rig.far).is_away = false;
+    let from = count(&rig);
+    rig.put(6_500, says(FromRelay::Is(Relay::New)));
+    let new = got(&rig, from);
+    let state = new.iter().position(|got| got == back).expect("a state");
+    assert_eq!(new[state + 1], "deal 2");
+    assert!(!new[..state].contains(&"job".to_string()));
+
+    // Without captions there is nothing to check, so the link lets everything go but the state. The deal waits for them.
+    let from = count(&rig);
+    rig.change(8_000, |change| change.captions = Captions::Off);
+    rig.put(8_100, says(FromRelay::Is(Relay::Away)));
+    rig.put(8_200, says(FromRelay::Is(Relay::New)));
+    rig.change(8_300, |change| change.captions = Captions::Reconnecting);
+    assert_eq!(
+        states(&rig, from),
+        [
+            "live, checks on, captions off",
+            "live, checks paused, captions off",
+            "live, checks on, captions off",
+            "live, checks on, captions reconnecting",
+            "deal 2"
+        ]
+    );
+
+    // Every other change of the call brings no deal.
+    let from = count(&rig);
+    rig.change(8_400, |change| change.captions = Captions::On);
+    rig.change(8_500, |change| change.paused = true);
+    rig.end(8_600);
+    let after = "after, checks on, captions off";
+    let paused = "paused, checks on, captions on";
+    assert_eq!(states(&rig, from), [back, paused, after]);
+
+    // After the recording the agreement still comes (contract, section 6), though there are no captions any more.
+    let from = count(&rig);
+    rig.put(8_700, says(FromRelay::Is(Relay::Away)));
+    rig.put(8_800, says(FromRelay::Is(Relay::New)));
+    let away = "after, checks paused, captions off";
+    assert_eq!(states(&rig, from), [away, after, "deal 2"]);
+
+    // It is the message the window has, and no window gets it twice.
+    let deals = |all: Vec<Value>| -> Vec<Value> {
+        let mut deals = all;
+        deals.retain(|message| message["type"] == "agreed.changed");
+        deals
+    };
+    let (seen, far) = (deals(window.all()), deals(lock(&rig.far).got.clone()));
+    assert_eq!(seen.len(), 2);
+    let again = [0, 0, 1, 1, 1, 1].map(|k: usize| seen[k].clone());
+    assert_eq!(far, again);
+}
+
 // ---- when it breaks
 
 #[test]
@@ -1393,7 +1502,7 @@ fn anything(seed: u64) {
         at += dice.one(&[0, 5, 60, 200, 400, 900, 4_000]);
         let running = lock(&rig.app).news();
         let name = format!("r{recordings}");
-        match (dice.throw(28), running) {
+        match (dice.throw(30), running) {
             (0..=2, None) => {
                 recordings += 1;
                 ear.open = Default::default();
@@ -1502,6 +1611,20 @@ fn anything(seed: u64) {
                     rig.put(at, Order::Relay { call, says });
                 }
             }
+            (19 | 20, _) => {
+                // The deal: a new one of the relay, or the other side's yes by hand.
+                let call = lock(&rig.far).calls.last().cloned();
+                if let Some(call) = call {
+                    let order = if dice.throw(2) == 0 {
+                        let yes = "agreed.they_said_yes";
+                        command(&call, &format!("k-{step}"), yes, json!({}))
+                    } else {
+                        let says = deal(1 + dice.throw(4), 100 + dice.throw(9));
+                        Order::Relay { call, says }
+                    };
+                    rig.put(at, order);
+                }
+            }
             (_, now) => {
                 let said = ear.next(&mut dice, now.map_or(0, |now| now.elapsed_ms));
                 if let Some(said) = said {
@@ -1561,19 +1684,34 @@ fn anything(seed: u64) {
                     .last()
                     .is_some_and(|last| last["data"]["state"] == "ended")
         );
-        // The relay has every message too, but for the one it broke on.
-        let far: Vec<u64> = lock(&rig.far)
-            .got
-            .iter()
-            .filter(|got| got["call"] == call.as_str())
-            .filter_map(|got| got["seq"].as_u64())
-            .collect();
-        assert!(
-            far.iter().copied().eq(1..=far.len() as u64) && far.len() >= of_it.len(),
-            "{} of {}",
-            far.len(),
-            of_it.len()
-        );
+        // The relay has every message too, but for the one it broke on: each once, and the last deal once more right behind
+        // each state with which it takes part again.
+        let (mut count, mut takes_part) = (0, false);
+        let (mut deal, mut again) = (None::<&Value>, None::<&Value>);
+        let far = lock(&rig.far);
+        for got in &far.got {
+            // A job has no call in it. Behind such a state there is none before the deal, unless the record broke on that.
+            let is_ours = got["call"] == call.as_str();
+            if let Some(deal) = again.take().filter(|_| is_ours || got["call"].is_null()) {
+                assert_eq!(got, deal);
+                continue;
+            }
+            if !is_ours {
+                continue;
+            }
+            count += 1;
+            assert_eq!(got["seq"], count);
+            if got["type"] == "agreed.changed" {
+                deal = Some(got);
+            }
+            if got["type"] == "call.state" {
+                let (data, took_part) = (&got["data"], takes_part);
+                takes_part = data["checks"] == "on"
+                    && (data["captions"] != "off" || data["state"] == "after");
+                again = deal.filter(|_| takes_part && !took_part);
+            }
+        }
+        assert!(count >= of_it.len(), "{count} of {}", of_it.len());
     }
     // It is over, and nothing is left open.
     if let Some(call) = &rig.desk.call {
