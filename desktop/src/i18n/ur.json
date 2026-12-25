@@ -4319,5 +4319,9 @@
   "Excel": "Excel",
   "workspace_context.kind_photo": "تصویر",
   "Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.": "صرف PDF، Word (.docx)، Excel (.xlsx)، ٹیکسٹ اور Markdown فائلیں اور تصویریں شامل کی جا سکتی ہیں۔",
-  "Drop PDF, Word, Excel, text or Markdown files or photos here. EchoLedger reads them for the brief and for Ask.": "یہاں PDF، Word، Excel، ٹیکسٹ یا Markdown فائلیں یا تصویریں چھوڑیں۔ EchoLedger انہیں بریف اور پوچھیں کے لیے پڑھتا ہے۔"
+  "Drop PDF, Word, Excel, text or Markdown files or photos here. EchoLedger reads them for the brief and for Ask.": "یہاں PDF، Word، Excel، ٹیکسٹ یا Markdown فائلیں یا تصویریں چھوڑیں۔ EchoLedger انہیں بریف اور پوچھیں کے لیے پڑھتا ہے۔",
+  "Open the call window": "کال ونڈو کھولیں",
+  "For every call": "ہر کال کے لیے",
+  "Only for calls with a person or project": "صرف ان کالز کے لیے جن کا کوئی شخص یا پروجیکٹ ہو",
+  "It always opens to ask if everybody said yes. Then it stays, or a small bar takes its place.": "یہ پوچھنے کے لیے یہ ہمیشہ کھلتی ہے کہ کیا سب نے ہاں کہا۔ پھر یہ کھلی رہتی ہے، یا اس کی جگہ ایک چھوٹی پٹی آ جاتی ہے۔"
 }
