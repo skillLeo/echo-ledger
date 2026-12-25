@@ -576,6 +576,31 @@ fn it_ends_with_the_checks_the_captions_the_call_and_the_connection() {
 }
 
 #[test]
+fn a_line_that_is_gone_is_forgotten_and_with_the_call_all_of_them() {
+    let gone = |id: &str| said("line.gone", json!({"line_id": id, "reason": "echo"}));
+    let stage = Stage::asked_for();
+    stage.give(NOW, line("them-2", 100_000, 101_000));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    stage.goes_until(|gone| gone.len() == 4);
+    stage.give(NOW, gone("them-2"));
+    assert_eq!(frames(&stage.goes_until(|gone| frames(gone).len() == 2)).len(), 2, "another line is gone: this one goes on");
+    stage.give(NOW, gone("them-1"));
+    assert_is_over(&stage, "its line is gone");
+    for id in ["them-1", "them-2"] {
+        stage.give(NOW, again(id, 1, 2));
+        assert_as_it_is(&stage, id);
+    }
+
+    let stage = Stage::asked_for();
+    stage.give(NOW, state("ended", "on", "on"));
+    stage.give(NOW, state("live", "on", "on"));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    assert_as_it_is(&stage, "the call was over");
+}
+
+#[test]
 fn one_line_at_a_time_and_a_second_fact_of_it_takes_the_same_sound() {
     let stage = Stage::asked_for();
     stage.give(NOW, line("them-2", 100_000, 101_000));

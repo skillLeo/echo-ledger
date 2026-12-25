@@ -330,7 +330,7 @@ impl Older {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Reads what the record says: how the call is, and its finished lines.
+    /// Reads what the record says: how the call is, its finished lines, and which of them are gone.
     pub fn message(&self, now: Now, message: &Message) {
         #[derive(Deserialize)]
         struct Whole<T> {
@@ -345,6 +345,10 @@ impl Older {
         #[derive(Deserialize)]
         struct Final {
             line: madad_record::record::Line,
+        }
+        #[derive(Deserialize)]
+        struct Gone {
+            line_id: String,
         }
         if self.own.is_none() {
             return;
@@ -374,6 +378,9 @@ impl Older {
                     // The record waits for nothing of it any more.
                     state.stop();
                 }
+                if call.state == Moment::Ended {
+                    state.lines.clear();
+                }
             }
             "line.final" => {
                 let Ok(Whole { data: Final { line } }) = serde_json::from_str::<Whole<Final>>(&message.json) else { return };
@@ -386,6 +393,14 @@ impl Older {
                 if let (Some(end_ms), Some(heard)) = (line.end_ms, line.heard) {
                     let at = Span { start_ms: line.start_ms, end_ms };
                     state.lines.insert(line.id, Line { side, at, lang: line.lang, heard: heard.text });
+                }
+            }
+            // What was never said, or was the echo of the other side: not one word of it stays here.
+            "line.gone" => {
+                let Ok(Whole { data: Gone { line_id } }) = serde_json::from_str::<Whole<Gone>>(&message.json) else { return };
+                state.lines.remove(&line_id);
+                if state.run.as_ref().is_some_and(|run| run.line_id == line_id) {
+                    state.stop();
                 }
             }
             _ => {}
