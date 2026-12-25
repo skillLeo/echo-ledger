@@ -178,6 +178,12 @@ async function walk(browser, lang, size) {
       const asked = await press("button", say("window.close"));
       await check(asked.some(([what, action]) => what === "onAction" && action === "close"), `"${say("window.close")}" asks for ${JSON.stringify(asked[0])}`);
     });
+    await step("the call ends while the keyboard is on Stop, whose button goes", async () => {
+      await reach("button", say("bar.9"));
+      await to(when("call.state", ({ state }) => state === "after") + 200);
+      await check(await page.evaluate(() => document.querySelector(".mdf").dataset.moment === "after"), "the call did not end");
+      await check(await at(), "after the end of the call the keyboard is nowhere");
+    });
     await step("after the call: Right, WhatsApp, Done", async () => {
       await open("moment=after&page=agreed");
       await press(".mdp-learned .mdp-act--tint", "");

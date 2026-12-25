@@ -7,4 +7,4 @@ import "./strip.css";
 export { CallStrip, stripOpen, ASK_LETTERS, type CallStripProps } from "./CallStrip";
 export { NO_ACTIONS, ProofButton, type StripActions } from "./actions";
 export { DealTiles, tileOf, type Tile } from "./DealTiles";
-export { callFor, cardFor, placesFor, sayFor, usedUp, usedUpWords } from "./shown";
+export { callFor, cardFor, placesFor, sayFor, usedUp, usedUpWords, whyNoAsk } from "./shown";

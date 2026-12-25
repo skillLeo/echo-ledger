@@ -273,6 +273,17 @@ pub fn stands() -> bool {
     inner().call.shows != Shows::Nothing
 }
 
+/// Whether the captions of a call stand in this window, so the captions window has nothing of its own to show. Not where the
+/// page could not be drawn, and not for a call from before the switch went on: this window leaves that one alone.
+pub fn has_captions() -> bool {
+    let inner = inner();
+    draws_captions(inner.on, inner.fresh, inner.call.shows)
+}
+
+fn draws_captions(on: bool, fresh: bool, shows: Shows) -> bool {
+    on && !fresh && shows != Shows::Bar(state::Why::Failed)
+}
+
 /// The tray's "Show call window": it opens, or comes in front where the meeting covers it, and never takes the keyboard.
 pub fn ask_for_it() {
     note(Event::Open);
@@ -1307,6 +1318,17 @@ mod tests {
         assert!(body("fn build<").contains("    #[cfg(windows)]\n    watch_process(&window);"), "for both windows");
         let look = body("fn look_at_page<");
         assert!(look.find("look_at_bar(app, bar_failed);").unwrap() < look.find("None => return,").unwrap());
+    }
+
+    #[test]
+    fn a_call_has_its_captions_in_one_window() {
+        use super::draws_captions as draws;
+        for shows in [Shows::Nothing, Shows::Window, Shows::Bar(Why::Closed)] {
+            assert!(draws(true, false, shows), "{shows:?}: the captions window stays closed");
+            assert!(!draws(false, false, shows), "{shows:?}: the switch is off");
+            assert!(!draws(true, true, shows), "{shows:?}: a call from before the switch");
+        }
+        assert!(!draws(true, false, Shows::Bar(Why::Failed)), "nobody else shows them then");
     }
 
     #[test]

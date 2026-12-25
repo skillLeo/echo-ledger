@@ -109,6 +109,21 @@ describe("Adjust", () => {
     expect(screen.queryByRole("button", { name: /Side view/ })).toBeNull();
   });
 
+  it("has the switches of the call that runs only in the side view, and only while one runs", () => {
+    const turn = [vi.fn(), vi.fn()];
+    const inCall = [{ label: "Your voice", on: true, turn: turn[0] }, { label: "Captions", on: false, turn: turn[1] }];
+    draw({ side: true, inCall });
+    const its = within(screen.getByRole("group", { name: word("adjust.inCall", "en") })).getAllByRole("switch");
+    expect(its.map((one) => [one.textContent, one.getAttribute("aria-checked")])).toEqual([["Your voice", "true"], ["Captions", "false"]]);
+    its.forEach((one) => fireEvent.click(one));
+    expect(turn.map((one) => one.mock.calls.length)).toEqual([1, 1]);
+    for (const props of [{ side: false, inCall }, { side: true, inCall: [] }, { side: true }]) {
+      cleanup();
+      draw(props);
+      expect(screen.queryByRole("group", { name: word("adjust.inCall", "en") }), JSON.stringify(Object.keys(props))).toBeNull();
+    }
+  });
+
   it("has how much help comes only in the side view, whose strip has no head, and paints what the core says", () => {
     const set = vi.fn();
     draw({ side: true, level: { now: "captions", set } });

@@ -239,7 +239,10 @@ async fn start_captions_or_on_resume(app: &AppHandle) -> AppResult<CaptionsStart
         state.captions_on_resume.store(true, Ordering::SeqCst);
         return Ok(CaptionsStart::OnResume);
     }
-    set_overlay_visible(app, OVERLAY, true);
+    // One call, one window with its lines: a voice note and a room have theirs in the captions window as before.
+    if !(crate::overlay::call::has_captions() && state.capture.info().is_some_and(|i| i.mode == RecordingMode::Call)) {
+        set_overlay_visible(app, OVERLAY, true);
+    }
     // A practice hears on the microphone alone (V23-08): a recording's captions take the stream, and the practice ends.
     if state.stream.practicing() {
         crate::assist::live::end_practice(app);
@@ -4452,6 +4455,9 @@ mod pill_tests {
         assert!(finish.find(".forget(&client_ref)").unwrap() < want && want < finish.find("start_captions_or_on_resume(&app)").unwrap());
         assert!(finish.contains("state.live.is_live()"), "not on a live service");
         assert!(finish.contains("captions_for_call") && finish.contains(".take()"), "once, for the call that asked");
+        // A call whose captions stand in the call window gets no second window for them; everything else has it as before.
+        let start = body(code(), "async fn start_captions_or_on_resume(");
+        assert!(start.contains("if !(crate::overlay::call::has_captions() && state.capture.info().is_some_and(|i| i.mode == RecordingMode::Call)) {\n        set_overlay_visible(app, OVERLAY, true);\n    }"), "{start}");
         // The person's own captions choice since the switch wins, from every control (the shortcut, the tray, the
         // captions window, Live Assist): starting or stopping captions takes the call's request.
         for control in ["async fn start_captions_or_on_resume(", "pub fn stop_captions("] {
