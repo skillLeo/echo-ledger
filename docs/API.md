@@ -4149,7 +4149,7 @@ One rule: `{"kind": "contact", "number": "+92 300 1234567", "name": "Ahmed Khan"
 `{"kind": "group", "group": "unknown_numbers", "action": "ask"}` or `{"kind": "source", "source_app": "zoom",
 "action": "always_transcribe"}` → `201` with the rule. There is one rule per contact, group or Source: a second one
 for the same replaces its action (and name) and answers `200`.
-- `number` is stored as the phone sends it, normalised: a leading `00` becomes `+`, a trunk `(0)` right after the
+- `number` is stored as the phone sends it, normalised: a leading `00` (`0011` from Australia) becomes `+`, a trunk `(0)` right after the
   country code is dropped ("+44 (0)20 7946 0958" is `+442079460958`), then spaces, dashes, dots and brackets are
   removed. Matching takes the exact number first; else the one rule with the same number inside its country when one
   side has no country code (since 2.0.0-cv; the last 10 digits before, which the 8 and 9 digits of the Gulf never had

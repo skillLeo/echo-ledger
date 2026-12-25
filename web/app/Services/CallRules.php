@@ -370,15 +370,14 @@ final class CallRules
     }
 
     /**
-     * A phone number as rules keep and compare it: a leading 00 made +, a trunk "(0)" after the country code dropped
-     * ("+44 (0)20 …" is +4420…), then spaces, dashes, dots and brackets removed. Null when what is left is not a number.
+     * A phone number as rules keep and compare it: a leading 00 (0011 from Australia) made +, a trunk "(0)" after the
+     * country code dropped ("+44 (0)20 …" is +4420…), then spaces, dashes, dots and brackets removed. Null when what is
+     * left is not a number.
      */
     public static function normalizeNumber(?string $number): ?string
     {
         $clean = trim((string) $number);
-        if (str_starts_with($clean, '00')) {
-            $clean = '+'.substr($clean, 2);
-        }
+        $clean = (string) preg_replace('/^00(?:\s*11)?/', '+', $clean);
         $clean = (string) preg_replace('/^(\+\d{1,3})[\s\-.\x{00A0}]*\(0\)/u', '$1', $clean);
         $clean = preg_replace('/[\s\-.()\x{00A0}]+/u', '', $clean) ?? '';
 

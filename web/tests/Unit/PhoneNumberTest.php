@@ -92,3 +92,21 @@ it('is written to compare with its country, or without one when none is known', 
 it('is no phone number when it is too short or none at all', function (?string $text) {
     expect(PhoneNumber::read($text))->toBeNull();
 })->with([null, '', '12', '15', 'Omar', '000000', '+', "\xB1\x31"]);
+
+it('reads a number that was dialled from America or Australia', function (string $home, string $abroad) {
+    $digits = (string) preg_replace('/\(0\)|\D+/', '', $abroad);
+    expect(sameNumbers('0011 '.$digits, $abroad))->toBeTrue()->and(sameNumbers('0011 '.$digits, $home))->toBeTrue();
+    // From America only where it can't be a number at home.
+    if (strlen($digits) >= 11) {
+        expect(sameNumbers('011 '.$digits, $abroad))->toBeTrue()->and(sameNumbers('011 '.$digits, $home))->toBeTrue()
+            ->and(PhoneNumber::read('011 '.$digits)?->written())->toBe(PhoneNumber::read($abroad)?->written());
+    }
+})->with(HOME_AND_ABROAD);
+
+it('leaves the numbers at home that begin with 011 as they are', function (string $home, string $abroad) {
+    expect(PhoneNumber::read($home)?->country)->toBeNull()->and(sameNumbers($home, $abroad))->toBeTrue();
+})->with([
+    'Riyadh' => ['011 234 5678', '+966 11 234 5678'],
+    'Delhi' => ['011 2345 6789', '+91 11 2345 6789'],
+    'Leeds' => ['0113 496 0123', '+44 113 496 0123'],
+]);

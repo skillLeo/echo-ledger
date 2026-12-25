@@ -23,6 +23,13 @@ final readonly class PhoneNumber
     private const WITHOUT_PLUS = '/^(?:(?:92|44)0?\d{10}|9660?\d{9}|9710?\d{8,9}|(?:965|968|973|974)\d{8})$/';
 
     /**
+     * What is dialled before a country's code: 00 nearly everywhere, 0011 from Australia, 011 from America. 011 is Riyadh's
+     * and Delhi's own code too, so it counts only before more digits than any number at home has; no number of America
+     * begins with 1, so 0011 is never 00 and America.
+     */
+    private const ABROAD = '/^(?:0011|011(?=\d{11})|00+)/';
+
+    /**
      * @param  string|null  $country  its calling code ("966"), or null when it was written without one
      * @param  string  $key  what one number has in common however it is written: its last 10 digits inside the country
      * @param  string  $digits  all of them, the country's code first when there is one
@@ -38,8 +45,8 @@ final readonly class PhoneNumber
         if (strlen($digits) < self::MIN_DIGITS) {
             return null;
         }
-        $abroad = preg_match('/^\D*\+/', $text) === 1 || str_starts_with($digits, '00') || preg_match(self::WITHOUT_PLUS, $digits) === 1;
-        if ($abroad && preg_match(self::COUNTRY, (string) preg_replace('/^00+/', '', $digits), $part) === 1) {
+        $abroad = preg_match('/^\D*\+/', $text) === 1 || preg_match(self::ABROAD, $digits) === 1 || preg_match(self::WITHOUT_PLUS, $digits) === 1;
+        if ($abroad && preg_match(self::COUNTRY, (string) preg_replace(self::ABROAD, '', $digits), $part) === 1) {
             return new self($part[1], substr($part[2], -10), $part[1].$part[2]);
         }
         $local = ltrim($digits, '0');
