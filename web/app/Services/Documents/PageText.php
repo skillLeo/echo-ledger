@@ -83,10 +83,8 @@ final class PageText
 
         $pages = [];
         foreach ($found['pages'] as $number => $page) {
-            $numbers = self::numbers($page['text']);
-            foreach ($page['hidden'] as $piece) {
-                $numbers = PdfPage::without($numbers, self::numbers($piece));
-            }
+            // All at once: a page can have thousands of hidden pieces, and as many numbers.
+            $numbers = PdfPage::without(self::numbers($page['text']), array_merge(...array_map(self::numbers(...), $page['hidden'])));
             [$text, $by, $state] = [$page['text'], PdfPage::CODE, PdfPage::GOOD];
             if (in_array($number, $forModel, true)) {
                 $read = $texts[$number] ?? null;

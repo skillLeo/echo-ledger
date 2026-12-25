@@ -1,0 +1,158 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Facts;
+
+use App\Services\Madad\KeyFacts\Text;
+use RuntimeException;
+
+/**
+ * The words the gates look for around a value ("not included", "at least", "last year"): resources/madad/facts/words.json.
+ * One line often mixes languages, so every list is looked for in all of them. `not_in` names the few words of the other
+ * writings that say something else in a language: Arabic "كل" is every, Urdu "کل" is tomorrow or the whole sum.
+ */
+final class Words
+{
+    /** So many letters of a word must be left in a line that is read as Urdu. */
+    private const STEM = 3;
+
+    /** @var array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>}|null */
+    private static ?array $table = null;
+
+    /** @var array<string, array{0: array<string, list<list<string>>>, 1: array<string, list<list<string>>>}> phrases as folded words by their first word: all of a list for one language, and the Arabic ones */
+    private static array $phrases = [];
+
+    public static function has(string $list, string $text, string $lang): bool
+    {
+        return self::spans($list, $text, $lang) !== [];
+    }
+
+    /**
+     * The same, whatever language the line was taken for: one Urdu letter in an Arabic line is no way round it.
+     */
+    public static function hasInAnyReading(string $list, string $text): bool
+    {
+        foreach (['ar', 'ur', 'en', 'ur-Latn'] as $lang) {
+            if (self::has($list, $text, $lang)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Where phrases of [$list] stand in [$text], in characters, the longest one at each place.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function spans(string $list, string $text, string $lang): array
+    {
+        [$all, $arabic] = self::phrases($list, $lang);
+        $tokens = Text::tokens($text, $lang);
+        $spans = [];
+        for ($i = 0; $i < count($tokens); $i++) {
+            $best = 0;
+            foreach (self::forms($tokens[$i]->word, $lang) as $n => $first) {
+                foreach (($n === 0 ? $all : $arabic)[$first] ?? [] as $phrase) {
+                    $length = count($phrase);
+                    for ($j = 1; $j < $length && isset($tokens[$i + $j]) && $tokens[$i + $j]->word === $phrase[$j]; $j++);
+                    if ($j === $length && $length > $best) {
+                        $best = $length;
+                    }
+                }
+            }
+            if ($best > 0) {
+                $spans[] = [$tokens[$i]->start, $tokens[$i + $best - 1]->end];
+                $i += $best - 1;
+            }
+        }
+
+        return $spans;
+    }
+
+    /** A phrase of [$list] is the first thing that is said in [$text]. */
+    public static function startsWith(string $list, string $text, string $lang): bool
+    {
+        $first = Text::tokens($text, $lang)[0] ?? null;
+
+        return $first !== null && (self::spans($list, $text, $lang)[0][0] ?? null) === $first->start;
+    }
+
+    /**
+     * Where one of [$names] stands in [$text]: "the app", "للتطبيق". The names are what the source itself calls a thing.
+     *
+     * @param  list<string>  $names
+     * @return list<array{0: int, 1: int}> in characters
+     */
+    public static function places(array $names, string $text, string $lang): array
+    {
+        $tokens = Text::tokens($text, $lang);
+        $words = array_map(static fn ($token): string => $token->word, $tokens);
+        $places = [];
+        foreach ($names as $name) {
+            $wanted = array_map(static fn ($token): string => $token->word, Text::tokens($name, $lang));
+            if (mb_strlen(implode('', $wanted), 'UTF-8') < 3) {
+                continue;
+            }
+            for ($i = 0; $i + count($wanted) <= count($words); $i++) {
+                if (array_intersect(self::forms($words[$i], $lang), self::forms($wanted[0], $lang)) !== [] && array_slice($words, $i + 1, count($wanted) - 1) === array_slice($wanted, 1)) {
+                    $places[] = [$tokens[$i]->start, $tokens[$i + count($wanted) - 1]->end];
+                }
+            }
+        }
+
+        return $places;
+    }
+
+    /**
+     * The word itself, and without the letters that grow onto an Arabic one. One Urdu letter makes a whole Arabic line look
+     * like Urdu, so they are taken off there too, when enough of the word is left to be no other one by chance.
+     *
+     * @return list<string>
+     */
+    private static function forms(string $word, string $lang): array
+    {
+        if (! in_array($lang, ['ar', 'ur'], true)) {
+            return [$word];
+        }
+        $rest = array_column(Text::arabicPrefixes($word), 1);
+
+        return array_values(array_unique([$word, ...($lang === 'ar' ? $rest : array_filter($rest, static fn (string $stem): bool => mb_strlen($stem, 'UTF-8') >= self::STEM))]));
+    }
+
+    /** @return array{0: array<string, list<list<string>>>, 1: array<string, list<list<string>>>} */
+    private static function phrases(string $list, string $lang): array
+    {
+        if (isset(self::$phrases["{$lang} {$list}"])) {
+            return self::$phrases["{$lang} {$list}"];
+        }
+        $out = [[], []];
+        foreach (self::table()['lists'][$list] ?? throw new RuntimeException("No list of words named {$list}.") as $writing => $phrases) {
+            foreach ($writing === $lang ? $phrases : array_diff($phrases, self::table()['not_in'][$lang] ?? []) as $phrase) {
+                $words = array_map(static fn ($token): string => $token->word, Text::tokens($phrase, $lang));
+                if ($words !== []) {
+                    $out[0][$words[0]][] = $words;
+                    if ($writing === 'ar') {
+                        $out[1][$words[0]][] = $words;
+                    }
+                }
+            }
+        }
+
+        return self::$phrases["{$lang} {$list}"] = $out;
+    }
+
+    /** @return array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>} */
+    private static function table(): array
+    {
+        if (self::$table === null) {
+            $path = dirname(__DIR__, 4).'/resources/madad/facts/words.json';
+            $table = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+            self::$table = is_array($table) && is_array($table['lists'] ?? null) && is_array($table['not_in'] ?? null) ? $table : throw new RuntimeException('The table of words for the facts is missing or broken.');
+        }
+
+        return self::$table;
+    }
+}
