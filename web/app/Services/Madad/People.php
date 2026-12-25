@@ -58,6 +58,8 @@ final readonly class People
         $people = self::of($workspaceId, $userId);
         $files = $people->files()->get(['id', 'parent_id', 'name', 'kind', 'pinned']);
         $counts = ProjectFacts::countsFor($workspaceId, $userId);
+        // Deleted between the two questions, a file has no counts, and is not there any more.
+        $files = $files->filter(static fn (Client $file): bool => isset($counts[$file->id]))->values();
         $next = $people->nextCalls();
         $loose = $people->calls(null)->where('source_app', '!=', SourceApp::VoiceNote);
         $calls = $loose->clone()->limit(self::MAX_LOOSE)->get(self::CALL_COLUMNS);

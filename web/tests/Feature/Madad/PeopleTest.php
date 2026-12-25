@@ -249,6 +249,20 @@ it('puts who is called next first, then who was called last', function () {
         ->and(People::one($soon->fresh())['next_call_at'])->toBe('2026-12-26T09:00:00+03:00');
 });
 
+it('answers for everybody else when a file is deleted while the list is made', function () {
+    ['user' => $user, 'file' => $file] = packStory();
+    $gone = Client::factory()->create(['user_id' => $user->id, 'workspace_id' => $user->current_workspace_id]);
+    packDoor();
+    // Right after the list has read the files, and before anything is counted in them.
+    DB::listen(function ($query) use ($gone): void {
+        if (str_contains($query->sql, 'pinned') && str_starts_with($query->sql, 'select')) {
+            Client::query()->whereKey($gone->id)->toBase()->delete();
+        }
+    });
+
+    expect(peopleAsk($user)->assertOk()->json('projects.*.id'))->toBe([$file->id]);
+});
+
 it('shows the calls in no file, the newest first', function () {
     $this->travelTo(packTime('2026-12-25 11:00:00'));
     $user = User::factory()->create(['timezone' => 'Asia/Riyadh']);
