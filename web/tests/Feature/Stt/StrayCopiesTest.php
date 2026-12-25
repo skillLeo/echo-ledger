@@ -172,18 +172,18 @@ describe('a job whose start was answered too late', function () use ($companies)
         expect(($this->queued)())->toBe([['assemblyai', 'job_1', null]])->and($first->refresh()->processed_at)->toBeNull('its result is still wanted');
     });
 
-    it('is not read into a recording that another engine has by the time the callback is worked on', function () {
+    it('is not read into a recording that another engine has by the time the callback is worked on', function (?string $job) {
         $transcript = ($this->transcript)(SttProviderKey::ElevenLabs, TranscriptStatus::Processing);
         $event = WebhookEvent::query()->create(['provider' => 'elevenlabs', 'idempotency_key' => 'k1', 'transcript_id' => $transcript->id, 'status' => 'received', 'payload' => [
             'type' => 'speech_to_text_transcription', 'data' => ['request_id' => 'job_1', 'transcription' => ['transcription_id' => 'tr_1', 'words' => []]],
         ]]);
-        $transcript->update(['provider' => 'soniox', 'status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job_2']);
+        $transcript->update(['provider' => 'soniox', 'status' => $status = $job === null ? TranscriptStatus::Processing : TranscriptStatus::Submitted, 'provider_job_id' => $job]);
 
         app()->call([new ProcessSttWebhookJob($event->id), 'handle']);
 
-        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Submitted)->and($transcript->provider_job_id)->toBe('job_2')
+        expect($transcript->refresh()->status)->toBe($status)->and($transcript->provider_job_id)->toBe($job)
             ->and(($this->queued)())->toBe([['elevenlabs', 'job_1', 'tr_1']]);
-    });
+    })->with(['its job is known' => ['job_2'], 'its start is not answered yet' => [null]]);
 });
 
 describe('a recording that is gone', function () use ($companies) {
@@ -195,6 +195,15 @@ describe('a recording that is gone', function () use ($companies) {
 
         expect(($this->clean)())->toBe([strayAddress($company)]);
     })->with($companies);
+
+    it('is no recording that waits for its job', function () {
+        $transcript = ($this->transcript)(SttProviderKey::AssemblyAi, TranscriptStatus::Submitted, ['provider_job_id' => 'job_1', 'submitted_at' => now()]);
+        $transcript->captureSession->delete();
+
+        strayCallback(SttProviderKey::AssemblyAi, $transcript->id, 'job_1')->assertOk()->assertJsonPath('ignored', 'unknown transcript');
+
+        expect(($this->queued)())->toBe([['assemblyai', 'job_1', null]]);
+    });
 
     it('keeps one line per copy, and a callback sent again does not put its delete off', function () {
         $rid = (string) Str::ulid();
