@@ -1,8 +1,18 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callsOf, Channel, flushAsync, resetTauriMock, respondAll } from "../../test/tauri";
 import { KEPT_KEY } from "../adjust/choices";
+import { fastCall } from "../store/testCall";
 import { word } from "../words";
 import { CallFrame, SmallBar } from "./index";
+
+vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
+vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+
+beforeEach(() => {
+  resetTauriMock();
+  respondAll({ madad_follow: undefined, call_facts: null });
+});
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 afterEach(() => { delete document.documentElement.dataset.platform; });
@@ -66,5 +76,44 @@ describe("the parts that the call window's pages load", () => {
     expect(says(true, "closed")).toBe("Window closed. Recording is paused.");
     expect(says(false, "failed")).toBe("Recording continues. Open the window again to see the captions.");
     expect(says(true, "failed")).toBe("Window closed. Recording is paused.");
+  });
+});
+
+describe("the call that this computer records", () => {
+  const CALL = fastCall({ minutes: 1, facts: true });
+  const shown = () => document.querySelectorAll(".mdw-line").length;
+  const paint = () => new Promise((done) => setTimeout(done, 200));
+
+  // The page has one call for as long as it lives, so this is one test from its first message to the next call.
+  it("fills the frame: the state, the time, the names and the lines; closed it goes on, and the next call leaves nothing of it", async () => {
+    const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    await flushAsync();
+    expect(screen.getByText(word("L.none", "en"))).toBeTruthy();
+    expect(callsOf("madad_command")).toEqual([]);
+    const [channel] = Channel.instances.filter((one) => callsOf("madad_follow").some((args) => args.channel === one)).slice(-1);
+    // The follower of the tests above may have begun it: a page asks once, however often its window opens.
+    const core = channel ?? Channel.instances[0];
+    const [first] = CALL;
+    if (first.type !== "call.state") throw new Error("a call says first how it stands");
+    const state = { ...first.data, checks: "paused" as const, app: "Google Meet", sides: { ...first.data.sides, them: { lang: "ar", name: "James" } } };
+    await act(async () => { [{ ...first, data: state }, ...CALL.slice(1, 200)].forEach((message) => core.onmessage(message)); await paint(); });
+    expect(screen.getByText(word("L.rec", "en"))).toBeTruthy();
+    expect(screen.getByText("Google Meet")).toBeTruthy();
+    expect(screen.getAllByText("James").length).toBeGreaterThan(0);
+    expect(document.querySelector(".mdf-time")?.textContent).toMatch(/^0:\d\d$/);
+    // The relay is not there: nothing is checked, and the strip says so.
+    expect(document.body.textContent).toContain(word("strip.noChecks", "en"));
+    const lines = shown();
+    expect(lines).toBeGreaterThan(5);
+
+    page.unmount();
+    await act(async () => { CALL.slice(200, 300).forEach((message) => core.onmessage(message)); await paint(); });
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    expect(shown()).toBeGreaterThan(lines);
+
+    await act(async () => { core.onmessage({ ...first, call: "c_next", data: { ...state, sides: { ...state.sides, them: { lang: "ar", name: "Sara" } } } }); await paint(); });
+    expect(shown()).toBe(0);
+    expect(document.body.textContent).not.toContain("James");
+    expect(screen.getAllByText("Sara").length).toBeGreaterThan(0);
   });
 });
