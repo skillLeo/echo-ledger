@@ -2,6 +2,8 @@
 //! the same byte for byte whatever the relay does, what is sent is what is in the file at the same place, a gap stays a
 //! gap, a muted or paused side sends nothing, and a relay that is away is told once and found again.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -744,6 +746,7 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
             tcp.write_all(answer.as_bytes()).await.unwrap();
             String::from_utf8(request).unwrap()
         });
+        common::init_tls();
         let api = ApiClient::new(&base, &[], Some("device-token".into())).unwrap();
         let answer = ticket(&api, "s-1", vec!["pin".into()]).await;
         (served.await.unwrap(), answer)
