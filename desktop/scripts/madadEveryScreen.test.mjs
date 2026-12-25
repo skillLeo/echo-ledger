@@ -103,6 +103,7 @@ const MISTAKES = [
   ["urdu-in-two-faces", "en", /Urdu in two faces: "ٹھیک/],
   ["system-letters", "en", /letters from the system's font Courier/],
   ["sideways", "en", /the page scrolls sideways by/],
+  ["too-high", "en", /the page is higher than the window by/],
   ["cut-without-dots", "en", /"The deal so far" is cut at the side by \d+, without "…"/],
   ["lies-on", "en", /lies on/],
   ["lies-on-below-the-window", "en", /lies on/],
@@ -163,7 +164,7 @@ describe("the list", () => {
     assert.deepEqual([zoomsOf({}, { engine: "webkit" }), zoomsOf({}, { engine: "webkit", middle: false }), zoomsOf({}, { quick: true })], [[1, 2], [1], [1]]);
     assert.deepEqual([zoomsOf({ zooms: [1] }), zoomsOf({ zooms: [1] }, { engine: "webkit" })], [[1], [1]]);
     const only = (name) => PAGES[name].looks.filter((look) => look.zooms || look.free).map((look) => look.name);
-    assert.deepEqual([only("madadWeb"), only("madadAgreed")], [["cards in the strip", "cards in a column"], ["picture for a chat"]]);
+    assert.deepEqual([only("madadWeb"), only("madadAgreed"), only("madadFrame")], [["cards in the strip", "cards in a column"], ["picture for a chat"], ["small bar"]]);
   });
   it("puts the pictures of one look side by side, in the order of the languages", async () => {
     const out = await mkdtemp(join(tmpdir(), "madad-book-"));

@@ -90,7 +90,8 @@ export const PAGES = {
       { name: "after, only said", query: "moment=after&page=said" },
       { name: "after, reading", query: "moment=after&page=reading" },
       { name: "after, nothing", query: "moment=after&page=nothing" },
-      { name: "small bar", query: "board=small", sizes: ["1024"], whole: false, parts: true },
+      // The bar has a window of its own size, never one of 512.
+      { name: "small bar", query: "board=small", sizes: ["1024"], whole: false, parts: true, zooms: [1, 1.5] },
     ],
   },
   madadYes: {
