@@ -153,11 +153,11 @@ fn a_yes_by_hand_that_happened_without_the_relay_ends_its_read_back() {
     call.read_out("The website is 5,000 riyals.");
     let points = vec![known("ag-1", 1, topic("t-website"))];
     call.act(|deals, now| deals.goes_on(now, points));
-    assert!(call.state_now() == AgreedState::Draft && call.item("t-website").is_none());
+    // Nothing is open here any more: the app has the deal, and what was said before is history.
+    assert!(call.state_now() == AgreedState::None && call.item("t-website").is_none());
     assert_eq!(call.seen.keeps, ["ag-1"]);
-    // Nobody waits for a yes any more, and what was said before is history.
     call.them(YES);
-    assert!(call.state_now() == AgreedState::Draft && call.seen.cards.is_empty());
+    assert!(call.state_now() == AgreedState::None && call.seen.cards.is_empty());
     call.them("The website is 4,000 riyals.");
     let item = call.item("t-website").expect("the point");
     assert!(item.version == 1 && item.deal.is_none() && call.offer("t-website") == Some(4_000.0));
@@ -253,7 +253,7 @@ fn our_user_takes_out_a_point_that_was_agreed_before() {
 #[test]
 fn a_topic_of_the_call_is_never_taken_for_another_one_with_its_number() {
     let mut call = goes_on(vec![known("ag-1", 1, named("c-1", "Support"))]);
-    call.them("The video is 700 riyals.");
+    call.them("The video comes too.");
     let pick = call.deals.pick();
     let video = News::Said(Said {
         line_id: "them-1".to_string(),
