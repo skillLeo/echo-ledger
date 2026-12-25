@@ -47,7 +47,9 @@ export function timesOf(call, bytes) {
     if (data.line) row.line = data.line;
     if (type === 'line.words') row.words_at ??= at_ms;
     if (type === 'line.final') Object.assign(row, { final_at: at_ms, final: data.line });
-    if (type === 'line.settled') row.settled_at ??= at_ms;
+    if (type === 'line.settled' && row.settled_at === undefined) Object.assign(row, { settled_at: at_ms, changed: data.changed });
+    // The translation stands since the last time it stopped moving.
+    if (data.line) row.translated_at = data.line.translation?.state === 'settled' ? row.translated_at ?? at_ms : undefined;
     const red = Boolean(data.line?.facts?.some(({ state }) => ['checking', 'ask', 'unsure'].includes(state)));
     if (red !== Boolean(row.red)) {
       row.reds.push({ on: red, at: at_ms, type });
@@ -126,6 +128,39 @@ function cardsOf({ call, times: { messages, said }, file }) {
   return { faults: [...strange, ...faults], good: `${came.length} card, at ${seconds(first?.at_ms)} s, from the earlier call, and gone when they said the agreed price` };
 }
 
+/** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it. */
+export function everywhere({ call, bytes, report, server, folder, secrets, starts = 1, heard = [] }) {
+  const checks = [];
+  const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
+  const { errors, messages } = checkCall(bytes);
+  add('the messages follow the contract', errors.slice(0, 5).map(({ line, rule, text }) => `row ${line}: ${rule}: ${text}`), `${messages} messages`);
+  add('the recording is whole', Math.abs(report.recording_ms - call.duration_ms) > 100 ? [`${report.recording_ms} ms of ${call.duration_ms}`] : [], `${seconds(report.recording_ms)} s`);
+
+  const ledger = (useCase) => server.usage_ledger.filter((row) => row.use_case === useCase && row.capture_session_id === report.session);
+  const captions = ledger('live_captions');
+  const [billed_ms, streamed_ms] = [sumOf(captions, 'billed_ms'), sumOf(report.streams, 'streamed_ms')];
+  add('the money of the captions stands once', [
+    report.streams.length !== starts && `the streams started ${report.streams.length} times`,
+    captions.length !== report.streams.length && `${captions.length} rows for ${report.streams.length} starts`,
+    ...report.streams.filter(({ duplicate }) => duplicate.join() !== 'false,true').map(({ duplicate }) => `the server called the reports ${duplicate.join()}`),
+    billed_ms !== streamed_ms * 2 && `billed ${billed_ms} ms for two streams of ${streamed_ms} ms`,
+    !server.stt_grants.every((grant) => grant.reported_at) && 'a grant is still open',
+  ].filter(Boolean), `${billed_ms} ms, $${sumOf(captions, 'cost_usd').toFixed(4)}`);
+  add('the ledger names the engine', captions.filter(({ model }) => model !== 'stt-rt-v6').map(({ model }) => `it says ${model}`), 'stt-rt-v6');
+
+  const left = filesIn(join(folder, 'relay'));
+  add('the relay leaves nothing on the disk', left.map((path) => path.slice(folder.length + 1)), 'its folder is empty');
+
+  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again, ...Object.values(line.hears ?? {}).flat()]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule.text].filter(Boolean);
+  const logs = [...filesIn(join(folder, 'logs')), ...filesIn(join(folder, 'server/logs'))].map((path) => ({ path: path.slice(folder.length + 1), text: readFileSync(path, 'utf8') }));
+  const found = logs.flatMap(({ path, text }) => [
+    ...words.filter((word) => text.includes(word)).map((word) => `${path} has the words ${JSON.stringify(word)}`),
+    ...Object.entries(secrets).filter(([, secret]) => text.includes(secret)).map(([name]) => `${path} has the ${name} key`),
+  ]);
+  add('no word and no key in any log', found, `${logs.length} files, ${logs.reduce((sum, { text }) => sum + text.length, 0)} characters`);
+  return { checks, add, ledger };
+}
+
 /**
  * An agreement of the call, from their offer to the server: our user reads it back, they say yes, the green card comes, and
  * one version is saved with this call. `deal` says which lines did what.
@@ -193,13 +228,9 @@ function endOf({ line: { n, ends }, row }) {
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
   const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], happens = [], starts = 1 } = fault;
   const one_ear = [...by_one, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
-  const checks = [];
-  const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
   const times = timesOf(call, bytes);
+  const { checks, add, ledger } = everywhere({ call, bytes, report, server, folder, secrets, starts });
   const { said, rows } = times;
-
-  const { errors, messages } = checkCall(bytes);
-  add('the messages follow the contract', errors.slice(0, 5).map(({ line, rule, text }) => `row ${line}: ${rule}: ${text}`), `${messages} messages`);
 
   const faultsOfLines = said.flatMap(({ line, row }) => {
     if (!row) return lost.includes(line.n) ? [] : [`line ${line.n} is not there`];
@@ -295,20 +326,7 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   add('the sound of both sides is at the relay', [...strange, ...unheard, ...short, ...muted, ...(way ? [] : ['the app never said how its way to the relay ended'])], `lines ${clips.map(({ line, ms }) => `${line?.n} (${ms} ms)`).join(', ')} heard again`);
 
   if (!happens.length && !mutes.length) add('a line the relay could not hear again', way?.unheard ? [`${way.unheard} lines`] : [], 'none in this call');
-  add('the recording is whole', Math.abs(report.recording_ms - call.duration_ms) > 100 ? [`${report.recording_ms} ms of ${call.duration_ms}`] : [], `${seconds(report.recording_ms)} s`);
   add('it is the same as with all switched off', report.recording_differs, 'both sides and the upload, byte for byte');
-
-  const ledger = (useCase) => server.usage_ledger.filter((row) => row.use_case === useCase && row.capture_session_id === report.session);
-  const captions = ledger('live_captions');
-  const [billed_ms, streamed_ms] = [sumOf(captions, 'billed_ms'), sumOf(report.streams, 'streamed_ms')];
-  add('the money of the captions stands once', [
-    report.streams.length !== starts && `the streams started ${report.streams.length} times`,
-    captions.length !== report.streams.length && `${captions.length} rows for ${report.streams.length} starts`,
-    ...report.streams.filter(({ duplicate }) => duplicate.join() !== 'false,true').map(({ duplicate }) => `the server called the reports ${duplicate.join()}`),
-    billed_ms !== streamed_ms * 2 && `billed ${billed_ms} ms for two streams of ${streamed_ms} ms`,
-    !server.stt_grants.every((grant) => grant.reported_at) && 'a grant is still open',
-  ].filter(Boolean), `${billed_ms} ms, $${sumOf(captions, 'cost_usd').toFixed(4)}`);
-  add('the ledger names the engine', captions.filter(({ model }) => model !== 'stt-rt-v6').map(({ model }) => `it says ${model}`), 'stt-rt-v6');
   // The relay counts what its engines heard and the server books it; here it is counted once more, from what came to the company.
   const booked = sumOf(ledger('call_checks'), 'cost_usd') * 1_000_000;
   const counted = sumOf(server.madad_numbers, 'cost_micro_usd');
@@ -329,15 +347,5 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     sumOf(byModel, 'tries') !== questions && `${sumOf(byModel, 'tries')} tries for ${questions} questions`,
   ].filter(Boolean), `${server.madad_numbers.length} rows, ${tries} clips${questions ? ` and ${questions} questions` : ''}`);
 
-  const left = filesIn(join(folder, 'relay'));
-  add('the relay leaves nothing on the disk', left.map((path) => path.slice(folder.length + 1)), 'its folder is empty');
-
-  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again, ...Object.values(line.hears ?? {}).flat()]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule.text].filter(Boolean);
-  const logs = [...filesIn(join(folder, 'logs')), ...filesIn(join(folder, 'server/logs'))].map((path) => ({ path: path.slice(folder.length + 1), text: readFileSync(path, 'utf8') }));
-  const found = logs.flatMap(({ path, text }) => [
-    ...words.filter((word) => text.includes(word)).map((word) => `${path} has the words ${JSON.stringify(word)}`),
-    ...Object.entries(secrets).filter(([, secret]) => text.includes(secret)).map(([name]) => `${path} has the ${name} key`),
-  ]);
-  add('no word and no key in any log', found, `${logs.length} files, ${logs.reduce((sum, { text }) => sum + text.length, 0)} characters`);
   return { checks, times };
 }

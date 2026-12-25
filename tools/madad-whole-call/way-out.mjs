@@ -1,0 +1,217 @@
+// The one way out of a call with real companies. Everything of the run still asks 127.0.0.1; what stands in COMPANIES and was
+// let through goes on to that company, everything else to the pretend ones.
+//
+// The real keys live in the memory of this program and nowhere else: the server, its database, the relay and the app know
+// made-up ones, and each is changed for the real one on the way out. So no file and no log of a run can hold a real key.
+// Nobody in the run can name a host: the method and the whole path choose it from the list below. A redirect is not followed.
+
+import { createServer, request as askPlain } from 'node:http';
+import { Agent, request as askSafely } from 'node:https';
+import { randomBytes } from 'node:crypto';
+import { connect } from 'node:net';
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * Whom a run may ask, and for what. `usd_an_hour` is for the guard of the money only, and higher than what is paid:
+ * our server books 0.12 for a live stream (docs/API.md), and the row of AssemblyAI says 0.30 (web/resources/madad/engines.jsonl).
+ */
+export const COMPANIES = {
+  soniox: {
+    routes: {
+      'POST /v1/auth/temporary-api-key': { host: 'api.soniox.com', gives_key: true },
+      'GET /transcribe-websocket': { host: 'stt-rt.soniox.com', stream: true },
+    },
+    key: (key) => `Bearer ${key}`,
+    usd_an_hour: 0.25,
+  },
+  assemblyai: {
+    routes: { 'POST /v1/transcribe': { host: 'sync.assemblyai.com' } },
+    key: (key) => key,
+    usd_an_hour: 0.45,
+  },
+};
+
+/** 16-bit samples, 16,000 of them in a second, one channel: what both companies get. */
+const BYTES_PER_MS = 32;
+const LARGEST_BODY = 64 * 1024 * 1024;
+/** Those a program sets for its own connection. */
+const OWN_HEADERS = ['host', 'connection', 'authorization', 'content-length', 'transfer-encoding', 'expect'];
+const REFUSED = { 'content-type': 'application/json' };
+
+const bodyOf = async (request) => {
+  const parts = [];
+  let size = 0;
+  for await (const part of request) {
+    size += part.length;
+    if (size > LARGEST_BODY) throw new Error('too large');
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+};
+
+export class WayOut {
+  /** What went out: `{ company, route, status, began_ms, ms, audio_ms }`, without a word and without a key. */
+  asked = [];
+  #server = createServer((request, answer) => this.#ask(request, answer).catch((error) => this.#refuse(answer, 502, error.message)));
+  #sockets = new Set();
+  /** Connections stay open between two clips, as the relay's own do. */
+  #agent = new Agent({ keepAlive: true, timeout: 90_000 });
+  /** The real key of a stream, by the made-up one that the server and the app know. */
+  #streams = new Map();
+  #seen = new Set();
+
+  /**
+   * `keys` holds the real key of each company that is let through. `most_usd` is all that this way out may cost: nothing new
+   * goes out once it is reached, and a stream that runs then is closed. `ask` opens a request; tests give their own.
+   */
+  static async start({ keys, pretend, most_usd, ask = askSafely }) {
+    const unknown = Object.keys(keys).filter((name) => !Object.hasOwn(COMPANIES, name));
+    if (unknown.length) throw new Error(`no way out to ${unknown.join(', ')}; there is one to ${Object.keys(COMPANIES).join(', ')}`);
+    if (!(most_usd > 0)) throw new Error('say how much the run may cost');
+    const way = new WayOut();
+    Object.assign(way, { keys, pretend, most_usd, ask });
+    for (const key of Object.values(keys)) way.#seen.add(key);
+    way.#server.on('upgrade', (request, socket, head) => way.#stream(request, socket, head)).on('connection', (socket) => {
+      way.#sockets.add(socket.once('close', () => way.#sockets.delete(socket)));
+    });
+    await new Promise((ready, failed) => way.#server.once('error', failed).listen(0, '127.0.0.1', ready));
+    way.port = way.#server.address().port;
+    return way;
+  }
+
+  /** What has gone out so far costs at most this. */
+  usd() {
+    return this.asked.reduce((sum, { company, audio_ms }) => sum + (audio_ms / HOUR_MS) * COMPANIES[company].usd_an_hour, 0);
+  }
+
+  /** Every real key that this program has held, to look for them in what the run left. */
+  secrets() {
+    return [...this.#seen];
+  }
+
+  /** Where a request goes; undefined when it goes to the pretend companies. */
+  #placeOf({ method, url }) {
+    const route = `${method} ${url.split('?')[0]}`;
+    const company = Object.keys(this.keys).find((name) => Object.hasOwn(COMPANIES[name].routes, route));
+    return company && { company, route, ...COMPANIES[company].routes[route] };
+  }
+
+  #refuse(answer, status, why) {
+    if (answer.headersSent) return answer.destroy();
+    answer.writeHead(status, REFUSED).end(JSON.stringify({ error: `the way out: ${why}` }));
+  }
+
+  #headersFor(place, headers, key) {
+    const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => !OWN_HEADERS.includes(name)));
+    return { ...kept, host: place.host, authorization: COMPANIES[place.company].key(key) };
+  }
+
+  /** A row of `asked`, and what is left to do when its answer is there. */
+  #note({ company, route }) {
+    const row = { company, route, status: 0, began_ms: Date.now(), ms: 0, audio_ms: 0 };
+    this.asked.push(row);
+    return { row, ended: (status) => Object.assign(row, { status, ms: Date.now() - row.began_ms }) };
+  }
+
+  async #ask(request, answer) {
+    const place = this.#placeOf(request);
+    const body = await bodyOf(request);
+    if (!place) return this.#pretend(request, body, answer);
+    if (place.stream) return this.#refuse(answer, 426, 'this address is a stream');
+    if (this.usd() >= this.most_usd) return this.#refuse(answer, 402, `the ${this.most_usd} dollars of this run are used up`);
+
+    const { row, ended } = this.#note(place);
+    // The sound in a form is nearly all of it, so this counts a little too much.
+    if (!place.gives_key) row.audio_ms = Math.ceil(body.length / BYTES_PER_MS);
+    const options = { agent: this.#agent, rejectUnauthorized: true, host: place.host, port: 443, method: request.method, path: request.url, headers: { ...this.#headersFor(place, request.headers, this.keys[place.company]), 'content-length': body.length } };
+    const came = await new Promise((ready, failed) => this.ask(options, ready).once('error', () => failed(new Error(`${place.host} did not answer`))).end(body));
+    const said = await bodyOf(came);
+    ended(came.statusCode);
+    if (came.statusCode >= 300 && came.statusCode < 400) return this.#refuse(answer, 502, `${place.host} sends somewhere else, and nobody goes there`);
+    const headers = Object.fromEntries(['content-type', 'retry-after'].filter((name) => came.headers[name]).map((name) => [name, came.headers[name]]));
+    answer.writeHead(came.statusCode, headers).end(place.gives_key && came.statusCode < 300 ? this.#withoutKey(said) : said);
+  }
+
+  /** The answer with a made-up key in the place of the real one, which opens one stream and is kept here. */
+  #withoutKey(said) {
+    const given = JSON.parse(said.toString('utf8'));
+    const [real, made_up] = [given.api_key, `pretend-stream-${randomBytes(18).toString('hex')}`];
+    if (typeof real !== 'string' || !real) throw new Error('an answer without a key');
+    this.#seen.add(real);
+    this.#streams.set(made_up, real);
+    return JSON.stringify({ ...given, api_key: made_up });
+  }
+
+  #pretend(request, body, answer) {
+    return new Promise((done, failed) => {
+      const headers = { ...request.headers, host: `127.0.0.1:${this.pretend}`, 'content-length': body.length };
+      delete headers['transfer-encoding'];
+      const on = askPlain({ host: '127.0.0.1', port: this.pretend, method: request.method, path: request.url, headers }, (came) => {
+        answer.writeHead(came.statusCode, came.headers);
+        came.pipe(answer);
+        came.once('end', done).once('error', failed);
+      });
+      on.once('error', failed).end(body);
+    });
+  }
+
+  /** A stream: its first request with the real key, and from then on every byte as it is, both ways. */
+  #stream(request, socket, head) {
+    socket.on('error', () => {});
+    const place = this.#placeOf(request);
+    const no = (status, why) => socket.end(`HTTP/1.1 ${status}\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\nthe way out: ${why}`);
+    if (!place) return this.#pretendStream(request, socket, head);
+    if (!place.stream) return no('400 Bad Request', 'this address is no stream');
+    if (this.usd() >= this.most_usd) return no('402 Payment Required', `the ${this.most_usd} dollars of this run are used up`);
+    const made_up = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1];
+    const key = this.#streams.get(made_up);
+    if (!key) return no('401 Unauthorized', 'nobody gave this key');
+
+    const { row, ended } = this.#note(place);
+    const headers = { ...this.#headersFor(place, request.headers, key), connection: 'Upgrade', upgrade: 'websocket' };
+    const out = this.ask({ agent: false, rejectUnauthorized: true, host: place.host, port: 443, method: 'GET', path: request.url, headers });
+    out.once('error', () => { ended(502); no('502 Bad Gateway', `${place.host} did not answer`); });
+    out.once('response', (came) => { came.resume(); ended(came.statusCode); no(`${came.statusCode} ${came.statusMessage}`, `${place.host} said no`); });
+    out.once('upgrade', (came, far, first) => {
+      row.status = 101;
+      const lines = Object.entries(came.headers).map(([name, value]) => `${name}: ${value}`);
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\n${lines.join('\r\n')}\r\n\r\n`);
+      this.#sockets.add(far);
+      for (const one of [socket, far]) one.setNoDelay?.(true);
+      far.on('error', () => {}).once('close', () => { this.#sockets.delete(far); ended(101); socket.destroy(); });
+      socket.once('close', () => far.destroy());
+      socket.on('data', (bytes) => {
+        row.audio_ms += bytes.length / BYTES_PER_MS;
+        if (this.usd() >= this.most_usd) far.destroy();
+      });
+      if (first.length) socket.write(first);
+      if (head.length) far.write(head);
+      far.pipe(socket);
+      socket.pipe(far);
+    });
+    out.end();
+  }
+
+  #pretendStream(request, socket, head) {
+    const on = connect(this.pretend, '127.0.0.1', () => {
+      const lines = [];
+      for (let i = 0; i < request.rawHeaders.length; i += 2) {
+        const [name, value] = request.rawHeaders.slice(i, i + 2);
+        lines.push(`${name}: ${/^host$/i.test(name) ? `127.0.0.1:${this.pretend}` : value}`);
+      }
+      on.write(`${request.method} ${request.url} HTTP/1.1\r\n${lines.join('\r\n')}\r\n\r\n`);
+      if (head.length) on.write(head);
+      on.pipe(socket);
+      socket.pipe(on);
+    });
+    on.on('error', () => socket.destroy()).once('close', () => socket.destroy());
+    socket.once('close', () => on.destroy());
+  }
+
+  close() {
+    for (const socket of this.#sockets) socket.destroy();
+    this.#agent.destroy();
+    return new Promise((closed) => this.#server.close(closed));
+  }
+}

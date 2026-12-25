@@ -6,7 +6,7 @@ declare(strict_types=1);
 | Makes the database of a pretend call: one person on the Pro plan with a paired computer, a project with its names, every
 | switch a translated and checked call needs, and the keys. Reads a JSON object on standard input ({"relay_secret", "project",
 | "names", "ears", "file"}) and prints one: what the app knows after it was paired. With a "file" the checks are open too, and the
-| project knows what an earlier call agreed on. All of it is invented.
+| project knows what an earlier call agreed on. "ears" are the engines that hear a line again. All of it is invented.
 */
 
 use App\Enums\SessionStatus;
@@ -62,12 +62,18 @@ foreach (['gt_captions', 'md_window', 'md_ear2', 'gt_doubt', 'md_check', 'md_agr
 
 app(CredentialVault::class)->put('soniox', 'api_key', 'pretend-soniox-account-key');
 $companies = app(EngineKeys::class);
-$companies->saveKey('groq', 'pretend-groq-key-for-calls', null);
-$companies->saveKey('azure_mai', 'pretend-azure-key-for-calls', null);
-$companies->savePlace('azure_mai', 'westeurope', null);
-$companies->saveKey('openai', 'pretend-openai-key-for-calls', null);
+$engines = app(Engines::class);
+if (in_array('assemblyai-sync', $asked['ears'], true)) {
+    $companies->saveKey('assemblyai', 'pretend-assemblyai-key-for-calls', null);
+    $engines->setTrainingOff('assemblyai', today()->toDateString(), $user->id);
+} else {
+    $companies->saveKey('groq', 'pretend-groq-key-for-calls', null);
+    $companies->saveKey('azure_mai', 'pretend-azure-key-for-calls', null);
+    $companies->savePlace('azure_mai', 'westeurope', null);
+    $companies->saveKey('openai', 'pretend-openai-key-for-calls', null);
+}
 foreach ($asked['ears'] as $engine) {
-    app(Engines::class)->set($engine, true, 4_000, $user->id);
+    $engines->set($engine, true, 4_000, $user->id);
 }
 app(CallSwitch::class)->set(true, $user->id);
 app(SettingsRepository::class)->set('relay.url', RELAY_HOST);
@@ -82,7 +88,7 @@ $project->keyterms()->createMany(array_map(static fn (string $name): array => ['
 $file = $asked['file'] ?? null;
 if ($file !== null) {
     $companies->saveKey('anthropic', 'pretend-anthropic-key-for-calls', null);
-    app(Engines::class)->set('claude-haiku-5-5', true, 1_200, $user->id);
+    $engines->set('claude-haiku-5-5', true, 1_200, $user->id);
     app(AiSteps::class)->set('first_look', true, 1_200, 1_000, 15, $user->id);
 
     // A call of three weeks ago, in which both sides said yes to a price, and the person said "Right" to it later.

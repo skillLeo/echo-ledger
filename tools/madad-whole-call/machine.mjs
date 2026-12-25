@@ -1,9 +1,11 @@
 // The parts of a whole call as programs on this machine: the server on SQLite, the relay, and the pretend companies. Each
-// writes what it says into a file of the run's folder, and none of them knows an address that is not 127.0.0.1.
+// writes what it says into a file of the run's folder, and none of them knows an address that is not 127.0.0.1. In a run
+// with real companies way-out.mjs stands in front of the pretend ones, and is the only one that leaves this machine.
 
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as askPlain } from 'node:http';
 import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -11,13 +13,19 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
 import { answersOf, tapeOf } from './call.mjs';
+import { WayOut } from './way-out.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const ROOT = join(HERE, '../..');
 const RELAY = join(HERE, 'relay');
+const RELAY_BUILT = join(process.env.CARGO_TARGET_DIR ?? join(RELAY, 'target'), 'debug/madad-whole-call-relay');
 const APP = join(ROOT, 'desktop/src-tauri');
 const APP_TEST = 'madad_whole_call';
 const CARGO = process.env.CARGO ?? 'cargo';
+/** The only engine that hears a line again in a run with AssemblyAI, and how long a line waits for it, as for the others. */
+const REAL_EAR2 = 'assemblyai-sync';
+const REAL_ROW = `[ears.engines."${REAL_EAR2}"]\npatience_ms = 900\n`;
+
 /** A program that follows this setting reaches nobody but this machine: there is no proxy. */
 const NOBODY_ELSE = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' };
 
@@ -113,14 +121,26 @@ class Cable {
   }
 }
 
+/** The relay's settings with REAL_EAR2 as the only engine for every language. */
+function onlyBy(settings) {
+  const [before, row, after] = settings.split(/^(\[ears\.row\]\n(?:.+\n)+)/m);
+  if (!row || !after) throw new Error('the relay has no row of second ears');
+  return before + row.replace(/^("?[a-z+]+"?) = \[.*\]$/gm, `$1 = ["${REAL_EAR2}"]`) + REAL_ROW + after;
+}
+
 export class Machine {
   #programs = new Map();
   #cables = [];
   #serverEnv;
 
-  constructor(folder, call) {
+  /**
+   * `real` lets a run out to real companies: `{ keys, most_usd, practice }`, as WayOut takes them. A practice goes the same
+   * way, and pretend companies stand at its end.
+   */
+  constructor(folder, call, real) {
     this.folder = folder;
     this.call = call;
+    this.real = real;
     for (const name of ['logs', 'relay', 'home', 'server/app', 'server/logs', 'server/framework/cache/data', 'server/framework/views', 'server/framework/sessions']) {
       mkdirSync(join(folder, name), { recursive: true });
     }
@@ -151,15 +171,26 @@ export class Machine {
 
   async start() {
     const { call, folder } = this;
-    this.companies = await PretendEngines.start({ port: 0, answers: answersOf(call) });
-    this.ports = { server: await freePort(), relay: await freePort(), companies: this.companies.port };
+    // Voices have no answer that is known before: what a pretend company is asked about them, it does not know.
+    const answers = call.tapes ? [] : answersOf(call);
+    this.companies = await PretendEngines.start({ port: 0, answers: this.real ? [] : answers });
+    if (this.real) this.way = await this.#wayOut(answers);
+    this.ports = { server: await freePort(), relay: await freePort(), companies: (this.way ?? this.companies).port };
     this.secrets = { relay: `pretend-${randomBytes(24).toString('hex')}` };
     await this.#startServer();
     await this.#startRelay();
     this.toRelay = await Cable.to(this.ports.relay);
     this.toSoniox = await Cable.to(this.ports.companies);
     this.#cables = [this.toRelay, this.toSoniox];
-    for (const side of ['me', 'them']) writeFileSync(join(folder, `${side}.pcm`), tapeOf(call, side));
+    for (const side of ['me', 'them']) writeFileSync(join(folder, `${side}.pcm`), call.tapes?.[side] ?? tapeOf(call, side));
+  }
+
+  async #wayOut(answers) {
+    const { keys, most_usd, practice } = this.real;
+    if (practice) this.far = await PretendEngines.start({ port: 0, answers });
+    const host = `127.0.0.1:${this.far?.port}`;
+    const ask = practice && ((options, came) => askPlain({ ...options, agent: false, host: '127.0.0.1', port: this.far.port, headers: { ...options.headers, host } }, came));
+    return WayOut.start({ keys, most_usd, pretend: this.companies.port, ...(ask && { ask }) });
   }
 
   async #startServer() {
@@ -172,10 +203,10 @@ export class Machine {
       APP_ENV: 'production', APP_DEBUG: 'false', APP_URL: `http://127.0.0.1:${ports.server}`, APP_KEY: `base64:${randomBytes(32).toString('base64')}`,
       ...Object.fromEntries(['CONFIG', 'ROUTES', 'EVENTS', 'SERVICES', 'PACKAGES'].map((name) => [`APP_${name}_CACHE`, join(storage, `${name.toLowerCase()}.php`)])),
       LOG_CHANNEL: 'single', LOG_LEVEL: 'debug', DB_CONNECTION: 'sqlite', DB_DATABASE: database, CACHE_STORE: 'file', SESSION_DRIVER: 'array',
-      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true',
+      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(this.real && { MADAD_REAL: '1' }),
     };
     const names = call.names.map(({ forms }) => forms[0]);
-    this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: call.ears, file: call.file ?? null });
+    this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? [REAL_EAR2] : call.ears, file: call.file ?? null });
     this.secrets.token = this.paired.token;
     // One request after another: two at once that read and then write are refused by SQLite, however long they may wait.
     // The real database lets them wait, which web/tests on MariaDB prove.
@@ -204,10 +235,11 @@ export class Machine {
     const { folder, ports } = this;
     const config = join(folder, 'relay.toml');
     const [before, calls] = readFileSync(join(ROOT, 'services/assist-relay/config/relay.toml'), 'utf8').split(/(?=^\[calls\]$)/m);
-    writeFileSync(config, before + calls.replace(/^enabled = false$/m, 'enabled = true'));
+    const settings = before + calls.replace(/^enabled = false$/m, 'enabled = true');
+    writeFileSync(config, this.real ? onlyBy(settings) : settings);
     // Everything it could write to is one folder, so what it leaves on a disk is all in there.
     const disk = join(folder, 'relay');
-    this.#start('relay', join(RELAY, 'target/debug/madad-whole-call-relay'), [], {
+    this.#start('relay', RELAY_BUILT, [], {
       cwd: disk,
       env: {
         HOME: disk, TMPDIR: disk, RELAY_BIND: `127.0.0.1:${ports.relay}`, RELAY_CONFIG: config, RELAY_SECRET: this.secrets.relay, RELAY_PROVIDERS: 'mock',
@@ -302,6 +334,7 @@ export class Machine {
     }
     await Promise.all([...this.#programs.keys()].map((name) => this.#stop(name)));
     await Promise.all(this.#cables.map((cable) => cable.close()));
-    await this.companies?.close();
+    await this.way?.close();
+    await Promise.all([this.companies?.close(), this.far?.close()]);
   }
 }
