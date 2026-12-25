@@ -738,6 +738,9 @@ describe("a push tests only the Madad crates it changes, several on one machine 
     expect(outside.size, "still found").toBeGreaterThan(2);
     const listed = [...script.matchAll(/ ((?:docs|tools|web|desktop)\/[\w./-]+)/g)].map((found) => found[1]);
     for (const path of outside) expect(listed.some((one) => path === one || path.startsWith(`${one}/`)), path).toBe(true);
+    // And a push that changes nothing else starts the workflow.
+    const starts = [...read("workflows/madad-crates.yml").matchAll(/\n {6}- '([^']+)'/g)].map((found) => found[1]);
+    for (const path of listed) expect(starts.includes(path) || starts.includes(`${path}/**`), `${path} starts it`).toBe(true);
   });
 
   it("the workflow asks that script, and all of them run on madad/main, a joined branch and by hand", () => {
@@ -748,6 +751,35 @@ describe("a push tests only the Madad crates it changes, several on one machine 
     const cargo = steps(crates).filter((step) => /\bcargo (test|clippy) /.test(step.text) && step.name !== "Ten thousand random runs");
     expect(cargo).toHaveLength(4);
     for (const step of cargo) expect(step.text, step.name).toContain("run: bash .github/scripts/each-crate.sh ");
+  });
+});
+
+describe("a test that never ends gives its machine back after minutes and is named (CI-HANG)", () => {
+  // One test of the core waited for ever on 25 Dec 2026: every run held a machine for the job's 45 minutes, and the builds
+  // for Mac and Windows had no limit but GitHub's six hours.
+  const minutes = (text: string) => Number(text.match(/^\s*timeout-minutes: (\d+)$/m)?.[1] ?? Infinity);
+  const step = (workflow: string, name: string) => steps(read(`workflows/${workflow}`)).find((one) => one.name.startsWith(name))!;
+
+  it("the core's tests have a limit of their own, without the compiling, and so have the two builds", () => {
+    const names = steps(read("workflows/desktop-tests.yml")).map((one) => one.name);
+    expect(names.indexOf("Compile its tests")).toBe(names.findIndex((name) => name.startsWith("Its tests")) - 1);
+    expect(minutes(step("desktop-tests.yml", "Its tests").text)).toBeLessThanOrEqual(15);
+    for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
+      expect(minutes(step(name, "Rust tests and clippy").text), name).toBeLessThanOrEqual(45);
+      const build = read(`workflows/${name}`).split("\n  build:\n")[1].split("\n    steps:\n")[0];
+      expect(minutes(build), name).toBeLessThanOrEqual(150);
+    }
+  });
+
+  it.runIf(process.platform !== "win32")("a test without a result is named with the failed ones", () => {
+    const { text } = step("desktop-tests.yml", "Name its failing tests");
+    const script = text.slice(text.indexOf("        run: |\n") + "        run: |\n".length).split("\n\n")[0].replace(/^ {10}/gm, "");
+    const dir = scratch("ci-hang-");
+    const log = ["test quick::one ... ok", "test slow::one has been running for over 60 seconds", "test hangs::one has been running for over 60 seconds", "test slow::one ... ok", "test red::one ... FAILED"];
+    writeFileSync(join(dir, "core.log"), `${log.join("\n")}\n`);
+    const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout.trim().split("\n")).toEqual(["RUST red::one", "RUST hangs::one"]);
   });
 });
 
