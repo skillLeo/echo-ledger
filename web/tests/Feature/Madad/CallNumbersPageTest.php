@@ -39,7 +39,7 @@ it('shows each language alone: engines, right, wrong, tries, seconds and money',
     $html = Livewire::actingAs($this->admin)->test(CallNumbersPage::class)->assertOk()->html();
 
     expect(numbersOf($html, 'ur'))->toContain('MAI-Transcribe-2.5 Second ear 297 3 20 99.0% of 300: 97.1 to 99.8% not proven yet 310 50% 90% 97% 10 7 too late 3 key refused 95% of 200 1.5 h $0.5400')
-        ->toContain('Wrong without a mark 1 of 350')->toContain('not proven yet Shown clear 310')->toContain('6 red, 2 asked')->toContain('Red lines gone within 6 s 90% 9 of 10')->toContain('Speech 30 min')
+        ->toContain('Wrong without a mark 1 of 350 95% sure: at most 1.35%, not proven yet Shown clear 310')->toContain('6 red, 2 asked')->toContain('Red lines gone in 6 s 90% 9 of 10')->toContain('Speech 30 min')
         ->and(numbersOf($html, 'ar-AE'))->toContain('299 0 0 100.0% of 299: 98.8 to 100.0% 310')->not->toContain('Wrong without a mark')
         // The live ear first; nobody could tell, so there is no percentage.
         ->toMatch('/Soniox v6, live Live words 0 0 4 — 0 .*MAI-Transcribe-2.5/')

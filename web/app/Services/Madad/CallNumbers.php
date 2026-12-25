@@ -187,13 +187,13 @@ final class CallNumbers
     /**
      * The percentage that was right, of how many, its 95% range, and whether that proves at most 1 in 100 wrong.
      *
-     * @return array{of: int, percent: float|null, range: array{float, float}|null, proven: bool}
+     * @return array{of: int, percent: float|null, range: array{float, float}|null, most_wrong: float|null, proven: bool}
      */
     private static function share(int $right, int $wrong): array
     {
         $of = $right + $wrong;
 
-        return ['of' => $of, 'percent' => $of > 0 ? 100 * $right / $of : null, 'range' => ExactShare::range($right, $of), 'proven' => ExactShare::proven($wrong, $of)];
+        return ['of' => $of, 'percent' => $of > 0 ? 100 * $right / $of : null, 'range' => ExactShare::range($right, $of), 'most_wrong' => ExactShare::mostWrong($wrong, $of), 'proven' => ExactShare::proven($wrong, $of)];
     }
 
     /** `checks/{call}/{part}`: the `/` keeps the apps from claiming one, and the same part cannot be booked twice. */

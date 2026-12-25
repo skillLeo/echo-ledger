@@ -37,6 +37,16 @@ final class ExactShare
         return $all > 0 && $wrong < $all && self::atMost($wrong, $all, self::MOST_WRONG) <= 0.05;
     }
 
+    /** The highest percentage that may be wrong, 95% sure, when [$wrong] of [$all] were: at most 1 exactly when it is proven. */
+    public static function mostWrong(int $wrong, int $all): ?float
+    {
+        return match (true) {
+            $all < 1 || $wrong < 0 || $wrong > $all => null,
+            $wrong === $all => 100.0,
+            default => 100 * self::where(static fn (float $p): bool => self::atMost($wrong, $all, $p) <= 0.05),
+        };
+    }
+
     /** How likely [$k] or more of [$n] are, when each is with probability [$p]. */
     private static function atLeast(int $k, int $n, float $p): float
     {

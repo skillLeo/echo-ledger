@@ -282,9 +282,11 @@ it('works out the exact 95% range, as the test bench does', function (int $right
 })->with([[297, 300, 97.1, 99.8], [300, 300, 98.8, 100.0], [95, 100, 88.7, 98.4], [792, 800, 98.0, 99.6], [12, 34, 19.7, 53.5], [0, 20, 0.0, 16.8], [1, 1, 2.5, 100.0]]);
 
 it('calls a count proven only when 95% sure that at most 1 in 100 is wrong', function (int $wrong, int $from): void {
-    expect(ExactShare::proven($wrong, $from))->toBeTrue()->and(ExactShare::proven($wrong, $from - 1))->toBeFalse();
+    expect(ExactShare::proven($wrong, $from))->toBeTrue()->and(ExactShare::proven($wrong, $from - 1))->toBeFalse()
+        // The page's "at most" and the gate say the same on both sides of the line.
+        ->and(ExactShare::mostWrong($wrong, $from))->toBeLessThanOrEqual(1.0)->toBeGreaterThan(0.98)->and(ExactShare::mostWrong($wrong, $from - 1))->toBeGreaterThan(1.0);
 })->with([[0, 299], [1, 473], [2, 628], [3, 773], [4, 913]]);
 
 it('proves nothing with nothing', function (): void {
-    expect(ExactShare::range(0, 0))->toBeNull()->and(ExactShare::proven(0, 0))->toBeFalse()->and(ExactShare::proven(5, 5))->toBeFalse()->and(ExactShare::proven(1, 350))->toBeFalse();
+    expect(ExactShare::range(0, 0))->toBeNull()->and(ExactShare::mostWrong(0, 0))->toBeNull()->and(ExactShare::mostWrong(5, 5))->toBe(100.0)->and(ExactShare::proven(0, 0))->toBeFalse()->and(ExactShare::proven(5, 5))->toBeFalse()->and(ExactShare::proven(1, 350))->toBeFalse();
 });

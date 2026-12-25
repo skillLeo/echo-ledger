@@ -1,7 +1,7 @@
 {{-- How well calls are heard, one week (App\Filament\Admin\Pages\CallNumbersPage). Counts only; never a line for all languages. --}}
 @php
-    $head = 'padding:.5rem .75rem;text-align:right;white-space:nowrap';
-    $cell = 'padding:.5rem .75rem;border-top:1px solid color-mix(in oklab, currentColor 11%, transparent);vertical-align:top;';
+    $head = 'padding:.5rem .625rem;text-align:right;vertical-align:bottom';
+    $cell = 'padding:.5rem .625rem;border-top:1px solid color-mix(in oklab, currentColor 11%, transparent);vertical-align:top;';
     $num = $cell.'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;';
     $muted = 'display:block;font-size:.75rem;color:var(--text-muted)';
     $n = fn (int $v): string => number_format($v);
@@ -20,14 +20,14 @@
         <x-filament::section :heading="$l['name']" data-language="{{ $l['language'] }}">
             @if ($l['screen'] !== null)
                 @php($s = $l['screen'])
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:1rem;margin-bottom:1.25rem" data-screen>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:1rem;margin-bottom:1.25rem" data-screen>
                     @foreach ([
                         ['Wrong without a mark', $s['checked'] > 0 ? $n($s['wrong']).' of '.$n($s['checked']) : '—', $s['checked'] === 0 ? 'nobody knows yet: no clear fact was checked later'
-                            : number_format(100 - $s['share']['range'][1], 1).' to '.number_format(100 - $s['share']['range'][0], 1).'% · '.($s['share']['proven'] ? 'proven: at most 1 in 100' : 'not proven yet')],
+                            : '95% sure: at most '.number_format(ceil(round(100 * $s['share']['most_wrong'], 6)) / 100, 2).'%, '.($s['share']['proven'] ? 'proven' : 'not proven yet')],
                         ['Shown clear', $n($s['clear']), 'key facts'],
                         ['With a red line or a question', $n($s['marked'] + $s['question']), $n($s['marked']).' red, '.$n($s['question']).' asked'],
                         ['Not checked', $n($s['unchecked']), 'key facts'],
-                        ['Red lines gone within 6 s', $of($s['red_gone'], $s['red_lines']), $n($s['red_gone']).' of '.$n($s['red_lines'])],
+                        ['Red lines gone in 6 s', $of($s['red_gone'], $s['red_lines']), $n($s['red_gone']).' of '.$n($s['red_lines'])],
                         ['Speech', $n((int) round($s['minutes'])).' min', 'heard in this language'],
                     ] as [$label, $value, $hint])
                         <div>
@@ -40,8 +40,8 @@
             @endif
             @if ($l['lines'] !== [])
                 <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ $l['name'] }}: engines"><table style="width:100%;font-size:.875rem;border-collapse:collapse">
-                    <thead><tr><th scope="col" style="padding:.5rem .75rem;text-align:left">Engine</th>
-                        @foreach (['Right', 'Wrong', 'Could not tell', 'Right of those told', 'Tries', 'In 1.2 s', 'In 2.5 s', 'In 6 s', 'No answer', 'Same after the call', 'Sound', 'Money'] as $label)
+                    <thead><tr><th scope="col" style="padding:.5rem .625rem;text-align:left;vertical-align:bottom">Engine</th>
+                        @foreach (['Right', 'Wrong', 'Could not tell', 'Right of those told', 'Tries', 'In 1.2, 2.5, 6 s', 'No answer', 'Same after the call', 'Sound', 'Money'] as $label)
                             <th scope="col" style="{{ $head }}">{{ $label }}</th>
                         @endforeach
                     </tr></thead>
@@ -62,9 +62,7 @@
                                 @endif
                             </td>
                             <td style="{{ $num }}">{{ $n($line['tries']) }}</td>
-                            @foreach ($line['within'] as $answers)
-                                <td style="{{ $num }}">{{ $of($answers, $line['tries']) }}</td>
-                            @endforeach
+                            <td style="{{ $num }}">{{ implode(' ', array_map(fn (int $answers): string => $of($answers, $line['tries']), $line['within'])) }}</td>
                             <td style="{{ $num }}">{{ $n(array_sum($line['silent'])) }}
                                 @foreach ($line['silent'] as $reason => $count)
                                     <span style="{{ $muted }}">{{ $n($count) }} {{ $reasons[$reason] }}</span>
