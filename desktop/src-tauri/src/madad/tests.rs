@@ -135,7 +135,17 @@ fn nothing_starts_while_the_switch_is_off() {
             && !statement.contains("fn follow_flag(")
     });
     let files: Vec<&str> = asked.iter().map(|(file, _)| file.as_str()).collect();
-    assert_eq!(files, ["lib.rs", "madad/mod.rs", "ui_flags.rs"]);
+    // The made-up call of the test app asks as everybody does. Only its own beginning lets the worker start without the
+    // switch, and that begins in one place, the call window's test, for which the app that people get has no word.
+    assert_eq!(files, ["lib.rs", "madad/mod.rs", "smoke/stands.rs", "ui_flags.rs"]);
+    let begins = |words: &str| {
+        let mut files: Vec<String> = statements_with(words).into_iter().map(|(file, _)| file).collect();
+        files.dedup();
+        files
+    };
+    assert_eq!(begins("begin_made_up_call("), ["smoke.rs", "smoke/stands.rs"]);
+    assert_eq!(begins("SINCE.get_or_init("), ["smoke/stands.rs"]);
+    assert!(!crate::smoke::stands::made_up_call_runs());
     for (file, statement) in &asked {
         assert!(
             statement.contains(".is_on(") && statement.contains("FLAG)"),
