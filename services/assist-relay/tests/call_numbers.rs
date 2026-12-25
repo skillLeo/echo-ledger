@@ -23,7 +23,7 @@ use tokio::time::sleep;
 use stage::{AGAIN, App, CALL, EAR2, Relay, fails, relay, says};
 
 const FOUR: &str = "We can deliver 4000 pieces in March.";
-const EIGHT: &str = "We can deliver 8000 pieces in March.";
+const SIX: &str = "We can deliver 6000 pieces in March.";
 const ARABIC: &str = "سندفع 4000 درهم في مارس.";
 const SECRET: &str = "an-invented-secret-of-the-tests";
 
@@ -160,8 +160,8 @@ fn is_taken(part: &Value) {
 #[tokio::test(start_paused = true)]
 async fn everything_that_left_is_in_the_numbers_and_so_is_who_was_right() {
     let relay = relay();
-    relay.stage.does("mai-2.5", says(300, EIGHT));
-    relay.stage.does("gpt-transcribe", says(1_300, EIGHT));
+    relay.stage.does("mai-2.5", says(300, SIX));
+    relay.stage.does("gpt-transcribe", says(1_300, SIX));
     let mut app = App::new(&relay, AGAIN).await;
     app.line(FOUR, "en", "").await;
     app.pass(8_000).await;
@@ -181,7 +181,7 @@ async fn everything_that_left_is_in_the_numbers_and_so_is_who_was_right() {
     assert!(parts.iter().all(|part| part["call"] == CALL));
     assert!(rows(&parts).iter().all(|row| row["language"] == "en"));
 
-    // The live engine heard 4,000, everybody else 8,000.
+    // The live engine heard 4,000, everybody else 6,000.
     let told = |engine, job| ["right", "wrong"].map(|name| of(&parts, engine, job, name));
     assert_eq!(told("soniox-rt-v6", "ear1"), [0, 1]);
     assert_eq!(told("mai-2.5", "ear2"), [1, 0]);
@@ -208,7 +208,7 @@ async fn everything_that_left_is_in_the_numbers_and_so_is_who_was_right() {
 #[tokio::test(start_paused = true)]
 async fn a_judge_and_what_ends_in_a_question_are_counted_too() {
     let relay = relay();
-    relay.stage.does("mai-2.5", says(300, EIGHT));
+    relay.stage.does("mai-2.5", says(300, SIX));
     let other = "We can deliver 80 pieces in March.";
     relay.stage.does("gpt-transcribe", says(300, other));
     relay.stage.judge_says(200, stage::Says::CannotTell);

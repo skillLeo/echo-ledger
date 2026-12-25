@@ -14,11 +14,11 @@ use stage::{AGAIN, App, CALL, EAR2, RECORD, Relay, Says, fails, relay, relay_wit
 /// The live engine heard this in every test, unless it says something else.
 const FOUR: &str = "We can deliver 4000 pieces in March.";
 /// Neither of them sounds like another number, so one vote more is enough.
-const EIGHT: &str = "We can deliver 8000 pieces in March.";
+const SIX: &str = "We can deliver 6000 pieces in March.";
 /// A number that is put in place of another one has its comma.
-const NOW_EIGHT: &str = "We can deliver 8,000 pieces in March.";
+const NOW_SIX: &str = "We can deliver 6,000 pieces in March.";
 /// As long as a question is open, both readings stand in the line.
-const FOUR_OR_EIGHT: &str = "We can deliver 4,000 or 8,000? pieces in March.";
+const FOUR_OR_SIX: &str = "We can deliver 4,000 or 6,000? pieces in March.";
 const FIFTEEN: &str = "I can pay fifteen percent first.";
 const FIFTY: &str = "I can pay fifty percent first.";
 const FIFTEEN_OR_FIFTY: &str = "I can pay 15% or 50%? first.";
@@ -50,11 +50,11 @@ fn changes(app: &App) -> usize {
     texts.windows(2).filter(|two| two[0] != two[1]).count()
 }
 
-/// Ear 1 heard 4,000 and ear 2 heard 8,000. What the listens after that hear: ear 2 again, and another company.
+/// Ear 1 heard 4,000 and ear 2 heard 6,000. What the listens after that hear: ear 2 again, and another company.
 fn two_heard(relay: &Relay, again: &'static str, other: &'static str) {
     relay
         .stage
-        .does_first("mai-2.5", &[says(600, EIGHT), says(700, again)]);
+        .does_first("mai-2.5", &[says(600, SIX), says(700, again)]);
     relay.stage.does("gpt-transcribe", says(900, other));
 }
 
@@ -91,13 +91,13 @@ async fn when_the_others_hear_what_ear_1_wrote_the_red_line_goes_and_the_words_s
 #[tokio::test(start_paused = true)]
 async fn when_ear_1_was_wrong_its_word_changes_once() {
     let relay = relay();
-    two_heard(&relay, EIGHT, EIGHT);
+    two_heard(&relay, SIX, SIX);
     let mut app = App::new(&relay, AGAIN).await;
     app.line(FOUR, "en", "").await;
     app.pass(10_000).await;
     assert_eq!(names(&app).last().unwrap(), "clear");
-    assert_eq!((shown(&app).as_str(), changes(&app)), (NOW_EIGHT, 1));
-    assert_eq!(app.now_shown()["facts"][0]["value"], 8_000);
+    assert_eq!((shown(&app).as_str(), changes(&app)), (NOW_SIX, 1));
+    assert_eq!(app.now_shown()["facts"][0]["value"], 6_000);
     assert_eq!(
         app.now_shown()["heard"]["text"],
         FOUR,
@@ -110,14 +110,12 @@ async fn when_nobody_agrees_or_answers_both_readings_are_there_within_six_second
     let third = "We can deliver 80 pieces in March.";
     let (fault, silence) = (fails(300, EngineError::Network), says(600_000, FOUR));
     for (what, again, others) in [
-        ("another number each", says(600, third), says(600, EIGHT)),
+        ("another number each", says(600, third), says(600, SIX)),
         ("a fault", fault, fault),
         ("silence for ever", silence, silence),
     ] {
         let relay = relay();
-        relay
-            .stage
-            .does_first("mai-2.5", &[says(600, EIGHT), again]);
+        relay.stage.does_first("mai-2.5", &[says(600, SIX), again]);
         for engine in ["gpt-transcribe", "scribe-v3", "groq-whisper"] {
             relay.stage.does(engine, others);
         }
@@ -139,8 +137,8 @@ async fn when_nobody_agrees_or_answers_both_readings_are_there_within_six_second
             .map(|reading| &reading["value"])
             .take(2)
             .collect();
-        assert_eq!(values, [&json!(4000), &json!(8_000)], "{what}");
-        assert_eq!(shown(&app), FOUR_OR_EIGHT, "{what}: nobody guesses");
+        assert_eq!(values, [&json!(4000), &json!(6_000)], "{what}");
+        assert_eq!(shown(&app), FOUR_OR_SIX, "{what}: nobody guesses");
     }
 }
 
@@ -167,8 +165,39 @@ async fn two_readings_that_sound_alike_need_a_lead_of_two() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_number_that_sounds_like_some_other_one_needs_a_lead_of_two_too() {
+    // Eight thousand does not sound like four thousand, but an eight sounds like eighty: two against one are a question.
+    let eight = "We can deliver 8000 pieces in March.";
+    for (judge, wanted, text) in [
+        (
+            Says::CannotTell,
+            "ask",
+            "We can deliver 4,000 or 8,000? pieces in March.",
+        ),
+        (
+            Says::Reading("8000"),
+            "clear",
+            "We can deliver 8,000 pieces in March.",
+        ),
+    ] {
+        let relay = relay();
+        relay
+            .stage
+            .does_first("mai-2.5", &[says(600, eight), says(700, eight)]);
+        relay.stage.does("gpt-transcribe", says(900, eight));
+        relay.stage.judge_says(500, judge);
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(FOUR, "en", "").await;
+        app.pass(10_000).await;
+        assert_eq!(names(&app), ["held", "checking", wanted]);
+        assert_eq!(relay.stage.judged().len(), 1);
+        assert_eq!(shown(&app), text);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_check_that_nobody_sees_ends_clear_or_brings_the_red_line() {
-    for (third, wanted, seen) in [(FOUR, "clear", false), (EIGHT, "ask", true)] {
+    for (third, wanted, seen) in [(FOUR, "clear", false), (SIX, "ask", true)] {
         let relay = relay();
         relay.stage.does("mai-2.5", says(600, FOUR));
         relay.stage.does("gpt-transcribe", says(700, third));
@@ -332,8 +361,8 @@ async fn our_user_can_have_it_heard_again() {
     assert_eq!(app.jobs, Vec::<&str>::new());
     relay.stage.who();
 
-    relay.stage.does("mai-2.5", says(700, EIGHT));
-    relay.stage.does("gpt-transcribe", says(700, EIGHT));
+    relay.stage.does("mai-2.5", says(700, SIX));
+    relay.stage.does("gpt-transcribe", says(700, SIX));
     let (line, at) = (
         app.now_shown()["id"].clone(),
         app.now_shown()["facts"][0]["in_shown"].clone(),
@@ -343,7 +372,7 @@ async fn our_user_can_have_it_heard_again() {
     app.pass(5_000).await;
     assert_eq!(app.jobs, ["listen_again"]);
     assert_eq!(names(&app).last().unwrap(), "clear", "{:?}", app.states());
-    assert_eq!(shown(&app), NOW_EIGHT);
+    assert_eq!(shown(&app), NOW_SIX);
     assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
 }
 
@@ -352,9 +381,9 @@ async fn what_our_user_chose_stops_the_listens_and_no_late_answer_changes_it() {
     let relay = relay();
     relay
         .stage
-        .does_first("mai-2.5", &[says(600, EIGHT), says(2_000, EIGHT)]);
-    relay.stage.does("gpt-transcribe", says(2_000, EIGHT));
-    relay.stage.judge_says(100, Says::Reading("8000"));
+        .does_first("mai-2.5", &[says(600, SIX), says(2_000, SIX)]);
+    relay.stage.does("gpt-transcribe", says(2_000, SIX));
+    relay.stage.judge_says(100, Says::Reading("6000"));
     let mut app = App::new(&relay, AGAIN).await;
     app.line(FOUR, "en", "").await;
     app.pass(1_000).await;
@@ -401,7 +430,7 @@ async fn a_right_that_goes_and_a_line_that_is_taken_back_end_the_listens() {
         let relay = relay();
         relay
             .stage
-            .does_first("mai-2.5", &[says(600, EIGHT), says(2_000, EIGHT)]);
+            .does_first("mai-2.5", &[says(600, SIX), says(2_000, SIX)]);
         relay
             .stage
             .does("gpt-transcribe", fails(2_500, EngineError::Network));
@@ -440,7 +469,7 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
     let relay = relay();
     relay.stage.does_first(
         "mai-2.5",
-        &[says(500, "Vostok pays ninety for it."), says(600, EIGHT)],
+        &[says(500, "Vostok pays ninety for it."), says(600, SIX)],
     );
     relay.stage.does(
         "gpt-transcribe",
@@ -482,7 +511,7 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
     }
     let mut readings = [judged[0].a.as_str(), judged[0].b.as_str()];
     readings.sort_unstable();
-    assert_eq!(readings, ["4000", "8000"]);
+    assert_eq!(readings, ["4000", "6000"]);
     assert!(judged[0].sentence.contains("___"));
     assert!(
         !judged[0].sentence.contains("4000"),
@@ -556,7 +585,7 @@ fn spent(relay: &Relay) -> u64 {
 
 /// Ear 2 hears another number each time, and nobody ever agrees: the dearest call there is.
 fn never_agrees(relay: &Relay) {
-    relay.stage.does("mai-2.5", says(300, EIGHT));
+    relay.stage.does("mai-2.5", says(300, SIX));
     relay.stage.does(
         "gpt-transcribe",
         says(300, "We can deliver 80 pieces in March."),
