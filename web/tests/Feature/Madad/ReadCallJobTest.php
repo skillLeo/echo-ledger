@@ -11,6 +11,8 @@ use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\ClientTopic;
 use App\Models\UsageLedgerEntry;
+use App\Models\User;
+use App\Models\Workspace;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
@@ -26,7 +28,9 @@ use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptEditor;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Bus\UniqueLock;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -604,4 +608,189 @@ it('counts the pauses of a call into the moment of what was said after them', fu
     readJobRun();
     $at = ClientFact::query()->orderBy('start_ms')->get()->map(fn (ClientFact $fact): int => (int) $w['session']->started_at->diffInSeconds($fact->happened_at))->all();
     expect($at)->toBe([0, 20 + 300]);
+});
+
+/** A call of last month that nobody read and nobody asked for. */
+function readJobOld(array $w, array $said = READ_CALL_JOB): array
+{
+    return readJobShut(fn (): array => readJobCall($w, $said, ['started_at' => now()->subDays(31)->subHour(), 'ended_at' => now()->subDays(31)]));
+}
+
+/** From now on no fact takes corrected words, and the error holds a line of the call. */
+function readJobRefuses(): void
+{
+    ClientFact::updating(fn (ClientFact $fact) => $fact->isDirty('quote') ? throw new RuntimeException('The website is five thousand riyals.') : null);
+}
+
+it('leaves an old call that nobody asked for alone, whatever is done to it', function (Closure $do) {
+    $w = readJobOld(readJobFile());
+    $this->travel(5)->seconds();
+    $do($w);
+    readJobRun();
+    expect($this->model->asked)->toBe(0)->and(readJobSource($w))->toBeNull();
+})->with([
+    'a word is put right' => [fn (array $w) => app(TranscriptEditor::class)->replace($w['transcript'], 'must', 'have to')],
+    'a picture is added or taken away' => [fn (array $w) => $w['session']->touch()],
+    'it is written down anew' => [function (array $w): void {
+        $w['transcript']->update(['status' => TranscriptStatus::Processing]);
+        $w['transcript']->update(['status' => TranscriptStatus::Completed, 'segments' => readJobLines([['Me', 'The website is nine thousand riyals.'], ['Client', 'Good.']])]);
+    }],
+]);
+
+it('looks at corrected words also while another call waits for money', function () {
+    $w = readJobFile();
+    $read = readJobCall($w);
+    readJobRun();
+    expect(readJobFacts($w))->toHaveCount(2);
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0);
+    $waits = readJobCall($w, [['Me', 'The website is nine thousand riyals.'], ['Client', 'Good.']], ['started_at' => now()->subHours(3), 'ended_at' => now()->subHours(2)]);
+    readJobRun();
+    expect(readJobSource($waits)->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => 'money']);
+
+    $this->travel(1)->hours();
+    app(TranscriptEditor::class)->replace($read['transcript']->refresh(), 'I must think', 'I have to think');
+    readJobRun();
+    $soon = readJobSource($read)->state;
+    foreach ([1, 2, 3] as $night) {
+        $this->travel(1)->days();
+        app(ReadForFacts::class)->nightly();
+        readJobRun();
+    }
+    expect([$soon, readJobSource($read)->state, count(readJobFacts($w))])->toBe(['read', 'read', 2]);
+});
+
+it('one call that cannot be looked at again does not stop the others of its file', function () {
+    $w = readJobCall(readJobFile(), call: ['started_at' => now()->subHours(3), 'ended_at' => now()->subHours(2)]);
+    readJobRun();
+    // Any error of the second look: here the row is refused, as MariaDB does with a value that is too long.
+    readJobRefuses();
+    app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'The website is', 'So the website is');
+    $next = readJobCall($w, [['Me', 'The website is nine thousand riyals.'], ['Client', 'Good.']]);
+    readJobRun();
+    foreach ([1, 2, 3] as $night) {
+        $this->travel(1)->days();
+        app(ReadForFacts::class)->nightly();
+        readJobRun();
+    }
+    expect(readJobSource($next)->state)->toBe('read');
+});
+
+it('a recording whose day nobody knows is not read because somebody says which voice is theirs', function () {
+    $w = readJobCall(readJobFile(), [['A', 'The website is five thousand riyals.'], ['B', 'Okay, agreed.']], ['origin' => CaptureSession::ORIGIN_IMPORTED]);
+    readJobRun();
+    expect(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'skipped', 'reason' => 'date']);
+    app(ReadForFacts::class)->iAm($w['session'], 'A');
+    readJobRun();
+    expect($this->model->asked)->toBe(0)->and(readJobSource($w)->state)->toBe('skipped');
+});
+
+it('a part whose call was taken anew meanwhile is not asked, and not paid', function (Closure $anew) {
+    $w = readJobCall(readJobFile(), [['A', 'The website is five thousand riyals.'], ['B', 'Okay, agreed.'], ...array_fill(0, CallReader::PART, ['B', 'Good.'])]);
+    readJobNext($w);
+    $second = Queue::pushed(ReadForFactsJob::class)->last();
+    expect($second->going['part'])->toBe(1)->and($this->model->asked)->toBe(1);
+    $anew($w);
+    $asked = $this->model->asked;
+    app(ReadForFacts::class)->next($second->clientId, $second->workspaceId, $second->userId, $second->going);
+    expect($this->model->asked)->toBe($asked);
+})->with([
+    'the person said which voice is theirs' => [fn (array $w) => app(ReadForFacts::class)->iAm($w['session'], 'A')],
+    'its job waited behind others for longer than half an hour' => [function (array $w): void {
+        test()->travel(31)->minutes();
+        readJobNext($w);
+    }],
+]);
+
+it('a long call that is busy in its last part does not pay for the first ones again', function () {
+    $w = readJobCall(readJobFile(), [...READ_CALL_JOB, ...array_fill(0, CallReader::PART, ['Client', 'Good.'])]);
+    $this->model->during = fn (int $question) => $question === 2 ? throw new NotRead('busy', later: true) : null;
+    readJobRun();
+    $this->travel(11)->minutes();
+    readJobNext($w);
+    readJobRun();
+    // Part one, part two (busy), part two again.
+    expect(readJobSource($w)->state)->toBe('read')->and($this->model->asked)->toBe(3);
+});
+
+it('nothing of a person who left the workspace is read on its bill', function () {
+    $w = readJobCall(readJobFile());
+    $workspace = Workspace::query()->findOrFail($w['client']->workspace_id);
+    $boss = User::factory()->create();
+    $workspace->members()->attach($boss->id, ['role' => 'owner']);
+    app(Workspaces::class)->removeMember($workspace, $w['user']);
+    expect($workspace->members()->whereKey($w['user']->id)->exists())->toBeFalse();
+    readJobRun();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect($this->model->asked)->toBe(0);
+});
+
+it('tries corrected words again later, and lets the person ask for the call when that fails for good', function () {
+    $w = readJobCall(readJobFile());
+    readJobRun();
+    readJobRefuses();
+    $log = Log::spy();
+    app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'The website is', 'So the website is');
+    readJobRun();
+    expect(readJobSource($w)->only(['state', 'reason', 'tries']))->toBe(['state' => 'waiting', 'reason' => 'edited', 'tries' => 1])->and(readJobDoor($w)->nextToRead())->toBeNull();
+    foreach ([2, 3] as $try) {
+        $this->travel(11)->minutes();
+        readJobRun();
+    }
+    expect(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'error'])->and(readJobDoor($w)->unreadCalls())->toHaveCount(1)->and($this->model->asked)->toBe(1);
+    $log->shouldNotHaveReceived('warning', fn (...$said): bool => str_contains((string) json_encode($said), 'thousand'));
+});
+
+it('asks the next part of a call before anything new, and gives up on that part alone', function () {
+    $w = readJobCall(readJobFile(), [...READ_CALL_JOB, ...array_fill(0, CallReader::PART, ['Client', 'Good.'])]);
+    $this->model->during = fn (int $question) => $question > 1 ? throw new NotRead('busy', later: true) : null;
+    readJobRun();
+    $parts = Queue::pushed(ReadForFactsJob::class)->filter(fn (ReadForFactsJob $job): bool => $job->going !== null);
+    expect($parts->pluck('queue')->unique()->all())->toBe(['madad-reading-next'])
+        ->and(collect(app(Schedule::class)->events())->contains(fn ($event): bool => str_contains((string) $event->command, '--queue=madad-reading-next,madad-reading ')))->toBeTrue();
+    foreach (range(1, 5) as $later) {
+        $this->travel(11)->minutes();
+        readJobRun();
+    }
+    // Part one once, part two three times.
+    expect($this->model->asked)->toBe(4)->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'busy']);
+});
+
+it('does not read an old call in its new file when it was never read in the old one', function (?string $state, int $asked) {
+    $w = readJobOld(readJobFile());
+    if ($state !== null) {
+        readJobDoor($w)->waits(CallReader::source($w['session'], $w['transcript']), reason: 'asked');
+        ClientFactSource::query()->update(['state' => $state]);
+    }
+    $other = Client::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id]);
+    $w['session']->update(['client_id' => $other->id]);
+    readJobRun();
+    expect($this->model->asked)->toBe($asked);
+})->with(['never asked for' => [null, 0], 'could not be read' => ['failed', 0], 'waited' => ['waiting', 1], 'was read' => ['read', 1]]);
+
+it('starts every file in turn at night, also behind those that cannot be read', function () {
+    $files = [];
+    foreach (range(1, 3) as $n) {
+        $w = readJobOld(readJobFile());
+        readJobDoor($w)->waits(CallReader::source($w['session'], $w['transcript']), reason: 'asked');
+        $files[] = $w['client']->id;
+    }
+    sort($files);
+    $ids = fn (array $rows): array => array_column($rows, 'client');
+    expect($ids(ProjectFacts::whereCallsWait(2)))->toBe([$files[0], $files[1]])->and($ids(ProjectFacts::whereCallsWait(2, $files[1])))->toBe([$files[2]]);
+    foreach ([1, 2] as $night) {
+        app(ReadForFacts::class)->nightly();
+        expect(Queue::pushed(ReadForFactsJob::class)->pluck('clientId')->unique()->sort()->values()->all())->toBe($files);
+    }
+});
+
+it('finds a call at night that no reader was told about, and only that one', function () {
+    $w = readJobFile();
+    $known = readJobCall($w, call: ['started_at' => now()->subHours(3), 'ended_at' => now()->subHours(2)]);
+    $missed = readJobShut(fn (): array => readJobCall($w, call: ['started_at' => now()->subHours(5), 'ended_at' => now()->subHours(4)]));
+    expect(ProjectFacts::missed(now()->subDays(2), now()->subHour(), 10))->toBe([$missed['session']->id]);
+    readJobRun();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect($this->model->asked)->toBe(2)->and(ProjectFacts::missed(now()->subDays(2), now()->subHour(), 10))->toBe([])->and(readJobSource($known)->state)->toBe('read');
 });

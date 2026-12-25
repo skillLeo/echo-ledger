@@ -27,6 +27,9 @@ final class ReadForFactsJob implements ShouldBeUniqueUntilProcessing, ShouldQueu
     /** The connection and the queue on it (config/queue.php), with their own worker (routes/console.php). */
     public const QUEUE = 'madad-reading';
 
+    /** The next part of a long call goes before every new one: what was read of it is paid, and it must not wait too long. */
+    public const NEXT = 'madad-reading-next';
+
     /** A question may take 300 s; no job runs longer than this. */
     public const SECONDS = 420;
 
@@ -43,7 +46,7 @@ final class ReadForFactsJob implements ShouldBeUniqueUntilProcessing, ShouldQueu
     /** @param  Going|null  $going  a call that is being read, and its next part */
     public function __construct(public readonly string $clientId, public readonly int $workspaceId, public readonly int $userId, public readonly ?array $going = null)
     {
-        $this->onConnection(self::QUEUE)->onQueue(self::QUEUE);
+        $this->onConnection(self::QUEUE)->onQueue($going === null ? self::QUEUE : self::NEXT);
     }
 
     /** One job that looks for the next call is enough for a file. The next part of a call is never left out for it. */

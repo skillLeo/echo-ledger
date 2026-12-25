@@ -32,6 +32,7 @@ use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
@@ -101,6 +102,9 @@ final class ProjectFacts
 
     /** A source of which nothing was read yet. */
     private const UNREAD = ['text_hash' => null, 'tries' => 0, 'kept' => 0, 'dropped' => null, 'read_at' => null];
+
+    /** A source in one of these states was read here, or is going to be. */
+    private const KNOWN = ['waiting', 'reading', 'read'];
 
     private ?string $zone = null;
 
@@ -930,8 +934,8 @@ final class ProjectFacts
     }
 
     /**
-     * What is read next in this file: the call that waits longest, then those the person asked for (`asked`), the newest
-     * first. One that could not be read (`busy`, `money`) comes again after [$retry] minutes, and one whose job never came
+     * What is read next in this file. Corrected words first: code looks at them for nothing, and until then nothing of that
+     * call is shown. Then the call that waits longest, then those the person asked for (`asked`), the newest first. One that could not be read (`busy`, `money`) comes again after [$retry] minutes, and one whose job never came
      * back after [$lost].
      *
      * @return array{recording_id: string, transcript_id: string, edited: bool}|null
@@ -941,8 +945,10 @@ final class ProjectFacts
         $now = ['edited', 'asked', 'who'];
         $waits = fn (): Builder => $this->rows(ClientFactSource::class)->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))
             ->whereIn('transcript_id', Transcript::query()->where(['kind' => TranscriptKind::Final, 'status' => TranscriptStatus::Completed])->select('id'));
-        $row = $waits()->where(fn (Builder $q) => $q
-            ->where(fn (Builder $new) => $new->where('state', 'waiting')->where(fn (Builder $why) => $why->whereNull('reason')->orWhereIn('reason', array_diff($now, ['asked']))))
+        $row = $waits()->where(['state' => 'waiting', 'reason' => 'edited'])->where(fn (Builder $q) => $q->where('tries', 0)->orWhere('updated_at', '<=', now()->subMinutes($retry)))
+            ->orderBy('happened_at')->orderBy('id')->first()
+            ?? $waits()->where(fn (Builder $q) => $q
+            ->where(fn (Builder $new) => $new->where('state', 'waiting')->where(fn (Builder $why) => $why->whereNull('reason')->orWhere('reason', 'who')))
             ->orWhere(fn (Builder $late) => $late->where('state', 'waiting')->whereNotIn('reason', $now)->where('updated_at', '<=', now()->subMinutes($retry)))
             ->orWhere(fn (Builder $gone) => $gone->where('state', 'reading')->where('updated_at', '<=', now()->subMinutes($lost))))
             ->orderBy('happened_at')->orderBy('id')->first()
@@ -952,15 +958,29 @@ final class ProjectFacts
     }
 
     /**
-     * For the nightly look, with nobody signed in: the files in which a call waits. Their three ids and nothing of what is in
-     * them, so the door opens for each of them as it always does.
+     * For the nightly look, with nobody signed in: finished calls of a file that have words and that no reader was told about.
+     *
+     * @return list<string> the recordings, newest first
+     */
+    public static function missed(Carbon $from, Carbon $to, int $most): array
+    {
+        return array_values(array_map(strval(...), CaptureSession::acrossPeople()->whereNotNull('client_id')->whereNull('origin')->whereBetween('ended_at', [$from, $to])
+            ->whereHas('finalTranscript', fn (Builder $words) => $words->where('status', TranscriptStatus::Completed)
+                ->whereNotExists(fn (QueryBuilder $row) => $row->from('client_fact_sources')->whereColumn('client_fact_sources.transcript_id', 'transcripts.id')))
+            ->orderByDesc('ended_at')->limit($most)->pluck('id')->all()));
+    }
+
+    /**
+     * For the nightly look too: the files in which a call waits, those after [$after] in the order of their ids. Their three
+     * ids and nothing of what is in them, so the door opens for each of them as it always does.
      *
      * @return list<array{client: string, workspace: int, user: int}>
      */
-    public static function whereCallsWait(int $most): array
+    public static function whereCallsWait(int $most, string $after = ''): array
     {
         return array_values(ClientFactSource::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->whereNotNull('capture_session_id')->whereIn('state', ['waiting', 'reading'])
-            ->toBase()->groupBy('client_id', 'workspace_id', 'user_id')->orderByRaw('min(updated_at)')->limit($most)->get(['client_id', 'workspace_id', 'user_id'])
+            ->where('client_id', '>', $after)
+            ->toBase()->groupBy('client_id', 'workspace_id', 'user_id')->orderBy('client_id')->limit($most)->get(['client_id', 'workspace_id', 'user_id'])
             ->map(static fn (object $row): array => ['client' => (string) $row->client_id, 'workspace' => (int) $row->workspace_id, 'user' => (int) $row->user_id])->all());
     }
 
@@ -983,6 +1003,12 @@ final class ProjectFacts
                 'transcript_id' => (string) $call->words_id, 'happened_at' => Carbon::parse($call->started_at), 'ms' => (int) $call->duration_ms])->all());
     }
 
+    /** Whether a call was read here, is read now or waits for it: what the person never asked for, stopped or saw fail is not. */
+    public function knows(string $recordingId): bool
+    {
+        return $this->rows(ClientFactSource::class)->where('capture_session_id', $recordingId)->whereIn('state', self::KNOWN)->exists();
+    }
+
     /**
      * Words of a call were corrected, by hand or by a second hearing. What was read there waits for another look by code
      * (lookedAgain), so no deal stands on the old words meanwhile. A reading that runs now has the old words: it begins anew.
@@ -1003,7 +1029,22 @@ final class ProjectFacts
                 $this->readFrom($links)->where('proof_state', 'ok')->update(['proof_state' => 'waiting']);
             }
 
-            return $row->fill([...($wasRead ? [] : self::UNREAD), 'state' => 'waiting', 'reason' => $wasRead ? 'edited' : null])->touch();
+            return $row->fill([...($wasRead ? ['tries' => 0] : self::UNREAD), 'state' => 'waiting', 'reason' => $wasRead ? 'edited' : null])->touch();
+        }, $links);
+    }
+
+    /**
+     * Code could not look at the corrected words. The others of this file go first, and it tries again later, [$most] times
+     * in all. Then the call counts as not read: nothing of it is shown, and the person can ask for it.
+     */
+    public function couldNotLook(string $recordingId, string $transcriptId, int $most = 3): bool
+    {
+        $links = ['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId];
+
+        return $this->saving(function () use ($links, $most): bool {
+            $row = $this->rows(ClientFactSource::class)->where([...$links, 'state' => 'waiting', 'reason' => 'edited'])->lockForUpdate()->first();
+
+            return $row !== null && $row->fill(['tries' => $row->tries + 1, ...($row->tries + 1 < $most ? [] : ['state' => 'failed', 'reason' => 'error'])])->touch();
         }, $links);
     }
 
@@ -1100,7 +1141,8 @@ final class ProjectFacts
         return $this->saving(function () use ($links, $label): bool {
             $row = $this->rows(ClientFactSource::class)->where($links)->lockForUpdate()->first();
 
-            return $row !== null && $row->my_speaker !== $label && $row->fill([...self::UNREAD, 'state' => 'waiting', 'reason' => 'who', 'my_speaker' => $label])->touch();
+            // One that was left out stays left out: nobody knows its day, or it says nothing.
+            return $row !== null && in_array($row->state, self::KNOWN, true) && $row->my_speaker !== $label && $row->fill([...self::UNREAD, 'state' => 'waiting', 'reason' => 'who', 'my_speaker' => $label])->touch();
         }, $links);
     }
 
@@ -1136,7 +1178,10 @@ final class ProjectFacts
                 ->whereNotIn('id', $this->rows(ClientFact::class)->whereNotNull('topic_id')->select('topic_id'))
                 ->whereNotIn('id', $this->rows(ClientRule::class)->whereNotNull('topic_id')->select('topic_id'))->delete();
 
-            return $this->rows(ClientFactSource::class)->where('capture_session_id', $recordingId)->delete() > 0;
+            $isKnown = $this->knows($recordingId);
+            $this->rows(ClientFactSource::class)->where('capture_session_id', $recordingId)->delete();
+
+            return $isKnown;
         }, ['capture_session_id' => $recordingId]);
     }
 
@@ -1214,6 +1259,18 @@ final class ProjectFacts
             // While parts follow nobody else takes it: that counts from the last one.
             return $row->touch();
         }, $taken['links']);
+    }
+
+    /**
+     * Before the next part of a call is asked about, and when it has to wait: whether the call is still this job's. It counts
+     * as being read from now on, so nobody else takes it meanwhile.
+     *
+     * @param  Taken  $taken  what takeToRead gave
+     */
+    public function isBeingRead(array $taken): bool
+    {
+        return $this->saving(fn (): bool => $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'tries' => $taken['try'], 'text_hash' => $taken['text_hash']])
+            ->lockForUpdate()->first()?->touch() === true, $taken['links']);
     }
 
     /**
