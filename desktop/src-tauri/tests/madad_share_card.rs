@@ -133,11 +133,9 @@ fn the_file_s_name_holds_a_day_and_never_a_name() {
 }
 
 #[test]
-fn one_card_is_kept_at_a_time_and_a_broken_one_leaves_the_text_alone() {
+fn no_card_takes_the_place_of_another_and_a_broken_one_leaves_the_text_alone() {
     let root = tempfile::tempdir().unwrap();
-    let voice = root.path().join("voice-1");
-    std::fs::create_dir(&voice).unwrap();
-    let first = keep(
+    let (_, first) = keep(
         root.path(),
         Some(&base64(&with(&[part(b"tEXt", NAME.as_bytes())]))),
         Some("2027-01-05"),
@@ -145,11 +143,13 @@ fn one_card_is_kept_at_a_time_and_a_broken_one_leaves_the_text_alone() {
     .unwrap();
     assert_eq!(first.file_name().unwrap(), "agreement-2027-01-05.png");
     assert!(!holds(&std::fs::read(&first).unwrap(), NAME));
-    let second = keep(root.path(), Some(&base64(&picture())), None).unwrap();
-    assert!(
-        !first.exists() && second.exists() && voice.exists(),
-        "only the card before it goes"
-    );
+    let before = std::fs::read(&first).unwrap();
+    // The same day, another person: a share that is still open reads the file that it was given.
+    let (key, second) = keep(root.path(), Some(&base64(&picture())), Some("2027-01-05")).unwrap();
+    assert_eq!(second.file_name(), first.file_name());
+    assert_ne!(second, first);
+    assert_eq!(std::fs::read(&first).unwrap(), before);
+    assert_eq!(second.parent().unwrap(), root.path().join(&key));
     for none in [
         None,
         Some("no base64 at all"),

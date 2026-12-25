@@ -24,8 +24,6 @@ use crate::share_sheet::{self, Native};
 pub const MOST_BYTES: usize = 4 * 1024 * 1024;
 /// Nothing the window draws is wider or higher.
 const MOST_PIXELS: u32 = 8_000;
-/// The share's folder keeps one card, and the next one takes its place.
-const FOLDER: &str = "agreement";
 
 // ---- What the server says ----------------------------------------------------------------------------------------
 
@@ -147,17 +145,19 @@ pub fn file_name(day: Option<&str>) -> String {
     )
 }
 
-/// The picture as a file in the share's folder; the one before it goes. None: there is no picture, and the text goes alone.
-pub fn keep(root: &Path, picture: Option<&str>, day: Option<&str>) -> Option<PathBuf> {
+/// The picture as a file in a folder of its own, with that folder's name. A share that is still open, or the clipboard, may
+/// read an older card later: it finds its own picture or none, never another person's. None: there is no picture, and the
+/// text goes alone.
+pub fn keep(root: &Path, picture: Option<&str>, day: Option<&str>) -> Option<(String, PathBuf)> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(picture?)
         .ok()?;
     let png = only_pixels(&bytes)?;
-    let dir = root.join(FOLDER);
-    let _ = std::fs::remove_dir_all(&dir);
+    let key = format!("agreement-{}", uuid::Uuid::new_v4().simple());
+    let dir = root.join(&key);
     std::fs::create_dir_all(&dir).ok()?;
     let file = dir.join(file_name(day));
-    std::fs::write(&file, png).ok().map(|()| file)
+    std::fs::write(&file, png).ok().map(|()| (key, file))
 }
 
 // ---- Where it went -----------------------------------------------------------------------------------------------
@@ -304,14 +304,15 @@ pub async fn madad_card_share(
             .flatten()
     };
     let mut pasted = false;
-    if let Some(file) = kept {
+    if let Some((key, file)) = kept {
         let file = file.to_string_lossy();
         let native = share_sheet::share_from(&app, window.label(), &text, &file).await;
         if let Some(went) = went(&native) {
-            share_sheet::clear_other_shares(&root, FOLDER);
+            share_sheet::clear_other_shares(&root, &key);
             return Ok(went);
         }
         pasted = share_sheet::file_to_clipboard(&app, &file).await;
+        share_sheet::clear_other_shares(&root, &key);
     }
     crate::commands::whatsapp_open(app, text)?;
     Ok(if pasted {
