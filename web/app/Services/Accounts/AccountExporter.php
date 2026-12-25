@@ -25,13 +25,18 @@ use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientBrief;
+use App\Models\ClientContact;
 use App\Models\ClientFile;
+use App\Models\ClientKeyterm;
 use App\Models\ClientMemoryItem;
+use App\Models\FilingRule;
 use App\Models\LabelList;
 use App\Models\Recording;
 use App\Models\SavedView;
 use App\Models\Screen;
+use App\Models\SessionMarker;
 use App\Models\Transcript;
+use App\Models\TranscriptRevision;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistDefaults;
@@ -58,12 +63,12 @@ use ZipArchive;
 
 /**
  * "Export my data" (since v1.5, docs/API.md "Your account"): one ZIP with every recording of the account (its
- * decrypted audio, its transcripts as .txt and .json in the original and every view that was made, its screens and
- * call notes), every project of it (notes, brief, memory and files), since v1.9 its Live Assist (settings, preps
- * with their documents, and every session with its lines, suggestions, facts, summary, report and usage, in every
- * workspace) and since 2.0.0-p its lists and saved Library views (library.json, every workspace), with a manifest.json
- * listing it all. The ZIP
- * is built in a working folder of its own, stored encrypted on the recordings disk (exports/) and its link emailed.
+ * decrypted audio, its transcripts as .txt and .json in the original and every view that was made, with what they said
+ * before each edit, its labels and bookmarks, its screens and call notes), every project of it (notes, brief, memory,
+ * contacts, words, filing rules and files), since v1.9 its Live Assist (settings, preps with their documents, and every
+ * session with its lines, suggestions, facts, summary, report and usage, in every workspace) and since 2.0.0-p its lists
+ * and saved Library views (library.json, every workspace), with a manifest.json listing it all. The ZIP is built in a
+ * working folder of its own, stored encrypted on the recordings disk (exports/) and its link emailed.
  */
 final class AccountExporter
 {
@@ -211,6 +216,12 @@ final class AccountExporter
                     }
                 }
             }
+            // What it said before each edit, as the recording's history has it.
+            $earlier = $transcript->revisions()->orderBy('id')->get()
+                ->map(fn (TranscriptRevision $r): array => ['source' => $r->source, 'author' => $r->author, 'saved_at' => $r->created_at->toAtomString(), 'text' => $r->text, 'segments' => $r->segments])->all();
+            if ($earlier !== []) {
+                $this->addText($files[] = "{$folder}/{$base}-history.json", (string) json_encode($earlier, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            }
             foreach ($views as $view) {
                 foreach (['txt', 'json'] as $format) {
                     $name = "{$folder}/{$base}".($view === null ? '' : "-{$view}").".{$format}";
@@ -244,6 +255,9 @@ final class AccountExporter
             $files[] = "{$folder}/notes.json";
         }
 
+        $bookmarks = $session->markers()->get()
+            ->map(fn (SessionMarker $m): array => ['at_ms' => $m->at_ms, 'tag' => $m->tag, 'note' => $m->note])->all();
+
         return [
             'id' => $session->id,
             'title' => $session->displayTitle(),
@@ -252,6 +266,9 @@ final class AccountExporter
             'source_app' => $session->source_app->value,
             'language' => $session->language,
             'project' => $session->client?->name,
+            'labels' => $session->labelList(),
+            'pinned' => $session->pinned,
+            'bookmarks' => $bookmarks,
             'folder' => $folder,
             'files' => $files,
         ];
@@ -280,6 +297,9 @@ final class AccountExporter
                 $this->addText("{$folder}/memory.json", (string) json_encode($memory, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
                 $files[] = "{$folder}/memory.json";
             }
+            foreach ($this->setUp($project) as $name => $rows) {
+                $this->addText($files[] = "{$folder}/{$name}", (string) json_encode($rows, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            }
             foreach (ClientFile::query()->withoutGlobalScopes()->where('client_id', $project->id)->orderBy('created_at')->get() as $file) {
                 /** @var ClientFile $file */
                 if ($file->path === null) {
@@ -298,6 +318,22 @@ final class AccountExporter
         }
 
         return $entries;
+    }
+
+    /**
+     * How a project is set up: its people, its names and words, and what is filed in it by itself.
+     *
+     * @return array<string, list<mixed>> only files with something in them
+     */
+    private function setUp(Client $project): array
+    {
+        return array_filter([
+            'contacts.json' => $project->contacts()->orderBy('id')->get()
+                ->map(fn (ClientContact $c): array => ['name' => $c->name, 'phone' => $c->phone, 'email' => $c->email, 'language' => $c->language])->values()->all(),
+            'words.json' => $project->keyterms()->orderBy('id')->get()->map(fn (ClientKeyterm $k): string => $k->term)->values()->all(),
+            'filing-rules.json' => $project->filingRules()->withoutGlobalScopes()->where('user_id', $project->user_id)->orderBy('id')->get()
+                ->map(fn (FilingRule $r): array => ['kind' => $r->kind, 'value' => $r->value, 'created_at' => $r->created_at->toAtomString()])->values()->all(),
+        ]);
     }
 
     /**

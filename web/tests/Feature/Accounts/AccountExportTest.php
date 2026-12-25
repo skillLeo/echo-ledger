@@ -9,6 +9,9 @@ use App\Models\AppFeedback;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientContact;
+use App\Models\ClientKeyterm;
+use App\Models\FilingRule;
 use App\Models\Screen;
 use App\Models\Transcript;
 use App\Services\Accounts\AccountExporter;
@@ -124,6 +127,38 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
     expect($all)->not->toContain('SOMEONE-ELSES-CALL');
     $zip->close();
     expect(is_dir(storage_path('app/private/export-work/'.$export->id)))->toBeFalse();
+});
+
+it('has how a project is set up, and a recording\'s labels, bookmarks and what it said before an edit', function () {
+    $user = Fx::user();
+    $project = Fx::client($user, 'Acme Builders');
+    Fx::client($user, 'Empty');
+    ClientContact::query()->create(['client_id' => $project->id, 'name' => 'Omar', 'phone' => '+923001234567', 'email' => 'omar@example.test']);
+    ClientKeyterm::query()->create(['client_id' => $project->id, 'term' => 'Nightingale']);
+    FilingRule::query()->create(['workspace_id' => $project->workspace_id, 'user_id' => $user->id, 'client_id' => $project->id, 'kind' => 'title', 'value' => 'shipment', 'match_value' => 'shipment']);
+    ClientContact::query()->create(['client_id' => Fx::client(Fx::user())->id, 'name' => 'SOMEONE-ELSES-CONTACT']);
+    // No transcript: the bookmarks stand in the list all the same.
+    $bare = Fx::session($user, null, ['title' => 'Bare', 'client_id' => $project->id]);
+    $bare->markers()->create(['at_ms' => 1000, 'note' => 'Price here', 'source' => 'device']);
+    $bare->labels()->create(['label' => 'Clients']);
+    $edited = Fx::session($user, null, ['title' => 'Edited', 'client_id' => $project->id]);
+    Fx::transcript($edited, 'After the edit')->revisions()->create(['source' => 'original', 'segments' => [['text' => 'Before the edit']], 'text' => 'Before the edit']);
+
+    $export = AccountExport::query()->create(['user_id' => $user->id, 'status' => 'making']);
+    app(AccountExporter::class)->build($export);
+    $zip = openExport($this, (string) $export->fresh()->downloadUrl());
+    $read = fn (string $name): mixed => json_decode((string) $zip->getFromName($name), true);
+    $listed = collect($read('manifest.json')['recordings'])->keyBy('title');
+    $history = 'recordings/'.$edited->started_at->format('Y-m-d').' Edited/transcript-history.json';
+
+    expect($read('projects/Acme Builders/contacts.json'))->toBe([['name' => 'Omar', 'phone' => '+923001234567', 'email' => 'omar@example.test', 'language' => null]])
+        ->and($read('projects/Acme Builders/words.json'))->toBe(['Nightingale'])
+        ->and($read('projects/Acme Builders/filing-rules.json')[0])->toMatchArray(['kind' => 'title', 'value' => 'shipment'])
+        ->and($listed['Bare'])->toMatchArray(['labels' => ['Clients'], 'pinned' => false, 'bookmarks' => [['at_ms' => 1000, 'tag' => null, 'note' => 'Price here']]])
+        ->and($listed['Edited']['files'])->toContain($history)->and($read($history)[0])->toMatchArray(['source' => 'original', 'text' => 'Before the edit'])
+        ->and(collect($read('manifest.json')['projects'])->firstWhere('name', 'Empty')['files'])->toBe([])
+        ->and($zip->getFromName('projects/Acme Builders/contacts.json'))->not->toContain('SOMEONE-ELSES');
+    $zip->close();
 });
 
 it('keeps one export at a time, and answers 404 for another account\'s', function () {
