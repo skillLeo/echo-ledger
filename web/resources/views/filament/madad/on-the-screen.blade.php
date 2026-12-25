@@ -67,7 +67,7 @@
     </style>
     <div class="el-beside">
         <p class="el-b-muted">
-            <bdi>{{ $recording->displayTitle() }}</bdi> · {{ ConsoleDates::dateTime($recording->started_at->copy()->setTimezone($tz), Shell::timeFormat()) }}
+            <bdi>{{ $recording->displayTitle() }}</bdi> · <span class="whitespace-nowrap">{{ ConsoleDates::dateTime($recording->started_at->copy()->setTimezone($tz), Shell::timeFormat()) }}</span>
         </p>
 
         @if ($check['state'] === 'waiting')
