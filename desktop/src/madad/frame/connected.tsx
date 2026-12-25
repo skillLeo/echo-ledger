@@ -3,9 +3,11 @@
 // What the core has not said is not shown as known: a window whose hiding nobody checked is never called private, and a
 // button whose work is not connected says why.
 import { useLanguage } from "../../i18n";
-import { AdjustPanel, useCallTheme, useChoices } from "../adjust";
+import { AdjustPanel, StripChoices, useCallTheme, useChoices } from "../adjust";
 import { CallLines, Guard, LiveCall } from "../live";
-import { CallStrip, NO_ACTIONS, stripOpen } from "../strip";
+import { LiveBefore } from "../pages";
+import { SideOf } from "../side";
+import { CallStrip, stripOpen } from "../strip";
 import { word, type WindowLang } from "../words";
 import { FrameView, type FrameAction } from "./FrameView";
 import { privacyOfCards } from "./privacy";
@@ -24,6 +26,7 @@ export interface SmallBarProps {
   news: { paused: boolean; why: "closed" | "failed" };
   onOpen: () => void;
 }
+
 
 /** What is connected so far. Everything else is grey and says so. */
 const WORKS: readonly FrameAction[] = ["adjust", "small_bar", "bigger", "whole_window", "close"];
@@ -47,16 +50,24 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const privacy = facts?.line ?? "not_checked";
   return (
     <LiveCall>
-      {({ call, fact, lineStart, captionLang, ...live }) => (
-        <FrameView {...live} lang={lang} assistant="EchoLedger" file={null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
-          onAction={act} works={WORKS} ownButtons={drawsButtons()} panel={() => null} panelShown={choices.panel}
+      {({ call, fact, lineStart, captionLang, actions, onLevel, send, ...live }) => (
+        <SideOf lang={lang} digits={choices.digits} assistant={word("brand.assistant", lang)} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} privacy={privacyOfCards(facts)}
+          ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
+        <FrameView {...live} lang={lang} assistant={word("brand.assistant", lang)} file={call.state?.file_id ? { name: live.them || word("before.they", lang) } : null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
+          onAction={act} works={WORKS} ownButtons={drawsButtons()} panelShown={choices.panel}
+          panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
+          proof={side.proof && { ...side.proof, body: <Guard of={side.proof.id} instead={null}>{side.proof.body}</Guard> }}
+          stripHead={live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           stripOpen={!call.state || stripOpen(call, choices)}
-          strip={call.state && ((as) => <Guard of={call} instead={null}><CallStrip lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)} actions={NO_ACTIONS} /></Guard>)}
+          strip={call.state && ((as) => <Guard of={call} instead={null}><CallStrip lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)}
+            actions={{ ...actions, onOpen: side.open, onAsk: side.ask }} /></Guard>)}
           adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
-            hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} />}>
-          {/* The pages before and after a call stand here (MC-08). Until then the lines stay after it. */}
-          {({ stacked }) => live.moment !== "before" && <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
+            hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} level={onLevel && { now: call.state?.level ?? null, set: onLevel }} />}>
+          {/* After the call its lines stay until the server has read it: a page that says "no next steps" before would not be true. */}
+          {({ stacked }) => live.moment === "before" ? <LiveBefore lang={lang} assistant={word("brand.assistant", lang)} oneColumn={stacked} />
+            : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
         </FrameView>
+        )}</SideOf>
       )}
     </LiveCall>
   );

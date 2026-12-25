@@ -1,7 +1,7 @@
 // Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
 // engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
-//   node scripts/madadLive.mjs <outdir> [--only=pictures,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
 //     --minutes=11: how long "long" watches the memory (a call of three hours, played faster; not in a run without --only)
 import { build, preview } from "vite";
@@ -21,7 +21,7 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
-const only = arg("only", "pictures,ends,late,killed,broken,fast,quiet,next");
+const only = arg("only", "pictures,strip,ends,late,killed,broken,fast,quiet,next");
 const minutes = Number(arg("minutes", "11")[0]);
 await mkdir(out, { recursive: true });
 
@@ -29,10 +29,10 @@ const story = async (name) => readCall(await readFile(join(desktop, `../tools/ma
 const made = (name) => readCall(makeCall(name, { seed: 0 }));
 
 /** The core's side of a call, on this computer: it goes on by its own clock, whoever reads it, and gives a reader what the
- *  core would. `at`: the call has come so far (ms) when the core starts. */
-async function pretendCore(messages, { at = 0, speed = 1 } = {}) {
-  const started = performance.now();
-  const passed = () => messages[0].at + at + (performance.now() - started) * speed;
+ *  core would. `at`: the call has come so far (ms) when the core starts, or with `waits` when its first reader comes. */
+async function pretendCore(messages, { at = 0, speed = 1, waits = false } = {}) {
+  let started = waits ? undefined : performance.now();
+  const passed = () => messages[0].at + at + (performance.now() - (started ??= performance.now())) * speed;
   const next = () => messages.find((message) => message.at > passed())?.seq ?? messages.at(-1).seq + 1;
   const last = messages.at(-1);
   // Nobody asks a core again after the end: it gives the call as it stood.
@@ -96,6 +96,101 @@ async function pictures(browser, engine) {
         await view.page.close();
         await core.end();
       }
+    }
+  }
+}
+
+/** The strip with the call: every card and sentence of the story in its place, whole; the places as high as each other through the
+ *  whole call; and every button one command of this call. */
+async function strip(browser, engine) {
+  const platform = engine === "webkit" ? "macos" : "windows";
+  for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
+    const messages = await story(name);
+    const begin = messages[0].at;
+    // A reader gets what there is, and then the next message at once: that one must not be the card's end.
+    const cards = messages.map(({ text }) => JSON.parse(text)).filter(({ type }) => type === "check.card").map(({ at_ms, data: { card } }) => {
+      const last = messages.findLastIndex(({ at }) => at <= at_ms + 1900);
+      const { type, data } = JSON.parse(messages[last + 1].text);
+      return [`check${card.check}`, (type === "check.gone" && data.card_id === card.id ? messages[last].at - 1 : at_ms + 1900) - begin];
+    });
+    const answered = messages.map(({ text }) => JSON.parse(text)).find(({ type, data }) => type === "say.text" && data.purpose === "answer");
+    const moments = [["empty", 200_000], ...cards, ["answer", answered.at_ms + 400 - begin], ["everyline", 200_000]];
+    for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 768, "dark"], [1280, 640, "dark"]]) {
+      if ((theme === "light" && name !== "en") || (height === 640 && name === "ar")) continue;
+      for (const [moment, at] of moments) {
+        const all = moment !== "everyline" ? messages : messages.map((one) => ({ ...one, text: one.text.replace('"level":"needed"', '"level":"every_line"') }));
+        const core = await pretendCore(all, { at, waits: true });
+        const view = await open(browser, core.address, { width, height, theme, lang, platform });
+        const picture = `strip-${name}-${moment}-${width}x${height}-${theme}-${engine}.png`;
+        try {
+          await view.page.waitForSelector(moment.startsWith("check") ? ".mdf-strip-cards .mds-place--check .mdc-title, .mds-row[data-full]" : ".mdw-line", { timeout: 15000 });
+          await view.page.evaluate(() => document.fonts.ready);
+          await view.page.waitForTimeout(500);
+          await view.page.screenshot({ path: join(out, picture) });
+          // Something of a card that stands lower than its place is cut off.
+          const cut = await view.page.evaluate(() => [...document.querySelectorAll(".mds-place, .mdf-strip-head")].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => `${el.className} ${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight}`));
+          found(engine, `picture ${picture}`, view.errors.length === 0 && cut.length === 0, [...view.errors, ...cut].join(" | "));
+        } catch (e) {
+          found(engine, `picture ${picture}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+        } finally {
+          await view.page.close();
+          await core.end();
+        }
+      }
+    }
+    // The whole call in a few seconds: the place of the cards and the bottom of the captions never move while it runs.
+    const core = await pretendCore(messages, { at: 5_000, speed: 40 });
+    const view = await open(browser, core.address, { lang, platform });
+    try {
+      await view.page.waitForSelector(".mdw-line", { timeout: 15000 });
+      await view.page.evaluate(() => {
+        window.heights = new Set();
+        const look = () => {
+          const cards = document.querySelector(".mdf-strip-cards")?.getBoundingClientRect();
+          const middle = document.querySelector(".mdf-middle")?.getBoundingClientRect();
+          if (document.querySelector(".mdf")?.dataset.moment === "live") window.heights.add(JSON.stringify([cards?.height, cards?.top, middle?.bottom]));
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await view.page.waitForFunction((seq) => window.madadLive.state().seq >= seq, messages.at(-1).seq, { timeout: 60000 });
+      const heights = await view.page.evaluate(() => [...window.heights]);
+      found(engine, `story-${name}: no card moves anything through the whole call`, heights.length === 1 && view.errors.length === 0, [...view.errors, ...heights].join(" "));
+    } catch (e) {
+      found(engine, `story-${name}: no card moves anything through the whole call`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+    } finally {
+      await view.page.close();
+      await core.end();
+    }
+  }
+  // Every button once, with the mouse, in the story's order.
+  const messages = await story("en");
+  const { data: known } = JSON.parse(messages.find(({ text }) => JSON.parse(text).type === "call.state").text);
+  const presses = [
+    [200_000, [["radio", "Every line"]], ["level.set"]],
+    [297_000, [["button", "50%"], ["button", "Not important"], ["button", "Say it another way"]], ["fact.pick", "card.not_important", "say.another"]],
+    [326_500, [["day", 1]], ["card.day"]],
+  ];
+  for (const [at, buttons, want] of presses) {
+    const core = await pretendCore(messages, { at });
+    const view = await open(browser, core.address, { platform });
+    try {
+      await view.page.waitForSelector(".mdw-line", { timeout: 15000 });
+      await view.page.waitForTimeout(400);
+      if (at === 200_000) {
+        await view.page.getByRole("textbox", { name: /^Write in Arabic/ }).fill("ماذا عن الضريبة؟");
+        await view.page.keyboard.press("Enter");
+      }
+      for (const [role, name] of buttons) await (role === "day" ? view.page.locator("button.mdc-day").nth(name) : view.page.getByRole(role, { name, exact: true })).click({ timeout: 3000 });
+      const told = await view.page.evaluate(() => window.madadLive.told);
+      const names = told.map(({ command }) => command);
+      const all = at === 200_000 ? ["say.ask", ...want] : want;
+      found(engine, `buttons at ${at / 1000} s: ${all.join(", ")}`, isDeepStrictEqual(names, all) && told.every(({ v, call, command_id }) => v === 1 && call === "c_story_en" && command_id) && view.errors.length === 0, [...view.errors, ...names, known.level].join(" "));
+    } catch (e) {
+      found(engine, `buttons at ${at / 1000} s`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+    } finally {
+      await view.page.close();
+      await core.end();
     }
   }
 }
@@ -304,7 +399,7 @@ async function next(browser, engine) {
   }
 }
 
-const parts = { pictures, ends, late, killed, broken, fast, long, quiet, next };
+const parts = { pictures, strip, ends, late, killed, broken, fast, long, quiet, next };
 try {
   await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
     const browser = await (engine === "webkit" ? webkit : chromium).launch();

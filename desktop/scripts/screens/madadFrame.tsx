@@ -152,7 +152,7 @@ function WindowBoard() {
   const inCall = moment === "live" || moment === "paused";
   const pages = params.has("page") && !inCall;
   const privacy = pick("privacy", KINDS);
-  const opened = useOpenProof(privacy, story?.state.file_id, openedAtFirst);
+  const opened = useOpenProof(privacy, story?.state.file_id, { first: openedAtFirst });
   const [ask, setAsk] = useState("");
   const call = story && { ...story.call, state: { ...story.state, level } };
   const [goal, setGoal] = useState(sample.goal(lang));

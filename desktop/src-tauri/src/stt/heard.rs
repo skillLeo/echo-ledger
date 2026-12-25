@@ -25,7 +25,7 @@ use madad_record::record::Side;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::captions::{CaptionEvent, FinalTurn, Heard};
-use super::cut::{self, share};
+use super::cut::{self, translation_share};
 use super::echo::{self, PartialShow};
 use super::protocol::{HeardLine, HeardTranslation, HeardWord, SttEvent, TRANSLATION_WAIT};
 use super::seam::{self, Treat};
@@ -203,7 +203,7 @@ impl Turn {
         let mut shares: Vec<(usize, Option<usize>)> = Vec::new();
         for to in ends.filter(|to| (begins + 1..begins + words.len()).contains(to)).map(|to| to - begins) {
             if to > from {
-                taken = taken.and_then(|taken| Some(taken + share(&words[from..to], &words[to..], &ours_so_far[taken..], from, whole)?));
+                taken = taken.and_then(|taken| Some(taken + translation_share(&words[from..to], &words[to..], &ours_so_far[taken..], from, whole)?));
                 from = to;
             }
             shares.push((to, taken));

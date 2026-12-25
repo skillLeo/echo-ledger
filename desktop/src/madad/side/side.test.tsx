@@ -319,11 +319,14 @@ describe("File", () => {
 describe("Ask", () => {
   const answer = (id: string, more: object = {}): Say => ({ id, purpose: "answer", why: { line_id: "l" }, lang: "en", text: `Answer ${id}`, meaning: { lang: "ar", text: "جواب" }, file_id: "p1", ...more }) as Say;
   const start = () => {
-    const onAsk = vi.fn();
+    let sent = 0;
+    const onAsk = vi.fn((_question: string) => `k-${(sent += 1)}`);
     const hook = renderHook((props: Partial<Parameters<typeof useQuestions>[0]>) => useQuestions({ say: undefined, file_id: "p1", onAsk, ...props }), { initialProps: {} });
     const list = () => hook.result.current.questions.map(({ text: asked, state, say }) => [asked, state, say?.id]);
     return { ...hook, onAsk, list, ask: (question: string) => { let sent = false; act(() => { sent = hook.result.current.ask!(question); }); return sent; } };
   };
+
+  const to = (command_id: string) => ({ command_id });
 
   it("has one question on its way at a time, and its answer under it", () => {
     const { ask, onAsk, list, rerender } = start();
@@ -332,10 +335,58 @@ describe("Ask", () => {
     expect(list()).toEqual([["First?", "looking", undefined]]);
     rerender({ say: { ...answer("r"), purpose: "reply" } as Say });
     expect(list()[0][1]).toBe("looking");
-    rerender({ say: answer("a") });
+    rerender({ say: answer("a", to("k-1")) });
     expect(list()).toEqual([["First?", "answered", "a"]]);
     rerender({ say: answer("b") });
     expect(list()).toEqual([["First?", "answered", "a"], [undefined, "answered", "b"]]);
+  });
+
+  it("puts no answer under a question it is not for", () => {
+    vi.useFakeTimers();
+    const { ask, list, rerender } = start();
+    ask("First?");
+    rerender({ say: answer("to-them") });
+    expect(list()).toEqual([["First?", "looking", undefined], [undefined, "answered", "to-them"]]);
+    act(() => { vi.advanceTimersByTime(ANSWER_MS); });
+    ask("Second?");
+    rerender({ say: answer("late", to("k-1")) });
+    rerender({ say: answer("from-the-strip", to("k-9")) });
+    expect(list()).toEqual([["First?", "answered", "late"], [undefined, "answered", "to-them"], ["Second?", "looking", undefined], [undefined, "answered", "from-the-strip"]]);
+    rerender({ say: answer("now", to("k-2")) });
+    expect(list()[2]).toEqual(["Second?", "answered", "now"]);
+  });
+
+  it("lets a question from the strip go off beside another one, and each waits its own time", () => {
+    vi.useFakeTimers();
+    const { ask, onAsk, list, result } = start();
+    ask("First?");
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2); });
+    act(() => { result.current.add!("From the strip?"); });
+    expect(onAsk.mock.calls).toEqual([["First?"], ["From the strip?"]]);
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2); });
+    expect(list()).toEqual([["First?", "unsure", undefined], ["From the strip?", "looking", undefined]]);
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2 - 1); });
+    expect(list()[1][1]).toBe("looking");
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(list()[1][1]).toBe("unsure");
+  });
+
+  it("keeps of its answers only the one that stands in a new whole call: another may have been taken back in between", () => {
+    const { ask, list, rerender } = start();
+    ask("First?");
+    rerender({ say: answer("a", to("k-1")) });
+    rerender({ say: answer("b") });
+    ask("Second?");
+    const all = [["First?", "answered", "a"], [undefined, "answered", "b"], ["Second?", "looking", undefined]];
+    expect(list()).toEqual(all);
+    rerender({ say: answer("b"), whole: 90 });
+    expect(list()).toEqual(all.slice(1));
+    rerender({ say: undefined, whole: 90 });
+    expect(list()).toEqual(all.slice(1));
+    rerender({ say: undefined, whole: 200 });
+    expect(list()).toEqual(all.slice(2));
+    rerender({ say: answer("c", to("k-2")), whole: 200 });
+    expect(list()).toEqual([["Second?", "answered", "c"]]);
   });
 
   it("says that it is not sure when nothing comes, and still takes a late answer", () => {
@@ -346,19 +397,19 @@ describe("Ask", () => {
     expect(list()[0][1]).toBe("looking");
     act(() => { vi.advanceTimersByTime(1); });
     expect(list()).toEqual([["First?", "unsure", undefined]]);
-    rerender({ say: answer("late") });
+    rerender({ say: answer("late", to("k-1")) });
     expect(list()).toEqual([["First?", "answered", "late"]]);
   });
 
   it("takes back an answer that is not true any more, and keeps one that only made room", () => {
     const { ask, list, rerender } = start();
     ask("First?");
-    rerender({ say: answer("a") });
+    rerender({ say: answer("a", to("k-1")) });
     rerender({ say: undefined, gone: { id: "a", reason: "replaced" } });
     expect(list()).toEqual([["First?", "answered", "a"]]);
     rerender({ say: undefined, gone: { id: "a", reason: "fact_changed" } });
     expect(list()).toEqual([["First?", "unsure", undefined]]);
-    rerender({ say: answer("b") });
+    rerender({ say: answer("b", to("k-1")) });
     rerender({ say: answer("c") });
     rerender({ say: undefined, gone: { id: "c", reason: "wrong" } });
     expect(list()).toEqual([["First?", "answered", "b"]]);
@@ -367,8 +418,8 @@ describe("Ask", () => {
   it("shows nothing of one person beside another", () => {
     const { ask, list, rerender } = start();
     ask("First?");
-    rerender({ say: answer("a") });
-    rerender({ say: answer("a"), file_id: "p2" });
+    rerender({ say: answer("a", to("k-1")) });
+    rerender({ say: answer("a", to("k-1")), file_id: "p2" });
     expect(list()).toEqual([]);
     rerender({ say: answer("b", { file_id: "p2" }), file_id: "p2" });
     expect(list()).toEqual([[undefined, "answered", "b"]]);
