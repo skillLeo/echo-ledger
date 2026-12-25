@@ -51,11 +51,12 @@ final class RequestMessage implements AttributeSanitizerInterface
 
     /**
      * The most elements a stored message may have, counted as a page's HTML is (storable()). Each view cleans a stored
-     * message again (shown()): at this many the worst case, nested as deep as it goes or side by side, is cleaned again
-     * in under a second. Cleaning makes at most three times the elements a page sent (a table's body and row for each
-     * cell, a paragraph's end tag), so every message a page may send is still within it once cleaned.
+     * message again (shown()), so this bounds what a view costs: at this many the worst case, nested as deep as it goes
+     * or side by side, is cleaned again in well under a second, with room for a slower server. Cleaning at most doubles
+     * the elements of a page's HTML (a paragraph's end tag), so any message a page may send fits, unless its tables are
+     * odd (a body and a row made again for each cell).
      */
-    public const MAX_STORED_ELEMENTS = 16_000;
+    public const MAX_STORED_ELEMENTS = 10_000;
 
     /** The most tags of any kind a stored message may have, as MAX_TAGS for a page's HTML. */
     public const MAX_STORED_TAGS = 2 * self::MAX_STORED_ELEMENTS;

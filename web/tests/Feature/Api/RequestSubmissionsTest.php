@@ -148,16 +148,23 @@ it('keeps a message only as large as it is shown again whole: cleaned past 1 MB 
         ->and(app(RequestMessage::class)->shown($stored))->toBe($stored);
 });
 
-it('keeps every message a page may send by its elements, with the most cleaning makes of it, and shows it as it was kept', function () {
+it('keeps no more elements than a stored message may have once cleaned: past it is message_too_long, and at it is kept and shown as it was', function () {
     RequestLink::acrossPeople()->update(['message_max_chars' => 50_000]);
     // Each cell is read into a table body and a row of its own: three elements for every one the page sent.
-    $cells = RequestMessage::MAX_ELEMENTS - 1;
-    submitPost($this, ['message_html' => '<table>'.str_repeat('<td>a</tbody>', $cells)])->assertCreated();
+    $cells = intdiv(RequestMessage::MAX_STORED_ELEMENTS - 1, 3);
+    expect(app(RequestMessage::class)->fits('<table>'.str_repeat('<td>a</tbody>', $cells + 1)))->toBeTrue();
+    submitPost($this, ['message_html' => '<table>'.str_repeat('<td>a</tbody>', $cells + 1)])->assertStatus(422)
+        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('limit', 50_000);
+    expect(RequestSubmission::acrossPeople()->count())->toBe(0);
 
+    submitPost($this, ['message_html' => '<table>'.str_repeat('<td>a</tbody>', $cells)])->assertCreated();
     $stored = (string) RequestSubmission::acrossPeople()->sole()->message_html;
     expect(substr_count($stored, '<tbody><tr><td>a</td></tr></tbody>'))->toBe($cells)
-        ->and(app(RequestMessage::class)->storable($stored))->toBeTrue()
         ->and(app(RequestMessage::class)->shown($stored))->toBe($stored);
+
+    // The most elements a page may send, each made twice by cleaning (a paragraph's end tag), still fit.
+    submitPost($this, ['message_html' => str_repeat('<p>a', RequestMessage::MAX_ELEMENTS)], submitNewSend($this))->assertCreated();
+    expect(RequestSubmission::acrossPeople()->count())->toBe(2);
 });
 
 it('asks for the sender\'s name and email when the link says so, and checks them', function () {

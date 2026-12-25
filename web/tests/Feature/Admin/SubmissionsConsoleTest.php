@@ -89,10 +89,12 @@ it('shows a message only as the allow-list keeps it, even if what was stored had
 });
 
 it('shows a stored message larger than a page may send, cleaned as any', function () {
-    consoleSubmission($this, $this->project, str_repeat('<p>a</p>', RequestMessage::MAX_ELEMENTS + 1).'<script>alert(1)</script>');
+    $paragraphs = intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) - 1;
+    consoleSubmission($this, $this->project, str_repeat('<p>a</p>', $paragraphs).'<script>alert(1)</script>');
 
     $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
-    expect(substr_count($html, '<p>a</p>'))->toBe(RequestMessage::MAX_ELEMENTS + 1)->and($html)->not->toContain('<script>alert(1)');
+    expect(substr_count($html, '<p>a</p>'))->toBe($paragraphs)->and($paragraphs * 2)->toBeGreaterThan(RequestMessage::MAX_ELEMENTS)
+        ->and($html)->not->toContain('<script>alert(1)');
 });
 
 it('shows a stored message too large to clean again as its plain-text copy, escaped, never as nothing', function () {
