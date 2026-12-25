@@ -7,6 +7,21 @@
     <string name="v2_lb_code">Colour code (#rrggbb)</string>
     <string name="v2_lb_icon">Icon</string>
     <string name="v2_lb_no_icon">No icon</string>
+    <string name="v2_lb_search_icons">Search icons</string>
+    <string name="v2_lb_icon_matches">Matches</string>
+    <string name="v2_lb_no_icon_match">No icon matches</string>
+    <!-- The shared icon list's groups (tokens/icons/labels.json), as the computer names them. -->
+    <string name="v2_lb_ig_status">Status</string>
+    <string name="v2_lb_ig_work">Work</string>
+    <string name="v2_lb_ig_people">People</string>
+    <string name="v2_lb_ig_calls">Calls &amp; chat</string>
+    <string name="v2_lb_ig_money">Money</string>
+    <string name="v2_lb_ig_time">Time</string>
+    <string name="v2_lb_ig_places">Places</string>
+    <string name="v2_lb_ig_files">Files</string>
+    <string name="v2_lb_ig_tech">Tech</string>
+    <string name="v2_lb_ig_health">Health</string>
+    <string name="v2_lb_ig_symbols">Symbols</string>
     <string name="v2_lb_too_long">A label name can have at most 30 letters.</string>
     <string name="v2_lb_c_yellow">Yellow</string>
     <string name="v2_lb_c_lime">Lime</string>
@@ -26,4 +41,13 @@
     </plurals>
     <string name="v2_lb_search">Find or create a label</string>
     <string name="v2_lb_create_named">Create label “%1$s”</string>
+    <string name="v2_set_page_labels">Labels</string>
+    <string name="v2_lb_restore">Restore default labels</string>
+    <string name="v2_lb_restore_note">Restore default labels adds Urgent, Pending, In progress, Follow up and Done where you don\'t have them. Labels you already have stay as they are.</string>
+    <string name="v2_lb_restore_none">You already have every suggested label.</string>
+    <plurals name="v2_lb_restore_added">
+        <item quantity="one">%1$d suggested label added</item>
+        <item quantity="other">%1$d suggested labels added</item>
+    </plurals>
+    <string name="v2_lb_adding">Adding…</string>
 </resources>

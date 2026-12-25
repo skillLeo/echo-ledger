@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Request messages (2.0.0-cc, flag request_messages): a request link's message settings and its submissions. -->
+    <string name="v2_req_message_limit">Message limit</string>
+    <plurals name="v2_req_chars">
+        <item quantity="one">%1$s character</item>
+        <item quantity="other">%1$s characters</item>
+    </plurals>
+    <string name="v2_req_voice_limit">Voice-note limit</string>
+    <plurals name="v2_req_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <string name="v2_req_name_required">Name required</string>
+    <string name="v2_req_email_required">Email required</string>
+    <plurals name="v2_req_submissions">
+        <item quantity="one">%1$d submission</item>
+        <item quantity="other">%1$d submissions</item>
+    </plurals>
+    <string name="v2_req_edit">Change settings</string>
+    <string name="v2_req_save">Save</string>
+    <string name="v2_req_saved">Settings saved</string>
+</resources>

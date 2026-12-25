@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageSummary;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -139,4 +141,47 @@ it('pauses Live Translate at AI stops at, which continuing anyway does not pass,
     // The share is the admin's: at 100 % Live Translate runs to the limit itself.
     app(SettingsRepository::class)->set('budget.ai_stop_percent', 100);
     $this->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'])->assertOk();
+});
+
+it('from Soniox\'s cutoff tells an app that sends the key in the first message to update, and asks Soniox for nothing (2.0.0-ck)', function () {
+    config(['echoledger.soniox_key_in_message_until' => '2027-01-15T00:00:00Z']);
+    app(CredentialVault::class)->put('soniox', 'api_key', 'snx-account-key-1234567890');
+    Http::fake(['api.soniox.com/v1/auth/temporary-api-key' => Http::response(['api_key' => 'temp:abc123', 'expires_at' => '2027-01-15T00:10:00Z'])]);
+    $older = ['mode' => 'game', 'target_language' => 'en'];
+
+    // Until the last second before it, as before.
+    $this->travelTo(CarbonImmutable::parse('2027-01-14T23:59:59Z'));
+    $this->postJson('/api/live-translate/token', $older)->assertOk()->assertJsonPath('api_key', 'temp:abc123');
+
+    $this->travelTo(CarbonImmutable::parse('2027-01-15T00:00:00Z'));
+    $asked = Http::recorded()->count();
+    $refused = $this->postJson('/api/live-translate/token', [...$older, 'protocols' => ['soniox_rt']])
+        ->assertStatus(403)->assertJsonPath('code', 'app_update_required')
+        ->assertJsonPath('message', 'Live Translate needs the latest version of the app.');
+    $this->postJson('/api/live-translate/token', $older)->assertStatus(403)->assertJsonPath('code', 'app_update_required');
+    expect(Http::recorded()->count())->toBe($asked);
+    // No provider's name, and nothing the phones out there read as a key or credit problem.
+    expect($refused->getContent())->not->toMatch('/soniox|\bkey\b|credit|budget/i')
+        ->and(__('Live Translate needs the latest version of the app.', [], 'ur'))->toBe('لائیو ترجمہ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔');
+
+    // An update would not help while Live Translate is turned off: that is what it says then.
+    app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::LIVE_TRANSLATE]);
+    $this->postJson('/api/live-translate/token', $older)->assertStatus(403)->assertJsonPath('code', 'turned_off');
+});
+
+it('gives an app that sends the key with the connection its key, before Soniox\'s cutoff and after it (2.0.0-ck)', function () {
+    config(['echoledger.soniox_key_in_message_until' => '2027-01-15T00:00:00Z']);
+    app(CredentialVault::class)->put('soniox', 'api_key', 'snx-account-key-1234567890');
+    Http::fake(['api.soniox.com/v1/auth/temporary-api-key' => Http::response(['api_key' => 'temp:abc123', 'expires_at' => '2027-02-01T00:10:00Z'])]);
+    $current = ['mode' => 'watch', 'target_language' => 'ur', 'protocols' => ['soniox_rt_header']];
+
+    foreach (['2026-12-25T10:00:00Z', '2027-02-01T00:00:00Z'] as $at) {
+        $this->travelTo(CarbonImmutable::parse($at));
+        $this->postJson('/api/live-translate/token', $current)->assertOk()
+            ->assertJsonPath('provider', 'soniox')->assertJsonPath('api_key', 'temp:abc123')
+            ->assertJsonPath('websocket_url', 'wss://stt-rt.soniox.com/transcribe-websocket');
+    }
+    // `protocols` is a list of names.
+    $this->postJson('/api/live-translate/token', [...$current, 'protocols' => 'soniox_rt_header'])->assertStatus(422);
+    $this->postJson('/api/live-translate/token', [...$current, 'protocols' => array_fill(0, 9, 'x')])->assertStatus(422);
 });

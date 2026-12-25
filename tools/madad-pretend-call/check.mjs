@@ -53,7 +53,7 @@ export const RULES = {
   covers: 'a place covers exactly the words that say the fact (4.3)',
   'fact-list': 'facts are numbered in the order they were found, stand in the order of the text and never go away (4.3)',
   readings: 'the value of a fact is one of its readings; no reading stands twice, changes or goes away (4.3)',
-  ears: 'ears counts the engines that heard the value; a not, a yes and a name need two (4.3, 5)',
+  ears: 'ears counts the different engines that heard the value: those of the line, and each other one that listened again; a not, a yes and a name need two (4.3, 5)',
   tries: 'tries counts up one by one, and starts again only when our user asks (4.3)',
   partners: 'the two ends of a range become clear together, an amount not before its per (4.3)',
   'fact-state': 'a fact goes only the ways of section 5, and only with the message about it',
@@ -64,13 +64,14 @@ export const RULES = {
   // cards, sentences and the deal
   'one-card': 'one card at a time: check.gone comes before the next check.card (6.1)',
   say: 'a sentence never changes; another one has another id (6.2)',
+  missed: '"What did I miss?" has points from lines that ended in the last 60 s, the oldest first, and why names the newest (6.2)',
   used: 'only a settled line and a clear fact is used, and nothing of a line with an open not or yes (2)',
   proof: 'a proof from this call says what the line says (6.1)',
   card: 'what a card says fits the fact it comes from, the deal of its topic and the day that was said (6.1)',
   withdrawn: 'a card, a sentence and an agreed point go before the fact or line they stand on changes (6)',
   private: 'nothing from a rule of our user stands in a sentence; a saved call has the whole private card (6.1)',
   file: 'cards, sentences and the deal belong to the file of the last call.state (6.1, 6.4)',
-  agreed: 'a yes counts only inside a read back, for exactly the values that were read (6.3)',
+  agreed: 'a yes counts only inside a read back, for exactly the values that were read; theirs needs two ears, or our user while ear 2 is off (6.3)',
 };
 
 const LIMIT = { settled: 1500, held: 6000, checking: 6000, translation: 3000, ends: 2000, doubt: 6000, wall: 1000 };
@@ -123,6 +124,7 @@ class Check {
   /** For the notes: how long things took, in ms. */
   took = { settled: [], translation: [], checking: [], card: [], sentence: [], green: [] };
   since = new Map();
+  said = new Map();
 
   constructor(strict) {
     this.strict = strict;
@@ -256,6 +258,7 @@ class Check {
     }
     [this.wall, this.wallAt] = [Date.parse(data.wall), this.now];
     this.cards.sides = data.sides;
+    this.cards.checks = data.checks;
     this.cards.changeFile(data.file_id);
     this.state = data;
     if (data.captions !== 'on' || ['paused', 'after'].includes(data.state)) {
@@ -286,8 +289,9 @@ class Check {
     for (const name of ['start_ms', 'end_ms']) if (line[name] > this.at_ms) this.refuse('times', `${id}: ${name} ${line[name]} is in the future, at_ms is ${this.at_ms}`);
 
     const refuse = (rule, text) => this.refuse(rule, text);
-    checkRecord(line, refuse);
     const before = blind ? undefined : entry.line;
+    const unseen = unseenEars(type, data, entry, blind);
+    checkRecord(line, refuse, unseen);
     if (!blind) checkStep({ type, data, before, final: entry.final, highest: entry.highest }, refuse);
     if (before && phase === 'settled') this.cards.before(before, changedFacts(before, line), line);
     if (type === 'fact.checking') this.lateDoubt(data, before);
@@ -296,7 +300,7 @@ class Check {
     this.time(type, line, before, entry);
 
     const highest = Math.max(entry.highest, ...line.facts.map((fact) => Number(fact.id.split('/f')[1])));
-    this.lines.set(id, { line, phase, highest, seq: this.seq, final: type === 'line.final' ? line : entry.final });
+    this.lines.set(id, { line, phase, highest, unseen, seq: this.seq, final: type === 'line.final' ? line : entry.final });
     this.newest[side] = Math.max(this.newest[side], n);
   }
 
@@ -380,9 +384,12 @@ class Check {
   }
 
   takeSentence(sentence) {
-    const start = this.since.get(sentence.why.fact_id);
-    if (sentence.purpose === 'reply' && start !== undefined) this.took.sentence.push(this.now - Math.max(start, this.goneAt ?? 0));
-    this.cards.say(sentence);
+    const { purpose, why: { fact_id } } = sentence;
+    const start = this.since.get(fact_id);
+    // Only the first sentence for a fact is late or in time. Another one comes when our user wants it.
+    if (purpose === 'reply' && start !== undefined && this.said.get(fact_id) !== start) this.took.sentence.push(this.now - Math.max(start, this.goneAt ?? 0));
+    this.said.set(fact_id, start);
+    this.cards.say(sentence, this.at_ms);
   }
 
   /** call.state ended: nothing is open any more. */
@@ -448,6 +455,20 @@ const changedFacts = (before, line) =>
     const now = line.facts.find((fact) => fact.id === old.id);
     return !now || ['state', 'kind', 'value', 'unit', 'per'].some((field) => !isDeepStrictEqual(old[field], now[field]));
   });
+
+/**
+ * fact id → how many more engines can have heard it than the ones of its line and its `tries`. The tries start at 1 again
+ * when our user wants it heard once more, and a fact that is still held can have its quiet check, which nobody sees. When a
+ * message about the line could not be read (`blind`), nobody knows.
+ */
+function unseenEars(type, { line, fact_id, by }, { line: before, unseen = new Map() }, blind) {
+  if (blind) return new Map(line.facts.map(({ id }) => [id, Infinity]));
+  const [old, now] = [before, line].map((record) => record?.facts.find(({ id }) => id === fact_id));
+  if (!old || !now) return unseen;
+  const again = type === 'fact.checking' && by === 'user' && now.tries <= old.tries;
+  const quiet = type === 'fact.clear' && by === 'listen_again' && old.state === 'held';
+  return again || quiet ? new Map(unseen).set(fact_id, (unseen.get(fact_id) ?? 0) + (again ? old.tries : 1)) : unseen;
+}
 
 /** A value for a mistake: as it is when the field is no secret, otherwise only what kind of value it is. */
 function plain(path, value) {

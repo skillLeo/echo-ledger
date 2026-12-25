@@ -2627,3 +2627,20 @@ it('adds the facts with proof of a project, empty for every project, and takes t
     }
     expect($db->table('clients')->count())->toBe(2)->and($schema->hasColumn('clients', 'kind'))->toBeTrue();
 });
+
+/** The calls that got a ticket (Madad). */
+const CYCLE_MADAD_CALLS = '2027_03_02_000001_create_madad_calls';
+
+it('adds the table of calls with a ticket, and takes only that away again', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    $schema = $db->getSchemaBuilder();
+    $tables = fn (): array => array_column($schema->getTables(), 'name');
+    $all = $tables();
+    expect($schema->getColumnListing('madad_calls'))->toBe(['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'client_id', 'file_version', 'held_cents', 'ticket_ends_at', 'created_at', 'updated_at']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS)]);
+    expect(array_values(array_diff($all, $tables())))->toBe(['madad_calls']);
+    cycleArtisan('migrate');
+    expect($tables())->toEqualCanonicalizing($all);
+});
