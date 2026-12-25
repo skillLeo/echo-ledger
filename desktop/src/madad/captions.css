@@ -22,9 +22,9 @@
 }
 /* The face of a row comes from its language and letters together (bidi.ts, langProps): an Arabic row is never drawn in
    the Urdu face, an Urdu row never in the Arabic one, and Urdu written in Latin letters is Latin. */
-.mdw [data-face="latin"] { font-family: var(--mdw-face-latin); }
-.mdw [data-face="ar"] { font-family: var(--mdw-face-ar); }
-.mdw [data-face="ur"] { font-family: var(--mdw-face-ur); --mdw-big-default: var(--el-call-caption-big-urdu); }
+:is(.mdw, .mdw *)[data-face="latin"] { font-family: var(--mdw-face-latin); --mdw-big-default: var(--el-call-caption-big); }
+:is(.mdw, .mdw *)[data-face="ar"] { font-family: var(--mdw-face-ar); --mdw-big-default: var(--el-call-caption-big); }
+:is(.mdw, .mdw *)[data-face="ur"] { font-family: var(--mdw-face-ur); --mdw-big-default: var(--el-call-caption-big-urdu); }
 
 /* The lines of one side, the newest at the bottom. Under it the place of its small words is always free, so
    "Listening again" comes and goes and no caption moves. */
@@ -36,32 +36,35 @@
    fills in and nothing below it moves. */
 /* Layout containment only: paint containment would clip the red wave and the amber line, which sit under the last
    row's box. */
-.mdw-line { position: relative; display: flex; flex-direction: column; gap: var(--el-call-caption-rows-them); contain: layout style; }
+.mdw-line { --mdw-small: var(--el-call-caption-original); --mdw-small-line: var(--el-call-caption-original-line); position: relative; display: flex; flex-direction: column; gap: var(--el-call-caption-rows-them); contain: layout style; }
+.mdw-line--old, .mdw-line--me { --mdw-small: var(--el-call-caption-older-original); --mdw-small-line: var(--el-call-caption-older-original-line); }
 .mdw-line--me { gap: var(--el-call-caption-rows-me); }
+/* Who said it, above the small row. */
+.mdw-top { display: flex; flex-direction: column; gap: inherit; }
 /* Taken back: its place stays until the next line comes. */
 .mdw-line[data-gone] { visibility: hidden; }
 
 /* Words wrap one after the other (no text-wrap: pretty or balance): those move words of the rows above while a line
    still grows. */
-.mdw-big { --mdw-row: var(--el-call-caption-big-line); margin: 0; text-align: start; font-size: var(--mdw-size, var(--mdw-big-default)); line-height: var(--mdw-row); min-block-size: calc(1em * var(--mdw-row) + var(--mdw-rise, 0px)); padding-block-start: var(--mdw-rise, 0px); font-weight: 600; }
+.mdw-big { --mdw-row: var(--el-call-caption-big-line); margin: 0; text-align: var(--mdw-align, start); font-size: calc(var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more, 0px)); line-height: var(--mdw-row); min-block-size: calc(1em * var(--mdw-row) + var(--mdw-rise, 0px)); padding-block-start: var(--mdw-rise, 0px); font-weight: 600; }
 /* Only the big row of an older line is dimmed: the small one is grey already, and dimming it again takes it under the
    4.5:1 that small text needs on the light colours (3.9:1). */
 .mdw-line--old .mdw-big { --mdw-row: var(--el-call-caption-older-line); font-size: var(--el-call-caption-older); font-weight: 500; opacity: var(--el-call-caption-older-strength); }
-.mdw-line--me .mdw-big { font-size: calc(var(--mdw-size, var(--mdw-big-default)) * var(--el-call-caption-mine)); font-size: round(calc(var(--mdw-size, var(--mdw-big-default)) * var(--el-call-caption-mine)), 1px); }
-.mdw-line--me.mdw-line--old .mdw-big { font-size: var(--el-call-caption-older-mine); }
+.mdw-line--me .mdw-big { font-size: calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more, 0px)) * var(--mdw-mine, var(--el-call-caption-mine))); font-size: round(calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more, 0px)) * var(--mdw-mine, var(--el-call-caption-mine))), 1px); }
+.mdw-line--me.mdw-line--old .mdw-big { font-size: var(--mdw-older-mine, var(--el-call-caption-older-mine)); }
 /* Nastaliq needs the height at every size: nothing cut at the top or the bottom. Its tallest words rise above their own
    row, so an Urdu row keeps room for them, less the gap that is there already: the one under the small row, else the
    one between two lines. Always there, so no line grows when such a word comes. */
 .mdw-line .mdw-big[data-face="ur"] { --mdw-row: var(--el-call-caption-urdu-line); --mdw-room: var(--el-call-caption-gap-them); --mdw-rise: max(0px, calc(1em * var(--el-call-caption-urdu-rise) - var(--mdw-room))); }
 .mdw-line--me .mdw-big[data-face="ur"] { --mdw-room: var(--el-call-caption-gap-me); }
-.mdw-small + .mdw-big[data-face="ur"] { --mdw-room: var(--el-call-caption-rows-them); }
+:is(.mdw-small, .mdw-top) + .mdw-big[data-face="ur"] { --mdw-room: var(--el-call-caption-rows-them); }
 
-.mdw-small { margin: 0; color: var(--el-role-text-secondary); font-size: var(--el-call-caption-original); line-height: var(--el-call-caption-original-line); min-block-size: var(--el-call-caption-original-line); }
-.mdw-line--old .mdw-small, .mdw-line--me .mdw-small { font-size: var(--el-call-caption-older-original); line-height: var(--el-call-caption-older-original-line); min-block-size: var(--el-call-caption-older-original-line); }
-.mdw-line .mdw-small[data-face="ur"] { line-height: var(--el-call-caption-urdu-line); min-block-size: calc(1em * var(--el-call-caption-urdu-line)); }
-/* The small row lines up with the big one: right under right-to-left captions. */
-.mdw-line[data-big-dir="rtl"] .mdw-small { text-align: right; }
-.mdw-line[data-big-dir="ltr"] .mdw-small { text-align: left; }
+.mdw-small { margin: 0; color: var(--el-role-text-secondary); font-size: var(--mdw-small); line-height: var(--mdw-small-line); min-block-size: var(--mdw-small-line); }
+.mdw-small[data-face="ur"] { --mdw-small-line: calc(1em * var(--el-call-caption-urdu-line)); }
+/* The small row lines up with the big one: right under right-to-left captions. When it runs the other way, its words make
+   room for each new one; with --mdw-small-align: start it stands on its own side and they do not. */
+.mdw-line[data-big-dir="rtl"] .mdw-small { text-align: var(--mdw-small-align, var(--mdw-align, right)); }
+.mdw-line[data-big-dir="ltr"] .mdw-small { text-align: var(--mdw-small-align, var(--mdw-align, left)); }
 .mdw-hears { color: var(--el-role-speaker-me); font-weight: 500; }
 
 /* The looks of a word, on older lines too: a price in doubt never looks settled only because the talk went on. Grey

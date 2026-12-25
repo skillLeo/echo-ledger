@@ -779,6 +779,12 @@
       "ur": "ترجمہ غلط ہو سکتا ہے",
       "note": "The first sentence of line.translationDoubt, for a long line that has no single value to name"
     },
+    "line.newest": {
+      "en": "Newest",
+      "ar": "الأحدث",
+      "ur": "تازہ ترین",
+      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
+    },
     "line.clear": {
       "en": "Clear",
       "ar": "واضح",
