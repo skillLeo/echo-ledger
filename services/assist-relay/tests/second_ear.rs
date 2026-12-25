@@ -276,6 +276,25 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
         relay.stage.asked()[1].names,
         ["Faisal", "Noor Trading", "فيصل"]
     );
+
+    // The person's file is taken away, and the names may be from it: what an engine makes with them now is not wanted any
+    // more, and the next line is heard without them.
+    relay
+        .stage
+        .does("mai-2.5", says(3_000, "Has Faisal seen it?"));
+    app.line("Has Faisal seen it?", "en", "").await;
+    app.pass(1_000).await;
+    assert_eq!(relay.stage.asked().len(), 3);
+    relay.calls.take_right(CALL, 1, "file");
+    app.pass(8_000).await;
+    assert_eq!(app.now_shown()["ears"], 1, "one ear, and no answer");
+    relay
+        .stage
+        .does("mai-2.5", says(300, "Has Faisal seen it?"));
+    app.line("Has Faisal seen it?", "en", "").await;
+    app.pass(2_000).await;
+    assert_eq!(relay.stage.asked()[3].names, Vec::<String>::new());
+    assert_eq!(app.now_shown()["ears"], 2);
 }
 
 #[tokio::test(start_paused = true)]
