@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::OnceLock;
 
 use madad_say::write::{names as write_names, worth};
-use madad_say::{Allowed, Checked, Day, Lang, Part, Rule, Sentence, Topic, Worth, check};
+use madad_say::{Allowed, Checked, Day, Lang, MAX_WORDS, Part, Rule, Sentence, Topic, Worth, check};
 use serde_json::{Value as J, json};
 
 use crate::about::{About, Asks, Thing, Wants, about};
@@ -248,7 +248,11 @@ fn reply(told: &[Told], by: By, today: &str, rules: &[Rule], (speak, read): (Lan
     let note = by == By::Me;
     let line = |lang: Lang| told.iter().map(|t| write(t, note, lang, today)).collect::<Option<Vec<_>>>().map(|l| l.join(" "));
     let allowed = told.iter().fold(Allowed::new(today), |a, t| allow(a, t, note));
-    let sentence = if note { Sentence::from_table(read, line(read)?) } else { with_meaning(speak, line(speak)?, read, line(read)?) };
+    let first = line(if note { read } else { speak })?;
+    if first.split_whitespace().count() > MAX_WORDS {
+        return None; // the check would say the same, after ten times the work
+    }
+    let sentence = if note { Sentence::from_table(read, first) } else { with_meaning(speak, first, read, line(read)?) };
     let checked = check(&sentence, &allowed, rules).ok()?;
     let mut out = Reply { sources: told.iter().flat_map(|t| t.sources).cloned().collect(), ..Reply::default() };
     out.finish(checked, note, told.iter().map(|t| t.key), (speak, read));

@@ -34,10 +34,14 @@ fn one_question_takes_less_than_a_millisecond() {
         // The best of twenty: the rest is the other work of this machine. The first one reads the tables.
         times.push((0..20).map(|_| one()).min().unwrap());
     }
-    println!("the slowest questions:");
+    println!("the slowest questions, and the time that only reading the words takes:");
     let mut slow: Vec<_> = times.iter().zip(f["questions"].as_array().unwrap()).collect();
     slow.sort_by_key(|(t, _)| std::cmp::Reverse(**t));
-    slow.iter().take(5).for_each(|(t, q)| println!("  {t:?} {}", q["text"].as_str().unwrap()));
+    for (t, q) in slow.iter().take(5) {
+        let text = q["text"].as_str().unwrap();
+        let read = (0..20).map(|_| (Instant::now(), madad_core::key_facts::read(text, None)).0.elapsed()).min().unwrap();
+        println!("  {t:?} {read:?} {text}");
+    }
     times.sort();
     println!("{} questions, 200 topics: half of them below {:?}, the slowest {:?}", times.len(), times[times.len() / 2], times[times.len() - 1]);
     assert!(times[times.len() - 1] < Duration::from_millis(1));
