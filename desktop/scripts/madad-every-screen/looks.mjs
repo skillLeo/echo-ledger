@@ -30,8 +30,7 @@ const at = async (lang, moment) => { const all = await messages(lang); return { 
 
 /** The frame's page gets the whole call and the time at which it stands. */
 const story = (moment) => async (lang) => { const { all, here } = await at(lang, moment); return { query: `story=${here[here.length - 1].at_ms}`, given: { __story: all } }; };
-const ME = { en: "Khalid", ar: "خالد", ur: "خالد" };
-const saved = (moment) => async (lang) => { const { all, here } = await at(lang, moment); return { given: { __whole: all, __saved: { at_ms: here[here.length - 1].at_ms, me: ME[lang], events: here } } }; };
+const saved = (moment) => async (lang) => { const { all, here } = await at(lang, moment); return { given: { __whole: all, __saved: { at_ms: here[here.length - 1].at_ms, events: here } } }; };
 
 /** The web page follows a call at an address of its own. One for each language, for the whole run. */
 const served = new Map();
