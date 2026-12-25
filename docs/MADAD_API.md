@@ -204,8 +204,9 @@ admin.
 
 ### `POST /api/internal/madad/calls/numbers`
 
-For the relay, while a call goes on (every few minutes) and at its end. A part counts once: sent again it changes nothing,
-also with other numbers in it.
+For the relay, at least every 2 minutes while a call goes on, and at its end. That rhythm is a must: a recording that is
+erased for good takes its call with it, and what was spent since the last part is then booked nowhere. A part counts once: sent
+again it changes nothing, also with other numbers in it.
 
 ```json
 {"call": "01J…", "part": 3,
