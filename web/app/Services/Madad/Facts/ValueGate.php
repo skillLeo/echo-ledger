@@ -66,6 +66,7 @@ final class ValueGate
         ['day_before', [1, null], Refusal::Range, null, self::DAYS],
         ['day_after', [null, 0], Refusal::Range, null, self::DAYS],
         ['next', [1, 1], Refusal::Doubt, null, self::DAYS],
+        ['except', [1, null], Refusal::Not, null, self::DAYS],
         ['ago_before', [0, null], Refusal::Use, null, ['duration']],
         ['ago_after', [null, 0], Refusal::Use, null, ['duration']],
     ];
