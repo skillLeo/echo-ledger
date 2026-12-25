@@ -1,9 +1,9 @@
 # The Call Assistant relay (services/assist-relay/) on Linux, as it runs on its server, whenever the relay, its deploy
-# files (deploy/relay/) or this file changed: every Rust test, clippy with warnings as errors, the two eval sets on
-# their mocked models (assist-relay-eval --ci and assist-relay-screen-eval --ci, EVAL_RUN.md) and the systemd unit's
-# check (deploy/relay/tests/check-unit.sh). sqlite3 is installed first: the screen eval runs its SQL cases in
-# `sqlite3 -safe` and skips them without it. Each step after the tests runs even when one before it failed, so one run
-# shows every result. No secrets: nothing here reaches a real model.
+# files (deploy/relay/), Madad's core crate (services/madad-core/) or this file changed: every Rust test, clippy with
+# warnings as errors, the two eval sets on their mocked models (assist-relay-eval --ci and assist-relay-screen-eval
+# --ci, EVAL_RUN.md) and the systemd unit's check (deploy/relay/tests/check-unit.sh). sqlite3 is installed first: the
+# screen eval runs its SQL cases in `sqlite3 -safe` and skips them without it. Each step after the tests runs even when
+# one before it failed, so one run shows every result. No secrets: nothing here reaches a real model.
 name: Relay
 
 on:
@@ -12,6 +12,7 @@ on:
     branches: ['**']
     paths:
       - 'services/assist-relay/**'
+      - 'services/madad-core/**'
       - 'deploy/relay/**'
       - '.github/workflows/relay.yml'
   workflow_dispatch:
@@ -46,7 +47,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: services/assist-relay -> target
+          workspaces: |
+            services/assist-relay -> target
+            services/madad-core -> target
 
       - name: Install sqlite3
         run: |
@@ -64,6 +67,19 @@ jobs:
 
       - name: Clippy
         if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      # The caption checks of Madad: every shared table, and the speed of one line in a release build.
+      - name: Madad core tests
+        if: ${{ !cancelled() }}
+        working-directory: services/madad-core
+        run: |
+          cargo test --locked --no-fail-fast
+          cargo test --locked --release --test speed -- --ignored --nocapture
+
+      - name: Madad core clippy
+        if: ${{ !cancelled() }}
+        working-directory: services/madad-core
         run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Eval set (mocked models)

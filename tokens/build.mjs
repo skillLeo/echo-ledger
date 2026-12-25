@@ -14,6 +14,9 @@ export const OUTPUTS = {
   web: 'web/resources/css/tokens.css',
   desktop: 'desktop/src/tokens.css',
   android: 'mobile/app/src/main/java/com/echoledger/mobile/ui/v2/tokens/EchoTokens.kt',
+  // The label and project icons (icons/labels.json), copied as they are: the desktop app bundles its copy. The web and
+  // the phone read the same file and add their copies here when their pickers land.
+  desktopLabelIcons: 'desktop/src/v2/labels/iconList.json',
 };
 
 async function tokensFor(theme) {
@@ -188,6 +191,7 @@ export async function render() {
     [OUTPUTS.web]: css(light, dark, { tailwind: true }),
     [OUTPUTS.desktop]: css(light, dark, { tailwind: false }),
     [OUTPUTS.android]: kotlin(light, dark),
+    [OUTPUTS.desktopLabelIcons]: readFileSync(resolve(here, 'icons/labels.json'), 'utf8'),
   };
 }
 
