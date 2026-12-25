@@ -163,6 +163,35 @@ return [
     'MM-06c' => [
     ],
 
+    // Which check is often wrong (App\Services\Madad\CheckSwitches): the only words the relay may send about the cards.
+    'MM-07a' => [
+        // The cards by their number (docs/MADAD_CONTRACT.md, 6.1).
+        'checks' => [
+            1 => 'The price changed', 2 => 'Changed in the same call', 3 => 'Extra work that was never agreed', 4 => 'That day is a day off',
+            5 => 'A promise that was not kept', 6 => 'Your own rule is about to break', 7 => 'Not sure I heard this',
+            8 => 'Words the other side may not know', 9 => 'Both said yes',
+        ],
+        // What keeps a check quiet, with the names of services/madad-checks. A new rule gets its line here before the relay
+        // sends it: a part with a word that is not here is refused whole, its money too.
+        'rules' => [
+            'not_the_whole_value' => 'only a part of the value', 'not_now' => 'not about now', 'word_of_another_topic' => 'a word of another topic',
+            'not' => '"not" before it', 'number_of_an_unknown_kind' => 'a number of an unknown kind', 'range' => 'a range', 'roughly' => 'said roughly',
+            'two_meanings' => 'two meanings', 'year' => 'a year', 'beside_a_phone_number' => 'beside a phone number',
+            'part_or_change' => 'a part or a change of a price', 'several_values' => 'several values in one line',
+            'day_not_meant' => 'a day named in passing', 'day_off_only_for_banks' => 'a day off for banks only',
+            'day_off_said_by_themselves' => 'they said the day off themselves', 'day_off_is_on_a_card' => 'the day off is on a card already',
+            'word_told_before' => 'a word explained before',
+        ],
+        // It goes off for new people when the exact 95% range says that more than this share of its cards were wrong …
+        'most_wrong_percent' => 5,
+        // … in this week and the ones before it, and "wrong" came from this many different calls. A person counts once a week
+        // for a check, so there must be fewer weeks than calls: then nobody switches a check off alone.
+        'weeks' => 4,
+        'calls_wrong' => 5,
+        // Of one part of a call at most this many "wrong" count for a check: one angry person cannot fill the table.
+        'wrong_in_a_part' => 3,
+    ],
+
     // The card, the link and the client's page.
     'MM-13a' => [
     ],
@@ -188,6 +217,35 @@ return [
 
     // Teach Madad: add, check, try.
     'MM-15' => [
+        // The newest calls and files a project's list of sources holds.
+        'sources' => 200,
+        // Letters of one pasted text, as many as the instructions of a project take.
+        'letters' => 100_000,
+        // How long the same text sent again is the same source: an answer that was lost, a button pressed twice.
+        'same_minutes' => 10,
+        // Pasted texts from one app, a minute.
+        'a_minute' => 20,
+    ],
+
+    // "Your rules" of a file.
+    'MM-15a' => [
+        // As many as the call pack takes (docs/MADAD_PACK.md, 1).
+        'rules' => 50,
+        'letters' => 500,
+        // Read back, add, change and delete together, from one app, a minute.
+        'a_minute' => 60,
+        // Words that say for sure what a typed rule means; the person still sees it before saving. `alone` says it by
+        // itself, `with_not` only beside a "not" ("not below"). Arabic and Urdu: needs_native_check (25 Dec 2026).
+        'op_words' => [
+            'at_least' => [
+                'alone' => ['at least', 'minimum', 'على الأقل', 'كحد أدنى', 'بحد أدنى', 'الحد الأدنى', 'أقل شي', 'کم از کم', 'کم سے کم', 'kam az kam', 'kam se kam'],
+                'with_not' => ['below', 'under', 'less than', 'lower than', 'أقل من', 'أنزل عن', 'ننزل عن', 'ينزل عن', 'تحت', 'سے کم', 'سے نیچے', 'se kam', 'se neeche', 'se niche'],
+            ],
+            'at_most' => [
+                'alone' => ['at most', 'maximum', 'max', 'على الأكثر', 'كحد أقصى', 'بحد أقصى', 'الحد الأقصى', 'أكثر شي', 'زیادہ سے زیادہ', 'zyada se zyada', 'ziada se ziada'],
+                'with_not' => ['above', 'over', 'more than', 'higher than', 'أكثر من', 'أزيد عن', 'نزيد عن', 'يزيد عن', 'فوق', 'سے زیادہ', 'سے اوپر', 'se zyada', 'se ziada', 'se upar', 'se oopar'],
+            ],
+        ],
     ],
 
     // Try a sentence (App\Services\Madad\TrySentence): tries of one person, on all their devices together.

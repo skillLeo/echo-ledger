@@ -11,8 +11,8 @@ use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ObjectMenus;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\RtlIcons;
 use App\Models\CaptureSession;
 use App\Services\LibraryOrganiser;
@@ -128,6 +128,7 @@ class RecentlyDeleted extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
+            ->modelLabel(__('recording'))->pluralModelLabel(__('recordings'))
             // Deleted recordings, and since STO-A recordings whose audio alone is in Trash (retention's Audio only, Free up
             // space): the recording and its transcript stay, the audio comes back with Restore or goes with Delete now.
             ->query(fn (): Builder => CaptureSession::withTrashed()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())
@@ -163,7 +164,7 @@ class RecentlyDeleted extends Page implements HasTable
                                 ->actions([Action::make('keepForever')->label(__('Keep forever'))->button()
                                     ->dispatch('keepRestoredForever', ['id' => (string) $record->getKey()])->close()])->send();
                         } catch (ApiError $e) {
-                            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                            Refusal::notice($e)->warning()->send();
                         }
                     }),
                 Action::make('eraseNow')->label(__('Delete now'))->icon(Heroicon::OutlinedTrash)->color('danger')

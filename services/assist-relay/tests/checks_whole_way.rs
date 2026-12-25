@@ -6,7 +6,6 @@ mod checks;
 mod common;
 mod hearing;
 
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -17,7 +16,7 @@ use assist_relay::hearing::Until;
 use assist_relay::hearing::ticket::CallClaims;
 use assist_relay::internal::ENGINE_ROWS_PATH;
 use axum::http::Method;
-use checks::{A_MOMENT, KEY, World, cards, james, pack, price, said, say_price, state, switches, total_of, with_file};
+use checks::{A_MOMENT, KEY, World, cards, james, pack, price, said, say_price, state, story, switches, total_of, with_file};
 use hearing::{App, Says, Server, number, signed, ticket};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
@@ -26,135 +25,20 @@ use tokio::time::{Instant, sleep};
 /// From the moment a number is clear and known until its card is with the app.
 const CARD_WITHIN: Duration = Duration::from_millis(300);
 
-const STORY: &str = include_str!("../../madad-checks/data/story.json");
-const CALLS: [(&str, &str); 3] = [
-    ("en", include_str!("../../../tools/madad-pretend-call/calls/story-en.jsonl")),
-    ("ar", include_str!("../../../tools/madad-pretend-call/calls/story-ar.jsonl")),
-    ("ur", include_str!("../../../tools/madad-pretend-call/calls/story-ur.jsonl")),
-];
-
 // ---- the story
 
-/// The model for the story: what `story.json` says of each line, for the facts as they stood in the line when it was asked.
-fn story_teller(data: &Value, lines: Arc<Mutex<HashMap<String, Value>>>) -> impl Fn(&Value) -> Value + Send + Sync + 'static {
-    let looks = data["looks"].clone();
-    move |asked: &Value| {
-        let line = lines.lock().unwrap().get(asked["line"]["text"].as_str().expect("a text")).cloned().expect("a line of the story");
-        let look = &looks[line["id"].as_str().expect("an id")];
-        let mut left: Vec<&Value> = line["facts"].as_array().into_iter().flatten().collect();
-        let mut facts = Vec::new();
-        for told in look["facts"].as_array().into_iter().flatten() {
-            let Some(at) = left.iter().position(|fact| fact["value"] == told["value"]) else { continue };
-            let fact = left.remove(at)["id"].as_str().expect("an id");
-            let or = |field: &str, or: Value| told.get(field).cloned().unwrap_or(or);
-            facts.push(json!({"f": fact.rsplit('/').next(), "topic": told["topic"], "is": or("is", json!("total")), "use": or("use", json!("now")), "covers": or("covers", json!([]))}));
-        }
-        json!({"act": look["act"].as_str().unwrap_or("statement"), "use": "now", "facts": facts, "includes": look.get("includes").unwrap_or(&json!([])), "new_topics": [],
-               "asks_me": false, "answer_from": "none"})
-    }
-}
-
-/// What the screen shows of a card. Its number and its time are given by the recording app.
-fn shown(card: &Value) -> Value {
-    let mut card = card.clone();
-    if let Some(fields) = card.as_object_mut() {
-        fields.retain(|field, _| !matches!(field.as_str(), "id" | "since_ms" | "file_id"));
-    }
-    for proof in card["proof"].as_array_mut().into_iter().flatten() {
-        proof.as_object_mut().expect("a proof").remove("fact_id");
-    }
-    card
-}
-
-/// The cards of a call in their order, and how each one ended: those of the checks about the deal (1 to 3), and those of all
-/// other checks, which have their own tests.
-#[derive(Debug, Default, PartialEq)]
-struct Shown {
-    of_the_deal: Vec<Value>,
-    others: Vec<Value>,
-    ids: Vec<Value>,
-}
-
-impl Shown {
-    fn card(&mut self, card: &Value) {
-        if card["check"].as_u64() <= Some(3) {
-            self.ids.push(card["id"].clone());
-            self.of_the_deal.push(shown(card));
-        } else {
-            self.others.push(shown(card));
-        }
-    }
-
-    fn gone(&mut self, id: &Value, reason: &Value) {
-        if self.ids.contains(id) {
-            self.of_the_deal.push(reason.clone());
-        }
-    }
-}
-
-#[tokio::test]
+/// What came and what was planned: the cards of the checks about the deal (1 to 3) must be the same. All others have their own
+/// tests, but none may come that the story does not have.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_pretend_call_shows_exactly_the_planned_cards() {
-    let data: Value = serde_json::from_str(STORY).expect("JSON");
-    let calls = CALLS.map(|(lang, call)| {
-        let data = data.clone();
-        tokio::spawn(async move {
-            let messages: Vec<Value> = call.lines().skip(1).map(|line| serde_json::from_str(line).expect("a message")).collect();
-            let lines = Arc::<Mutex<HashMap<String, Value>>>::default();
-            let world = World::with(story_teller(&data, lines.clone())).await;
-            let mut pack = data["pack"].clone();
-            for (topic, proof, quote) in [(0, "deal", 0), (1, "apart", 1)] {
-                let proof = &mut pack["topics"][topic][proof]["proof"][0];
-                (proof["quote"], proof["quote_lang"]) = (data["quotes"][lang][quote].clone(), json!(lang));
-            }
-            world.files.has(&pack);
-            let mut app = world.relay.open(&james()).await.expect("a place");
-            let mut came = Vec::new();
-            for message in &messages {
-                let kind = message["type"].as_str().expect("a type");
-                // What the app's keeper makes itself, and the words that still move.
-                if kind.starts_with("check.") || kind.starts_with("say.") || matches!(kind, "agreed.changed" | "line.words") {
-                    continue;
-                }
-                if message["data"]["state"] == "ended" {
-                    break;
-                }
-                if let Some(line) = message["data"].get("line") {
-                    lines.lock().unwrap().insert(line["shown"]["text"].as_str().expect("a text").into(), line.clone());
-                }
-                app.at_ms = message["at_ms"].as_u64().expect("at_ms");
-                app.say(kind, message["data"].clone()).await;
-                let wait = if kind == "call.state" { A_MOMENT } else { Duration::from_millis(60) };
-                for said in app.stay(wait).await {
-                    // The keeper shows it: it comes back in the stream.
-                    if said["of"] == "card" {
-                        app.say("check.card", json!({"card": said["data"]["item"]})).await;
-                    }
-                    came.push(said);
-                }
-            }
-            let (mut got, mut planned) = (Shown::default(), Shown::default());
-            for message in &came {
-                match message["of"].as_str() {
-                    Some("card") => got.card(&message["data"]["item"]),
-                    Some("card_gone") => got.gone(&message["data"]["id"], &message["data"]["reason"]),
-                    _ => {}
-                }
-            }
-            for message in &messages {
-                match message["type"].as_str() {
-                    Some("check.card") => planned.card(&message["data"]["card"]),
-                    Some("check.gone") => planned.gone(&message["data"]["card_id"], &message["data"]["reason"]),
-                    _ => {}
-                }
-            }
-            assert_eq!(got.of_the_deal, planned.of_the_deal, "{lang}");
-            assert!(got.others.iter().all(|card| planned.others.contains(card)), "{lang}: a card the story does not have: {:?}", got.others);
-            assert_eq!(world.files.asked.lock().unwrap()[0], json!({"call": "c-1", "file_id": "p_james"}));
-            assert!(world.model.times() >= 9, "{lang}: {} questions", world.model.times());
-        })
-    });
+    let calls = story::LANGS.map(|lang| tokio::spawn(async move { (lang, story::play(lang, |_| {}).await) }));
     for call in calls {
-        call.await.expect("the story of one language");
+        let (lang, played) = call.await.expect("the story of one language");
+        assert_eq!(played.came(1..=3), played.planned(1..=3), "{lang}");
+        let (others, planned) = (played.came(4..=9), played.planned(4..=9));
+        assert!(others.iter().filter(|card| card.is_object()).all(|card| planned.contains(card)), "{lang}: a card the story does not have: {others:?}");
+        assert_eq!(played.world.files.asked.lock().unwrap()[0], json!({"call": "c-1", "file_id": "p_james"}));
+        assert!(played.world.model.times() >= 9, "{lang}: {} questions", played.world.model.times());
     }
 }
 
@@ -517,7 +401,7 @@ impl std::io::Write for Paper {
     }
 }
 
-/// One price is under our user's own limit. A card may say so to our user alone, and nothing else may tell that there is one.
+/// One price is over our user's own limit. A card may say so to our user alone, and nothing else may tell that there is one.
 #[tokio::test]
 async fn our_users_own_rule_stands_only_on_a_private_card() {
     let paper = Paper::default();
@@ -531,11 +415,13 @@ async fn our_users_own_rule_stands_only_on_a_private_card() {
     let mut app = world.call(&james()).await;
     app.stay(Duration::from_millis(1_200)).await;
     let mut came = Vec::new();
-    for (n, riyals) in [(1, 4_500), (2, 7_000), (3, 4_400)] {
+    for (n, riyals) in [(1, 4_500), (2, 7_000), (3, 15_000)] {
         say_price(&mut app, n, riyals).await;
         came.extend(app.stay(A_MOMENT).await);
     }
-    assert_eq!(cards(&came).iter().filter_map(said).collect::<Vec<_>>(), [7_000]);
+    let (deal, own): (Vec<Value>, Vec<Value>) = cards(&came).into_iter().filter(Value::is_object).partition(|card| card["check"] == 1);
+    assert_eq!(deal.iter().filter_map(said).collect::<Vec<_>>(), [7_000, 15_000]);
+    assert!(own.iter().all(|card| (&card["check"], &card["private"], said(card)) == (&json!(6), &json!(true), Some(15_000))), "{own:?}");
     let private: Vec<&Value> = came.iter().filter(|message| message.to_string().contains("MARKRULE")).collect();
     assert!(private.iter().all(|message| message["of"] == "card" && message["data"]["item"]["private"] == true));
     let asked = world.model.asked.lock().unwrap().join("\n");

@@ -155,6 +155,12 @@ impl Record {
         }
     }
 
+    /// The whole call as it is now, for the web pages that follow it. The relay hands it on to them.
+    fn whole(&mut self) {
+        let parts = self.keeper.catch_up(None, None);
+        self.link.whole(parts);
+    }
+
     /// What a window gets that comes late (contract, section 8).
     fn missed(&self, from: Option<u64>, lines: Option<usize>) -> Vec<Message> {
         // A number this call has not reached yet is one of another call: the window has nothing of this one.
@@ -302,11 +308,13 @@ impl Desk {
             Order::Relay { call, says } => {
                 // What was made for a record that is gone is for nobody.
                 if self.call.as_ref().is_some_and(|now| now.id == call) {
-                    let what = match says {
-                        FromRelay::Is(relay) => What::Input(Input::Relay(relay)),
-                        FromRelay::Result(text) => What::Result(text),
-                    };
-                    self.give(time, what);
+                    match says {
+                        FromRelay::Is(relay) => {
+                            self.give(time, What::Input(Input::Relay(relay)));
+                        }
+                        FromRelay::Result(text) => self.give(time, What::Result(text)),
+                        FromRelay::Whole => self.whole(time),
+                    }
                 }
             }
             Order::Stop => self.stop(time),
@@ -528,6 +536,14 @@ impl Desk {
         match record.with(move |record| record.take(now, what)) {
             Ok(given) => self.hand_on(given),
             Err(broke) => self.begin_again(time, &broke),
+        }
+    }
+
+    /// A web page wants the whole call.
+    fn whole(&mut self, time: Time) {
+        let record = self.call.as_mut().and_then(|call| call.record.as_mut());
+        if let Some(Err(broke)) = record.map(|record| record.with(Record::whole)) {
+            self.begin_again(time, &broke);
         }
     }
 

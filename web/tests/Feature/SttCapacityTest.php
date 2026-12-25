@@ -6,6 +6,7 @@ use App\Enums\SttUseCase;
 use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Device;
+use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
@@ -154,6 +155,19 @@ it('gives Soniox the same answer shape, with the key in the first frame and neve
     expect($keyRequests->all())->toBe(array_fill(0, 2, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 15, 'single_use' => true, 'max_session_duration_seconds' => 900]));
     // Soniox's starts never count against AssemblyAI's minute.
     expect(capacityCount())->toBe(4);
+});
+
+it('writes the model Soniox was granted with into the usage ledger, also when the settings name another one by then', function () {
+    capacityFull();
+    $device = Device::factory()->create();
+    $asked = capacityCaptions($device, ['protocols' => ['soniox_rt']]);
+    $model = capacityAsk($device, $asked)->assertOk()->assertJsonPath('provider', 'soniox')->json('grants.0.init_messages.0.model');
+    config(['echoledger.stt_fallback.soniox_model' => 'stt-rt-of-tomorrow']);
+
+    test()->postJson('/api/usage', ['report_id' => 'granted-model', 'use_case' => 'live_captions', 'provider' => 'soniox', 'session_id' => $asked['session_id'],
+        'streamed_ms' => 60_000, 'channels' => 2])->assertCreated();
+    expect($model)->toBeString()->not->toBe('stt-rt-of-tomorrow')
+        ->and(UsageLedgerEntry::query()->where('report_id', 'granted-model')->sole()->model)->toBe($model);
 });
 
 it('gives an app that sends the key with the connection a soniox_rt_header grant, its key beside the first frame (2.0.0-ck)', function () {

@@ -47,6 +47,7 @@ use crate::audio::RecordingMode;
 use crate::audio::sleep::{SleepClock, SystemClock};
 use crate::detect::classify::SourceApp;
 use crate::hearing::app::App;
+use crate::stt::heard::ears;
 use crate::stt::one_stream::{Feature, Shown};
 use call::Calls;
 use desk::Desk;
@@ -117,8 +118,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         }
     };
     calls.joined(door.clone());
-    // Ear 1 joins here with one line, once `stt::heard` is there and `door::Told` is its `Told`:
-    // tauri::async_runtime::spawn(pass_on(crate::stt::heard::ears().listen(), door.clone()));
+    hears(&door);
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
         // The time comes first, so what is read is never older than it says.
@@ -154,6 +154,11 @@ pub fn sign_in_ends() {
     if let Some(calls) = calls {
         calls.end_all();
     }
+}
+
+/// From here on ear 1 speaks to the worker behind `door`. It has one listener: a worker from before gets nothing more.
+fn hears(door: &Door) {
+    tauri::async_runtime::spawn(pass_on(ears().listen(), door.clone()));
 }
 
 /// Ear 1's words go to the worker for as long as both are there.

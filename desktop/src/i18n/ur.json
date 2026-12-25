@@ -4213,5 +4213,8 @@
   "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔",
   "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔ حوالہ :reference۔",
   "Show call window": "کال ونڈو دکھائیں",
-  "Show Call Window": "کال ونڈو دکھائیں"
+  "Show Call Window": "کال ونڈو دکھائیں",
+  "Couldn't show in screen shares": "اسکرین شیئرز میں دکھایا نہیں جا سکا",
+  "Loading the names": "نام لوڈ ہو رہے ہیں",
+  "Couldn't load the names.": "نام لوڈ نہیں ہو سکے۔"
 }

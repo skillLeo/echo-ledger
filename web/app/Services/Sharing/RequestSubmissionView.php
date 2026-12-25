@@ -15,7 +15,7 @@ use Illuminate\Support\Collection;
 /**
  * A submission as its maker's calls answer it (docs/API.md "Request messages", since 2.0.0-cc, "A submission"): the
  * sender, the message, its parts and where each one is now. The message is the part with the id `message`; a part
- * taken out to Trash carries `removed_at` and leaves `counts`.
+ * taken out to Trash carries `removed_at` and leaves `counts`. A list's messages are held to a budget (MessageBudget).
  */
 final class RequestSubmissionView
 {
@@ -25,10 +25,13 @@ final class RequestSubmissionView
     private const COUNTED = ['voice_note' => 'voice_notes', 'recording' => 'recordings', 'screenshot' => 'screenshots', 'file' => 'files'];
 
     /**
+     * With a [$budget] (a list), a message past it is cut: `message_cut`, no HTML and only the first words of its text.
+     * The submission [$whole] keeps its message whole whatever is left.
+     *
      * @param  Collection<int, RequestSubmission>  $submissions
      * @return list<array<string, mixed>>
      */
-    public function many(Collection $submissions): array
+    public function many(Collection $submissions, ?MessageBudget $budget = null, ?string $whole = null): array
     {
         $ids = $submissions->pluck('id')->all();
         $uploads = RequestUpload::query()->whereIn('request_submission_id', $ids)->orderBy('created_at')->orderBy('id')->get()->groupBy('request_submission_id');
@@ -39,11 +42,17 @@ final class RequestSubmissionView
             ->pluck('client_id', 'id');
         $links = RequestLink::query()->withoutGlobalScopes()->whereIn('id', $submissions->pluck('request_link_id')->unique()->all())->pluck('title', 'id');
 
-        return $submissions->map(function (RequestSubmission $submission) use ($uploads, $recordings, $sessions, $files, $links): array {
+        return $submissions->map(function (RequestSubmission $submission) use ($uploads, $recordings, $sessions, $files, $links, $budget, $whole): array {
+            // Read once each, as every read decrypts it again; HTML too long for the list is not read at all.
+            $text = $submission->message_text;
+            $kept = $submission->getAttributes()['message_html'] ?? null;
+            $held = $submission->id !== $whole ? $budget : null;
+            $html = $kept !== null && ($held === null || $held->mayTake(strlen((string) $kept))) ? $submission->message_html : null;
+            $cut = $kept !== null && $held !== null && ($html === null || ! $held->takes($html, $text));
             $parts = [];
-            if ($submission->message_text !== null) {
+            if ($text !== null) {
                 $parts[] = self::part(self::MESSAGE_PART, 'message', RequestSubmissionFiling::messageName($submission->sender_name), 'text/plain',
-                    strlen($submission->message_text), $submission->message_file_id !== null ? $files[$submission->message_file_id] ?? null : null,
+                    strlen($text), $submission->message_file_id !== null ? $files[$submission->message_file_id] ?? null : null,
                     null, $submission->message_file_id, $submission->message_removed_at?->toAtomString());
             }
             $voice = 0;
@@ -70,8 +79,9 @@ final class RequestSubmissionView
                 'request_link_title' => $links[$submission->request_link_id] ?? null,
                 'client_id' => $submission->client_id,
                 'sender' => ['name' => $submission->sender_name, 'email' => $submission->sender_email],
-                'message_html' => $submission->message_html,
-                'message_text' => $submission->message_text,
+                'message_html' => $cut ? null : $html,
+                'message_text' => $cut ? MessageBudget::preview((string) $text) : $text,
+                'message_cut' => $cut,
                 'message_chars' => $submission->message_chars,
                 'counts' => $counts,
                 'parts' => $parts,

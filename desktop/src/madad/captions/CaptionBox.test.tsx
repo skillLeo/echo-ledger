@@ -385,6 +385,14 @@ describe("people who listen to the screen", () => {
     it.lines(moving("me-5", "صدى", "Echo"));
     it.gone("me-5");
     expect(it.told()).toEqual([]);
+    // One that was told already does not stay in the page either, nor its correction.
+    it.lines(moving("them-6", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-6", 15));
+    it.corrected(priced("them-6", 50));
+    it.lines(finished("me-7", "نعم.", "Yes."));
+    expect(it.told()).toEqual(["يكلف 15%.", "تصحيح، James: يكلف 50%.", "نعم."]);
+    it.gone("them-6");
+    expect(it.told()).toEqual(["نعم."]);
   });
 });
 

@@ -42,7 +42,7 @@
                         <span class="v2-pv2-fold-room" aria-hidden="true"></span>
                         <a x-bind:href="match.url" class="v2-pv2-main" x-bind:data-project="match.id">
                             <span class="v2-project-icon v2-project-icon--sm" x-bind:class="'v2-project-icon--' + match.drawn" aria-hidden="true"><span class="v2-project-icon-face" x-show="match.mark" x-html="match.mark"></span><span class="v2-project-icon-letters" dir="auto" x-show="! match.mark" x-text="match.initials"></span></span>
-                            <span class="v2-pv2-name"><bdi x-text="match.name"></bdi></span>
+                            <span class="v2-pv2-name" dir="auto" x-text="match.name"></span>
                         </a>
                     </div>
                 </li>

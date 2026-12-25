@@ -67,6 +67,8 @@ beforeEach(function () {
     $this->me = User::factory()->create();
 });
 
+afterEach(fn () => Fx::cleanupDisks());
+
 it('gives a file its name, its kind and the reason, and nothing else', function () {
     $file = whoFile($this->me, 'Harbor Foods', ['name' => 'Ali Hassan', 'phone' => '+966 50 123 4567', 'email' => 'ali@harbor.test'], file: ['kind' => 'client', 'notes' => 'MARKNOTE']);
 
@@ -146,6 +148,23 @@ it('takes the one spoken to last in this app only when the screen says nothing a
         ->and(whoNames($this->me, ['number' => '+1 202 555 0100', 'app' => 'zoom']))->toBe([]);
 });
 
+it('takes nobody for the one of last time when the title can name somebody new', function (string $title, bool $last) {
+    whoFile($this->me, 'Last on Zoom', ['name' => 'Sara'], 3, SourceApp::Zoom);
+
+    expect(whoNames($this->me, ['title' => $title, 'app' => 'zoom']))->toBe($last ? ['Last on Zoom: last'] : []);
+})->with([
+    ['Weekly call with Omar Saleh', false],
+    ['Omar Saleh | Zoom', false],
+    ['مكالمة مع عمر صالح', false],
+    ['WhatsApp – +966 50 123 4567', false],
+    ['Zoom Meeting', true],
+    ['(1) WhatsApp voice call 0:12', true],
+    ['Meet – abc-defg-hij', true],
+    ['مكالمة فيديو واردة', true],
+    ['واٹس ایپ ویڈیو کال', true],
+    ['  ', true],
+]);
+
 it('answers about a teammate\'s file, another workspace\'s and a deleted one as about a name nobody has', function () {
     $workspaces = app(Workspaces::class);
     $team = Workspace::query()->findOrFail($this->me->current_workspace_id);
@@ -194,6 +213,10 @@ it('says nothing of any file before the person picked one: a copied, a similar a
 });
 
 it('keeps the name and the number of a call nowhere', function () {
+    // Disks of its own: other tests that run beside it keep their files in the same folders.
+    foreach (['recordings', 'local', 'public', 'downloads'] as $disk) {
+        Fx::fakeDisk($disk);
+    }
     $search = MarkerSearch::listen();
     whoFile($this->me, 'Harbor Foods', ['name' => 'Ali Hassan']);
     $seen = ['name' => 'MARKSEENNAME', 'number' => '+44 7700 900123', 'title' => 'MARKSEENTITLE', 'app' => 'zoom'];

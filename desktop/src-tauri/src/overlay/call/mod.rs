@@ -118,7 +118,7 @@ fn closed_stays() -> bool {
     #[cfg(windows)]
     {
         use crate::privacy::win::{Affinity, EXCLUDE_BUILD, System};
-        return System.build().is_some_and(|build| build >= EXCLUDE_BUILD);
+        System.build().is_some_and(|build| build >= EXCLUDE_BUILD)
     }
     #[cfg(not(windows))]
     true
@@ -826,7 +826,7 @@ fn is_on_top<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     {
         use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TOPMOST};
         // SAFETY: it takes any handle and only reads.
-        return window.hwnd().is_ok_and(|own| unsafe { GetWindowLongPtrW(own, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize != 0);
+        window.hwnd().is_ok_and(|own| unsafe { GetWindowLongPtrW(own, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize != 0)
     }
     #[cfg(target_os = "macos")]
     return mac::is_on_top(window);
