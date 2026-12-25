@@ -185,21 +185,26 @@ class LastLinesWorkerTest : AppTest() {
 
     @Test
     fun `however a recording is thrown away, skipped or kept without words, its lines go at once`() {
-        val ways = mapOf<String, suspend (String) -> Unit>(
-            "discard" to { Decisions.discardLater(app, it) },
-            "discard-undo" to {
-                Decisions.discardLater(app, it)
-                Decisions.undoDiscard(app, it)
-            },
-            "delete" to { Decisions.apply(app, it, keep = false) },
-            "audio-only" to { Decisions.keepFor(app, it, transcribe = false, uploadAfterMs = 10_000) },
-            "skipped" to { id -> app.graph.recordings.update(id) { it.copy(state = SkippedCalls.STATE) } }
-        )
-        for ((id, way) in ways) {
+        for (id in listOf("discard", "discard-undo", "delete", "audio-only", "skipped")) {
             app.storeRecording(id = id, state = "pending_decision")
             keep(id)
             assertEquals(listOf("$id.recording"), files())
-            runBlocking { way(id) }
+            runBlocking {
+                when (id) {
+                    "discard" -> Decisions.discardLater(app, id)
+
+                    "discard-undo" -> {
+                        Decisions.discardLater(app, id)
+                        Decisions.undoDiscard(app, id)
+                    }
+
+                    "delete" -> Decisions.apply(app, id, keep = false)
+
+                    "audio-only" -> Decisions.keepFor(app, id, transcribe = false, uploadAfterMs = 10_000)
+
+                    else -> app.graph.recordings.update(id) { it.copy(state = SkippedCalls.STATE) }
+                }
+            }
             assertEquals(id, emptyList<String>(), files())
             keep(id)
             assertEquals("$id, and its last words come after that", emptyList<String>(), files())
@@ -281,17 +286,19 @@ class LastLinesWorkerTest : AppTest() {
     fun `a call deleted in the library while its lines wait leaves no word and no request`() {
         server.on("DELETE", "/api/(sessions|bin)/$sid", FakeServer.empty(204))
         server.on("POST", "/api/sessions/bulk", FakeServer.json(200, """{"changed":1}"""))
-        val ways = mapOf<String, suspend (ApiClient) -> Unit>(
-            "delete" to { it.deleteSession(sid) },
-            "delete many" to { it.bulk(listOf("other", sid), "delete") },
-            "erase from Trash" to { it.eraseFromBin(sid) }
-        )
-        for ((n, way) in ways.entries.withIndex()) {
-            waits(recording = "rec-$n")
-            runBlocking { app.graph.api()!!.bulk(listOf(sid), "pin") }
-            assertEquals("${way.key}: any other change leaves them", listOf("$sid.session"), files())
-            runBlocking { way.value(app.graph.api()!!) }
-            assertEquals(way.key, emptyList<String>(), files())
+        val api = runBlocking { app.graph.api()!! }
+        for (way in listOf("delete", "delete-many", "erase")) {
+            waits(recording = way)
+            runBlocking { api.bulk(listOf(sid), "pin") }
+            assertEquals("$way: any other change leaves them", listOf("$sid.session"), files())
+            runBlocking {
+                when (way) {
+                    "delete" -> api.deleteSession(sid)
+                    "delete-many" -> api.bulk(listOf("other", sid), "delete")
+                    else -> api.eraseFromBin(sid)
+                }
+            }
+            assertEquals(way, emptyList<String>(), files())
             assertEquals(ListenableWorker.Result.success(), run())
         }
         assertTrue(asked().isEmpty())
