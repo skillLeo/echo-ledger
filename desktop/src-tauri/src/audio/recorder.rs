@@ -132,6 +132,11 @@ impl Recorder {
         self.live.look(self.sleep_clock.read().awake_ns);
     }
 
+    /// The caption stream of a side gets silence in place of its sound, or the sound again. What is recorded is the same.
+    pub fn set_quiet(&mut self, channel: Channel, quiet: bool) {
+        self.live.keep_quiet(channel, quiet);
+    }
+
     /// Where a side's pieces go for the checks, beside the captions' sink; `None` sends that side nowhere.
     pub fn set_check_sink(&mut self, channel: Channel, sink: Option<CheckSink>) {
         self.checks[channel.index()] = sink;

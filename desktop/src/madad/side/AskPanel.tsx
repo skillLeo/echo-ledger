@@ -1,6 +1,6 @@
 // The tab Ask: what our user asked in this call, and each answer with its source. What to say stands apart from what is only for our
 // user, so nobody reads a hint aloud.
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Proofs } from "../cards/Proofs";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
@@ -23,8 +23,8 @@ export interface AskPanelProps {
   onText: (text: string) => void;
   /** Says if the question went off: while one is on its way, no other does. Null: nobody can be asked now. */
   onAsk: ((text: string) => boolean) | null;
-  /** Why nobody can be asked any more in this call. Missing: it does not work yet. */
-  why?: string;
+  /** Why nobody can be asked now. */
+  why: string;
   onHear: ((proof: Proof) => void) | null;
   onOpen: ((proof: Proof) => void) | null;
 }
@@ -34,6 +34,7 @@ const heldBack = ({ say }: Question, privacy: PrivacyKind) => !!sayFor(say, "pri
 
 export function AskPanel({ lang, digits, assistant, questions, privacy, text, onText, onAsk, why, onHear, onOpen }: AskPanelProps) {
   const list = useRef<HTMLDivElement>(null);
+  const noAsk = useId();
   const last = questions[questions.length - 1];
   // The newest question and its answer are what is looked for.
   useEffect(() => { list.current?.lastElementChild?.lastElementChild?.scrollIntoView?.({ block: "nearest" }); }, [last?.id, last?.state]);
@@ -59,8 +60,8 @@ export function AskPanel({ lang, digits, assistant, questions, privacy, text, on
         )}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>
-        {!onAsk && <p className="mdx-quiet"><Said own text={why ?? word("after.notYet", lang)} lang={lang} /></p>}
-        <input type="text" enterKeyHint="send" aria-label={place} placeholder={place} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} disabled={!onAsk} onChange={(e) => onText(e.target.value)} />
+        {!onAsk && <p id={noAsk} className="mdx-quiet"><Said own text={why} lang={lang} /></p>}
+        <input type="text" enterKeyHint="send" aria-label={place} placeholder={place} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} disabled={!onAsk} aria-describedby={onAsk ? undefined : noAsk} onChange={(e) => onText(e.target.value)} />
       </form>
     </div>
   );

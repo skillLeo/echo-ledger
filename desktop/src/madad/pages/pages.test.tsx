@@ -4,7 +4,6 @@ import { after, before, goal, people } from "../../../scripts/screens/madadPages
 import { word, type WindowLang } from "../words";
 import { After, AfterGone, type AfterProps } from "./After";
 import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
-import { CaptionsOff } from "./CaptionsOff";
 import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
 import { LearnedCards } from "./LearnedCards";
 import { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
@@ -309,19 +308,6 @@ describe("what was learned", () => {
     expect(document.querySelector(".mdf-strip-note")!.textContent).toBe(word("X.learned", "en", { assistant: "Madad", count: 2 }));
     const cards = screen.getAllByRole("region");
     expect([cards.length, within(cards[0]).queryAllByRole("button").length, within(cards[0]).getByRole("status").textContent]).toEqual([3, 0, word("after.savedRight", "en")]);
-  });
-});
-
-describe("captions that are switched off", () => {
-  it.each(LANGS)("says in %s why the middle is empty, and one press brings them back", (lang) => {
-    const onOn = vi.fn();
-    const { rerender } = render(<CaptionsOff lang={lang} onOn={onOn} />);
-    expect(screen.getByRole("status").textContent).toBe(word("window.captionsOff", lang));
-    const on = button(word("window.captionsOn", lang));
-    fireEvent.click(on);
-    rerender(<CaptionsOff lang={lang} onOn={null} />);
-    fireEvent.click(on);
-    expect([onOn.mock.calls.length, on.getAttribute("aria-disabled")]).toEqual([1, "true"]);
   });
 });
 
