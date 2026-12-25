@@ -90,11 +90,11 @@
     <string name="md_pe_hear_of">سنیں: %1$s</string>
     <string name="md_pe_not_here">یہ کال ابھی اس فون کی لائبریری میں نہیں ہے۔</string>
     <string name="md_pe_no_sound">اس کال کی آواز اب موجود نہیں۔ الفاظ باقی ہیں۔</string>
-    <string name="md_pe_right">ٹھیک</string>
-    <string name="md_pe_fix">درست کریں</string>
+    <string name="md_pe_right">درست</string>
+    <string name="md_pe_fix">ٹھیک کریں</string>
     <string name="md_pe_not_important">ضروری نہیں</string>
     <string name="md_pe_sure">Madad اسے مزید استعمال نہیں کرے گا اور نہ یاد دلائے گا۔</string>
-    <string name="md_pe_fix_value">ٹھیک کیا ہے؟</string>
+    <string name="md_pe_fix_value">درست کیا ہے؟</string>
     <string name="md_pe_save">محفوظ کریں</string>
     <string name="md_pe_cancel">منسوخ کریں</string>
     <string name="md_pe_saved">محفوظ ہو گیا</string>

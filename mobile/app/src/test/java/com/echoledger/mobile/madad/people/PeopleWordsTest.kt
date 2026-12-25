@@ -114,7 +114,9 @@ class PeopleWordsTest {
         for (language in listOf("en", "ur", "ar")) {
             val coming = words(language).around("2026-12-15T15:00:00+03:00", now).orEmpty()
             assertTrue(coming, "3:00\u00A0" in coming)
-            val minute = words(language).proof(proof).orEmpty().substringAfterLast(" · ")
+            val line = words(language).proof(proof).orEmpty()
+            assertTrue(line, "3:12\u00A0" in line)
+            val minute = line.substringAfterLast(" · ")
             assertTrue(minute, "14:32" in minute && ' ' !in minute)
         }
     }

@@ -30,9 +30,13 @@ class BidiTest {
     }
 
     @Test
-    fun `no line of a proof ends between the word and its number, but it may inside a date or a name`() {
-        val call = "Call · Tue 1 Dec 2026, 3:12 PM · minute 14:32"
-        assertEquals(call.replace("minute ", "minute\u00A0"), call.shortPartsWhole())
+    fun `no line of a proof ends inside a time or between the word and its number, but it may inside a long date or a name`() {
+        fun whole(line: String) = line.shortPartsWhole().replace('\u00A0', '_')
+        assertEquals("Call · Tue_1_Dec_2026, 3:12_PM · minute_14:32", whole("Call · Tue 1 Dec 2026, 3:12 PM · minute 14:32"))
+        assertEquals("کال · پیر 14 دسمبر 2026، 10:20_AM · منٹ_1:01", whole("کال · پیر 14 دسمبر 2026، 10:20 AM · منٹ 1:01"))
+        val arabic = "مكالمة · الإثنين 14 ديسمبر 2026, 10:20_ص · الدقيقة_1:01"
+        assertEquals(arabic, whole(arabic.replace('_', ' ')))
+        assertEquals("5,000_SAR", whole("5,000 SAR"))
         assertEquals("Quotation for the website v2.pdf · صفحہ\u00A02", "Quotation for the website v2.pdf · صفحہ 2".shortPartsWhole())
         assertEquals("You\u00A0wrote\u00A0this", "You wrote this".shortPartsWhole())
     }

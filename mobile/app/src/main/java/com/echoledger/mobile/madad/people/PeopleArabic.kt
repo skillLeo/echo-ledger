@@ -91,7 +91,7 @@ internal object PeopleArabic {
         R.string.md_pe_not_here to "هذه المكالمة ليست في مكتبة هذا الهاتف بعد.",
         R.string.md_pe_no_sound to "لم يعد صوت هذه المكالمة موجودًا. الكلمات باقية.",
         R.string.md_pe_right to "صحيح",
-        R.string.md_pe_fix to "تعديل",
+        R.string.md_pe_fix to "صحّح",
         R.string.md_pe_not_important to "غير مهم",
         R.string.md_pe_sure to "لن يستخدم Madad هذا بعد الآن ولن يذكّرك به.",
         R.string.md_pe_fix_value to "ما الصحيح؟",
