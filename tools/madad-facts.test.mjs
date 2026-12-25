@@ -60,6 +60,11 @@ describe('the yes', () => {
     const done = all(with_('price', { answer: { segment_index: 4, quote: 'Yes' } }));
     assert.deepEqual([done.right, done.wrong, done.falseYes, done.yesRight], [6, 1, 1, 0]);
   });
+  test('said a second time and a yes there too: both yes lines are right, any other is not', () => {
+    const twice = { ...call, facts: [{ ...call.facts[0], again: [{ n: 8, quote: '1,800 riyals', yes: { n: 9, quote: 'The gate' } }] }] };
+    const came = (line, yes) => compare(twice, [{ ...fact(call, call.facts[0]), segment_index: line - 1, answer: { segment_index: yes - 1, quote: '' } }]);
+    assert.deepEqual([came(1, 2), came(8, 9), came(1, 5)].map(({ answers }) => [answers[0].is, answers[0].yes]), [['right', 'right'], ['right', 'right'], ['wrong', 'wrong']]);
+  });
   test('a yes that was not seen leaves the price right', () => {
     const done = all(with_('price', { status: 'offered', answer: null }));
     assert.deepEqual([done.right, done.wrong, done.yes, done.yesRight], [7, 0, 1, 0]);

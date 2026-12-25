@@ -88,6 +88,8 @@ function samePlace(source, place, came) {
 const isOnlyPer = (answer, came) => Boolean(answer.cell && came.value && !came.value.per);
 const isKind = (answer, came) => answer.kind === came.kind || (answer.kind_ok ?? []).includes(came.kind);
 const placesOf = (answer) => [answer, ...(answer.again ?? [])];
+/** Said twice with a yes each time: both lines of a yes are right. */
+const isYesLine = (answer, index) => placesOf(answer).some((place) => place.yes && place.yes.n - 1 === Number(index));
 
 function isRight(source, answer, came) {
   const value = !answer.value || (!came.value && WORDS.has(answer.kind)) || sameValue(answer.value, came.value, source.currency) || (isOnlyPer(answer, came) && sameValue({ ...answer.value, per: undefined }, came.value, source.currency));
@@ -117,7 +119,7 @@ export function compare(source, facts) {
     if (row.fact.status === 'accepted' && answer.status !== 'accepted') {
       set(row, 'wrong', 'a yes nobody gave');
       if (!isAgain) mine.is = 'wrong';
-    } else if (row.fact.status === 'accepted' && Number(row.fact.answer?.segment_index) !== answer.yes.n - 1) {
+    } else if (row.fact.status === 'accepted' && !isYesLine(answer, row.fact.answer?.segment_index)) {
       set(row, 'wrong', 'the yes stands in another line');
       if (!isAgain) mine.is = 'wrong';
       if (mine.yes === 'missed') mine.yes = 'wrong';
