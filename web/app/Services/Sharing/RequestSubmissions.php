@@ -45,7 +45,11 @@ final class RequestSubmissions
         $ids = array_values(array_unique(array_map(strval(...), $data['upload_ids'] ?? [])));
         sort($ids);
 
-        return DB::transaction(function () use ($link, $send, $data, $ids): array {
+        // The message is read and cleaned before anything is locked: it takes the longest of all this, and a retry or
+        // another sender would otherwise wait on it.
+        [$clean, $text, $chars] = $this->message($link, (string) ($data['message_html'] ?? ''));
+
+        return DB::transaction(function () use ($link, $send, $data, $ids, $clean, $text, $chars): array {
             // One at a time for a link, then for a send: two retries at once cannot make two submissions, and the link's
             // counts below (its day, its files) see every submission made before. The link is locked before any plain
             // read, as on MariaDB the first plain read fixes what the whole transaction reads.
@@ -65,7 +69,6 @@ final class RequestSubmissions
             if (RequestSubmission::acrossPeople()->where('request_link_id', $link->id)->where('created_at', '>', now()->subDay())->count() >= self::PER_LINK_PER_DAY) {
                 throw new ApiError(429, 'rate_limited', 'This link has taken all the messages it can today. Try again tomorrow.');
             }
-            [$clean, $text, $chars] = $this->message($link, (string) ($data['message_html'] ?? ''));
             $uploads = $this->uploads($link, $send, $ids);
             // The link's number of files, again now that this send's files count for everyone (held, they counted only for it).
             if ($uploads !== [] && app(RequestLinks::class)->filesTaken($link) + count($uploads) > $link->max_files) {

@@ -197,6 +197,16 @@ it('takes messages only while their maker\'s storage has room for them, with the
     expect(RequestSubmission::acrossPeople()->count())->toBe(2);
 });
 
+it('reads and cleans a message before it locks anything', function () {
+    $begun = 0;
+    Event::listen(TransactionBeginning::class, function () use (&$begun): void {
+        $begun++;
+    });
+    submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertUnprocessable()->assertJsonPath('code', 'message_too_long');
+
+    expect($begun)->toBe(0);
+});
+
 it('needs the flag and the send token', function () {
     submitPost($this, ['message_html' => '<p>Hi</p>'], 'not-a-send-token')->assertForbidden()->assertJsonPath('code', 'send_token_invalid');
 
