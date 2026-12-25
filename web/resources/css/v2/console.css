@@ -412,6 +412,13 @@ html[dir='rtl'] :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-
     text-align: right;
 }
 
+/* And the mirror (BW-93): left to right, an Urdu name or description takes right to left from dir="auto", whose start is the
+   right, so on an English page it sat at the far end of its box, away from its icon, mark or dot; it keeps the left edge. */
+html:not([dir='rtl']) :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, .v2-ap-tile-description, .v2-po-rec-title,
+    .v2-ps-value)[dir='auto'] {
+    text-align: left;
+}
+
 .v2-sb-subcount,
 .v2-sb-count {
     color: var(--el-role-text-secondary);
@@ -2650,6 +2657,12 @@ html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
 html[dir='rtl'] .v2-row-title,
 html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     text-align: right;
+}
+
+/* And left to right (BW-93): an Urdu title or line (dir="auto") keeps the list's left edge, not the far end of the row. */
+html:not([dir='rtl']) .v2-row-title[dir='auto'],
+html:not([dir='rtl']) .v2-lib-line .v2-row-meta[dir='auto'] {
+    text-align: left;
 }
 
 /* A settings row's description never runs past the box at phone width: as wide as the row at most, then it wraps. */
