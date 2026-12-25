@@ -1,5 +1,6 @@
 // Facts that came out of old calls and papers, beside the answers written by hand: right, wrong, missed.
 //   node tools/madad-facts/count.mjs <answers folder> <results.json> [--list]
+//   What a text model read goes through table.mjs, which counts with this file.
 //
 // The answers folder has open/ and locked/, one file for each call or paper. The results are one object: the id of the call or paper => its facts, with
 // the columns of a fact (topic, kind, value, status, segment_index or line_ref and page, quote, answer). Of the locked part only numbers are printed.
@@ -81,7 +82,7 @@ export function sameValue(right, came, currency, also = null) {
 }
 
 /** Whether a fact that came points at these words: the same line and words that overlap, or the same cell. */
-function samePlace(source, place, came) {
+export function samePlace(source, place, came) {
   if (place.cell && came.line_ref === place.cell) return true;
   const line = source.lines[place.n - 1];
   const [mine, theirs] = [fold(place.quote), fold(came.quote)];
@@ -116,10 +117,13 @@ function hasWords(place, came) {
 /** A name as it is looked up: "The gate" and "gate", "القفل" and "قفل". */
 const nameOf = (topic) => fold(topic).replace(/(^| )(?:the|an?) (?=\S)/gu, '$1').replace(/(^| )ال(?=\S{2})/gu, '$1');
 
-/** Whether the topic that came is the answer's own (`topic_ok`: other ones that are right too), another one of this call, or a name nobody knows. */
+/**
+ * Whether the topic that came is the answer's own (`topic_ok`: other ones that are right too), another one of this call, or a name nobody knows. A reader
+ * who gives a topic more than one name (`topics`) is right with any of them.
+ */
 function topicOf(source, answer, came) {
-  const name = nameOf(came.topic);
-  const isCalled = (topic) => name !== '' && [topic, ...(source.topics[topic]?.names ?? [])].some((one) => nameOf(one) === name);
+  const names = [came.topic, ...(came.topics ?? [])].map(nameOf).filter(Boolean);
+  const isCalled = (topic) => [topic, ...(source.topics[topic]?.names ?? [])].some((one) => names.includes(nameOf(one)));
   if ([answer.topic, ...(answer.topic_ok ?? [])].some(isCalled)) return 'own';
 
   return Object.keys(source.topics).some(isCalled) ? 'another' : 'unknown';

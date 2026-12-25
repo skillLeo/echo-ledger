@@ -84,8 +84,8 @@ export function useMissed(say: Say | undefined, onMissed: StripActions["onMissed
   return { now, ask: () => { if (now === "asked") return; setNow("asked"); onMissed?.(); } };
 }
 
-export function MissedButton({ lang, asked, can, onPress }: { lang: WindowLang; asked: boolean; can: boolean; onPress: () => void }) {
-  return <Act look="quiet" tip="below" busy={asked} reason={notYet(can, lang)} onPress={onPress}>{word("phone.missed", lang)}</Act>;
+export function MissedButton({ lang, asked, why, onPress }: { lang: WindowLang; asked: boolean; why: string | null; onPress: () => void }) {
+  return <Act look="quiet" tip="below" busy={asked} reason={why} onPress={onPress}>{word("phone.missed", lang)}</Act>;
 }
 
 /** What can be done with a proof: its sound is played, a document opens at its page. A rule has no sound, and an address from an answer

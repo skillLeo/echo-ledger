@@ -4904,6 +4904,48 @@
    "clear": 1,
    "word": null,
    "shown": "ساڑھے 6,500 روپے ہیں۔"
+  },
+  {
+   "id": "W270",
+   "name": "one ear alone: a price in two pieces may be one",
+   "lang": "ar",
+   "ear1": "السعر 5000 و600 درهم بدون التركيب.",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 3,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 5000 و600 درهم بدون التركيب."
+  },
+  {
+   "id": "W271",
+   "name": "one ear alone: two numbers with a comma may be one",
+   "lang": "ar",
+   "ear1": "السعر 2000، و800 درهم.",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 2000، و800 درهم."
+  },
+  {
+   "id": "W272",
+   "name": "one ear alone: 200 and 50 dirhams",
+   "lang": "en",
+   "ear1": "It is 200 and 50 dirhams today.",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "It is 200 and 50 dirhams today."
   }
  ]
 }

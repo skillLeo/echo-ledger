@@ -356,7 +356,12 @@ impl Keeper {
         let is_over = self.now.steady_ms > ended_at + limit::HELD;
         self.counts.late += u64::from(is_over);
         let heard_by = Some((settled.ears.max(2), settled.ear2));
-        for fact in named(settled.facts) {
+        let facts = named(settled.facts);
+        let ids: Vec<String> = facts.iter().map(|fact| fact.id.clone()).collect();
+        for fact in facts {
+            if !is_over && self.heard_as_one(i, &fact, &ids, &heard_by) {
+                continue;
+            }
             let old = self.lines[i].fact(&fact.id);
             // A new one that is clear stands in the words of the line: ear 1 heard it too.
             let turns = (old.is_some() || fact.state != State::Clear) && may_turn(&fact, old);
@@ -366,6 +371,29 @@ impl Keeper {
                 self.doubt_line(i);
             }
         }
+    }
+
+    /// "5000 and 600 dirhams" were two numbers of this line until the late ear heard 5,600: now they are one, on the words of both. Only
+    /// while the pieces are `held`, so nobody has used one. `ids`: the facts that ear 2's answer still has. True when it is done.
+    fn heard_as_one(&mut self, i: usize, fact: &Fact, ids: &[String], heard_by: &Option<(u32, Option<Ear2>)>) -> bool {
+        let line = &self.lines[i].line;
+        let is_of_it = |old: &&Fact| old.id == fact.id || (is_piece(old, fact) && !ids.contains(&old.id));
+        let pieces: Vec<&Fact> = line.facts.iter().filter(is_of_it).collect();
+        if pieces.len() < 2 || fact.readings.len() != 1 || !pieces.iter().all(|old| old.state == State::Held && old.range.is_none()) {
+            return false;
+        }
+        let place = fact.in_heard.and_then(|place| in_shown(line, place));
+        let whole = place.and_then(|in_shown| mend(Fact { in_shown, ..fact.clone() }, None, line, &line.shown.text, &self.lang_of(line)));
+        let Some(whole) = whole.filter(|whole| whole.state == State::Clear) else { return false };
+        let of_it: Vec<String> = pieces.iter().map(|old| old.id.clone()).collect();
+        let id = of_it.iter().find(|id| **id == fact.id).unwrap_or(&of_it[0]).clone();
+        let whole = Fact { id, tries: Some(0), ..whole };
+        let facts = &mut self.lines[i].line.facts;
+        let first = facts.iter().position(|old| of_it.contains(&old.id)).unwrap_or(0);
+        facts.retain(|old| !of_it.contains(&old.id));
+        facts.insert(first, Fact { state: State::Held, ..whole.clone() });
+        self.change(i, Change { heard_by: heard_by.clone(), ..Change::new(whole, State::Clear, By::Ear2) });
+        true
     }
 
     /// One fact as ear 2 heard it, when the line is settled already.

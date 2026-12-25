@@ -25,7 +25,7 @@ export interface BeforeProps {
   onCheck: ((kind: Check["kind"]) => void) | null;
   /** Null: nobody can be picked yet. */
   onPick: (() => void) | null;
-  /** Null while there is no voice to read a sentence with. */
+  /** Null while there is no voice to read a sentence with: then no sentence has a button for it. */
   onHear: ((id: string) => void) | null;
   /** The sentence that is being read aloud. */
   hearing?: string | null;
@@ -124,7 +124,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, goalCo
             {sentences.map((s) => (
               <li key={s.id} className="mdp-sentence">
                 <span className="mdp-words"><span className="mdp-say" {...langProps(s.text.lang)}><Words lang={s.text.lang}>{s.text.text}</Words></span>{s.meaning && <span className="mdp-meaning" {...langProps(s.meaning.lang)}><Words lang={s.meaning.lang}>{s.meaning.text}</Words></span>}</span>
-                <Act look="tint" icon={hearing === s.id ? "stop" : "play"} label={`${w(hearing === s.id ? "before.stop" : "L.hear")}: ${s.text.text}`} reason={onHear ? null : w("after.notYet")} onPress={() => onHear?.(s.id)}>{w(hearing === s.id ? "before.stop" : "L.hear")}</Act>
+                {onHear && <Act look="tint" icon={hearing === s.id ? "stop" : "play"} label={`${w(hearing === s.id ? "before.stop" : "L.hear")}: ${s.text.text}`} onPress={() => onHear(s.id)}>{w(hearing === s.id ? "before.stop" : "L.hear")}</Act>}
               </li>
             ))}
           </ul>}

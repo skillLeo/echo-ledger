@@ -26,9 +26,10 @@ it('finds no closed name in the code, the tests, the docs or the apps', function
     $root = dirname(__DIR__, 3);
     $closed = [...array_keys(EngineNames::RENAMED), ...array_keys(GeminiDriver::RENAMED_MODELS), 'stt-rt-v3', 'stt-async-v3', 'whisper-1"', "whisper-1'",
         'gpt-4o-transcribe', 'gpt-4o-mini-transcribe'];
-    // The lists themselves and the tests of a saved old name.
+    // The lists themselves and the tests of a saved old name, also that nobody can choose one.
     $may = ['web/app/Stt/EngineNames.php', 'web/app/Stt/Drivers/GeminiDriver.php', 'web/tests/Unit/EngineNamesTest.php', 'web/tests/Feature/Stt/GeminiDriverTest.php',
-        'web/tests/Feature/Api/TranscribeFinalJobTest.php', 'web/tests/Feature/Admin/AdminSettingsPageTest.php', 'web/tests/Feature/Api/SonioxDriverTest.php'];
+        'web/tests/Feature/Api/TranscribeFinalJobTest.php', 'web/tests/Feature/Admin/AdminSettingsPageTest.php', 'web/tests/Feature/Api/SonioxDriverTest.php',
+        'services/madad-engines/src/registry.rs', 'services/madad-engines/tests/cli.rs'];
     $places = array_values(array_filter(['web/app', 'web/config', 'web/tests', 'docs', 'desktop/src', 'desktop/src-tauri/src', 'desktop/src-tauri/tests', 'mobile/app/src', 'services'],
         fn (string $place): bool => is_dir("{$root}/{$place}")));
     $files = Finder::create()->files()->in(array_map(fn (string $place): string => "{$root}/{$place}", $places))

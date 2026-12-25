@@ -297,7 +297,7 @@ mod tests {
             assert!(r.needs_native_check.split_whitespace().all(|l| ["ar", "ur"].contains(&l)), "{}", r.key);
         }
         assert!([Lang::En, Lang::Ar, Lang::Ur].iter().all(|l| !t.passed.get(*l).is_empty()));
-        let lists = ["limit", "offer", "tax", "recall", "include", "when", "how_long", "how_much", "asking", "wish", "wish_first"];
+        let lists = ["limit", "offer", "tax", "recall", "include", "when", "how_long", "how_much", "asking", "wish", "wish_first", "title"];
         for name in lists {
             assert!(["en", "ar", "ur", "ur-Latn"].iter().all(|l| t.phrases.iter().any(|p| p.list == name && p.lang == *l)), "{name}");
         }

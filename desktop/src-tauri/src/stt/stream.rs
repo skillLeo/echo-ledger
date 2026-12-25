@@ -558,13 +558,11 @@ async fn stream_socket(
                     }
                     // More waits than its engine may have time for: true until the engine says that it is through.
                     *unheard = catch_up.is_some() && pending.len() >= frame_bytes;
-                    if started {
-                        let _ = flush_remainder(&mut tx, protocol, &mut pending, frame_bytes).await;
-                    }
-                    let _ = stop_now(&mut tx, protocol).await;
-                    terminate_deadline = Some(tokio::time::Instant::now() + TERMINATE_WAIT);
+                    let (until, all_sent) = send_the_end(&mut tx, protocol, started, &mut pending, frame_bytes).await;
+                    *unheard |= !all_sent;
+                    terminate_deadline = Some(until);
                     if protocol == Protocol::ElevenLabsRealtime {
-                        last_answers(&mut rx, &mut tx, &mut waits, &mut turns, on_event).await;
+                        last_answers(&mut rx, &mut tx, &mut waits, &mut turns, on_event, until).await;
                         return Ok(());
                     }
                 }
@@ -599,13 +597,13 @@ async fn stream_socket(
                                 // An error reply ends the stream with its code (a busy Soniox is retried as a busy
                                 // AssemblyAI is: `one_stream::classify`).
                                 SttEvent::Error(error) => {
-                                    let _ = tx.send(Message::Close(None)).await;
+                                    tx.close().await;
                                     return Err(error);
                                 }
                                 SttEvent::Terminated => {
                                     *unheard = false;
                                     on_event(SttEvent::Terminated);
-                                    let _ = tx.send(Message::Close(None)).await;
+                                    tx.close().await;
                                     return Ok(());
                                 }
                                 event => {
@@ -662,10 +660,10 @@ async fn stream_socket(
                                     }
                                     // Whole frames only: AssemblyAI ends the session (3007) on a chunk shorter than
                                     // 50 ms, so a remainder waits in `pending` for the next audio (A6.DR1).
-                                    goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent).await?;
+                                    goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent, &stop).await?;
                                     last_sent = tokio::time::Instant::now();
                                 }
-                                SttEvent::Terminated => { *unheard = false; on_event(event); let _ = tx.send(Message::Close(None)).await; return Ok(()); }
+                                SttEvent::Terminated => { *unheard = false; on_event(event); tx.close().await; return Ok(()); }
                                 _ => {}
                             }
                             if let Some(words) = turns.of(text.as_str(), &event) {
@@ -690,7 +688,7 @@ async fn stream_socket(
                     Some(bytes) => {
                         pending.extend_from_slice(&bytes);
                         if started {
-                            goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent).await?;
+                            goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent, &stop).await?;
                         } else if pending.len() > max_buffer {
                             let excess = pending.len() - max_buffer;
                             sounds.skip(pending.len(), excess);
@@ -701,24 +699,22 @@ async fn stream_socket(
                     // TERMINATE_WAIT after its end. A stop still ends it.
                     None if catch_up.is_some() && goes_on.is_some() => no_more = true,
                     None => {
-                        if started {
-                            let _ = flush_remainder(&mut tx, protocol, &mut pending, frame_bytes).await;
-                        }
-                        let _ = stop_now(&mut tx, protocol).await;
+                        let (until, all_sent) = send_the_end(&mut tx, protocol, started, &mut pending, frame_bytes).await;
+                        *unheard |= !all_sent;
                         // Its audio ended (a run that handed over, a microphone that stopped): ElevenLabs keeps the
                         // socket open after the commit, so its last answers are waited for as after a stop.
                         if protocol == Protocol::ElevenLabsRealtime {
-                            last_answers(&mut rx, &mut tx, &mut waits, &mut turns, on_event).await;
+                            last_answers(&mut rx, &mut tx, &mut waits, &mut turns, on_event, until).await;
                             return Ok(());
                         }
                         terminating = true;
-                        terminate_deadline = Some(tokio::time::Instant::now() + TERMINATE_WAIT);
+                        terminate_deadline = Some(until);
                     }
                 }
             }
             // Sound from before the stream opened: the next of it may leave now.
             _ = tokio::time::sleep_until(goes_on.unwrap_or_else(tokio::time::Instant::now)), if started && !terminating && goes_on.is_some() => {
-                goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent).await?;
+                goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent, &stop).await?;
             }
             // Soniox said nothing for SONIOX_GRACE after its configuration, and neither refused it nor closed: started.
             _ = tokio::time::sleep_until(soniox_grace.unwrap_or_else(tokio::time::Instant::now)), if soniox_grace.is_some() && !terminating => {
@@ -730,7 +726,7 @@ async fn stream_socket(
             // never shown as live with no words.
             _ = tokio::time::sleep_until(pinged.map_or(heard_at + options.quiet, |at| at + options.quiet / 2)), if soniox.is_some() && !tx.goes_on() && !terminating => {
                 if pinged.is_some() {
-                    let _ = tx.send(Message::Close(None)).await;
+                    tx.close().await;
                     return Err(SONIOX_SILENT_ERROR.to_string());
                 }
                 tx.send(Message::Ping(Default::default())).await?;
@@ -740,7 +736,7 @@ async fn stream_socket(
             _ = tokio::time::sleep_until(tx.due().unwrap_or_else(tokio::time::Instant::now)), if tx.due().is_some() => tx.tick().await?,
             _ = tokio::time::sleep_until(terminate_deadline.unwrap_or_else(tokio::time::Instant::now)), if terminate_deadline.is_some() => {
                 // The provider never confirmed the end: close and return instead of holding the session open.
-                let _ = tx.send(Message::Close(None)).await;
+                tx.close().await;
                 return Ok(());
             }
             // Soniox ends its lines itself (endpoint detection) and shows each word as it comes: never forced.
@@ -802,6 +798,12 @@ pub const KEEPALIVE_AFTER: Duration = Duration::from_secs(10);
 
 /// How long a stopped session waits for the provider's end-of-session message.
 pub const TERMINATE_WAIT: Duration = Duration::from_secs(3);
+
+/// The last part of it, for the answers alone: what still waits may take the rest of it to leave, over a slow connection too.
+const ANSWERS_WAIT: Duration = Duration::from_millis(500);
+
+/// How long the last Close may take: a connection that takes nothing any more is let go without one.
+const CLOSE_WAIT: Duration = Duration::from_millis(200);
 
 /// Soniox's configuration went and it neither replied, refused it nor closed for this long: the stream has started.
 pub const SONIOX_GRACE: Duration = Duration::from_millis(1_500);
@@ -1019,7 +1021,9 @@ async fn send_waiting(
     options: &SessionOptions,
     catch_up: &mut Option<CatchUp>,
     last_sent: &mut tokio::time::Instant,
+    stop: &watch::Receiver<bool>,
 ) -> Result<Option<tokio::time::Instant>, String> {
+    let mut stopping = stop.clone();
     if catch_up.is_some() && !options.audio_open() {
         // Nobody listens any more: what still waits stays on this computer too.
         sounds.skip(pending.len(), pending.len());
@@ -1038,7 +1042,12 @@ async fn send_waiting(
             }
             Next::Send => {
                 let frame: Vec<u8> = pending.drain(..frame_bytes).collect();
-                send_audio(tx, protocol, &frame).await?;
+                tokio::select! {
+                    biased;
+                    sent = send_audio(tx, protocol, &frame) => sent?,
+                    // The connection takes nothing at the moment, and a stop isn't waited for until it does.
+                    _ = stopped(&mut stopping) => return Ok(None),
+                }
                 waits.sent(&frame);
                 probe_sent(options, &frame);
                 *last_sent = tokio::time::Instant::now();
@@ -1061,6 +1070,19 @@ async fn flush_remainder(tx: &mut Out, protocol: Protocol, pending: &mut Vec<u8>
     }
     pending.clear();
     Ok(())
+}
+
+/// The end of a stream: what still waits of its sound, then the word that it was all. When its socket is closed at the latest,
+/// whatever came back by then, and whether all of it has left: over a slow connection it may not have.
+async fn send_the_end(tx: &mut Out, protocol: Protocol, started: bool, pending: &mut Vec<u8>, frame_bytes: usize) -> (tokio::time::Instant, bool) {
+    let until = tokio::time::Instant::now() + TERMINATE_WAIT;
+    let all = async {
+        if started {
+            let _ = flush_remainder(tx, protocol, pending, frame_bytes).await;
+        }
+        let _ = stop_now(tx, protocol).await;
+    };
+    (until, tokio::time::timeout_at(until - ANSWERS_WAIT, all).await.is_ok())
 }
 
 type WsSink = futures_util::stream::SplitSink<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, Message>;
@@ -1086,6 +1108,11 @@ impl Out {
             resume.sent(&message);
         }
         self.put(message).await
+    }
+
+    /// The goodbye of a stream that is over, for a connection that still takes it.
+    async fn close(&mut self) {
+        let _ = tokio::time::timeout(CLOSE_WAIT, self.send(Message::Close(None))).await;
     }
 
     /// `message` within the time of a ping: a connection that dropped in silence takes nothing more at some point.
@@ -1224,14 +1251,13 @@ type WsStream = futures_util::stream::SplitStream<tokio_tungstenite::WebSocketSt
 
 /// ElevenLabs commits and keeps the socket open after its end was asked for. Its answers carry no id, and a commit
 /// already in flight (a forced one, a VAD one) can answer first: so until two answers have come (that one and the end's
-/// own) the wait after an answer is STOP_GRACE_FIRST, then STOP_GRACE; never past TERMINATE_WAIT. A provider that
+/// own) the wait after an answer is STOP_GRACE_FIRST, then STOP_GRACE; never past `until`. A provider that
 /// answers the end's commit more than STOP_GRACE_FIRST after an earlier answer loses that last answer: the limit of
 /// telling answers apart by order. Then the socket is closed.
-async fn last_answers(rx: &mut WsStream, tx: &mut Out, waits: &mut CaptionWait, turns: &mut TurnWords, on_event: &(impl Fn(SttEvent) + Send + 'static)) {
+async fn last_answers(rx: &mut WsStream, tx: &mut Out, waits: &mut CaptionWait, turns: &mut TurnWords, on_event: &(impl Fn(SttEvent) + Send + 'static), until: tokio::time::Instant) {
     let protocol = Protocol::ElevenLabsRealtime;
     waits.forced_end();
-    let cap = tokio::time::Instant::now() + TERMINATE_WAIT;
-    let mut close_at = cap;
+    let mut close_at = until;
     let mut answers = 0usize;
     while let Ok(Some(Ok(message))) = tokio::time::timeout_at(close_at, rx.next()).await {
         let Message::Text(t) = message else { continue };
@@ -1250,7 +1276,7 @@ async fn last_answers(rx: &mut WsStream, tx: &mut Out, waits: &mut CaptionWait, 
             on_event(ev);
         }
     }
-    let _ = tx.send(Message::Close(None)).await;
+    tx.close().await;
 }
 
 async fn send_audio(tx: &mut Out, protocol: Protocol, frame: &[u8]) -> Result<(), String> {

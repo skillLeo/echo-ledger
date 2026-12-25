@@ -135,7 +135,8 @@ final class Words
     {
         $first = Text::tokens($text, $lang)[0] ?? null;
 
-        return self::startsWith('and', $text, $lang)
+        // "والـ spare parts": the name behind the article is written in other letters.
+        return self::startsWith('and', $text, $lang) || ($first !== null && $lang === 'ar' && in_array($first->word, ['و', 'وال'], true))
             || ($first !== null && $lang === 'ar' && preg_match('/^و\p{L}{2}/u', $first->word) === 1 && Text::arabicPrefixes($first->word) !== [] && ! self::startsWith('no_and', $text, $lang));
     }
 
@@ -220,7 +221,7 @@ final class Words
     }
 
     /**
-     * One and many of a word: "lantern" and "lanterns", "زيارة" and "زيارات", "پردہ" and "پردے", "کرسی" and "کرسیاں", "پھول" and "پھولوں".
+     * One and many of a word: "lantern" and "lanterns", "زيارة", "زيارتين" and "زيارات", "پردہ" and "پردے", "کرسی" and "کرسیاں", "پھول" and "پھولوں".
      *
      * @return list<string> without the word itself
      */
@@ -229,7 +230,8 @@ final class Words
         $isLatin = preg_match('/^[a-z\']+$/', $word) === 1;
         $endings = match (true) {
             $isLatin => [['y', 'ies'], ['', 's'], ['', 'es'], ...($lang === 'ur-Latn' ? [['a', 'e'], ['i', 'iyan'], ['i', 'iyaan'], ['', 'ein'], ['', 'en']] : [])],
-            $lang === 'ar' => [['ه', 'ات'], ['', 'ات'], ['', 'ين']],
+            // Two of them have an ending of their own: "علاقتين".
+            $lang === 'ar' => [['ه', 'ات'], ['', 'ات'], ['', 'ين'], ['', 'ان'], ['ه', 'تين'], ['ه', 'تان'], ['ات', 'تين'], ['ات', 'تان']],
             default => [['ه', 'ي'], ['ا', 'ي'], ['ي', 'يان'], ['', 'ين'], ['ه', 'ون'], ['ا', 'ون'], ['ي', 'يون'], ['', 'ون']],
         };
         $forms = [];
