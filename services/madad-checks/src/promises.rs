@@ -3,6 +3,7 @@
 //! The card says that somebody did not keep their word, so every doubt keeps it away. That a promise was kept can be said in
 //! many ways and by both sides; code reads that by itself (`data/promise_words.json`), also in a line no model has seen.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -55,20 +56,19 @@ struct InParts {
 
 impl InParts {
     fn new(name: &str, lang: &str) -> Option<Self> {
-        let is_in = |list: &Value, word: &str| strings(list).iter().any(|known| fold(known, lang) == word);
-        let table = table();
+        let table = NameWords::of(lang);
         let (mut words, mut count) = (TopicWords::default(), 0);
         for word in tokens(name, lang).into_iter().map(|token| token.word) {
             let bare = word.strip_prefix("ال").unwrap_or(&word);
-            if is_in(&table["small"], &word) || is_in(&table["small"], bare) {
+            if table.small.contains(&word) || table.small.contains(bare) {
                 continue;
             }
             words.put(&word, count);
             if lang == "en" {
                 words.put(&word.strip_suffix('s').map_or_else(|| format!("{word}s"), str::to_string), count);
             }
-            for family in pack::list(&table["families"]).filter(|family| is_in(family, &word) || is_in(family, bare)) {
-                strings(family).iter().for_each(|other| words.put(other, count));
+            for (_, family) in table.families.iter().filter(|(folded, _)| folded.contains(&word) || folded.contains(bare)) {
+                family.iter().for_each(|other| words.put(other, count));
             }
             count += 1;
         }
@@ -88,8 +88,26 @@ impl InParts {
     }
 }
 
-fn fold(text: &str, lang: &str) -> String {
-    tokens(text, lang).into_iter().map(|token| token.word).collect::<Vec<_>>().join(" ")
+/// The words that a name is read with, made ready once for each way of writing: a file may hold a hundred promises.
+struct NameWords {
+    /// "The", "of": they say nothing about what it is.
+    small: HashSet<String>,
+    /// Words for one thing, folded to compare with and as they are written.
+    families: Vec<(HashSet<String>, Vec<String>)>,
+}
+
+impl NameWords {
+    fn of(lang: &str) -> &'static Self {
+        static ALL: OnceLock<[NameWords; 4]> = OnceLock::new();
+        let all = ALL.get_or_init(|| {
+            WRITINGS.map(|lang| {
+                let fold = |text: &String| tokens(text, lang).into_iter().map(|token| token.word).collect::<Vec<_>>().join(" ");
+                let family = |words: &Value| (strings(words).iter().map(fold).collect(), strings(words));
+                NameWords { small: strings(&table()["small"]).iter().map(fold).collect(), families: pack::list(&table()["families"]).map(family).collect() }
+            })
+        });
+        &all[WRITINGS.iter().position(|known| *known == lang).unwrap_or(0)]
+    }
 }
 
 /// How a line names a promise.
@@ -134,10 +152,11 @@ impl Promise {
     fn named_in(&self, known: &Known, seen: &Seen) -> Option<Named> {
         let topic = self.topic.as_deref()?;
         let topics = known.named(seen);
-        let by_topic = topics.iter().find(|named| named.topic.id == topic).map(|named| named.words.clone());
+        // "The photos on the website": that is not the draft of the website, which was promised.
+        let by_topic = topics.iter().find(|named| named.topic.id == topic && self.is_all_there_is_to_its_topic(known)).map(|named| named.words.clone());
         let whole = by_topic.or_else(|| self.named.of(seen.lang).find(&seen.words).into_iter().map(|(at, _)| at).find(|at| seen.is_sure(at)));
         // "The payment for the website, and the logo": the word of another topic in between.
-        let is_only_this = |words: &Range<usize>| topics.iter().all(|other| other.words.end <= words.start || words.end <= other.words.start);
+        let is_only_this = |words: &Range<usize>| topics.iter().all(|other| other.topic.id == topic || other.words.end <= words.start || words.end <= other.words.start);
         let in_parts = || self.in_parts.iter().filter_map(|name| name.find(seen)).find(is_only_this);
         whole.map(Named::Whole).or_else(|| in_parts().map(Named::InParts))
     }
@@ -211,7 +230,8 @@ fn table() -> &'static Value {
     TABLE.get_or_init(|| serde_json::from_str(include_str!("../data/promise_words.json")).unwrap_or_default())
 }
 
-/// Where words of this kind stand. English words count in every language.
+/// Where words of this kind stand. English words count in every language. Of two phrases, one inside the other, the longer one
+/// counts: "کب ملے گا" is "when will it come", and "کب ملے" alone "when did it come".
 fn find(seen: &Seen, word: Word) -> Vec<Range<usize>> {
     static WORDS: OnceLock<[Phrases<Word>; 4]> = OnceLock::new();
     let all = WORDS.get_or_init(|| {
@@ -227,7 +247,9 @@ fn find(seen: &Seen, word: Word) -> Vec<Range<usize>> {
         })
     });
     let lang = WRITINGS.iter().position(|known| *known == seen.lang).unwrap_or(0);
-    all[lang].find(&seen.words).into_iter().filter(|(_, is)| *is == word).map(|(at, _)| at).collect()
+    let found = all[lang].find(&seen.words);
+    let is_inside = |at: &Range<usize>| found.iter().any(|(other, _)| other.start <= at.start && at.end <= other.end && other.len() > at.len());
+    found.iter().filter(|(at, is)| *is == word && !is_inside(at)).map(|(at, _)| at.clone()).collect()
 }
 
 /// What a line says about any promise it speaks of.
@@ -306,7 +328,9 @@ impl Promises {
         let Some((pack, places)) = known.pack.as_ref().zip(Places::new(known, seen.line.start_ms)).filter(|_| known.may_speak()) else { return false };
         let Some(at) = known.position(&seen.line.id) else { return false };
         let has_day = (0..seen.line.facts.len()).any(|fact| says_a_day(seen, fact));
-        let is_open = |promise: &&Promise| [&self.told, &self.kept].iter().all(|known| known.iter().all(|(id, _)| *id != promise.id));
+        // As in `check`: a line that went away, and this line as it was heard before, have told nothing.
+        let still_says = |line: &str| line != seen.line.id && known.line(line).is_some();
+        let is_open = |promise: &&Promise| self.told.iter().chain(&self.kept).all(|(id, line)| *id != promise.id || !still_says(line));
         kept(seen) != Kept::Yes
             && pack.promises.iter().filter(is_open).any(|promise| {
                 let is_over = places.of(promise.by).today.0 > promise.due;

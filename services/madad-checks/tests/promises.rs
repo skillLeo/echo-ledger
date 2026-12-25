@@ -83,7 +83,7 @@ fn once_in_a_call_and_its_card_goes_when_it_was_kept() {
     let id = first[0]["card"]["item"]["id"].clone();
     // The same again, and a new day: the card was there.
     assert!(say(1, json!(["me", "Please, when will you pay for the logo?"])).is_empty());
-    assert!(say(2, json!(["them", "I'll pay for the logo next week.", "promise logo-payment"])).iter().all(|out| out.get("card").is_none()));
+    assert!(say(2, json!(["them", "I'll pay for the logo next week."])).iter().all(|out| out.get("card").is_none()));
     let paid = say(3, json!(["them", "Sorry, I have already paid for the logo."]));
     assert_eq!(paid, [json!({"gone": {"id": id, "reason": "answered"}})]);
     assert!(say(4, json!(["me", "When will you pay for the logo?"])).is_empty(), "it was kept");

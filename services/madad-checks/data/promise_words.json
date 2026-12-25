@@ -34,12 +34,12 @@
   "about": "Somebody waits for it. A topic that people speak of for other reasons too (the website, its price) needs one of these beside it.",
   "en": ["when", "yet", "still", "waiting", "wait", "late", "overdue", "promised", "promise", "supposed to", "deadline", "where"],
   "ar": ["متى", "للحين", "لسه", "لسا", "إلى الآن", "لحد الآن", "أنتظر", "ننتظر", "ناطر", "ناطرين", "تأخر", "تأخرت", "متأخر", "متأخرة", "وعدت", "وعدتني", "وعدتنا", "وعد", "وين", "فين"],
-  "ur": ["کب", "ابھی تک", "اب تک", "انتظار", "دیر", "لیٹ", "وعدہ", "کہاں", "ملے گی", "ملے گا", "ملیں گی", "ملیں گے"],
-  "ur-Latn": ["kab", "abhi tak", "ab tak", "intezar", "intezaar", "der", "wada", "waada", "kahan", "milegi", "milega", "milengi", "milenge"]
+  "ur": ["کب", "ابھی تک", "اب تک", "انتظار", "دیر", "لیٹ", "وعدہ", "کہاں", "کب ملے گا", "کب ملے گی", "کب بھیجے گا", "کب بھیجے گی", "ملے گی", "ملے گا", "ملیں گی", "ملیں گے"],
+  "ur-Latn": ["kab", "abhi tak", "ab tak", "intezar", "intezaar", "der", "wada", "waada", "kahan", "kab mile ga", "kab mile gi", "kab bheje ga", "kab bheje gi", "milegi", "milega", "milengi", "milenge"]
  },
  "wants": {
   "about": "Somebody asks for it. It counts only beside the whole name of the promise or a word of its topic.",
-  "en": ["send", "deliver", "bring", "need", "did you", "have you", "want", "remind", "reminder"],
+  "en": ["send", "deliver", "bring", "need", "want", "remind", "reminder"],
   "ar": ["ترسل", "ترسلون", "ترسلوا", "ترسلي", "نحتاج", "أحتاج", "نبغى", "أبغى", "محتاج", "محتاجين", "ذكرني", "أذكرك"],
   "ur": ["بھیج", "بھیجیں", "بھیجو", "چاہیے", "چاہئیں", "ضرورت", "یاد دلا"],
   "ur-Latn": ["bhej", "bhejein", "bhejo", "chahiye", "chahiyen", "zaroorat", "yaad dila"]
@@ -48,7 +48,7 @@
  "small": ["the", "a", "an", "of", "for", "to", "and", "my", "your", "our", "their", "his", "her", "new", "all", "send", "sending", "deliver", "delivery", "get", "make", "في", "من", "على", "إلى", "الجديد", "الجديدة", "الجدد", "جديد", "جديدة", "جدد", "كل", "إرسال", "تسليم", "کی", "کے", "کا", "کو", "سے", "میں", "نئی", "نئے", "نیا", "سب", "بھیجنا", "بھیجنے", "ki", "ke", "ka", "ko", "nayi", "naye", "naya", "bhejna"],
  "families_about": "Other forms of one word in the name of a promise: \"Logo payment\" is meant by \"I will pay for the logo\".",
  "families": [
-  ["payment", "payments", "pay", "paying", "money", "invoice", "bill", "دفعة", "الدفعة", "دفع", "الدفع", "أدفع", "ندفع", "بدفع", "بأدفع", "بندفع", "تدفع", "تدفعون", "يدفع", "يدفعون", "فلوس", "المبلغ", "مبلغ", "فاتورة", "أحول", "ادائیگی", "ادا", "پیسے", "پیسہ", "رقم", "پیمنٹ", "adaigi", "ada", "paise", "paisa", "raqam"],
+  ["payment", "payments", "pay", "paying", "paid", "money", "invoice", "bill", "دفعة", "الدفعة", "دفع", "الدفع", "أدفع", "ندفع", "بدفع", "بأدفع", "بندفع", "دفعت", "دفعنا", "دفعوا", "دفعتوا", "دفعتها", "دفعناها", "تدفع", "تدفعون", "يدفع", "يدفعون", "فلوس", "المبلغ", "مبلغ", "فاتورة", "أحول", "حولت", "حولنا", "تحويل", "ادائیگی", "ادا", "پیسے", "پیسہ", "رقم", "پیمنٹ", "adaigi", "ada", "paise", "paisa", "raqam"],
   ["photo", "photos", "picture", "pictures", "صور", "الصور", "صورة", "تصویر", "تصویریں", "تصاویر", "فوٹو", "tasveer", "tasveerein", "tasweer", "tasveeren"],
   ["contract", "agreement", "العقد", "عقد", "معاہدہ", "کنٹریکٹ", "muahida"],
   ["text", "texts", "copy", "النصوص", "نصوص", "النص", "متن", "تحریر"],
