@@ -219,16 +219,56 @@ async fn the_prompt_said_back_is_no_answer() {
         let nothing = heard(&answer, &names).await;
         assert_eq!((nothing.text.as_str(), nothing.words.len()), ("", 0), "{echo}");
     }
-    for said in [
-        "Khalid?", "Al Noor Trading.", "Khalid from Al Noor Trading", "Riyadh, Al Noor Trading", "Khalid, Al Noor Trading, Riyadh, tomorrow",
-    ] {
+    // Names alone, also one and in any order, are none for every engine.
+    for echo in ["Khalid?", "Al Noor Trading.", "Riyadh, Al Noor Trading"] {
+        assert_eq!(heard(&json!({"text": echo}).to_string(), &names).await.text, "", "{echo}");
+    }
+    for said in ["Noor Trading", "Khalid from Al Noor Trading", "Khalid, Al Noor Trading, Riyadh, tomorrow"] {
         assert_eq!(heard(&json!({"text": said}).to_string(), &names).await.text, said, "somebody can have said this");
     }
-    // With one name only, the name alone is the whole prompt.
     assert_eq!(heard(r#"{"text": " Khalid."}"#, &["Khalid"]).await.text, "");
     assert_eq!(heard(r#"{"text": " Khalid."}"#, &[]).await.text, "Khalid.");
     // The same name in other letters: Whisper writes a Persian ye where the list has an Arabic one.
     assert_eq!(heard(r#"{"text": "علی، نور"}"#, &["علي", "نور"]).await.text, "");
+}
+
+/// What comes of a clip asked for in `language`, when Whisper says that it heard `named`.
+async fn asked_for(language: &str, english_inside: bool, named: Value, text: &str) -> Result<String, EngineError> {
+    let vendor = PretendVendor::start().await;
+    vendor.on(ROUTE, Reply::json(&json!({"language": named, "text": text}).to_string()));
+    let ask = Ask { english_inside, ..Ask::new(language, &[]) };
+    vendor.engine(ENGINE).hear(&clip(1_200), &ask).await.map(|heard| heard.text)
+}
+
+#[tokio::test]
+async fn another_language_is_no_answer() {
+    let (arabic, urdu) = ("السعر سبعة آلاف ريال", "قیمت سات ہزار ریال ہے");
+    for (language, inside, named, text) in [
+        ("ar", false, json!("Arabic"), arabic), ("ar", false, json!("ar"), arabic), ("ar", false, Value::Null, arabic), ("ur", false, json!("urdu"), urdu),
+        ("ar", true, json!("english"), arabic),
+    ] {
+        assert_eq!(asked_for(language, inside, named.clone(), text).await.as_deref(), Ok(text), "{language}: {named}");
+    }
+    for (language, named, text) in [("ar", "english", arabic), ("ur", "hindi", urdu), ("en", "Arabic", "Yes.")] {
+        assert_eq!(asked_for(language, false, json!(named), text).await, Err(EngineError::BadAnswer), "{language}: {named}");
+    }
+}
+
+#[tokio::test]
+async fn arabic_or_urdu_in_latin_letters_is_no_answer() {
+    for (language, text) in [
+        ("ar", "The price is seven thousand riyals"), ("ar", "As-sir saba'at alaf riyal"), ("ur", "Qeemat saat hazaar riyal hai"),
+        ("ar", "Send me the invoice today, طيب"),
+    ] {
+        for inside in [false, true] {
+            assert_eq!(asked_for(language, inside, json!(language), text).await, Err(EngineError::BadAnswer), "{text}");
+        }
+    }
+    for (language, text) in [
+        ("ar", "أرسل لي invoice اليوم قبل الساعة خمسة"), ("ur", "کل launch سے پہلے payment کر دیں گے"), ("ar", "7,000"), ("ar", ""), ("en", "Seven thousand riyals"),
+    ] {
+        assert_eq!(asked_for(language, false, json!(language), text).await.as_deref(), Ok(text), "{text}");
+    }
 }
 
 #[tokio::test]

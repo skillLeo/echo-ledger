@@ -16,6 +16,8 @@
 //! - Whisper writes text where nobody speaks: a stock phrase, a loop, or its prompt. A part that Whisper's own numbers
 //!   mark as that is left out, by the limits of its reference decoder (openai/whisper, `transcribe.py`). An answer that
 //!   only says the prompt back is no answer.
+//! - It names the language it heard, but mostly the one it was asked for. Asked for Arabic, it can still write what was said
+//!   in English words. Such a text is no answer: the letters show it.
 //! - `avg_logprob` and `no_speech_prob` belong to a whole part of the text: no word gets its confidence from them.
 //! - Not confirmed on the vendor's pages: the fields of `words` (our own calls have `word`, `start`, `end`), what a longer
 //!   prompt does, and how Arabic and Urdu are heard. There is no setting for spoken numbers or for filler words.
@@ -87,6 +89,7 @@ impl GroqWhisper {
 
 #[derive(Deserialize)]
 struct Transcript {
+    language: Option<String>,
     text: String,
     words: Option<Vec<HeardWord>>,
     segments: Option<Vec<Segment>>,
@@ -146,6 +149,14 @@ impl From<Transcript> for Answer {
     }
 }
 
+/// Whether a text in Arabic or Urdu has more Latin letters than its own. English words inside a sentence are usual.
+fn is_in_latin_letters(text: &str, language: &str) -> bool {
+    let count = |is: fn(&char) -> bool| text.chars().filter(|c| c.is_alphabetic()).filter(is).count();
+    let latin = count(|c| *c <= '\u{024F}');
+    let own = count(|c| matches!(c, '\u{0600}'..='\u{077F}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}'));
+    matches!(language, "ar" | "ur") && latin > own
+}
+
 /// Whether `said` is the prompt said back: the words of the names in the order they were sent, from any of them on and
 /// round again, and nothing else. One name out of several is not: somebody may have said just that.
 fn is_the_prompt(said: &str, names: &[String], language: &str) -> bool {
@@ -178,9 +189,13 @@ impl Driver for GroqWhisper {
             }
             let form = form.part("file", file_part(call.clip.wav(), "audio/wav", "clip.wav")?);
             let transcript: Transcript = self.http.json(self.http.post("/openai/v1/audio/transcriptions").multipart(form)).await?;
+            call.language.agrees(transcript.language.as_deref())?;
             let answer = Answer::from(transcript);
             if is_the_prompt(&answer.text, names, language) {
                 return Ok(Answer { text: String::new(), words: Vec::new(), confidence: None });
+            }
+            if is_in_latin_letters(&answer.text, language) {
+                return Err(EngineError::BadAnswer);
             }
             Ok(answer)
         })
