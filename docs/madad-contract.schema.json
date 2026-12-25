@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Madad contract 1.2.1",
+  "title": "Madad contract 1.3.0",
   "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
   "$ref": "#/$defs/envelope",
   "allOf": [
@@ -91,7 +91,8 @@
         "lang": {"$ref": "#/$defs/lang"},
         "name": {"type": "string"},
         "tz": {"type": "string"},
-        "country": {"$ref": "#/$defs/country"}
+        "country": {"$ref": "#/$defs/country"},
+        "city": {"description": "An id of services/madad-days/data/cities.json, never a name.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
       }
     },
 
@@ -341,7 +342,7 @@
     "month": {"properties": {"value": {"type": ["integer", "null"], "minimum": 1, "maximum": 12}, "unit": false}},
     "per": {"properties": {"value": {"enum": ["hour", "day", "week", "month", "year", "piece", null]}, "unit": false}},
     "prayer": {"properties": {"value": {"enum": ["fajr", "dhuhr", "asr", "maghrib", "isha", null]}, "unit": {"enum": ["after", "before"]}}},
-    "event": {"properties": {"value": {"enum": ["ramadan", "eid", "national day", null]}, "unit": {"enum": ["after", "before"]}}},
+    "event": {"properties": {"value": {"enum": ["ramadan", "eid", "national day", "q1", "q2", "q3", "q4", null]}, "unit": {"enum": ["after", "before"]}}},
     "not": {"properties": {"value": {"enum": ["not", null]}, "unit": false}},
     "yesno": {"properties": {"value": {"enum": ["yes", "no", "not yet", null]}, "unit": false}},
     "written": {"properties": {"value": {"type": ["string", "null"]}, "unit": false}},
@@ -490,6 +491,7 @@
                   "country": {"$ref": "#/$defs/country"},
                   "reason": {"enum": ["weekend", "holiday"]},
                   "holiday": {"$ref": "#/$defs/names"},
+                  "expected": {"const": true},
                   "better": {"$ref": "#/$defs/date"},
                   "days": {
                     "type": "array",
@@ -497,7 +499,9 @@
                     "maxItems": 7,
                     "items": {"type": "object", "required": ["date", "off"], "properties": {"date": {"$ref": "#/$defs/date"}, "off": {"type": "boolean"}}}
                   }
-                }
+                },
+                "if": {"properties": {"reason": {"const": "weekend"}}},
+                "then": {"properties": {"expected": false}}
               }
             }
           }
@@ -643,7 +647,10 @@
         },
         {
           "if": {"properties": {"kind": {"const": "user"}}},
-          "then": {"required": ["text", "at"], "properties": {"text": {"type": "string", "minLength": 1}, "at": {"$ref": "#/$defs/moment"}}}
+          "then": {
+            "required": ["text", "at"],
+            "properties": {"text": {"type": "string", "minLength": 1}, "at": {"$ref": "#/$defs/moment"}, "said_by": {"enum": ["me", "them"]}, "quote": false}
+          }
         }
       ]
     },
@@ -653,7 +660,7 @@
       "required": ["id", "purpose", "why"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
-        "purpose": {"enum": ["reply", "read_back", "answer"]},
+        "purpose": {"enum": ["reply", "read_back", "answer", "missed"]},
         "lang": {"$ref": "#/$defs/lang"},
         "text": {"type": "string", "minLength": 1},
         "meaning": {"$ref": "#/$defs/words"},
@@ -661,11 +668,18 @@
         "file_id": {"$ref": "#/$defs/id"},
         "why": {"$ref": "#/$defs/why"},
         "sources": {"type": "array", "items": {"$ref": "#/$defs/proof", "properties": {"kind": {"enum": ["web", "document", "call"]}}}},
-        "note": {"$ref": "#/$defs/words"}
+        "note": {"$ref": "#/$defs/words"},
+        "points": {
+          "description": "What was said in the last 60 seconds, the oldest first.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {"type": "object", "required": ["line_id", "text"], "properties": {"line_id": {"$ref": "#/$defs/lineId"}, "text": {"type": "string", "minLength": 1}}}
+        }
       },
-      "if": {"required": ["text"]},
-      "then": {"required": ["lang"]},
-      "else": {"required": ["note"]}
+      "if": {"properties": {"purpose": {"const": "missed"}}},
+      "then": {"required": ["lang", "points"], "properties": {"text": false, "note": false}},
+      "else": {"properties": {"points": false}, "if": {"required": ["text"]}, "then": {"required": ["lang"]}, "else": {"required": ["note"]}}
     },
     "agreed.changed": {
       "type": "object",
@@ -693,8 +707,17 @@
           }
         }
       },
-      "if": {"properties": {"state": {"const": "agreed"}}},
-      "then": {"required": ["agreed_at"], "properties": {"items": {"items": {"properties": {"offer": false}}}}}
+      "allOf": [
+        {
+          "if": {"properties": {"state": {"const": "agreed"}}},
+          "then": {"required": ["agreed_at"], "properties": {"items": {"items": {"properties": {"offer": false}}}}}
+        },
+        {
+          "$comment": "Nothing is read back and nobody has said yes, also after a read back was stopped.",
+          "if": {"properties": {"state": {"enum": ["none", "draft"]}}},
+          "then": {"properties": {"items": {"items": {"properties": {"offer": {"properties": {"state": {"const": "proposed"}}}}}}}}
+        }
+      ]
     },
     "provenValue": {
       "type": "object",
@@ -756,7 +779,10 @@
       "properties": {
         "v": {"const": 1},
         "command": {
-          "enum": ["fact.pick", "line.listen_again", "card.not_important", "card.wrong", "card.close", "say.another", "say.close", "say.ask", "level.set", "file.pick", "agreed.read_back", "agreed.i_said_it", "agreed.send_card", "agreed.remove"]
+          "enum": [
+            "fact.pick", "line.listen_again", "card.not_important", "card.wrong", "card.close", "card.day", "say.another", "say.close", "say.ask", "say.missed", "level.set", "file.pick",
+            "agreed.read_back", "agreed.i_said_it", "agreed.they_said_yes", "agreed.stop", "agreed.send_card", "agreed.remove"
+          ]
         },
         "command_id": {"$ref": "#/$defs/id"},
         "call": {"$ref": "#/$defs/id"},
@@ -774,6 +800,10 @@
         {
           "if": {"properties": {"command": {"enum": ["card.not_important", "card.wrong", "card.close"]}}},
           "then": {"properties": {"data": {"required": ["card_id"], "properties": {"card_id": {"$ref": "#/$defs/id"}}}}}
+        },
+        {
+          "if": {"properties": {"command": {"const": "card.day"}}},
+          "then": {"properties": {"data": {"required": ["card_id", "date"], "properties": {"card_id": {"$ref": "#/$defs/id"}, "date": {"$ref": "#/$defs/date"}}}}}
         },
         {
           "if": {"properties": {"command": {"enum": ["say.another", "say.close"]}}},

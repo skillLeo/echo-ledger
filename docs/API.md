@@ -3,12 +3,15 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cj (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cm (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cm (proposed 2026-12-25, accepted when merged; built on 2.0.0-cl; see "Request messages (since 2.0.0-cc)", "In the web console"): the web console's Submissions do what the apps do through the same calls, and Download all is `GET /admin-export/submissions/{id}/zip` behind the console's session, the ZIP of `GET /api/request-submissions/{id}/zip` with its one-at-a-time turn. No API call changes; behind the flag `request_messages`.
+2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
 2.0.0-cj (proposed 2026-12-25, accepted when merged; built on 2.0.0-ci): `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `projects_v2`, as proposed in 2.0.0-cd: while it is `true`, the apps and the web console show the redesigned Projects (the sidebar's project list, All projects, a project's page and the New project dialog). Off, or everyone, the admin's lists, no `opt_in`, like `row_menu_v2`; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Until the rest of 2.0.0-cd lands with its server part (`icon`, `color_token`, `description`, the Overview), the new Projects draws each project's initials on a colour picked from its name. Additions only.
 2.0.0-ci (proposed 2026-12-24, accepted when merged; built on 2.0.0-ch): the downloads step stores only what installed apps take. `echoledger:publish-release` refuses an APK signed with any key but the release key (`ECHOLEDGER_ANDROID_FINGERPRINTS`), reads the version code and name from the APK (`--code` optional, checked), and refuses a desktop updater signature not made with the apps' key for that file and version. `/downloads/android.json` and `/downloads/desktop.json` keep their shape. Apps: nothing to change.
 2.0.0-cg (proposed 2026-12-24, accepted when merged; built on 2.0.0-cf): customize the sidebar. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `sidebar_custom` (off, or everyone; the admin's lists; no `opt_in`). While it is on for the person, `GET /api/config` gains `sidebar` `{"version"}`, and `GET /api/settings/sidebar` (`config:read`) and `PUT /api/settings/sidebar` (`sessions:write`) keep the person's sidebar on the server: the order of its items by fixed ids, the hidden ones, names under the icons or icons only, the items already seen (a "New" dot once per person) and the phone's bottom-bar tabs. The server normalizes on read and write: unknown ids dropped, missing ones back in their default place, Record first and Settings and the account last and never hidden, a row it cannot read answered as the default and logged. While the flag is off there is no `sidebar` and both routes answer `404 not_found`. See "Customizing the sidebar (since 2.0.0-cg)". Additions only: older apps ignore them.
 2.0.0-ch (proposed 2026-12-24, accepted when merged; built on 2.0.0-cc): live captions and dictation follow the plan's engines. `POST /api/stt/token` for `live_captions` takes the first engine on the language's list that the person's plan has (`engines` in `GET /api/me/entitlements`), streams the language and has its key; a plan with AssemblyAI also streams ElevenLabs where the language's list puts it first, as before. A plan with no engine the server streams from (AssemblyAI, ElevenLabs, Soniox, Azure Speech; Free has Groq, the person's own key and the computer) answers `live_captions` and `dictation` with `403 {"code": "feature_not_in_plan", "message": "Live captions are not in your plan. Upgrade to turn them on.", "feature": "live_captions", "lowest_plan": "pro"}` (dictation: "Dictation is not in your plan. Upgrade to turn it on.", `feature: "dictation"`; `lowest_plan` is the cheapest plan on offer with transcription on the server and such an engine, `null` when none is on offer), after the monthly limit and before any grant is counted. Still given on such a plan: a practice's speech (`practice`, its own budget) and live captions while the person's own Live Assist session runs beside that recording, is in use (refreshed in the last 20 minutes) and has Live Assist time and AI budget left this month; each such grant's `max_session_seconds` is at most that time and at most 300, so the next one checks the session again. The Soniox stream in AssemblyAI's place goes only to a plan whose engines have Soniox; otherwise the start waits (`429 streaming_busy`). **Clients** (Mac, Windows and Android): open the upgrade sheet for `feature_not_in_plan` from a captions or dictation start, with `lowest_plan`'s badge; apps that don't know it there say live captions or dictation are not available, and stop asking. Additions only, besides the refusal.
 2.0.0-cf (proposed 2026-12-24, accepted when merged; built on 2.0.0-ce, after 2.0.0-cc and 2.0.0-cd): the switch of rows with one menu. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `row_menu_v2`: while it is `true`, a list's rows show no hover buttons or tick box; one arrow under the time, a right-click and Shift+F10 open one menu of the app's own, kept inside the window; the row shows its state (pinned, unread, important, labels); and selection mode ticks several rows. The desktop reads it first; the web console and the phone read the same flag later. `false` keeps today's rows. Off, or everyone, the admin's lists, no `opt_in`, like the v2.1 flags; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Additions only.
+2.0.0-ce (proposed 2026-12-24, accepted when merged; built on 2.0.0-cd; see "Labels v2 (since 2.0.0-ce)" and "Icons and colours (since 2.0.0-ce)"): default labels and a full label editor. New flag `labels_v2` in `ui_flags` (off). A list gains `icon` (from the shared list of about 200 Tabler names, or `null`), and `POST /api/lists` and `PATCH /api/lists/{key}` take it and any `#rrggbb` colour (12 presets and grey). While the flag is on: names at most 30 characters for new names (longer ones kept), at most 100 lists (`409 label_limit_reached`), and `POST /api/lists/defaults` adds the five defaults the person lacks. `DELETE /api/lists/{key}` gains `restore_until`, and `POST /api/lists/{key}/restore` undoes it within a minute from any device (`410 restore_expired` after). The shared icon list and colours also serve projects (2.0.0-cd). Additions only.
 2.0.0-cd (proposed 2026-12-24, accepted when merged; built on 2.0.0-cc; see "Project looks and Overview (since 2.0.0-cd)"): the redesigned Projects, which the apps show while the interface flag `projects_v2` is on (2.0.0-cj adds it to `ui_flags`). Client objects gain `icon` (one of 30 Tabler names, or `null` for the initials), `color_token` (one of the labels' 12 presets or grey; the default is picked from the name among 8 of them), `color_token_chosen`, `description` (one line, at most 140 characters), `file_count` and `last_activity_at`; `POST /api/clients` and `PATCH /api/clients/{id}` take `icon`, `color_token` and `description`. New `GET /api/clients/{id}/overview`: a summary read from the project's brief and memory (`null` while its AI is off), the 5 newest items and the counts. `color` and `avatar` are unchanged. Additions only.
 2.0.0-cc (proposed 2026-12-24, accepted when merged; built on 2.0.0-cb; see "Request messages (since 2.0.0-cc)"): a request link's page takes a message with voice notes, screenshots and files, sent together as one submission. New flag `request_messages` in `ui_flags` (off). Request link objects gain `message_max_chars`, `voice_note_max_minutes`, `name_required`, `email_required` and `submissions`; new `PATCH /api/request-links/{id}`. New public `POST /r/{token}/sends` (the send token, after Turnstile) and `POST /r/{token}/submissions`; while the flag is on, the upload calls carry the send token, `POST /r/{token}/files` takes `part`, voice notes are measured by the server, and nothing is filed before its submission is sent. New owner calls under `/api/request-submissions` (list, one, move, take a part out and restore it, delete, ZIP). Library items and project files gain `request_submission_id`, `GET /api/library/views` `folders` gains `submissions`, and Activity gains the kind `request_received` and `request_submission_id`. New codes `403 send_token_invalid`, `409 already_sent`, `409 part_removed`, `422 message_too_long`, `422 empty_submission`, `422 uploads_not_ready`, `422 voice_note_too_long`, `422 voice_unreadable` and `422 upload_not_finished`. Nothing changes while the flag is off.
 2.0.0-cb (proposed 2026-12-24, accepted when merged; built on 2.0.0-ca): Live Translate counts in the server's monthly limit. The whole server's `usage.cost_usd` (`GET /api/config`, `POST /api/usage` while no workspace is named, the admin's figures) now includes Game and Watch translate; their minutes stay out of `minutes` and the minutes limit, and a workspace's own `minutes` and `cost_usd` still leave them out (they count against Live Translate's own budget, as before). While the month's cost is at AI stops at, at the limit itself with what is on its way, or once nothing is left before AI stops at with what is on its way counted, `POST /api/live-translate/token` answers `403 budget_exceeded` with `reason: "ai_paused"` and "Live Translate is paused for now: this month's AI limit is reached. Try again later." (its own budget's refusal has no `reason`); `continue_over_budget` does not pass it. Below it, a key's lifetime (`expires_at`) and its streams' length are also at most what is left before AI stops at, less what is on its way (the final transcripts, the open live sessions and the open Live Translate keys, each key in full from when it was given to the longest a stream opened with it may run, until a report settles it), plus 5 minutes. The open Live Translate keys also count in the limit's sessions on their way, as live captions do since 2.0.0-bx; their streams end before AI stops at, so they never take what is kept for transcription. Apps: nothing to change; a phone that shows its own words for `budget_exceeded` stops as it does at its budget.
@@ -203,7 +206,7 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `no_client` | Since v1.4: `POST sessions/{id}/notes` for a recording not filed under a project | File it under a project first |
 | 409 | `ask_in_progress` | Since 2.0.0-bg: the same question (or `Idempotency-Key`) from the same person is still being answered | Wait a moment, then send it again with the same key |
 | 409 | `no_transcript` | Since 2.0.0-o: `POST sessions/{id}/ask` for a recording with no finished transcript, or `POST /api/ask` when none of the person's recordings has one | Say there is nothing to ask about yet; ask again once a transcript is ready |
-| 410 | `restore_expired` | `sessions/{id}/restore` after the 48-hour undo bin ended; since 2.0.0-cc also a submission part's restore after its 7 days | Permanent: the recording or part is gone |
+| 410 | `restore_expired` | `sessions/{id}/restore` after the 48-hour undo bin ended; since 2.0.0-cc also a submission part's restore after its 7 days; since 2.0.0-ce a list's restore after its minute | Permanent: the recording, part or list is gone |
 | 413 | `too_large` | Body or declared size above the limit | Permanent |
 | 422 | `validation_failed` | Field errors in `errors` | Permanent for that request |
 | 422 | `session_required` | `stt/token` for `live_captions` without `session_id` | Open a session first (v1.1 clients); v1 clients lose captions only |
@@ -225,6 +228,7 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `already_sent` | Since 2.0.0-cc: a send that made its submission is used for something else | Start a new send |
 | 422 | `voice_unreadable` | Since 2.0.0-cc on request pages: the server could not read a voice note's length | Record it again |
 | 422 | `upload_not_finished` | Since 2.0.0-cc on request pages: `complete` of a large file the server could not finish in the queue | Send the file again from chunk 0 |
+| 409 | `label_limit_reached` | Since 2.0.0-ce: a 101st list (label) while `labels_v2` is on | Delete a label first |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
 | 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt"]` or `fallback: "soniox"`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
 | 429 | `live_sessions_open` | Since 2.0.0-bf: `stt/token` or `live-translate/token` while the person holds the most live sessions with no usage report (6 by default; since 2.0.0-bx a device's first two grants of one kind count as one, each one more as another; Admin › Settings › Storage › Monthly limit › Live sessions open per person), or since 2.0.0-bx has started the most grants in the last hour (20 on a free plan, 60 on a paid one). `Retry-After` (15 to 600; up to 3 600 for the hourly limit) is the seconds until the first of them runs out or the oldest is an hour old, also in the body as `retry_after_ms` | Nothing was granted: keep recording without captions, ask again after `Retry-After`; never stops the recording |
@@ -1920,6 +1924,331 @@ that lost the label). `404 list_not_found`.
 person exactly once (as keys or names, capitals ignored); a list left out, named twice, or not the person's →
 `422 validation_failed` and nothing moves.
 
+### Labels v2 (since 2.0.0-ce)
+Default labels and a full label editor, behind the interface flag `labels_v2`: `ui_flags` (`GET /api/config`, `GET`
+and `PUT /api/account/ui`) gains it, off (the admin's lists) or everyone, like the v2.1 flags, and off until the admin
+turns it on. Everything in "Lists (since 2.0.0-m)" still holds; while the flag is off for the person, lists work as
+there (names up to 40 characters, no limit), and only the additions below that say "always" apply. Labels stay
+personal: one person's in one workspace, Business workspaces included.
+
+- **The list** gains `icon` (always): a name from the shared icon list (see "Icons and colours"), or `null` for a
+  coloured dot. `POST /api/lists` and `PATCH /api/lists/{key}` take `icon` (`null` takes it off); a name not in the
+  list is `422 validation_failed` with `errors.icon`. An app that does not know an icon draws the dot.
+- **Colours** (always): `color` stays `#rrggbb`. `POST` and `PATCH` take one of the presets in "Icons and colours" or
+  any other `#rrggbb` (a custom colour); before 2.0.0-ce only the eight. Without `color`, `POST` picks as before.
+- **Names:** while the flag is on, a new list's name, a new name and a new label given through `PATCH
+  /api/sessions/{id}` `labels` or `POST /api/sessions/bulk` `label` are at most 30 characters (`422
+  validation_failed`, "Use at most 30 characters."). Names up to 40 characters made before stay as they are and keep
+  working everywhere; nothing is cut.
+- **At most 100 lists** per person in a workspace, while the flag is on. The 101st (`POST /api/lists`, or a new label
+  through `PATCH /api/sessions/{id}` or `POST /api/sessions/bulk`) is `409 label_limit_reached` ("You can have at most
+  100 labels.") and nothing changes. Someone who already has more keeps them all and can add none.
+- **Selection mode** labels many recordings with `POST /api/sessions/bulk` `label` / `unlabel` (at most 200 a call),
+  as before.
+
+**The default labels:**
+
+| Key | English | Urdu | Colour | Icon |
+|---|---|---|---|---|
+| `urgent` | Urgent | فوری | red | `flame` |
+| `pending` | Pending | زیر التوا | amber | `clock-hour-4` |
+| `in progress` | In progress | جاری | blue | `progress` |
+| `follow up` | Follow up | فالو اپ | purple | `arrow-back-up` |
+| `done` | Done | مکمل | green | `circle-check` |
+
+A default is there when one of the person's lists has its English or its Urdu name, capitals and spaces ignored; it is
+never added twice.
+- `POST /api/lists/defaults` — `sessions:write` (while the flag is on, else `404 not_found`): adds the defaults the
+  person does not have, at the end of the row in the table's order, named in the person's language (their account's
+  `locale`, `en` or `ur`). The apps' "Add suggested labels" and "Restore default labels" both call it. → `200 {"data":
+  [<list>], "added": ["pending", "done"]}`: the whole row, and the keys of those added. Only as many as fit under the 100
+  are added.
+- New accounts get the five at sign-up, in the language they signed up in, once `labels_v2` is on for everyone.
+- People with no lists at all get the five once, from a server command the admin runs when the flag goes on for
+  everyone (never as part of an update). People with lists are not touched. The apps need do nothing.
+
+**Delete and undo.** `DELETE /api/lists/{key}` works as before and its answer gains `restore_until` (one minute from
+now): until then the server keeps what it took away.
+- `POST /api/lists/{key}/restore` — `sessions:write`, from any device of the person: the list comes back with its name,
+  colour, icon and place, and its label goes back on the recordings that lost it (those still there). → `200 {"data":
+  <list>, "changed": 12}`. After the minute, or once it was restored, `410 restore_expired`; when a list of that name was
+  made in the meantime, `409 list_exists`. Each recording it changes gets a new `updated_at`, so the other devices sync.
+
+### Icons and colours (since 2.0.0-ce)
+One list of Tabler outline icons (MIT) for labels and projects; the 30 project icons (2.0.0-cd) are among them. Each
+app keeps a copy of this list (names, groups and search words, with the drawings from one pinned Tabler release) and a
+test that its copy matches it. The pickers search the English and the Urdu words, and the icon's name.
+
+**Colours.** The presets of a label's `color`; a project's `color_token` names the colour of the same name. Each app
+picks the shade of text and icons on a colour so they read well (AA) in its light and dark themes, and a colour is never
+the only sign: an icon or a name is always there.
+
+| Name | Colour | Name | Colour | Name | Colour |
+|---|---|---|---|---|---|
+| `red` | `#e15f56` | `lime` | `#6d9b1e` | `blue` | `#458cde` |
+| `orange` | `#dc6718` | `green` | `#2d9a63` | `indigo` | `#5f6bd9` |
+| `amber` | `#b3820f` | `teal` | `#26978f` | `purple` | `#9159d6` |
+| `yellow` | `#c9a00c` | `cyan` | `#1d93b8` | `pink` | `#d7609c` |
+| `grey` | `#8e8a80` | | | | |
+
+**Icons**, in the pickers' groups:
+
+**Status**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `flame` | urgent, hot, fire | فوری، آگ |
+| `clock-hour-4` | pending, waiting | زیر التوا، انتظار |
+| `progress` | in progress, ongoing | جاری، پیش رفت |
+| `arrow-back-up` | follow up, reply | فالو اپ، جواب |
+| `circle-check` | done, complete | مکمل، ہو گیا |
+| `circle-x` | cancelled, failed | منسوخ، ناکام |
+| `alert-triangle` | warning, risk | انتباہ، خطرہ |
+| `alert-circle` | problem, issue | مسئلہ |
+| `info-circle` | info, note | معلومات |
+| `flag` | flag, mark | جھنڈا، نشان |
+| `bookmark` | saved, bookmark | محفوظ |
+| `star` | favourite, star | پسندیدہ، ستارہ |
+| `pin` | pinned, keep | پن |
+| `lock` | private, locked | نجی، تالا |
+| `eye` | review, watch | جائزہ، دیکھیں |
+| `bell` | reminder, alert | یاد دہانی، گھنٹی |
+| `hourglass` | waiting, later | انتظار، بعد میں |
+| `ban` | blocked, stop | رکاوٹ، بند |
+| `player-pause` | on hold, paused | روکا ہوا |
+| `rotate` | redo, again | دوبارہ |
+
+**Work**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `briefcase` | work, job, office | کام، دفتر |
+| `building` | company, office | کمپنی، عمارت |
+| `building-store` | shop, store | دکان |
+| `folder` | folder | فولڈر |
+| `clipboard-list` | tasks, list | کاموں کی فہرست |
+| `checklist` | checklist, to do | فہرست |
+| `presentation` | meeting, presentation | میٹنگ، پریزنٹیشن |
+| `target` | goal, target | ہدف |
+| `trophy` | win, success | کامیابی |
+| `chart-bar` | report, figures | رپورٹ، اعداد |
+| `chart-line` | growth, trend | ترقی |
+| `rocket` | launch, start | آغاز |
+| `bulb` | idea | خیال |
+| `tool` | repair, tools | مرمت، اوزار |
+| `hammer` | build, construction | تعمیر |
+| `package` | package, parcel | پارسل |
+| `truck` | delivery, transport | ترسیل، ٹرک |
+| `certificate` | certificate, licence | سند |
+| `signature` | sign, contract | دستخط، معاہدہ |
+| `school` | school, training | اسکول، تربیت |
+| `scale` | legal, law | قانونی، قانون |
+
+**People**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `user` | person, client | شخص، کلائنٹ |
+| `users` | team, group | ٹیم، گروپ |
+| `users-group` | community, group | برادری، گروہ |
+| `user-plus` | new client, add | نیا کلائنٹ |
+| `user-check` | approved, verified | تصدیق شدہ |
+| `user-star` | VIP, key person | اہم شخص |
+| `user-question` | lead, prospect | ممکنہ کلائنٹ |
+| `user-x` | former client | سابق کلائنٹ |
+| `friends` | friends | دوست |
+| `baby-carriage` | baby, children | بچہ، بچے |
+| `man` | man | مرد |
+| `woman` | woman | عورت |
+| `id` | ID, identity | شناخت |
+| `address-book` | contacts | رابطے |
+| `heart-handshake` | partner, deal | شراکت، سودا |
+| `mood-smile` | happy, good | خوش |
+| `mood-sad` | unhappy, complaint | ناخوش، شکایت |
+| `crown` | owner, boss | مالک، باس |
+
+**Calls & chat**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `phone` | call, phone | کال، فون |
+| `phone-incoming` | incoming call | آنے والی کال |
+| `phone-outgoing` | outgoing call | جانے والی کال |
+| `phone-call` | calling | کال جاری |
+| `phone-off` | missed call | چھوٹی ہوئی کال |
+| `device-mobile` | mobile | موبائل |
+| `message` | message | پیغام |
+| `messages` | conversation | گفتگو |
+| `message-circle` | chat | چیٹ |
+| `brand-whatsapp` | WhatsApp | واٹس ایپ |
+| `brand-zoom` | Zoom | زوم |
+| `video` | video call | ویڈیو کال |
+| `microphone` | voice, record | آواز، ریکارڈ |
+| `headset` | support | سپورٹ |
+| `mail` | email | ای میل |
+| `send` | send | بھیجیں |
+| `at` | email address, mention | ای میل پتہ |
+| `speakerphone` | announcement | اعلان |
+| `broadcast` | broadcast, live | براہ راست |
+
+**Money**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `cash` | cash, money | نقد، پیسے |
+| `coin` | coin, payment | سکہ، ادائیگی |
+| `coins` | coins | سکے |
+| `credit-card` | card, payment | کارڈ |
+| `wallet` | wallet | بٹوہ |
+| `receipt` | receipt, bill | رسید، بل |
+| `file-invoice` | invoice | انوائس |
+| `report-money` | finance report | مالی رپورٹ |
+| `pig-money` | savings | بچت، گولک |
+| `building-bank` | bank | بینک |
+| `currency-dollar` | dollar | ڈالر |
+| `currency-rupee` | rupee | روپیہ |
+| `percentage` | percent | فیصد |
+| `discount` | offer, discount | آفر، رعایت |
+| `shopping-cart` | order, purchase | آرڈر، خریداری |
+| `basket` | shopping | خریداری، ٹوکری |
+| `tag` | price, tag | قیمت |
+| `calculator` | accounts, calculate | حساب |
+| `moneybag` | budget | بجٹ |
+
+**Time**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `clock` | time | وقت |
+| `calendar` | date, calendar | تاریخ، کیلنڈر |
+| `calendar-event` | event, appointment | ملاقات |
+| `calendar-due` | due date, deadline | آخری تاریخ |
+| `calendar-time` | schedule | شیڈول |
+| `calendar-plus` | new appointment | نئی ملاقات |
+| `calendar-week` | weekly | ہفتہ وار |
+| `calendar-month` | monthly | ماہانہ |
+| `alarm` | alarm | الارم |
+| `bell-ringing` | ringing reminder | بجتی گھنٹی |
+| `history` | history, past | تاریخچہ، ماضی |
+| `repeat` | recurring, repeat | بار بار |
+| `stopwatch` | timer | ٹائمر |
+| `sun` | day, morning | دن، صبح |
+| `moon` | night, evening | رات، شام |
+
+**Places**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `home` | home | گھر |
+| `map-pin` | location, place | جگہ، مقام |
+| `map` | map, route | نقشہ |
+| `world` | world, international | دنیا، بین الاقوامی |
+| `compass` | direction | سمت |
+| `road` | road, trip | سڑک، سفر |
+| `building-skyscraper` | city, tower | شہر |
+| `building-factory` | factory | فیکٹری |
+| `building-hospital` | hospital | ہسپتال |
+| `building-mosque` | mosque | مسجد |
+| `plane` | travel, flight | سفر، پرواز |
+| `car` | car, drive | گاڑی |
+| `bus` | bus | بس |
+| `train` | train | ٹرین |
+| `bike` | bicycle | سائیکل |
+| `tent` | camp, outdoors | خیمہ |
+| `beach` | holiday, beach | چھٹی، ساحل |
+
+**Files**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `file` | file, document | فائل، دستاویز |
+| `file-text` | document, text | دستاویز، تحریر |
+| `files` | files | فائلیں |
+| `file-description` | description, notes | تفصیل |
+| `file-spreadsheet` | spreadsheet | اسپریڈ شیٹ |
+| `file-type-pdf` | PDF | پی ڈی ایف |
+| `file-music` | audio file | آڈیو فائل |
+| `photo` | photo, image | تصویر |
+| `camera` | camera, picture | کیمرہ |
+| `folder-open` | open folder | کھلا فولڈر |
+| `archive` | archive | آرکائیو |
+| `paperclip` | attachment | منسلکہ |
+| `notes` | notes | نوٹس |
+| `book` | book, guide | کتاب، رہنما |
+| `books` | library, reading | کتابیں |
+| `clipboard` | clipboard | کلپ بورڈ |
+| `download` | download | ڈاؤن لوڈ |
+| `upload` | upload | اپ لوڈ |
+
+**Tech**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `code` | code, developer | کوڈ، ڈویلپر |
+| `device-laptop` | laptop | لیپ ٹاپ |
+| `device-desktop` | computer | کمپیوٹر |
+| `device-tablet` | tablet | ٹیبلٹ |
+| `server` | server | سرور |
+| `database` | database, data | ڈیٹا بیس |
+| `cloud` | cloud | کلاؤڈ |
+| `wifi` | internet, wifi | انٹرنیٹ |
+| `bug` | bug, fault | خرابی |
+| `settings` | settings | ترتیبات |
+| `robot` | AI, robot | روبوٹ |
+| `api` | API | اے پی آئی |
+| `shield` | security | سیکیورٹی، حفاظت |
+| `key` | password, access | چابی، رسائی |
+| `world-www` | website | ویب سائٹ |
+| `cpu` | hardware | ہارڈ ویئر |
+| `printer` | print | پرنٹ |
+| `link` | link | لنک |
+
+**Health**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `heartbeat` | health, pulse | صحت، دھڑکن |
+| `stethoscope` | doctor | ڈاکٹر |
+| `pill` | medicine | دوا |
+| `first-aid-kit` | first aid | ابتدائی طبی امداد |
+| `medical-cross` | medical | طبی |
+| `vaccine` | vaccine | ویکسین |
+| `dental` | dentist, teeth | دانت |
+| `brain` | mind, mental health | ذہن، دماغ |
+| `temperature` | fever, temperature | بخار، درجہ حرارت |
+| `run` | exercise, fitness | ورزش |
+| `barbell` | gym | جم |
+| `apple` | food, diet | خوراک |
+| `bed` | rest, sleep | آرام، نیند |
+| `wheelchair` | accessibility | وہیل چیئر |
+| `eyeglass` | eyes, glasses | عینک |
+
+**Symbols**
+
+| Icon | English words | Urdu words |
+|---|---|---|
+| `heart` | love, care | محبت، خیال |
+| `thumb-up` | good, like | اچھا، پسند |
+| `thumb-down` | bad, dislike | برا، ناپسند |
+| `bolt` | fast, energy | تیز، توانائی |
+| `diamond` | premium, valuable | قیمتی |
+| `gift` | gift | تحفہ |
+| `sparkles` | new, special | نیا، خاص |
+| `confetti` | celebration | جشن |
+| `music` | music | موسیقی |
+| `palette` | design, art | ڈیزائن، فن |
+| `leaf` | nature, green | قدرت، سبز |
+| `paw` | pet, animal | پالتو جانور |
+| `puzzle` | puzzle, solving | پہیلی |
+| `infinity` | always, unlimited | ہمیشہ |
+| `hash` | number, tag | نمبر |
+| `question-mark` | question | سوال |
+| `exclamation-mark` | important | اہم |
+| `coffee` | break, coffee | وقفہ، چائے |
+| `circle` | dot, general | دائرہ |
+| `square` | square | مربع |
+| `triangle` | triangle | تکون |
+
 ### Library filters (since 2.0.0-p)
 The Library's filter panel, its pills, the sidebar's views and saved views all use this one definition, on the server
 (the web console and `GET /api/library/facets`), the desktop and the phone (each counting from its synced library).
@@ -2417,6 +2746,9 @@ show the settings and Submissions only while it is `true`.
   refused for a message its counter allowed.
 - The HTML sent is at most 1 MB, 5,000 elements (a stray `</p>` or `</br>` makes one, as in a browser) and 10,000
   tags of any kind (comments included), else `422 message_too_long` too, before anything is read.
+- Cleaned, the message is at most 1 MB, 10,000 elements (counted the same way) and 20,000 tags, else
+  `422 message_too_long` too, with `limit` (since 2.0.0-cl). Cleaning can make HTML larger than it was sent (each
+  paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again.
 
 **Sending (the public page, no account).** While the flag is on for the link's maker, a send starts with a send
 token; the page then uploads each file with the calls of "Request links" (`POST /r/{token}/files`, its chunks,
@@ -2527,11 +2859,22 @@ changes its submissions; anyone else's is `404 not_found`.
 - `GET /api/request-submissions/{id}/zip` — `library:read` → `200 application/zip`, sent as it is made, named
   `<sender's name, or "Submission"> <YYYY-MM-DD>.zip`: `message.html` (the cleaned message in a plain page),
   `message.txt`, and the originals in `voice-notes/`, `recordings/`, `screenshots/` and `files/`. Removed parts and
-  audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`.
+  audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`. One ZIP at a time for each
+  person (since 2.0.0-cl): another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a
+  `HEAD` request takes no turn.
 - Copy the message: from `message_text` (or `message_html`); there is no call for it.
 - Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}/workspace`)
   gain `request_submission_id` (string or `null`). `GET /api/library/views` `folders` gains `submissions`: the
   submissions with no project.
+
+**In the web console.** A project's Submissions tab and the Library's Submissions show the maker's submissions as the
+apps do, with the same calls behind them: Move (the whole submission or one part, to one of the maker's projects that
+is not archived, or to none), Remove a part to Trash and Restore it, Delete the submission (the full console only;
+the small console reads), Copy message (`message_text`) and Download all. Download all is
+`GET /admin-export/submissions/{id}/zip` behind the console's session (since 2.0.0-cm): the same ZIP as
+`GET /api/request-submissions/{id}/zip`, the same one ZIP at a time for each person (a `HEAD` request takes no turn).
+A ZIP asked for while one is being made, or one too large, does not download: the browser goes back to the
+submission's list, which tells why. Someone else's submission, or any while the flag is off, is `404`.
 
 **The bell and the email.** One Activity item per submission, kind `request_received`, for the link's maker. Its
 title says what came: "New message and 3 files from Ahmed", "New message from Ahmed" or "3 files from Ahmed" ("from
@@ -2743,6 +3086,17 @@ an empty name removes the rename) → `200 {"speaker_names": {…}}` (the effect
 the session's speaker names applied. `md` and `json` include the bookmarks; `docx` marks Urdu and other
 right-to-left lines as right-to-left; `html` is a print-ready page: the apps and browsers save it as PDF, which keeps
 Urdu and Hindi shaping right. `409 transcript_not_ready` until the transcript is `completed`.
+
+With `view` = `english` or `urdu`, a translated line whose number, amount, percent, date or time still differs from what
+was said (the view's `check`) carries a mark behind it, with the original's words: `[Check amount: …]`, `[Check number: …]`
+(a plain number or a code), `[Check date: …]` (a month alone too) or `[Check time: …]`; without the original's words when the translation
+added a number. `html` also underlines the number.
+`json` leaves the line's `text` as it is and adds `check` to it: `[{"kind", "heard", "shown", "at"}]`, with `kind` =
+`amount` | `number` | `percent` | `duration` | `code` | `date` | `month` | `time`, `heard` the original's words (`null`
+when the translation added a number), `shown` the translation's (`null` when it left the number out), and `at` = `[start, end)` in
+UTF-16 units of `text`, or `null`. The marks are in English, as the rest of the file. The meeting pack, the shared page
+and the WhatsApp text carry the same mark; `ai_zip` and `ai_pdf` hold the original words, so they have none. A line with
+nothing to check has no `check`, and a file without such a line is byte for byte what it was before.
 
 #### For AI, with screens: `format=ai_zip` | `ai_pdf` (since 2.1, AIX-01)
 The transcript and the recording's screen moments as one package an AI tool can read without guessing which picture

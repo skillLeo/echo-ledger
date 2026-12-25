@@ -21,6 +21,7 @@ use App\Services\Storage\StorageAlerts;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\LanguageChoice;
 use App\Support\Brand;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +47,9 @@ final class Entitlements
         'live_translate' => 'Live Translate is not in your plan',
         'ai_notes' => 'AI notes are not in your plan',
     ];
+
+    /** Since GT-01: the premium engines `routing.open_premium_for` may open by language (opensPremiumFor). */
+    public const OPEN_PREMIUM_ENGINES = ['elevenlabs'];
 
     /** What `403 feature_not_in_plan` says for [$feature], with the product's name where it has one. */
     public static function lockedMessage(string $feature): string
@@ -309,14 +313,53 @@ final class Entitlements
             || ($platform && (! in_array($engine, Features::PREMIUM_ENGINES, true) || $premium))));
     }
 
-    /** Whether the server's engine [$provider] may transcribe this person's recording (the speech provider key). */
-    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider): bool
+    /**
+     * Whether the server's engine [$provider] may transcribe this person's recording (the speech provider key), in
+     * [$language] when known: since GT-01 a premium engine the console opens for that language counts (opensPremiumFor).
+     */
+    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language = null): bool
     {
         if (! UsageLedger::isBillable($provider)) {
             return true; // on-device and self-hosted engines cost nothing
         }
 
-        return in_array($provider->value, $this->engines($workspaceId, $userId), true);
+        return in_array($provider->value, $this->engines($workspaceId, $userId), true)
+            || $this->opensPremiumFor($workspaceId, $userId, $provider, $language);
+    }
+
+    /**
+     * Whether the premium engine [$provider] may take this person's recording in [$language] after the call: a plan
+     * with premium engines, or the console opened it for that language (opensPremiumFor). LanguageRouter asks this.
+     */
+    public function allowsPremium(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language): bool
+    {
+        return $this->allows($workspaceId, $userId, 'premium_engines') || $this->opensPremiumFor($workspaceId, $userId, $provider, $language);
+    }
+
+    /**
+     * Since GT-01 (Gulf plan): ElevenLabs hears Arabic far better than Whisper, so a recording in one of the languages
+     * of `routing.open_premium_for` (`["ar"]`; none by default, which turns this off) may use it on
+     * every paid plan with transcription on the server, premium engines or not, and on the free trial (plan() is then
+     * the trial's plan). A plan that costs nothing (Free, though it has the server's Whisper) stays as it is, so
+     * do the other premium engines and every other language.
+     */
+    public function opensPremiumFor(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language): bool
+    {
+        $language = LanguageChoice::normalize($language);
+        if ($language === null || ! in_array($provider->value, self::OPEN_PREMIUM_ENGINES, true)) {
+            return false;
+        }
+
+        return in_array($language, self::openPremiumFor(), true) && ! $this->plan($workspaceId)->costsNothing()
+            && $this->allows($workspaceId, $userId, 'platform_transcription');
+    }
+
+    /** @return list<string> the languages of `routing.open_premium_for` */
+    private static function openPremiumFor(): array
+    {
+        $open = app(SettingsRepository::class)->get('routing.open_premium_for');
+
+        return is_array($open) ? array_values(array_filter(array_map(fn (mixed $code): ?string => LanguageChoice::normalize($code), $open))) : [];
     }
 
     /**

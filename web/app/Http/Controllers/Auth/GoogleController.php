@@ -231,7 +231,7 @@ final class GoogleController extends Controller
     private static function tellLinked(User $user): void
     {
         Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail(SecurityChangeMail::GOOGLE_LINKED,
-            WebSessions::describe((string) request()->userAgent()), EditProfile::settingsUrl('security'), web: true));
+            WebSessions::thisBrowserFor($user), EditProfile::settingsUrl('security'), web: true));
     }
 
     private function notLinked(): Response

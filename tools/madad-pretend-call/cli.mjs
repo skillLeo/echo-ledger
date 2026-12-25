@@ -1,11 +1,12 @@
-// The pretend call: a saved call checked, played and read the way docs/MADAD_CONTRACT.md says, with no engine and no
-// internet. README.md beside this file explains every command.
+// The pretend call: a saved or a made call checked, played and read the way docs/MADAD_CONTRACT.md says, with no engine
+// and no internet. README.md beside this file explains every command.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { checkCall, RULES } from './check.mjs';
+import { MADE, makeCall } from './make.mjs';
 import { serve, toStream } from './play.mjs';
 import { answer, readCall, Reader } from './state.mjs';
 
@@ -19,17 +20,25 @@ const USAGE = `usage: node tools/madad-pretend-call/cli.mjs <command> <call> [op
         [--from <seq>]             play and serve: the call has already come to this message
         [--lines <n>]              play: at most the newest n lines of what came before
   state <call>                     what a reader knows at the end
-<call> is a file, - for standard input, or the name of a call in calls/.`;
+  make  <call>                     writes the call itself to standard output
+<call> is a file, - for standard input, or one of these names:
+  ${savedCalls().join(', ')}
+  ${Object.keys(MADE).join(', ')} (made anew each time; [--seed <n>] makes another one)`;
 
 /** A mistake of the person who typed the command: said in one line, without a stack. */
 class Mistake extends Error {}
 
-/** The bytes of a call: a file, standard input or a call that lives here. */
-function load(name) {
+/** The names of the calls in calls/. */
+function savedCalls() {
+  return readdirSync(join(here, 'calls')).filter((name) => name.endsWith('.jsonl')).map((name) => name.replace('.jsonl', '')).sort();
+}
+
+/** The bytes of a call: standard input, a file, a call that lives here, or one that is made now. */
+function load(name, options) {
   if (name === '-') return readFileSync(0);
   if (existsSync(name)) return readFileSync(name);
-  const saved = join(here, 'calls', `${name}.jsonl`);
-  if (existsSync(saved)) return readFileSync(saved);
+  if (savedCalls().includes(name)) return readFileSync(join(here, 'calls', `${name}.jsonl`));
+  if (Object.hasOwn(MADE, name)) return makeCall(name, { seed: whole(options, 'seed', 0) });
   throw new Mistake(`there is no file and no call named ${name}`);
 }
 
@@ -96,6 +105,11 @@ const COMMANDS = {
     process.stdout.write(String(reader));
     return lost ? 1 : 0;
   },
+
+  make(call) {
+    process.stdout.write(call);
+    return 0;
+  },
 };
 
 /** Runs one command and gives its exit code: 0 for good, 1 for a refused call, 2 for a command it does not understand. */
@@ -105,13 +119,14 @@ export async function main(args) {
     from: { type: 'string' },
     lines: { type: 'string' },
     port: { type: 'string' },
+    seed: { type: 'string' },
     strict: { type: 'boolean', default: false },
   };
   try {
     const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
     const [command, name] = positionals;
     if (!Object.hasOwn(COMMANDS, command ?? '') || !name || positionals.length > 2) throw new Mistake(USAGE);
-    return await COMMANDS[command](load(name), values);
+    return await COMMANDS[command](load(name, values), values);
   } catch (error) {
     if (!(error instanceof Mistake) && !String(error.code).startsWith('ERR_PARSE_ARGS') && error.code !== 'EADDRINUSE') throw error;
     console.error(error.message);
