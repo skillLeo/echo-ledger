@@ -67,6 +67,12 @@ export const UI_FLAG_NAMES = [
   "request_messages",
   // Contract 2.0.0-cg: the person's own sidebar, hidden, shown and reordered (lib/sidebar.ts, shell/sidebarStore.ts).
   "sidebar_custom",
+  // Madad (docs/MADAD_CONTRACT.md), all off until it is ready. The words of a call: translated captions, the red line
+  // under words that were not heard surely, the translation read aloud in the person's own headphones, and "Read only".
+  "gt_captions", "gt_doubt", "gt_voice", "gt_read_only",
+  // The new call window, its strip with Check and What to say, People & projects, and agreements both sides confirm.
+  // The second engine that hears every line (md_ear2) is the server's and the relay's own; no window shows it.
+  "md_window", "md_check", "md_people", "md_agreed",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

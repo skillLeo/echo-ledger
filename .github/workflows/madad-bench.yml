@@ -1,0 +1,104 @@
+# The tests of Madad's bench (tools/madad-bench/) and of its pretend engines (tools/madad-pretend-engines/) on Linux,
+# whenever one of them or this file changed. No secrets: nothing here reaches a real engine, and no sound is fetched.
+#
+# The bench reads the shared rule files and computer voices from folders outside this repository (MADAD_STARTER,
+# MADAD_BENCH_WORK), so a runner does not have them. A test that needs them is not run here, and the run says so in a
+# warning and in its summary: "not run here: needs ...". It is never left out without a word, and any other reason not
+# to start is an error. Every Python file is read by Python in any case, so a slip in one is found here.
+name: Madad bench
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'tools/madad-bench/**'
+      - 'tools/madad-pretend-engines/**'
+      - 'tools/madad-pretend-engines.test.mjs'
+      - '.github/workflows/madad-bench.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: madad-bench-${{ github.ref }}
+  # A newer push to a branch cancels its older run, but never on a branch others merge into: each merge gets its result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/madad/main' }}
+
+jobs:
+  bench:
+    name: Bench and pretend engines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+
+      # The only package the bench's tests import: Ubuntu's own, so nothing comes from anywhere else.
+      - name: Install numpy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-numpy
+
+      - name: Every Python file can be read
+        run: |
+          echo "$(/usr/bin/python3 -V), node $(node -v)"
+          mapfile -t files < <(git ls-files 'tools/madad-bench/*.py')
+          echo "${#files[@]} Python files"
+          for file in "${files[@]}"; do
+            /usr/bin/python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])' "$file"
+          done
+
+      # Each test file on its own, from its own folder, as its first lines say. One that needs the rule files stops while
+      # it is loaded and names them (tools/madad-bench/common.py); a single test that needs them says so when it skips.
+      - name: Python tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          not_run() {
+            echo "::warning title=Not run here::not run here: $1"
+            echo "- not run here: $1" >> "$GITHUB_STEP_SUMMARY"
+          }
+          log=$(mktemp)
+          ran=0 left=0 failed=0
+          while IFS= read -r file; do
+            folder=$(dirname "$file") module=$(basename "$file" .py)
+            if ! said=$(cd "$folder" && /usr/bin/python3 -c "import $module" 2>&1) && grep -q '^set MADAD_STARTER to the folder' <<< "$said"; then
+              not_run "needs the rule files (MADAD_STARTER): all of $file"
+              left=$((left + 1))
+              continue
+            fi
+            echo "::group::$file"
+            ran=$((ran + 1))
+            (cd "$folder" && /usr/bin/python3 -m unittest -v "$module") 2>&1 | tee "$log" || { failed=$((failed + 1)); echo "::error::$file failed"; }
+            echo "::endgroup::"
+            while read -r count reason; do
+              not_run "$reason: $count of the tests in $file"
+            done < <(sed -nE "s/.* \.\.\. skipped ['\"](.*)['\"]$/\1/p" "$log" | sort | uniq -c)
+            echo "- $file: $(grep -E '^Ran [0-9]+ test' "$log" || echo 'no result'), $(tail -n 1 "$log")" >> "$GITHUB_STEP_SUMMARY"
+          done < <(git ls-files 'tools/madad-bench/test_*.py' 'tools/madad-bench/*/test_*.py')
+          echo "- Python: $ran test files ran, $left did not, $failed failed" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$ran" -eq 0 ]; then
+            echo "::warning title=No Python test ran::no Python test ran here: a green tick says only that the files can be read"
+            echo "- no Python test ran here: a green tick says only that the files can be read" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          [ "$failed" -eq 0 ]
+
+      # From the repository's main folder, as Repository checks and the pre-push hook run the file beside the engines.
+      - name: Node tests
+        if: ${{ !cancelled() }}
+        run: |
+          mapfile -t files < <(git ls-files 'tools/madad-bench/*.test.mjs' 'tools/madad-pretend-engines/*.test.mjs' tools/madad-pretend-engines.test.mjs)
+          echo "- Node: ${#files[@]} test files" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::warning title=Not run here::not run here: no Node test of the bench or the pretend engines is on this branch"
+            exit 0
+          fi
+          node --test "${files[@]}"

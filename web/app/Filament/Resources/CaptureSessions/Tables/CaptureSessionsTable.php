@@ -43,7 +43,6 @@ use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\Workspaces;
-use App\Stt\LanguageRouter;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
@@ -740,11 +739,7 @@ final class CaptureSessionsTable
     /** The engine a start would pick for [$record], as FinalTranscriptCoordinator::start picks it. */
     private static function engineFor(CaptureSession $record): SttProviderKey
     {
-        $router = app(LanguageRouter::class);
-        $language = $router->languageFor($record);
-
-        return $language === null ? app(FinalTranscriptCoordinator::class)->providerFor($record)
-            : $router->final($language, FinalTranscriptCoordinator::useCaseFor($record), $record)->provider;
+        return app(FinalTranscriptCoordinator::class)->plan($record)['provider'];
     }
 
     /** Whether the job would charge [$record] to the month: a billable engine, not the person's own key. */
@@ -775,7 +770,8 @@ final class CaptureSessionsTable
             // Since U19 the snippet is in the view the recording opens in once made: the views' state and the start of
             // each view (a few hundred characters, never every line), read by TranscriptViews::rowPreview.
             ->selectRaw("CASE WHEN JSON_VALID(meta) THEN JSON_EXTRACT(meta, '$.views.status') END AS views_status_head")
-            ->selectRaw("CASE WHEN JSON_VALID(meta) THEN JSON_EXTRACT(meta, '$.views.made_at') END AS views_made_at_head");
+            ->selectRaw("CASE WHEN JSON_VALID(meta) THEN JSON_EXTRACT(meta, '$.views.made_at') END AS views_made_at_head")
+            ->selectRaw("CASE WHEN JSON_VALID(meta) THEN SUBSTR(JSON_EXTRACT(meta, '$.views.check'), 1, ".TranscriptViews::ROW_CHECK_CHARS.') END AS views_check_head');
         foreach (array_keys(TranscriptViews::VIEWS) as $view) {
             $final->selectRaw("CASE WHEN JSON_VALID(meta) THEN SUBSTR(JSON_EXTRACT(meta, '$.views.{$view}'), 1, ".TranscriptViews::ROW_HEAD_CHARS.") END AS views_{$view}_head");
         }

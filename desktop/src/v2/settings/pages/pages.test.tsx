@@ -960,11 +960,26 @@ describe("Plan & usage v2", () => {
     await showPlan(e);
     expect(screen.getByText("Pro plan")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upgrade to Business" })).toBeInTheDocument();
-    expect(screen.getByRole("meter", { name: /^Transcription, 510 of 600 minutes used/ })).toHaveAttribute("aria-valuenow", "85");
+    expect(screen.getByRole("meter", { name: "Transcription, 90 of 600 minutes left, resets 1 December." })).toHaveAttribute("aria-valuenow", "85");
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("90 of 600 min left");
     expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("You've used 85% of your minutes.");
     expect(screen.getByTestId("meter-storage_bytes")).toHaveTextContent("New recordings can't upload until you free up space or upgrade.");
     fireEvent.click(within(screen.getByTestId("meter-storage_bytes")).getByRole("button", { name: "upgrade" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("business|");
+  });
+
+  it("the minutes are never below zero left, and without a monthly limit the row says the minutes used", async () => {
+    const over = sampleEntitlements("pro");
+    over.limits.monthly_minutes = { limit: 600, used: 820, resets_at: "2026-12-01" };
+    await showPlan(over);
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("0 of 600 min left");
+    cleanup();
+    const free = sampleEntitlements("pro");
+    free.limits.monthly_minutes = { limit: null, used: 230 };
+    await showPlan(free);
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("230 min");
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("Transcription, 230 minutes used.");
+    expect(screen.getByTestId("meter-monthly_minutes")).not.toHaveTextContent("left");
   });
 
   it("an open request: its card has the main button, no Upgrade anywhere, and Cancel request asks first", async () => {
@@ -1284,8 +1299,8 @@ describe("parity with today's Settings pages, in every state", () => {
     "Paid until", "No end date", "There is nothing to cancel.", "Minutes reset on the 1st of each month. Unused minutes don't carry over.",
     "Every plan can record, organise, search, share links and export.", "Your Groq key", "Key added", "Not added",
     "No monthly limit", "You've used 85% of your minutes.", "New recordings can't upload until you free up space", "Sign out a device to add another.", "You've used 95% of your",
-    "Everything in Pro, plus:", "Payments are by bank transfer. We switch your plan on after we see the money in our account.",
-    "Waiting for payment", "In review", "Action needed", "Not approved", "Approved", "to our bank account, then add a screenshot of the receipt.",
+    "Everything in Pro, plus:", "Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.",
+    "Waiting for payment", "In review", "Action needed", "Not approved", "Approved", "to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.",
     "Your request is still open. You don't need to pay again.", "If you've paid, reply to our email with your transaction ID and we'll look again.",
     "Cancelled by you", "If you've already paid, add your receipt instead. Cancelling doesn't refund a payment.", "Uploads in the last 24 hours", "(yours)", "Shown below",
   ];

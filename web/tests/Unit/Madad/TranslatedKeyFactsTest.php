@@ -54,12 +54,37 @@ it('lets a translation turn its numbers round, and still finds two that swapped 
         ->and(TranscriptViews::failures('تین دن میں 500 ڈالر', ['roman' => '500 dollar teen din mein'], ['roman'], 'ur'))->toBe(['roman']);
 });
 
+it('finds a number that was left out of Roman Urdu or of اردو when the view shows digits', function (string $line, string $view, string $text) {
+    expect(TranscriptViews::failures($line, [$view => $text], [$view], 'ur'))->toBe([$view]);
+})->with([
+    '10 to 15 thousand became 10' => ['دس پندرہ ہزار روپے لگیں گے', 'roman', '10 hazar rupay lagein ge'],
+    'the same in اردو' => ['دس پندرہ ہزار روپے لگیں گے', 'urdu', '10 ہزار روپے لگیں گے'],
+    'one of two percents' => ['بیس فیصد تیس فیصد', 'roman', '20%'],
+    'a number nobody can read' => ['قیمت پچیس ہزار روپے ہے', 'roman', 'qeemat 25,0000 rupay hai'],
+]);
+
+it('knows March and May alone from the word beside them in the other language', function () {
+    expect(TranscriptViews::factDoubts('The contract starts in March', 'معاہدہ مارچ میں شروع ہوگا', 'urdu', 'en'))->toBe([])
+        ->and(TranscriptViews::factDoubts('يبدأ في مايو', 'It starts in May', 'english', 'ar'))->toBe([])
+        ->and(TranscriptViews::factDoubts('The contract starts in March', 'معاہدہ مئی میں شروع ہوگا', 'urdu', 'en'))->toHaveCount(1);
+});
+
+it('leaves an English line of an Urdu call alone when the view repeats it', function () {
+    expect(TranscriptViews::factDoubts('So ten thousand is fine', 'So ten thousand is fine', 'urdu', 'ur'))->toBe([])
+        ->and(TranscriptViews::factDoubts('So five thousand rupees', 'So 5,000 rupees', 'roman', 'ur'))->toBe([])
+        ->and(TranscriptViews::factDoubts('We can do fifteen percent', 'We can do 15%', 'roman', 'ur'))->toBe([])
+        ->and(TranscriptViews::factDoubts('So five thousand rupees', 'So 9,000 rupees', 'roman', 'ur'))->toHaveCount(1)
+        ->and(TranscriptViews::factDoubts('saat lakh', 'nau lakh', 'roman', 'ur'))->toHaveCount(1);
+});
+
 it('takes a plain hour for the full hour, and three chairs for no hour', function () {
     expect(TranscriptViews::factDoubts('الاجتماع الساعة ثلاثة', 'The meeting is at three', 'english', 'ar'))->toBe([])
         ->and(TranscriptViews::factDoubts('الاجتماع الساعة ثلاثة', 'The meeting is at half past three', 'english', 'ar'))->toHaveCount(1)
         ->and(TranscriptViews::factDoubts('الاجتماع الساعة ثلاثة', 'The meeting has 3 chairs', 'english', 'ar'))->toHaveCount(1)
         ->and(TranscriptViews::factDoubts('الساعة ثلاثة نحتاج 3 كراسي', 'We need 3 chairs at three', 'english', 'ar'))->toBe([])
-        ->and(TranscriptViews::factDoubts('الساعة ثلاثة نحتاج 3 كراسي', 'We need 3 chairs', 'english', 'ar'))->toHaveCount(1);
+        ->and(TranscriptViews::factDoubts('الساعة ثلاثة نحتاج 3 كراسي', 'We need 3 chairs', 'english', 'ar'))->toHaveCount(1)
+        ->and(TranscriptViews::factDoubts('Is 3 okay for you?', 'کیا تین بجے ٹھیک ہے؟', 'urdu', 'en'))->toBe([])
+        ->and(TranscriptViews::factDoubts('Meeting at 3 with 5 people', 'پانچ بجے 3 لوگوں کے ساتھ میٹنگ ہے', 'urdu', 'en'))->toHaveCount(1);
 });
 
 it('has at least 60 shared translation cases, with 15,000 that became 50,000 from each language', function () {
@@ -223,8 +248,7 @@ it('reads no date where a part is not a whole number', function () {
     expect(KeyFacts::read('on 15/3/2026', 'en')[0]->value)->toBe('15-3');
 });
 
-it('gives the page something to check only when there is', function () {
-    $check = ['english' => (object) [0 => [['kind' => 'amount']]]];
-    expect(TranscriptPlayerEntry::views(['status' => 'ready', 'model' => 'x', 'check' => (object) []]))->toBe(['status' => 'ready'])
-        ->and(TranscriptPlayerEntry::views(['status' => 'ready', 'model' => 'x', 'check' => $check]))->toBe(['status' => 'ready', 'check' => $check]);
+// With something to check: tests/Feature/Madad/CheckAmountTest.php, for the page gets it in the reader's words.
+it('gives the page nothing to check when there is nothing', function () {
+    expect(TranscriptPlayerEntry::views(['status' => 'ready', 'model' => 'x', 'check' => (object) []]))->toBe(['status' => 'ready']);
 });
