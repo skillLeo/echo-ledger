@@ -6,12 +6,15 @@ namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Text;
 
 /** One line a fact can be quoted from: of a finished transcript, or of a page. Its text is ours, never a model's. */
 final class Line
 {
     /** @var list<Fact>|null */
     private ?array $facts = null;
+
+    private ?string $lang = null;
 
     /**
      * @param  string  $ref  what the model points with: "L12" in a call, "P2:L14" on a page
@@ -41,22 +44,63 @@ final class Line
         public readonly ?string $second = null,
     ) {}
 
-    /** The language its words are read in: what the engine said when it fits the letters, else told from them. */
+    /**
+     * The language its words are read in: what the engine said when it fits the letters, else told from them. Engines mix up
+     * languages with the same letters, so the one in which more numbers and days are found counts.
+     */
     public function lang(): string
     {
-        $fits = preg_match('/\p{Arabic}/u', $this->text) === 1 ? ['ar', 'ur'] : ['en', 'ur-Latn'];
+        return $this->lang ??= $this->findLang();
+    }
 
-        return $this->language !== null && in_array($this->language, $fits, true) ? $this->language : KeyFacts::guessLang($this->text);
+    private function findLang(): string
+    {
+        $fits = preg_match('/\p{Arabic}/u', $this->text) === 1 ? ['ar', 'ur'] : ['en', 'ur-Latn'];
+        $guess = KeyFacts::guessLang($this->text);
+        if ($this->language === null || ! in_array($this->language, $fits, true) || $guess === $this->language) {
+            return $guess;
+        }
+
+        return count(KeyFacts::read($this->text, $guess)) > count(KeyFacts::read($this->text, $this->language)) ? $guess : $this->language;
     }
 
     /**
      * What the number reader finds in the whole line, never only in a part of it: "five thousand" of "five thousand
-     * five hundred" is another price.
+     * five hundred" is another price. In Roman Urdu "saath" is sixty and "with": in "ke saath" it is no number.
      *
      * @return list<Fact>
      */
     public function facts(): array
     {
-        return $this->facts ??= KeyFacts::read($this->text, $this->lang());
+        return $this->facts ??= array_values(array_filter(
+            $this->withWeekdays(KeyFacts::read($this->text, $this->lang())),
+            fn (Fact $fact): bool => ! $fact->maybe || ! Nearby::isInside($fact->start, $fact->end, Words::spans('describes', $this->text, $this->lang())),
+        ));
+    }
+
+    /**
+     * "يوم الاثنين" is Monday and no second of the month, "يوم الأربع" Wednesday: behind "day" a name with "the" on it is one
+     * of the week.
+     *
+     * @param  list<Fact>  $facts
+     * @return list<Fact>
+     */
+    private function withWeekdays(array $facts): array
+    {
+        $tokens = Text::tokens($this->text, $this->lang());
+        $fold = static fn (string $word): string => Text::fold($word);
+        $before = array_map($fold, Words::weekdays()['before']);
+        $names = array_combine(array_map($fold, array_keys(Words::weekdays()['names'])), Words::weekdays()['names']);
+        foreach ($tokens as $n => $token) {
+            $day = $names[$token->word] ?? null;
+            if ($day === null || ! in_array($tokens[$n - 1]->word ?? '', $before, true)) {
+                continue;
+            }
+            $facts = array_values(array_filter($facts, static fn (Fact $fact): bool => $fact->end <= $token->start || $fact->start >= $token->end));
+            $facts[] = new Fact('weekday', $day, null, $token->text, $token->start, $token->end);
+        }
+        usort($facts, static fn (Fact $a, Fact $b): int => $a->start <=> $b->start);
+
+        return $facts;
     }
 }

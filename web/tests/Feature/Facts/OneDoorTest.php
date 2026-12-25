@@ -39,6 +39,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     // The person's own list of people, and the page of one of them.
     'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
+    // What reads a finished call or a paper of the file, and saves what it found there.
+    'app/Services/Madad/Reading/FactModel.php', 'app/Services/Madad/Reading/NamedTopic.php', 'app/Services/Madad/Reading/Saver.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
     // The question before a call which of two values is right.
@@ -523,6 +525,8 @@ it('takes no deal from a document, a voice note or a web page, none from a call 
         ->and($door->deal())->toBe([])
         ->and($door->addFact([...$call, 'status' => 'accepted']))->not->toBeNull()
         ->and($door->addFact([...$call, 'status' => 'agreed', 'closed_by' => 'read_back']))->not->toBeNull()
-        ->and($door->addFact([...$call, 'status' => 'agreed', 'closed_by' => 'user']))->not->toBeNull()
+        // The same words with the same standing are the same fact, whoever closed it; other words are another one.
+        ->and($door->addFact([...$call, 'status' => 'agreed', 'closed_by' => 'user']))->toBeNull()
+        ->and($door->addFact([...$call, 'quote' => 'five thousand for the website', 'status' => 'agreed', 'closed_by' => 'user']))->not->toBeNull()
         ->and($door->addFact(['kind' => 'price', 'status' => 'agreed', 'closed_by' => 'user', 'quote' => 'five thousand', 'source_type' => 'user', 'made_by' => 'user']))->not->toBeNull();
 });
