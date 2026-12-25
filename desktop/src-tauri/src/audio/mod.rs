@@ -97,8 +97,6 @@ pub struct RecorderLink {
     pub levels: Arc<Mutex<[f32; 2]>>,
     /// Each channel's levels over the last half minute: where a sentence heard on both channels was said.
     pub level_history: Arc<Mutex<levels::LevelHistory>>,
-    /// Bumped by every resume: packets that arrive after a pause marker are dropped until it changes.
-    pub resume_epoch: Arc<AtomicU64>,
     /// When system audio (the other side) was last above [`health::HEARD_LEVEL`].
     pub system_heard: Arc<Mutex<Option<Instant>>>,
     /// When the microphone (this side) was last above [`health::HEARD_LEVEL`] (the after-call check, Phase 1C).
@@ -133,15 +131,26 @@ pub fn is_pause_marker(chunk: &AudioChunk) -> bool {
     chunk.samples.is_empty() && chunk.ts_ns == Some(u64::MAX) && chunk.discontinuity
 }
 
+/// Sent the same way before a resumed backend starts: every packet it captures is behind it in the channel. Where a
+/// pause ends is a place in the channel and not a moment, because the recorder can be behind (a busy computer or disk):
+/// somebody who resumes at once does so before it has even read of the pause.
+pub fn resume_marker() -> AudioChunk {
+    AudioChunk { discontinuity: false, ..pause_marker() }
+}
+
+pub fn is_resume_marker(chunk: &AudioChunk) -> bool {
+    chunk.samples.is_empty() && chunk.ts_ns == Some(u64::MAX) && !chunk.discontinuity
+}
+
 /// How often the caption streams are given their silence while no packet comes from either side.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
 /// The recorder thread's loop: writes packets until every sender is gone, then finishes the files. At a pause
-/// marker the recorder marks the resume point (no silence for the paused span) and drops whatever arrives before
-/// the next resume; chunks dropped this way are neither written nor sent to the caption sinks.
+/// marker the recorder marks the resume point (no silence for the paused span) and drops whatever stands before the
+/// next resume marker; chunks dropped this way are neither written nor sent to the caption sinks.
 pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &RecorderLink) -> Result<RecordingOutput, String> {
     let mut seen_version = u64::MAX;
-    let mut paused_epoch: Option<u64> = None;
+    let mut paused = false;
     let mut attach_sinks = |recorder: &mut Recorder| {
         let version = link.live_version.load(Ordering::SeqCst);
         if version != seen_version {
@@ -163,15 +172,16 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
         };
         if is_pause_marker(&chunk) {
             recorder.mark_resume()?;
-            paused_epoch = Some(link.resume_epoch.load(Ordering::SeqCst));
+            paused = true;
             *link.levels.lock().unwrap_or_else(|p| p.into_inner()) = [0.0, 0.0];
             continue;
         }
-        if let Some(epoch) = paused_epoch {
-            if link.resume_epoch.load(Ordering::SeqCst) == epoch {
-                continue; // still paused: not captured, not streamed
-            }
-            paused_epoch = None;
+        if is_resume_marker(&chunk) {
+            paused = false;
+            continue;
+        }
+        if paused {
+            continue; // not captured, not streamed
         }
         attach_sinks(&mut recorder);
         let system = chunk.channel == Channel::System;
@@ -458,16 +468,21 @@ impl CaptureController {
         Ok(())
     }
 
-    /// Resumes a paused recording on fresh devices. The epoch moves first, so the new backend's first packet is
+    /// Resumes a paused recording on fresh devices. The recorder is told first, so the new backend's first packet is
     /// already accepted; on a device error the recording stays paused.
     pub fn resume(&self) -> AppResult<()> {
+        self.resume_on(platform::start)
+    }
+
+    /// [`CaptureController::resume`] with what opens the devices, so the tests resume without any.
+    fn resume_on(&self, open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>) -> AppResult<()> {
         let mut guard = self.lock();
         let active = guard.as_mut().ok_or_else(|| AppError::msg("Nothing is paused."))?;
         if active.backend.is_some() {
             return Err(AppError::msg("Nothing is paused."));
         }
-        active.link.resume_epoch.fetch_add(1, Ordering::SeqCst);
-        match platform::start(active.streams, active.keepalive.clone()) {
+        let _ = active.keepalive.send(resume_marker());
+        match open(active.streams, active.keepalive.clone()) {
             Ok(backend) => {
                 active.backend = Some(backend);
                 let now = Instant::now();
@@ -748,5 +763,126 @@ mod no_sound_tests {
         drop(tx);
         let _ = thread.join().unwrap();
         assert!(seen.last_audio.lock().unwrap().is_none());
+    }
+}
+
+/// A pause and a resume with a recorder that is behind: what counts is where they stand among the packets, never when the
+/// recorder gets there.
+#[cfg(test)]
+mod pause_tests {
+    use super::*;
+
+    const BEFORE: f32 = 0.1;
+    const PAUSED: f32 = 0.5;
+    const AFTER: f32 = 0.2;
+
+    /// Devices of a test: they capture nothing by themselves.
+    struct Devices {
+        _tx: Sender<AudioChunk>,
+    }
+
+    impl CaptureBackend for Devices {
+        fn kind(&self) -> BackendKind {
+            BackendKind::CoreAudioTap
+        }
+        fn stop(&mut self) {}
+    }
+
+    fn devices(tx: Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError> {
+        Ok(Box::new(Devices { _tx: tx }))
+    }
+
+    /// One second of the microphone at `value`, `at` seconds on the device's clock.
+    fn second(tx: &Sender<AudioChunk>, at: u64, value: f32) {
+        for n in 0..100 {
+            let ts_ns = Some(1_000_000_000 * (at + 1) + n * 10_000_000);
+            tx.send(AudioChunk { channel: Channel::Mic, samples: vec![value; 160], ts_ns, discontinuity: false }).unwrap();
+        }
+    }
+
+    /// How many frames of a file are at `value`.
+    fn at(file: &[i16], value: f32) -> usize {
+        file.iter().filter(|s| (f32::from(**s) / 32_767.0 - value).abs() < 0.01).count()
+    }
+
+    /// A note of the microphone whose recorder stands still, one packet in, until the test has done all of `then`; what
+    /// its file holds.
+    fn behind(then: impl FnOnce(&CaptureController, &Sender<AudioChunk>)) -> Vec<i16> {
+        let dir = tempfile::tempdir().unwrap();
+        let controller = CaptureController::default();
+        controller.start_on(dir.path(), RecordingMode::MicNote, "test", None, |_, tx| devices(tx)).unwrap();
+        let (tx, history) = controller.lock().as_ref().map(|a| (a.keepalive.clone(), a.link.level_history.clone())).unwrap();
+        let busy = history.lock().unwrap(); // the recorder needs it after each packet
+        then(&controller, &tx);
+        drop(busy);
+        drop(tx);
+        writer::read_mono_i16(&controller.stop().unwrap().unwrap().output.mic_wav).unwrap()
+    }
+
+    #[test]
+    fn a_resume_before_the_recorder_got_to_the_pause_keeps_all_that_follows() {
+        let file = behind(|controller, tx| {
+            second(tx, 0, BEFORE);
+            controller.pause().unwrap();
+            controller.resume_on(|_, tx| devices(tx)).unwrap();
+            second(tx, 5, AFTER);
+            controller.pause().unwrap();
+            controller.resume_on(|_, tx| devices(tx)).unwrap();
+            second(tx, 9, AFTER);
+        });
+        assert_eq!((at(&file, BEFORE), at(&file, AFTER), file.len()), (16_000, 32_000, 48_000), "three seconds, and no gap");
+    }
+
+    #[test]
+    fn what_comes_during_a_pause_is_never_kept_however_late_the_recorder_gets_there() {
+        let file = behind(|controller, tx| {
+            second(tx, 0, BEFORE);
+            controller.pause().unwrap();
+            second(tx, 1, PAUSED); // a device that gives something after it was stopped
+            controller.resume_on(|_, tx| devices(tx)).unwrap();
+            second(tx, 5, AFTER);
+            controller.pause().unwrap();
+            second(tx, 6, PAUSED);
+        });
+        assert_eq!((at(&file, BEFORE), at(&file, PAUSED), at(&file, AFTER)), (16_000, 0, 16_000));
+    }
+
+    #[test]
+    fn a_resume_whose_devices_do_not_open_stays_a_pause_until_one_opens() {
+        let file = behind(|controller, tx| {
+            second(tx, 0, BEFORE);
+            controller.pause().unwrap();
+            let refused = controller.resume_on(|_, _| Err(types::CaptureError::Device("in use".into())));
+            assert!(refused.is_err() && controller.is_paused());
+            second(tx, 1, PAUSED);
+            controller.resume_on(|_, tx| devices(tx)).unwrap();
+            assert!(!controller.is_paused());
+            second(tx, 5, AFTER);
+        });
+        assert_eq!((at(&file, BEFORE), at(&file, PAUSED), at(&file, AFTER), file.len()), (16_000, 0, 16_000, 32_000));
+    }
+
+    /// The captions and the checks are given what the file is given: nothing of the pause, all that follows it.
+    #[test]
+    fn the_captions_get_what_follows_a_pause_and_nothing_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let recorder = Recorder::create_mono(dir.path(), Channel::Mic).unwrap();
+        let (tx, rx) = channel::<AudioChunk>();
+        let (to, mut from) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let link = RecorderLink::default();
+        link.live.lock().unwrap()[Channel::Mic.index()] = Some(to.into());
+        link.live_version.fetch_add(1, Ordering::SeqCst);
+        second(&tx, 0, BEFORE);
+        tx.send(pause_marker()).unwrap();
+        second(&tx, 1, PAUSED);
+        tx.send(resume_marker()).unwrap();
+        second(&tx, 5, AFTER);
+        drop(tx);
+        recorder_loop(recorder, rx, &link).unwrap(); // it begins only now: as far behind as can be
+        let mut heard = Vec::new();
+        while let Ok(piece) = from.try_recv() {
+            heard.extend(piece.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
+        }
+        assert_eq!((at(&heard, BEFORE), at(&heard, PAUSED), at(&heard, AFTER)), (16_000, 0, 16_000));
     }
 }
