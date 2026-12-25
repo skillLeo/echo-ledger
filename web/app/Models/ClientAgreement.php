@@ -49,7 +49,7 @@ use LogicException;
  * @property Carbon|null $sent_at
  * @property Carbon|null $withdrawn_at
  * @property string|null $client_answer yes | different; the first yes stays, a later "different" shows in `status` only
- * @property string|null $client_note what the client wrote under "Something is different"
+ * @property string|null $client_note what the client wrote last under "Something is different"; a yes after it keeps it
  * @property Carbon|null $client_answered_at
  * @property Carbon $created_at
  */
@@ -102,6 +102,9 @@ class ClientAgreement extends Model
                     ?? throw new LogicException('An agreement shows who it is from, when the call was and every point, the same in each of its languages.');
                 $agreement->text_hash = hash('sha256', $agreement->text);
             }
+            if (! $agreement->saysWhatHappened()) {
+                throw new LogicException("An agreement is not {$agreement->status} without the time, or the client's answer, that makes it so.");
+            }
             // Only for the first yes: a fingerprint that is there and was emptied is refused below, not put back in silence.
             if ($agreement->yes_hash === null && $agreement->getRawOriginal('yes_hash') === null && ($agreement->agreed_at !== null || $agreement->client_answer === 'yes')) {
                 $agreement->yes_hash = $agreement->text_hash;
@@ -114,6 +117,19 @@ class ClientAgreement extends Model
                 throw new LogicException('A version of an agreement never changes, and neither does a yes to it; a change is a new version.');
             }
         });
+    }
+
+    /** Whoever reads only the status must not be told of a yes, a sending or an end that did not happen. */
+    private function saysWhatHappened(): bool
+    {
+        return match ($this->status) {
+            'agreed' => $this->agreed_at !== null,
+            'sent' => $this->sent_at !== null,
+            'confirmed' => $this->client_answer === 'yes',
+            'different' => $this->client_answer !== null,
+            'withdrawn' => $this->withdrawn_at !== null,
+            default => true,
+        };
     }
 
     /**

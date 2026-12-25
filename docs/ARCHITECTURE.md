@@ -92,13 +92,17 @@ sent version, its text and one answer to it (`App\Services\Madad\AgreementOnPage
 | Table | Purpose | Key constraints |
 |---|---|---|
 | `client_topics` | What facts are about (the website price, the first payment), named in English, Arabic and Urdu. `client_topic_covers` says which topics another one holds. | Unique `(client_id, slug)`. |
-| `client_facts` | One fact, one row, one proof: the exact quote cut from our own transcript line or page, the value the number reader found in it, who said it, when, and where it stands. | Goes with the transcript or file it quotes. Used only while its proof opens (`withOpenProof`). A keyed fingerprint, unique per project, keeps a source read twice from adding a fact twice. What people say yes to in a call is `accepted`. It is `agreed` (or `cancelled`) once somebody closed it (`closed_by`): both sides in a read back, or the person who taps "Right". The database refuses both from a document, a voice note or a web page, and from a call without the other side's yes. While an accepted value that differs waits for the person, the topic has no deal (`ProjectFacts::deal`). |
+| `client_facts` | One fact, one row, one proof: the exact quote cut from our own transcript line or page, the value the number reader found in it, who said it, when, and where it stands. | Goes with the transcript or file it quotes. Used only while its proof opens (`withOpenProof`). A keyed fingerprint, unique per project, keeps a source read twice from adding a fact twice. What people say yes to in a call is `accepted`. It is `agreed` (or `cancelled`) once somebody closed it (`closed_by`): both sides in a read back, or the person who taps "Right". The database refuses both from a document, a voice note or a web page, and from a call without the other side's yes or without knowing who spoke. |
 | `client_fact_sources` | Which calls, voice notes and files were read for facts: waiting, reading, read, failed or skipped, with counts of what was kept and thrown away, never words. | One row per recording and per file. |
 | `client_rules` | The person's own rules ("not below 4,500"), private by default. | A table of their own, so no query of facts returns one. |
 | `client_agreements` | A deal both sides said yes to: its exact text in all its languages, the read-back and both yes lines. A change is a new version. | Unique `(root_id, version)`. The text of a version never changes: `text_hash` is its SHA-256, a yes carries the hash it was said to (`yes_hash`), and the database refuses a yes under another text. A text exchanged past the application no longer fits its hash and is not given out. Stays when the call it was agreed in is deleted. |
 
-The deal of a topic is its newest `agreed` fact, by when it was said, that nothing replaced and that is not marked "Not important".
-A newer fact that was only said or offered never replaces it.
+One closed fact stands for each topic: the `agreed` or `cancelled` one that was said last, whatever order the calls are read in.
+`ProjectFacts` marks the others as replaced when it saves one (`addFact`) and when the person taps "Right" (`confirm`), and
+replaced stays replaced. What was only said, offered or accepted replaces nothing. The deal of a topic (`ProjectFacts::deal`) is the
+one that stands, when it is `agreed`, not marked "Not important", and its proof opens. There is no deal while it is not sure:
+while another value that was said later waits for the person, and while a later call was not read for facts, unless the person tapped
+"Right" after that call (`ProjectFacts::reading`).
 
 **Money and housekeeping**
 

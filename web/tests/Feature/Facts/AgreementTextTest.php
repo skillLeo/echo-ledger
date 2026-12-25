@@ -106,6 +106,24 @@ it('never changes a version: another text, number or order of versions is refuse
         ->and($draft->fresh()->update(['status' => 'withdrawn', 'withdrawn_at' => now()]))->toBeTrue();
 });
 
+it('says of a version only what happened to it', function () {
+    $w = factsWorld();
+    $nothing = ['agreed_at' => null, 'sent_at' => null, 'withdrawn_at' => null, 'client_answer' => null];
+    $needs = ['agreed' => ['agreed_at' => now()], 'sent' => ['sent_at' => now()], 'confirmed' => ['client_answer' => 'yes'], 'different' => ['client_answer' => 'different'], 'withdrawn' => ['withdrawn_at' => now()]];
+
+    expect(array_keys($needs))->toBe(array_values(array_diff(ClientAgreement::STATUSES, ['draft', 'read_back'])))
+        ->and(factsAgreement($w, ['status' => 'draft', ...$nothing])->status)->toBe('draft')
+        ->and(factsAgreement($w, ['status' => 'read_back', ...$nothing])->status)->toBe('read_back');
+    foreach ($needs as $status => $happened) {
+        // Everything else happened, but not that; then only that.
+        $rest = array_replace(array_merge(...array_values($needs)), array_fill_keys(array_keys($happened), null));
+        expect(fn () => factsAgreement($w, ['status' => $status, ...$rest]))->toThrow(LogicException::class, null, $status)
+            ->and(factsAgreement($w, ['status' => $status, ...$nothing, ...$happened])->status)->toBe($status);
+    }
+    expect(fn () => factsAgreement($w, ['status' => 'confirmed', ...$nothing, 'client_answer' => 'different']))->toThrow(LogicException::class)
+        ->and(fn () => factsAgreement($w)->fresh()->update(['status' => 'sent']))->toThrow(LogicException::class);
+});
+
 it('refuses another text under a yes in the database too, and a yes without its text', function () {
     $w = factsWorld();
     $agreed = factsAgreement($w)->fresh();
@@ -216,9 +234,9 @@ it('takes one answer, only to the text that stood on the page, whoever is signed
         ->and($v1->refresh()->client_note)->toBe(str_repeat('ا', 500))
         ->and($row()->status)->toBe('different');
 
-    // The same version, later: yes. What they wrote before goes with it, and the yes carries the fingerprint.
+    // The same version, later: yes. What they wrote before stays with it, and the yes carries the fingerprint.
     expect(agreementPage($w, $v1)->answer($v1->text_hash, 'yes', 'words with a yes are not kept'))->toBeTrue()
-        ->and([$v1->refresh()->status, $v1->client_answer, $v1->client_note, $v1->yes_hash])->toBe(['confirmed', 'yes', null, $v1->text_hash])
+        ->and([$v1->refresh()->status, $v1->client_answer, $v1->client_note, $v1->yes_hash])->toBe(['confirmed', 'yes', str_repeat('ا', 500), $v1->text_hash])
         ->and(agreementPage($w, $v1)->answer)->toBe('yes');
 
     // The first yes stays with its time: pressed again it changes nothing, and who has the link later cannot take it away.

@@ -2608,11 +2608,12 @@ it('adds the facts with proof of a project, empty for every project, and takes t
         ->and($db->table('client_agreements')->where('id', $first)->update(['text' => 'sealed again', 'status' => 'different', 'client_answer' => 'different']))->toBe(1)
         ->and($db->table('client_agreements')->where('id', $first)->value('text_hash'))->toBe($text)
         // A call is read once, and a deal needs both sides and somebody who closed it: never a document's word alone,
-        // never a call without the yes, never a yes that nobody read back or confirmed.
+        // never a call without the yes or without knowing who spoke, never a yes that nobody read back or confirmed.
         ->and(fn () => $db->table('client_fact_sources')->insert(['id' => (string) Str::ulid(), ...$read]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('e', 64), ...$ofFile, 'status' => 'agreed', 'closed_by' => 'user', 'answer' => 'x']))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('f', 64), ...$ofCall, 'answer' => null]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('g', 64), ...$ofCall, 'closed_by' => null]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('h', 64), ...$ofCall, 'said_by' => null]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_facts')->where('id', $written)->update(['status' => 'agreed', 'closed_by' => 'user']))->toThrow(QueryException::class)
         ->and($db->table('client_facts')->count())->toBe(3);
 
