@@ -77,7 +77,7 @@ const readKey = (id: string, changed: string | null, recheck: number): string =>
 const PLAYBACK_EXPIRED = "Playback link expired. Open the recording again.";
 
 /** How often the Library asks whether the Show as views are written yet. */
-const VIEWS_POLL_MS = 5_000;
+export const VIEWS_POLL_MS = 5_000;
 /** Show as: the views in the order the switch shows them (the original words last), and their names. */
 const VIEW_ORDER: TranscriptView[] = ["roman", "urdu", "english"];
 const VIEW_LABELS: Record<TranscriptView, string> = { roman: "Roman Urdu", english: "English", urdu: "اردو" };

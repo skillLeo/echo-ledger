@@ -1,7 +1,7 @@
 // The first-run wizard in the new design (docs/v2/audit/parity.csv DT-HLP-008) against classic's: the same steps (a
 // Mac's welcome and one step per permission, a PC's one page), sign in, the 10-second test, the consent tick and the
 // share check, Skip setup on every step; the commands and what is saved are classic's.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import MainApp, { WIZARD_FLAGS_WAIT_MS } from "../../views/main/MainApp";
 import type { PermissionsStatus } from "../../lib/ipc";
@@ -9,6 +9,7 @@ import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from 
 import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { OnboardingV2 } from "./OnboardingV2";
+import { READ_RETRY_MS } from "../flags";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -168,6 +169,8 @@ describe("the first-run wizard in the new design", () => {
 });
 
 describe("in the app", () => {
+  afterEach(() => vi.useRealTimers());
+
   function app(flags: Record<string, boolean> | null) {
     respond("app_status", makeStatus({ platform: "windows" }));
     respond("get_settings", makeSettings({ onboardingDone: false }));
@@ -194,13 +197,15 @@ describe("in the app", () => {
   });
 
   it("DT-HLP-008: flags that never come don't leave the window blank: after a moment the wizard is classic's", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     app(null);
     respondWith("ui_flags", () => new Promise(() => undefined));
     render(<MainApp />);
     await act(flushAsync);
     await act(flushAsync);
     expect(screen.queryByRole("heading", { name: "Welcome to EchoLedger" })).toBeNull();
-    expect(await screen.findByRole("heading", { name: "Welcome to EchoLedger" }, { timeout: WIZARD_FLAGS_WAIT_MS + 1500 })).toBeInTheDocument();
+    await act(async () => void vi.advanceTimersByTime(WIZARD_FLAGS_WAIT_MS));
+    expect(await screen.findByRole("heading", { name: "Welcome to EchoLedger" })).toBeInTheDocument();
     expect(document.querySelector(".onboarding-card")).not.toBeNull();
   });
 
@@ -217,10 +222,16 @@ describe("in the app", () => {
   });
 
   it("DT-HLP-008: without it, classic's wizard as before", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     app(null);
     render(<MainApp />);
     await act(flushAsync);
     await act(flushAsync);
+    // A core that doesn't answer is asked again (READ_RETRY_MS) before the wizard goes without the flags.
+    for (const wait of READ_RETRY_MS) {
+      await act(async () => void vi.advanceTimersByTime(wait));
+      await act(flushAsync);
+    }
     expect(await screen.findByRole("heading", { name: "Welcome to EchoLedger" })).toBeInTheDocument();
     expect(document.querySelector(".onboarding-card")).not.toBeNull();
     expect(document.querySelector('[data-v2="onboarding"]')).toBeNull();
