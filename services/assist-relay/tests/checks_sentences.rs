@@ -565,7 +565,11 @@ async fn everybody_has_the_question_for_a_day_and_an_open_card_goes_first() {
     let question = json!("Which day is good for you?");
     for (n, yes) in ["Inshallah.", "We will see.", "God willing next week."].into_iter().enumerate() {
         let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{n}")))).await;
-        app.say("line.settled", json!({"line": plain(1, yes)})).await;
+        let mut line = plain(1, yes);
+        if let Some(at) = yes.find("next week") {
+            line["facts"] = json!([{"id": "them-1/f1", "kind": "day", "value": "next week", "state": "clear", "in_shown": [at, at + 9]}]);
+        }
+        app.say("line.settled", json!({"line": line})).await;
         let came = until(&mut app, "say", 1).await;
         let [(_, say)] = &came[..] else { panic!("{yes} {came:?}") };
         assert_eq!((&say["item"]["text"], say["item"].get("card_id"), &say["item"]["why"]["line_id"]), (&question, None, &json!("them-1")), "{yes}");
