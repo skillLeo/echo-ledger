@@ -31,6 +31,10 @@ pub struct Said {
     /// A question ("can it be the fifteenth?"). It is no offer.
     #[serde(default)]
     pub asked: bool,
+    /// What the line does, in the word of the first look: `offer`, `refuse`, `accept` and so on. "Four thousand is too little for
+    /// us" says a value too, and it is no offer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<String>,
 }
 
 /// A number of a line that counts, for one topic.
@@ -43,9 +47,8 @@ pub(crate) struct Counted<'a> {
     pub covers: Vec<&'a Topic>,
 }
 
-/// A number for a topic that cannot be used: nobody knows what it is, it may be misheard, or it is a range, "around" something or has
-/// two meanings. It stands in the line all the same, so what is left beside it is not the whole of what was said: "nine, ten thousand
-/// riyals".
+/// A number for a topic that cannot be used: nobody knows what it is, or it is a range, "around" something or has two meanings. It
+/// stands in the line all the same, so what is left beside it is not the whole of what was said: "nine, ten thousand riyals".
 struct Open<'a> {
     fact: usize,
     topic: &'a Topic,
@@ -97,9 +100,7 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
         let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic));
         if let Some((rule, _)) = rules.find(|(rule, holds)| quiet_when(rule, *holds)) {
             kept_back.push(rule);
-            if rule == "in_doubt" {
-                open.push(Open { fact: pointed.fact, topic, value: None });
-            } else if UNCLEAR.contains(&rule) {
+            if UNCLEAR.contains(&rule) {
                 open.push(Open { fact: pointed.fact, topic, value: stands_for(known, at, pointed.fact, topic) });
             }
             continue;
@@ -159,15 +160,19 @@ fn no_price(known: &Known, line: usize, named: &[Named], at: usize, topic: &Topi
 /// Several values for one topic in one line: the last one counts when one of them is the deal, or when all are the same. "Twelve or
 /// ten?" says neither of the two.
 fn only_one_each(known: &Known, at: usize, numbers: &mut Vec<Counted>, open: &[Open], kept_back: &mut Vec<&'static str>) {
+    let seen = &known.lines[at];
+    let nos = words::find(List::No, &seen.words, seen.lang);
     let mut next = 0;
     while let Some(first) = numbers.get(next) {
         let all: Vec<usize> = (0..numbers.len()).filter(|i| numbers[*i].topic.id == first.topic.id).collect();
-        let beside: Vec<&Open> = open.iter().filter(|open| open.topic.id == first.topic.id).collect();
+        let last = all.last().map(|i| numbers[*i].fact);
+        // "Three, no, four thousand": the first one is taken back. "Three, no more than four thousand" takes nothing back.
+        let is_taken_back = |open: &&Open| last.is_some_and(|last| nos.iter().any(|(no, _)| seen.places[open.fact].end <= no.start && no.end == seen.places[last].start));
+        let beside: Vec<&Open> = open.iter().filter(|open| open.topic.id == first.topic.id && !is_taken_back(open)).collect();
         let deal = known.deal(first.topic, at).map(|deal| known.in_code(&deal.value));
         let is_deal = |value: &Worth| deal.as_ref().is_some_and(|deal| value::same(value, deal));
         let has_deal = all.iter().any(|i| is_deal(&numbers[*i].value)) || beside.iter().any(|open| open.value.as_ref().is_some_and(is_deal));
         let is_clear = has_deal || all.iter().all(|i| value::same(&numbers[*i].value, &first.value));
-        let last = all.last().map(|i| numbers[*i].fact);
         let is_beside_an_open_one = !beside.is_empty() && !(has_deal && beside.iter().all(|open| Some(open.fact) < last));
         let facts: Vec<usize> = all.iter().map(|i| numbers[*i].fact).chain(beside.iter().map(|open| open.fact)).collect();
         let rules = [("this_or_that", is_this_or_that(&known.lines[at], &facts)), ("several_values", !is_clear), ("beside_an_open_number", is_beside_an_open_one)];
@@ -266,6 +271,7 @@ pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
         topic: topic.label(),
         value,
         asked: seen.is_asked(words, is_question),
+        act: Some(answer.act.word().to_owned()),
     };
     let mut all: Vec<Said> = numbers.iter().map(|number| say(number.topic, Some(number.fact), number.value.clone(), &seen.places[number.fact])).collect();
     // What else the number pays for, and what the line puts inside the price or gives for free, is included.
