@@ -2910,55 +2910,58 @@ html:not([dir='rtl']) .v2-lib-line .v2-row-meta[dir='auto'] {
     box-sizing: border-box;
     align-items: center;
     justify-content: center;
-    border: var(--el-focus-width) solid transparent;
+    block-size: var(--el-space-40);
+    border: 0;
     border-radius: var(--el-radius-md);
     background: none;
-    color: var(--el-role-text-secondary);
+    color: var(--el-role-text-primary);
     cursor: pointer;
 }
 
 .v2-project-icon-none {
     gap: var(--el-space-8);
-    padding-block: var(--el-space-4);
-    padding-inline: var(--el-space-4) var(--el-space-12);
-    outline: var(--el-border-hairline) solid var(--el-role-border-default);
-    outline-offset: calc(-1 * var(--el-border-hairline));
-    color: var(--el-role-text-primary);
+    padding-inline: var(--el-space-12);
     font-size: var(--el-text-small-size);
 }
 
 .v2-project-icon-choices {
     display: grid;
     grid-template-columns: repeat(auto-fill, var(--el-space-40));
-    gap: var(--el-space-4);
+    gap: var(--el-space-2);
     inline-size: 100%;
 }
 
 .v2-project-icon-choice {
     inline-size: var(--el-space-40);
-    block-size: var(--el-space-40);
 }
 
+.v2-project-icon-choice > .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-project-icon-none:hover,
 .v2-project-icon-choice:hover {
     background-color: var(--el-role-bg-subtle);
-    color: var(--el-role-text-primary);
 }
 
+/* Chosen as the desktop's picker shows it (.el-icon-picker__choice): a quiet fill and a line in the text's colour. */
 .v2-project-icon-none[aria-checked="true"],
 .v2-project-icon-choice[aria-checked="true"] {
-    border-color: var(--el-role-accent-default);
-    color: var(--el-role-accent-text);
-}
-
-/* Its thin line gives way to the picked one, as thick as an icon's; nothing moves. */
-.v2-project-icon-none[aria-checked="true"] {
-    outline: none;
+    outline: var(--el-border-strong) solid var(--el-role-text-primary);
+    outline-offset: calc(-1 * var(--el-border-strong));
+    background-color: var(--el-role-bg-subtle);
 }
 
 .v2-project-icon-none:focus-visible,
 .v2-project-icon-choice:focus-visible {
     outline: var(--el-focus-width) solid var(--el-role-accent-focus);
     outline-offset: var(--el-focus-width);
+}
+
+/* Urdu letters stand taller than the field's 32 px. */
+html[lang='ur'] .v2-project-icons-search input {
+    min-height: var(--el-space-40);
 }
 
 .v2-project-icons-title,
