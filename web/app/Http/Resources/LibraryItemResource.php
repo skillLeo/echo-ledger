@@ -97,6 +97,9 @@ final class LibraryItemResource extends JsonResource
             // Since 2.0.0-ah: the name of the file it was imported as, for Details; null when it was not imported, and for
             // anyone but the person whose recording it is (a teammate's Shared with me never learns their file names).
             'file_name' => $session->file_name !== null && self::asksOwner($request, $session) ? $session->file_name : null,
+            // Since 2.0.0-cc: the request message it came with (GET /api/request-submissions/{id}); like `file_name`, only
+            // for the person whose recording it is.
+            'request_submission_id' => $session->request_submission_id !== null && self::asksOwner($request, $session) ? $session->request_submission_id : null,
             // Since v1.2: who the recording was with (name, number, where the device saw it), or null.
             'caller' => SessionController::caller($session),
             'started_at' => $session->started_at->toAtomString(),

@@ -80,9 +80,11 @@ html[lang='ur'] .v2-row-meta {
     padding-block: var(--el-space-2);
 }
 
-/* the classic pages' text sizes, with Nastaliq's room above and below */
+/* the classic pages' text sizes, with Nastaliq's room above and below; a field's error, helper text and hint are in the
+   14 px size too but carry Filament's own classes, so .text-sm doesn't reach them (a two-line error's lines touched) */
 html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-description, .fi-wi-stats-overview-stat-description,
-    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose) {
+    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose, .fi-fo-field-wrp-error-message,
+    .fi-fo-field-wrp-helper-text, .fi-fo-field-wrp-hint) {
     line-height: var(--el-text-urdu-body-line);
 }
 
@@ -410,6 +412,13 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
 html[dir='rtl'] :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, .v2-ap-tile-description, .v2-po-rec-title,
     .v2-ps-value)[dir='auto'] {
     text-align: right;
+}
+
+/* And the mirror (BW-93): left to right, an Urdu name or description takes right to left from dir="auto", whose start is the
+   right, so on an English page it sat at the far end of its box, away from its icon, mark or dot; it keeps the left edge. */
+html:not([dir='rtl']) :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, .v2-ap-tile-description, .v2-po-rec-title,
+    .v2-ps-value)[dir='auto'] {
+    text-align: left;
 }
 
 .v2-sb-subcount,
@@ -2652,6 +2661,12 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     text-align: right;
 }
 
+/* And left to right (BW-93): an Urdu title or line (dir="auto") keeps the list's left edge, not the far end of the row. */
+html:not([dir='rtl']) .v2-row-title[dir='auto'],
+html:not([dir='rtl']) .v2-lib-line .v2-row-meta[dir='auto'] {
+    text-align: left;
+}
+
 /* A settings row's description never runs past the box at phone width: as wide as the row at most, then it wraps. */
 .el-set-text {
     max-width: 100%;
@@ -3328,6 +3343,16 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     line-height: var(--el-text-caption-line);
 }
 
+/* BW-91: a card's counts line is read whole: it wraps between "3 recordings", "2 files" and "Last call 24 Dec", never
+   inside one, rather than cut with an ellipsis on the usual desktop widths. */
+.v2-ap-tile-meta[data-project-line] {
+    white-space: normal;
+}
+
+.v2-ap-tile-part {
+    white-space: nowrap;
+}
+
 .v2-ap-tile-pin {
     display: inline-flex;
     flex: none;
@@ -3519,7 +3544,7 @@ button.v2-pp-name:focus-visible,
     display: flex;
     flex-direction: column;
     gap: var(--el-space-16);
-    /* As wide as the filing rules it holds (tab-rules), so their card lines up with the others. */
+    /* The classic filing rules' width (tab-rules), kept for the page's measure. */
     max-inline-size: calc(var(--el-space-16) * 55);
 }
 
@@ -3527,6 +3552,31 @@ button.v2-pp-name:focus-visible,
     display: flex;
     flex-direction: column;
     gap: var(--el-space-8);
+}
+
+/* Settings' filing rules (tab-rules-v2): kind, words or app and Add on one row, Add as Save is; the rules as rows. */
+.v2-ps-rule-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--el-space-8);
+}
+
+.v2-ps-rule-form > #rule-kind {
+    flex: none;
+    inline-size: auto;
+}
+
+.v2-ps-rule-form > #rule-value {
+    flex: 1 1 calc(var(--el-space-64) * 3);
+    inline-size: auto;
+    min-inline-size: 0;
+}
+
+.v2-ps-rule-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
 .v2-po-card {
