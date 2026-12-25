@@ -89,10 +89,19 @@ final readonly class WhoIsOnTheCall
         return CaptureSession::query()->withoutGlobalScopes()->whereNull('deleted_at')->where('workspace_id', $this->workspaceId)->where('user_id', $this->userId);
     }
 
-    /** One form of a name for comparing: as the filing of recordings reads it, without a meeting's additions, in one kind of Arabic letters. */
+    /**
+     * One form of a name for comparing: as the filing of recordings reads it, without a meeting's additions, in one kind of
+     * Arabic letters. The letters come first, because a vowel sign would split a word in two; and only where there are such
+     * letters, because thousands of names are read while the phone rings.
+     */
     private static function name(?string $name): string
     {
-        return UrduText::fold(CallerMatcher::normalName((string) preg_replace(self::BEHIND_NAME, '', (string) $name)));
+        $name = (string) $name;
+        if (strpbrk($name, '([') !== false) {
+            $name = (string) preg_replace(self::BEHIND_NAME, '', $name);
+        }
+
+        return CallerMatcher::normalName(preg_match('/[\x{0600}-\x{06FF}]/u', $name) === 1 ? UrduText::fold($name) : $name);
     }
 
     /**

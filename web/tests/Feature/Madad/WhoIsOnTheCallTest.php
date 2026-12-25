@@ -189,6 +189,7 @@ it('says nothing of any file before the person picked one: a copied, a similar a
     expect((string) $this->api($token)->getJson("/api/madad/projects/{$files['A1X']['client']->id}/before")->assertOk()->getContent())->toContain('MARKFACTA1X')->not->toContain('A1Y');
     // The pack comes for a file that was named, never for a call whose name matches one.
     $call = CaptureSession::factory()->open()->create(['user_id' => $files['A1X']['user']->id, 'workspace_id' => $files['A1X']['client']->workspace_id, 'caller_name' => 'Ali Hassan']);
+    assistRelaySetUp();
     packAsk($call->id, null)->assertStatus(422);
 });
 
