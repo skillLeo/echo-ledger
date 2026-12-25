@@ -15,6 +15,7 @@ use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
+use App\Services\UnsavedCalls;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Drivers\AssemblyAiDriver;
@@ -220,7 +221,8 @@ describe('what the engine is told', function (): void {
 
         $chars = array_sum(array_map(mb_strlen(...), $context['terms'])) * 3;
         expect($chars)->toBeLessThanOrEqual(9000)->toBeGreaterThan(8800)
-            ->and($context['terms'])->toBe(array_slice($names, 0, count($context['terms'])));
+            // The project's own name comes before its vocabulary (PackNames).
+            ->and($context['terms'])->toBe(array_slice(['Harbour Works', ...$names], 0, count($context['terms'])));
     });
 
     it('hears only the sides the server\'s settings leave on', function (string $setting, ?array $sides): void {
@@ -630,6 +632,53 @@ describe('how many at the same time', function (): void {
         $lock->release();
         ear1Ask($this->device, ear1Call($this->device))->assertOk();
     });
+});
+
+/*
+| A call read without saving (GT-17) has translated captions too: they keep nothing of it. It is no recording, so its own
+| row says whether it runs.
+*/
+describe('a call read without saving', function (): void {
+    beforeEach(function (): void {
+        madadFlag('gt_read_only', true);
+        $this->unsaved = (string) $this->api(Fx::token($this->device))->postJson('/api/sessions', ['client_ref' => 'read-only-1', 'keep' => 'nothing'])->assertCreated()->json('session.id');
+    });
+
+    it('gets its streams, and nothing of it is a recording', function (): void {
+        $answer = ear1Ask($this->device, $this->unsaved)->assertOk()->assertJsonPath('translate', 'on')->assertJsonCount(2, 'grants');
+        ear1Report($this->device, $answer);
+
+        expect(CaptureSession::withTrashed()->withoutGlobalScopes()->count())->toBe(0)
+            ->and((string) json_encode([SttGrant::query()->get(), UsageLedgerEntry::query()->withoutGlobalScopes()->get()]))->not->toContain($this->unsaved);
+    });
+
+    it('holds its places like any other call, until it has ended', function (): void {
+        ear1Ask($this->device, $this->unsaved)->assertOk();
+        $laptop = Fx::device($this->device->user, ['workspace_id' => $this->device->workspace_id]);
+        ear1Ask($laptop, $next = ear1Call($laptop))->assertStatus(503)->assertJsonPath('code', 'translation_unavailable');
+        ear1Ask($this->device, $this->unsaved)->assertOk(); // its next streams, beside the first ones
+        ear1Ask($this->device, $this->unsaved)->assertStatus(503);
+
+        $this->api(Fx::token($this->device))->deleteJson("/api/sessions/{$this->unsaved}?forever=1")->assertNoContent();
+        ear1Ask($laptop, $next)->assertOk();
+    });
+
+    it('gets none for somebody else, on another device, after four hours or once it has ended', function (Closure $because): void {
+        $asks = $because($this->device, $this->unsaved) ?? $this->device;
+        $answer = ear1Ask($asks, $this->unsaved);
+
+        expect([$answer->status(), $answer->json('code')])->toBeIn([[404, 'session_not_found'], [409, 'keep_nothing']]);
+        Http::assertNothingSent();
+    })->with([
+        'somebody else' => [fn (): Device => ear1Person()],
+        'another device' => [fn (Device $d): Device => Fx::device($d->user, ['workspace_id' => $d->workspace_id])],
+        'four hours' => [function (Device $d, string $id): void {
+            test()->travel(UnsavedCalls::MAX_HOURS)->hours();
+        }],
+        'ended' => [function (Device $d, string $id): void {
+            test()->api(Fx::token($d))->deleteJson("/api/sessions/{$id}?forever=1")->assertNoContent();
+        }],
+    ]);
 });
 
 describe('the model in the usage ledger', function (): void {

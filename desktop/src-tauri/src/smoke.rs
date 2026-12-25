@@ -657,6 +657,7 @@ fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked:
         std::thread::sleep(Duration::from_millis(500));
     }
     say(&format!("call window: open {} ms after the recording started, it stands for {} s", from.elapsed().as_millis(), long.as_secs()));
+    stands::dress(app, asked)?;
     match asked.words {
         Some(lines) => words::measure(app, lines, long, asked.slow, &|active| tell_recording(app, active))?,
         None => stands::keep_standing(app, long, &|active| tell_recording(app, active)),

@@ -64,3 +64,30 @@ fn in_another_workspace_a_recording_that_is_not_found_is_not_gone() {
         assert_eq!(after(&answer(status, Some(code)), false), Then::Delete);
     }
 }
+
+#[test]
+fn a_recording_deleted_in_the_library_takes_its_lines_with_it() {
+    let source = include_str!("../../commands.rs");
+    let body = |start: &str| {
+        let at = source.find(start).unwrap_or_else(|| panic!("{start}"));
+        &source[at..at + source[at..].find("\n}\n").unwrap()]
+    };
+    for (command, asks) in [
+        (
+            "pub async fn delete_session(",
+            ".delete_session(&id).await?",
+        ),
+        ("pub async fn sessions_bulk(", "if action == \"delete\""),
+        ("pub async fn bin_erase(", ".erase_from_bin(&id).await?"),
+    ] {
+        let body = body(command);
+        let deleted = body
+            .find(asks)
+            .unwrap_or_else(|| panic!("{command} {asks}"));
+        let lines = body.find("forget_call_lines(&app, ");
+        assert!(lines.is_some_and(|lines| lines > deleted), "{command}");
+    }
+    // Free up space moves the sound only: the lines are still wanted.
+    assert!(!body("pub async fn storage_free_up(").contains("forget_call_lines"));
+    assert!(body("fn forget_call_lines(").contains("lines.forget(id)"));
+}

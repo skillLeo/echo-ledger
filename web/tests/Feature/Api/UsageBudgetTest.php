@@ -104,7 +104,7 @@ describe('usage reports', function () {
 
     it('prices ElevenLabs streaming from its own row of the table', function () {
         $this->postJson('/api/usage', usageReport(['provider' => 'elevenlabs', 'channels' => 1, 'streamed_ms' => 1_800_000]))
-            ->assertCreated()->assertJsonPath('report.cost_usd', 0.235);
+            ->assertCreated()->assertJsonPath('report.cost_usd', 0.135);
     });
 });
 

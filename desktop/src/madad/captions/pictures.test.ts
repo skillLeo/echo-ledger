@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../captions.css"), "utf8");
-const face = css.match(/@font-face \{ font-family: "Madad Pictures";[^}]*\}/)?.[0] ?? "";
+const face = css.match(/@font-face \{ font-family: "Caption Pictures";[^}]*\}/)?.[0] ?? "";
 const ranges = (face.match(/unicode-range: ([^;]+);/)?.[1] ?? "").split(", ").map((r) => r.slice(2).split("-").map((n) => parseInt(n, 16)));
 const isIn = (sign: number) => ranges.some(([from, to = from]) => sign >= from && sign <= to);
 
@@ -14,7 +14,7 @@ describe("the face for pictures", () => {
   it("stands in each face of a row, before the browser starts to search", () => {
     const rows = [...css.matchAll(/--mdw-face-(\w+): ([^;]+);/g)];
     expect(rows.map(([, name]) => name)).toEqual(["latin", "ar", "ur"]);
-    for (const [, name, fonts] of rows) expect(fonts, name).toMatch(/^Inter, "[^"]+", "Madad Pictures", "Madad Signs", (system-ui|serif)/);
+    for (const [, name, fonts] of rows) expect(fonts, name).toMatch(/^Inter, "[^"]+", "Caption Pictures", "Caption Signs", (system-ui|serif)/);
   });
 
   it("is the computer's own on a Mac, on Windows and on Linux, and is never made bold", () => {

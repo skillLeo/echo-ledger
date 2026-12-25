@@ -101,8 +101,8 @@ impl UsageMetadata {
         Usage {
             input_tokens: self.prompt_token_count - cached,
             cached_input_tokens: cached,
-            cache_write_tokens: 0,
             output_tokens: self.candidates_token_count + self.thoughts_token_count,
+            ..Usage::default()
         }
     }
 }
@@ -242,7 +242,7 @@ mod tests {
         assert!(last.finished);
         assert_eq!(
             decoder.finish(),
-            Some(StreamEvent::Usage(Usage { input_tokens: 876, cached_input_tokens: 1024, cache_write_tokens: 0, output_tokens: 8 }))
+            Some(StreamEvent::Usage(Usage { input_tokens: 876, cached_input_tokens: 1024, output_tokens: 8, ..Usage::default() }))
         );
         let safety = GeminiDecoder::default().decode(event(r#"{"candidates":[{"finishReason":"SAFETY","index":0}]}"#));
         assert_eq!(safety.items, vec![Err(ProviderError::Declined)]);

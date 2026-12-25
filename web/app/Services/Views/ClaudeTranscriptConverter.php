@@ -6,6 +6,7 @@ namespace App\Services\Views;
 
 use Anthropic\Client;
 use App\Services\CredentialVault;
+use App\Services\Madad\CompanyRoom;
 use App\Services\SettingsRepository;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
@@ -251,7 +252,7 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 
     /**

@@ -22,6 +22,35 @@
    "english"
   ]
  },
+ "other_words": {
+  "about": "ordinary words that would become a listed word when the letters are made equal. As they are written here they are another word: اسے is 'him' and اسی can be 80, منڈی the market and منڈے Monday, غداء lunch and غدا tomorrow, ماء water and ما not, الفن art and إلفن eleven. With a vowel sign only this very spelling counts (اِسی), without one the word in any vowel signs",
+  "ar": [
+   "ماء",
+   "وماء",
+   "غداء",
+   "وغداء",
+   "لمَ",
+   "لِمَ",
+   "ولمَ",
+   "ولِمَ",
+   "الفن",
+   "والفن",
+   "السفن",
+   "والسفن",
+   "لفائف"
+  ],
+  "ur": [
+   "ملیں",
+   "اسے",
+   "پچاسے",
+   "نواسے",
+   "بیاسے",
+   "منڈی",
+   "سنڈی",
+   "اِسی",
+   "اُسی"
+  ]
+ },
  "numbers": {
   "ar": {
    "value": {
@@ -552,6 +581,8 @@
     "تسعةماية": 900,
     "تسعةميت": 900,
     "مئتي": 200,
+    "مئتا": 200,
+    "مائتا": 200,
     "مائتي": 200,
     "ميتي": 200
    },
@@ -578,6 +609,33 @@
     "ثوزاند": 1000,
     "ساوزند": 1000,
     "تاوزاند": 1000
+   },
+   "scale_after": {
+    "ألفا": 1000,
+    "مليونا": 1000000,
+    "مليارا": 1000000000
+   },
+   "scale_plural": [
+    "آلاف",
+    "الاف",
+    "تلاف",
+    "تالاف",
+    "ملايين",
+    "ملاين",
+    "مليارات"
+   ],
+   "before_scale": {
+    "ثلاثت": 3,
+    "تلاتت": 3,
+    "أربعت": 4,
+    "خمست": 5,
+    "ستت": 6,
+    "سبعت": 7,
+    "ثمانت": 8,
+    "ثمنت": 8,
+    "تمنت": 8,
+    "تسعت": 9,
+    "عشرت": 10
    },
    "dual_scale": {
     "ألفين": 2000,
@@ -613,7 +671,10 @@
     "تمن",
     "ايت",
     "إيت",
-    "سمية"
+    "سمية",
+    "سفن",
+    "إلفن",
+    "سميت"
    ],
    "and": [
     "و"
@@ -655,7 +716,8 @@
     "ألف هلا",
     "ألف تحية",
     "ست البيت",
-    "الربع"
+    "الربع",
+    "وايت"
    ],
    "joined_scale": {
     "ثلاثتالاف": 3000,
@@ -777,7 +839,78 @@
     "ماينس",
     "مينس"
    ],
-   "like_no_number": [],
+   "like_no_number": [
+    "تقول",
+    "توقف",
+    "الذين",
+    "أتمنى",
+    "اتمنى",
+    "تكوني",
+    "تكونى",
+    "إلينا",
+    "الينا",
+    "سخيف",
+    "تنتهي",
+    "سينتهي",
+    "نادي",
+    "تمانع",
+    "تمانعين",
+    "الصيف",
+    "والده",
+    "والدة",
+    "وحيدة",
+    "وحدها",
+    "الرابعة",
+    "الحين",
+    "واضحة",
+    "توقّف",
+    "العين",
+    "نائب",
+    "الصين",
+    "توفي",
+    "تحول",
+    "تحويل",
+    "الدين",
+    "السيف",
+    "أسنان",
+    "أحدنا",
+    "أحداث",
+    "فكرتي",
+    "اعتني",
+    "أعتني",
+    "أتينا",
+    "فكيف",
+    "تنتمي",
+    "تولي",
+    "تولى",
+    "أتمنّى",
+    "نأتي",
+    "فتيان",
+    "تأتين",
+    "ناري",
+    "ستعرف",
+    "توصيل",
+    "الطين",
+    "سكوتي",
+    "الفناء",
+    "ثمنها",
+    "ثانوية",
+    "أتظنين",
+    "تتسع",
+    "نتسع",
+    "أحد",
+    "أين",
+    "حدة"
+   ],
+   "cut_not_first": [
+    "أحد",
+    "احد",
+    "احدى",
+    "احدا",
+    "حد",
+    "طن",
+    "ال"
+   ],
    "counted": {
     "about": "مية شخص, ألف موظف: a weak number right before one of these is a number; 'two devices' in an Arabic line is read with the English list",
     "numbers": [
@@ -1084,6 +1217,7 @@
     "فیفٹی": 50,
     "اکاون": 51,
     "اکیاون": 51,
+    "ایکاون": 51,
     "باون": 52,
     "ترپن": 53,
     "تریپن": 53,
@@ -1231,6 +1365,11 @@
     "میلین": 1000000,
     "بیلین": 1000000000
    },
+   "scale_plural": [
+    "ہزاروں",
+    "لاکھوں",
+    "کروڑوں"
+   ],
    "dual_scale": {},
    "weak": [
     "ایک",
@@ -1353,7 +1492,47 @@
     "بیس سیلری",
     "بیس لائن",
     "بیس فیس",
-    "بیس پے"
+    "بیس پے",
+    "اسی بندے نے",
+    "اسی بندے کو",
+    "اسی بندے سے",
+    "اسی بندے کا",
+    "اسی بندے کی",
+    "اسی بندے کے",
+    "اسی بندے پر",
+    "اسی بندے میں",
+    "اسی بندے تک",
+    "اسی آدمی نے",
+    "اسی آدمی کو",
+    "اسی آدمی سے",
+    "اسی آدمی کا",
+    "اسی آدمی کی",
+    "اسی آدمی کے",
+    "اسی آدمی پر",
+    "اسی آدمی میں",
+    "اسی آدمی تک",
+    "اسی کمرے نے",
+    "اسی کمرے کو",
+    "اسی کمرے سے",
+    "اسی کمرے کا",
+    "اسی کمرے کی",
+    "اسی کمرے کے",
+    "اسی کمرے پر",
+    "اسی کمرے میں",
+    "اسی کمرے تک",
+    "اسی مہمان نے",
+    "اسی مہمان کو",
+    "اسی مہمان سے",
+    "اسی مہمان کا",
+    "اسی مہمان کی",
+    "اسی مہمان کے",
+    "اسی مہمان پر",
+    "اسی مہمان میں",
+    "اسی مہمان تک",
+    "پیر صاحب",
+    "پیر صاحبہ",
+    "پیر جی",
+    "پیر بابا"
    ],
    "ordinal": {
     "دوسرا": 2,
@@ -1429,7 +1608,93 @@
     "ساتھی",
     "تیرے",
     "تیری",
-    "بارے"
+    "بارے",
+    "چاہتے",
+    "تمہارے",
+    "تمہاری",
+    "بھائی",
+    "چاہتی",
+    "سیکورٹی",
+    "سیکوریٹی",
+    "فوری",
+    "بنانے",
+    "بچانے",
+    "سونے",
+    "تجھے",
+    "سکیں",
+    "سارہ",
+    "بتانے",
+    "برائے",
+    "ساری",
+    "تھیں",
+    "نانی",
+    "اکاؤنٹس",
+    "اکاؤنٹ",
+    "نشان",
+    "امکان",
+    "بجائے",
+    "سکوں",
+    "نیند",
+    "بچائی",
+    "گزارا",
+    "ترقی",
+    "ارکان",
+    "بتائے",
+    "سونا",
+    "سکون",
+    "نامی",
+    "گیراج",
+    "سائن",
+    "سائنس",
+    "فضائی",
+    "سیشن",
+    "سروں",
+    "برائی",
+    "سینے",
+    "ترکی",
+    "بہانے",
+    "نائب",
+    "ترسیل",
+    "بنائی",
+    "بتائی",
+    "نمائندے",
+    "پنجرا",
+    "بنائے",
+    "برطانوی",
+    "ٹوٹے",
+    "پرندہ",
+    "سیٹیں",
+    "اولین",
+    "ناخن",
+    "ناطے",
+    "العین",
+    "نابینا",
+    "نگاہیں",
+    "تھکی",
+    "فائدے",
+    "بلائے",
+    "الدین",
+    "نکالیں",
+    "نالی",
+    "سینگ",
+    "انگلیوں",
+    "فانی",
+    "بجانے",
+    "پہنتے",
+    "ناظرین",
+    "ناروے",
+    "چھتری",
+    "یوں",
+    "آئس",
+    "انچ",
+    "ہائے",
+    "ھائے",
+    "ولو"
+   ],
+   "cut_not_first": [
+    "ان",
+    "سن",
+    "ای"
    ],
    "prefix_alone": {
     "سوا": 1.25,
@@ -1437,9 +1702,6 @@
     "صوا": 1.25,
     "پون": 0.75
    },
-   "other_end": [
-    "ملیں"
-   ],
    "counted": {
     "about": "دو کرسیاں, نو لوگ, اسی لوگ (80 people; اسی alone is 'this very')",
     "numbers": [
@@ -1976,7 +2238,8 @@
     "satar": 70,
     "pichhattar": 75,
     "pachaasi": 85,
-    "pichanwe": 95
+    "pichanwe": 95,
+    "dayrh": 1.5
    },
    "hundred": [
     "sau",
@@ -2095,7 +2358,13 @@
     "saarhy": 0.5,
     "paunee": -0.25,
     "poney": -0.25,
-    "paun": -0.25
+    "paun": -0.25,
+    "saaday": 0.5,
+    "saarey": 0.5,
+    "sarey": 0.5,
+    "sadey": 0.5,
+    "savaa": 0.25,
+    "sawaa": 0.25
    },
    "half": [
     "aadha",
@@ -2127,7 +2396,17 @@
     "ho so",
     "tera kya",
     "bara masla",
-    "bara kaam"
+    "bara kaam",
+    "pir sahab",
+    "pir sahib",
+    "pir saab",
+    "pir sb",
+    "pir ji",
+    "peer sahab",
+    "peer sahib",
+    "peer saab",
+    "peer sb",
+    "peer ji"
    ],
    "ordinal": {
     "doosra": 2,
@@ -2177,7 +2456,9 @@
    "prefix_alone": {
     "sawa": 1.25,
     "sava": 1.25,
-    "paun": 0.75
+    "paun": 0.75,
+    "savaa": 1.25,
+    "sawaa": 1.25
    },
    "counted": {
     "about": "bees kursiyan, do log",
@@ -2289,6 +2570,14 @@
     "billion": 1000000000,
     "billions": 1000000000
    },
+   "scale_plural": [
+    "thousands",
+    "lakhs",
+    "lacs",
+    "millions",
+    "crores",
+    "billions"
+   ],
    "dual_scale": {},
    "weak": [
     "one",
@@ -2319,7 +2608,6 @@
     "one second",
     "one moment",
     "one sec",
-    "no one",
     "one more thing",
     "one thing",
     "one by one",
@@ -2368,7 +2656,9 @@
     "minus",
     "negative"
    ],
-   "like_no_number": [],
+   "like_no_number": [
+    "these"
+   ],
    "counted": {
     "about": "a weak number right before one of these words, or before a plural, is a number: 'two devices'",
     "numbers": [
@@ -2730,7 +3020,8 @@
     "دينار",
     "دنانير",
     "دینار",
-    "دیناروں"
+    "دیناروں",
+    "دينارا"
    ],
    "dollar": [
     "dollar",
@@ -2788,7 +3079,8 @@
     "باوندس",
     "پاؤنڈس",
     "پونڈ",
-    "پونڈز"
+    "پونڈز",
+    "جنيها"
    ],
    "JOD": [
     "JOD",
@@ -3012,6 +3304,42 @@
     }
    }
   },
+  "whole_price": {
+   "about": "خمسة آلاف ريال وخمسمية ريال is one price, 5,500, at the end of a part of the line or in front of these words; a noun there is what the second price is for (توصيل), and للتوصيل can be both",
+   "words": [
+    "لهذا",
+    "لهذه",
+    "لهذي",
+    "في",
+    "من",
+    "على",
+    "عن",
+    "مع",
+    "بدون",
+    "بلا",
+    "شامل",
+    "شاملة",
+    "كاش",
+    "نقدا",
+    "نقد",
+    "بس",
+    "فقط",
+    "تقريبا",
+    "كامل",
+    "كاملة",
+    "كاملا",
+    "بالكامل",
+    "إن",
+    "ان",
+    "إذا",
+    "اذا",
+    "يا",
+    "والله",
+    "هذا",
+    "هذي",
+    "هذه"
+   ]
+  },
   "percent": [
    "%",
    "٪",
@@ -3124,7 +3452,9 @@
     "ہفتا",
     "ویک",
     "ویکس",
-    "ويكس"
+    "ويكس",
+    "أسبوعا",
+    "اسبوعا"
    ],
    "month": [
     "month",
@@ -3154,7 +3484,8 @@
     "منثس",
     "مونثس",
     "مونتس",
-    "مانثس"
+    "مانثس",
+    "شهرا"
    ],
    "year": [
     "year",
@@ -3173,7 +3504,8 @@
     "ایئرز",
     "ييرز",
     "ييرس",
-    "ايرز"
+    "ايرز",
+    "عاما"
    ],
    "installment": [
     "installment",
@@ -3266,6 +3598,10 @@
    ],
    "قسطان": [
     "installment",
+    2
+   ],
+   "fortnight": [
+    "week",
     2
    ]
   },
@@ -5250,6 +5586,47 @@
     "الساعه"
    ]
   },
+  "no_hour": {
+   "about": "'the euro is at 4.10' is a rate: with one of these in front, and none of time_near between, a number behind 'at' is no hour",
+   "words": [
+    "euro",
+    "euros",
+    "dollar",
+    "dollars",
+    "dirham",
+    "dirhams",
+    "riyal",
+    "riyals",
+    "rupee",
+    "rupees",
+    "pound",
+    "rate",
+    "rates",
+    "interest",
+    "price",
+    "prices",
+    "priced",
+    "stock",
+    "stocks",
+    "share",
+    "shares",
+    "gold",
+    "silver",
+    "oil",
+    "index",
+    "trading",
+    "traded",
+    "inflation",
+    "yield",
+    "margin",
+    "average",
+    "rating",
+    "score",
+    "commission",
+    "discount",
+    "percentage"
+   ]
+  },
   "saturday_or_week": {
    "about": "ہفتہ is Saturday and a week: with one of `then` behind it, and none of `not_after` before it, it is Saturday (the week stays as its second meaning)",
    "words": [
@@ -5636,7 +6013,10 @@
     "مانك",
     "مانكم",
     "مانهم",
-    "مانها"
+    "مانها",
+    "محد",
+    "محدش",
+    "ماحدش"
    ],
    "ur": [
     "نہیں",
@@ -5763,7 +6143,6 @@
     "ما دامت",
     "لا بد",
     "لا سيما",
-    "ما عدا",
     "ما إذا",
     "وين ما",
     "متى ما",
@@ -5776,7 +6155,8 @@
     "لغاية ما",
     "نوعا ما",
     "حد ما",
-    "قد ما"
+    "قد ما",
+    "ماجي"
    ],
    "ur": [
     "ہے نہ",
@@ -5811,9 +6191,93 @@
     "mat lab"
    ],
    "en": [
-    "no one",
     "no. 1"
    ]
+  },
+  "nobody": {
+   "about": "two words that are one 'not'. Those of `first` only where a part of the line begins: درهم ولا ريال is 'a dirham or a riyal'",
+   "words": {
+    "en": [
+     "no one"
+    ]
+   },
+   "first": {
+    "ar": [
+     "ولا ريال",
+     "ولا درهم",
+     "ولا دينار",
+     "ولا فلس",
+     "ولا واحد",
+     "ولا شي",
+     "ولا شيء",
+     "ولا مرة",
+     "ولا أحد",
+     "ولا حد"
+    ]
+   }
+  },
+  "except": {
+   "about": "words that take one thing out. Lost in one ear or in the translation, the line says the opposite, so they are a 'not'. Not behind another 'not' (ما عندي إلا ألف is 'only'), and not as the first word of a line (إلا وين أنت, 'by the way'). `soft`: the other language may say it without one, کے علاوہ is 'besides' too. `skip`: these are none. `but`: the other language says it with one of these, 'every day but Friday'",
+   "but": [
+    "but",
+    "besides",
+    "غير",
+    "سوى",
+    "عدا",
+    "مگر",
+    "magar"
+   ],
+   "words": {
+    "en": [
+     "except",
+     "except for",
+     "unless"
+    ],
+    "ar": [
+     "إلا",
+     "إلا إذا",
+     "ما عدا",
+     "ماعدا",
+     "فيما عدا",
+     "باستثناء"
+    ],
+    "ur": [
+     "سوائے",
+     "ماسوائے",
+     "کے سوا"
+    ],
+    "ur-Latn": [
+     "siwaye",
+     "siwae",
+     "ke siwa"
+    ]
+   },
+   "soft": {
+    "en": [
+     "apart from",
+     "other than",
+     "aside from"
+    ],
+    "ur": [
+     "کے علاوہ"
+    ],
+    "ur-Latn": [
+     "ke ilawa",
+     "ke elawa"
+    ]
+   },
+   "skip": {
+    "ur": [
+     "اس کے علاوہ",
+     "اسکے علاوہ",
+     "ان کے علاوہ"
+    ],
+    "ur-Latn": [
+     "is ke ilawa",
+     "iske ilawa",
+     "us ke ilawa"
+    ]
+   }
   },
   "answer": {
    "yes": [
@@ -6005,6 +6469,94 @@
     "dekhenge",
     "dekhain ge",
     "sochte hain"
+   ]
+  },
+  "answer_short": {
+   "about": "a yes only as a part of the line for itself, or right in front of a 'but': طيب شو السعر asks, تم الدفع is 'it was paid', أي وقت is 'any time'. With a question anywhere in the line it is none",
+   "words": [
+    "إي",
+    "اي",
+    "إيي",
+    "هيه",
+    "هيي",
+    "زين",
+    "خلاص",
+    "طيب",
+    "تم",
+    "حاضر",
+    "ماشي",
+    "بالکل",
+    "ضرور",
+    "جی بالکل",
+    "بے شک",
+    "bilkul",
+    "zaroor",
+    "zaroor ji"
+   ],
+   "question": {
+    "ar": [
+     "كم",
+     "بكم",
+     "شو",
+     "شنو",
+     "وش",
+     "إيش",
+     "ايش",
+     "متى",
+     "وين",
+     "ليش",
+     "كيف",
+     "مين",
+     "منو",
+     "ماذا",
+     "أين"
+    ],
+    "ur": [
+     "کتنا",
+     "کتنے",
+     "کتنی",
+     "کب",
+     "کہاں",
+     "کیوں",
+     "کون",
+     "کیا",
+     "کیسے"
+    ],
+    "ur-Latn": [
+     "kitna",
+     "kitne",
+     "kitni",
+     "kab",
+     "kahan",
+     "kyun",
+     "kaun",
+     "kya",
+     "kaise"
+    ],
+    "en": [
+     "how",
+     "what",
+     "when",
+     "where",
+     "why",
+     "who",
+     "which"
+    ]
+   },
+   "with": [
+    "والله",
+    "يا",
+    "أخوي",
+    "اخوي",
+    "حبيبي",
+    "طال",
+    "عمرك",
+    "إن",
+    "جی",
+    "بھائی",
+    "ji",
+    "bhai",
+    "bhai jan"
    ]
   },
   "reply_no": {
@@ -7257,7 +7809,8 @@
      "بلاش",
      "زائد الضريبة",
      "زايد الضريبة",
-     "قبل الضريبة"
+     "قبل الضريبة",
+     "ماجي"
     ],
     "ur": [
      "غلط",
@@ -7273,7 +7826,8 @@
      "ٹیکس کے علاوہ",
      "پلس ٹیکس",
      "ٹیکس الگ",
-     "انکار"
+     "انکار",
+     "ورنہ"
     ],
     "ur-Latn": [
      "ghalat",
@@ -7285,7 +7839,8 @@
      "cancel",
      "inkar",
      "plus tax",
-     "tax alag"
+     "tax alag",
+     "warna"
     ],
     "en": [
      "wrong",
@@ -7443,7 +7998,7 @@
    ]
   },
   "answer_but": {
-   "about": "'yes, but' is not yet",
+   "about": "'yes, but' is not yet, and so is a yes with a condition. Those of `next` only right behind the yes or where a part of the line begins: میز پر is 'on the table'",
    "words": [
     "but",
     "if",
@@ -7463,6 +8018,35 @@
     "lekin",
     "magar",
     "agar",
+    "except",
+    "as long as",
+    "provided",
+    "providing",
+    "subject to",
+    "on condition",
+    "however",
+    "although",
+    "إلا",
+    "ما عدا",
+    "ماعدا",
+    "باستثناء",
+    "غير إن",
+    "غير أن",
+    "على شرط",
+    "سوائے",
+    "ماسوائے",
+    "کے علاوہ",
+    "جب تک",
+    "siwaye",
+    "siwae",
+    "ke ilawa",
+    "ke elawa",
+    "jab tak",
+    "basharte",
+    "basharte ke"
+   ],
+   "next": [
+    "پر",
     "par"
    ]
   },
@@ -9134,65 +9718,414 @@
     ]
    }
   },
-  "turned": {
-   "about": "a translation that turns a limit or a deadline round: one text has only the first list of a pair, the other only the second. Not right behind a 'not': 'no less than'",
-   "pairs": [
-    [
-     [
+  "limits": {
+   "about": "how a text says a limit, so that its translation says the same one. `least`: 5,000 or more; `most`: 5,000 or less. The words of a group with `turns` mean the other side when a 'not' of the same part of the sentence stands before them (in Urdu behind them): 'will not be more than 5,000' is 'at most 5,000'. A group with `number` counts only beside an amount, a number or a length of time: 'over 5,000', not 'over the phone'. `neither`: no limit at all. `says`: beside a number these are enough for such a 'not' in the other language, but no limit of their own. `clause`: a 'not' does not reach over them",
+   "groups": [
+    {
+     "side": "least",
+     "turns": true,
+     "words": [
+      "more than",
+      "greater than",
+      "higher than",
+      "longer than",
+      "in excess of",
+      "exceed",
+      "exceeds",
+      "exceeded",
+      "exceeding",
+      "upwards of",
+      "أكثر من",
+      "أكثر عن",
+      "أزيد من",
+      "أزود من",
+      "أعلى من",
+      "أطول من",
+      "يزيد عن",
+      "تزيد عن",
+      "نزيد عن",
+      "يزيد على",
+      "تزيد على",
+      "نزيد على",
+      "زاد عن",
+      "زاد على",
+      "زادت عن",
+      "زادت على",
+      "يتجاوز",
+      "تتجاوز",
+      "نتجاوز",
+      "تجاوز",
+      "تجاوزت",
+      "يتعدى",
+      "تتعدى",
+      "يفوق",
+      "تفوق",
+      "مايزيد عن",
+      "ماتزيد عن",
+      "مايزيد على",
+      "ماتزيد على",
+      "لايزيد عن",
+      "لاتزيد عن",
+      "لايزيد على",
+      "لاتزيد على",
+      "مايتجاوز",
+      "ماتتجاوز",
+      "لايتجاوز",
+      "لاتتجاوز",
+      "مايتعدى",
+      "ماتتعدى",
+      "لايتعدى",
+      "لاتتعدى",
+      "سے زیادہ",
+      "سے بھی زیادہ",
+      "سے کہیں زیادہ",
+      "سے زائد",
+      "سے بڑھ کر",
+      "se zyada",
+      "se ziada",
+      "se ziyada",
+      "se zyadah",
+      "se ziyadah",
+      "se bhi zyada",
+      "se bhi ziada",
+      "se bhi ziyada",
+      "se zaid"
+     ]
+    },
+    {
+     "side": "most",
+     "turns": true,
+     "words": [
+      "less than",
+      "fewer than",
+      "lower than",
+      "shorter than",
+      "أقل من",
+      "أقل عن",
+      "أدنى من",
+      "أقصر من",
+      "يقل عن",
+      "تقل عن",
+      "مايقل عن",
+      "ماتقل عن",
+      "لايقل عن",
+      "لاتقل عن",
+      "سے کم",
+      "سے بھی کم",
+      "se kam",
+      "se bhi kam"
+     ]
+    },
+    {
+     "side": "least",
+     "words": [
       "at least",
-      "no less than",
-      "not less than",
+      "at the least",
+      "at the very least",
       "a minimum of",
+      "minimum of",
       "minimum",
+      "or more",
+      "or above",
+      "or over",
+      "or higher",
+      "or longer",
+      "and above",
+      "and up",
+      "and over",
       "على الأقل",
-      "لا يقل عن",
-      "ما يقل عن",
+      "عالأقل",
+      "ع الأقل",
+      "بالأقل",
       "كحد أدنى",
       "بحد أدنى",
       "الحد الأدنى",
+      "حد أدنى",
+      "أو أكثر",
+      "وأكثر",
+      "فأكثر",
+      "فما فوق",
+      "وما فوق",
+      "وفوق",
       "کم از کم",
       "کم سے کم",
+      "یا زیادہ",
+      "یا اس سے زیادہ",
+      "یا زائد",
+      "اور اس سے زیادہ",
+      "یا اوپر",
+      "اور اوپر",
       "kam az kam",
-      "kam se kam"
-     ],
-     [
+      "kam se kam",
+      "ya zyada",
+      "ya ziada",
+      "ya is se zyada",
+      "ya us se zyada"
+     ]
+    },
+    {
+     "side": "most",
+     "words": [
       "at most",
       "at the most",
-      "no more than",
-      "not more than",
+      "at the very most",
       "a maximum of",
+      "maximum of",
       "maximum",
+      "or less",
+      "or fewer",
+      "or below",
+      "or under",
+      "or lower",
+      "or shorter",
+      "and below",
+      "and under",
       "على الأكثر",
+      "عالأكثر",
+      "ع الأكثر",
       "بالكثير",
-      "لا يزيد عن",
-      "ما يزيد عن",
+      "بالأكثر",
       "كحد أقصى",
       "بحد أقصى",
       "الحد الأقصى",
+      "حد أقصى",
+      "أو أقل",
+      "وأقل",
+      "فأقل",
+      "فما دون",
+      "وما دون",
+      "وما تحت",
       "زیادہ سے زیادہ",
+      "یا کم",
+      "یا اس سے کم",
       "zyada se zyada",
-      "ziada se ziada"
+      "ziada se ziada",
+      "ziyada se ziyada",
+      "ya kam",
+      "ya is se kam",
+      "ya us se kam"
      ]
-    ],
-    [
-     [
-      "less than",
-      "fewer than",
-      "أقل من",
-      "سے کم",
-      "se kam"
-     ],
-     [
-      "more than",
-      "أكثر من",
-      "سے زیادہ",
-      "se zyada",
-      "se ziada"
+    },
+    {
+     "side": "least",
+     "turns": true,
+     "number": true,
+     "words": [
+      "over",
+      "above",
+      "beyond",
+      "فوق",
+      "سے اوپر",
+      "کے اوپر",
+      "se upar",
+      "se oopar",
+      "se ooper"
      ]
+    },
+    {
+     "side": "most",
+     "turns": true,
+     "number": true,
+     "words": [
+      "under",
+      "below",
+      "تحت",
+      "سے نیچے",
+      "کے نیچے",
+      "se neeche",
+      "se niche"
+     ]
+    },
+    {
+     "side": "most",
+     "number": true,
+     "words": [
+      "up to",
+      "upto",
+      "max",
+      "within",
+      "خلال",
+      "کے اندر",
+      "کے اندر اندر",
+      "ke andar"
+     ]
+    }
+   ],
+   "neither": [
+    "more or less",
+    "less or more",
+    "أكثر أو أقل",
+    "أقل أو أكثر",
+    "کم یا زیادہ",
+    "زیادہ یا کم",
+    "کم و بیش",
+    "سب سے زیادہ",
+    "سب سے کم",
+    "kam ya zyada",
+    "zyada ya kam",
+    "sab se zyada",
+    "sab se ziada",
+    "sab se ziyada",
+    "sab se kam"
+   ],
+   "says": {
+    "least": [
+     "from",
+     "starting",
+     "starts",
+     "starting from",
+     "من",
+     "تبدأ",
+     "يبدأ",
+     "ابتداء من",
+     "سے",
+     "se"
     ],
+    "most": [
+     "until",
+     "till",
+     "only",
+     "just",
+     "by",
+     "حتى",
+     "لغاية",
+     "لحد",
+     "لين",
+     "إلى",
+     "فقط",
+     "بس",
+     "تک",
+     "صرف",
+     "محض",
+     "tak",
+     "sirf",
+     "bas"
+    ]
+   },
+   "clause": {
+    "en": [
+     "but",
+     "because",
+     "so",
+     "then",
+     "if",
+     "when",
+     "while",
+     "although",
+     "though",
+     "since",
+     "unless",
+     "until",
+     "till",
+     "and",
+     "which",
+     "who",
+     "where",
+     "otherwise"
+    ],
+    "ar": [
+     "لكن",
+     "ولكن",
+     "بس",
+     "لأن",
+     "لأنه",
+     "لأنها",
+     "عشان",
+     "علشان",
+     "إذا",
+     "لو",
+     "لما",
+     "وإلا",
+     "والا",
+     "ثم",
+     "بعدين",
+     "اللي",
+     "الذي",
+     "التي",
+     "حتى"
+    ],
+    "ur": [
+     "لیکن",
+     "مگر",
+     "کیونکہ",
+     "اگر",
+     "جب",
+     "تو",
+     "اور",
+     "ورنہ",
+     "پھر",
+     "تاکہ",
+     "جو",
+     "but",
+     "because",
+     "so",
+     "if",
+     "and",
+     "ہے",
+     "ہیں",
+     "ہوں",
+     "ہو",
+     "گا",
+     "گی",
+     "گے",
+     "تھا",
+     "تھی",
+     "تھے",
+     "ہوگا",
+     "ہوگی",
+     "ہونگے",
+     "ہوتا",
+     "ہوتی",
+     "ہوتے"
+    ],
+    "ur-Latn": [
+     "lekin",
+     "magar",
+     "kyunke",
+     "kyunki",
+     "kyonke",
+     "agar",
+     "jab",
+     "to",
+     "aur",
+     "warna",
+     "phir",
+     "jo",
+     "but",
+     "because",
+     "so",
+     "if",
+     "and",
+     "hai",
+     "hain",
+     "hoon",
+     "hun",
+     "ho",
+     "ga",
+     "gi",
+     "ge",
+     "tha",
+     "thi",
+     "the",
+     "hoga",
+     "hogi",
+     "honge",
+     "hota",
+     "hoti",
+     "hote"
+    ]
+   }
+  },
+  "turned": {
+   "about": "a translation that turns a deadline round: one text has only the first list of a pair, the other only the second. Not right behind a 'not': 'no later than'",
+   "pairs": [
     [
      [
       "before",
+      "no later than",
+      "not later than",
+      "earlier than",
+      "sooner than",
       "قبل",
       "سے پہلے",
       "se pehle",
@@ -9200,6 +10133,7 @@
      ],
      [
       "after",
+      "later than",
       "بعد",
       "کے بعد",
       "ke baad"
@@ -9582,7 +10516,13 @@
    "في",
    "سنين",
    "لا",
-   "لأ"
+   "لأ",
+   "بكرا",
+   "بكرى",
+   "بكره",
+   "بكرة",
+   "شهري",
+   "شهرية"
   ]
  },
  "range_link": {

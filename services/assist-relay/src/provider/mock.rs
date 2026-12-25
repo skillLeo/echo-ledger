@@ -13,13 +13,14 @@ use futures_util::future::BoxFuture;
 use futures_util::{FutureExt, StreamExt, stream};
 
 use super::{CompletionRequest, Provider, ProviderError, Purpose, StreamEvent, TokenStream, Usage};
-use crate::config::{MockLatency, RelayConfig};
-use crate::context::Context;
+use crate::config::{MockLatency, RelayConfig, caches_an_hour};
 use crate::domain::ProviderKind;
 use crate::text::{looks_like_question, normalize, words};
 
 /// Prefixes shorter than this are not cached (the providers' minimum).
 pub const MIN_CACHE_TOKENS: u32 = 512;
+/// So many prefixes are remembered at once.
+const MAX_CACHED: usize = 10_000;
 
 /// Counts shared by every mock of a relay.
 #[derive(Debug, Default)]
@@ -74,18 +75,24 @@ pub struct MockProvider {
     script: Mutex<VecDeque<MockBehavior>>,
     /// Behaviours for the next warm-ups (Fail and Stall), apart from the answers' script.
     warm_script: Mutex<VecDeque<MockBehavior>>,
-    requests: Mutex<Vec<(String, Purpose)>>,
-    /// Each request's options, in the same order as `requests`.
-    options: Mutex<Vec<toml::Table>>,
-    /// Each request's output limit, in the same order as `requests`.
-    outputs: Mutex<Vec<u32>>,
-    /// The model of every warm-up, in order.
-    warms: Mutex<Vec<String>>,
-    /// Each request's picture (its media type and base64 length), in the same order as `requests`.
-    images: Mutex<Vec<Option<(&'static str, usize)>>>,
-    /// Each request's whole text, in the same order as `requests` (the mock's memory only, for tests).
-    contexts: Mutex<Vec<String>>,
+    /// What it was asked, for a test that looks at it later. None: it keeps nothing.
+    seen: Option<Mutex<Seen>>,
     stats: Arc<MockStats>,
+}
+
+/// Every request so far, each list in the order they came. It only ever grows.
+#[derive(Debug, Default)]
+struct Seen {
+    requests: Vec<(String, Purpose)>,
+    options: Vec<toml::Table>,
+    /// The output limits.
+    outputs: Vec<u32>,
+    /// The pictures: media type and base64 length.
+    images: Vec<Option<(&'static str, usize)>>,
+    /// The whole texts.
+    contexts: Vec<String>,
+    /// The model of every warm-up.
+    warms: Vec<String>,
 }
 
 const DEFAULT_LATENCY: MockLatency = MockLatency { first_token_ms: 300, token_ms: 10 };
@@ -99,14 +106,19 @@ impl MockProvider {
             cache: Mutex::new(HashSet::new()),
             script: Mutex::new(VecDeque::new()),
             warm_script: Mutex::new(VecDeque::new()),
-            requests: Mutex::new(Vec::new()),
-            options: Mutex::new(Vec::new()),
-            outputs: Mutex::new(Vec::new()),
-            images: Mutex::new(Vec::new()),
-            contexts: Mutex::new(Vec::new()),
-            warms: Mutex::new(Vec::new()),
+            seen: Some(Mutex::default()),
             stats,
         }
+    }
+
+    /// One that keeps nothing of what it is asked: a request's text is about 20 KB, and a relay that runs on mocked models
+    /// answers for hours.
+    pub fn forgetful(kind: ProviderKind, config: &RelayConfig, stats: Arc<MockStats>) -> Self {
+        MockProvider { seen: None, ..Self::new(kind, config, stats) }
+    }
+
+    fn seen<T: Default>(&self, part: impl FnOnce(&Seen) -> T) -> T {
+        self.seen.as_ref().and_then(|seen| seen.lock().ok().map(|seen| part(&seen))).unwrap_or_default()
     }
 
     /// Queues a behaviour for the next request to this provider.
@@ -125,32 +137,32 @@ impl MockProvider {
 
     /// Every request so far: the model and what it was for.
     pub fn requests(&self) -> Vec<(String, Purpose)> {
-        self.requests.lock().map(|r| r.clone()).unwrap_or_default()
+        self.seen(|seen| seen.requests.clone())
     }
 
     /// Every request's output limit so far, in order.
     pub fn outputs(&self) -> Vec<u32> {
-        self.outputs.lock().map(|o| o.clone()).unwrap_or_default()
+        self.seen(|seen| seen.outputs.clone())
     }
 
     /// The model of every warm-up so far, in order.
     pub fn warms(&self) -> Vec<String> {
-        self.warms.lock().map(|w| w.clone()).unwrap_or_default()
+        self.seen(|seen| seen.warms.clone())
     }
 
     /// Every request's picture so far (media type and base64 length), in order.
     pub fn images(&self) -> Vec<Option<(&'static str, usize)>> {
-        self.images.lock().map(|i| i.clone()).unwrap_or_default()
+        self.seen(|seen| seen.images.clone())
     }
 
     /// Every request's whole text so far, in order.
     pub fn contexts(&self) -> Vec<String> {
-        self.contexts.lock().map(|c| c.clone()).unwrap_or_default()
+        self.seen(|seen| seen.contexts.clone())
     }
 
     /// Every request's options so far (effort, thinking), in order.
     pub fn options(&self) -> Vec<toml::Table> {
-        self.options.lock().map(|o| o.clone()).unwrap_or_default()
+        self.seen(|seen| seen.options.clone())
     }
 
     fn latency_for(&self, model: &str) -> MockLatency {
@@ -158,8 +170,9 @@ impl MockProvider {
     }
 
     /// Cache accounting: the longest prefix at a cache point seen before is read; up to the last cache point is
-    /// written; the rest is plain input.
-    fn account(&self, model: &str, context: &Context) -> Usage {
+    /// written, for an hour when the request asks for it; the rest is plain input.
+    fn account(&self, request: &CompletionRequest) -> Usage {
+        let (model, context) = (request.model.as_str(), &request.context);
         let mut hasher = DefaultHasher::new();
         let mut tokens = 0u32;
         let mut points = Vec::new();
@@ -175,11 +188,16 @@ impl MockProvider {
         };
         let hit = points.iter().filter(|(_, hash)| cache.contains(&(model.to_owned(), *hash))).map(|(t, _)| *t).max().unwrap_or(0);
         let last = points.last().map_or(0, |(t, _)| *t);
+        // The providers forget a prefix after some minutes too.
+        if cache.len() > MAX_CACHED {
+            cache.clear();
+        }
         for (_, hash) in points {
             cache.insert((model.to_owned(), hash));
         }
         let written = last.saturating_sub(hit);
-        Usage { input_tokens: tokens - hit - written, cached_input_tokens: hit, cache_write_tokens: written, output_tokens: 0 }
+        let hour = if caches_an_hour(&request.options) { written } else { 0 };
+        Usage { input_tokens: tokens - hit - written, cached_input_tokens: hit, cache_write_tokens: written, cache_write_hour_tokens: hour, output_tokens: 0 }
     }
 }
 
@@ -275,20 +293,12 @@ impl Provider for MockProvider {
 
     fn stream(&self, request: CompletionRequest) -> TokenStream {
         self.stats.requests.fetch_add(1, Ordering::SeqCst);
-        if let Ok(mut requests) = self.requests.lock() {
-            requests.push((request.model.clone(), request.purpose));
-        }
-        if let Ok(mut options) = self.options.lock() {
-            options.push(request.options.clone());
-        }
-        if let Ok(mut outputs) = self.outputs.lock() {
-            outputs.push(request.max_output_tokens);
-        }
-        if let Ok(mut contexts) = self.contexts.lock() {
-            contexts.push(request.context.text());
-        }
-        if let Ok(mut images) = self.images.lock() {
-            images.push(request.image.as_ref().map(|image| (image.media_type, image.base64.len())));
+        if let Some(Ok(mut seen)) = self.seen.as_ref().map(Mutex::lock) {
+            seen.requests.push((request.model.clone(), request.purpose));
+            seen.options.push(request.options.clone());
+            seen.outputs.push(request.max_output_tokens);
+            seen.contexts.push(request.context.text());
+            seen.images.push(request.image.as_ref().map(|image| (image.media_type, image.base64.len())));
         }
         let latency = self.latency_for(&request.model);
         let behavior = self.script.lock().ok().and_then(|mut script| script.pop_front());
@@ -359,7 +369,7 @@ impl Provider for MockProvider {
                     _ => unreachable!("matched above"),
                 };
                 let next = Duration::from_millis(latency.token_ms);
-                let mut usage = self.account(&request.model, &request.context);
+                let mut usage = self.account(&request);
                 usage.output_tokens = 0;
                 let chunks: Vec<String> = mock_reply(request.purpose, &request.question).split_inclusive(char::is_whitespace).map(str::to_owned).collect();
                 let (before, after) = chunks.split_at(words.min(chunks.len()));
@@ -431,7 +441,7 @@ impl Provider for MockProvider {
             None => mock_reply(request.purpose, &request.question),
         };
         let chunks: VecDeque<String> = text.split_inclusive(char::is_whitespace).map(str::to_owned).collect();
-        let mut usage = self.account(&request.model, &request.context);
+        let mut usage = self.account(&request);
         usage.output_tokens = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
         let early = Some(Usage { output_tokens: 0, ..usage });
         let state = Streaming {
@@ -461,10 +471,10 @@ impl Provider for MockProvider {
 
     fn warm(&self, request: CompletionRequest) -> BoxFuture<'static, Result<Usage, ProviderError>> {
         self.stats.warmed.fetch_add(1, Ordering::SeqCst);
-        if let Ok(mut warms) = self.warms.lock() {
-            warms.push(request.model.clone());
+        if let Some(Ok(mut seen)) = self.seen.as_ref().map(Mutex::lock) {
+            seen.warms.push(request.model.clone());
         }
-        let mut usage = self.account(&request.model, &request.context);
+        let mut usage = self.account(&request);
         // A warm-up sends the cached prefix and a one-line placeholder, and asks for no output.
         usage.input_tokens = 8;
         let delay = Duration::from_millis(self.latency_for(&request.model).first_token_ms / 2);

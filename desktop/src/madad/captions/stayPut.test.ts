@@ -32,8 +32,8 @@ type Words = number | number[] | undefined;
 interface Setup {
   height?: number;
   width?: number;
-  /** The newest line has a note under it. */
-  notes?: boolean;
+  /** The newest line has a note under it, or the button that asks for the line again. */
+  notes?: boolean | "button";
   /** The browser moves the box by itself when the first line leaves the page. */
   webkit?: boolean;
   /** The view does not scroll. The lowest row of its one line begins at 0.46 of the height and goes on downward, the other
@@ -61,6 +61,8 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
   let fit = WHOLE;
   /** The height of the box when the line began. */
   let high = height;
+  /** How far below its usual place the note stands. */
+  let noteDown = 0;
   let resize = () => {};
   /** Goes up with everything that can give a line another place. */
   let version = 0;
@@ -108,7 +110,7 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     const topOf = (line: Drawn) => pageTop + tops.get(line)! + lifted(line.el);
     function partTop(line: Drawn, part: Part) {
       let top = topOf(line) + lifted(part.el);
-      if (part.isNote) return top + lineHeight(line) + 2;
+      if (part.isNote) return top + lineHeight(line) + 2 + noteDown;
       if (!flow(line).includes(part)) return top - ROWS - rowHeight(line, part);
       top += px(line.el.style.paddingBlockStart);
       for (const row of flow(line)) {
@@ -154,7 +156,7 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
   /** The rows keep their elements; a note comes and goes. */
   function draw(line: Drawn, heights: number[], isBig: boolean) {
     const part = (words: number, isNote = false): Part => {
-      const it: Part = { words, isNote, el: element({ matches: () => isNote, getBoundingClientRect: () => rect(layout().partTop(line, it), isNote ? NOTE - 4 : rowHeight(line, it)) }) };
+      const it: Part = { words, isNote, el: element({ matches: (which: string) => isNote && which.includes(notes === "button" ? ".mdg-place" : ".mdw-note"), getBoundingClientRect: () => rect(layout().partTop(line, it), isNote ? NOTE - 4 : rowHeight(line, it)) }) };
       return it;
     };
     const rows = rowsOf(line);
@@ -247,6 +249,8 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
       stay.scrolled();
       await drawn();
     },
+    /** What stands under the newest line goes down by so much, and the line is drawn again. */
+    async under(by: number) { noteDown = by; version++; commit(); await drawn(); },
     async letters(by: number) { size = by; version++; stay.resized(); await drawn(); },
     /** The window gets higher or lower, and the box with it. */
     async tall(to: number) { vi.stubGlobal("innerHeight", window.innerHeight + to - height); await this.onlyBox(to); },
@@ -574,6 +578,15 @@ describe("a line with two rows", () => {
     expect(still).toEqual(["l9 note"]);
     expect([last("l9"), last("l9 row 2"), last("l8")]).toEqual([40, 40, 40]);
     expect([...ways.values()].every(isUp)).toBe(true);
+  });
+
+  it.each([true, "button"] as const)("what stands under the newest line goes down a little: it is no row of words, so the line gets no higher and nothing goes up (%s)", async (notes) => {
+    const it = await filled({ notes }, [20, 80]);
+    const [high, before] = [it.height("l9"), it.seen()];
+    await it.under(8);
+    it.frames(REST);
+    expect(it.height("l9")).toBe(high);
+    expect(rounded(it.seen())).toEqual({ ...rounded(before), "l9 note": Math.round(before.get("l9 note")! + 8) });
   });
 
   it("free room under the newest line: the lower row keeps its place when the upper one gets longer, and uses the room when it gets longer itself", async () => {

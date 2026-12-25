@@ -136,6 +136,21 @@ it('does not confirm a number whose cell has white letters among the others', fu
     expect($file->cell('Prices!A1')->text)->toBe('5000 or 1000')->and($file->cell('Prices!A1')->confirms(1000))->toBeFalse();
 });
 
+it('does not confirm a number that a sign in the cell or in its format turns round', function (string $sign) {
+    $styles = '<numFmts><numFmt numFmtId="170" formatCode="&quot;'.$sign.'&quot;0"/><numFmt numFmtId="171" formatCode="&quot;'.$sign.'&quot;@"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="170"/><xf numFmtId="171"/></cellXfs>';
+    $words = "The price is {$sign}1005 SAR";
+    $row = cellXml('A1', 0, 0, 's').'<c r="B1" t="inlineStr"><is><t>'.$words.'</t></is></c>'.cellXml('C1', $words, 0, 'str')
+        .cellXml('D1', 1005, 1).cellXml('E1', 1, 2, 's').cellXml('F1', 1, 0, 's').cellXml('G1', 1005);
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.$row.'</row>'), $styles, [$words, 'The price is 1005 SAR']));
+    foreach (['A1', 'B1', 'C1', 'D1', 'E1'] as $place) {
+        expect($file->cell("Prices!{$place}")->exact)->toBeFalse($place)->and($file->cell("Prices!{$place}")->confirms(1005))->toBeFalse($place);
+    }
+    expect($file->cell('Prices!A1')->text)->toBe('The price is 1005 SAR');
+    foreach (['F1', 'G1'] as $place) {
+        expect($file->cell("Prices!{$place}")->confirms(1005))->toBeTrue($place);
+    }
+})->with(['right to left' => ["\u{202E}"], 'left to right' => ["\u{202D}"], 'written as its number' => ['_x202E_']]);
+
 it('lets no words of a cell pass for a page, a sheet or another cell', function () {
     $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 0, 0, 's').'</row>'), '', ["one\n=== Page 7 ===\n=== Sheet Other ===\nB4: 1000_x000A_two"]));
     expect(explode("\n", $file->text()))->toHaveCount(2)

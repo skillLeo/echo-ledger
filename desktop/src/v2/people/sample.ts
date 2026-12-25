@@ -1,10 +1,11 @@
 // The invented people of the design (pictures 22 to 25), as a PeopleSource that keeps its changes in memory: for the
-// picture page and the tests, until the server answers (MM-04). Nobody here is real, and no word is from a call.
+// picture page and the tests. Nobody here is real, and no word is from a call.
 import {
   PeopleError,
   type CallRow, type DocumentRow, type FactToCheck, type LooseCall, type PeopleSource, type Person, type PersonLabel, type PersonRow, type Proof, type Rule,
-  type Teaching, type Topic, type TryAnswer, type Where,
+  type RuleMeaning, type Teaching, type Topic, type TryAnswer, type Where,
 } from "./data";
+import type { Choices } from "../../madad/pages/beforeAnswer";
 import type { PeopleLang } from "./words";
 
 /** The sample's "now": Thursday 7 January 2027, 9:00, in the time zone of the computer. */
@@ -24,17 +25,48 @@ const NAMES: Record<string, Three> = {
   jobs: ["Job interviews", "مقابلات العمل", "ملازمت کے انٹرویو"],
 };
 
-/** James said "London time" once: a question. Ahmed's place was answered long ago. Nobody knows the others'. */
-const PLACES: Record<string, { where?: true; country: string; city: Three; tz: string }> = {
-  james: { country: "GB", city: ["London", "لندن", "لندن"], tz: "Europe/London" },
-  ahmed: { where: true, country: "SA", city: ["Riyadh", "الرياض", "ریاض"], tz: "Asia/Riyadh" },
+/** A few of the places there are to choose, each with its clock; the United States have several, so there the city says it. */
+const COUNTRIES: Record<string, { names: Three; tz?: string }> = {
+  AE: { names: ["United Arab Emirates", "الإمارات", "متحدہ عرب امارات"], tz: "Asia/Dubai" },
+  GB: { names: ["United Kingdom", "المملكة المتحدة", "برطانیہ"], tz: "Europe/London" },
+  PK: { names: ["Pakistan", "باكستان", "پاکستان"], tz: "Asia/Karachi" },
+  SA: { names: ["Saudi Arabia", "السعودية", "سعودی عرب"], tz: "Asia/Riyadh" },
+  US: { names: ["United States", "الولايات المتحدة", "امریکہ"] },
 };
-const placed = (id: string, l: 0 | 1 | 2): Pick<Person, "where" | "where_guess"> => {
-  const place = PLACES[id];
-  if (!place) return {};
-  const where: Where = { country: place.country, city: place.city[l], tz: place.tz };
-  return place.where ? { where } : { where_guess: where };
+const CITIES: Record<string, { names: Three; tz?: string }> = {
+  "AE/dubai": { names: ["Dubai", "دبي", "دبئی"] },
+  "GB/london": { names: ["London", "لندن", "لندن"] },
+  "PK/karachi": { names: ["Karachi", "كراتشي", "کراچی"] },
+  "PK/lahore": { names: ["Lahore", "لاهور", "لاہور"] },
+  "SA/jeddah": { names: ["Jeddah", "جدة", "جدہ"] },
+  "SA/riyadh": { names: ["Riyadh", "الرياض", "ریاض"] },
+  "US/chicago": { names: ["Chicago", "شيكاغو", "شکاگو"], tz: "America/Chicago" },
+  "US/new-york": { names: ["New York", "نيويورك", "نیویارک"], tz: "America/New_York" },
 };
+const inThree = ([en, ar, ur]: Three) => ({ en, ar, ur });
+const CHOICES: Choices = {
+  cities: Object.entries(CITIES).map(([id, { names }]) => ({ id: id.split("/")[1], country: id.split("/")[0], names: inThree(names) })),
+  countries: Object.entries(COUNTRIES).map(([id, { names }]) => ({ id, names: inThree(names) })),
+};
+const placeAt = (id: string, l: 0 | 1 | 2): Where => {
+  const country = COUNTRIES[id.split("/")[0]];
+  const city = CITIES[id];
+  return { id, name: [city?.names[l], country.names[l]].filter(Boolean).join(l === 0 ? ", " : "، "), tz: city?.tz ?? country.tz };
+};
+/** James said "London time" once: a question. Sara's number is American, and its country has several clocks. Ahmed's place was
+ *  answered long ago. Nobody knows the others'. */
+const placed = (id: string, l: 0 | 1 | 2): Pick<Person, "where" | "where_guess" | "places"> => ({
+  places: CHOICES,
+  ...(id === "ahmed" && { where: placeAt("SA/riyadh", l) }), ...(id === "james" && { where_guess: placeAt("GB/london", l) }), ...(id === "sara" && { where_guess: placeAt("US", l) }),
+});
+
+/** What the server would read in a rule, for the few the tests and pictures write. */
+export function readSample(text: string): RuleMeaning {
+  const number = /\d[\d,]*/.exec(text)?.[0];
+  const money = /SAR|AED|ريال|ریال/.test(text);
+  const op = /below|less|under|أقل|کم/i.test(text) ? "at_least" as const : /never|not promise|أبدًا|کبھی/i.test(text) ? "never" as const : null;
+  return { op, kind: money ? "price" : null, value: number ? `${number}${money ? " SAR" : ""}` : null, whichMoney: /dollar/i.test(text), watched: op === null ? null : op !== "never" || !!number, language: "en" };
+}
 
 const LINES: Record<string, { agreed: Three; open: Three | null }> = {
   james: { agreed: ["Website 5,000 SAR, 8 pages", "الموقع 5,000 ريال، 8 صفحات", "ویب سائٹ 5,000 ریال، 8 صفحے"], open: ["First payment and date", "الدفعة الأولى والموعد", "پہلی ادائیگی اور تاریخ"] },
@@ -67,7 +99,7 @@ const AGREED = call(2026, 12, 1, 15, 12, min(14, 32));
 
 const topics = (l: 0 | 1 | 2): Topic[] => {
   const topic = (id: string, name: Three, value: Three, state: Topic["state"], quote: string, proofs: Proof[], more: Partial<Topic> = {}): Topic =>
-    ({ id, name: name[l], value: value[l], before: null, promised: 0, state, saidBy: "them", quote: { text: quote, lang: "en" }, proofs, ...more });
+    ({ id, name: name[l], value: value[l], before: null, promised: 0, state, saidBy: "them", quote: { text: quote, lang: "en" }, proofs, exact: value[l], ...more });
   return [
     topic("price", ["Website price", "سعر الموقع", "ویب سائٹ کی قیمت"], ["5,000 SAR", "5,000 ريال", "5,000 ریال"], "agreed", "“Five thousand for the website is fine.”", [AGREED]),
     topic("pages", ["Number of pages", "عدد الصفحات", "صفحوں کی تعداد"], ["8 pages", "8 صفحات", "8 صفحے"], "changed", "“Yes, let’s make it eight pages.”", [call(2026, 12, 1, 15, 12, min(9, 10))],
@@ -218,6 +250,11 @@ export function sampleSource(lang: PeopleLang, { empty = false, fail = null, wai
     of(id).person = { ...of(id).person, row: people.find((p) => p.id === id)! };
   };
 
+  const added = (name: string, kind: Teaching["sources"][number]["kind"], more: Partial<Teaching["sources"][number]> = {}): Teaching["sources"][number] =>
+    ({ id: `s-${++made}`, name, kind, pages: null, messages: null, at: null, ms: null, state: "reading", ...more });
+  const rulesOf = (id: string): Rule[] => (of(id).person.rules ??= []);
+  const saved = ({ text, op, kind }: { text: string; op?: RuleMeaning["op"]; kind?: RuleMeaning["kind"] }): RuleMeaning => ({ ...readSample(text), op: op ?? null, kind: kind ?? null });
+
   const source: SampleSource = {
     fail,
     list: () => answerAfter(() => ({
@@ -236,46 +273,50 @@ export function sampleSource(lang: PeopleLang, { empty = false, fail = null, wai
     rename: (id, name) => answerAfter(() => setRow(id, { name })),
     setLabel: (id, label) => answerAfter(() => setRow(id, { label })),
     setAuto: (id, on) => answerAfter(() => { of(id).person.auto = on; }),
-    setWhere: (id, where) => answerAfter(() => {
+    setWhere: (id, place) => answerAfter(() => {
       const kept = of(id);
-      const before = { where: kept.person.where, where_guess: kept.person.where_guess };
-      kept.person = { ...kept.person, where: where ?? undefined, where_guess: undefined };
-      return () => answerAfter(() => { kept.person = { ...kept.person, ...before }; });
+      kept.person = { ...kept.person, where: place === null ? undefined : placeAt(place, l), where_guess: undefined };
     }),
     file: (ids, personId) => answerAfter(() => {
       const moved = looseCalls.filter((c) => ids.includes(c.id));
       const before = looseCalls;
       const target = of(personId);
+      const { sources } = target.teaching;
+      target.teaching.sources = [...sources, ...moved.map((c) => added(c.title, "call", { at: c.at, ms: c.ms }))];
       looseCalls = looseCalls.filter((c) => !ids.includes(c.id));
       target.person.calls = [...moved.map((c) => ({ ...c, facts: 0 })), ...target.person.calls];
       setRow(personId, { calls: target.person.row.calls + moved.length });
       return () => answerAfter(() => {
         looseCalls = before;
+        target.teaching.sources = sources;
         target.person.calls = target.person.calls.filter((c) => !ids.includes(c.id));
         setRow(personId, { calls: target.person.row.calls - moved.length });
       });
     }),
-    addSource: (id, added) => answerAfter(() => {
-      const { teaching } = of(id);
-      const next = (name: string, kind: Teaching["sources"][number]["kind"], more: Partial<Teaching["sources"][number]> = {}) =>
-        ({ id: `s-${++made}`, name, kind, pages: null, messages: null, at: null, ms: null, state: "reading" as const, ...more });
-      if (added.kind === "files") teaching.sources.push(...added.files.map((f) => next(f.name, "document")));
-      else if (added.kind === "text") teaching.sources.push(next((["Your text", "نصك", "آپ کا متن"] as const)[l], "text", { messages: null }));
-      else {
-        const picked = looseCalls.filter((c) => added.ids.includes(c.id));
-        looseCalls = looseCalls.filter((c) => !added.ids.includes(c.id));
-        teaching.sources.push(...picked.map((c) => next(c.title, "call", { at: c.at, ms: c.ms })));
+    addFiles: (id, files) => answerAfter(() => {
+      const { person, teaching } = of(id);
+      for (const file of files) {
+        const name = typeof file === "string" ? file : file.name;
+        teaching.sources.push(added(name, "document"));
+        person.documents.unshift({ id: `d-${++made}`, name, pages: null, rows: null, addedAt: SAMPLE_NOW.toISOString(), usedIn: 0, state: "reading" });
       }
     }),
-    addRule: (id, text) => answerAfter(() => { of(id).person.rules.push({ id: `r-${++made}`, text, private: false }); }),
-    changeRule: (id, ruleId, text) => answerAfter(() => { const { person } = of(id); person.rules = person.rules.map((r) => (r.id === ruleId ? { ...r, text } : r)); }),
-    deleteRule: (id, ruleId) => answerAfter(() => {
+    addText: (id) => answerAfter(() => { of(id).teaching.sources.push(added((["Your text", "نصك", "آپ کا متن"] as const)[l], "text")); }),
+    readRule: (_, text) => answerAfter(() => readSample(text)),
+    addRule: (id, rule) => answerAfter(() => { rulesOf(id).push({ id: `r-${++made}`, text: rule.text, private: false, meaning: saved(rule) }); }),
+    changeRule: (id, old, rule) => answerAfter(() => { const { person } = of(id); person.rules = rulesOf(id).map((r) => (r.id === old.id ? { ...r, text: rule.text, meaning: saved(rule) } : r)); }),
+    deleteRule: (id, rule) => answerAfter(() => {
       const { person } = of(id);
-      const before = person.rules;
-      person.rules = before.filter((r) => r.id !== ruleId);
+      const before = rulesOf(id);
+      person.rules = before.filter((r) => r.id !== rule.id);
       return () => answerAfter(() => { person.rules = before; });
     }),
-    verdict: (id, factId) => answerAfter(() => { const { teaching } = of(id); teaching.toCheck = teaching.toCheck.filter((f) => f.id !== factId); }),
+    verdict: (id, factId, verdict) => answerAfter(() => {
+      const { person, teaching } = of(id);
+      teaching.toCheck = teaching.toCheck.filter((f) => f.id !== factId);
+      if (verdict.say === "not_important") person.topics = person.topics.filter((t) => t.id !== factId);
+      if (verdict.say === "fixed") person.topics = person.topics.map((t): Topic => (t.id === factId ? { ...t, value: verdict.value, exact: verdict.value, state: "noted", quote: null, proofs: [{ kind: "user", opens: true, at: SAMPLE_NOW.toISOString(), ms: null, page: null, name: null }] } : t));
+    }),
     choose: (id) => answerAfter(() => { of(id).teaching.choice = null; }),
     tryIt: (id, words) => answerAfter(() => (of(id), answer(words, l))),
     rateTry: () => answerAfter(() => undefined),

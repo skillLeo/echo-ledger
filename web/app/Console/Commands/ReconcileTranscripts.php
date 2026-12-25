@@ -10,6 +10,7 @@ use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptStatus;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\Transcript;
+use App\Services\Accuracy\EngineRuns;
 use App\Services\EngineWait;
 use App\Services\ProviderCopyEraser;
 use App\Services\TempFileSweeper;
@@ -108,6 +109,20 @@ final class ReconcileTranscripts extends Command
             ->where('updated_at', '<', now()->subMinutes(30))
             ->limit($limit)->get()
             ->each(fn (Transcript $t) => $store->failWith($t, TranscriptErrorCode::Interrupted));
+
+        // 5. Callbacks that came before our start was answered: once another engine has the recording, the copy goes.
+        try {
+            $copies->settleEarlyCallbacks($limit);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        // 6. Comparison runs that wait for a version of their engine which has ended or is gone.
+        try {
+            app(EngineRuns::class)->startWaiting($limit);
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         // Last: plaintext audio and upload parts left behind by crashed requests or workers.
         try {

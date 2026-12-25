@@ -80,6 +80,7 @@ final class KeyFacts
         $book = Book::for($reader->lang);
         $toks = $reader->toks;
         $found = [];
+        $first = null;
         $explained = [];
         // "we'll see", "we'll see and let you know"; not "we'll see the plan tomorrow", and not ہم مل کر دیکھتے ہیں
         $answers = static function (int $i, int $n) use ($reader, $book, $toks): bool {
@@ -98,10 +99,32 @@ final class KeyFacts
 
             return $i - $from <= 2 && ($to - $i - $n <= 1 || $and);
         };
+        [$facts, $weak] = $reader->factsAndWeak();
+        // "yes, but", ولكن; never a word inside an hour or a number (خمسة إلا ربع)
+        $isBut = static fn (int $i): bool => ($book->at('but', $toks, $i) !== null || ($reader->lang === 'ar' && preg_match('/^[وف](.+)$/us', $toks[$i]->word, $m) === 1 && $book->has('buts', $m[1])))
+            && ! array_any($facts, static fn (Fact $f): bool => $f->kind !== 'not' && $f->start <= $toks[$i]->start && $f->end >= $toks[$i]->end);
+        // إي, زين, خلاص: a part of the line for itself, or right in front of a "but"; طيب شو السعر asks
+        $asked = preg_match('/[?؟]'.Text::SPACE.'*$/u', $text) === 1 || array_any($toks, static fn (Token $t): bool => $book->has('answer_short_question', $t->word));
+        $isShort = static function (int $i, int $n) use ($reader, $book, $toks, $isBut, $asked): bool {
+            [$from, $to] = [$i, $i + $n];
+            while ($from > 0 && ! $reader->beginsPart($from)) {
+                $from--;
+            }
+            while (! $reader->endsPart($to) && ! $isBut($to) && ! $book->has('but_next', $toks[$to]->word)) {
+                $to++;
+            }
+
+            return ! $asked && array_all(range($from, $to - 1), static fn (int $k): bool => ($k >= $i && $k < $i + $n) || $book->has('answer_short_with', $toks[$k]->word) || $book->at('answer', $toks, $k) !== null);
+        };
         for ($i = 0; $i < count($toks);) {
             $hit = $book->at('answer', $toks, $i);
             $hit = $hit !== null && $answers($i, $hit[1]) ? $hit : null;
+            $short = $hit === null ? $book->at('answer_short', $toks, $i) : null;
+            if ($short !== null && $isShort($i, $short[1])) {
+                $hit = ['yes', $short[1]];
+            }
             if ($hit !== null) {
+                $first ??= $hit[0];
                 $found[$hit[0]] = true;
                 $explained += array_fill($i, $hit[1], true);
             }
@@ -112,17 +135,19 @@ final class KeyFacts
         if ($asks || preg_match('/[?؟]'.Text::SPACE.'*$/u', $text)) {
             return null;
         }
+        // پر is "on" too: only right behind the yes or where a part of the line begins
+        $but = array_any($toks, static fn (Token $t, int $k): bool => $isBut($k) || ($book->has('but_next', $t->word) && ($reader->beginsPart($k) || isset($explained[$k - 1]))));
         if (isset($found['not yet']) || isset($found['no'])) {
-            return isset($found['not yet']) ? 'not yet' : 'no';
+            // جی ہاں پر آج نہیں: the no belongs to the "but" behind the yes
+            return isset($found['not yet']) || ($but && $first === 'yes') ? 'not yet' : 'no';
         }
-        [$facts, $weak] = $reader->factsAndWeak();
         $value = array_any($facts, static fn (Fact $f): bool => in_array($f->kind, ['amount', 'percent', 'number', 'duration', 'time', 'date'], true))
             || array_any($weak, static fn (Fact $f): bool => (Text::number($f->value) ?? 0) >= 100);
         $places = array_keys($toks);
         if (! isset($found['yes']) && ! (array_any($places, $accepts) && ($value || array_all($places, $accepts)))) {
             return null;
         }
-        if (array_any($toks, static fn (Token $t): bool => $book->has('buts', $t->word))) {
+        if ($but) {
             return 'not yet';
         }
         $nots = array_column(array_filter($facts, static fn (Fact $f): bool => $f->kind === 'not'), 'start');

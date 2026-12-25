@@ -22,14 +22,14 @@ describe("the faces of the call window", () => {
     const isRead = ({ name, weights, ranges }: (typeof faces)[number]) =>
       load.mock.calls.some(([font, letters]) => font === `${weights.includes(" ") ? 400 : weights} 1em "${name}"` && [...letters].every((c) => has(ranges, c.codePointAt(0)!)));
     // The pictures are the computer's own, and the Naskh face belongs to the older windows.
-    const ours = faces.filter((face) => !["Madad Pictures", "Noto Naskh Arabic"].includes(face.name));
+    const ours = faces.filter((face) => !["Caption Pictures", "Noto Naskh Arabic"].includes(face.name));
     expect(ours.map((face) => `${face.name} ${face.weights}`)).toContain("IBM Plex Sans Arabic 700");
     expect(ours.filter((face) => !isRead(face)).map((face) => `${face.name} ${face.weights}`)).toEqual([]);
   });
 });
 
 describe("the face for the signs that nobody sees", () => {
-  const face = faces.find((one) => one.name === "Madad Signs")!;
+  const face = faces.find((one) => one.name === "Caption Signs")!;
 
   it("has every one that a text can carry, and nothing that is seen", () => {
     // They belong to letters nobody uses here (Hangul, Khmer, Mongolian), to the sign before them, or stand in Inter.

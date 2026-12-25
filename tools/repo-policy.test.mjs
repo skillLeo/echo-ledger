@@ -4,6 +4,10 @@
 //   node --test "tools/*.test.mjs"
 //
 // The checks read tracked files only (git ls-files), so local build output and other untracked files are ignored.
+//
+// Before a push (.github/hooks/pre-push) CHECK_SINCE names the commit of a main line that the branch stands on. The
+// Repository checks workflow has read every file there, so what looks at one file at a time then reads only the files that
+// changed since, and only the commits that GitHub does not have yet. The workflow sets no CHECK_SINCE: it reads everything.
 // A check that fails because of a known open defect is skipped with that defect's ID from PLAN_V1_1.md; the fix for
 // the defect removes the skip.
 
@@ -43,7 +47,18 @@ const tracked = git('ls-files', '-z')
 const isBinary = (p) => /\.(png|ico|icns|jar|apk|webp|gif|jpe?g|woff2?|ttf|ogg)$/i.test(p);
 const isLockfile = (p) => /(^|\/)(composer\.lock|package-lock\.json|Cargo\.lock)$/.test(p);
 const textFiles = tracked.filter((p) => !isBinary(p));
+
+const since = process.env.CHECK_SINCE || '';
+const files = since === '' ? null : new Set(git('diff', '--name-only', '-z', since, '--').split('\0').filter(Boolean));
+// A change of the checks themselves is a reason to read everything again.
+const changed = files?.has('tools/repo-policy.test.mjs') ? null : files;
+/** Whether a check that looks at one file at a time has to read this one. */
+const toRead = (p) => changed === null || changed.has(p);
+/** The commits whose author and words are looked at. */
+const commits = changed === null ? ['--all'] : ['HEAD', '--not', '--remotes'];
 const markdownFiles = tracked.filter((p) => p.endsWith('.md'));
+
+const inParts = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
 const contents = new Map();
 function read(path) {
@@ -63,7 +78,7 @@ function findInTracked(pattern, { allow = () => false } = {}) {
   const everyMatch = new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`);
   const hits = [];
   for (const path of textFiles) {
-    if (isLockfile(path)) continue;
+    if (isLockfile(path) || !toRead(path)) continue;
     read(path)
       .split('\n')
       .forEach((line, index) => {
@@ -98,7 +113,7 @@ function notIgnoredByRepository(paths) {
 describe('commit history', () => {
   test('every commit on every branch is authored and committed by the project identity', () => {
     const expected = `${AUTHOR_NAME} <${AUTHOR_EMAIL}>`;
-    const offenders = git('log', '--all', '--format=%h|%an <%ae>|%cn <%ce>')
+    const offenders = git('log', '--format=%h|%an <%ae>|%cn <%ce>', ...commits, '--')
       .split('\n')
       .filter(Boolean)
       .filter((row) => {
@@ -114,7 +129,7 @@ describe('commit history', () => {
       /^(co-authored-by|signed-off-by):/im.test(message) || /^\W*generated (with|by)\b/im.test(message);
     // Already on v1.1 before this check caught it; pushed history is never rewritten, so it is listed here and no other.
     const pushedBeforeTheCheck = new Set(['a7724543b']);
-    const offenders = git('log', '--all', '--format=%h%x00%B%x01')
+    const offenders = git('log', '--format=%h%x00%B%x01', ...commits, '--')
       .split('\x01')
       .map((entry) => entry.trim())
       .filter(Boolean)
@@ -397,7 +412,7 @@ describe('documentation', () => {
     const strict = new TextDecoder('utf-8', { fatal: true });
     const offenders = [];
     for (const path of textFiles) {
-      if (isLockfile(path)) continue;
+      if (isLockfile(path) || !toRead(path)) continue;
       const bytes = readFileSync(join(root, path));
       if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
         offenders.push(`${path} (byte order mark)`);
@@ -415,24 +430,25 @@ describe('documentation', () => {
   test(
     'text files contain no double-encoded characters',
     () => {
-      const offenders = textFiles.filter((p) => !isLockfile(p) && DOUBLE_ENCODED.test(read(p)));
+      const offenders = textFiles.filter((p) => !isLockfile(p) && toRead(p) && DOUBLE_ENCODED.test(read(p)));
       assert.deepEqual(offenders, []);
     },
   );
 
   test('tracked files use LF line endings and end with a newline', () => {
-    const crlf = git('ls-files', '--eol')
-      .split('\n')
+    const paths = changed === null ? [[]] : inParts(tracked.filter(toRead), 500);
+    const crlf = paths
+      .flatMap((part) => git('ls-files', '--eol', '--', ...part).split('\n'))
       .filter((row) => /^i\/(crlf|mixed)\s/.test(row) && !/\.(bat|cmd|ps1)\s*$/.test(row));
     assert.deepEqual(crlf, []);
     const noFinalNewline = textFiles.filter(
-      (p) => !isLockfile(p) && read(p).length > 0 && !read(p).endsWith('\n'),
+      (p) => !isLockfile(p) && toRead(p) && read(p).length > 0 && !read(p).endsWith('\n'),
     );
     assert.deepEqual(noFinalNewline, []);
   });
 
   test('no tracked file is larger than 1 MiB except dependency lockfiles', () => {
-    const large = tracked.filter((p) => !isLockfile(p) && readFileSync(join(root, p)).length > 1024 * 1024);
+    const large = tracked.filter((p) => !isLockfile(p) && toRead(p) && readFileSync(join(root, p)).length > 1024 * 1024);
     assert.deepEqual(large, []);
   });
 });
@@ -532,7 +548,7 @@ describe('words rule', () => {
 
   test('no user-facing string uses a banned word', () => {
     const offenders = textFiles
-      .filter(USER_FACING)
+      .filter((p) => USER_FACING(p) && toRead(p))
       .flatMap((p) => bannedWordsIn(userFacingText(p, read(p))).map((w) => `${p}: ${w}`));
     assert.deepEqual(offenders, []);
   });

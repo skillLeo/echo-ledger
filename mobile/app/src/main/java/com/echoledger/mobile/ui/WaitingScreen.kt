@@ -99,6 +99,7 @@ fun WaitingSummaryCard(waiting: List<LocalRecording>, onReview: () -> Unit, modi
  */
 @Composable
 fun WaitingScreen(vm: MainViewModel, onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val pending by vm.pending.collectAsState()
     val clients by vm.clients.collectAsState()
     val learn by vm.learn.collectAsState()
@@ -153,7 +154,7 @@ fun WaitingScreen(vm: MainViewModel, onBack: () -> Unit) {
                 shown.forEach { rec ->
                     KeepDiscardCard(
                         // A call left to choose again says why (2.0.5): its Delete was lost, or not done yet.
-                        whenText = com.echoledger.mobile.calls.CallChoice.chooseAgainWords(rec)?.let { words ->
+                        whenText = com.echoledger.mobile.ui.v2.live.whyWaiting(context, rec)?.let { words ->
                             "${formatWhen(rec.startedAt).orEmpty()} · " + androidx.compose.ui.res.stringResource(words)
                         } ?: formatWhen(rec.startedAt),
                         title = Notifications.decisionText(rec, null),

@@ -80,6 +80,30 @@ fn every_row(path: &str) {
     assert!(marked.len() * 100 <= good * 3, "{} of {good}: {marked:?}", marked.len());
 }
 
+/// "No problem" and ما عليك أمر ("please") may lose their "not" in another language. It excuses no other one.
+#[test]
+fn a_polite_not_hides_no_real_one() {
+    let rows = [
+        ("ar", "ما عليك أمر، أرسل العقد", "Please send the contract", false),
+        ("ar", "ما عليك أمر، لا ترسل العقد", "Please send the contract", true),
+        ("ar", "ما في مشكلة، ما نقدر نسلم يوم الأحد", "Fine, we can deliver on Sunday", true),
+        ("ar", "ما في مشكلة في العقد", "There is a problem with the contract", true),
+        ("ar", "المبلغ لا يزيد عن 5,000 ريال", "The amount is more than 5,000 riyals", true),
+        ("ur", "فکر نہ کریں، ہم کل بھیجیں گے", "It is all right, we will send it tomorrow", false),
+        ("ur", "فکر نہ کریں، ہم کل نہیں بھیجیں گے", "It is all right, we will send it tomorrow", true),
+        ("ur", "نہیں بھیجیں گے", "We will send it", true),
+    ];
+    let mut wrong = Vec::new();
+    for (from, line, answer, must) in rows {
+        for way in WAYS {
+            let call = play(&Row { from, to: "en", line, names: Vec::new() }, None, answer, way);
+            let is_right = if must { !came_through(&call, answer) } else { !is_marked(call.now()) };
+            wrong.extend((!is_right).then(|| format!("{line} {way:?}: {}", call.now()["translation"])));
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
 #[test]
 fn a_wrong_number_never_stands_without_a_mark() {
     every_row("madad-core/data/translation_cases.json");

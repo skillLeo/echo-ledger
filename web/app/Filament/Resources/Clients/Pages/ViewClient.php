@@ -489,13 +489,28 @@ class ViewClient extends ViewRecord
     private function tabs(): array
     {
         $mine = $this->client()->user_id === auth()->id();
-        // Since 2.0.0-cc: what came through the project's request links, for its maker while request_messages is on.
+        // Since 2.0.0-cc: what came through the project's request links, for its maker while request_messages is on;
+        // right after Files in both layouts, as in the apps.
         $submissions = $mine && Submissions::shownTo() ? ['submissions' => 'Submissions'] : [];
         if (ConsoleV2::projectsV2()) {
-            return self::TABS_V2 + $submissions + ($mine ? ['members' => 'Members'] : []) + ['settings' => 'Settings'];
+            return self::afterFiles(self::TABS_V2, $submissions) + ($mine ? ['members' => 'Members'] : []) + ['settings' => 'Settings'];
         }
 
-        return self::TABS + $submissions + (ConsoleV2::library() && $mine ? ['members' => 'Members'] : []);
+        return self::afterFiles(self::TABS, $submissions) + (ConsoleV2::library() && $mine ? ['members' => 'Members'] : []);
+    }
+
+    /**
+     * The tabs with some more right after Files.
+     *
+     * @param  array<string, string>  $tabs
+     * @param  array<string, string>  $more
+     * @return array<string, string>
+     */
+    private static function afterFiles(array $tabs, array $more): array
+    {
+        $at = (int) array_search('files', array_keys($tabs), true) + 1;
+
+        return array_slice($tabs, 0, $at, true) + $more + array_slice($tabs, $at, null, true);
     }
 
     /**
@@ -626,7 +641,7 @@ class ViewClient extends ViewRecord
         ], [], self::fieldNames(['memoryText' => 'line', 'memoryKind' => 'kind']));
         $client = $this->client();
         if (! app(PlanLimits::class)->allows($client->workspace_id, 'ai_notes')) {
-            Notification::make()->title(Entitlements::lockedMessage('ai_notes'))->url(EditProfile::settingsUrl('plan'))->warning()->send();
+            Notification::make()->title(Refusal::words(Entitlements::locked('ai_notes')))->url(EditProfile::settingsUrl('plan'))->warning()->send();
 
             return;
         }
@@ -698,7 +713,9 @@ class ViewClient extends ViewRecord
             ->requiresConfirmation()
             ->color('danger')
             ->modalHeading(__('Remove this file?'))
-            ->modalDescription(__('The file and the text read from it are deleted. The brief keeps what it has until it is made again.'))
+            ->modalDescription(fn (array $arguments): string => ClientFile::query()->where('client_id', $this->client()->id)->find($arguments['file'] ?? null)?->request_submission_id !== null
+                ? __('It came with a request message and stays with it in Submissions. Only the copy in this project is deleted.')
+                : __('The file and the text read from it are deleted. The brief keeps what it has until it is made again.'))
             ->modalSubmitActionLabel(__('Remove'))
             ->action(function (array $arguments): void {
                 $file = ClientFile::query()->where('client_id', $this->client()->id)->find($arguments['file'] ?? null);
@@ -834,6 +851,16 @@ class ViewClient extends ViewRecord
         ]]), navigate: true);
     }
 
+    /**
+     * The apps a filing rule can name, in the page's language; a brand is called the same in every one.
+     *
+     * @return array<string, string>
+     */
+    private static function ruleApps(): array
+    {
+        return collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $app): array => [$app->value => __((string) $app->getLabel())])->all();
+    }
+
     /** @return array<string, mixed> */
     private function workspaceData(): array
     {
@@ -876,7 +903,7 @@ class ViewClient extends ViewRecord
         if (ConsoleV2::projectsV2() && $this->tab === 'settings') {
             return $data + [
                 'rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
-                'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all(),
+                'apps' => self::ruleApps(),
                 'editUrl' => ClientResource::canEdit($client) ? ClientResource::getUrl('edit', ['record' => $client->id]) : null,
                 'readOnly' => ConsoleAccess::readOnly(),
             ];
@@ -898,7 +925,7 @@ class ViewClient extends ViewRecord
                 'sorts' => self::SORTS,
                 'libraryUrl' => CaptureSessionResource::getUrl('index', ['tableFilters' => ['client' => ['value' => $client->id]]])],
             'rules' => ['rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
-                'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all()],
+                'apps' => self::ruleApps()],
             'files' => ['files' => $files = ClientFile::query()->where('client_id', $client->id)->latest()->get(),
                 'fresh' => $this->freshRows($files->map(fn (ClientFile $f): string => (string) $f->id)->all())],
             'members' => ['members' => $this->members()],

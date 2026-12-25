@@ -17,6 +17,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Deletions\DeletionList;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Projects\ProjectTree;
 use App\Services\Retention\RetentionChoice;
@@ -829,6 +830,7 @@ final class RetentionPolicy
         if ($guard->whereNull('capture_sessions.audio_deleted_at')->update(['audio_deleted_at' => now(), 'updated_at' => now()]) !== 1) {
             return false;
         }
+        DeletionList::note('audio_trash', $session); // the update above tells no model event
         // As AudioBin::trash: the provider's copy goes at once, a shared file is counted where it is still played (STO-E);
         // the meter is counted once a person at the end of the run.
         app(ProviderCopyEraser::class)->eraseFor($session);

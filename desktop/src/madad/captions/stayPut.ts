@@ -56,7 +56,7 @@ interface Way {
 }
 
 const PARTS = ".mdw-line > :not(.mdw-top), .mdw-top > *";
-const isRow = (part: HTMLElement) => !part.matches(".mdw-note");
+const isRow = (part: HTMLElement) => !part.matches(".mdw-note, .mdg-place");
 /** What the row that went up least did. The note is no row: its place under the line is always free. */
 function least({ top, parts }: Way): number {
   const rows = Array.from(parts).flatMap(([part, px]) => (isRow(part) ? px : []));

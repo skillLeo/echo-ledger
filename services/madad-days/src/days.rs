@@ -103,6 +103,7 @@ struct Weekend {
     parts: Vec<String>,
     days: Vec<Weekday>,
     half: Vec<Weekday>,
+    sources: Vec<String>,
 }
 
 struct Country {
@@ -209,6 +210,26 @@ pub fn name(code: &str, day: &str, language: &str) -> Option<&'static str> {
     country(code)?.names.get(day)?.get(language)?.as_str()
 }
 
+/// Where it stands that this side is off on this day: who says it, and under which title. `None` when it is not off.
+pub fn source(side: Side<'_>, day: Date) -> Option<String> {
+    let id = match day_off(side, day) {
+        Answer::Holiday(row) => row.sources.first()?,
+        Answer::Weekend => country(side.country)?
+            .weekend(side.part, day)?
+            .sources
+            .first()?,
+        _ => return None,
+    };
+    static ALL: OnceLock<Value> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        serde_json::from_str(include_str!("../data/sources.json"))
+            .expect("data/sources.json is broken")
+    });
+    let source = all["sources"].as_array()?.iter().find(|s| s["id"] == *id)?;
+    let text = |key: &str| source[key].as_str();
+    Some(format!("{}, {}", text("publisher")?, text("title")?))
+}
+
 pub fn holidays(code: &str) -> &'static [Holiday] {
     country(code).map_or(&[], |c| &c.rows)
 }
@@ -281,6 +302,7 @@ fn read(text: &str) -> Option<Country> {
                 .iter()
                 .map(|d| Weekday::parse(d))
                 .collect::<Option<_>>()?,
+            sources: words(&w["sources"])?,
         });
     }
     let mut rows = Vec::new();
