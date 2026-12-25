@@ -2,9 +2,14 @@ package com.echoledger.mobile.overlay
 
 import android.view.KeyEvent
 import android.view.WindowManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.CaptionStyle
 import com.echoledger.mobile.madad.CallPerson
+import com.echoledger.mobile.madad.SavedCall
 import com.echoledger.mobile.madad.call.CallBubble
 import com.echoledger.mobile.madad.call.CallPeople
 import com.echoledger.mobile.madad.call.CallUnlock
@@ -83,6 +88,14 @@ class PickInWindowTest : ScreenTest() {
         check()
     }
 
+    /** A person's press: the button is there as soon as the window shows the running call. */
+    private fun ask() {
+        val label = SavedCall.words("en").word("L.pickT")
+        val button = SemanticsMatcher("asks who the call is with") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
+        until("the button") { compose.onAllNodes(button).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
+        compose.onNode(button).performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     private fun back() {
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) window().dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK))
     }
@@ -99,7 +112,7 @@ class PickInWindowTest : ScreenTest() {
         assertFalse("the keyboard is the call's app's", hasKeyboard)
         val small = params.width
 
-        people.open()
+        ask()
         until("the question") { hasKeyboard }
         assertEquals("the whole screen", WindowManager.LayoutParams.MATCH_PARENT, params.width)
         back()
@@ -108,7 +121,7 @@ class PickInWindowTest : ScreenTest() {
         assertEquals("the small window where it was", small, params.width)
 
         // Closed with the question open: the window that comes next takes no keyboard and shows no names.
-        people.open()
+        ask()
         until("the question once more") { hasKeyboard }
         panel.hide()
         until("its end") { !people.now.value.open }
