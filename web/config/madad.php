@@ -52,7 +52,7 @@ return [
             'groq' => ['Our privacy page has to say that it can keep what it gets for up to 30 days.'],
             'anthropic' => ['Our privacy page has to say that it keeps what it gets for up to 30 days.'],
             'assemblyai' => ['Take a paid plan there: only then can training be switched off.'],
-            'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Decide about people under 18: its terms do not allow them.'],
+            'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.'],
             'elevenlabs' => ['Decide about people under 18: its terms do not allow them.', 'Our privacy page says that it never gets live sound. That sentence has to change first.'],
             'openai' => ['Our privacy page has to name it, with the 30 days for which it may keep a clip it decides about.'],
             'echonova' => ['Only made-up voices for now. Our privacy page has to name it, with the up to 65 days for which it keeps a deleted clip.'],

@@ -8,6 +8,7 @@ use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use Anthropic\Core\Exceptions\APIConnectionException;
 use App\Services\CredentialVault;
+use App\Services\Madad\CompanyRoom;
 use GuzzleHttp\Exception\ConnectException;
 use Illuminate\Support\Facades\Log;
 
@@ -171,6 +172,6 @@ class ClaudeAssistReportAi implements AssistReportAi
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 }

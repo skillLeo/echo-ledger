@@ -6,8 +6,13 @@ namespace App\Services\Madad;
 
 use App\Services\CredentialVault;
 use App\Services\EngineWait;
+use Closure;
 use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Http\Client\Request;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * How much of a company calls may use. The customers' transcripts run in the same accounts and come first: calls stay under
@@ -28,7 +33,7 @@ final class CompanyRoom
     /** What the company's addresses end with. Google has many others that are no engine, so there it is the whole one. */
     private const HOSTS = [
         'soniox' => '.soniox.com', 'groq' => '.groq.com', 'elevenlabs' => '.elevenlabs.io', 'assemblyai' => '.assemblyai.com',
-        'gemini' => '.generativelanguage.googleapis.com', 'azure_mai' => '.api.cognitive.microsoft.com', 'openai' => '.openai.com',
+        'gemini' => '.generativelanguage.googleapis.com', 'azure_mai' => ['.api.cognitive.microsoft.com', '.cognitiveservices.azure.com'], 'openai' => '.openai.com',
         'echonova' => '.echonova.ai', 'munsit' => '.munsit.com', 'anthropic' => '.anthropic.com',
     ];
 
@@ -53,8 +58,8 @@ final class CompanyRoom
     }
 
     /**
-     * Listens to every answer the server itself gets through Laravel's HTTP client. It must never be in the way of one: what
-     * fails here is reported and forgotten.
+     * Listens to every answer the server itself gets, through Laravel's HTTP client or through listener(). It must never be in
+     * the way of one: what fails here is reported and forgotten.
      */
     public function heard(ResponseReceived $event): void
     {
@@ -68,6 +73,22 @@ final class CompanyRoom
             }
             $this->busy($company, EngineWait::retryAfter($event->response));
         });
+    }
+
+    /**
+     * The same ear for Claude: the server asks it through the company's own SDK, which Laravel's HTTP client never sees.
+     * Every client of that SDK takes this as its middleware. The answer goes on as it came, its body unread.
+     *
+     * @return Closure(RequestInterface, Closure): ResponseInterface
+     */
+    public static function listener(): Closure
+    {
+        return static function (RequestInterface $request, Closure $next): ResponseInterface {
+            $answer = $next($request);
+            app(self::class)->heard(new ResponseReceived(new Request($request), new Response($answer)));
+
+            return $answer;
+        };
     }
 
     /** [$company] said "too many" to the server and asks for a wait of [$seconds]: until then calls send nothing there. */
@@ -89,9 +110,11 @@ final class CompanyRoom
 
     private static function companyOf(string $host): ?string
     {
-        foreach (self::HOSTS as $company => $end) {
-            if (str_ends_with('.'.strtolower($host), $end)) {
-                return $company;
+        foreach (self::HOSTS as $company => $ends) {
+            foreach ((array) $ends as $end) {
+                if (str_ends_with('.'.strtolower($host), $end)) {
+                    return $company;
+                }
             }
         }
 

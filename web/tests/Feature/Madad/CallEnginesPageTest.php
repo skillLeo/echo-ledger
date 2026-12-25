@@ -60,6 +60,17 @@ it('shows every real row with what is still missing, in plain words, and no swit
     }
 });
 
+it('puts what is missing one below the other, at every width, with the point at the first line', function () {
+    $this->signInAsAdmin();
+    preg_match_all('/<ul[^>]*fi-sc-unordered-list.*?<\/ul>/s', ($this->openPage)()->html(), $lists);
+
+    expect($lists[0])->not->toBe([]);
+    foreach ($lists[0] as $list) {
+        expect($list)->not->toMatch('/<ul[^>]*--cols-\w+: *(repeat\()?[2-9]/');
+        expect(substr_count($list, 'display: inline'))->toBe(substr_count($list, '<li'));
+    }
+});
+
 it('says of an engine that is only planned that it is not built yet', function () {
     pretendEngines(['pretend-ear' => ['built' => false]]);
     $this->signInAsAdmin();
