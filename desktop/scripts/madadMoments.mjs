@@ -27,6 +27,7 @@ const sizes = arg("sizes", "1440,1024").map((width) => [Number(width), Number(wi
 const [kept] = arg("built", "");
 const live = arg("page", "")[0] === "live";
 const frames = !live && !process.argv.includes("--no-frames");
+const NOTE_GOES_MS = 1700;
 const PAGE = `scripts/screens/${live ? "madadLive" : "madadFrame"}.html`;
 await mkdir(out, { recursive: true });
 
@@ -97,6 +98,13 @@ async function watch(browser, engine, theme, [width, height], call, up) {
       await to(ms);
       // Nothing is said between "just before" and "just after" one message, so every place has to be the same. Between other moments the talk goes on.
       say(`${name} ${what}`, is === "message" ? moved(before, await page.evaluate(places)) : []);
+      // "Clear" stands under its line for a second and a half of the page's own time (MOMENT_MS), and the call goes by faster here. It goes, the button may
+      // come in its place, and nothing moves.
+      if (live && what.startsWith("2 s after")) {
+        const noted = await page.evaluate(places);
+        await page.waitForTimeout(NOTE_GOES_MS);
+        say(`${name} its note has gone, ${what}`, moved(noted, await page.evaluate(places)));
+      }
       // With the wheel: only a person's own scrolling leaves the newest line, never a script's.
       if (up && what === "just before") {
         await page.hover(`.mdb-column[data-list=${side}] .mdb-box`);
