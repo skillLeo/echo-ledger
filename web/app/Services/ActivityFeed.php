@@ -632,6 +632,16 @@ final class ActivityFeed
     }
 
     /**
+     * Removes every item about [$session], a recording deleted for good before anything of it was saved: its person's and
+     * those of the teammates it was sent to. Found first and removed by their ids, so no other item is locked meanwhile.
+     */
+    public function forget(CaptureSession $session): void
+    {
+        $ids = DatabaseNotification::query()->where('dedupe_key', 'like', '%:'.$session->id)->pluck('id');
+        DatabaseNotification::query()->whereKey($ids->all())->delete();
+    }
+
+    /**
      * A recording back from the undo bin: when one of its uploads is still failed, its upload failure is unresolved and
      * unread again, so it is back in the group and on the badge.
      */

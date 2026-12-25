@@ -208,6 +208,20 @@ final class AuditLog
     }
 
     /**
+     * Takes the recording out of every entry about [$session], one deleted for good before anything of it was saved, also
+     * out of a teammate's or staff's: who did what and when stays (and whose account staff opened), its name and id go.
+     * Found first and changed by their ids, so no other entry is locked meanwhile.
+     */
+    public function forget(CaptureSession $session): void
+    {
+        $entries = AuditEvent::query()->where('subject_type', 'capture_session')->where('subject_id', $session->id)->get(['id', 'event', 'meta']);
+        foreach ($entries as $entry) {
+            $customer = $entry->meta['customer_id'] ?? null;
+            $entry->forceFill(['subject_id' => null, 'summary' => self::label($entry->event), 'meta' => $customer === null ? null : ['customer_id' => $customer]])->save();
+        }
+    }
+
+    /**
      * Only users the request has already authenticated count: resolving a guard here would sign someone in as a side
      * effect of writing the log.
      *
