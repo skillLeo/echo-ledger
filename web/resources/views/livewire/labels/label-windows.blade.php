@@ -65,7 +65,7 @@
         </form>
         <x-slot name="footerActions">
             <x-filament::button color="gray" x-on:click="$dispatch('close-modal', { id: '{{ \App\Livewire\Labels\LabelWindows::EDITOR }}' })">{{ __('Cancel') }}</x-filament::button>
-            <x-filament::button type="submit" form="save" form-id="el-label-editor-form" data-label-save>{{ $editing === null ? __('Create') : __('Save') }}</x-filament::button>
+            <x-filament::button type="submit" form="save" form-id="el-label-editor-form" wire:loading.attr="disabled" data-label-save>{{ $editing === null ? __('Create') : __('Save') }}</x-filament::button>
         </x-slot>
     </x-filament::modal>
 
