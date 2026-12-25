@@ -1,0 +1,607 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\SessionStatus;
+use App\Enums\WorkspaceRole;
+use App\Exceptions\ApiError;
+use App\Filament\Admin\Pages\ApiCredentials;
+use App\Models\CaptureSession;
+use App\Models\Device;
+use App\Models\MadadCall;
+use App\Models\UsageLedgerEntry;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Services\Assist\RelayHealth;
+use App\Services\CredentialVault;
+use App\Services\Madad\CallKeys;
+use App\Services\Madad\CallTicket;
+use App\Services\SettingsRepository;
+use App\Services\Usage\AiPause;
+use App\Services\Workspaces\Workspaces;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Tests\Feature\Admin\Support\AdminTestHelpers;
+use Tests\Feature\Security\Support\ApiClient;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+/*
+| The ticket of a captioned call (docs/MADAD_API.md): who gets one, what it says, what it holds back, and the key that
+| signs it. The relay's side checks the same finished ticket (fixtures/call_ticket.json).
+*/
+
+require_once dirname(__DIR__).'/Assist/Support/assist_helpers.php';
+require_once __DIR__.'/Support/madad_routes.php';
+require_once __DIR__.'/Support/call_tickets.php';
+
+uses(ApiClient::class, AdminTestHelpers::class);
+
+beforeEach(function (): void {
+    $this->freezeSecond();
+    assistRelaySetUp();
+    madadOpen(base_path('routes/madad'));
+    callTicketsSetUp();
+    $this->device = Fx::device();
+    callChecksFor($this->device);
+});
+
+/** A call [$device] is recording now. */
+function runningCall(Device $device, array $attributes = []): CaptureSession
+{
+    return Fx::session($device->user, $device, ['status' => SessionStatus::Recording, 'workspace_id' => $device->workspace_id, 'title' => 'SECRET-TITLE', ...$attributes]);
+}
+
+/** @param  array<string, mixed>  $asked */
+function askTicket(Device $device, CaptureSession|string $call, array $asked = []): TestResponse
+{
+    // The relay said a moment ago that it takes tickets, however far the test has moved the clock.
+    callTicketsSetUp();
+
+    return test()->api(Fx::token($device))->postJson('/api/madad/calls/'.($call instanceof CaptureSession ? $call->id : $call).'/ticket', $asked);
+}
+
+function signedKeysCall(string $secret = ASSIST_SECRET): TestResponse
+{
+    return callQuestion('GET', '/api/internal/madad/call-keys', secret: $secret);
+}
+
+/** The name of the key [$ticket] was signed with. */
+function ticketKid(string $ticket): string
+{
+    return json_decode((string) base64_decode(strtr(explode('.', $ticket)[0], '-_', '+/')), true)['kid'];
+}
+
+/** [$cents] the checks of [$user] cost. */
+function checksCost(User $user, int $cents, array $attributes = []): void
+{
+    UsageLedgerEntry::query()->create(['workspace_id' => $user->current_workspace_id, 'user_id' => $user->id, 'source' => 'server', 'report_id' => 'checks/'.Str::ulid(),
+        'use_case' => CallTicket::USE_CASE, 'provider' => 'azure_mai', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0,
+        'cost_usd' => $cents / 100, 'billable' => true, 'occurred_at' => now(), ...$attributes]);
+}
+
+describe('what a ticket says', function (): void {
+    it('names the person, the workspace, the call, the device and each right, and nothing a person could be known by', function (): void {
+        $call = runningCall($this->device);
+        $answer = askTicket($this->device, $call, ['langs' => ['me' => 'ur', 'them' => 'ar-AE']])->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+
+        expect(array_keys($answer->json()))->toBe(['url', 'token', 'expires_at', 'rights'])
+            ->and($answer->json('url'))->toBe('wss://relay.example.com/v1/call')
+            ->and($answer->json('expires_at'))->toBe(now()->addSeconds(900)->toAtomString());
+        $claims = callClaims($answer->json('token'));
+        expect($claims['jti'])->toMatch('/^[0-9A-Za-z]{26}$/');
+        unset($claims['jti']);
+        expect($claims)->toBe([
+            'iss' => 'echoledger', 'aud' => 'madad-call', 'sub' => (string) $this->device->user_id, 'ws' => (string) $this->device->workspace_id,
+            'sid' => $call->id, 'dev' => (string) $this->device->id, 'iat' => now()->getTimestamp(), 'exp' => now()->getTimestamp() + 900,
+            'n' => 1, 'rights' => ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed'], 'langs' => ['me' => 'ur', 'them' => 'ar-AE'], 'cents' => 50,
+        ]);
+        $text = (string) $answer->getContent().json_encode($claims);
+        foreach (['SECRET-TITLE', $this->device->user->name, $this->device->user->email] as $private) {
+            expect($text)->not->toContain($private);
+        }
+    });
+
+    it('signs as the finished example that the relay tests against', function (): void {
+        $example = json_decode((string) file_get_contents(__DIR__.'/fixtures/call_ticket.json'), true);
+
+        expect(CallKeys::ticket($example['claims'], $example['header']['kid'], (string) hex2bin($example['seed_hex'])))->toBe($example['ticket']);
+    });
+
+    it('counts the tickets of a call, also two of the same second', function (): void {
+        $call = runningCall($this->device);
+        $first = callClaims(askTicket($this->device, $call)->json('token'));
+        $second = callClaims(askTicket($this->device, $call)->json('token'));
+
+        expect([$first['n'], $second['n']])->toBe([1, 2])->and($first['iat'])->toBe($second['iat'])->and($first['jti'])->not->toBe($second['jti'])
+            ->and(callClaims(askTicket($this->device, runningCall($this->device))->json('token'))['n'])->toBe(1);
+    });
+
+    it('leaves out only the right that is missing', function (Closure $without, array $missing): void {
+        $without($this->device);
+        $answer = askTicket($this->device, runningCall($this->device))->assertOk();
+
+        expect($answer->json('rights'))->toBe(array_values(array_diff(['ear2', 'again', 'checks', 'sentences', 'web', 'agreed'], $missing)))
+            ->and(callClaims($answer->json('token'))['rights'])->toBe($answer->json('rights'))
+            ->and(MadadCall::acrossPeople()->sole()->rights)->toBe($answer->json('rights'));
+    })->with([
+        'the second ear, its flag off' => [fn (Device $d) => callChecksFor($d, array_diff(CALL_FLAGS, ['md_ear2'])), ['ear2']],
+        'listen again, its flag off' => [fn (Device $d) => callChecksFor($d, array_diff(CALL_FLAGS, ['gt_doubt'])), ['again']],
+        'agreed, its flag off' => [fn (Device $d) => callChecksFor($d, array_diff(CALL_FLAGS, ['md_agreed'])), ['agreed']],
+        'checks and what comes with them, their flag off' => [fn (Device $d) => callChecksFor($d, array_diff(CALL_FLAGS, ['md_check'])), ['checks', 'sentences', 'web']],
+        'the second ear, no engine open' => [fn () => config(['madad.MA-04d.rights.ear2.engines' => ['munsit', 'echonova', 'openai']]), ['ear2']],
+        'listen again, no engine open' => [fn () => config(['madad.MA-04d.rights.again.engines' => ['openai']]), ['again']],
+        'checks, no engine open' => [fn () => config(['madad.MA-04d.rights.checks.engines' => ['openai']]), ['checks']],
+        'sentences, no engine open' => [fn () => config(['madad.MA-04d.rights.sentences.engines' => ['gemini']]), ['sentences']],
+        'web, no engine at all' => [fn () => config(['madad.MA-04d.rights.web.engines' => []]), ['web']],
+        'agreed, not given to this person' => [function (Device $d): void {
+            config(['madad.MA-04d.rights.agreed.feature' => 'live_translate']);
+            $d->user->forceFill(['entitlement_overrides' => ['features' => ['live_translate' => false]]])->save();
+        }, ['agreed']],
+        'agreed, its feature written wrong' => [fn () => config(['madad.MA-04d.rights.agreed.feature' => 'call_translation']), ['agreed']],
+        'web, its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.web' => null]), ['web']],
+    ]);
+
+    it('keeps the file chosen for the call, with a new number for each other choice', function (): void {
+        $call = runningCall($this->device);
+        $file = fn (array $asked = []): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        [$first, $second] = [Fx::client($this->device->user, 'SECRET-CLIENT'), Fx::client($this->device->user, 'Other')];
+
+        expect($file())->toBe([])
+            ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
+            ->and($file())->toBe(['file_id' => $first->id, 'file_v' => 1])
+            ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
+            ->and($file(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($file(['file_id' => null]))->toBe([])
+            ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+    });
+
+    it('does not find a file of somebody else, and gives no ticket and changes no choice', function (): void {
+        $call = runningCall($this->device);
+        $own = Fx::client($this->device->user, 'Own');
+        askTicket($this->device, $call, ['file_id' => $own->id])->assertOk();
+        $mate = Fx::user();
+        app(Workspaces::class)->addMember(Workspace::query()->findOrFail($this->device->workspace_id), $mate);
+        app(Workspaces::class)->switchTo($mate, Workspace::query()->findOrFail($this->device->workspace_id));
+
+        foreach ([Fx::client(Fx::user())->id, Fx::client($mate->refresh())->id, Fx::MISSING_ID] as $foreign) {
+            askTicket($this->device, $call, ['file_id' => $foreign])->assertNotFound()->assertJsonPath('code', 'file_not_found')->assertJsonMissingPath('token');
+        }
+        expect(MadadCall::acrossPeople()->sole())->client_id->toBe($own->id)->file_version->toBe(1)->tickets->toBe(1);
+    });
+
+    it('takes only language tags', function (): void {
+        $call = runningCall($this->device);
+        foreach (['Arabic', 'ar_AE', "ar\nur", 'x', 'ar-AE; drop'] as $language) {
+            askTicket($this->device, $call, ['langs' => ['them' => $language]])->assertUnprocessable();
+        }
+        askTicket($this->device, $call, ['langs' => ['us' => 'ar']])->assertUnprocessable();
+        expect(callClaims(askTicket($this->device, $call, ['langs' => ['me' => 'ur-Latn-PK', 'them' => null]])->json('token'))['langs'])->toBe(['me' => 'ur-Latn-PK']);
+    });
+});
+
+describe('who gets one', function (): void {
+    it('answers the same for every call that is not this device\'s own in this workspace', function (): void {
+        $user = $this->device->user;
+        $team = Workspace::query()->findOrFail($this->device->workspace_id);
+        $mate = Fx::user();
+        app(Workspaces::class)->addMember($team, $mate);
+        app(Workspaces::class)->switchTo($mate, $team);
+        $stranger = Fx::device();
+        $second = Fx::device($user, ['workspace_id' => $team->id]);
+        $calls = [
+            'nobody has' => Fx::MISSING_ID,
+            'no id' => 'x',
+            'another workspace' => runningCall($stranger),
+            'a teammate' => runningCall(Fx::device($mate->refresh(), ['workspace_id' => $team->id])),
+            'their other device' => runningCall($second),
+            // Over, and not theirs: the answer must not say that it is over.
+            'a stranger, over' => runningCall($stranger, ['status' => SessionStatus::Completed]),
+        ];
+        $answers = array_map(fn ($call) => askTicket($this->device, $call)->assertNotFound()->assertJsonMissingPath('token')->getContent(), $calls);
+
+        expect(array_unique($answers))->toHaveCount(1)->and(MadadCall::acrossPeople()->count())->toBe(0);
+    });
+
+    it('does not find the call from the same person\'s other workspace', function (): void {
+        $call = runningCall($this->device);
+        $other = Workspace::query()->findOrFail(Fx::user()->current_workspace_id);
+        app(Workspaces::class)->addMember($other, $this->device->user);
+        $there = Fx::device($this->device->user, ['workspace_id' => $other->id]);
+        callChecksFor($there);
+
+        askTicket($there, $call)->assertNotFound()->assertJsonPath('code', 'session_not_found');
+        // Also when the very device that records was moved there.
+        $this->device->forceFill(['workspace_id' => $other->id])->save();
+        askTicket($this->device->fresh(), $call)->assertNotFound()->assertJsonPath('code', 'session_not_found');
+        expect(MadadCall::acrossPeople()->count())->toBe(0);
+    });
+
+    it('says why there is none, in one order, and writes and holds nothing', function (Closure $because, int $status, string $code, array $more = []): void {
+        $call = runningCall($this->device);
+        $because($this->device, $call);
+        $answer = askTicket($this->device->fresh(), $call);
+
+        $answer->assertStatus($status)->assertJsonPath('code', $code)->assertJsonMissingPath('token')->assertJsonMissingPath('url');
+        foreach ($more as $path => $value) {
+            $answer->assertJsonPath($path, $value);
+        }
+        expect(MadadCall::acrossPeople()->count())->toBe(0);
+    })->with([
+        // Everything else is wrong as well: what stands first decides.
+        'over' => [function (Device $d, CaptureSession $c): void {
+            $c->forceFill(['status' => SessionStatus::Completed])->save();
+            callChecksFor($d, [], 'free');
+        }, 409, 'session_not_recording'],
+        'left open since four hours' => [fn (Device $d, CaptureSession $c) => $c->forceFill(['created_at' => now()->subHours(4)])->save(), 409, 'session_not_recording'],
+        'may only view' => [function (Device $d): void {
+            $team = Workspace::query()->findOrFail($d->workspace_id);
+            app(Workspaces::class)->addMember($team, Fx::user(), WorkspaceRole::Owner);
+            DB::table('workspace_user')->where(['workspace_id' => $team->id, 'user_id' => $d->user_id])->update(['role' => WorkspaceRole::Viewer->value]);
+            callChecksFor($d, [], 'free');
+        }, 403, 'not_allowed'],
+        'every flag off' => [fn (Device $d) => callChecksFor($d, [], 'free'), 403, 'turned_off', ['feature' => 'call_checks']],
+        'not in the plan' => [function (Device $d): void {
+            callChecksFor($d, CALL_FLAGS, 'free');
+            app(CredentialVault::class)->forget(CallKeys::PROVIDER, CallKeys::CURRENT);
+        }, 403, 'feature_not_in_plan', ['feature' => 'call_translate', 'lowest_plan' => 'pro']],
+        'AI paused for everybody' => [function (): void {
+            app(SettingsRepository::class)->set('budget.monthly_usd', 10.0);
+            checksCost(Fx::user(), 950);
+            expect(AiPause::on())->toBeTrue();
+        }, 402, 'budget_exhausted', ['reason' => 'ai_paused', 'fallback' => 'captions_only']],
+        'the month used up' => [fn (Device $d) => checksCost($d->user, 300), 402, 'budget_exhausted', ['fallback' => 'captions_only']],
+        'no engine open' => [fn () => config(['madad.MA-04d.engines_not_allowed' => ['anthropic', 'azure_mai', 'groq', 'munsit', 'echonova', 'openai', 'elevenlabs', 'gemini']]), 503, 'provider_not_configured'],
+        'no relay' => [fn () => app(SettingsRepository::class)->set('relay.url', null), 503, 'provider_not_configured'],
+    ]);
+
+    it('gives none while there is no key, or while the relay does not say it takes them', function (): void {
+        $call = runningCall($this->device);
+        $ask = fn (): TestResponse => $this->api(Fx::token($this->device))->postJson("/api/madad/calls/{$call->id}/ticket");
+        foreach ([['ok' => true, 'version' => '1.0.2', 'features' => ['companion']], ['ok' => false, 'features' => ['call']]] as $report) {
+            app(RelayHealth::class)->record($report);
+            $ask()->assertStatus(503)->assertJsonPath('code', 'relay_unavailable');
+        }
+        app(CredentialVault::class)->forget(CallKeys::PROVIDER, CallKeys::CURRENT);
+        $ask()->assertStatus(503)->assertJsonPath('code', 'provider_not_configured');
+        expect(MadadCall::acrossPeople()->count())->toBe(0);
+    });
+
+    it('gives a removed person no new ticket', function (): void {
+        $team = Workspace::query()->findOrFail(Fx::user()->current_workspace_id);
+        app(Workspaces::class)->addMember($team, $this->device->user);
+        app(Workspaces::class)->switchTo($this->device->user, $team);
+        $device = Fx::device($this->device->user->refresh(), ['workspace_id' => $team->id]);
+        callChecksFor($device);
+        $call = runningCall($device);
+        $token = Fx::token($device);
+        $ask = function () use ($token, $call): TestResponse {
+            callTicketsSetUp();
+
+            return $this->api($token)->postJson("/api/madad/calls/{$call->id}/ticket");
+        };
+        $ask()->assertOk();
+
+        app(Workspaces::class)->removeMember($team, $device->user);
+        $ask()->assertUnauthorized();
+        expect(MadadCall::acrossPeople()->sole()->tickets)->toBe(1);
+    });
+
+    it('takes 30 a minute from one person, on all their devices together', function (): void {
+        $call = runningCall($this->device);
+        $second = Fx::device($this->device->user, ['workspace_id' => $this->device->workspace_id]);
+        for ($i = 0; $i < 30; $i++) {
+            askTicket($this->device, $call)->assertOk();
+        }
+        $refused = askTicket($second, runningCall($second))->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+        expect((int) $refused->headers->get('Retry-After'))->toBeGreaterThan(0)->toBeLessThanOrEqual(60);
+
+        $other = Fx::device();
+        callChecksFor($other);
+        askTicket($other, runningCall($other))->assertOk();
+        $this->travel(61)->seconds();
+        askTicket($this->device, $call)->assertOk();
+    });
+});
+
+describe('the money held back', function (): void {
+    $held = fn (): array => MadadCall::acrossPeople()->orderBy('created_at')->orderBy('capture_session_id')->pluck('held_cents')->all();
+
+    it('holds once for a call, however many tickets it gets', function () use ($held): void {
+        $call = runningCall($this->device);
+        foreach (range(1, 8) as $n) {
+            expect(callClaims(askTicket($this->device, $call)->assertOk()->json('token')))->n->toBe($n)->cents->toBe(50);
+        }
+        expect($held())->toBe([50])->and(app(CallTicket::class)->left($this->device->user))->toBe(250);
+    });
+
+    it('never holds more for several calls than is left', function () use ($held): void {
+        config(['madad.MA-04d.month_cents' => 120]);
+        $cents = array_map(fn (): int => callClaims(askTicket($this->device, runningCall($this->device))->assertOk()->json('token'))['cents'], range(1, 3));
+        expect($cents)->toBe([50, 50, 20])->and(array_sum($held()))->toBe(120);
+
+        askTicket($this->device, runningCall($this->device))->assertStatus(402)->assertJsonPath('code', 'budget_exhausted');
+        expect(array_sum($held()))->toBe(120);
+        // Another person's money is their own.
+        $other = Fx::device();
+        callChecksFor($other);
+        expect(callClaims(askTicket($other, runningCall($other))->json('token'))['cents'])->toBe(50);
+    });
+
+    it('locks the person before it reads what is left', function (): void {
+        $call = runningCall($this->device);
+        $asked = [];
+        DB::listen(function ($query) use (&$asked): void {
+            $asked[] = $query->sql;
+        });
+        askTicket($this->device, $call)->assertOk();
+        $first = array_find_key($asked, fn (string $sql): bool => str_contains($sql, 'madad_calls'));
+
+        expect($asked[$first - 1])->toContain('from', 'users', 'limit 1');
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            expect($asked[$first - 1])->toContain('for update');
+        }
+    });
+
+    it('gives it back 30 seconds after the last ticket of a call that is over, and not before', function (): void {
+        $call = runningCall($this->device);
+        askTicket($this->device, $call)->assertOk();
+        $left = fn (): int => app(CallTicket::class)->left($this->device->user);
+
+        // The call goes on without a ticket: its next one needs the money.
+        $this->travel(3600)->seconds();
+        expect($left())->toBe(250);
+        askTicket($this->device, $call)->assertOk();
+        $call->forceFill(['status' => SessionStatus::Completed])->save();
+        $this->travel(900 + 29)->seconds();
+        expect($left())->toBe(250);
+        $this->travel(2)->seconds();
+        expect($left())->toBe(300);
+    });
+
+    it('gives it back for a call that was never closed, and for one in the trash', function (): void {
+        $open = runningCall($this->device);
+        askTicket($this->device, $open)->assertOk();
+        $trashed = runningCall($this->device);
+        askTicket($this->device, $trashed)->assertOk();
+        $trashed->delete();
+        expect(app(CallTicket::class)->left($this->device->user))->toBe(200);
+
+        $this->travel(931)->seconds();
+        expect(app(CallTicket::class)->left($this->device->user))->toBe(250);
+        $this->travel(4)->hours();
+        expect(app(CallTicket::class)->left($this->device->user))->toBe(300);
+    });
+
+    it('counts what the checks cost this month, also for a recording that is gone', function (): void {
+        $call = runningCall($this->device);
+        checksCost($this->device->user, 270, ['capture_session_id' => $call->id]);
+        checksCost($this->device->user, 90, ['occurred_at' => now()->subMonthsNoOverflow(1)->startOfMonth()]);
+        checksCost($this->device->user, 90, ['use_case' => 'live_captions']);
+        checksCost(Fx::user(), 200);
+        $left = fn (): int => app(CallTicket::class)->left($this->device->user);
+
+        expect($left())->toBe(30)->and(callClaims(askTicket($this->device, $call)->json('token'))['cents'])->toBe(30);
+        $call->forceDelete();
+        expect($left())->toBe(30);
+    });
+
+    it('goes with its recording and its person', function (Closure $delete): void {
+        $call = runningCall($this->device);
+        askTicket($this->device, $call, ['file_id' => Fx::client($this->device->user)->id])->assertOk();
+        expect(MadadCall::acrossPeople()->count())->toBe(1);
+        $delete($call);
+
+        expect(DB::table('madad_calls')->count())->toBe(0);
+    })->with([
+        'its recording' => [fn (CaptureSession $c) => DB::table('capture_sessions')->where('id', $c->id)->delete()],
+        'its person' => [fn (CaptureSession $c) => DB::table('users')->where('id', $c->user_id)->delete()],
+    ]);
+
+    it('is in no way of deleting a workspace or a file', function (): void {
+        $rules = collect(Schema::getForeignKeys('madad_calls'))->mapWithKeys(fn (array $key): array => [$key['columns'][0] => strtolower($key['on_delete'])]);
+
+        expect($rules->all())->toEqualCanonicalizing(['capture_session_id' => 'cascade', 'workspace_id' => 'cascade', 'user_id' => 'cascade', 'client_id' => 'set null'])
+            ->and($rules['workspace_id'])->toBe('cascade')->and($rules['client_id'])->toBe('set null');
+    });
+
+    it('keeps the call when its file is deleted, without the file', function (): void {
+        $call = runningCall($this->device);
+        $file = Fx::client($this->device->user);
+        askTicket($this->device, $call, ['file_id' => $file->id])->assertOk();
+        DB::table('clients')->where('id', $file->id)->delete();
+
+        expect(callClaims(askTicket($this->device, $call)->assertOk()->json('token')))->not->toHaveKeys(['file_id', 'file_v']);
+    });
+});
+
+describe('the ticket that can only read', function (): void {
+    it('has its own audience and role, no right, no money and no file, and writes nothing', function (): void {
+        $call = runningCall($this->device);
+        $ticket = app(CallTicket::class)->view($this->device->user, $this->device->workspace_id, $call->id);
+        $claims = callClaims($ticket['token']);
+        expect($claims['jti'])->toHaveLength(26);
+        unset($claims['jti']);
+        // Reading costs nothing: the month's stop does not end it.
+        app(SettingsRepository::class)->set('budget.monthly_usd', 10.0);
+        checksCost(Fx::user(), 950);
+        expect(AiPause::on())->toBeTrue()->and(app(CallTicket::class)->view($this->device->user, $this->device->workspace_id, $call->id))->toHaveKey('token');
+
+        expect($claims)->toBe(['iss' => 'echoledger', 'aud' => 'madad-view', 'sub' => (string) $this->device->user_id, 'ws' => (string) $this->device->workspace_id,
+            'sid' => $call->id, 'dev' => (string) $this->device->id, 'iat' => now()->getTimestamp(), 'exp' => now()->getTimestamp() + 900, 'role' => 'viewer', 'rights' => []])
+            ->and(MadadCall::acrossPeople()->count())->toBe(0);
+    });
+
+    it('is only for the call\'s own person', function (): void {
+        $team = Workspace::query()->findOrFail($this->device->workspace_id);
+        $member = Fx::user();
+        app(Workspaces::class)->addMember($team, $member);
+        app(Workspaces::class)->switchTo($member, $team);
+        $device = Fx::device($member->refresh(), ['workspace_id' => $team->id]);
+        callChecksFor($device);
+        $call = runningCall($device);
+        $view = fn (User $user, int $workspace) => app(CallTicket::class)->view($user, $workspace, $call->id);
+
+        // The workspace's owner, a stranger, and the person themselves in another workspace.
+        foreach ([[$this->device->user, $team->id], [Fx::user(), $team->id], [$member, Fx::user()->current_workspace_id]] as [$user, $workspace]) {
+            expect(fn () => $view($user, $workspace))->toThrow(ApiError::class, 'Session not found.');
+        }
+        expect($view($member, $team->id))->toHaveKey('token');
+        $call->forceFill(['status' => SessionStatus::Completed])->save();
+        expect(fn () => $view($member, $team->id))->toThrow(ApiError::class, 'This call is over.');
+    });
+});
+
+describe('the key', function (): void {
+    it('gives the relay the public half only, and an empty list without a key', function (): void {
+        $answer = signedKeysCall()->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $stored = json_decode((string) app(CredentialVault::class)->get(CallKeys::PROVIDER, CallKeys::CURRENT), true);
+        $public = sodium_crypto_sign_publickey(sodium_crypto_sign_seed_keypair((string) base64_decode($stored['seed'])));
+
+        expect($answer->json())->toBe(['keys' => [['kid' => $stored['kid'], 'alg' => 'EdDSA', 'public' => rtrim(strtr(base64_encode($public), '+/', '-_'), '=')]]])
+            ->and($stored['kid'])->toMatch('/^[A-Za-z0-9]{8}$/')->and($answer->json('keys.0.public'))->toHaveLength(43)
+            ->and($answer->getContent())->not->toContain($stored['seed']);
+
+        app(CredentialVault::class)->forget(CallKeys::PROVIDER, CallKeys::CURRENT);
+        expect(signedKeysCall()->assertOk()->json())->toBe(['keys' => []]);
+    });
+
+    it('opens nothing but calls: a request of the relay signed with it is refused', function (): void {
+        $stored = json_decode((string) app(CredentialVault::class)->get(CallKeys::PROVIDER, CallKeys::CURRENT), true);
+        foreach ([$stored['seed'], (string) base64_decode($stored['seed']), signedKeysCall()->json('keys.0.public')] as $key) {
+            signedKeysCall($key)->assertUnauthorized();
+        }
+    });
+
+    it('is kept encrypted', function (): void {
+        $row = DB::table('credentials')->where('provider', CallKeys::PROVIDER)->sole();
+        $stored = json_decode((string) app(CredentialVault::class)->get(CallKeys::PROVIDER, CallKeys::CURRENT), true);
+
+        expect($row->value)->not->toContain($stored['seed'])->not->toContain($stored['kid']);
+    });
+
+    it('goes on signing with the old key until the relay has the new one, and keeps the old one for its last tickets', function (): void {
+        $call = runningCall($this->device);
+        $kid = fn (): string => ticketKid(askTicket($this->device, $call)->assertOk()->json('token'));
+        $given = fn (): array => array_column(signedKeysCall()->assertOk()->json('keys'), 'kid');
+        [$old] = $given();
+
+        app(CallKeys::class)->rotate();
+        expect($kid())->toBe($old);
+        [$new, $second] = $given();
+        expect($new)->not->toBe($old)->and($second)->toBe($old);
+
+        // Given is not yet received: the answer was lost, and the relay asks again after 30 seconds.
+        foreach (range(1, 4) as $try) {
+            $this->travel(30)->seconds();
+            expect($kid())->toBe($old)->and($given())->toBe([$new, $old]);
+        }
+        $this->travel(59)->seconds();
+        expect($kid())->toBe($old);
+        // A minute of silence: it has read the list.
+        $this->travel(1)->seconds();
+        expect($kid())->toBe($new);
+
+        // Its next look, 10 minutes after the last, does not start that again, and the old key is still there.
+        $this->travel(540)->seconds();
+        expect($given())->toBe([$new, $old])->and($kid())->toBe($new);
+        $this->travel(960 - 540 - 1)->seconds();
+        expect($given())->toBe([$new, $old]);
+        $this->travel(2)->seconds();
+        expect($given())->toBe([$new])->and(DB::table('credentials')->where('provider', CallKeys::PROVIDER)->count())->toBe(1);
+    });
+
+    it('never has a third key: one the relay never got is replaced, and a change under way is waited for', function (): void {
+        $given = fn (): array => array_column(app(CallKeys::class)->give(), 'kid');
+        [$old] = $given();
+        app(CallKeys::class)->rotate();
+        [$lost] = $given();
+        app(CallKeys::class)->rotate();
+        [$new, $second] = $given();
+        expect($second)->toBe($old)->and($new)->not->toBe($lost);
+
+        $this->travel(61)->seconds();
+        expect(fn () => app(CallKeys::class)->rotate())->toThrow(ApiError::class, 'The last change of this key is still under way. Try again in 16 minutes.');
+        expect($given())->toBe([$new, $old]);
+        $this->travel(960)->seconds();
+        app(CallKeys::class)->rotate();
+        expect($given())->toHaveCount(2)->and($given()[1])->toBe($new);
+    });
+
+    it('ends an old key at once when somebody may have it', function (): void {
+        $call = runningCall($this->device);
+        $kid = fn (): string => ticketKid(askTicket($this->device, $call)->assertOk()->json('token'));
+        $old = $kid();
+        app(CallKeys::class)->rotate();
+        expect($kid())->toBe($old);
+
+        app(CallKeys::class)->endPrevious();
+        expect($kid())->not->toBe($old)->and(array_column(signedKeysCall()->json('keys'), 'kid'))->toBe([$kid()]);
+        // And there is room for another change at once.
+        app(CallKeys::class)->rotate();
+        expect(app(CallKeys::class)->hasPrevious())->toBeTrue();
+    });
+
+    it('writes no key, no name of one and no ticket into a log', function (): void {
+        $said = '';
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$said): void {
+            $said .= $event->message.json_encode($event->context, JSON_PARTIAL_OUTPUT_ON_ERROR);
+        });
+        $stored = json_decode((string) app(CredentialVault::class)->get(CallKeys::PROVIDER, CallKeys::CURRENT), true);
+        $token = askTicket($this->device, runningCall($this->device))->json('token');
+        signedKeysCall();
+        app(CallKeys::class)->rotate();
+        report(new RuntimeException('something else broke'));
+
+        expect($said)->toContain('something else broke')->not->toContain($stored['seed'])->not->toContain($stored['kid'])->not->toContain($token);
+    });
+});
+
+describe('Admin › API Credentials', function (): void {
+    it('shows the button only while the door is open', function (): void {
+        $this->provesOnSignIn = true;
+        config(['madad.open' => false]);
+        $this->signInAsAdmin();
+        $this->panelComponent(ApiCredentials::class)->assertActionHidden('newCallKey');
+        config(['madad.open' => true]);
+        $this->panelComponent(ApiCredentials::class)->assertActionVisible('newCallKey');
+    });
+
+    it('makes a key without showing it', function (): void {
+        config(['madad.open' => true]);
+        app(CredentialVault::class)->forget(CallKeys::PROVIDER, CallKeys::CURRENT);
+        $this->provesOnSignIn = true;
+        $admin = $this->signInAsAdmin();
+        $page = $this->panelComponent(ApiCredentials::class)->callAction('newCallKey')->assertHasNoActionErrors()->assertNotified('New key made');
+        $stored = json_decode((string) app(CredentialVault::class)->get(CallKeys::PROVIDER, CallKeys::CURRENT), true);
+
+        expect(app(CallKeys::class)->ready())->toBeTrue()
+            ->and((int) DB::table('credentials')->where('provider', CallKeys::PROVIDER)->value('updated_by'))->toBe($admin->id);
+        foreach ([$page->html(), (string) json_encode($page->snapshot), $this->get('/admin/api-credentials')->assertOk()->getContent()] as $output) {
+            expect($output)->not->toContain($stored['seed'])->not->toContain($stored['kid']);
+        }
+    });
+
+    it('ends the old key from the page, and shows that button only while there is one', function (): void {
+        config(['madad.open' => true]);
+        $this->provesOnSignIn = true;
+        $this->signInAsAdmin();
+        $page = $this->panelComponent(ApiCredentials::class)->assertActionHidden('endOldCallKey');
+        $page->callAction('newCallKey')->assertActionVisible('endOldCallKey')->callAction('endOldCallKey')->assertNotified('The old key has ended')->assertActionHidden('endOldCallKey');
+
+        expect(app(CallKeys::class)->hasPrevious())->toBeFalse()->and(app(CallKeys::class)->ready())->toBeTrue();
+    });
+
+    it('asks who it is first', function (): void {
+        config(['madad.open' => true]);
+        $this->provesOnSignIn = false;
+        $this->signInAsAdmin();
+        $before = app(CredentialVault::class)->get(CallKeys::PROVIDER, CallKeys::CURRENT);
+        $this->panelComponent(ApiCredentials::class)->callAction('newCallKey', ['proof' => 'wrong'])->assertHasActionErrors(['proof']);
+
+        expect((new CredentialVault)->get(CallKeys::PROVIDER, CallKeys::CURRENT))->toBe($before);
+    });
+});

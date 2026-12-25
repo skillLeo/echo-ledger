@@ -265,9 +265,15 @@ final class SettingsRepository
 
     public function providerFor(SttUseCase $useCase): SttProviderKey
     {
-        $value = $this->get('provider.'.$useCase->value);
+        return self::engine($useCase, $this->get('provider.'.$useCase->value));
+    }
 
-        return (is_string($value) ? SttProviderKey::tryFrom($value) : null) ?? SttProviderKey::AssemblyAi;
+    /** What [$value], stored for $useCase, means: AssemblyAI for none, and for ElevenLabs stored for live captions or dictation (recordings only, as its driver says). */
+    public static function engine(SttUseCase $useCase, mixed $value): SttProviderKey
+    {
+        $key = is_string($value) ? SttProviderKey::tryFrom($value) : null;
+
+        return $key === null || ($key === SttProviderKey::ElevenLabs && $useCase->isStreaming()) ? SttProviderKey::AssemblyAi : $key;
     }
 
     /** The site's IANA time zone (Settings): month limits and other shared periods count in it; UTC for anything unrecognised. */
