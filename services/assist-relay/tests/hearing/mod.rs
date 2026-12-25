@@ -283,12 +283,14 @@ fn the_app_reads(text: &str, message: &Value) {
         (1, 0),
         "the apps do not know this result: {of}"
     );
-    // The pretend engine answers with something of its own.
-    if of != "ear2"
-        && let Some(FromRelay::Result(json)) = said
-        && let Err(why) = serde_json::from_str::<Input>(&json)
-    {
-        panic!("the record does not take this result: {of}, {why}");
+    for word in said {
+        // The pretend engine answers with something of its own.
+        if of != "ear2"
+            && let FromRelay::Result(json) = word
+            && let Err(why) = serde_json::from_str::<Input>(&json)
+        {
+            panic!("the record does not take this result: {of}, {why}");
+        }
     }
 }
 

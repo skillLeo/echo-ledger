@@ -589,7 +589,9 @@ impl Story {
         match kind.as_str() {
             "call.state" => {
                 let mut out = checks.state(&serde_json::from_value(data.clone()).expect("a state"), *at_ms);
-                out.extend(checks.pack(checks.pick(), pack()));
+                let (looks, news) = checks.pack(checks.pick(), pack());
+                assert!(looks.is_empty(), "the file is there before the first line");
+                out.extend(news);
                 (Step::Quiet, out)
             }
             "agreed.changed" => (Step::Quiet, checks.deal(&serde_json::from_value(data.clone()).expect("the deal"))),
