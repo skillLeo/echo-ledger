@@ -268,12 +268,6 @@
    "ur": ["شاید", "ہو سکتا ہے", "ممکن ہے", "میرے خیال", "میرا خیال", "کوشش", "اندازہ ہے", "وعدہ نہیں", "مشکل سے"],
    "ur-Latn": ["shayad", "shaid", "ho sakta hai", "mumkin hai", "mere khayal", "mera khayal", "koshish", "andaza hai", "wada nahi", "mushkil se"]
   },
-  "maybe_next": {
-   "en": ["and maybe", "and perhaps", "and possibly", "and probably", "maybe also", "maybe later", "maybe more"],
-   "ar": ["ويمكن", "وربما", "ويجوز"],
-   "ur": ["اور شاید", "شاید بعد"],
-   "ur-Latn": ["aur shayad", "shayad baad"]
-  },
   "asks_first": {
    "en": ["can you", "can we", "can i", "could you", "could we", "could i", "shall we", "shall i", "should we", "should i", "do you", "do we", "do i", "did you", "did we", "did they", "does", "is", "are", "was it", "will you", "will it", "will we", "would you", "would it", "what", "when", "where", "which", "who", "whose", "why", "how", "have you", "has it", "may i"],
    "ar": ["تقدر", "تقدرون", "يصير", "ينفع", "يمديك", "فيه مجال"],
