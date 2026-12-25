@@ -428,7 +428,8 @@ fn spawn_capture(
     std::thread::Builder::new()
         .name("el-translate-capture".into())
         .spawn(move || {
-            let result = capture_frames(&stop, tx, hear);
+            let mut was_off = false;
+            let result = capture_frames(&stop, tx, || voice_off(&app, &feed, &stop, &mut was_off), hear);
             // Stopped by the person (Stop, the window going): they already ended the session. Otherwise the capture
             // ended on its own: the session ends too, the window keeps the reason and the tray stops saying "listening".
             let Some(reason) = ended_reason(stop.load(Ordering::SeqCst), result) else { return };
@@ -461,20 +462,50 @@ fn spawn_capture(
         .map_err(|e| e.to_string())
 }
 
-/// Hears the app until `stop` (`hear` checks it), cut into the speech gate's frames for the session. A frame the
+/// What Live Translate says while "Their voice" is off in the call that runs: nothing they say leaves the computer.
+const THEIR_VOICE_OFF: &str = "Their voice is off in the call. Turn it on to translate.";
+
+/// Whether "Their voice" is off now. As it changes, the window is told.
+fn voice_off(app: &AppHandle, feed: &Mutex<Feed>, stop: &AtomicBool, was_off: &mut bool) -> bool {
+    let off = crate::madad::their_voice_off(app);
+    if std::mem::replace(was_off, off) != off {
+        tell_voice(feed, stop, off, |feed| {
+            let _ = app.emit(FEED_EVENT, feed);
+        });
+    }
+    off
+}
+
+/// The window says why it writes nothing, or takes that back, and only that. A session that is over says nothing.
+fn tell_voice(feed: &Mutex<Feed>, stop: &AtomicBool, off: bool, emit: impl FnOnce(&Feed)) {
+    let Some(mut feed) = feed_while_live(feed, stop) else { return };
+    if off {
+        feed.notice = Some(THEIR_VOICE_OFF.into());
+    } else {
+        feed.notice = feed.notice.take().filter(|notice| notice != THEIR_VOICE_OFF);
+    }
+    emit(&feed);
+}
+
+/// Hears the app until `stop` (`hear` checks it), cut into the speech gate's frames for the session. While `off` the
+/// session gets silence in place of each frame, so a sentence that had begun closes as at any pause. A frame the
 /// session has no room for is dropped, never waited for: while it connects or backs off nobody reads, and a capture
 /// blocked on a full queue would never see `stop`, keeping the app's sound (and the Mac's recording light) on after
 /// Stop. The queue goes when the capture does, which ends the session's wait for frames.
 fn capture_frames(
     stop: &AtomicBool,
     tx: mpsc::Sender<Vec<i16>>,
+    mut off: impl FnMut() -> bool,
     hear: impl FnOnce(&AtomicBool, &mut dyn FnMut(Vec<f32>)) -> Result<(), String>,
 ) -> Result<(), String> {
     let mut pending: Vec<i16> = Vec::with_capacity(FRAME_SAMPLES * 2);
     let mut send = |samples: Vec<f32>| {
         pending.extend(gate::to_pcm16(&samples, 16_000));
         while pending.len() >= FRAME_SAMPLES {
-            let frame: Vec<i16> = pending.drain(..FRAME_SAMPLES).collect();
+            let mut frame: Vec<i16> = pending.drain(..FRAME_SAMPLES).collect();
+            if off() {
+                frame.fill(0);
+            }
             let _ = tx.try_send(frame);
         }
     };
@@ -716,7 +747,7 @@ async fn run_session<F, Fut>(
                 break 'key;
             }
             if let Some(mut f) = feed_while_live(&feed, &stop) {
-                f.notice = None;
+                f.notice = f.notice.take().filter(|notice| notice == THEIR_VOICE_OFF);
                 f.status = "live".into();
                 emit(&f);
             }
@@ -1128,6 +1159,31 @@ mod tests {
     }
 
     #[test]
+    fn with_their_voice_off_in_the_call_the_app_is_translated_no_more() {
+        let (tx, mut rx) = mpsc::channel::<Vec<i16>>(8);
+        let mut offs = [false, true, true, false].into_iter();
+        capture_frames(&AtomicBool::new(false), tx, || offs.next().unwrap(), |_, send| {
+            send(vec![0.5; FRAME_SAMPLES * 4]);
+            Ok(())
+        })
+        .unwrap();
+        let spoken: Vec<bool> = std::iter::from_fn(|| rx.try_recv().ok()).map(|frame| frame.len() == FRAME_SAMPLES && frame.iter().any(|s| *s != 0)).collect();
+        assert_eq!(spoken, [true, false, false, true], "from the press to the press, silence");
+        // The window says why, and takes back only its own words.
+        let feed = Mutex::new(Feed::default());
+        let told = |over: bool, off: bool| {
+            let mut told = None;
+            tell_voice(&feed, &AtomicBool::new(over), off, |feed| told = Some(feed.notice.clone()));
+            told
+        };
+        assert_eq!(told(false, true), Some(Some(THEIR_VOICE_OFF.to_string())));
+        assert_eq!(told(false, false), Some(None));
+        feed.lock().unwrap().notice = Some("Reconnecting…".into());
+        assert_eq!(told(false, false), Some(Some("Reconnecting…".to_string())));
+        assert_eq!(told(true, true), None, "a session that is over says nothing");
+    }
+
+    #[test]
     fn stop_ends_the_capture_at_once_while_the_session_backs_off() {
         let _one = SESSION.lock().unwrap_or_else(|p| p.into_inner());
         let stop = Arc::new(AtomicBool::new(false));
@@ -1140,7 +1196,7 @@ mod tests {
         let capture_stop = stop.clone();
         let capture = std::thread::spawn(move || {
             let tone: Vec<f32> = (0..FRAME_SAMPLES).map(|i| 0.5 * (i as f32 * 200.0 * std::f32::consts::TAU / 16_000.0).sin()).collect();
-            capture_frames(&capture_stop, tx, |stop, send| {
+            capture_frames(&capture_stop, tx, || false, |stop, send| {
                 while !stop.load(Ordering::SeqCst) {
                     send(tone.clone());
                     std::thread::sleep(Duration::from_millis(1));

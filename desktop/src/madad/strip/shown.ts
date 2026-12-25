@@ -6,7 +6,7 @@ import type { PrivacyKind } from "../frame/privacy";
 import { cutAgreed } from "../rules";
 import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 
 export { answersOf } from "../cards";
 export type Card = CheckCard | HiddenCard;
@@ -49,6 +49,10 @@ export const isOver = (state: CallState | undefined) => state?.state === "after"
 
 /** This call has had as many suggested answers as it may, and it still runs. */
 export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
+
+/** Why nobody can be asked for an answer now. */
+export const whyNoAsk = (state: CallState | undefined): WordKey =>
+  !state || isOver(state) ? "L.needCall" : state.state === "paused" ? "window.pausedStrip" : state.checks !== "on" || state.sentences === "off" ? "strip.noChecks" : "strip.firstWords";
 
 /** The words for it. That the rest goes on stands there only while it does. */
 export const usedUpWords = (state: CallState, lang: WindowLang) =>

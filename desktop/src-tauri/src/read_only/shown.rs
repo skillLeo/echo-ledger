@@ -80,6 +80,8 @@ pub struct Facts {
     /// When the person pressed that everybody said yes (Unix time in ms).
     pub yes_at: Option<u64>,
     pub elapsed_ms: u64,
+    /// It can be chosen: the switch is on for this person.
+    pub offered: bool,
 }
 
 /// What stands in the window now.
@@ -133,6 +135,11 @@ impl Shown {
         self.why = Some(why);
     }
 
+    /// Another call begins, or the window went: what was said of the one before goes too. True when something was.
+    pub fn forget(&mut self) -> bool {
+        self.state == State::Off && (self.why.take().is_some() | std::mem::take(&mut self.heard))
+    }
+
     /// "Record this call instead?" is asked, or answered.
     pub fn ask(&mut self, asks: bool) {
         self.asks = asks && self.state != State::Off;
@@ -162,7 +169,7 @@ impl Shown {
         }
     }
 
-    pub fn facts(&self, now: Instant, refused: bool, yes_at: Option<u64>) -> Facts {
+    pub fn facts(&self, now: Instant, refused: bool, yes_at: Option<u64>, offered: bool) -> Facts {
         Facts {
             moment: self.moment(),
             run: self.run,
@@ -172,6 +179,7 @@ impl Shown {
             refused,
             yes_at: yes_at.filter(|_| self.state != State::Off),
             elapsed_ms: self.clock.ms(now),
+            offered,
         }
     }
 }
@@ -182,7 +190,7 @@ mod tests {
     use super::*;
 
     fn at(shown: &Shown) -> (Moment, Option<Says>, bool) {
-        let facts = shown.facts(Instant::now(), false, None);
+        let facts = shown.facts(Instant::now(), false, None, true);
         (facts.moment, facts.says, facts.back)
     }
 
@@ -222,18 +230,32 @@ mod tests {
     }
 
     #[test]
+    fn what_is_said_of_a_call_is_never_said_of_the_next_one() {
+        let mut shown = Shown::default();
+        assert!(!shown.forget(), "nothing was said");
+        shown.stands(State::WaitingForYes, 1);
+        shown.stands(State::Reading, 1);
+        assert!(!shown.forget() && at(&shown).0 == Moment::Live, "it goes on");
+        shown.stands(State::Off, 1);
+        assert!(shown.forget());
+        assert_eq!(at(&shown), (Moment::Off, None, false), "a recording that is over was saved");
+        shown.say(Why::Recording);
+        assert!(shown.forget() && at(&shown).1.is_none());
+    }
+
+    #[test]
     fn a_question_about_recording_goes_with_the_call() {
         let mut shown = Shown::default();
         shown.ask(true);
-        assert!(!shown.facts(Instant::now(), false, None).asks, "there is no call to ask about");
+        assert!(!shown.facts(Instant::now(), false, None, true).asks, "there is no call to ask about");
         shown.stands(State::WaitingForYes, 1);
         shown.stands(State::Reading, 1);
         shown.ask(true);
-        assert!(shown.facts(Instant::now(), false, None).asks);
+        assert!(shown.facts(Instant::now(), false, None, true).asks);
         shown.stands(State::Paused, 1);
-        assert!(shown.facts(Instant::now(), false, None).asks);
+        assert!(shown.facts(Instant::now(), false, None, true).asks);
         shown.stands(State::Off, 1);
-        assert!(!shown.facts(Instant::now(), false, None).asks);
+        assert!(!shown.facts(Instant::now(), false, None, true).asks);
     }
 
     #[test]
@@ -269,15 +291,15 @@ mod tests {
         let mut shown = Shown::default();
         shown.stands(State::WaitingForYes, 3);
         shown.stands(State::Opening(Opening::Call), 3);
-        let json = serde_json::to_value(shown.facts(Instant::now(), false, Some(5))).unwrap();
-        assert_eq!(json, serde_json::json!({ "moment": "before", "run": 3, "says": "opening", "asks": false, "back": false, "refused": false, "yesAt": 5, "elapsedMs": 0 }));
+        let json = serde_json::to_value(shown.facts(Instant::now(), false, Some(5), true)).unwrap();
+        assert_eq!(json, serde_json::json!({ "moment": "before", "run": 3, "says": "opening", "asks": false, "back": false, "refused": false, "yesAt": 5, "elapsedMs": 0, "offered": true }));
         for (why, name) in [
             (Why::Recording, "recording"), (Why::AssistantOn, "assistant_on"), (Why::TurnedOff, "turned_off"), (Why::ServerTooOld, "server_too_old"),
             (Why::NoConnection, "no_connection"), (Why::Refused, "refused"), (Why::NoCaptions, "no_captions"), (Why::NoSound, "no_sound"),
         ] {
             shown.say(why);
             shown.stands(State::Off, 3);
-            let facts = shown.facts(Instant::now(), false, Some(5));
+            let facts = shown.facts(Instant::now(), false, Some(5), true);
             assert_eq!(serde_json::to_value(facts.says).unwrap(), name);
             assert_eq!(facts.yes_at, None, "when they said yes goes with the call");
         }

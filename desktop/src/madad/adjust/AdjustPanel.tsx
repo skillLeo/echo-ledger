@@ -31,6 +31,9 @@ export interface AdjustPanelProps {
   /** How much help comes, as the core says it. It stands here only in the side view, where the strip has no head for it. Null or left out:
    *  nothing can change it now, so its row is not there. */
   level?: { now: Level | null; set: (level: Level) => void } | null;
+  /** What can be switched off in the call that runs: the two voices and the captions. It stands here only in the side view, whose bar has no
+   *  room for it. Left out or empty: no call runs. */
+  inCall?: readonly { label: string; on: boolean; turn: () => void }[];
   /** In the side view itself, which is always one column: the choices about the big window's layout are not there. */
   side: boolean;
   /** Given when the panel covers the page. */
@@ -42,7 +45,7 @@ const LAYOUTS = [["split", "layout.0"], ["column", "layout.1"], ["focus", "layou
 /** One choice with its words before it. The words are the group's name, so they are read once. */
 const Row = ({ name, children }: { name: string; children: ReactNode }) => <div className="mda-row"><span aria-hidden="true">{name}</span>{children}</div>;
 
-export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTop, onSideView, level, side, onClose }: AdjustPanelProps) {
+export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTop, onSideView, level, inCall = [], side, onClose }: AdjustPanelProps) {
   const why = useId();
   const w = (key: WordKey) => word(key, lang);
   const letters = choices.letters ?? normalLetters(captionLang);
@@ -67,6 +70,11 @@ export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTo
         </>
       )}
       {side && level && <Row name={w("L.level")}><Pick label={w("L.level")} value={level.now} options={levelsIn(lang)} onPick={level.set} /></Row>}
+      {side && inCall.length > 0 && (
+        <div className="mda-switches" role="group" aria-label={w("adjust.inCall")}>
+          {inCall.map(({ label, on, turn }) => <Switch key={label} label={label} on={on} onChange={turn} />)}
+        </div>
+      )}
       <label className="mda-size">
         <span className="mda-size-words"><span>{w("L.size")}</span><bdi dir="ltr">{letters} px</bdi></span>
         <span className="mda-slider">

@@ -1,7 +1,7 @@
 // Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
 // engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
-//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,keys,around,ends,late,killed,broken,fast,long,quiet,next,send] [--engines=chromium,webkit]
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,keys,around,readonly,ends,late,killed,broken,fast,long,quiet,next,send] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
 //     --looks=before,proof: only these of "side" (readback, waiting, agreed, sent, different: the deal) or "around", or --looks=check8 of "strip" ·
 //     --sizes=1280x640: only these of "strip"
@@ -23,7 +23,7 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
-const only = arg("only", "pictures,strip,side,keys,around,ends,late,killed,broken,fast,quiet,next,send");
+const only = arg("only", "pictures,strip,side,keys,around,readonly,ends,late,killed,broken,fast,quiet,next,send");
 const looks = arg("looks", "");
 const sizes = arg("sizes", "");
 const minutes = Number(arg("minutes", "11")[0]);
@@ -378,6 +378,42 @@ async function keys(browser, engine) {
 }
 
 /** Who the call is with, the page before it from that person's file, and the page after it (scripts/screens/madadAround.ts). */
+/** "Read only, keep nothing" (GT-17b) from the choice to the end, and nothing in the window that says such a call is recorded. */
+async function readonly(browser, engine) {
+  const platform = engine === "webkit" ? "macos" : "windows";
+  const parts = [
+    // [its name, how far the call is (null: there is none), what has to stand there]
+    ["offered", null, ".mdk"], ["before", null, ".mdy"], ["refused", null, ".mdy[data-refused]"], ["opening", null, ".mdk"], ["over", null, ".mdk"],
+    ["live", 60_000, ".mdk-strip"], ["paused", 60_000, ".mdk-strip"], ["asks", 60_000, ".mdk-strip[data-asks]"],
+  ];
+  for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
+    const messages = await story(name);
+    for (const [part, at, there] of parts.filter(([part]) => looks.length === 0 || looks.includes(part))) {
+      for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 700, "dark"], [430, 860, "dark"], [512, 350, "dark"]]) {
+        if (name === "ar" && (at === null || theme === "light" || width === 1024)) continue;
+        const core = at === null ? null : await pretendCore(messages, { at });
+        const view = await open(browser, core?.address ?? "silent", { width, height, theme, lang, platform, more: `&read=${part}${width === 430 ? "&side=1" : ""}` });
+        const picture = `readonly-${name}-${part}-${width}-${theme}-${engine}.png`;
+        try {
+          await view.page.waitForSelector(there, { timeout: 15000 });
+          if (at !== null) await view.page.waitForSelector(".mdw-line", { timeout: 15000 });
+          await view.page.evaluate(() => document.fonts.ready);
+          await view.page.waitForTimeout(400);
+          await view.page.screenshot({ path: join(out, picture) });
+          const [red, told] = await view.page.evaluate(() => [document.querySelectorAll(".mdf-bar-button--record").length, window.madadLive.told.length]);
+          const wrong = [...view.errors, ...(await faults(view)), at !== null && red > 0 && "the red of a recording in a call that is not recorded", told > 0 && "a command went to the relay"].filter(Boolean);
+          found(engine, `picture ${picture}`, wrong.length === 0, wrong.join(" | "));
+        } catch (e) {
+          found(engine, `picture ${picture}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+        } finally {
+          await view.page.close();
+          await core?.end();
+        }
+      }
+    }
+  }
+}
+
 async function around(browser, engine) {
   const platform = engine === "webkit" ? "macos" : "windows";
   const pick = async (page) => { await page.locator("button.mdf-file").click(); await page.waitForSelector(".mdp-pick"); await page.waitForTimeout(1600); };
@@ -768,7 +804,7 @@ async function send(browser, engine) {
   }
 }
 
-const parts = { pictures, strip, side, keys, around, ends, late, killed, broken, fast, long, quiet, next, send };
+const parts = { pictures, strip, side, keys, around, readonly, ends, late, killed, broken, fast, long, quiet, next, send };
 try {
   await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
     const browser = await (engine === "webkit" ? webkit : chromium).launch();

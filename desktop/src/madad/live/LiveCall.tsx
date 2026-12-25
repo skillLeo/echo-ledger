@@ -4,6 +4,7 @@ import { Component, memo, useEffect, useMemo, useState, useSyncExternalStore, ty
 import { AgainProvider, type Again } from "../again";
 import type { CallTime } from "../frame/clock";
 import type { FrameViewProps, Moment } from "../frame/FrameView";
+import type { ReadsNow } from "../readonly/useReadOnly";
 import type { CallState, Fact, Level } from "../store/events";
 import { LineStoreProvider, useCall, useLine, useLineStore, useTalking } from "../store/hooks";
 import type { CallView, LineStore } from "../store/lineStore";
@@ -55,22 +56,32 @@ export interface LiveCallProps {
   /** The next call waits until everybody said yes. The one before it goes from the window with all its names, lines and deals:
    *  beside the question they would be taken for this call's. */
   waits?: boolean;
+  /** "Read only" is chosen, or such a call goes on. Then it says how the call stands, and nothing in it is asked of the relay. */
+  reads?: ReadsNow | null;
   children: (live: LiveView) => ReactNode;
 }
 
-export function LiveCall({ of: given, waits = false, children }: LiveCallProps) {
+export function LiveCall({ of: given, waits = false, reads = null, children }: LiveCallProps) {
   const [own] = useState(() => given ?? theCall());
+  useSyncExternalStore(own.subscribe, own.now);
   const stands = own.store().call().state?.state ?? "before";
-  const follower = waits && stands !== "before" ? noCall() : own;
+  const runs = stands === "live" || stands === "paused";
+  const id = own.store().callId();
+  /** The last call that was only read. */
+  const [read, setRead] = useState<string>();
+  if (reads && reads.moment !== "before" && runs && id !== read) setRead(id);
+  // Its lines stand here only while it goes on: over, it leaves nothing behind, and until it begins the call before it is no part of it.
+  const isAway = reads ? reads.moment === "before" || !runs : id !== undefined && id === read;
+  const follower = (waits || isAway) && stands !== "before" ? noCall() : own;
   const { time } = useSyncExternalStore(follower.subscribe, follower.now);
   return (
     <LineStoreProvider value={follower.store()}>
-      <Live time={time}>{children}</Live>
+      <Live time={time} reads={reads}>{children}</Live>
     </LineStoreProvider>
   );
 }
 
-function Live({ time, children }: { time: CallTime; children: (live: LiveView) => ReactNode }) {
+function Live({ time: ofCall, reads, children }: { time: CallTime; reads: ReadsNow | null; children: (live: LiveView) => ReactNode }) {
   const store = useLineStore();
   const call = useCall();
   const { state, card } = call;
@@ -81,10 +92,13 @@ function Live({ time, children }: { time: CallTime; children: (live: LiveView) =
   const they = useTalking("them");
   const me = useTalking("me");
   const late = useCatchingUp(store, call);
-  const moment = state ? MOMENTS[state.state] : "before";
+  const moment = reads?.moment ?? (state ? MOMENTS[state.state] : "before");
+  const time = reads?.time ?? ofCall;
   const id = store.callId();
   const whose = useWhose(id, state?.file_id ?? undefined);
-  const send = useMemo(() => (id === undefined ? null : sender(id)), [id]);
+  // Of a call that keeps nothing no word goes out, so nothing answers a command.
+  const mute = id === undefined || reads !== null;
+  const send = useMemo(() => (mute ? null : sender(id)), [id, mute]);
   const said = useSyncExternalStore(store.subscribeLines, store.said);
   const strip = useMemo(() => ({ actions: stripActions(state, send, said), onLevel: levelOf(state, send) }), [state, send, said]);
   // Another time only when the shown one was wrong by a second: between two of them it goes on by the steady clock.
@@ -98,9 +112,9 @@ function Live({ time, children }: { time: CallTime; children: (live: LiveView) =
     them: state?.sides.them.name ?? "",
     app: state?.app,
     captionLang: state?.sides.me.lang,
-    captionsOn: state !== undefined && state.captions !== "off",
+    captionsOn: reads !== null || (state !== undefined && state.captions !== "off"),
     talking: they ? "them" : me ? "me" : null,
-    catchingUp: late || (moment === "live" && state?.captions === "reconnecting"),
+    catchingUp: reads ? reads.back : late || (moment === "live" && state?.captions === "reconnecting"),
     lineStart: (id) => store.line(id)?.record.start_ms,
   })}</AgainProvider>;
 }

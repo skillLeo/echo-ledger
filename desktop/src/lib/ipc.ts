@@ -2400,8 +2400,9 @@ export interface AskPayload {
 }
 
 export interface NavigatePayload {
-  /** "coach": the assistant's page (the menus' Call Assistant and Practice an Interview…, section "practice"). */
-  view: "library" | "record" | "settings" | "coach";
+  /** "coach": the assistant's page (the menus' Call Assistant and Practice an Interview…, section "practice"). "project": the page of the
+   *  person or project `section`. */
+  view: "library" | "record" | "settings" | "coach" | "project";
   pendingId: string | null;
   rename: boolean;
   /** A recording to open (an OS notification was clicked, B18). */
@@ -2613,6 +2614,8 @@ export interface ReadOnlyFacts {
   /** When the person pressed that everybody said yes (Unix time in ms). */
   yesAt: number | null;
   elapsedMs: number;
+  /** It can be chosen: the switch is on for this person. */
+  offered: boolean;
 }
 
 /** read_only/app.rs `Does`. */
@@ -3625,6 +3628,12 @@ export const api = {
   madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
   /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
   madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
+  /** "Open the full file": the main window comes to the front with that person or project. */
+  madadOpenFile: (file: string) => invoke<void>("madad_open_file", { file }),
+  /** Which voices of the call that runs are switched off: recorded, and neither written nor checked. With a `voice` that one goes off or on first. */
+  madadVoice: (voice: "me" | "them" | null, off: boolean) => invoke<{ me: boolean; them: boolean }>("madad_voice", { voice, off }),
+  /** The captions of the call that runs, on or off. The recording goes on either way. */
+  madadCaptions: (on: boolean) => invoke<void>("madad_captions", { on }),
   /** The person's own files, by name only. */
   madadPeople: () => invoke<{ id: string; name: string; kind: string | null }[]>("madad_people"),
   /** "Add new" in that list. `validation_failed`: there is one with this name already. */

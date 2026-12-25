@@ -1,6 +1,7 @@
 // The side panel in the real window: its three tabs, the proof that a card opens, and the read back, all from what the core has said of the
 // call. What nobody has said yet keeps the panel's own quiet sentence.
 import { useState, type ReactNode } from "react";
+import { api } from "../../lib/ipc";
 import type { CallChoices } from "../adjust/choices";
 import { useAgreed, type AgreedPage } from "../agreed";
 import type { FrameViewProps } from "../frame/FrameView";
@@ -8,7 +9,7 @@ import type { PrivacyKind } from "../frame/privacy";
 import type { Proof, Why } from "../store/events";
 import { useLineStore } from "../store/hooks";
 import type { CallView } from "../store/lineStore";
-import { usedUp, usedUpWords } from "../strip";
+import { usedUp, usedUpWords, whyNoAsk } from "../strip";
 import type { Send } from "../strip/live";
 import { word, type WindowLang } from "../words";
 import { AskPanel } from "./AskPanel";
@@ -74,8 +75,8 @@ export function useSidePanel({ lang, digits, assistant, call, them, live, privac
   const name = them || word("before.they", lang);
   const panel = (tab: Parameters<FrameViewProps["panel"]>[0]): ReactNode => {
     if (!call.state) return null;
-    if (tab === "file") return <FilePanel lang={lang} digits={digits} assistant={assistant} name={name} live={live} pack={call.state.pack} items={call.agreed?.items} privacy={privacy} onOpenFile={null} />;
-    if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={draft.of === of ? draft.text : ""} onText={(text) => setDraft({ of, text })} onAsk={ask} why={call.state && used ? usedUpWords(call.state, lang) : undefined} onHear={play} onOpen={open} />;
+    if (tab === "file") return <FilePanel lang={lang} digits={digits} assistant={assistant} name={name} live={live} pack={call.state.pack} items={call.agreed?.items} privacy={privacy} onOpenFile={file_id ? () => void api.madadOpenFile(file_id).catch(() => undefined) : null} />;
+    if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={draft.of === of ? draft.text : ""} onText={(text) => setDraft({ of, text })} onAsk={ask} why={used ? usedUpWords(call.state, lang) : word(whyNoAsk(call.state), lang)} onHear={play} onOpen={open} />;
     if (tab === "agreed") return deal.tab;
     return null;
   };

@@ -4,26 +4,40 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, listenTo, type ReadOnlyDoes, type ReadOnlyFacts } from "../../lib/ipc";
 import type { CallTime } from "../frame/clock";
 
-export interface ReadOnlyCore {
-  facts: ReadOnlyFacts | null;
+/** The call that is read only now, from the choice to its end. */
+export interface ReadsNow {
+  moment: Exclude<ReadOnlyFacts["moment"], "off">;
   /** How long both sides were heard. */
   time: CallTime;
-  choose: () => void;
+  /** The captions connect again. */
+  back: boolean;
+}
+
+/** Each press fails when the core refuses it, and says why. */
+type Press = () => Promise<void>;
+
+export interface ReadOnlyCore {
+  facts: ReadOnlyFacts | null;
+  /** Null: no call is read only. */
+  now: ReadsNow | null;
+  choose: Press;
   /** Everybody said yes to the question that stands in the window. */
-  yes: () => void;
-  no: () => void;
-  askAgain: () => void;
-  pause: () => void;
-  goOn: () => void;
-  end: () => void;
+  yes: Press;
+  no: Press;
+  askAgain: Press;
+  pause: Press;
+  goOn: Press;
+  end: Press;
   /** Somebody pressed Record: the call stays read only, … */
-  keepReading: () => void;
+  keepReading: Press;
   /** … or it ends and everybody is asked for the recording. */
-  stopAndRecord: () => void;
+  stopAndRecord: Press;
 }
 
 const quiet = () => undefined;
-const NOT_YET: CallTime = { ms: 0, running: false };
+
+const nowOf = ({ moment, elapsedMs, back }: ReadOnlyFacts): ReadsNow | null =>
+  moment === "off" ? null : { moment, time: { ms: elapsedMs, running: moment === "live" }, back };
 
 export function useReadOnly(): ReadOnlyCore {
   const [facts, setFacts] = useState<ReadOnlyFacts | null>(null);
@@ -32,13 +46,12 @@ export function useReadOnly(): ReadOnlyCore {
   const newest = useRef(0);
   const isOpen = useRef(true);
 
-  const ask = useCallback((does: ReadOnlyDoes, run?: number) => {
+  const ask = useCallback(async (does: ReadOnlyDoes, run?: number): Promise<void> => {
     const mine = ++newest.current;
-    api.readOnly(does, run).then((now) => {
-      if (!isOpen.current) return;
-      if (mine === newest.current) setFacts(now);
-      else ask("look");
-    }, quiet);
+    const now = await api.readOnly(does, run);
+    if (!isOpen.current) return;
+    if (mine === newest.current) setFacts(now);
+    else ask("look").catch(quiet);
   }, []);
 
   useEffect(() => {
@@ -50,7 +63,7 @@ export function useReadOnly(): ReadOnlyCore {
       setFacts(now);
     });
     // Asked only once it listens, so no news in between is lost.
-    const look = () => { if (alive) ask("look"); };
+    const look = () => { if (alive) ask("look").catch(quiet); };
     listening.then(look, look);
     return () => {
       alive = isOpen.current = false;
@@ -60,10 +73,10 @@ export function useReadOnly(): ReadOnlyCore {
 
   return useMemo(() => ({
     facts,
-    time: facts ? { ms: facts.elapsedMs, running: facts.moment === "live" } : NOT_YET,
+    now: facts && nowOf(facts),
     choose: () => ask("choose"),
     // With the number of the question the person saw: a yes to an earlier one starts nothing.
-    yes: () => { if (facts) ask("yes", facts.run); },
+    yes: async () => { if (facts) await ask("yes", facts.run); },
     no: () => ask("no"),
     askAgain: () => ask("ask_again"),
     pause: () => ask("pause"),

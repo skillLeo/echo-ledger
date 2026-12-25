@@ -125,7 +125,16 @@ impl Hand {
             let agreed = lock(&self.agreed);
             (agreed.step.refused(), agreed.at_ms)
         };
-        lock(&self.shown).facts(Instant::now(), refused, at_ms)
+        let offered = crate::ui_flags::cached(&self.state()).is_on(FLAG);
+        lock(&self.shown).facts(Instant::now(), refused, at_ms, offered)
+    }
+
+    /// What was said of the last call goes.
+    fn forget(&self) {
+        let was = lock(&self.shown).forget();
+        if was {
+            self.tell();
+        }
     }
 
     fn tell(&self) {
@@ -420,7 +429,10 @@ pub fn now(app: &AppHandle) -> Option<Read> {
 pub fn may_record(app: &AppHandle) -> bool {
     let Some(runner) = runner(app) else { return true };
     match runner.act(|rules| (rules.record(crate::start_log::current()), Vec::new())) {
-        Record::Go => true,
+        Record::Go => {
+            runner.hands().forget();
+            true
+        }
         Record::StayQuiet => false,
         Record::AskFirst => {
             let hand = runner.hands();
@@ -440,10 +452,21 @@ pub fn end(app: &AppHandle) {
     }
 }
 
-/// Follows the switch: turned off for this person, a call that is read ends.
+/// The call window is gone: nobody reads any more, and a window that is opened later says nothing of this call.
+pub fn window_gone(app: &AppHandle) {
+    end(app);
+    if let Some(hand) = hand(app) {
+        hand.forget();
+    }
+}
+
+/// Follows the switch: turned off for this person, a call that is read ends. The window offers it, or no more.
 pub fn follow_flag(app: &AppHandle, on: bool) {
     if !on {
         end(app);
+    }
+    if let Some(hand) = hand(app) {
+        hand.tell();
     }
 }
 
