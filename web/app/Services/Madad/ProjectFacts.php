@@ -41,6 +41,10 @@ use LogicException;
  * It gives plain rows, not models, so no caller can walk from a row to another one. Ids passed in must be of this
  * project; others are refused. The person's rules have their own methods: no list of facts ever holds one.
  *
+ * Two calls of a project may be read at the same moment. What they save is put in order under a lock, and when they clash
+ * the database asks to start again: a caller that saves in a transaction of its own gives it attempts too
+ * (`DB::transaction($save, 3)`).
+ *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, confirmed_at: ?Carbon, asked_at: ?Carbon}
  * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string}
@@ -57,6 +61,9 @@ final class ProjectFacts
 
     /** How a rule limits: "not below", "not above", "never". */
     public const RULE_OPS = ClientRule::OPS;
+
+    /** How often what is saved here starts again after a clash with another call read at the same moment. */
+    private const ATTEMPTS = 3;
 
     private function __construct(
         private readonly string $projectId,
@@ -116,10 +123,10 @@ final class ProjectFacts
         try {
             return $there->clone()->value('id') ?? DB::transaction(fn (): string => ClientTopic::query()->create([
                 ...$this->keys(), 'slug' => $slug, 'kind' => $kind, 'names' => $names, 'words' => $words, 'made_by' => $madeBy,
-            ])->id);
+            ])->id, self::ATTEMPTS);
         } catch (UniqueConstraintViolationException) {
-            // Two calls of the project were read at the same moment. With a lock, or a caller's transaction still sees the
-            // table as it was when it began.
+            // Two calls of the project were read at the same moment. A plain read in a caller's transaction would still not
+            // see the other one's topic; one with a lock does, or starts that transaction again.
             return $there->sharedLock()->firstOrFail(['id'])->id;
         }
     }
@@ -195,7 +202,7 @@ final class ProjectFacts
                 $this->settle($new);
 
                 return $new->id;
-            });
+            }, self::ATTEMPTS);
         } catch (UniqueConstraintViolationException) {
             return null;
         }
@@ -212,7 +219,7 @@ final class ProjectFacts
             $fact = $this->one(ClientFact::class, $factId, lock: true);
             $fact->update(['verdict' => 'right', 'confirmed_at' => now(), ...($fact->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
             $this->settle($fact);
-        });
+        }, self::ATTEMPTS);
     }
 
     /**
