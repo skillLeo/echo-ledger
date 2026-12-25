@@ -100,7 +100,7 @@ html[dir='rtl'] .fi-body .filepond--root :is(.filepond--file-status-main, .filep
 
 /* A line that needs you ("6 days left in your free Pro trial · See plans") takes a second line on a phone; in Urdu the
    two lines stand as far apart as Nastaliq needs, or the dots of one lie on the letters of the next. */
-@media (max-width: 640px) {
+@media (max-width: 720px) {
     html[lang='ur'] .fi-body .fi-sc .el-waiting-chip-label {
         line-height: var(--el-text-urdu-caption-line);
     }
