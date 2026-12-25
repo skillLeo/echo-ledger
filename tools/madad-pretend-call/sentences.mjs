@@ -117,11 +117,12 @@ export const keysOf = (words) => [...words.matchAll(/\{(\w+)\}/g)].map(([, key])
 export const the = (...keys) => SENTENCES.find(({ en }) => keysOf(en).sort().join() === [...keys].sort().join());
 
 /** What only one moment of a call needs. AGAIN: somebody was asked and says a fact again, {fact} is its place. */
-export const [AGAIN, YES, YES_BUT, READ_BACK, BROKEN_OFF, NOISE] = inThree([
+export const [AGAIN, YES, YES_BUT, READ_PRICE, READ_DAYS, BROKEN_OFF, NOISE] = inThree([
   ['I said {fact}.', 'قلت {fact}.', 'میں نے کہا {fact}۔'],
   ['{yes}.', '{yes}.', '{yes}۔'],
   ['{but} I have to ask my partner first.', '{but} يجب أن أسأل شريكي أولًا.', '{but} پہلے مجھے اپنے ساتھی سے پوچھنا ہے۔'],
   ['So {amount} for the shelves, with delivery. Is that right?', 'إذن {amount} للرفوف مع التوصيل. هل هذا صحيح؟', 'تو شیلفوں کے لیے {amount}، ڈیلیوری کے ساتھ۔ کیا یہ درست ہے؟'],
+  ['And the work takes {duration}. Is that right?', 'والعمل يستغرق {duration}. هل هذا صحيح؟', 'اور کام میں {duration} لگیں گے۔ کیا یہ درست ہے؟'],
   ['The next delivery is {count} for', 'الشحنة القادمة {count} بسعر', 'اگلی ڈیلیوری {count} کی ہے، قیمت'],
   ['Hm, hm', 'هم، هم', 'ہم، ہم'],
 ]);

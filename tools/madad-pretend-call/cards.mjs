@@ -2,12 +2,14 @@
 // when they have to go, and how a deal is made. `refuse(rule, text)` is called for everything that breaks a rule.
 
 import { isDeepStrictEqual } from 'node:util';
-import { datesOf, isTheDay } from './dates.mjs';
+import { datesOf, isTheDay, isWeekend, weekOf } from './dates.mjs';
 import { same } from './line.mjs';
-import { numbersIn } from './numbers.mjs';
+import { countSaid, isNumber, numbersIn } from './numbers.mjs';
 
-/** The states of a deal in which a yes counts. */
+/** The states of a deal in which its points are being read back. */
 const READ_BACK = ['reading_back', 'waiting_them', 'waiting_me'];
+/** "What did I miss?" looks back so far. */
+const MISSED_MS = 60_000;
 
 /** Whether two values on cards and in the deal are the same: words such as "Separate price", or a value as in a fact. */
 const sameValue = (a, b) => (a.kind === 'text' || b.kind === 'text' ? isDeepStrictEqual(a, b) : same(a, b) && a.per === b.per);
@@ -18,9 +20,10 @@ export class Cards {
   card = null;
   sentence = null;
   deal = { state: 'none', items: [] };
-  /** The person or project of the last call.state, and where both sides are. */
+  /** What the last call.state says: the person or project, where both sides are, and whether ear 2 can be asked. */
   file = undefined;
   sides = {};
+  checks = 'on';
   #cards = new Set();
   #sentences = new Map();
   #secrets = [];
@@ -41,6 +44,7 @@ export class Cards {
     const line = why && this.#use(where, why, check === 7);
     for (const entry of proof ?? []) this.#prove(where, entry);
     if (line) this.#fitsItsLine(where, card, line, wall);
+    if (check === 4) this.#fitsItsWeek(where, card);
     if (check === 1 && vars) {
       const item = this.deal.items.find((one) => (card.topic ? one.topic.id === card.topic.id : one.deal && sameValue(one.deal.value, vars.agreed)));
       if (!item?.deal || !sameValue(item.deal.value, vars.agreed)) this.refuse('card', `${where}: agreed is not the deal of its topic in the last agreed.changed`);
@@ -78,24 +82,64 @@ export class Cards {
     if (days.length > 0 && !days.includes(vars.date)) this.refuse('card', `${where}: its proof from the calendar is about another day`);
   }
 
+  /**
+   * The week on the card is the one of its date, and a day is off when one of the two sides does not work on it. The better
+   * day is good for both. Our user may choose another one, and only from this week.
+   */
+  #fitsItsWeek(where, { id, vars }) {
+    if (!vars) return;
+    const { date, country, reason, better, days } = vars;
+    const off = (day) => day === date || Object.values(this.sides).some((side) => isWeekend(day, side.country));
+    if (reason === 'weekend' && isWeekend(date, country) === false) this.refuse('card', `${where} says weekend, and its date is none there`);
+    if (days && !isDeepStrictEqual(days.map((day) => day.date), weekOf(date))) this.refuse('card', `${where}: its week is not the one of its date, Monday to Sunday`);
+    const free = (days ?? []).findIndex((day) => !day.off && off(day.date));
+    if (free >= 0) this.refuse('card', `${where}: day ${free + 1} of its week is not off, and one of the sides does not work on it`);
+    if (!better) return;
+    const chosen = days?.find((day) => day.date === better);
+    const before = this.card?.id === id ? this.card.vars : undefined;
+    if (chosen?.off || off(better)) this.refuse('card', `${where}: its better day is off`);
+    else if (!chosen && before && before.better !== better) this.refuse('card', `${where} comes again with a better day that is not in its week`);
+  }
+
   /** check.gone */
   close({ card_id }) {
     if (this.card?.id !== card_id) this.refuse('one-card', `check.gone names ${card_id}, ${this.card?.id ?? 'no card'} is open`);
     this.card = null;
   }
 
-  /** say.text */
-  say(sentence) {
-    const { id, purpose, card_id, file_id, why, text, meaning, note } = sentence;
+  /** say.text, at this place of the recording. */
+  say(sentence, at_ms) {
+    const { id, purpose, card_id, file_id, why, text, meaning, note, points = [] } = sentence;
     const where = `sentence ${id}`;
     const known = this.#sentences.get(id);
     if (known && !isDeepStrictEqual(known, sentence)) this.refuse('say', `${where} came before with another content`);
     if (card_id && !this.#cards.has(card_id)) this.refuse('say', `${where} belongs to ${card_id}, which never came`);
     this.#fits(where, file_id);
-    this.#use(where, why, purpose === 'reply');
-    for (const words of [text, meaning?.text, note?.text]) if (words && this.#tellsSecret(words)) this.refuse('private', `${where} holds something from a rule of our user`);
+    if (purpose === 'missed') this.#lookBack(where, sentence, at_ms);
+    else this.#use(where, why, purpose === 'reply');
+    for (const words of [text, meaning?.text, note?.text, ...points.map((point) => point.text)]) {
+      if (words && this.#tellsSecret(words)) this.refuse('private', `${where} holds something from a rule of our user`);
+    }
     this.sentence = sentence;
     this.#sentences.set(id, sentence);
+  }
+
+  /** "What did I miss?": each point stands on a line of the last minute, the oldest first, and `why` names the newest. */
+  #lookBack(where, { why, points }, at_ms) {
+    let before = { start_ms: 0 };
+    for (const { line_id, text } of points) {
+      const line = this.#use(where, { line_id }, false);
+      if (!line) continue;
+      const ago = at_ms - line.end_ms;
+      if (ago > MISSED_MS) this.refuse('missed', `${where} has a point from ${line_id}, which ended ${ago} ms ago`);
+      if (line.start_ms < before.start_ms) this.refuse('missed', `${where} has a point from ${line_id} after one from ${before.id}, which was said later`);
+      const open = line.facts.filter(({ state }) => state !== 'clear');
+      const said = open.find(({ kind, readings }) => countSaid(readings.map((one) => ({ kind, ...one })).filter(isNumber), text) > 0);
+      if (said) this.refuse('used', `${where} says a value of ${said.id}, which is ${said.state}`);
+      before = line;
+    }
+    const newest = points.at(-1).line_id;
+    if (why.line_id !== newest) this.refuse('missed', `${where} has the why ${why.line_id}, its newest point is from ${newest}`);
   }
 
   /** say.gone */
@@ -108,7 +152,9 @@ export class Cards {
   agree(deal) {
     const { state, items, file_id } = deal;
     this.#fits('the deal', file_id);
-    if (state === 'agreed' && ![...READ_BACK, 'agreed'].includes(this.deal.state)) this.refuse('agreed', `the deal goes from ${this.deal.state} to agreed without a read back`);
+    const { state: before } = this.deal;
+    if (state === 'waiting_me') this.refuse('agreed', 'the deal is waiting_me, which nobody sends yet');
+    if (state === 'agreed' && !['waiting_them', 'agreed'].includes(before)) this.refuse('agreed', `the deal goes from ${before} to agreed, and nobody waited for their yes`);
     for (const item of items) this.#agreeItem(item, state);
     this.deal = deal;
   }
@@ -134,9 +180,18 @@ export class Cards {
     }
     if (!readBack || !isDeepStrictEqual(old.offer.value, deal.value)) this.refuse('agreed', `item ${id}: this deal was not read back`);
     if (version !== (old?.version ?? 0) + 1) this.refuse('agreed', `item ${id} has version ${version} after ${old?.version ?? 0}`);
-    const yes = lines.some(({ side, echo, facts }) => side === 'them' && !echo && facts.some((fact) => fact.kind === 'yesno' && fact.value === 'yes' && fact.ears >= 2));
-    if (!yes) this.refuse('agreed', `item ${id}: its proof holds no yes of the other side that two ears heard`);
-    if (!lines.some(({ side }) => side === 'me') && !deal.proof.some(({ kind }) => kind === 'user')) this.refuse('agreed', `item ${id}: its proof holds no yes of our user`);
+    // Their yes is a line that two ears heard. Our user may say it by hand only while ear 2 is off.
+    const saysYes = ({ kind, value, ears }) => kind === 'yesno' && value === 'yes' && ears >= 2;
+    const heard = lines.some(({ side, echo, facts }) => side === 'them' && !echo && facts.some(saysYes));
+    const told = (whose) => deal.proof.some(({ kind, said_by = 'me' }) => kind === 'user' && said_by === whose);
+    const wrong =
+      !told('them') ? (heard ? null : 'its proof holds no yes of the other side that two ears heard')
+      : heard ? 'their yes by hand stands beside one that two ears heard'
+      : this.checks === 'on' ? 'their yes was given by hand while ear 2 is on'
+      : this.deal.state !== 'waiting_them' ? `their yes was given by hand while the deal is ${this.deal.state}`
+      : null;
+    if (wrong) this.refuse('agreed', `item ${id}: ${wrong}`);
+    if (!lines.some(({ side }) => side === 'me') && !told('me')) this.refuse('agreed', `item ${id}: its proof holds no yes of our user`);
     const said = lines.some(({ facts }) => facts.some((fact) => fact.kind === deal.value.kind && same(fact, deal.value)));
     if (!said && deal.value.kind !== 'text') this.refuse('agreed', `item ${id}: its proof holds no line with its value`);
   }
@@ -156,9 +211,10 @@ export class Cards {
    * new record, or null when the line goes. What stands on them has to be gone already.
    */
   before(line, changed, next) {
-    const touched = ({ line_id, fact_id, quote }) => {
+    const touched = ({ line_id, fact_id, quote, point }) => {
       if (line_id !== line.id) return false;
-      if (!next || changed.some((fact) => fact.id === fact_id)) return true;
+      // A point says the whole line in other words, so any clear fact of it may stand there.
+      if (!next || changed.some(({ id, state }) => id === fact_id || (point && state === 'clear'))) return true;
       if (fact_id) return false;
       const from = quote ? line.shown.text.indexOf(quote) : 0;
       if (quote && changed.some(({ in_shown: [start, end] }) => start < from + quote.length && from < end)) return true;
@@ -166,7 +222,7 @@ export class Cards {
     };
     for (const [what, message, reasons] of [
       [`card ${this.card?.id}`, 'check.gone', this.card ? [this.card.why ?? {}, ...ofThisCall(this.card.proof)] : []],
-      [`sentence ${this.sentence?.id}`, 'say.gone', this.sentence ? [this.sentence.why] : []],
+      [`sentence ${this.sentence?.id}`, 'say.gone', this.sentence ? [this.sentence.why, ...(this.sentence.points ?? []).map(({ line_id }) => ({ line_id, point: true }))] : []],
       ...this.deal.items.map(({ id, deal, offer }) => [`item ${id}`, 'agreed.changed', [...ofThisCall(deal?.proof), ...ofThisCall(offer?.proof)]]),
     ]) {
       if (reasons.some(touched)) this.refuse('withdrawn', `${what} stands on ${line.id}, which changes now: ${message} has to come first`);
