@@ -3002,6 +3002,11 @@ span.el-projects__fold { cursor: default; }
 .el-nav-item--row .el-icon > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .el-nav-item--row[aria-current="page"] { background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font-weight: var(--el-text-body-weight); box-shadow: none; }
 .el-nav-item--row .el-nav-item__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In Urdu the label clips as a row's title does and takes the same room for its ink (D-262). */
+:lang(ur) .el-nav-item--row .el-nav-item__label {
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+}
 /* A row with a line under its name (Settings' Storage: what is used, how long recordings are kept). */
 .el-nav-item--two-lines { padding-block: var(--el-space-4); }
 .el-nav-item__text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
@@ -3295,6 +3300,12 @@ span.el-rec__label { pointer-events: none; }
 .el-rec-state > span[dir] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el-rec-state--danger { color: var(--el-role-danger-default); }
 .el-rec-state .el-icon { flex: none; }
+/* In Urdu a recording's name, its second line and a label's name clip as a row's title does and take the same room for
+   their ink (D-262), 16 px above: "تفصیلی" had lost its two dots. */
+:lang(ur) :is(.el-rec__title, .el-rec__meta, .el-rec__label-name, .el-rec-state > span[dir]) {
+  padding: var(--el-space-16) var(--el-space-8) var(--el-space-4);
+  margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+}
 /* Numbers in the list, its tabs and its title use the app's font with tabular figures, never the monospace one (UX-05,
    UX-06); they still read left to right in right-to-left text. */
 .el-lib-list .el-num, .el-lib-row2 .el-num, .el-lib-toolbar__count.el-num {
@@ -3726,6 +3737,10 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-panel__head { flex: none; display: flex; align-items: center; gap: var(--el-space-4); block-size: var(--el-desktop-titlerow-height); box-sizing: border-box; padding: 0 var(--el-space-8) 0 var(--el-space-16); }
 .el-panel__title { flex: 1; margin: 0; font-size: var(--el-text-title-m-size); font-weight: var(--el-text-body-strong-weight); }
 .el-panel__body { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; padding: 0 var(--el-space-8) var(--el-space-8); display: flex; flex-direction: column; gap: var(--el-space-8); }
+/* Urdu: the panel's name at the title-s size, as the panel's Latin name is smaller than a page's, so it fits the head's
+   48 px; and the first row's letters rise over it, so the list's own box begins 8 px higher without moving the rows. */
+:lang(ur) .el-panel__title { font-size: var(--el-text-urdu-title-s-size); line-height: var(--el-text-urdu-title-s-line); }
+:lang(ur) .el-panel__body { padding-block-start: var(--el-space-8); margin-block-start: calc(-1 * var(--el-space-8)); }
 .el-panel__foot { flex: none; display: flex; flex-direction: column; gap: var(--el-space-2); padding: var(--el-space-4) var(--el-space-8) var(--el-space-8); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-panel__search { margin-inline: var(--el-space-4); }
 .el-panel__none { margin: var(--el-space-4) var(--el-space-8); }
@@ -3932,6 +3947,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-panel-status__words { display: flex; align-items: baseline; min-inline-size: 0; }
 .el-panel-status__words .el-panel-status__sep { white-space: pre; }
 .el-panel-status__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:lang(ur) .el-panel-status__text { padding: var(--el-space-4) var(--el-space-2); margin: calc(-1 * var(--el-space-4)) calc(-1 * var(--el-space-2)); }
 .el-panel-status .el-num { font: inherit; font-variant-numeric: tabular-nums; }
 .el-panel-status__mark { display: inline-flex; flex: none; }
 .el-panel-status--ok .el-panel-status__mark { color: var(--el-role-success-default); }
@@ -3995,6 +4011,12 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 }
 .el-pv2-row__main { flex: 1; }
 .el-pv2-row__name, .el-pv2-rec__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+/* In Urdu the names clip as a row's title does and take the same room for their ink (D-262). 16 px above: in the
+   engine of Windows "تمام پروجیکٹس" rises 13 px over its line of 20 px, and its dots were cut off. */
+:lang(ur) :is(.el-pv2-row__name, .el-pv2-rec__title, .el-pv2-tile__name, .el-pv2-tile__context, .el-pv2-tile__description, .el-pv2-tile__line) {
+  padding: var(--el-space-16) var(--el-space-8) var(--el-space-4);
+  margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+}
 .el-pv2-row__more, .el-pv2-row__fold {
   all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
   inline-size: var(--el-space-24); block-size: var(--el-space-24); border-radius: var(--el-radius-sm); cursor: pointer; color: var(--el-role-text-secondary);
