@@ -77,6 +77,7 @@ show. Follow it from top to bottom. It takes about **1½ to 2 hours**.
 | ☐ | 32 | Share your screen in Meet (or Zoom). | The captions, the pill and the review card cannot be seen in the shared view. | W-09, V-D15 |
 | ☐ | 33 | Press **Ctrl+Shift+B**, then click **Mark** on the pill and pick "Budget". | "Bookmarked m:ss" shows under the pill with the tag presets and Undo. | C-D2 |
 | ☐ | 34 | Click **Pause**, wait 30 seconds, click **Resume**. | The timer freezes and the dot turns amber while paused. Captions stop. Recording continues after Resume. | V-D8, C-D4 |
+| ☐ | 34a | While the computer is busy (a large file copies): say "one", click **Pause**, click **Resume** the moment it appears, say "two". Do it five times, then stop and listen. | Every "one" and every "two" is in the recording. | C-D4 |
 | ☐ | 35 | Ask the other side to stay silent for 30 seconds. | The pill says "Not hearing the other side for 30 s". It goes away when they speak. | C-D8 |
 | ☐ | 36 | Press **Ctrl+Alt+Shift+C**, then paste into Notepad. | The last 2 minutes of captions, labelled Me and Client. | W-13 |
 | ☐ | 37 | Click **Stop**. | With **After a call: Keep automatically** (the default since v1.5), a small "Saved · <title> · m:ss · Undo" toast shows near the tray for 6 s without taking the focus. With **Ask me**, a small chip with the title, ✓ and ✕ instead. | V-D12 |
