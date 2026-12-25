@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use madad_checks::without_the_rule;
 use serde_json::{Value, json};
 
 use super::{A_MOMENT, World, james};
@@ -56,10 +57,22 @@ pub struct Played {
 }
 
 impl Played {
-    /// The cards of these checks that the relay sent, in their order, and how each one ended.
+    /// The cards of these checks that the relay sent, in their order, and how each one ended. The file of the story has a rule, and
+    /// the story does not show it: here is what the card says besides.
     pub fn came(&self, checks: RangeInclusive<u64>) -> Vec<Value> {
-        let of = |message: &Value| (message["of"].as_str().unwrap_or_default().to_owned(), message["data"].clone());
+        let of = |message: &Value| {
+            let mut data = message["data"].clone();
+            if let Some(item) = data.get("item").filter(|item| item["private"] == true) {
+                data["item"] = serde_json::to_value(without_the_rule(&serde_json::from_value(item.clone()).expect("a card"))).expect("JSON");
+            }
+            (message["of"].as_str().unwrap_or_default().to_owned(), data)
+        };
         run(self.came.iter().map(of), ["card", "item", "card_gone", "id"], &checks)
+    }
+
+    /// The cards for our user alone, whole.
+    pub fn private(&self) -> Vec<Value> {
+        self.came.iter().filter(|message| message["of"] == "card").map(|message| message["data"]["item"].clone()).filter(|card| card["private"] == true).collect()
     }
 
     /// The same of the story.

@@ -507,7 +507,7 @@ impl Call {
                 self.older_is_over("heard");
             }
             Some(brought) = self.file.next() => {
-                if let Brought::Pack(_, text) = &brought {
+                if let Brought::Pack(_, _, text) = &brought {
                     self.answers.pack(text);
                 }
                 if !self.checks.brought(brought) && self.file.gone() {
@@ -570,6 +570,8 @@ impl Call {
         self.agreed.say_again();
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
         let sentences = (!self.checks.sentences()).then_some("off");
+        let looks = (!self.checks.looks()).then_some("off");
+        let pack = self.checks.file_now();
         self.send(
             Reply::Ready {
                 call: self.record.as_deref(),
@@ -578,6 +580,9 @@ impl Call {
                 sound,
                 piece: self.config.again.enabled,
                 sentences,
+                looks,
+                pack: pack.as_ref().map(|now| now.state),
+                file_id: pack.as_ref().and_then(|now| now.file_id.as_deref()),
             }
             .text(),
         )
@@ -602,6 +607,7 @@ impl Call {
             self.file_changed();
         }
         self.checks.allow(self.claims.allows(Right::Checks));
+        self.checks.file_has_changed(self.claims.pack_v);
         self.agreed.allow(self.claims.allows(Right::Agreed));
         let of_call = self.claims.allows(Right::Checks);
         self.answers.allow(of_call, self.claims.allows(Right::Web));
@@ -720,6 +726,23 @@ impl Call {
             let reply = Reply::Sentences { call, state }.text();
             self.send(reply).await;
         }
+        if self.wire.is_some()
+            && let Some(can_look) = self.checks.looks_changed()
+        {
+            let (call, state) = (self.record.as_deref(), if can_look { "on" } else { "off" });
+            let reply = Reply::Looks { call, state }.text();
+            self.send(reply).await;
+        }
+        if self.wire.is_some()
+            && let Some(now) = self.checks.file_changed()
+        {
+            let reply = Reply::Pack {
+                call: self.record.as_deref(),
+                state: now.state,
+                file_id: now.file_id.as_deref(),
+            };
+            self.send(reply.text()).await;
+        }
         self.go_on_agreeing();
         // Nobody knows yet which record this connection is about.
         if self.named == 0 {
@@ -734,6 +757,11 @@ impl Call {
                 Say::Gone { id, reason } => {
                     away = json!({"id": id, "reason": reason});
                     ("card_gone", &away)
+                }
+                Say::Sentence(say) => ("say", say),
+                Say::SentenceGone { id, reason } => {
+                    away = json!({"id": id, "reason": reason});
+                    ("say_gone", &away)
                 }
             };
             let call = self.record.as_deref();

@@ -2,9 +2,9 @@
 //! that crate and know no network and no clock.
 //!
 //! - [`look`]: the question to a small model about one line, its answer, and what it cost.
-//! - [`say`]: the sentence that our user can say, from a model or from the table, and never one that was not checked.
 //! - [`used`]: what every kind of question may use, asked before it leaves.
 //! - [`pack`]: what is known about the person, from the server.
+//! - [`say`]: the sentence that our user can say, from a model or from the table, and never one that was not checked.
 //! - [`web`]: a question about a public fact, on its way to the web.
 //! - [`run`]: one call, from its lines to its cards.
 //! - [`try_it`]: one sentence that our user typed, on the same way, without a call.

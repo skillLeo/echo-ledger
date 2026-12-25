@@ -54,14 +54,16 @@ impl Call {
     fn hear(&mut self, message: &Value) -> Option<Vec<Value>> {
         let data = &message["data"];
         let card = || data["card_id"].as_str();
-        let mut question = None;
+        let mut looks = Vec::new();
         // The first line of a story call says only what the file is.
         let Some(kind) = message.get("type") else { return Some(Vec::new()) };
         let out = match kind.as_str()? {
             "call.state" => {
                 let mut out = self.checks.state(&read(data)?, message["at_ms"].as_u64()?);
                 for pack in &self.packs {
-                    out.extend(self.checks.pack(self.checks.pick(), Pack::read(pack).ok()?));
+                    let (again, more) = self.checks.pack(self.checks.pick(), Pack::read(pack).ok()?);
+                    looks.extend(again);
+                    out.extend(more);
                 }
                 out
             }
@@ -82,14 +84,15 @@ impl Call {
             kind if kind.starts_with("line.") || kind.starts_with("fact.") => {
                 let (step, out) = self.checks.line(&read::<Line>(&data["line"])?);
                 if let Step::Look(id) = step {
-                    question = self.checks.question(&id).map(|asked| (id, asked));
+                    looks.push(id);
                 }
                 out
             }
             _ => Vec::new(),
         };
         let mut told: Vec<Value> = out.iter().map(|out: &Out| serde_json::to_value(out).ok()).collect::<Option<_>>()?;
-        if let Some((id, asked)) = question {
+        for id in looks {
+            let Some(asked) = self.checks.question(&id) else { continue };
             let part = |text: String| serde_json::from_str::<Value>(&text).ok();
             told.push(json!({"question": {"id": self.asked.len(), "line_id": id.line_id, "file": part(asked.file())?, "call": part(asked.call())?}}));
             self.asked.push(id);

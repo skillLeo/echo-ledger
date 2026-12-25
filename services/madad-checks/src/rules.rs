@@ -5,7 +5,7 @@
 
 use std::cmp::Ordering;
 
-use madad_record::record::{Card, Fact, Side, Topic as Label, Worth};
+use madad_record::record::{Card, Fact, Proof, Side, Topic as Label, Worth};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -197,6 +197,34 @@ pub fn on_a_web_page(card: Card) -> Card {
         return card;
     }
     Card { id: card.id, check: card.check, level: card.level, title_key: card.title_key, private: true, topic: None, vars: None, proof: None, file_id: None, why: None, since_ms: None }
+}
+
+/// The second line of a rule's card as a card of its own: the number is another one than before, whoever has a rule or not. It is what
+/// a sentence for the other side is made from. `None`: the card has no such line.
+pub fn without_the_rule(card: &Card) -> Option<Card> {
+    let vars = card.vars.as_ref().filter(|_| card.check == 6)?;
+    let (check, title_key) = match (vars.get("agreed"), vars.get("before")) {
+        (Some(agreed), _) if agreed["kind"] == "amount" => (1, "check.price_changed"),
+        (Some(_), _) => (1, "check.deal_changed"),
+        (None, Some(_)) => (2, "check.changed_in_call"),
+        (None, None) => return None,
+    };
+    let of_the_rule = |name: &str| ["op", "limit"].contains(&name);
+    let topic = match vars.get("agreed_for").and_then(|topics| serde_json::from_value::<Vec<Label>>(topics.clone()).ok()).as_deref() {
+        None => card.topic.clone(),
+        Some([one]) => Some(one.clone()),
+        // The sum of two prices is the price of neither.
+        Some(_) => None,
+    };
+    Some(Card {
+        check,
+        title_key: title_key.into(),
+        topic,
+        vars: Some(vars.iter().filter(|(name, _)| !of_the_rule(name)).map(|(name, value)| (name.clone(), value.clone())).collect()),
+        proof: card.proof.as_ref().map(|proof| proof.iter().filter(|proof| !matches!(proof, Proof::Rule { .. })).cloned().collect()),
+        private: false,
+        ..card.clone()
+    })
 }
 
 #[cfg(test)]

@@ -28,6 +28,7 @@ describe("what a card says", () => {
       "4-day-off-expected": ["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."],
       "5-promise": ["A promise is still open", "You promised “The new photos” by Sunday 20 December."],
       "6-your-rule": ["This is against your rule", "Your rule: not below 4,500 SAR."],
+      "6-your-rule-and-the-agreed-price": ["This is against your rule", "Your rule: not below 4,500 SAR."],
       "6-your-rule-never": ["This is against your rule", "Your rule says never: 3 installments."],
       "6-your-rule-on-a-web-page": ["Check your rule", undefined],
       "7-not-sure": ["Not sure I heard this", "One important word was not clear."],
@@ -105,6 +106,22 @@ describe("what a card says", () => {
 
 describe("a private card where others may see it", () => {
   const RULE = /4,?500|4,?000|rule-3|Never sell|not below|against/i;
+
+  it("says on the card of a rule what the number was before, and only there", () => {
+    const both = card("6-your-rule-and-the-agreed-price") as Extract<CheckCard, { check: 6 }>;
+    const note = (c: AnyCard, lang: WindowLang = "en") => plain(noteOf(c, lang));
+    expect(note(both)).toBe("It was 5,000 SAR, now it is 4,000 SAR.");
+    for (const lang of ["ar", "ur"] as const) expect(note(both, lang)).toMatch(/[\u0600-\u06FF].*5,000.*4,000/);
+    const { agreed, difference, ...vars } = both.vars;
+    expect(note({ ...both, vars: { ...vars, before: agreed } })).toBe("It was 5,000 SAR, now it is 4,000 SAR.");
+    expect(note({ ...both, vars })).toBeUndefined();
+    expect(difference).toBeDefined();
+    const { container } = render(<CheckCardView card={both} lang="en" />);
+    expect(plain(container.querySelector(".mdc-note")?.textContent)).toBe("It was 5,000 SAR, now it is 4,000 SAR.");
+    // On a page that others may see nothing of it is left.
+    const cut: HiddenCard = { id: both.id, check: 6, level: "amber", title_key: "check.your_rule", private: true };
+    expect(note(cut)).toBeUndefined();
+  });
 
   it("says Check your rule, and nothing of the rule", () => {
     const whole = card("6-your-rule");
