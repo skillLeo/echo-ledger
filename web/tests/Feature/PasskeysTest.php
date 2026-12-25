@@ -5,8 +5,11 @@ declare(strict_types=1);
 use App\Filament\Auth\EditProfile;
 use App\Models\AuditEvent;
 use App\Models\Passkey;
+use App\Models\User;
 use App\Services\Accounts\WebProof;
 use App\Services\Passkeys;
+use Illuminate\Encryption\Encrypter;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 use Tests\Feature\Support\SoftAuthenticator;
@@ -124,6 +127,24 @@ describe('signing in with a passkey', function () {
         passkeySignIn($this, $this->authenticator)->assertOk();
         auth('web')->logout();
         passkeySignIn($this, $this->authenticator)->assertOk();
+    });
+
+    it('signs in with a passkey added before the app key was changed, and not with another person\'s handle', function () {
+        config(['app.previous_keys' => [(string) config('app.key')], 'app.key' => 'base64:'.base64_encode(Encrypter::generateKey('aes-256-cbc'))]);
+        app()->forgetInstance('encrypter');
+        Crypt::clearResolvedInstance('encrypter');
+
+        passkeySignIn($this, $this->authenticator)->assertOk();
+        expect(auth('web')->id())->toBe($this->admin->id);
+
+        auth('web')->logout();
+        session()->flush();
+        $options = $this->postJson('/passkeys/login/options')->assertOk()->json();
+        $answer = $this->authenticator->get($options);
+        expect($answer['response'])->toHaveKey('userHandle');
+        $answer['response']['userHandle'] = SoftAuthenticator::b64(Passkeys::userHandle(User::factory()->create()));
+        $this->postJson('/passkeys/login', ['credential' => $answer])->assertStatus(422);
+        expect(auth('web')->check())->toBeFalse();
     });
 
     it('takes the answer to the button\'s challenge when the page\'s quiet one came back after it, each once', function () {

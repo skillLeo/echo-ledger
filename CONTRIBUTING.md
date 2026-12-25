@@ -86,6 +86,8 @@ A visible recording indicator is mandatory whenever audio is captured.
   - Server: `php artisan test`, `vendor/bin/pint --test`, `vendor/bin/phpstan analyse`
   - Desktop: `npm run test`, `npm run build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`
   - Android: `./gradlew assembleFullDebug testFullDebugUnitTest testPlayDebugUnitTest ktlintCheck`
+- A push to a working branch does not start the server's whole suite on GitHub. It runs on `v1.1`, `main` and `ci/`
+  branches; start it for any other branch with `gh workflow run web.yml --ref <branch>`.
 - Never commit `.env` files, keystores, signing keys, recordings or real credentials.
 
 ## Local environment notes (Windows)

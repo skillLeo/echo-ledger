@@ -232,7 +232,7 @@ export function RequestCard({ e, request, onOpen, onPay, onReceipt, onCancel, on
   const cards: Record<string, Card> = {
     awaiting_payment: {
       title: `${name} requested`, tag: "Waiting for payment",
-      body: <p>Send {amount ?? "the amount"} to our bank account, then add a screenshot of the receipt.{request.reference_code ? <> Reference <span className="mono" dir="ltr">{request.reference_code}</span>.</> : ""}</p>,
+      body: <p>Send {amount ?? "the amount"} to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.{request.reference_code ? <> Reference <span className="mono" dir="ltr">{request.reference_code}</span>.</> : ""}</p>,
       primary: ["Payment details", onPay], secondary: ["Cancel request", onCancel, true],
     },
     in_review: {
@@ -472,7 +472,7 @@ export function PlanUsagePage({ e, role, workspace, onKey }: { e: Entitlements; 
           onConfirm={() => void cancel()} onClose={() => { setCancelling(null); setCancelError(null); }} />
       )}
       {allowed && (request || above.length > 0) && (
-        <Section title="Payments" footer={<p>Payments are by bank transfer. We switch your plan on after we see the money in our account.</p>}>
+        <Section title="Payments" footer={<p>Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.</p>}>
           {request && stage !== null && (
             <button type="button" className="set-row set-link set-two" {...rowAttrs("plan.history")} onClick={() => status("status")}>
               <span className="set-main">
