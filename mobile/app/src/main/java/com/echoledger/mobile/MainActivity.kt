@@ -561,7 +561,7 @@ class MainActivity : FragmentActivity() {
         }
         // The person's own "Try the new design" or "Switch back to classic" is a screen they open at once.
         val flags = remember(loaded, tab, openItemId, showSetup, showWaiting, sharedNotes, recheck, settings.uiClassic, design) {
-            flagLatch.screenOpened(recording = RecordingService.live.value.active)
+            flagLatch.screenOpened(recording = RecordingService.live.value.active, read = loaded)
         }
         val shellOn = flags.shell
         // v2.1 UX-24: the icon's shortcuts in the app's language, published at each start and again when the language or
