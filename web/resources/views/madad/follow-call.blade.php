@@ -17,6 +17,8 @@
     <title>{{ __('Your call') }} · @brand</title>
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <style>
+        /* The page fills the window; its parts scroll by themselves. */
+        html, body, #madad-call { block-size: 100%; }
         body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
         .el-wait { display: grid; place-content: center; min-height: 100dvh; margin: 0; padding: 1.5rem; box-sizing: border-box; text-align: center; line-height: 1.6; }
     </style>

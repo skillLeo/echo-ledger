@@ -44,6 +44,9 @@ function followData(string $html): array
 {
     expect(preg_match('/id="madad-call" data-page="([^"]*)"/', $html, $m))->toBe(1);
 
+    // The call's page fills its place: without a height here it would be as low as its first two lines.
+    expect($html)->toContain('html, body, #madad-call { block-size: 100%; }');
+
     return json_decode(html_entity_decode($m[1], ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
 }
 
