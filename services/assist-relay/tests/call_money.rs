@@ -68,7 +68,7 @@ fn spent(relay: &Relay) -> u64 {
 fn never_agrees(relay: &Relay) {
     relay.stage.does("mai-2.5", says(300, EIGHT));
     relay.stage.does(
-        "gpt-transcribe",
+        "groq-whisper",
         says(300, "We can deliver 80 pieces in March."),
     );
     relay.stage.judge_says(200, Says::CannotTell);
@@ -313,14 +313,14 @@ async fn a_judge_is_asked_only_when_its_highest_price_fits() {
             "I can pay fifty percent first.",
         );
         relay.stage.does("mai-2.5", says(600, fifty));
-        relay.stage.does("gpt-transcribe", says(700, fifteen));
+        relay.stage.does("groq-whisper", says(700, fifteen));
         relay.stage.judge_says(300, Says::Reading("fifteen"));
         let mut app = App::with(&relay, CALL, with_cents(Some(cents), CALL)).await;
         app.line(fifteen, "en", "").await;
         app.pass(10_000).await;
         assert_eq!(relay.stage.judged().len(), judged, "{cents} cents");
         let who = relay.stage.who();
-        assert!(who.contains(&"gpt-transcribe"), "{cents} cents: {who:?}");
+        assert!(who.contains(&"groq-whisper"), "{cents} cents: {who:?}");
         let (_, last) = app.states().last().expect("a state").clone();
         assert_eq!(last, if judged == 0 { "ask" } else { "clear" });
         assert_eq!(app.told, [], "{cents} cents");
