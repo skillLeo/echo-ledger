@@ -110,7 +110,7 @@ final class AgreedGate
             }
         }
 
-        return AfterYes::isStillYes($lines, $offerAt, $yesAt, $i, $value);
+        return AfterYes::isStillYes($lines, $offerAt, $yesAt, $i, $value, $topicWords);
     }
 
     /**
