@@ -470,9 +470,10 @@ describe("MainApp sidebar and keys", () => {
     expect(help).not.toHaveTextContent(/Account → Preferences|console under Help/);
     expect(help).toHaveTextContent("Change the shortcuts in Settings › Keyboard shortcuts. Answers to common questions are in Settings › Help.");
     expect(help).not.toHaveTextContent(/user guide/i);
-    expect(within(help).getByTestId("capture-help")).toHaveTextContent(runHas("ca_privacy_v2")
+    // The words follow a switch that the core sends a moment after the window is drawn.
+    await waitFor(() => expect(within(help).getByTestId("capture-help")).toHaveTextContent(runHas("ca_privacy_v2")
       ? "In calls and with the Assistant, EchoLedger's windows are private: left out of screenshots, screen shares and recordings. Each has its own Private toggle. For support, send Copy diagnostics"
-      : oldNameNow("EchoLedger's windows show in your screenshots; only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics"));
+      : oldNameNow("EchoLedger's windows show in your screenshots; only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics")));
     expect(within(help).getByText(/Shift\+← \/ Shift\+→/)).toBeInTheDocument();
     fireEvent.click(within(help).getByRole("button", { name: "Help articles" }));
     expect(await screen.findByRole("heading", { name: "Help", level: 1 })).toBeInTheDocument();
