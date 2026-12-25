@@ -19,6 +19,7 @@ pub(crate) struct Seen {
     pub line: Line,
     /// `ar`, `ur`, `ur-Latn` or `en`.
     pub lang: &'static str,
+    /// Without their `text`: it stands in the line already ([`Seen::written`]).
     pub words: Vec<Token>,
     pub sentences: Vec<Sentence>,
     /// The words of each fact, in the order of `line.facts`.
@@ -59,6 +60,9 @@ fn is_word(fact: &Fact) -> bool {
     matches!(fact.kind.as_str(), "word" | "name")
 }
 
+/// What the letters of a short word take beyond their number.
+const LETTERS: usize = 16;
+
 /// Each value, each word and each fact takes room of its own, however short it is.
 fn bytes(line: &Line, words: usize) -> usize {
     let mut line = line.clone();
@@ -70,7 +74,7 @@ fn bytes(line: &Line, words: usize) -> usize {
     // The value of a fact may be any JSON, and there a small number takes as much room as the largest value.
     let any = line.facts.iter().flat_map(|fact| fact.value.iter().chain(fact.also.iter().map(|also| &also.value)));
     let any: usize = any.map(|value| values(&serde_json::to_vec(value).unwrap_or_default()) * size_of::<Value>()).sum();
-    size_of::<Seen>() + json.len() + 3 * line.shown.text.len() + 32 * values(&json) + any + 128 * words + line.facts.len() * size_of::<Fact>()
+    size_of::<Seen>() + json.len() + 2 * line.shown.text.len() + 32 * values(&json) + any + (size_of::<Token>() + LETTERS) * words + line.facts.len() * size_of::<Fact>()
 }
 
 impl Seen {
@@ -78,7 +82,7 @@ impl Seen {
         let text = &line.shown.text;
         let lang = line.lang.as_deref().map_or_else(|| guess_lang(text), language);
         let lang = LANGS.into_iter().find(|known| *known == lang).unwrap_or("en");
-        let words = tokens(text, lang);
+        let mut words = tokens(text, lang);
         let units: Vec<Range<usize>> = {
             // Places count UTF-16 units, words count characters. Nearly every text has only letters that are one of both.
             let is_same = text.chars().all(|c| c.len_utf16() == 1);
@@ -90,13 +94,22 @@ impl Seen {
             let first = units.iter().position(|word| word.end > from).unwrap_or(units.len());
             first..units.iter().rposition(|word| word.start < to).map_or(first, |last| (last + 1).max(first))
         };
+        let mut sentences = sentences(text, &words);
+        // A line stays as long as its call: no letter twice, and no room for what never comes.
+        for word in &mut words {
+            word.text = String::new();
+            word.word.shrink_to_fit();
+            word.gap.shrink_to_fit();
+        }
+        words.shrink_to_fit();
+        sentences.shrink_to_fit();
         let mut line = line.clone();
         (line.translation, line.heard, line.ear2) = (None, None, None);
         line.facts.iter_mut().for_each(|fact| fact.readings.clear());
         Seen {
             bytes: bytes(&line, words.len()),
             lang,
-            sentences: sentences(text, &words),
+            sentences,
             places: line.facts.iter().map(place).collect(),
             hash: hash(&line),
             words,
@@ -108,6 +121,12 @@ impl Seen {
             held_back: Vec::new(),
             cards: 0,
         }
+    }
+
+    /// Its words at this place as they were written, with one space between them.
+    pub fn written(&self, place: &Range<usize>) -> String {
+        let letters = |word: &Token| self.line.shown.text.chars().skip(word.start).take(word.end - word.start).collect::<String>();
+        self.words[place.clone()].iter().map(letters).collect::<Vec<_>>().join(" ")
     }
 
     /// Finished, from one of the two sides, and no loudspeaker.

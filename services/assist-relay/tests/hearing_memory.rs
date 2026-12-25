@@ -26,9 +26,9 @@ use tokio::time::sleep;
 
 /// What the memory may grow by, however long it goes on.
 const MORE: f64 = 1.03;
-/// What the agreement and the checks may keep of one line, in KB: its text is the proof of what was agreed, so it stays until
-/// the call ends. Both have a most of their own (`hearing/agreed.rs`, `checks/say.rs`), far above a call of three hours.
-const A_LINE_KB: f64 = 4.0;
+/// And the bytes one finished line may take for as long as its call goes on: the checks look back at every line of the call
+/// (`madad-checks`, up to 20 MB for one call). A short line takes about 2,400. Its sound, two seconds of it 64,000, has to go.
+const LINE: f64 = 2_600.0;
 /// The memory of this process is measured too: one test at a time.
 static ALONE: Mutex<()> = Mutex::const_new(());
 
@@ -69,14 +69,14 @@ async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes() {
 async fn with_every_part_on_only_the_text_of_the_lines_is_added() {
     let _alone = ALONE.lock().await;
     let (lines, early, late) = three_hours(&ALL).await;
-    let most = early * MORE + f64::from(lines) * A_LINE_KB / 1024.0;
+    let kept = f64::from(lines) * LINE / 1_048_576.0;
     assert!(
-        late <= most,
-        "it grows: {early:.1} to {late:.1} MB with {lines} lines, {most:.1} at most"
+        late <= early * MORE + kept,
+        "it grows: {early:.1} to {late:.1} MB, and its {lines} lines may take {kept:.1}"
     );
 }
 
-/// How many lines a call of three hours had with these rights, and its memory after ten minutes and at its end.
+/// How many lines were finished in a call of three hours with these rights, and its memory after ten minutes and at its end.
 async fn three_hours(rights: &[&str]) -> (u32, f64, f64) {
     const MINUTE: u64 = 60;
     let mut relay = relay();
@@ -85,7 +85,8 @@ async fn three_hours(rights: &[&str]) -> (u32, f64, f64) {
     let mut claims = ticket("user-1", "ws-1", "c-1");
     claims.rights = Some(rights.iter().map(|right| (*right).to_owned()).collect());
     let mut app = relay.live(&claims).await;
-    let (mut asked, mut heard, mut too_old) = (0u32, 0, 0);
+    let (mut asked, mut heard, mut too_old) = (0, 0, 0);
+    let mut lines = 0;
     let mut gone = String::new();
     let (mut early, mut late) = (0.0, 0.0);
     for second in 0..180 * MINUTE {
@@ -100,6 +101,7 @@ async fn three_hours(rights: &[&str]) -> (u32, f64, f64) {
             let id = format!("{side}-{}", second / 10);
             app.finish(&id, now_ms - 3_000, now_ms - 1_000).await;
             asked += 1;
+            lines += 1;
         }
         // A job for an older line, as after a break: in time once, and once when its sound is gone.
         for (at, age) in [(3 * MINUTE, 86), (3 * MINUTE + 20, 95)] {
@@ -150,14 +152,14 @@ async fn three_hours(rights: &[&str]) -> (u32, f64, f64) {
         }
     }
     println!(
-        "one call, {rights:?}: {early:.1} MB after 10 minutes, {late:.1} MB after 3 hours; {asked} lines, {heard} heard again, {too_old} too old"
+        "one call, {rights:?}: {early:.1} MB after 10 minutes, {late:.1} MB after 3 hours; {lines} lines finished, {asked} asked, {heard} heard again, {too_old} too old"
     );
     assert_eq!(
         (heard + too_old, too_old),
         (asked, 18),
         "every line has its answer"
     );
-    (asked, early, late)
+    (lines, early, late)
 }
 
 /// The relay's program.

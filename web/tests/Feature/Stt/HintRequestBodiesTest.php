@@ -29,6 +29,7 @@ uses(InteractsWithDeviceApi::class);
 const NUMBER_WORDS = '/five|thousand|percent|twenty|خمس|عشر|[اآ]لاف|بالم|پانچ|ہزار|لاکھ|paanch|haz[a]+r|baje/iu';
 
 beforeEach(function () {
+    checkNumbers();
     [$this->device] = $this->enroll(platform: 'windows');
     $this->client = Client::factory()->create(['user_id' => $this->device->user_id]);
     foreach (['Budget five thousand', 'twenty percent', 'الميزانية خمستعش ألف', 'خمسة عشر بالمئة', 'بجٹ پانچ ہزار', 'ڈیڑھ لاکھ', 'kiraya paanch hazaar', 'teen baje', 'Khalid Three'] as $term) {
