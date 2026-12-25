@@ -17,7 +17,10 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
+use App\Models\WorkspaceMember;
 use App\Services\AuditLog;
+use App\Services\Deletions\DeletedKinds;
+use App\Services\Deletions\DeletionList;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
@@ -188,6 +191,7 @@ final class Workspaces
             throw new InvalidArgumentException('A workspace needs at least one owner.');
         }
         $workspace->members()->updateExistingPivot($user->getKey(), ['role' => $role->value]);
+        self::noteRole($workspace, $user, $role);
         $this->roles = [];
         // Since v1.8 P6.3: a role that no longer invites takes back what they invited with and nobody used yet.
         if (! $role->manages()) {
@@ -202,9 +206,11 @@ final class Workspaces
      */
     private function revokeInvites(Workspace $workspace, User $user): void
     {
-        $links = WorkspaceInviteLink::query()->where('workspace_id', $workspace->id)->where('created_by', $user->getKey())->whereNull('revoked_at')
-            ->update(['revoked_at' => now()]);
-        $invitations = WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('invited_by', $user->getKey())->whereNull('accepted_at')->delete();
+        // One by one: each is written down as taken back (Deletions\DeletedKinds), also when they may invite again later.
+        $links = WorkspaceInviteLink::query()->where('workspace_id', $workspace->id)->where('created_by', $user->getKey())->whereNull('revoked_at')->get()
+            ->each(static fn (WorkspaceInviteLink $link) => $link->forceFill(['revoked_at' => now()])->save())->count();
+        $invitations = WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('invited_by', $user->getKey())->whereNull('accepted_at')->get()
+            ->each(static fn (WorkspaceInvitation $invitation) => $invitation->delete())->count();
         if ($links + $invitations > 0) {
             app(AuditLog::class)->record('invitation_revoked', null, $workspace, "{$user->email} may no longer invite to {$workspace->name}: "
                 ."{$invitations} pending invitations taken back, {$links} invite links revoked", ['by_user_id' => $user->getKey(), 'invitations' => $invitations, 'links' => $links]);
@@ -221,8 +227,15 @@ final class Workspaces
             throw new InvalidArgumentException('A workspace needs at least one owner.');
         }
         DB::transaction(function () use ($workspace, $user): void {
+            $member = WorkspaceMember::of($workspace->id, (int) $user->getKey());
             $workspace->members()->detach($user->getKey());
             $this->roles = [];
+            if ($member !== null) {
+                DeletionList::note('member', $member);
+            }
+            // The invitation they came with was used; in an older copy of the database it still waits for them.
+            WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('email', $user->email)->get()
+                ->each(static fn (WorkspaceInvitation $invitation) => DeletionList::note('invitation', $invitation));
             // Their devices stop syncing into this workspace at once (tokens go with the device).
             Device::query()->withoutGlobalScopes()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())
                 ->get()->each(function (Device $device): void {
@@ -267,7 +280,9 @@ final class Workspaces
         }
         DB::transaction(function () use ($workspace, $from, $to): void {
             $workspace->members()->updateExistingPivot($to->getKey(), ['role' => WorkspaceRole::Owner->value]);
+            self::noteRole($workspace, $to, WorkspaceRole::Owner);
             $workspace->members()->updateExistingPivot($from->getKey(), ['role' => WorkspaceRole::Admin->value]);
+            self::noteRole($workspace, $from, WorkspaceRole::Admin);
         });
         $this->roles = [];
     }
@@ -289,6 +304,15 @@ final class Workspaces
             throw new InvalidArgumentException('This is your only workspace.');
         }
         $this->removeMember($workspace, $user);
+    }
+
+    /** A role given or taken back, in the list kept for restores: an older copy of the database has the one before. */
+    private static function noteRole(Workspace $workspace, User $user, WorkspaceRole $role): void
+    {
+        $member = WorkspaceMember::of($workspace->id, (int) $user->getKey());
+        if ($member !== null) {
+            DeletionList::note(DeletedKinds::role($role), $member);
+        }
     }
 
     private function ownerCount(Workspace $workspace): int

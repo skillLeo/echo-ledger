@@ -7,6 +7,7 @@ namespace App\Services\Accounts;
 use App\Exceptions\ApiError;
 use App\Models\User;
 use App\Services\AuditLog;
+use App\Services\Deletions\DeletionList;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Screens\ScreenStore;
 use App\Services\Storage\RecordingFiles;
@@ -113,6 +114,7 @@ final class Avatars
         // The next picture's version stays above this one even within the same second (versions are never reused).
         Cache::forever(self::floorKey($user->id), $old);
         $this->files->erase(self::paths($user->id, $old));
+        DeletionList::note('picture', $user);
         $this->audit->record('avatar_removed', $user->id, $user);
 
         return true;

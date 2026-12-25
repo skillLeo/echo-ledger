@@ -29,10 +29,13 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
+use App\Models\WorkspaceMember;
 use App\Services\AiExport\AiExports;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\AuditLog;
 use App\Services\Connector\ConnectedApps;
+use App\Services\Deletions\DeletedKinds;
+use App\Services\Deletions\DeletionList;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Projects\ProjectTree;
 use App\Services\Sharing\RequestLinks;
@@ -268,6 +271,10 @@ final class AccountEraser
             $heir = (clone $others)->orderBy('created_at')->orderBy('user_id')->value('user_id');
             if ($heir !== null) {
                 DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', $heir)->update(['role' => WorkspaceRole::Owner->value]);
+                $member = WorkspaceMember::of($workspace->id, (int) $heir);
+                if ($member !== null) {
+                    DeletionList::note(DeletedKinds::role(WorkspaceRole::Owner), $member);
+                }
                 $this->audit->record('role_changed', (int) $heir, $workspace, "Became an owner of {$workspace->name}: its owner's account was deleted");
             }
         }

@@ -55,6 +55,9 @@ abstract class TestCase extends BaseTestCase
 
         // Console pages link the Vite-built theme (C3); tests never need the built assets.
         $this->withoutVite();
+        // What a test deletes is noted in a list of its own (DeletionList), never in this checkout's storage folder.
+        config(['echoledger.deletions.path' => sys_get_temp_dir().'/el-deletions-'.getmypid()]);
+        $this->forgetDeletions();
         // A test that runs as production goes through TrustHosts, which sets this on Symfony's Request for the whole
         // process: the next test in the same worker must not inherit it.
         Request::setTrustedHosts([]);
@@ -67,6 +70,22 @@ abstract class TestCase extends BaseTestCase
                     app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
                 }
             }
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        $this->forgetDeletions();
+
+        parent::tearDown();
+    }
+
+    private function forgetDeletions(): void
+    {
+        $folder = sys_get_temp_dir().'/el-deletions-'.getmypid();
+        if (is_dir($folder)) {
+            array_map(unlink(...), glob($folder.'/*') ?: []);
+            rmdir($folder);
         }
     }
 

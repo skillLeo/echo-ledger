@@ -16,6 +16,7 @@ use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\ConsoleUploads;
+use App\Services\Deletions\DeletionList;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\RecordingIngestor;
 use App\Services\Storage\RecordingFiles;
@@ -69,7 +70,7 @@ final class RequestSubmissionFiling
                     return;
                 }
                 try {
-                    $upload->kind === 'recording' ? $this->record($submission, $link, $into, $upload, $voice) : $this->store($submission, $into, $upload);
+                    $upload->kind === 'recording' ? $this->record($submission, $link, $into, $upload, $voice) : $this->store($submission, $into, $upload, again: $only !== null);
                 } catch (ApiError) {
                     // The maker's storage cannot hold it now: it stays with the submission.
                 } catch (Throwable $e) {
@@ -79,7 +80,7 @@ final class RequestSubmissionFiling
             // Once only: a message taken out, or changed since (its file deleted from the project), is not filed again.
             if (($only === null || $only === RequestSubmissionView::MESSAGE_PART) && $project !== null && $submission->message_text !== null
                 && $submission->message_file_id === null && $submission->message_removed_at === null && ($since === null || ! $submission->updated_at?->gt($since))) {
-                $this->storeMessage($submission, $into);
+                $this->storeMessage($submission, $into, again: $only !== null);
             }
             app(StorageMeter::class)->refresh($link->user_id);
             // The others are filed; the job runs again for this one.
@@ -134,13 +135,14 @@ final class RequestSubmissionFiling
         app(FinalTranscriptCoordinator::class)->maybeStart($session);
     }
 
-    private function store(RequestSubmission $submission, ?Client $into, RequestUpload $upload): void
+    /** [$again]: its maker had taken it back out of a project; the list of deletions then knows that it is in one again. */
+    private function store(RequestSubmission $submission, ?Client $into, RequestUpload $upload, bool $again): void
     {
         $held = (string) $upload->path;
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile($held, $plain, $upload->sealedFor());
-            $filed = DB::transaction(function () use ($submission, $into, $upload, $plain, $held): bool {
+            $filed = DB::transaction(function () use ($submission, $into, $upload, $again, $plain, $held): bool {
                 $now = self::waiting($submission, $upload, $held);
                 // Moved to no project meanwhile: it stays with the submission.
                 $project = $now === null ? null : $into ?? $this->projectOf($now);
@@ -151,6 +153,9 @@ final class RequestSubmissionFiling
                 $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, (string) $upload->mime, $upload->size_bytes, $submission->user_id, $upload->size_bytes);
                 $file->update(['request_submission_id' => $submission->id]);
                 $upload->update(['client_file_id' => $file->id, 'path' => null]);
+                if ($again) {
+                    DeletionList::note('part_unfiled', $upload, back: true);
+                }
 
                 return true;
             });
@@ -162,14 +167,14 @@ final class RequestSubmissionFiling
         }
     }
 
-    /** The message as a text file named from the sender, holding its plain-text copy. */
-    private function storeMessage(RequestSubmission $submission, ?Client $into): void
+    /** The message as a text file named from the sender, holding its plain-text copy; [$again] as in store(). */
+    private function storeMessage(RequestSubmission $submission, ?Client $into, bool $again): void
     {
         $plain = RecordingFiles::tempPath('request');
         try {
             file_put_contents($plain, (string) $submission->message_text);
             // The file and its mark together, so a run again never makes a second one.
-            DB::transaction(function () use ($submission, $into, $plain): void {
+            DB::transaction(function () use ($submission, $into, $again, $plain): void {
                 // Read again under the lock: taken out, filed or moved to no project a moment ago, it is not filed (again).
                 $now = self::held($submission);
                 $project = $now === null ? null : $into ?? $this->projectOf($now);
@@ -179,6 +184,9 @@ final class RequestSubmissionFiling
                 $file = app(ClientWorkspace::class)->storeFile($project, $plain, self::messageName($submission->sender_name), 'text/plain', (int) filesize($plain), $submission->user_id);
                 $file->update(['request_submission_id' => $submission->id]);
                 $submission->update(['message_file_id' => $file->id]);
+                if ($again) {
+                    DeletionList::note('text_unfiled', $submission, back: true);
+                }
             });
         } catch (ApiError) {
             // No room: the message stays with the submission.

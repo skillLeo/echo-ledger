@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Backup;
 
+use App\Services\Deletions\RestoredCopy;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 
@@ -12,6 +13,9 @@ use RuntimeException;
  * consistent copy without locking the tables; the password goes in the environment, never on the command line, where
  * other users of a shared host could read it); SQLite by copying its file. BACKUP_DB_CONNECTION picks another
  * connection than the default; BACKUP_MYSQLDUMP the program when it is not on the PATH.
+ *
+ * The copy carries a mark the live database does not have (Deletions\RestoredCopy): once it is imported the site stays
+ * closed until what was deleted since was deleted there too.
  */
 class DatabaseDumper
 {
@@ -24,19 +28,37 @@ class DatabaseDumper
             throw new RuntimeException("The database connection {$name} is not configured.");
         }
         $raw = $target.'.raw';
+        $prefix = (string) ($config['prefix'] ?? '');
+        // Before the dump: what is deleted while it runs may still be in the copy.
+        $startedAt = now()->getTimestamp();
+        [$head, $tail] = ['', ''];
         try {
-            match ($config['driver'] ?? null) {
-                'mysql', 'mariadb' => $this->mysql($config, $raw),
-                'sqlite' => $this->sqlite($config, $raw),
-                default => throw new RuntimeException('Backups support MySQL, MariaDB and SQLite, not '.($config['driver'] ?? 'this database').'.'),
-            };
-            self::gzip($raw, $target);
+            switch ($config['driver'] ?? null) {
+                case 'mysql':
+                case 'mariadb':
+                    $this->mysql($config, $raw);
+                    [$head, $tail] = RestoredCopy::sql($startedAt, $this->clock($name), $prefix);
+                    break;
+                case 'sqlite':
+                    $this->sqlite($config, $raw);
+                    RestoredCopy::markFile($raw, $startedAt, $prefix);
+                    break;
+                default:
+                    throw new RuntimeException('Backups support MySQL, MariaDB and SQLite, not '.($config['driver'] ?? 'this database').'.');
+            }
+            self::gzip($raw, $target, $head, $tail);
         } finally {
             @unlink($raw);
         }
         clearstatcache(true, $target);
 
         return (int) filesize($target);
+    }
+
+    /** How the copied database reads a fixed time (RestoredCopy::clock). */
+    protected function clock(string $connection): ?string
+    {
+        return RestoredCopy::clock($connection);
     }
 
     /** @param  array<string, mixed>  $config */
@@ -74,7 +96,7 @@ class DatabaseDumper
         }
     }
 
-    private static function gzip(string $source, string $target): void
+    private static function gzip(string $source, string $target, string $head = '', string $tail = ''): void
     {
         $in = fopen($source, 'rb');
         $out = gzopen($target, 'wb6');
@@ -82,9 +104,11 @@ class DatabaseDumper
             throw new RuntimeException('The database backup could not be written.');
         }
         try {
+            gzwrite($out, $head);
             while (! feof($in)) {
                 gzwrite($out, (string) fread($in, 1024 * 1024));
             }
+            gzwrite($out, $tail);
         } finally {
             fclose($in);
             gzclose($out);

@@ -18,12 +18,14 @@ use App\Models\ClientBrief;
 use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
 use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
 use App\Services\CredentialVault;
+use App\Services\Deletions\DeletedKinds;
 use App\Services\Documents\DocumentText;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSubmissionChanges;
@@ -776,11 +778,20 @@ final class ClientWorkspace
         if (app(RequestSubmissionChanges::class)->backToMessage($file)) {
             return;
         }
-        RequestSubmission::acrossPeople()->where('message_file_id', $file->id)->update(['message_file_id' => null]);
+        RequestSubmission::acrossPeople()->where('message_file_id', $file->id)->get()
+            ->each(static fn (RequestSubmission $submission) => $submission->forceFill(['message_file_id' => null])->save());
+        $this->eraseFile($file);
+    }
+
+    /** [$file] and its encrypted original, no more: a message whose words it held keeps them. */
+    public function eraseFile(ClientFile $file): void
+    {
+        $parts = RequestUpload::query()->where('client_file_id', $file->id)->get(); // the row's end takes their link to it
         if ($file->path !== null) {
             Storage::disk('recordings')->delete($file->path);
         }
         $file->delete();
+        DeletedKinds::partsGone($parts);
     }
 
     private function original(ClientFile $file): ?string

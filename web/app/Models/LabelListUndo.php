@@ -13,9 +13,10 @@ use Illuminate\Support\Carbon;
  * What deleting one of a person's lists took away, kept for a minute (contract 2.0.0-ce, docs/API.md "Labels v2", Delete
  * and undo): the list's name, colour, icon and place, and the recordings that lost its label, each with the label as it
  * spelt it. `POST /api/lists/{key}/restore` puts them back from any device of the person in the same workspace and
- * removes the row; one per person, workspace and key. The daily model:prune removes what nobody brought back.
+ * removes the row; one per person, workspace and key. The daily model:prune removes what nobody brought back. The row
+ * keeps the list's own number and the time the list was made, so what comes back is the same list.
  *
- * @property int $id
+ * @property int $id the list's
  * @property int $workspace_id
  * @property int $user_id
  * @property string $label_key
@@ -25,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property int $position
  * @property array<string, list<string>> $labels the label as spelt => the recordings that carried it
  * @property Carbon $restore_until
+ * @property Carbon|null $created_at the list's
  */
 class LabelListUndo extends Model
 {

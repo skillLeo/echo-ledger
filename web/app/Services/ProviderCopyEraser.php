@@ -9,6 +9,7 @@ use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\ProviderDeletion;
 use App\Models\Transcript;
+use App\Services\Deletions\Silence;
 use App\Stt\Exceptions\SttException;
 use App\Stt\SttManager;
 use Illuminate\Database\Eloquent\Collection;
@@ -58,6 +59,12 @@ final class ProviderCopyEraser
         $jobId = $transcript->provider_job_id;
         if ($provider === null || $jobId === null || $jobId === '') {
             return true;
+        }
+        if (Silence::on()) {
+            // A restored copy is being brought up to date: the provider is asked once the site is open again.
+            $this->schedule($provider, $jobId, $transcript->provider_transcript_id);
+
+            return false;
         }
 
         try {

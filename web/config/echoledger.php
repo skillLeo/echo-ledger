@@ -243,4 +243,13 @@ return [
         'allow_removals' => false,
         'status_file' => env('BACKUP_STATUS_FILE'),
     ],
+
+    // Since launch: the list of what was deleted, ended or taken back (App\Services\Deletions\DeletionList), kept beside
+    // the database and sealed in the backup bucket, so a restored backup is brought up to date before it opens
+    // (docs/runbooks/BACKUP_RESTORE.md "After a restore").
+    'deletions' => [
+        'path' => env('ECHOLEDGER_DELETIONS_PATH') ?: storage_path('app/private/deletions'),
+        // How long a line stays: longer than any backup that may still be restored (the hosting keeps its own 7 weeks).
+        'keep_days' => (int) env('ECHOLEDGER_DELETIONS_DAYS', 60),
+    ],
 ];

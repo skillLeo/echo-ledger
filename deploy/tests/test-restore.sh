@@ -99,6 +99,7 @@ grep -qF "recordings opened with the key: 2, unreadable 0, same SHA-256 as uploa
 grep -qF "in the copy 1, in removed/ 1, missing 0" "$t/out.txt" || { echo "FAIL: one in recordings/, one in removed/"; failures=$((failures + 1)); }
 grep -qF "APP_KEY: ok" "$t/out.txt" || { echo "FAIL: APP_KEY checked"; failures=$((failures + 1)); }
 grep -qF "newest row in the backup: 2026-12-21 20:15 UTC" "$t/out.txt" || { echo "FAIL: newest row"; failures=$((failures + 1)); }
+grep -qF "this backup carries no mark" "$t/out.txt" || { echo "FAIL: a backup without the mark of a restored copy is said to be one"; failures=$((failures + 1)); }
 if ! grep -qF "Restore test" "$t/report.txt" || ! grep -qF "PASSED" "$t/report.txt"; then echo "FAIL: report written"; failures=$((failures + 1)); fi
 rm -f "$t/report.txt"
 

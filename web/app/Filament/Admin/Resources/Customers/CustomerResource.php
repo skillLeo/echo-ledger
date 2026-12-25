@@ -280,12 +280,16 @@ class CustomerResource extends Resource
                             ConfirmItsYou::confirm($data, $schema);
                             /** @var User $staff */
                             $staff = auth()->user();
+                            $stay = 0;
                             foreach ($records as $user) {
-                                if ($user instanceof User) {
-                                    app(Customers::class)->suspend($user, false, null, $staff);
+                                if ($user instanceof User && ($why = app(Customers::class)->suspend($user, false, null, $staff)) !== null) {
+                                    $stay++;
+                                    Notification::make()->title("Account number {$user->id} stays closed")->body($why)->danger()->persistent()->send();
                                 }
                             }
-                            Notification::make()->title('Restored')->success()->send();
+                            if ($stay < $records->count()) {
+                                Notification::make()->title('Restored')->success()->send();
+                            }
                         }),
                     BulkAction::make('csvSelected')->label('Download CSV')->icon(Heroicon::OutlinedArrowDownTray)
                         ->action(fn (Collection $records): StreamedResponse => self::csv($records)),

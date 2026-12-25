@@ -11,6 +11,7 @@ use App\Models\LabelList;
 use App\Models\LabelListUndo;
 use App\Models\User;
 use App\Services\AuditLog;
+use App\Services\Deletions\DeletionList;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
 use App\Services\LibraryOrganiser;
@@ -326,9 +327,9 @@ final class LabelLists
                 foreach ($carriers as $l) {
                     $spelt[(string) $l->label][] = (string) $l->capture_session_id;
                 }
-                LabelListUndo::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('label_key', $list->label_key)->delete();
-                LabelListUndo::query()->create(['workspace_id' => $workspaceId, 'user_id' => $userId, 'label_key' => $list->label_key, 'name' => $list->name,
-                    'color' => $list->color, 'icon' => $list->icon, 'position' => $list->position, 'labels' => $spelt, 'restore_until' => $until]);
+                LabelListUndo::query()->where(fn ($q) => $q->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('label_key', $list->label_key))->orWhere('id', $list->id)->delete();
+                (new LabelListUndo)->forceFill(['id' => $list->id, 'created_at' => $list->created_at, 'workspace_id' => $workspaceId, 'user_id' => $userId, 'label_key' => $list->label_key,
+                    'name' => $list->name, 'color' => $list->color, 'icon' => $list->icon, 'position' => $list->position, 'labels' => $spelt, 'restore_until' => $until])->save();
             }
             $list->delete();
             // The row keeps no gaps.
@@ -378,8 +379,12 @@ final class LabelLists
                 }
                 $position = min($undo->position, $have->count());
                 LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('position', '>=', $position)->increment('position');
-                $list = LabelList::query()->create(['workspace_id' => $workspaceId, 'user_id' => $userId, 'label_key' => $undo->label_key, 'name' => $undo->name,
+                // The same list again, by its number and the time it was made: a restored backup keeps it too.
+                $same = LabelList::query()->whereKey($undo->id)->exists() ? [] : ['id' => $undo->id, 'created_at' => $undo->created_at];
+                $list = (new LabelList)->forceFill([...$same, 'workspace_id' => $workspaceId, 'user_id' => $userId, 'label_key' => $undo->label_key, 'name' => $undo->name,
                     'color' => $undo->color, 'icon' => $undo->icon, 'position' => $position]);
+                $list->save();
+                DeletionList::note('label_list', $list, back: true);
                 $changed = $this->relabel($workspaceId, $userId, $undo->label_key, $undo->labels);
                 $undo->delete();
                 $this->renumber($workspaceId, $userId);

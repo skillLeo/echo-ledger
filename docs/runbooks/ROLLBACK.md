@@ -142,10 +142,18 @@ Only when the migrations cannot be undone or the data is damaged. It loses every
    gunzip < <backup folder>/db-at-down.sql.gz | mysql -u <database user> -p <the site's database>
    ```
    `-p` asks for the password: type it there, never on the command line. The values are the `DB_*` lines of `.env`.
-4. Then step 6 (`migrate:status` shows nothing `Pending`), step 7 and step 8.
+4. Then step 6 (`migrate:status` shows nothing `Pending`).
+5. **What was deleted since `artisan down`** is in this dump again. While the site is still down:
+   ```
+   <CLI PHP> artisan echoledger:after-restore --no-mark --backup-time "<time of artisan down, in UTC: 2026-12-25 02:00>"
+   ```
+   says what it is, and the same with `--apply` deletes it again and signs everyone out. Its answers are explained in
+   docs/runbooks/BACKUP_RESTORE.md, "After a restore". If the older code has no such command, write the time down and do
+   this step at the next deploy that has it, while the site is down.
+6. Then step 7 and step 8.
 
-Never import over the database while the site is up. The nightly backups are encrypted and restore differently:
-docs/runbooks/BACKUP_RESTORE.md.
+Never import over the database while the site is up. The nightly backups are encrypted, close the site themselves and
+restore differently: docs/runbooks/BACKUP_RESTORE.md.
 
 ## Relay rollback
 
