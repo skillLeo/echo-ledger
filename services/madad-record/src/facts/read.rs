@@ -94,17 +94,23 @@ pub(super) struct Look {
 
 /// All facts of the text, in its order.
 pub(super) fn read(text: &Text, names: &NameList) -> Vec<Piece> {
-    all(text, names, &[]).pieces
+    let shared = key_facts::read(&text.read, Some(text.lang));
+    all(text, names, &[], shared).pieces
+}
+
+/// The same for one of two ears, with the facts of the shared rules as they were compared with those of the other one.
+pub(super) fn read_beside(text: &Text, names: &NameList, shared: Vec<Core>) -> Vec<Piece> {
+    all(text, names, &[], shared).pieces
 }
 
 /// The facts of what one ear heard, with every word that may hold a "not" (مديفيد): like each other "not" it waits for one more ear. When
 /// both ears have heard the line the shared rules doubt such a word themselves.
 pub(super) fn read_alone(text: &Text, names: &NameList) -> Look {
-    all(text, names, &text.maybe)
+    let shared = key_facts::read(&text.read, Some(text.lang));
+    all(text, names, &text.maybe, shared)
 }
 
-fn all(text: &Text, names: &NameList, maybe: &[Span]) -> Look {
-    let shared = key_facts::read(&text.read, Some(text.lang));
+fn all(text: &Text, names: &NameList, maybe: &[Span], shared: Vec<Core>) -> Look {
     let soft_facts = soft_of(&shared);
     let mut found: Vec<Piece> = shared.into_iter().filter_map(Piece::of_core).collect();
     for at in maybe {

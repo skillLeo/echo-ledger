@@ -61,6 +61,9 @@ pub(super) struct Heard {
     pub quiet: Vec<(usize, usize)>,
     pub clear: Vec<(usize, usize)>,
     pub same_words: bool,
+    /// The facts of each ear as they were compared: "200 and 50 dirhams" is one price when the other ear wrote 250.
+    pub ones: Vec<Core>,
+    pub twos: Vec<Core>,
 }
 
 /// Whether ear 1 was sure of a word. `None`: its engine did not say.
@@ -100,6 +103,8 @@ pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &Name
         quiet: places(&settled, State::Held),
         clear: places(&settled, State::Clear),
         same_words: !first_lost && settled.alike >= 1.0,
+        ones: settled.first,
+        twos: settled.second,
     }
 }
 
@@ -108,10 +113,10 @@ pub(super) fn waits_alone(one: &Text, words: &[HeardWord]) -> Vec<(usize, usize)
     places(&settle::settle(&one.read, None, one.lang, &not_sure(words), None, None), State::Held)
 }
 
-/// What both ears wrote and nobody says ("6-6,000 dollars", "this one fifty"): they have heard the words, and still nobody has
-/// heard this value.
+/// What both ears wrote and nobody says ("6-6,000 dollars", "this one fifty"), or what may mean something else ("1,200 reels in
+/// total", "fitting is 100 and 50 dirhams"): they have heard the words, and still nobody has heard this value.
 pub(super) fn nobody_says(one: &Core, two: &Core) -> bool {
-    one.odd || two.odd || (one.with_one.is_some() && two.with_one.is_some())
+    one.odd || two.odd || (one.with_one.is_some() && two.with_one.is_some()) || (one.late && two.late)
 }
 
 /// "At least 5,000" that the translation turns into "at most", or "not more than" into "more than": the place of these words in the

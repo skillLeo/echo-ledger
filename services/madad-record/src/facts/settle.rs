@@ -1,11 +1,13 @@
 //! Ear 2 has heard the line too: which facts both ears heard, which only one, and what the screen shows from now on.
 
+use std::mem::take;
+
 use madad_core::names::{NameList, Written};
 use serde_json::{Value, json};
 
 use super::ears::{self, Differs, Heard, Said, Together};
 use super::line::{Screen, Sounds, alone, end_of, fact, finished, reading, usual, wait_for_partners};
-use super::read::{Piece, Span, overlap, read};
+use super::read::{Piece, Span, overlap, read, read_beside};
 use super::text::Text;
 use super::{Ear2Words, HeardLine, value};
 use crate::input::Settled;
@@ -47,14 +49,20 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     let lang = job.lang.as_deref().or(ear2.lang.as_deref()).unwrap_or_else(guess);
     let line = HeardLine { text: &job.heard, lang, start_ms: job.start_ms, end_ms: job.end_ms, words: &job.words };
     let (mut one, mut two) = (Text::heard(&job.heard, lang, names), Text::heard(&ear2.text, lang, names));
-    let heard = ears::two_ears(&one, &two, &job.words, names, late);
+    let mut heard = ears::two_ears(&one, &two, &job.words, names, late);
     if heard.nothing {
         return nothing_heard(job, &line, names, heard.word.as_ref());
     }
     if heard.second_lost {
         return one_ear(job, &line, names, Answer::None);
     }
-    let (mut ones, mut twos) = (read(&one, names), read(&two, names));
+    // "200 and 50 dirhams" becomes one price here when ear 2 wrote 250. Not in a line that has settled: it keeps its facts. And Urdu in
+    // Latin letters is read with its own words, which the comparison does not know.
+    let (mut ones, mut twos) = if late || one.lang != two.lang {
+        (read(&one, names), read(&two, names))
+    } else {
+        (read_beside(&one, names, take(&mut heard.ones)), read_beside(&two, names, take(&mut heard.twos)))
+    };
     for d in &heard.differs {
         add_doubted(&one, &mut ones, d.first.as_ref());
         add_doubted(&two, &mut twos, d.second.as_ref());

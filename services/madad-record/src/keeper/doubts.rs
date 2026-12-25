@@ -289,11 +289,15 @@ impl Keeper {
         }
         let mut found = Vec::with_capacity(settled.facts.len());
         let mut is_unsure = false;
+        let is_gone = |old: &Fact| settled.facts.iter().all(|fact| fact.id != old.id);
         for fact in named(settled.facts.clone()) {
             let old = entry.fact(&fact.id);
             if old.is_none() && !fact.id.starts_with('#') {
                 return None;
             }
+            // "200 and 50 dirhams", and ear 2 heard 250: these two were the pieces of one number. It has both places, and what the
+            // pieces said is no reading of it.
+            let old = old.filter(|_| !entry.line.facts.iter().any(|piece| is_gone(piece) && is_piece(piece, &fact)));
             // A new fact that cannot be used is left out. One the readers know already has to stay.
             let turns = may_turn(&fact, old);
             match mend(fact, old, &line, text, &lang) {
@@ -304,7 +308,7 @@ impl Keeper {
         }
         found.sort_by_key(|fact| fact.in_shown);
         let is_apart = found.windows(2).all(|two| two[0].in_shown[1] <= two[1].in_shown[0]);
-        let is_whole = entry.line.facts.iter().all(|old| found.iter().any(|fact| fact.id == old.id));
+        let is_whole = entry.line.facts.iter().all(|old| found.iter().any(|fact| fact.id == old.id || is_piece(old, fact)));
         if !is_apart || !is_whole || (is_ear2s && found.iter().any(|fact| fact.state == State::Checking)) {
             return None;
         }
@@ -1231,6 +1235,15 @@ fn in_shown(line: &Line, place: Place) -> Option<Place> {
     }
     // Words of ear 2 may stand there: then the nearest ones that are the same.
     nearest(&line.shown.text, words, now[0])
+}
+
+/// Whether `old` is a piece of the number `whole`, which an ear wrote in two: its words are some of the words of this one.
+fn is_piece(old: &Fact, whole: &Fact) -> bool {
+    let is_within = |[from, to]: Place, [start, end]: Place| start <= from && to <= end;
+    old.id != whole.id
+        && ["amount", "number"].contains(&old.kind.as_str())
+        && ["amount", "number"].contains(&whole.kind.as_str())
+        && old.in_heard.zip(whole.in_heard).is_some_and(|(piece, all)| is_within(piece, all))
 }
 
 /// How many more facts of this line may wait for an ear.

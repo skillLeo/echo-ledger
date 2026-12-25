@@ -233,6 +233,31 @@ fn a_question_says_every_word_of_its_place() {
     }
 }
 
+/// "Two hundred and fifty dirhams" as an engine writes it, "200 and 50 dirhams", is one price as soon as ear 2 wrote 250: on the screen, and
+/// as one fact with the words of both pieces. When both ears wrote the pieces they may be two prices: the words stay, and nothing is clear.
+#[test]
+fn a_number_in_two_pieces_is_one() {
+    for (from, one, two, screen, wanted) in [
+        ("en", "It is 200 and 50 dirhams today.", "It is 250 dirhams today.", "It is 250 dirhams today.", "clear 250 «250 dirhams» of «200 and 50 dirhams»"),
+        ("en", "That is 7,000, 200 rupees.", "That is 7,200 rupees.", "That is 7,200 rupees.", "clear 7200 «7,200 rupees» of «7,000, 200 rupees»"),
+        ("ar", "خليها لك 2000، و400 درهم للحبة.", "خليها لك 2,400 درهم للحبة.", "خليها لك 2400 درهم للحبة.", "clear 2400 «2400 درهم» of «2000، و400 درهم»"),
+        ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "not_checked 150 «100 and 50 dirhams» of «100 and 50 dirhams»"),
+        ("en", "We made 1,200 reels in total.", "We made 1,200 reels in total.", "We made 1,200 reels in total.", "not_checked 1200 «1,200 reels» of «1,200 reels»"),
+    ] {
+        let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+        call.end(one, from);
+        call.heard(2_900, two);
+        call.until(30_000);
+        let line = call.now();
+        let place = |of: &Value, text: &str| at(text, serde_json::from_value(of.clone()).expect("a place"));
+        let prices: Vec<&Value> = line["facts"].as_array().expect("facts").iter().filter(|fact| ["amount", "number"].contains(&fact["kind"].as_str().unwrap_or(""))).collect();
+        let [price] = prices.as_slice() else { panic!("one price: {line}") };
+        let got = format!("{} {} «{}» of «{}»", price["state"].as_str().unwrap_or(""), price["value"], place(&price["in_shown"], screen), place(&price["in_heard"], one));
+        assert_eq!((line["shown"]["text"].as_str(), got.as_str()), (Some(screen), wanted), "{line}");
+        assert_eq!(price["readings"].as_array().map(Vec::len), Some(1), "the pieces are no readings of it: {line}");
+    }
+}
+
 /// Every way in which the shared lists know a word to be written: "(a|b|)" is one of these letters, or none.
 fn spellings(pattern: &str) -> Vec<String> {
     let Some((before, rest)) = pattern.split_once('(') else { return vec![pattern.to_string()] };
