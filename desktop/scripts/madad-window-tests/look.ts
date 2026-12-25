@@ -43,6 +43,11 @@ const seen = (el: Element) => {
   const { width, height } = el.getBoundingClientRect();
   return width > 1 && height > 1 && getComputedStyle(el).visibility !== "hidden";
 };
+/** Part of a line that ends in "…" on purpose. */
+const endsInDots = (el: Element, place: Element) => {
+  for (let up = el.parentElement; up && up !== place; up = up.parentElement) if (getComputedStyle(up).textOverflow === "ellipsis") return true;
+  return false;
+};
 const short = (el: Element) => `"${plain(el.textContent ?? "").slice(0, 30) || el.getAttribute("aria-label")}"`;
 
 /** Runs often while a call is played, so each problem is said in the same words every time. */
@@ -87,9 +92,16 @@ export function problemsNow(lang: WindowLang): string[] {
   }
   // A card keeps all its words in its place. In the side view the whole strip scrolls.
   for (const place of document.querySelectorAll(".mdf:not([data-side]) .mds-place")) {
-    const { bottom } = place.getBoundingClientRect();
-    const under = [...place.querySelectorAll("*")].find((el) => seen(el) && !el.closest(".mdf-tip") && el.getBoundingClientRect().bottom > bottom + NOTHING);
+    const own = place.getBoundingClientRect();
+    const parts = [...place.querySelectorAll("*")].filter((el) => seen(el) && !el.closest(".mdf-tip"));
+    const under = parts.find((el) => el.getBoundingClientRect().bottom > own.bottom + NOTHING);
     if (under && !place.querySelector("[data-fit=scroll]")) out.push(`the strip cuts ${short(under)}`);
+    // Nobody can scroll to the side, so this counts in a card that scrolls too.
+    const beside = parts.find((el) => {
+      const { left, right } = el.getBoundingClientRect();
+      return (left < own.left - NOTHING || right > own.right + NOTHING) && !endsInDots(el, place);
+    });
+    if (beside) out.push(`the strip cuts the side of ${short(beside)}`);
   }
   return out;
 }
