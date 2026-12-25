@@ -168,7 +168,7 @@ describe("the strip in the call", () => {
   const press = (name: string | RegExp) => fireEvent.click(button(name));
 
   it("gives every press to the core as a command of this call, and paints nothing for it by itself", async () => {
-    respondAll({ madad_command: undefined });
+    respondAll({ madad_command: undefined, madad_hear_ready: { cannot: null, levels: [] }, madad_hear: null });
     render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
     let seq = 0;
     const until = (at_ms: number) => { const next = story.filter((message) => message.seq > seq && message.at_ms <= at_ms); seq = next[next.length - 1].seq; return hear(next); };
@@ -186,8 +186,10 @@ describe("the strip in the call", () => {
     press("50%");
     press("Not important");
     press("Say it another way");
-    // Its sound is not a command.
-    expect(button("Hear it again").getAttribute("aria-disabled")).toBe("true");
+    // Its sound is not a command of the call.
+    press("Hear it again");
+    await act(flushAsync);
+    expect(callsOf("madad_hear").map(({ proof }) => proof)).toEqual([expect.objectContaining({ kind: "this_call", said_by: "them" })]);
     const asked = cards().textContent;
     await hear([]);
     expect(cards().textContent).toBe(asked);

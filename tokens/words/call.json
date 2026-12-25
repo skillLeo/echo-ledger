@@ -613,6 +613,48 @@
       "ar": "تظهر هنا أثناء المكالمة ردود يمكنك قولها.",
       "ur": "کال کے دوران آپ کے جواب یہاں آئیں گے۔"
     },
+    "strip.sayIdle": {
+      "en": "Tap for an answer, or write what you want to say.",
+      "ar": "اضغط لتحصل على رد، أو اكتب ما تريد قوله.",
+      "ur": "جواب کے لیے دبائیں، یا لکھیں کہ کیا کہنا ہے۔",
+      "note": "From the design: What to say while there is no sentence"
+    },
+    "strip.type": {
+      "en": "Write in {mine}, get polite {theirs}",
+      "ar": "اكتب ب{mine} لتحصل على رد مهذب ب{theirs}",
+      "ur": "{mine} میں لکھیں، اچھی {theirs} پائیں",
+      "note": "The design's words (L.type) with any two languages"
+    },
+    "strip.hearAgain": {
+      "en": "Hear it again",
+      "ar": "أعد الاستماع",
+      "ur": "دوبارہ سنیں",
+      "note": "From the design: beside the readings of an open question"
+    },
+    "strip.copy": {
+      "en": "Copy",
+      "ar": "نسخ",
+      "ur": "کاپی کریں",
+      "note": "New text, not in the design: copies the sentence to say"
+    },
+    "strip.copied": {
+      "en": "Copied",
+      "ar": "تم النسخ",
+      "ur": "کاپی ہو گیا",
+      "note": "New text, not in the design: for a moment after Copy"
+    },
+    "strip.agreedOn": {
+      "en": "Agreed {date}",
+      "ar": "اتفقنا {date}",
+      "ur": "طے شدہ {date}",
+      "note": "The design's words (W.agreedOn) with any day"
+    },
+    "strip.noChecks": {
+      "en": "No checks right now. The captions go on.",
+      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
+      "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
+      "note": "New text, not in the design: the checks are paused or off for this call"
+    },
     "X.pn": {
       "en": "Recording is paused. Nothing is written.",
       "ar": "التسجيل متوقف مؤقتًا. لا يُكتب شيء.",
@@ -779,24 +821,6 @@
       "ur": "ترجمہ غلط ہو سکتا ہے",
       "note": "The first sentence of line.translationDoubt, for a long line that has no single value to name"
     },
-    "line.newest": {
-      "en": "Newest",
-      "ar": "الأحدث",
-      "ur": "تازہ ترین",
-      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
-    },
-    "line.corrected": {
-      "en": "Correction:",
-      "ar": "تصحيح:",
-      "ur": "تصحیح:",
-      "note": "New text, not in the design: only for people who listen to the screen. After it the whole sentence is read again with the right words"
-    },
-    "line.correctedOf": {
-      "en": "Correction, {name}:",
-      "ar": "تصحيح، {name}:",
-      "ur": "تصحیح، {name}:",
-      "note": "The same for a sentence of the other side: {name} said it"
-    },
     "line.clear": {
       "en": "Clear",
       "ar": "واضح",
@@ -916,48 +940,6 @@
       "ar": "الإخفاء متوقف. يمكن للآخرين رؤية هذه النافذة عند مشاركة الشاشة وتسجيلها. يمكنك إخفاؤها من «تخصيص».",
       "ur": "چھپانا بند ہے۔ دوسرے یہ ونڈو اسکرین شیئر اور ریکارڈنگ میں دیکھ سکتے ہیں۔ آپ اسے ”سیٹنگ“ میں چھپا سکتے ہیں۔",
       "note": "New text, not in the design: the sentence that opens from the privacy sign"
-    },
-    "strip.sayIdle": {
-      "en": "Tap for an answer, or write what you want to say.",
-      "ar": "اضغط لتحصل على رد، أو اكتب ما تريد قوله.",
-      "ur": "جواب کے لیے دبائیں، یا لکھیں کہ کیا کہنا ہے۔",
-      "note": "From the design: What to say while there is no sentence"
-    },
-    "strip.type": {
-      "en": "Write in {mine}, get polite {theirs}",
-      "ar": "اكتب ب{mine} لتحصل على رد مهذب ب{theirs}",
-      "ur": "{mine} میں لکھیں، اچھی {theirs} پائیں",
-      "note": "The design's words (L.type) with any two languages"
-    },
-    "strip.hearAgain": {
-      "en": "Hear it again",
-      "ar": "أعد الاستماع",
-      "ur": "دوبارہ سنیں",
-      "note": "From the design: beside the readings of an open question"
-    },
-    "strip.copy": {
-      "en": "Copy",
-      "ar": "نسخ",
-      "ur": "کاپی کریں",
-      "note": "New text, not in the design: copies the sentence to say"
-    },
-    "strip.copied": {
-      "en": "Copied",
-      "ar": "تم النسخ",
-      "ur": "کاپی ہو گیا",
-      "note": "New text, not in the design: for a moment after Copy"
-    },
-    "strip.agreedOn": {
-      "en": "Agreed {date}",
-      "ar": "اتفقنا {date}",
-      "ur": "طے شدہ {date}",
-      "note": "The design's words (W.agreedOn) with any day"
-    },
-    "strip.noChecks": {
-      "en": "No checks right now. The captions go on.",
-      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
-      "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
-      "note": "New text, not in the design: the checks are paused or off for this call"
     },
     "window.close": {
       "en": "Close this window",
@@ -1133,6 +1115,30 @@
       "ur": "اس کی آواز موجود نہیں۔ آپ اسے یہاں پڑھ سکتے ہیں۔",
       "note": "New text, not in the design"
     },
+    "side.coming": {
+      "en": "The sound is coming. You can read it here.",
+      "ar": "الصوت في الطريق. يمكنك قراءته هنا.",
+      "ur": "آواز آ رہی ہے۔ تب تک آپ اسے یہاں پڑھ سکتے ہیں۔",
+      "note": "New text, not in the design: an old recording is still being fetched"
+    },
+    "side.isHeadset": {
+      "en": "Is this a headset?",
+      "ar": "هل هذه سماعة رأس؟",
+      "ur": "کیا یہ ہیڈسیٹ ہے؟",
+      "note": "New text, not in the design: asked once for a device the computer cannot tell from a speaker, before anything plays"
+    },
+    "side.headset": {
+      "en": "Headset",
+      "ar": "سماعة رأس",
+      "ur": "ہیڈسیٹ",
+      "note": "Answer to side.isHeadset"
+    },
+    "side.speakers": {
+      "en": "Speakers",
+      "ar": "مكبرات صوت",
+      "ur": "اسپیکر",
+      "note": "Answer to side.isHeadset"
+    },
     "side.stopSound": {
       "en": "Stop the sound",
       "ar": "أوقف الصوت",
@@ -1174,6 +1180,12 @@
       "ar": "لك وحدك",
       "ur": "صرف آپ کے لیے",
       "note": "New text, not in the design: a hint, apart from what to say"
+    },
+    "side.privateOnly": {
+      "en": "Shown only in a private window",
+      "ar": "يظهر فقط في نافذة خاصة",
+      "ur": "صرف نجی ونڈو میں نظر آتا ہے",
+      "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
     },
     "before.youSpeak": {
       "en": "You speak and read",
@@ -1705,6 +1717,12 @@
       "ur": "EchoLedger پر جائیں",
       "note": "New text, not in the design"
     },
+    "line.newest": {
+      "en": "Newest",
+      "ar": "الأحدث",
+      "ur": "تازہ ترین",
+      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
+    },
     "agreed.heardByYou": {
       "en": "You heard the yes",
       "ar": "أنت سمعت الموافقة",
@@ -1860,6 +1878,84 @@
       "ar": "مستند",
       "ur": "دستاویز",
       "note": "New text, not in the design: \"From a document\" in a tile, where it does not fit"
+    },
+    "line.corrected": {
+      "en": "Correction:",
+      "ar": "تصحيح:",
+      "ur": "تصحیح:",
+      "note": "New text, not in the design: only for people who listen to the screen. After it the whole sentence is read again with the right words"
+    },
+    "line.correctedOf": {
+      "en": "Correction, {name}:",
+      "ar": "تصحيح، {name}:",
+      "ur": "تصحیح، {name}:",
+      "note": "The same for a sentence of the other side: {name} said it"
+    },
+    "window.captionsOff": {
+      "en": "Captions are off. The call goes on.",
+      "ar": "الترجمة متوقفة. المكالمة مستمرة.",
+      "ur": "ترجمہ بند ہے۔ کال جاری ہے۔",
+      "note": "New text, not in the design: where the lines stand, while our user has switched the captions off"
+    },
+    "window.captionsOn": {
+      "en": "Turn captions on",
+      "ar": "تشغيل الترجمة",
+      "ur": "ترجمہ چلائیں",
+      "note": "New text, not in the design"
+    },
+    "before.saidYes": {
+      "en": "{topic}: {name} said yes. Is that right?",
+      "ar": "{topic}: قال {name} نعم. هل هذا صحيح؟",
+      "ur": "{topic}: {name} نے ہاں کہا۔ کیا یہ درست ہے؟",
+      "note": "New text, not in the design (the plan's question for a yes that nobody confirmed)"
+    },
+    "before.twoPrices": {
+      "en": "Two prices. Which one is right?",
+      "ar": "سعران. أيهما الصحيح؟",
+      "ur": "دو قیمتیں۔ کون سی ٹھیک ہے؟",
+      "note": "The plan's question (30-MEMORY, 2), the same words as on the person's page"
+    },
+    "before.twoDates": {
+      "en": "Two dates. Which one is right?",
+      "ar": "تاريخان. أيهما الصحيح؟",
+      "ur": "دو تاریخیں۔ کون سی ٹھیک ہے؟",
+      "note": "The same words as on the person's page"
+    },
+    "before.twoAnswers": {
+      "en": "Two answers. Which one is right?",
+      "ar": "إجابتان. أيهما الصحيحة؟",
+      "ur": "دو جواب۔ کون سا ٹھیک ہے؟",
+      "note": "The same words as on the person's page"
+    },
+    "before.later": {
+      "en": "Later",
+      "ar": "لاحقًا",
+      "ur": "بعد میں",
+      "note": "New text, not in the design"
+    },
+    "after.notSaved": {
+      "en": "Not saved. Please try again.",
+      "ar": "لم يُحفظ. حاول مرة أخرى.",
+      "ur": "محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔",
+      "note": "New text, not in the design"
+    },
+    "after.needsValue": {
+      "en": "Please type one clear number, for example 4,500.",
+      "ar": "اكتب رقمًا واحدًا واضحًا، مثل 4,500.",
+      "ur": "ایک واضح رقم لکھیں، جیسے 4,500۔",
+      "note": "New text, not in the design"
+    },
+    "after.needsDay": {
+      "en": "Please type the exact day, for example 27 December.",
+      "ar": "اكتب اليوم بالتحديد، مثل 27 ديسمبر.",
+      "ur": "پوری تاریخ لکھیں، جیسے 27 دسمبر۔",
+      "note": "New text, not in the design"
+    },
+    "after.keptNothing": {
+      "en": "This call was read only. {assistant} kept nothing from it.",
+      "ar": "كانت هذه المكالمة للقراءة فقط. لم يحتفظ {assistant} بشيء منها.",
+      "ur": "یہ کال صرف پڑھنے کے لیے تھی۔ {assistant} نے اس میں سے کچھ محفوظ نہیں کیا۔",
+      "note": "New text, not in the design"
     },
     "agreed.on": {
       "en": "Agreed {day}",
@@ -2046,78 +2142,6 @@
       "ar": "تعذّر إنشاء الصورة. سيُرسل النص وحده.",
       "ur": "تصویر نہیں بن سکی۔ صرف تحریر جائے گی۔",
       "note": "New text, not in the design"
-    },
-    "window.captionsOff": {
-      "en": "Captions are off. The call goes on.",
-      "ar": "الترجمة متوقفة. المكالمة مستمرة.",
-      "ur": "ترجمہ بند ہے۔ کال جاری ہے۔",
-      "note": "New text, not in the design: where the lines stand, while our user has switched the captions off"
-    },
-    "window.captionsOn": {
-      "en": "Turn captions on",
-      "ar": "تشغيل الترجمة",
-      "ur": "ترجمہ چلائیں",
-      "note": "New text, not in the design"
-    },
-    "before.saidYes": {
-      "en": "{topic}: {name} said yes. Is that right?",
-      "ar": "{topic}: قال {name} نعم. هل هذا صحيح؟",
-      "ur": "{topic}: {name} نے ہاں کہا۔ کیا یہ درست ہے؟",
-      "note": "New text, not in the design (the plan's question for a yes that nobody confirmed)"
-    },
-    "before.twoPrices": {
-      "en": "Two prices. Which one is right?",
-      "ar": "سعران. أيهما الصحيح؟",
-      "ur": "دو قیمتیں۔ کون سی ٹھیک ہے؟",
-      "note": "The plan's question (30-MEMORY, 2), the same words as on the person's page"
-    },
-    "before.twoDates": {
-      "en": "Two dates. Which one is right?",
-      "ar": "تاريخان. أيهما الصحيح؟",
-      "ur": "دو تاریخیں۔ کون سی ٹھیک ہے؟",
-      "note": "The same words as on the person's page"
-    },
-    "before.twoAnswers": {
-      "en": "Two answers. Which one is right?",
-      "ar": "إجابتان. أيهما الصحيحة؟",
-      "ur": "دو جواب۔ کون سا ٹھیک ہے؟",
-      "note": "The same words as on the person's page"
-    },
-    "before.later": {
-      "en": "Later",
-      "ar": "لاحقًا",
-      "ur": "بعد میں",
-      "note": "New text, not in the design"
-    },
-    "after.notSaved": {
-      "en": "Not saved. Please try again.",
-      "ar": "لم يُحفظ. حاول مرة أخرى.",
-      "ur": "محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔",
-      "note": "New text, not in the design"
-    },
-    "after.needsValue": {
-      "en": "Please type one clear number, for example 4,500.",
-      "ar": "اكتب رقمًا واحدًا واضحًا، مثل 4,500.",
-      "ur": "ایک واضح رقم لکھیں، جیسے 4,500۔",
-      "note": "New text, not in the design"
-    },
-    "after.needsDay": {
-      "en": "Please type the exact day, for example 27 December.",
-      "ar": "اكتب اليوم بالتحديد، مثل 27 ديسمبر.",
-      "ur": "پوری تاریخ لکھیں، جیسے 27 دسمبر۔",
-      "note": "New text, not in the design"
-    },
-    "after.keptNothing": {
-      "en": "This call was read only. {assistant} kept nothing from it.",
-      "ar": "كانت هذه المكالمة للقراءة فقط. لم يحتفظ {assistant} بشيء منها.",
-      "ur": "یہ کال صرف پڑھنے کے لیے تھی۔ {assistant} نے اس میں سے کچھ محفوظ نہیں کیا۔",
-      "note": "New text, not in the design"
-    },
-    "side.privateOnly": {
-      "en": "Shown only in a private window",
-      "ar": "يظهر فقط في نافذة خاصة",
-      "ur": "صرف نجی ونڈو میں نظر آتا ہے",
-      "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
     },
     "after.gone": {
       "en": "This call is not here any more.",

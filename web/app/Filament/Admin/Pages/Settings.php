@@ -612,7 +612,8 @@ class Settings extends Page
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
                                 ->schema(array_map(
                                     fn (string $field, array $pair): TextInput => TextInput::make($field)->label($pair[2])
-                                        ->numeric()->minValue(0)->maxValue(100)->step(0.0001)->required(),
+                                        ->numeric()->minValue(0)->maxValue(100)->step(0.0001)->required()
+                                        ->helperText($pair[0] === 'gemini' ? 'At 0.23 every Gemini model is counted at Google\'s own price for its tokens and the day. Another price counts as you type it, for every model.' : null),
                                     array_keys(self::priceFields()),
                                     self::priceFields(),
                                 )),
