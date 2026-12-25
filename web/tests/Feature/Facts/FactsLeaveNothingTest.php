@@ -1,0 +1,148 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Workspace;
+use App\Services\Accounts\AccountEraser;
+use App\Services\Projects\ProjectTree;
+use App\Services\Workspaces\WorkspaceEraser;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+require_once __DIR__.'/Support/fact_world.php';
+
+/*
+| Deleting a project, a person or a workspace leaves nothing of what was known about them. The database's own list of
+| tables decides what has to be answered here: a table added later that points to a project fails the first test until
+| it says what happens to its rows.
+*/
+
+/** Goes with the project, every row, by the database itself. */
+const GOES_WITH_PROJECT = ['assist_prep_documents', 'call_notes', 'client_agreement_answers', 'client_agreement_links', 'client_agreements', 'client_briefs', 'client_contacts', 'client_fact_sources', 'client_facts', 'client_files',
+    'client_keyterms', 'client_memory_items', 'client_rules', 'client_topic_covers', 'client_topics', 'filing_rules', 'sent_items', 'share_link_views', 'share_links'];
+
+/** Stays, and why: the person is told before they delete that their recordings stay. */
+const STAYS_WITHOUT_PROJECT = [
+    'capture_sessions' => 'the recordings stay in All recordings, with no project',
+    'assist_preps' => 'a prepared meeting is the person\'s own, with no project',
+    'clients' => 'subprojects move up a level',
+    'request_links' => 'a request link is the person\'s own, with no project',
+    'request_submissions' => 'what was sent through a request link stays with the link',
+    'request_uploads' => 'what was sent through a request link stays with the link',
+    'usage_ledger' => 'what was spent stays on the bill: ids and amounts, no words',
+];
+
+/** `client_id` there is a connected app, not a project. */
+const NO_PROJECT_THERE = ['connected_apps', 'oauth_access_tokens', 'oauth_auth_codes', 'oauth_refresh_tokens'];
+
+/**
+ * Every table that points to a project, straight or through something that goes with it, with what the database does to
+ * its rows; and every table with a column named like one.
+ *
+ * @return array<string, list<string>> table => its rules on delete (`cascade`, `set null`), `no key` for a plain column
+ */
+function leaveNothingPointers(): array
+{
+    $keys = collect(Schema::getTableListing(schemaQualified: false))->mapWithKeys(fn (string $table): array => [$table => Schema::getForeignKeys($table)]);
+    $goes = ['clients'];
+    $pointers = [];
+    do {
+        $before = count($goes);
+        foreach ($keys as $table => $foreign) {
+            foreach ($foreign as $key) {
+                if (in_array($key['foreign_table'], $goes, true)) {
+                    $pointers[$table][implode(',', $key['columns'])] = (string) $key['on_delete'];
+                    if ($key['on_delete'] === 'cascade' && ! in_array($table, $goes, true)) {
+                        $goes[] = $table;
+                    }
+                }
+            }
+        }
+    } while (count($goes) > $before);
+    foreach ($keys->keys() as $table) {
+        foreach (Schema::getColumnListing($table) as $column) {
+            if (in_array($column, ['client_id', 'project_id'], true)) {
+                $pointers[$table][$column] ??= 'no key';
+            }
+        }
+    }
+    ksort($pointers);
+
+    return array_map(fn (array $rules): array => array_values(array_unique($rules)), $pointers);
+}
+
+/**
+ * The tables with a row that holds one of [$words], searched as the raw text the database keeps.
+ *
+ * @param  list<string>  $words
+ * @return list<string>
+ */
+function leaveNothingFound(array $words): array
+{
+    $found = [];
+    foreach (Schema::getTableListing(schemaQualified: false) as $table) {
+        foreach (DB::table($table)->get() as $row) {
+            $text = implode("\n", array_map(strval(...), array_filter((array) $row, is_scalar(...))));
+            if (collect($words)->contains(fn (string $word): bool => str_contains($text, $word))) {
+                $found[] = $table;
+                break;
+            }
+        }
+    }
+    sort($found);
+
+    return $found;
+}
+
+/** The ids of a filled project and of everything it knows. */
+function leaveNothingIds(array $w): array
+{
+    return [$w['client']->id, $w['file']->id, ...$w['topics'], ...$w['facts'], ...$w['rules'], ...$w['agreements'], ...$w['sources']];
+}
+
+it('has an answer for every table that points to a project', function () {
+    $pointers = array_diff_key(leaveNothingPointers(), array_flip(NO_PROJECT_THERE));
+    $answered = [...GOES_WITH_PROJECT, ...array_keys(STAYS_WITHOUT_PROJECT)];
+    sort($answered);
+
+    expect(array_keys($pointers))->toBe($answered, 'Say in this file what happens to the rows of a new table when its project is deleted');
+    foreach (GOES_WITH_PROJECT as $table) {
+        expect($pointers[$table])->toContain('cascade');
+    }
+    foreach (array_keys(STAYS_WITHOUT_PROJECT) as $table) {
+        expect($pointers[$table])->not->toContain('cascade');
+    }
+});
+
+it('leaves nothing of a deleted project, and touches no other one', function () {
+    $files = factsTwoOfEverything();
+    $gone = $files['A1X'];
+    $ids = leaveNothingIds($gone);
+    $others = array_map(fn (array $w): array => factsCounts($w['client']->id), array_diff_key($files, ['A1X' => true]));
+    // The search finds what is there: the project in every table it fills.
+    expect(leaveNothingFound($ids))->toBe(['capture_sessions', 'client_agreements', 'client_fact_sources', 'client_facts', 'client_files', 'client_rules', 'client_topic_covers', 'client_topics', 'clients']);
+
+    app(ProjectTree::class)->delete($gone['client'], $gone['user']);
+
+    expect(leaveNothingFound($ids))->toBe([])
+        ->and(array_map(fn (array $w): array => factsCounts($w['client']->id), array_diff_key($files, ['A1X' => true])))->toBe($others)
+        ->and($gone['session']->fresh()->client_id)->toBeNull()
+        ->and($gone['session']->transcripts()->count())->toBe(1);
+});
+
+it('leaves nothing of a person or a workspace that is deleted, and touches nobody else', function () {
+    $files = factsTwoOfEverything();
+    $of = fn (string $start): array => array_filter($files, fn (string $name): bool => str_starts_with($name, $start), ARRAY_FILTER_USE_KEY);
+    $ids = fn (array $some): array => array_merge(...array_values(array_map(leaveNothingIds(...), $some)));
+    $counts = fn (array $some): array => array_map(fn (array $w): array => factsCounts($w['client']->id), $some);
+    [$b1, $b2] = [$counts($of('B1')), $counts($of('B2'))];
+
+    app(AccountEraser::class)->erase($files['A1X']['user']);
+    expect(leaveNothingFound($ids($of('A'))))->toBe([])
+        ->and($counts($of('B1')))->toBe($b1)
+        ->and($counts($of('B2')))->toBe($b2);
+
+    app(WorkspaceEraser::class)->erase(Workspace::query()->findOrFail($files['B2X']['client']->workspace_id), $files['B2X']['user']->fresh());
+    expect(leaveNothingFound($ids($of('B2'))))->toBe([])
+        ->and($counts($of('B1')))->toBe($b1);
+});

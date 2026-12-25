@@ -7,6 +7,7 @@ namespace App\Services\Workspaces;
 use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
+use App\Models\ClientAgreementLink;
 use App\Models\Device;
 use App\Models\DevicePairingCode;
 use App\Models\Plan;
@@ -251,6 +252,7 @@ final class Workspaces
             ->where(fn ($q) => $q->whereIn('capture_session_id', $own('capture_sessions'))->orWhereIn('client_id', $own('clients')))
             ->update(['revoked_at' => now()]);
         RequestLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('revoked_at')->update(['revoked_at' => now()]);
+        ClientAgreementLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('withdrawn_at')->update(['withdrawn_at' => now()]);
     }
 
     /**
