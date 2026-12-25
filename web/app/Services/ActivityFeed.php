@@ -422,18 +422,17 @@ final class ActivityFeed
     private static function upsert(User $user, string $kind, string $sessionId, array $data): void
     {
         $key = $kind.':'.$sessionId;
-        $existing = $user->notifications()->where('dedupe_key', $key)->first();
-        if ($existing instanceof DatabaseNotification) {
-            $existing->forceFill(['data' => $data, 'read_at' => null, 'resolved_at' => null, 'repeat_count' => (int) $existing->getAttribute('repeat_count') + 1,
-                'created_at' => now(), 'updated_at' => now()])->save();
-
+        $again = fn (?DatabaseNotification $item): bool => $item?->forceFill(['data' => $data, 'read_at' => null, 'resolved_at' => null,
+            'repeat_count' => (int) $item->getAttribute('repeat_count') + 1, 'created_at' => now(), 'updated_at' => now()])->save() ?? false;
+        if ($again($user->notifications()->where('dedupe_key', $key)->first())) {
             return;
         }
         try {
             $user->notifications()->create(['id' => (string) Str::uuid(), 'type' => FilamentDatabaseNotification::class, 'data' => $data,
                 'read_at' => null, 'dedupe_key' => $key, 'repeat_count' => 1]);
         } catch (UniqueConstraintViolationException) {
-            self::upsert($user, $kind, $sessionId, $data);
+            // The other request's item. In a caller's transaction a plain read would never show it; one with a lock does.
+            $again($user->notifications()->where('dedupe_key', $key)->lockForUpdate()->first());
         }
     }
 

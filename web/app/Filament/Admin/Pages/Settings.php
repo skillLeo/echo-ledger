@@ -69,9 +69,11 @@ use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
@@ -742,7 +744,16 @@ class Settings extends Page
                 ->modalSubmitActionLabel('Import')
                 ->schema([
                     FileUpload::make('file')->label('Settings file')->required()->storeFiles(false)
-                        ->acceptedFileTypes(['application/json', 'text/json', 'text/plain'])->maxSize(256),
+                        ->acceptedFileTypes(['application/json', 'text/json', 'text/plain'])->maxSize(256)
+                        ->rule(fn (): \Closure => function (string $attribute, mixed $file, \Closure $fail): void {
+                            $wrong = self::signUpIn($file)['wrong'];
+                            if ($wrong !== null) {
+                                $fail($wrong);
+                            }
+                        }),
+                    // Who can sign up is not on this page: what the file changes there is named before the button.
+                    Group::make(fn (Get $get): array => array_map(Text::make(...), self::signUpIn($get('file'))['changes']))
+                        ->visible(fn (Get $get): bool => self::signUpIn($get('file'))['changes'] !== []),
                     ConfirmItsYou::field(),
                 ])
                 ->action(function (array $data, Schema $schema): void {
@@ -829,17 +840,51 @@ class Settings extends Page
         }
     }
 
+    /**
+     * The settings in an uploaded settings file.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws InvalidArgumentException with a message that is safe to show
+     */
+    private static function settingsIn(mixed $file): array
+    {
+        $path = $file instanceof TemporaryUploadedFile ? $file->getRealPath() : false;
+        $json = is_string($path) && is_file($path) ? file_get_contents($path) : false;
+        if ($json === false) {
+            throw new InvalidArgumentException('The file could not be read.');
+        }
+
+        return app(SettingsTransfer::class)->read($json);
+    }
+
+    /**
+     * What the chosen settings file does to the Sign-up page, for the import's window: its changes, a line each, or the
+     * value that is not allowed. Nothing for a file that cannot be read, as the import says what is wrong with it.
+     *
+     * @return array{changes: list<string>, wrong: string|null}
+     */
+    private static function signUpIn(mixed $chosen): array
+    {
+        try {
+            $settings = self::settingsIn(is_array($chosen) ? reset($chosen) : $chosen);
+        } catch (InvalidArgumentException) {
+            return ['changes' => [], 'wrong' => null];
+        }
+        try {
+            return ['changes' => SettingsTransfer::signUpChanges($settings), 'wrong' => null];
+        } catch (InvalidArgumentException $e) {
+            return ['changes' => [], 'wrong' => $e->getMessage()];
+        }
+    }
+
     /** Applies a settings file: its values are put in the form and saved only if the whole form is valid. */
     public function importSettings(mixed $file): void
     {
         $settings = app(SettingsRepository::class);
         try {
-            $path = $file instanceof TemporaryUploadedFile ? $file->getRealPath() : false;
-            $json = is_string($path) ? file_get_contents($path) : false;
-            if ($json === false) {
-                throw new InvalidArgumentException('The file could not be read.');
-            }
-            $incoming = app(SettingsTransfer::class)->read($json);
+            $incoming = self::settingsIn($file);
+            $signUp = SettingsTransfer::signUp($incoming);
         } catch (InvalidArgumentException $e) {
             Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
 
@@ -848,13 +893,17 @@ class Settings extends Page
 
         $previous = $this->form->getRawState();
         $state = self::formState(array_merge($settings->all(), $incoming));
-        // A stored time zone that is no longer valid shows as UTC; a file that names one is refused instead.
-        if (array_key_exists('display.timezone', $incoming)) {
-            $state['display_timezone'] = $incoming['display.timezone'];
+        // These show as the server reads what it has stored: one that is no longer valid as its default. From a file they
+        // come as they are, so the form refuses one that is not allowed.
+        foreach (['display.timezone' => 'display_timezone', 'languages.auto_fallback' => 'languages_auto_fallback',
+            'abuse.hours_per_day' => 'abuse_hours_per_day', HedgeTiming::SETTING => 'hedge_after_ms'] as $key => $field) {
+            if (array_key_exists($key, $incoming)) {
+                $state[$field] = $incoming[$key];
+            }
         }
         $this->form->fill([...$state, ...self::planState(), 'settings_search' => null]);
         try {
-            $saved = $this->persist($settings);
+            $saved = $this->persist($settings, $signUp);
         } catch (ValidationException) {
             $saved = false;
         }
@@ -1302,14 +1351,17 @@ class Settings extends Page
     }
 
     /**
-     * Saves the page, or an imported file put in it. False when the change needs "Confirm it's you" first (needsProof()):
-     * then nothing is saved, emailed or logged.
+     * Saves the page, or an imported file put in it with the file's sign-up settings, which are not on the page
+     * ([$signUp], SettingsTransfer::signUp()). False when the change needs "Confirm it's you" first (needsProof()): then
+     * nothing is saved, emailed or logged.
+     *
+     * @param  array<string, mixed>  $signUp
      */
-    private function persist(SettingsRepository $settings): bool
+    private function persist(SettingsRepository $settings, array $signUp = []): bool
     {
         $state = $this->form->getState();
         $before = $settings->all();
-        if (! WebProof::fresh() && $this->needsProof($state, $before)) {
+        if (! WebProof::fresh() && ($signUp !== [] || $this->needsProof($state, $before))) {
             return false;
         }
         $spend = self::spendLimits($state);
@@ -1327,7 +1379,7 @@ class Settings extends Page
                 Str::limit("AssemblyAI streaming model {$oldModel} is no longer offered: read as Universal-3.6 Pro", 250, '…'),
                 ['keys' => ['assemblyai.streaming_model'], 'from' => $oldModel, 'to' => AssemblyAiDriver::STREAMING_MODEL]);
         }
-        $settings->setMany($this->values($state, $before));
+        $settings->setMany([...$this->values($state, $before), ...$signUp]);
         $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;

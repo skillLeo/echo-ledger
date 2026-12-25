@@ -123,6 +123,9 @@ Everyone signs up the same way: their email, a 6-digit code by email,
 their name and the Terms (no password needed; they can set one later with **Forgot password?**). A sign-up with Google
 passes the same checks below (who can sign up, the allowed domains, throwaway addresses, new accounts a day from one
 network) and counts towards them (since 2.2).
+A settings file carries three of these as well: who can sign up, the allowed domains and the new accounts a day from
+one network. **Import settings** (Settings) sets them as they are in the file; its window names each one that changes
+before you press **Import**.
 
 - **Who can sign up:** On (anyone), Off (only people you add), or Invite only (an address with an invitation waiting;
   the code proves it is theirs).
@@ -161,7 +164,8 @@ network) and counts towards them (since 2.2).
   most once a day per person. Only the lengths are counted.
 - **Suspend or restore a person** (Admin panel → Plans): a suspended person cannot sign in anywhere (the console and the
   apps say "This account is suspended"), and their phones and computers are refused on every call. They stay signed
-  in, so lifting the suspension brings them straight back.
+  in, so lifting the suspension brings them straight back. An account whose reason says "Came back from a backup" opens
+  only on the server, once you know whose it is (docs/runbooks/BACKUP_RESTORE.md, "Accounts that stay closed").
 - **Device limit:** each plan's devices per person; one more is refused with "Your plan signs in 2 devices. Sign one
   out (Account → Devices), or upgrade."
 
@@ -1004,6 +1008,11 @@ then `php artisan config:cache`.
   erased by mistake can still be brought back. A run never moves more than a fifth of the copy at once (at least 50
   files): if it would, it leaves them, fails, and says to run `php artisan echoledger:backup --allow-removals` once if
   they were really erased.
+- **What is deleted after a backup** (since launch) is kept in a list of its own: the kind of thing, an internal number
+  and a time, never a name. It is on the server in `storage/app/private/deletions/` and within a minute in the bucket's
+  `deletions/`, encrypted with the same key, for 60 days (`ECHOLEDGER_DELETIONS_DAYS`) and never shorter than the oldest
+  database backup. A site restored from a backup stays closed until `php artisan echoledger:after-restore` has deleted
+  these things again (docs/runbooks/BACKUP_RESTORE.md, "After a restore").
 - A run that fails exits with an error, writes one critical line in the log and sends an error alert (section 7d).
   `/healthz` shows `"backup": "fail"` when the last finished run is more than 36 hours old.
 
@@ -1043,13 +1052,17 @@ installed).
 
 ### Restore (do it once now, then every few months)
 
-1. Download the newest `db/db-<date>.sql.gz.enc` from the bucket (or take it from `storage/app/backups/db/`).
-2. On a machine with the code and the same `BACKUP_ENCRYPTION_KEY` in its `.env`:
+1. Download the newest `db/db-<date>.sql.gz.enc` from the bucket (or take it from `storage/app/backups/db/`), and the
+   bucket's `deletions/` folder.
+2. On a machine with the code and the same `BACKUP_ENCRYPTION_KEY` in its `.env`, but none of the `BACKUP_S3_…` lines (a
+   test copy must never write to the live bucket):
    `php artisan echoledger:backup-decrypt db-<date>.sql.gz.enc` writes `db-<date>.sql.gz`.
 3. Into a scratch database, never the live one: `gunzip < db-<date>.sql.gz | mysql -u <user> -p <scratch database>`.
-4. Recordings: copy the bucket's `recordings/` folder into `storage/app/private/recordings/` of that copy. With the same
-   `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` in its `.env`, open one recording in the console: if it plays, the backup
-   works. Write down the date and how long it took.
+4. Recordings: copy the bucket's `recordings/` folder into `storage/app/private/recordings/` of that copy.
+5. The copy is closed until what was deleted since is deleted in it too:
+   `php artisan echoledger:after-restore --list <the deletions folder> --apply`.
+6. With the same `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` in its `.env`, open one recording in the console: if it plays,
+   the backup works. Write down the date and how long it took.
 
 ## 7d. Uptime and error alerts
 
@@ -1081,8 +1094,9 @@ Owner steps (UptimeRobot, free: 50 monitors, a check every 5 minutes):
 
 ### Error alerts
 
-An error the app reports (a 500), a queued job that failed for good, a backup that did not finish and a preflight check
-that fails (the hourly run, section 7e) go to:
+An error the app reports (a 500), a queued job that failed for good, a backup that did not finish, the list of deletions
+not reaching the backup bucket for 10 minutes (section 7c) and a preflight check that fails (the hourly run, section 7e)
+go to:
 
 - `ERROR_ALERT_WEBHOOK_URL`: a webhook. Easiest on a phone: install the free **ntfy** app, subscribe to a long random
   topic name (for example `echoledger-` and 20 random letters; anyone who knows the name can read it), and set
@@ -1131,6 +1145,7 @@ gets only the kind of error.
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |
+| Database locks | MariaDB 11.6.2 or newer: `innodb_snapshot_isolation` is off for the app's own connection. `config/database.php` switches it off on every connect; the line shows what the connection really has. With it on, two people who save at the same moment can get an error (1020, "Record has changed since last read"). The isolation is `READ-COMMITTED`, set there too: with another one a change can be decided from older rows. When the line says one of them is wrong, run `php artisan config:cache`. A server without the setting needs nothing. |
 | Anti-bot check (Turnstile) | In production and on any public address, whatever `APP_ENV` says: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
 | Session cookie (Secure) | In production and on any public address, whatever `APP_ENV` says: the session cookie goes over HTTPS only. That is the default in production; elsewhere, or when `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, set it to `true`, then `php artisan config:cache`. |
 | Debug mode (APP_DEBUG) | Off in production and on any public address, whatever `APP_ENV` says: `APP_DEBUG=false` in `web/.env`, then `php artisan config:cache`. Its error pages would show code and settings to anyone. |

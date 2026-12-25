@@ -144,7 +144,7 @@ final class RequestMessage implements AttributeSanitizerInterface
     private function cleaned(string $readable): string
     {
         // Character references are read by the sanitizer, so the direction controls go from its output as well.
-        $clean = trim((string) preg_replace(self::BIDI_CONTROLS, '', $this->sanitizer()->sanitize($readable)));
+        $clean = trim(self::spaced((string) preg_replace(self::BIDI_CONTROLS, '', $this->sanitizer()->sanitize($readable))));
         $has = static fn (array $elements): bool => preg_match('~<(?:'.implode('|', $elements).')[\s>]~', $clean) === 1;
         $shaped = $has(['a', ...self::BOXES, ...array_keys(self::HEADINGS)]);
         $sided = $has(self::SIDED) && preg_match(self::RIGHT_TO_LEFT, $clean) === 1;
@@ -454,6 +454,15 @@ final class RequestMessage implements AttributeSanitizerInterface
     private static function readable(string $html): string
     {
         return (string) preg_replace(self::BIDI_CONTROLS, '', mb_scrub($html, 'UTF-8'));
+    }
+
+    /**
+     * Each run of white space between tags as one space: what a browser shows and length() counts, so what is kept is
+     * no larger than what was counted. No-break spaces are characters of the message and stay.
+     */
+    private static function spaced(string $clean): string
+    {
+        return preg_replace('/<[^>]*+>(*SKIP)(*FAIL)|[ \t\n\r\f]++/', ' ', $clean) ?? $clean;
     }
 
     private static function countsFit(string $readable): bool

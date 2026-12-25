@@ -25,6 +25,7 @@ use App\Models\User;
 use App\Models\UserAddon;
 use App\Models\Workspace;
 use App\Services\AuditLog;
+use App\Services\Deletions\RestoredAccounts;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
@@ -230,15 +231,18 @@ class ViewCustomer extends ViewRecord
                     ->icon(Heroicon::OutlinedNoSymbol)->color('danger')
                     ->authorize($manage)
                     ->visible($notStaff)
-                    ->modalDescription(fn (): string => $this->customer()->isSuspended()
-                        ? 'They can sign in again and their devices work again.'
-                        : 'They cannot sign in anywhere, and their phones and computers are refused on every call until you restore them.')
+                    ->modalDescription(fn (): string => match (true) {
+                        app(RestoredAccounts::class)->isClosed($this->customer()) => RestoredAccounts::notice($this->customer()),
+                        $this->customer()->isSuspended() => 'They can sign in again and their devices work again.',
+                        default => 'They cannot sign in anywhere, and their phones and computers are refused on every call until you restore them.',
+                    })
                     ->schema(fn (): array => [...($this->customer()->isSuspended() ? [] : [TextInput::make('reason')->label('Why (for you)')->maxLength(500)]), ConfirmItsYou::field()])
                     ->action(function (array $data, Schema $schema): void {
                         ConfirmItsYou::confirm($data, $schema);
                         $on = ! $this->customer()->isSuspended();
-                        app(Customers::class)->suspend($this->customer(), $on, $data['reason'] ?? null, $this->staff());
-                        Notification::make()->title($on ? 'Suspended' : 'Restored')->success()->send();
+                        $stays = app(Customers::class)->suspend($this->customer(), $on, $data['reason'] ?? null, $this->staff());
+                        $stays === null ? Notification::make()->title($on ? 'Suspended' : 'Restored')->success()->send()
+                            : Notification::make()->title('This account stays closed')->body($stays)->danger()->persistent()->send();
                     }),
                 Action::make('delete')->label('Delete account')->icon(Heroicon::OutlinedTrash)->color('danger')
                     ->authorize(fn (): bool => StaffAccess::can('customers.delete'))

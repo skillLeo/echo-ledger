@@ -11,6 +11,7 @@ use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Client;
 use App\Models\ClientMemoryItem;
+use App\Models\Scopes\WorkspaceScope;
 use App\Services\Assist\Http\Pricing;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
@@ -58,7 +59,7 @@ final class AssistReport
         $qa = $this->pairs($session, $turns, $suggestions);
         $coaching = self::coaching($turns);
 
-        [$ai, $words] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $turns, $qa, $previous);
+        [$ai, $words, $isNew] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $turns, $qa, $previous);
         foreach ($qa as $i => $item) {
             $verdict = $words['qa'][$item['index']] ?? null;
             // An unanswered question is missed whatever the model says.
@@ -67,7 +68,8 @@ final class AssistReport
                 ? (($verdict['better_answer'] ?? '') !== '' ? $verdict['better_answer'] : null) : null;
         }
         $coaching['grammar'] = $words['grammar'];
-        $memory = $ai['status'] === 'ready' ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
+        // Only a new answer writes the project's lines: with the words of the report before, the person may have changed or deleted them since.
+        $memory = $isNew ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
         $ownPrep = $prep instanceof AssistPrep && ! $prep->trashed() ? $prep : null;
 
         return [
@@ -247,7 +249,7 @@ final class AssistReport
      * @param  Collection<int, AssistTurn>  $turns
      * @param  list<array<string, mixed>>  $qa
      * @param  array<string, mixed>|null  $previous
-     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: bool} the last one: the model wrote it now
      */
     private function words(AssistSession $session, ?AssistPrep $prep, Collection $turns, array $qa, ?array $previous): array
     {
@@ -304,22 +306,22 @@ final class AssistReport
         $runs++;
         $this->budget->settle($reservation, $model, $answer['model'], $answer['tokens']);
 
-        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::clean($answer['data'], $qa, $prep, $session->practice, $input)];
+        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::clean($answer['data'], $qa, $prep, $session->practice, $input), true];
     }
 
     /**
      * No new answer of the model: what it wrote for the report before, or nothing and [$reason].
      *
      * @param  array<string, mixed>|null  $previous
-     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: bool} the last one: the model wrote it now
      */
     private static function without(string $status, string $reason, int $runs, ?array $previous): array
     {
         if ($previous !== null && ($previous['ai']['status'] ?? null) === 'ready') {
-            return [['status' => 'ready', 'reason' => null, 'model' => $previous['ai']['model'] ?? null, 'runs' => $runs], self::fromReport($previous)];
+            return [['status' => 'ready', 'reason' => null, 'model' => $previous['ai']['model'] ?? null, 'runs' => $runs], self::fromReport($previous), false];
         }
 
-        return [['status' => $status, 'reason' => $reason, 'model' => null, 'runs' => $runs], self::empty()];
+        return [['status' => $status, 'reason' => $reason, 'model' => null, 'runs' => $runs], self::empty(), false];
     }
 
     /** The report runs of [$session] so far: its report-<id>-N usage rows (pending, settled or lost). */
@@ -557,6 +559,11 @@ final class AssistReport
         $day = $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->toDateString();
 
         return DB::transaction(function () use ($session, $project, $items, $day): int {
+            // Deleted while the model wrote (minutes): nothing of the call is kept. A delete waits for this lock, and then
+            // takes these lines with it (AssistRecords::eraseSession).
+            if (AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($session->id)->lockForUpdate()->value('id') === null) {
+                return 0;
+            }
             ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->where('pinned', false)->delete();
             foreach ($items as $item) {
                 ClientMemoryItem::query()->withoutGlobalScopes()->create([

@@ -24,7 +24,8 @@ export type ProjectAccounts = {
     librarian: Account;
     ownAdmin: Account;
 };
-export type Accounts = { admin: Account; projects: Record<string, ProjectAccounts> };
+/** flags: the interface flags the seed turned on for everyone (none listed in data an older seed left). */
+export type Accounts = { admin: Account; flags?: string[]; projects: Record<string, ProjectAccounts> };
 
 const state = path.resolve(import.meta.dirname, '../.state');
 
