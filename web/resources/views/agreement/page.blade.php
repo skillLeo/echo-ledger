@@ -78,6 +78,8 @@
         .big svg { width: 42px; height: 42px; }
         .end .t2 { margin: 8px 0 20px; font-size: 16px; line-height: 1.65; }
         [lang="ur"] .end .t2 { line-height: 2.1; }
+        /* An empty field takes no direction from its text yet: its hint stands where the page's language begins. */
+        [dir="rtl"] textarea:placeholder-shown { direction: rtl; }
         a:focus-visible, button:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
     </style>
 </head>
@@ -120,11 +122,11 @@
                             @if ($fixing)
                                 <label class="row">
                                     <input type="radio" name="line" value="{{ $i }}" @checked($tapped === (string) $i)>
-                                    <span class="in"><span class="k">{{ $topic }}</span><span class="v">{{ $value }}</span></span>
+                                    <span class="in"><span class="k">{{ $line($topic) }}</span><span class="v">{{ $line($value) }}</span></span>
                                     <span class="tag" aria-hidden="true">{{ $say('wrong') }}</span>
                                 </label>
                             @else
-                                <div class="row"><span class="in"><span class="k">{{ $topic }}</span><span class="v">{{ $value }}</span></span>{!! $check !!}</div>
+                                <div class="row"><span class="in"><span class="k">{{ $line($topic) }}</span><span class="v">{{ $line($value) }}</span></span>{!! $check !!}</div>
                             @endif
                         </li>
                     @endforeach
