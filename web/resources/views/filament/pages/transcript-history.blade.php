@@ -1,5 +1,5 @@
 @php
-    $labels = ['original' => 'Original from the engine', 'edit' => 'Edited', 'replace' => 'Find and replace or vocabulary', 'restore' => 'Original restored'];
+    $labels = ['original' => __('Original from the engine'), 'edit' => __('Edited'), 'replace' => __('Find and replace or vocabulary'), 'restore' => __('Original restored')];
     $tz = app(\App\Services\SettingsRepository::class)->displayTimezone();
 @endphp
 <div class="el-history">
@@ -13,12 +13,12 @@
     @forelse ($revisions as $revision)
         <div class="el-rev">
             <strong>{{ $labels[$revision->source] ?? $revision->source }}</strong>
-            <span class="el-muted">{{ $revision->created_at->copy()->setTimezone($tz)->format('M j, Y · g:i A') }}</span>
+            <span class="el-muted">{{ \App\Filament\Support\ConsoleDates::dateTime($revision->created_at->copy()->setTimezone($tz), 'g:i A') }}</span>
             @if ($revision->author)
-                <span class="el-muted">by {{ $revision->author }}</span>
+                <span class="el-muted">{{ __('by :name', ['name' => $revision->author]) }}</span>
             @endif
         </div>
     @empty
-        <p class="el-muted">This transcript has not been edited. Edits, find and replace and vocabulary corrections appear here, and the original can always be restored.</p>
+        <p class="el-muted">{{ __('This transcript has not been edited. Edits, find and replace and vocabulary corrections appear here, and the original can always be restored.') }}</p>
     @endforelse
 </div>
