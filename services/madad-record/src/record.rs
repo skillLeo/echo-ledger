@@ -428,6 +428,9 @@ pub struct Say {
     pub card_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
+    /// The command of our user that this sentence answers. Missing: nobody asked for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_id: Option<String>,
     pub why: Why,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<Proof>,

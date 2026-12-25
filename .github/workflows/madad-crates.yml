@@ -1,6 +1,7 @@
 # The Madad crates (services/madad-*) on Linux, as the relay runs them: every test, clippy with warnings as errors, and
-# the speed test of a crate that has one (tests/speed.rs, a release build). A new crate needs nothing here: every folder
-# with that name and a Cargo.toml is found and gets its own job. No secrets, and no real engine is called.
+# the speed test of a crate that has one (tests/speed.rs, a release build), and the call of three hours of one that has it
+# (tests/long.rs, too). A new crate needs nothing here: every folder with that name and a Cargo.toml is found and gets its
+# own job. No secrets, and no real engine is called.
 # Push your branch instead of running cargo test and clippy on a shared Mac: the answer is here in a few minutes.
 name: Madad crates
 
@@ -83,8 +84,12 @@ jobs:
         with:
           workspaces: ${{ matrix.crate }} -> target
 
-      # Every test file runs even when one fails (cargo stops at the first by default).
+      # Every test file runs even when one fails (cargo stops at the first by default). The record of a call plays a thousand
+      # made-up calls whose results come late, twice, in another order or never (tests/storm.rs), always the same ones, so a
+      # red run is about this push. New ones come at night: madad-night.yml.
       - name: Tests
+        env:
+          MADAD_STORMS: '1000'
         run: cargo test --locked --no-fail-fast
 
       - name: Clippy
@@ -94,3 +99,7 @@ jobs:
       - name: Speed
         if: ${{ !cancelled() }}
         run: if [ -f tests/speed.rs ]; then cargo test --locked --release --test speed -- --ignored --nocapture; fi
+
+      - name: Three hours
+        if: ${{ !cancelled() }}
+        run: if [ -f tests/long.rs ]; then cargo test --locked --release --test long -- --nocapture; fi
