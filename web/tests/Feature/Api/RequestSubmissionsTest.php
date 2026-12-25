@@ -178,6 +178,16 @@ it('takes no more files on a send once it made its submission, and still answers
     submitUpload($this, 'more', 'more.txt');
 });
 
+it('takes a message only while its maker\'s storage has room for its text', function () {
+    Plan::personal()->update(['storage_bytes' => 10]);
+    submitPost($this, ['message_html' => '<p>Here are the invoices for March.</p>'])->assertStatus(507)
+        ->assertJsonPath('code', 'storage_full')->assertJsonPath('message', 'This link cannot take messages right now.');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(0);
+
+    Plan::personal()->update(['storage_bytes' => 1000]);
+    submitPost($this, ['message_html' => '<p>Here are the invoices for March.</p>'])->assertCreated();
+});
+
 it('needs the flag and the send token', function () {
     submitPost($this, ['message_html' => '<p>Hi</p>'], 'not-a-send-token')->assertForbidden()->assertJsonPath('code', 'send_token_invalid');
 

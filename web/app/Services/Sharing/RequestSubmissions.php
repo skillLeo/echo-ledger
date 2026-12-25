@@ -9,6 +9,7 @@ use App\Models\RequestLink;
 use App\Models\RequestSend;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Models\User;
 use App\Services\Storage\StorageMeter;
 use Illuminate\Support\Facades\DB;
 
@@ -50,6 +51,8 @@ final class RequestSubmissions
             // read, as on MariaDB the first plain read fixes what the whole transaction reads.
             RequestLink::acrossPeople()->whereKey($link->id)->lockForUpdate()->first();
             RequestSend::query()->whereKey($send->id)->lockForUpdate()->first();
+            // Then the owner's storage, which the message's text needs room in (as RequestLinks::hold() keeps a file).
+            User::query()->whereKey($link->user_id)->lockForUpdate()->first();
             $done = RequestSubmission::acrossPeople()->where('request_send_id', $send->id)->first();
             if ($done !== null) {
                 $sent = $done->uploads()->pluck('id')->map(strval(...))->sort()->values()->all();
@@ -70,6 +73,10 @@ final class RequestSubmissions
             }
             if (trim($text) === '' && $uploads === []) {
                 throw new ApiError(422, 'empty_submission', 'Write a message or add a file to send.');
+            }
+            // Its text is kept, and filed as a file: a message needs room in the owner's storage too.
+            if ($text !== '') {
+                app(RequestLinks::class)->assertMessageRoom($link, strlen($text));
             }
             $count = fn (callable $is): int => count(array_filter($uploads, $is));
             $submission = RequestSubmission::acrossPeople()->create([

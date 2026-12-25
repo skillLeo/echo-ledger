@@ -296,6 +296,16 @@ final class RequestLinks
         }
     }
 
+    /** `507 storage_full` when the owner's storage cannot also hold a message's text of [$bytes] (RequestSubmissions). */
+    public function assertMessageRoom(RequestLink $link, int $bytes): void
+    {
+        try {
+            $this->assertRoom($link, $bytes);
+        } catch (ApiError $e) {
+            throw new ApiError($e->getStatusCode(), $e->apiCode(), 'This link cannot take messages right now.');
+        }
+    }
+
     /** The upload's row and, for sound or video, its recording waiting for chunks. */
     private function newUpload(RequestLink $link, ?Client $project, ?string $audioMime, string $name, int $size, string $sha): RequestUpload
     {
