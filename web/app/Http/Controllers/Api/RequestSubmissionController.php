@@ -11,10 +11,12 @@ use App\Models\RequestSubmission;
 use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Sharing\RequestSubmissionView;
+use App\Services\Sharing\RequestSubmissionZip;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * docs/API.md "Request messages" (since 2.0.0-cc): the maker's own submissions. Only the link's maker sees and changes
@@ -71,6 +73,25 @@ final class RequestSubmissionController extends Controller
         $changes->delete($this->find($request, $id), $this->device($request)->user);
 
         return response()->noContent();
+    }
+
+    /** GET /api/request-submissions/{id}/zip: the message and the originals in one ZIP, sent as it is made. */
+    public function zip(Request $request, string $id, RequestSubmissionZip $zip): StreamedResponse
+    {
+        $submission = $this->find($request, $id);
+        // Planned first: a submission too large is refused before anything is sent.
+        $plan = $zip->plan($submission);
+
+        return response()->streamDownload(function () use ($zip, $submission, $plan): void {
+            // Kept running when the client leaves, so the writer notices, stops and its decrypted copies go.
+            ignore_user_abort(true);
+            @set_time_limit(600);
+            $out = fopen('php://output', 'wb');
+            if ($out !== false) {
+                $zip->write($submission, $plan, $out);
+                fclose($out);
+            }
+        }, $plan['name'], ['Content-Type' => 'application/zip']);
     }
 
     /** POST /api/request-submissions/{id}/move: the whole submission, or only the parts named, to a project or none. */

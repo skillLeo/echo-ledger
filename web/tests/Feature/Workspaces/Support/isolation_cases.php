@@ -382,6 +382,7 @@ function isoApiCases(array $b): array
         'api.request-links.destroy' => ['DELETE', "/api/request-links/{$b['requestLink']->id}", [], 404],
         'api.request-submissions' => ['GET', '/api/request-submissions', [], 'list'],
         'api.request-submissions.show' => ['GET', "/api/request-submissions/{$b['requestSubmission']->id}", [], 404],
+        'api.request-submissions.zip' => ['GET', "/api/request-submissions/{$b['requestSubmission']->id}/zip", [], 404],
         'api.request-submissions.destroy' => ['DELETE', "/api/request-submissions/{$b['requestSubmission']->id}", [], 404],
         'api.request-submissions.move' => ['POST', "/api/request-submissions/{$b['requestSubmission']->id}/move", ['client_id' => null], 404],
         'api.request-submissions.parts.destroy' => ['DELETE', "/api/request-submissions/{$b['requestSubmission']->id}/parts/message", [], 404],
