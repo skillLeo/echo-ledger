@@ -84,11 +84,23 @@ impl Files {
     }
 }
 
+/// Whether one was left. Two at the same moment never take the same one.
+fn one_less(left: &AtomicUsize) -> bool {
+    let mut now = left.load(Ordering::SeqCst);
+    while now > 0 {
+        match left.compare_exchange(now, now - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(other) => now = other,
+        }
+    }
+    false
+}
+
 pub async fn give(Of(files): Of<Arc<Files>>, body: Bytes) -> Response {
     let asked: Value = serde_json::from_slice(&body).expect("JSON");
     files.asked.lock().unwrap().push(asked.clone());
     sleep(Duration::from_millis(files.takes_ms.load(Ordering::SeqCst))).await;
-    if files.faults.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+    if one_less(&files.faults) {
         return (StatusCode::BAD_GATEWAY, "MARKQUOTE").into_response();
     }
     let pack = files.packs.lock().unwrap().get(asked["file_id"].as_str().expect("a file")).cloned();
