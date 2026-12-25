@@ -37,7 +37,10 @@ export function ReadBack({ agreed, say, lang, name, assistant, digits, cannotHea
   const points = inReadBack(agreed).map((item) => pointOf(item, lang, name));
   return (
     <section className="mdg" aria-label={word("card.readBack", lang)} {...langProps(lang)}>
-      <h2 className="mdg-title mdg-title--now" role="status"><FrameIcon name={waiting || yours ? "clock" : "readBack"} />{waiting ? <Said text={word("agreed.waiting", lang, { name: them })} lang={lang} /> : word(yours ? "agreed.yoursMissing" : "card.readBack", lang)}</h2>
+      {/* Told when it changes, and still a heading: a role on the heading itself would take that away. */}
+      <div role="status">
+        <h2 className="mdg-title mdg-title--now"><FrameIcon name={waiting || yours ? "clock" : "readBack"} />{waiting ? <Said text={word("agreed.waiting", lang, { name: them })} lang={lang} /> : word(yours ? "agreed.yoursMissing" : "card.readBack", lang)}</h2>
+      </div>
       {sentence && (
         <div className="mdg-say" data-waiting={waiting || yours || undefined}>
           {!waiting && !yours && <Said className="mdg-quiet" text={word("agreed.readAloud", lang, { name: them })} lang={lang} />}
