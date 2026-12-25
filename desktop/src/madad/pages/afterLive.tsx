@@ -1,0 +1,75 @@
+// The page after a call in the real window (docs/MADAD_API.md, MM-04a). Until the server said something its lines stay on the page: "no next
+// steps" would not be true before. What comes back for another call never reaches it.
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api } from "../../lib/ipc";
+import { cardOf } from "../agreed/handover";
+import type { PrivacyKind } from "../frame/privacy";
+import type { FrameSize } from "../frame/size";
+import { useLineStore } from "../store/hooks";
+import type { CallView } from "../store/lineStore";
+import { word, type WindowLang } from "../words";
+import { After, AfterGone } from "./After";
+import { afterFrom, type AfterAnswer } from "./afterAnswer";
+import type { AfterData, Filing } from "./data";
+import { AfterStrip, AfterStripHead } from "./strips";
+import { useAfter } from "./useAfter";
+
+type Asked = Awaited<ReturnType<typeof api.madadFiling>>;
+
+/** The question whether the call goes to a file that others can see. It ends with any answer, also with one that was given elsewhere. */
+async function filingOf(asked: Asked, inFile: string | null): Promise<Filing | null> {
+  if (!asked || (inFile !== null && inFile !== asked.was) || inFile === asked.file) return null;
+  const all = await api.madadPeople();
+  const name = all.find((one) => one.id === asked.file)?.name;
+  return name === undefined ? null : { id: asked.id, name, people: asked.people, link: asked.link };
+}
+
+async function load(call: string) {
+  const [answer, asked] = await Promise.all([api.madadAfter(call) as Promise<AfterAnswer>, api.madadFiling(call).catch(() => null)]);
+  return { answer, filing: answer.kept ? await filingOf(asked, answer.file?.id ?? null).catch(() => null) : null };
+}
+
+export interface AfterNow {
+  /** What the strip says beside the assistant's name. */
+  head: ReactNode;
+  strip: (as: FrameSize["strip"]) => ReactNode;
+  /** Whether anything stands in the strip. */
+  hasStrip: boolean;
+  page: (as: FrameSize["strip"]) => ReactNode;
+}
+
+/** Around the window: the page of the call that is over. Null: none is over, or nothing is known of it yet. */
+export function AfterOf({ lang, assistant, call, them, over, privacy, children }: { lang: WindowLang; assistant: string; call: CallView; /** What the window calls the other side; empty when nobody knows. */ them: string; over: boolean; privacy: PrivacyKind; children: (after: AfterNow | null) => ReactNode }) {
+  const id = useLineStore().callId();
+  const of = over && id ? id : null;
+  const { data, gone, onAnswer, again } = useAfter(of, {
+    load: () => load(of!),
+    read: ({ answer, filing }): AfterData => ({ ...afterFrom(answer, lang, them), card: { state: "none", sides: [] }, message: null, filing }),
+    answer: (fact, answer) => api.madadAnswer(fact, answer),
+  });
+  const [goal, setGoal] = useState({ of, text: "" });
+  useEffect(() => {
+    if (of === null) return;
+    let here = true;
+    api.callGoal(of).then((text) => { if (here) setGoal({ of, text: text ?? "" }); }, () => undefined);
+    return () => { here = false; };
+  }, [of]);
+  const { sides } = call.state ?? {};
+  // Without a read back of this call it is only what was agreed before it.
+  const card = useMemo(() => (call.agreed && call.agreed.state !== "none" && sides ? cardOf(call.agreed, sides.me.lang, sides.them.lang) : undefined), [call.agreed, sides]);
+  if (gone) return children({ head: null, strip: () => null, hasStrip: false, page: () => <AfterGone lang={lang} /> });
+  if (!data) return children(null);
+  const shown: AfterData = { ...data, card: card ?? data.card };
+  // A call that was only read, and a page with nothing to answer, need no strip.
+  const hasStrip = !data.keptNothing && data.learned.length > 0;
+  const own = goal.of === of ? goal.text : "";
+  return children({
+    head: hasStrip && <AfterStripHead lang={lang} assistant={assistant} data={shown} />,
+    strip: (as) => <AfterStrip lang={lang} as={as} assistant={assistant} data={shown} onAnswer={onAnswer} />,
+    hasStrip,
+    page: (as) => (
+      <After lang={lang} assistant={assistant} data={shown} goal={privacy === "private" || !own ? own : word("side.privateOnly", lang)} onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null}
+        learned={as === "row" ? { onAnswer } : null} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
+    ),
+  });
+}

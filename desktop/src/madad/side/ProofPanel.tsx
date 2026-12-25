@@ -104,7 +104,7 @@ function PlayBar({ ms, lang, digits, quote, sound, reason, ask }: { ms: number; 
   useEffect(() => () => { if (last.current.playing !== null) last.current.sound?.onStop(); }, []);
   const played = playing === null || ms <= 0 ? 0 : Math.min(1, playing / ms);
   return (
-    <div>
+    <div className="mdx-player">
       <div className="mdx-play" dir="ltr">
         <button type="button" className="mdx-play-button" aria-label={playing === null ? `${word("L.hear", lang)}: ${quote}` : word("side.stopSound", lang)} aria-disabled={reason ? true : undefined} aria-describedby={reason ? why : undefined}
           onClick={() => { if (!reason) (playing === null ? sound?.onPlay : sound?.onStop)?.(); }}>

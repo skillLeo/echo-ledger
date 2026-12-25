@@ -1,9 +1,9 @@
 // Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
 // engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
-//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,around,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
-//     --looks=before,proof: only these of "side", or --looks=check8 of "strip" · --sizes=1280x640: only these of "strip"
+//     --looks=before,proof: only these of "side" or "around", or --looks=check8 of "strip" · --sizes=1280x640: only these of "strip"
 //     --minutes=11: how long "long" watches the memory (a call of three hours, played faster; not in a run without --only)
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
@@ -22,7 +22,7 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
-const only = arg("only", "pictures,strip,side,ends,late,killed,broken,fast,quiet,next");
+const only = arg("only", "pictures,strip,side,around,ends,late,killed,broken,fast,quiet,next");
 const looks = arg("looks", "");
 const sizes = arg("sizes", "");
 const minutes = Number(arg("minutes", "11")[0]);
@@ -275,6 +275,93 @@ async function side(browser, engine) {
   }
 }
 
+/** Who the call is with, the page before it from that person's file, and the page after it (scripts/screens/madadAround.ts). */
+async function around(browser, engine) {
+  const platform = engine === "webkit" ? "macos" : "windows";
+  const pick = async (page) => { await page.locator("button.mdf-file").click(); await page.waitForSelector(".mdp-pick"); await page.waitForTimeout(1600); };
+  const end = 9_999_000;
+  const parts = [
+    // [its name, how far the call is (null: there is none), what is known, what is done, what has to stand there]
+    ["pick", null, "", pick, ".mdp-person"],
+    ["picklive", 60_000, "", pick, ".mdp-person"],
+    ["pickfailed", null, "offline", pick, ".mdp-pick-failed"],
+    ["picked", null, "picked", async () => {}, ".mdp-there, .mdp-ask, .mdp-known"],
+    ["reading", end, "reading,shared", async () => {}, ".mdp-keep"],
+    ["read", end, "read", async () => {}, ".mdp-steps, .mdp-step"],
+    ["nothing", end, "nothing", async () => {}, ".mdp"],
+    ["gone", end, "gone", async () => {}, ".mdp"],
+  ];
+  for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
+    const messages = await story(name);
+    for (const [part, at, has, act, there] of parts.filter(([part]) => looks.length === 0 || looks.includes(part))) {
+      for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 700, "dark"], [430, 860, "dark"], [512, 350, "dark"]]) {
+        if (name === "ar" && (theme === "light" || width === 1024)) continue;
+        if (["nothing", "gone", "pickfailed"].includes(part) && (name === "ar" || width === 1024)) continue;
+        const core = at === null ? null : await pretendCore(messages, { at });
+        const view = await open(browser, core?.address ?? "silent", { width, height, theme, lang, platform, more: `&around=${has}&spoken=${name}${width === 430 ? "&side=1" : ""}` });
+        const picture = `around-${name}-${part}-${width}-${theme}-${engine}.png`;
+        try {
+          await view.page.waitForSelector(at === 60_000 ? ".mdw-line" : ".mdp", { timeout: 15000 });
+          await view.page.evaluate(() => document.fonts.ready);
+          await act(view.page);
+          await view.page.waitForSelector(there, { timeout: 5000 });
+          await view.page.waitForTimeout(400);
+          await view.page.screenshot({ path: join(out, picture) });
+          const wrong = [...view.errors, ...(await faults(view))];
+          found(engine, `picture ${picture}`, wrong.length === 0, wrong.join(" | "));
+        } catch (e) {
+          await view.page.screenshot({ path: join(out, picture) }).catch(() => undefined);
+          found(engine, `picture ${picture}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+        } finally {
+          await view.page.close();
+          await core?.end();
+        }
+      }
+    }
+  }
+  if (looks.length > 0 && !looks.includes("keys")) return;
+  // With the keyboard only: somebody is picked, and the page is theirs; after the call it goes to their file with one press. The
+  // keyboard never stands nowhere.
+  const stands = (page) => page.evaluate(() => { const el = document.activeElement; return el === document.body || !el ? "nowhere" : `${el.tagName.toLowerCase()}.${el.className}`; });
+  const step = async (what, view, run) => {
+    try {
+      const wrong = [...((await run()) ?? []), ...view.errors];
+      found(engine, `keys: ${what}`, wrong.length === 0, wrong.join(" | "));
+    } catch (e) {
+      found(engine, `keys: ${what}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+    }
+  };
+  const before = await open(browser, "silent", { platform, more: "&around=" });
+  await step("somebody is picked by name", before, async () => {
+    const { page } = before;
+    await page.waitForSelector(".mdp", { timeout: 15000 });
+    await page.locator("button.mdf-file").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".mdp-person");
+    await page.keyboard.type("james");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".mdf-file")?.textContent.includes("James") && !document.querySelector(".mdp-pick"), undefined, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector(".mdf-middle")?.textContent.includes("900"), undefined, { timeout: 5000 });
+    const at = await stands(page);
+    return at.includes("mdf-file") ? [] : [`the keyboard stands at ${at}`];
+  });
+  await before.page.close();
+  const core = await pretendCore(await story("en"), { at: end });
+  const after = await open(browser, core.address, { platform, more: "&around=read,shared" });
+  await step("the call goes to the file after one press, and the question is gone", after, async () => {
+    const { page } = after;
+    await page.waitForSelector(".mdp-keep button", { timeout: 15000 });
+    await page.locator(".mdp-keep button").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !document.querySelector(".mdp-keep"), undefined, { timeout: 5000 });
+    await page.waitForTimeout(100);
+    const at = await stands(page);
+    return at === "nowhere" ? ["the keyboard stands nowhere"] : [];
+  });
+  await after.page.close();
+  await core.end();
+}
+
 /** What the page knows differently. A window that opens late is told the time of day of that moment (state.mjs, `waited`):
  *  its clock may stand later than the last message about the call, never earlier. */
 const differs = (mine, want) => Object.keys(want).filter((key) => {
@@ -479,7 +566,7 @@ async function next(browser, engine) {
   }
 }
 
-const parts = { pictures, strip, side, ends, late, killed, broken, fast, long, quiet, next };
+const parts = { pictures, strip, side, around, ends, late, killed, broken, fast, long, quiet, next };
 try {
   await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
     const browser = await (engine === "webkit" ? webkit : chromium).launch();

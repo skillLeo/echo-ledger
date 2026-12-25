@@ -2,7 +2,7 @@
 // lives outside of the page, on the script's own address, as the core does: the page can die and come back.
 //   madadLive.html?core=<address of a pretend call | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
 //     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
-//     side=1: the narrow window beside the call
+//     side=1: the narrow window beside the call · around=picked,shared: what is known before and after the call (madadAround.ts)
 //   window.madadLive: show(on) as the core opens and closes the window · follow(address) the next call on the same channel ·
 //     told: the commands of its buttons · state() what the page knows · painted: how often something on it changed, by the second
 import type { Channel } from "@tauri-apps/api/core";
@@ -10,6 +10,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { CallCommand, CallMessage } from "../../src/lib/ipc";
 import { KEPT_LANGUAGE_KEY } from "../../src/i18n/language";
+import { around } from "./madadAround";
 
 const params = new URLSearchParams(location.search);
 const core = params.get("core") ?? "silent";
@@ -42,6 +43,8 @@ const nobody = new Promise<never>(() => undefined);
 let goal = "";
 const facts = { side: params.get("side") === "1", onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true };
 const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  // Who the running call is with is the core's to say: the page hears it with the call's state.
+  ...around((params.get("around") ?? "").split(","), (params.get("spoken") ?? "en") as "en", (file_id) => hands.give("call.state", { ...theCall().store().call().state, file_id })),
   call_window: ({ does }) => {
     if (does === "ready" && params.get("shown") !== "0") void emit("call:show", true);
   },

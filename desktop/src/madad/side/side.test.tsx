@@ -405,6 +405,19 @@ describe("Ask", () => {
     expect(list()).toEqual([["Second?", "answered", "c"]]);
   });
 
+  it("keeps the answers that came after a new whole call when an older question gets none", () => {
+    vi.useFakeTimers();
+    const { ask, list, rerender, result } = start();
+    rerender({ whole: 1 });
+    ask("First?");
+    rerender({ whole: 2 });
+    act(() => { result.current.add!("From the strip?"); });
+    rerender({ say: answer("a", to("k-2")), whole: 2 });
+    rerender({ say: answer("b"), whole: 2 });
+    act(() => { vi.advanceTimersByTime(ANSWER_MS); });
+    expect(list()).toEqual([["First?", "unsure", undefined], ["From the strip?", "answered", "a"], [undefined, "answered", "b"]]);
+  });
+
   it("says that it is not sure when nothing comes, and still takes a late answer", () => {
     vi.useFakeTimers();
     const { ask, list, rerender } = start();
