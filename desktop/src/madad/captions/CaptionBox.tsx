@@ -9,9 +9,10 @@ import type { Rows } from "../store/paintLine";
 import { word, type WindowLang } from "../words";
 import "../styles";
 import "./captionBox.css";
-import { Column, usePainted, type BoxView, type Tell } from "./Column";
+import { Column, usePainted, type BoxView } from "./Column";
 import { Face, nameOf } from "./people";
 import { stayPut, type StayPut } from "./stayPut";
+import { Told } from "./Told";
 
 export interface CaptionBoxProps {
   layout: "split" | "column" | "focus";
@@ -35,21 +36,13 @@ export interface CaptionBoxProps {
 }
 
 const rowsOf = (original: boolean, translation: boolean): Rows => (original && translation ? "both" : original ? "spoken" : "yours");
-/** Sentences that a screen reader may still be reading. */
-const TOLD = 4;
-
-interface LastLineProps {
-  view: BoxView;
-  sizes: string;
-  tell: Tell;
-}
 
 /** Lines that are looked at for the first words of their big row. */
 const LATEST = 3;
 
 /** Only the last line that has something to read: while the translation of a new one is not there yet, the one before it
  *  stays. */
-function LastLine({ view, sizes, tell }: LastLineProps) {
+function LastLine({ view, sizes }: { view: BoxView; sizes: string }) {
   const ids = useLineIds("all").slice(-LATEST);
   const [readable, setReadable] = useState<readonly string[]>([]);
   const shown = [...ids].reverse().find((id) => readable.includes(id)) ?? ids[ids.length - 1];
@@ -69,7 +62,7 @@ function LastLine({ view, sizes, tell }: LastLineProps) {
       <div ref={box} className="mdb-box mdb-box--last">
         <div className="mdb-page">
           <div ref={page} className="mdb-last">
-            {ids.map((id) => <BigLine key={id} id={id} isShown={id === shown} view={view} stay={stay} tell={tell} hasWords={hasWords} />)}
+            {ids.map((id) => <BigLine key={id} id={id} isShown={id === shown} view={view} stay={stay} hasWords={hasWords} />)}
           </div>
         </div>
       </div>
@@ -77,8 +70,8 @@ function LastLine({ view, sizes, tell }: LastLineProps) {
   );
 }
 
-function BigLine({ id, isShown, view, stay, tell, hasWords }: { id: string; isShown: boolean; view: BoxView; stay: StayPut; tell: Tell; hasWords: (id: string) => void }) {
-  const { line, painted, ...pointing } = usePainted(id, view, false, tell);
+function BigLine({ id, isShown, view, stay, hasWords }: { id: string; isShown: boolean; view: BoxView; stay: StayPut; hasWords: (id: string) => void }) {
+  const { line, painted, ...pointing } = usePainted(id, view, false);
   const isReadable = painted !== undefined && !painted.gone && painted.big.segments.length > 0;
   useEffect(() => {
     if (isReadable) hasWords(id);
@@ -103,17 +96,8 @@ export const CaptionBox = memo(function CaptionBox({ layout, uiLang, myName, let
     [uiLang, myName, call, rows, them, layout, digits],
   );
 
-  const told = useRef<HTMLDivElement>(null);
-  const tell = useCallback<Tell>((line) => {
-    const p = document.createElement("p");
-    const { lang, dir } = langProps(line.big.lang);
-    Object.assign(p, { lang, dir, textContent: line.big.segments.map(({ text }) => text).join("") });
-    told.current?.append(p);
-    while (told.current && told.current.children.length > TOLD) told.current.firstElementChild!.remove();
-  }, []);
-
   const sizes = `${letters} ${rows} ${uiLang}`;
-  const column = (list: "me" | "them" | "all", label: string) => <Column list={list} label={label} view={view} sizes={sizes} tell={tell} />;
+  const column = (list: "me" | "them" | "all", label: string) => <Column list={list} label={label} view={view} sizes={sizes} />;
   const you = word("L.you", uiLang);
   return (
     <div className="mdw mdb" {...langProps(uiLang)} data-layout={layout} style={{ "--mdw-size": letters ? `${letters}px` : undefined, "--mdb-split": split } as CSSProperties}>
@@ -131,8 +115,8 @@ export const CaptionBox = memo(function CaptionBox({ layout, uiLang, myName, let
         </>
       )}
       {layout === "column" && column("all", word("bar.3", uiLang))}
-      {layout === "focus" && <LastLine view={view} sizes={sizes} tell={tell} />}
-      <div ref={told} className="mdb-told" role="log" />
+      {layout === "focus" && <LastLine view={view} sizes={sizes} />}
+      <Told view={view} />
     </div>
   );
 });

@@ -1962,6 +1962,24 @@
       "ar": "كانت هذه المكالمة للقراءة فقط. لم يحتفظ {assistant} بشيء منها.",
       "ur": "یہ کال صرف پڑھنے کے لیے تھی۔ {assistant} نے اس میں سے کچھ محفوظ نہیں کیا۔",
       "note": "New text, not in the design"
+    },
+    "strip.document": {
+      "en": "Document",
+      "ar": "مستند",
+      "ur": "دستاویز",
+      "note": "New text, not in the design: \"From a document\" in a tile, where it does not fit"
+    },
+    "line.corrected": {
+      "en": "Correction:",
+      "ar": "تصحيح:",
+      "ur": "تصحیح:",
+      "note": "New text, not in the design: only for people who listen to the screen. After it the whole sentence is read again with the right words"
+    },
+    "line.correctedOf": {
+      "en": "Correction, {name}:",
+      "ar": "تصحيح، {name}:",
+      "ur": "تصحیح، {name}:",
+      "note": "The same for a sentence of the other side: {name} said it"
     }
   }
 }
