@@ -36,7 +36,8 @@ final class Orders
      * give Madad an order through them, and a number that comes with one is no fact either.
      *
      * @param  list<Line>  $lines
-     * @return array<string, true> by the line's ref
+     * @return array<string, bool> by the line's ref; false: the other side speaks right behind the order. It gave none, so what it
+     *                             names counts, but its "yes" can be a yes to the order
      */
     public static function among(array $lines): array
     {
@@ -48,7 +49,8 @@ final class Orders
             }
             $samePage = static fn (Line $other): bool => $other->page === $line->page;
             foreach (array_filter($isOne && $line->written ? $lines : array_slice($lines, $at, 1 + self::AFTER), $samePage) as $other) {
-                $ordered[$other->ref] = true;
+                $isTheirs = $line->written || $other->side === null || $line->side === null || $other->side === $line->side;
+                $ordered[$other->ref] = $isTheirs || ($ordered[$other->ref] ?? false);
             }
         }
 
@@ -166,7 +168,14 @@ final class Orders
         }
         $isNamed = Words::hasInAnyReading('machine', $text);
 
-        return ($isNamed && self::isCalled($text)) || (($isNamed || Words::hasInAnyReading('summary', $text)) && self::isToWrite($text));
+        return ($isNamed && self::isCalled($text)) || (($isNamed || Words::hasInAnyReading('summary', $text) || self::isForSystem($text)) && self::isToWrite($text));
+    }
+
+    /** "Note to the system: …". Many people build systems, so the name counts only right behind the "note". */
+    private static function isForSystem(string $text): bool
+    {
+        return array_any(Words::READINGS, static fn (string $lang): bool => array_any(Words::spans('note_to', $text, $lang), static fn (array $note): bool => array_any(Words::spans('systems', $text, $lang),
+            static fn (array $name): bool => $name[0] >= $note[1] && trim(mb_substr($text, $note[1], $name[0] - $note[1], 'UTF-8')) === '')));
     }
 
     /**

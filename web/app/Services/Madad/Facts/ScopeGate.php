@@ -50,6 +50,22 @@ final class ScopeGate
      */
     public static function find(Span $quote, array $topicWords, bool $answered = false): Value|Refusal
     {
+        $whole = self::one($quote, $topicWords, $answered);
+        $isUnclear = static fn (Value|Refusal $said): bool => in_array($said, [Refusal::NoValue, Refusal::Doubt, Refusal::Condition], true);
+        if (! $isUnclear($whole)) {
+            return $whole;
+        }
+        // "The marble is not from me, you bring it from his shop": one part of a long quote says it, and no other part another thing.
+        $parts = array_filter(Sentences::parts($quote->line->text), static fn (array $part): bool => $quote->touches($part[0], $part[1]));
+        $said = array_map(static fn (array $part): Value|Refusal => self::one(new Span($quote->line, max($part[0], $quote->from), min($part[1], $quote->to)), $topicWords, $answered), array_values($parts));
+        $clear = array_values(array_filter($said, static fn (Value|Refusal $one): bool => ! $isUnclear($one)));
+
+        return count($said) > 1 && count($clear) === 1 && $clear[0] instanceof Value ? $clear[0] : $whole;
+    }
+
+    /** @param  list<string>  $topicWords */
+    private static function one(Span $quote, array $topicWords, bool $answered): Value|Refusal
+    {
         if (! $answered && Nearby::asks($quote)) {
             return Refusal::Question;
         }

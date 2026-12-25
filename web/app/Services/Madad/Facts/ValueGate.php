@@ -52,6 +52,8 @@ final class ValueGate
         ['no_longer', 'clause', Refusal::Use, null, null],
         ['has_done', 'clause', Refusal::Use, null, null],
         ['he_sells', 'clause', Refusal::Use, self::MONEY, null],
+        ['jokes', 'sentence', Refusal::Use, self::MONEY, null],
+        ['out_of_hand', 'sentence', Refusal::Doubt, ['date', 'promise'], null],
         ['until_then', 'clause', Refusal::Use, ['price'], null],
         ['later', 'clause', Refusal::Use, self::MONEY, null],
         ['maybe', 'clause', Refusal::Doubt, null, null],
@@ -108,6 +110,7 @@ final class ValueGate
         ['maybe', 'clause', Refusal::Doubt],
         ['wished', 'clause', Refusal::Doubt],
         ['left_undone', 'clause', Refusal::Not],
+        ['out_of_hand', 'sentence', Refusal::Doubt],
         ['rejected', 'clause', Refusal::Not],
     ];
 
@@ -146,7 +149,8 @@ final class ValueGate
         $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before, $agreed);
         $isUsed = match (true) {
             $value instanceof Refusal, $agreed => true,
-            $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here)),
+            $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here))
+                || array_any(OtherValues::before($quote->line, $fact), static fn (Fact $first): bool => Days::counts(self::withWeekday($quote->line, $first), $first, $topicWords)),
             $kind === 'payment' && in_array($fact->kind, self::DAYS, true) => Days::isPaidOn($here, $before),
             // "It takes half an hour to pay": so long the paying takes, it is no time to pay in.
             $kind === 'payment' && $value->kind === 'duration' && $value->fact?->unit !== 'installment' => ! Days::lasts($here),

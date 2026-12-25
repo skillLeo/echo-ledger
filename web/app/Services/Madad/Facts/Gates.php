@@ -23,6 +23,8 @@ final class Gates
 
     private const SOURCES = ['call', 'voice_note', 'document', 'web'];
 
+    private const MONEY = ['price', 'payment'];
+
     /** What a model may claim. Anything stronger must come out of the call's own words. */
     private const CLAIMS = ['said' => 0, 'offered' => 1, 'accepted' => 2];
 
@@ -45,13 +47,15 @@ final class Gates
     public static function run(string $source, array $lines, array $claims, ?Carbon $on = null): Passed
     {
         $ordered = Orders::among($lines);
+        $examples = Examples::among($lines);
         $lines = array_map(static fn (Line $line): Line => $line->orUnread(), $lines);
         $byRef = [];
         foreach ($lines as $line) {
             $line->isNote = $source === 'voice_note' && $line->side !== 'them';
             $byRef[$line->ref] ??= $line;
         }
-        if (array_filter($claims, static fn (Claim $claim): bool => $claim->kind === 'scope') !== []) {
+        // "Those are free" can be claimed as a price.
+        if (array_any($claims, static fn (Claim $claim): bool => $claim->kind === 'scope' || (in_array($claim->kind, self::MONEY, true) && Words::hasInAnyReading('for_free', $claim->quote)))) {
             Seller::mark($lines);
             foreach ($lines as $n => $line) {
                 $before = $lines[$n - 1] ?? null;
@@ -70,7 +74,7 @@ final class Gates
         };
         foreach ($claims as $claim) {
             $yes = null;
-            $found = self::one($source, $lines, $byRef[$claim->ref] ?? null, $claim, $ordered, $prices, $on, $yes);
+            $found = isset($examples[$claim->ref]) ? Refusal::Use : self::one($source, $lines, $byRef[$claim->ref] ?? null, $claim, $ordered, $prices, $on, $yes);
             if ($yes instanceof Refusal) {
                 $drop($yes);
             }
@@ -225,7 +229,7 @@ final class Gates
 
     /**
      * @param  list<Line>  $lines
-     * @param  array<string, true>  $ordered
+     * @param  array<string, bool>  $ordered
      * @param  array<string, list<string>>  $prices  the topics of the prices that were claimed, by their line
      * @param  Span|Refusal|null  $yes  what became of the yes that was claimed with it
      */
@@ -240,7 +244,7 @@ final class Gates
         if ($line === null) {
             return Refusal::NoLine;
         }
-        if (isset($ordered[$line->ref])) {
+        if ($ordered[$line->ref] ?? false) {
             return Refusal::Order;
         }
         if ($source === 'call' && $claim->status === 'offered' && $line->side === null) {
@@ -261,11 +265,19 @@ final class Gates
         $needsYes = $hasYes && $source === 'call' && $claim->kind === 'date' && in_array($value, [Refusal::Use, Refusal::Range, Refusal::Condition], true) ? $value : null;
         $value = $needsYes === null ? $value : ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: $isQuestion, on: $on, before: $before, agreed: true);
         $value = $value instanceof Value && $source === 'call' ? Belongs::withNextLines($value, $line, $lines) : $value;
+        $kind = $claim->kind;
+        if ($value === Refusal::NoValue && in_array($kind, self::MONEY, true)) {
+            $free = ScopeGate::find($quote, $claim->topicWords);
+            [$kind, $value] = $free instanceof Value ? ['scope', $free] : [$kind, $value];
+        }
+        if ($value instanceof Refusal && ! $isQuestion && OnlyWords::mayStand($quote, $kind, $value, $before)) {
+            [$kind, $value, $needsYes] = ['condition', null, null];
+        }
         if ($value instanceof Refusal) {
             return $value;
         }
         if ($hasYes) {
-            $offer = new Offer(ValueGate::withMore($quote, $claim->kind, $before, $on), $value, $claim->topicWords, $claim->kind, $on);
+            $offer = new Offer(ValueGate::withMore($quote, $kind, $before, $on), $value, $claim->topicWords, $kind, $on);
             $yes = match (true) {
                 $source !== 'call' => Refusal::Source,
                 isset($ordered[$claim->yesRef]) => Refusal::Order,
@@ -280,11 +292,11 @@ final class Gates
         }
 
         // "Frames are in the price" is true of the frames: it stays, but not as something about the topic it was claimed for.
-        $isOfTopic = $claim->kind !== 'scope' || ScopeGate::isOfTopic($quote, $claim->topicWords);
+        $isOfTopic = $kind !== 'scope' || ScopeGate::isOfTopic($quote, $claim->topicWords);
 
         return new Found(
             source: $source,
-            kind: $claim->kind,
+            kind: $kind,
             status: $yes instanceof Span ? 'accepted' : $claim->status,
             topic: $isOfTopic ? $claim->topic : null,
             quote: self::shown($quote),

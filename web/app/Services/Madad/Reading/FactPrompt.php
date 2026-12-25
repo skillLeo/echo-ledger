@@ -79,13 +79,30 @@ final readonly class FactPrompt
      */
     public function __construct(private string $source, private array $lines, array $topics)
     {
+        $this->known = self::byName(array_map(NamedTopic::known(...), $topics));
+    }
+
+    /**
+     * The price and the day of the website are two topics of a project and one thing to whoever reads.
+     *
+     * @param  list<NamedTopic>  $topics
+     * @return array<string, non-empty-list<NamedTopic>>
+     */
+    private static function byName(array $topics): array
+    {
         $known = [];
-        foreach ($topics as $row) {
-            // The price and the day of the website are two topics of a project and one thing to whoever reads.
-            $topic = NamedTopic::known($row);
-            $known[array_find_key($known, static fn (array $same): bool => $same[0]->isCalled($topic)) ?? 'T'.(count($known) + 1)][] = $topic;
+        foreach ($topics as $topic) {
+            $key = 'T'.(count($known) + 1);
+            foreach ($known as $of => $same) {
+                if ($same[0]->isCalled($topic)) {
+                    $key = $of;
+                    break;
+                }
+            }
+            $known[$key][] = $topic;
         }
-        $this->known = $known;
+
+        return $known;
     }
 
     /** The topics and the lines: a row of JSON for each. */
