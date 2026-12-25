@@ -246,5 +246,5 @@ async fn of_250_sentences_with_a_planted_fault_the_app_gets_none() {
     }
     println!("{} of 250 faulty ones came. A ready sentence in their place: {ready:?}", shown.len());
     assert!(shown.is_empty(), "{shown:#?}");
-    assert_eq!(ready, FAULTS.map(|fault| (fault, 25)).into(), "whoever has a card has a sentence for it");
+    assert_eq!(ready, BTreeMap::from(FAULTS.map(|fault| (fault, 25))), "whoever has a card has a sentence for it");
 }
