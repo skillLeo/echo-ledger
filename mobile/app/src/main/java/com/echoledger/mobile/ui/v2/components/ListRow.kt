@@ -196,13 +196,15 @@ data class EchoRowMarks(
 
     /**
      * What screen readers hear, in the slot's order, as the desktop reads it: the words with spaces, the shown labels'
-     * names with commas ("Unread Pinned Important Clients, Home"); null when there are no marks.
+     * names with commas ("Unread Pinned Important Clients, Home"), then "+2" as drawn for the labels after three; null
+     * when there are no marks.
      */
     fun spoken(): String? = listOfNotNull(
         unreadWord.takeIf { unread },
         pinnedWord.takeIf { pinned },
         importantWord.takeIf { important },
-        shownLabels.joinToString(", ") { it.first }.ifEmpty { null }
+        shownLabels.joinToString(", ") { it.first }.ifEmpty { null },
+        "+${labels.size - shownLabels.size}".takeIf { labels.size > shownLabels.size }
     ).joinToString(" ").ifEmpty { null }
 
     private companion object {
@@ -221,6 +223,12 @@ private fun EchoRowMarksSlot(marks: EchoRowMarks) {
         if (marks.important) Icon(EchoIcons.Important, null, Modifier.size(EchoTokens.Icon.sm), tint = c.warning)
         marks.shownLabels.forEach { (_, colour) ->
             Box(Modifier.size(EchoTokens.Component.statusDotSize).background(colour, CircleShape))
+        }
+        // More than three labels: "+2" after the dots (every name is in the row's state description).
+        val more = marks.labels.size - marks.shownLabels.size
+        // Left to right in every language, so Urdu shows "+2", not "2+".
+        if (more > 0) {
+            Text("+$more", style = EchoV2.type.caption.copy(textDirection = TextDirection.Ltr), color = c.textSecondary, maxLines = 1)
         }
     }
 }
