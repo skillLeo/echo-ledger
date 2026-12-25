@@ -396,6 +396,15 @@ class RecordingPageLayoutTest {
     }
 
     @Test
+    fun theScriptMenuListsArabicOnlyWhereTheServerOffersIt() {
+        page(TranscriptTools(available = listOf("urdu", "arabic"), onView = { views += it }))
+        compose.onNodeWithText("Script: Original").performClick()
+        for (option in listOf("Original", "Urdu", "Arabic")) compose.onNodeWithText(option).assertExists()
+        compose.onNodeWithText("Arabic").performClick()
+        assertEquals(listOf(ShowAs.ARABIC), views)
+    }
+
+    @Test
     fun inUrduTheScriptMenuIsInUrdu() {
         language = EchoLanguage.Urdu
         page(TranscriptTools(available = listOf("roman", "urdu")))

@@ -34,9 +34,9 @@ import com.echoledger.mobile.ui.v2.theme.rememberPageLook
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** The scripts the menu lists after Original, in its order (the desktop's View › Transcript › Script: Urdu · Roman Urdu). */
-private val SCRIPTS = listOf(ShowAs.URDU, ShowAs.ROMAN, ShowAs.ENGLISH)
+private val SCRIPTS = listOf(ShowAs.URDU, ShowAs.ROMAN, ShowAs.ENGLISH, ShowAs.ARABIC)
 
-/** The scripts actions.json has (View › Script); Original and English are the phone's own. */
+/** The scripts actions.json has (View › Script); Original, English and Arabic are the phone's own. */
 private val SCRIPT_ACTIONS = mapOf(ShowAs.URDU to PhoneAction.ScriptUrdu, ShowAs.ROMAN to PhoneAction.ScriptRomanUrdu)
 
 /** A script's name in the screen's language ("Urdu", "Roman Urdu"; اردو, رومن اردو). */
@@ -45,7 +45,7 @@ fun scriptWords(view: ShowAs): String = if (view == ShowAs.URDU) stringResource(
 
 /**
  * The transcript's script, one line instead of a row of buttons: "Script: Original ▾" opens Original and the views made
- * for this transcript (Urdu, Roman Urdu, and English when one was made), switching at once. The line under it says the
+ * for this transcript (Urdu, Roman Urdu, and English or Arabic when one was made), switching at once. The line under it says the
  * view is ready (the transcript itself unchanged), being written, or failed.
  */
 @Composable
@@ -71,7 +71,7 @@ fun ScriptMenu(available: List<String>, selected: ShowAs, views: TranscriptViews
                     Column {
                         options.forEach { option ->
                             val chosen = option == selected
-                            // A script actions.json has says that action's words; Original and English are the phone's own.
+                            // A script actions.json has says that action's words; the others are the phone's own.
                             val action = SCRIPT_ACTIONS[option]
                             val words = action?.let { stringResource(it.label) } ?: scriptWords(option)
                             DropdownMenuItem(
