@@ -84,6 +84,8 @@ function call(name: (typeof NAMES)[number], layout: Layout = "split") {
 }
 /** "Correction, James: " in the window's language; without a name before a line of our user. */
 const CORRECTION = /^(Correction|تصحيح|تصحیح)([,،] [^:]+)?: ?$/;
+/** The line itself, or the whole of it once more as a correction. Another line may end with the same words. */
+const isTold = (one: string, text: string) => one === text || (one.endsWith(text) && CORRECTION.test(one.slice(0, -text.length)));
 /** What our user reads in big letters: the line itself, or its translation where the other side spoke. */
 const inTheirWords = ({ shown, translation, lang: spoken }: LineRecord, lang: string) => (spoken === lang ? shown.text : translation!.text);
 
@@ -104,7 +106,7 @@ describe.each(CALLS)("somebody who listens to the ten minutes of %s", (name) => 
     const told = heard.flatMap((one) => one.lines);
     expect(lines.length).toBeGreaterThan(WHOLE ? 20 : 10);
     for (const { text, corrected } of lines) {
-      const [words, ...again] = told.filter((one) => one.endsWith(text));
+      const [words, ...again] = told.filter((one) => isTold(one, text));
       expect(again, text).toEqual([]);
       // After a corrected number the whole sentence comes once more, and says first that it is a correction.
       if (corrected) expect(words?.slice(0, -text.length), text).toMatch(CORRECTION);
