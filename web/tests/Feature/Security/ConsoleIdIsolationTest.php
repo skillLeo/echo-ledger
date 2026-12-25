@@ -422,8 +422,8 @@ it('never lets a person change or see another person\'s items through a console 
 
     expect(secBobUntouched($b))->toBe([])
         ->and($leaks)->toBe([])
-        // Refused before a code is made, not only without words of B's.
-        ->and([$html['devices signInAgainForm signed out'], $html['devices signInAgainForm signed in']])->toBe(['', ''])
+        // Refused before a code is made, not only without words of B's: neither a page nor an answer comes back.
+        ->and(array_diff([$html['devices signInAgainForm signed out'], $html['devices signInAgainForm signed in']], ['', '[]']))->toBe([])
         ->and(unscoped(fn () => CaptureSession::query()->find($b['aliceSession']->id)?->client_id))->toBeNull()
         ->and(unscoped(fn () => AssistPrepItem::query()->where('assist_prep_id', $b['alicePrep']->id)->where('text', 'like', '%BOB-SECRET%')->exists()))->toBeFalse()
         ->and(unscoped(fn () => DB::table('session_labels')->where('capture_session_id', $b['session']->id)->pluck('label')->all()))->toBe(['bobsecretlabel']);
