@@ -19,6 +19,7 @@ use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rules\Unique;
 
 /** Per-client vocabulary (names, products, jargon). Sanitized with the same policy the providers use. */
@@ -28,35 +29,42 @@ class KeytermsRelationManager extends RelationManager
 
     protected static ?string $title = 'Keyterms';
 
+    /** In the console's language, on the tab and above the list. */
+    public static function getTitle(Model $ownerRecord, string $pageClass): string
+    {
+        return __('Keyterms');
+    }
+
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('term')->required()->maxLength(KeytermPolicy::MAX_CHARS)
+            TextInput::make('term')->label(__('Keyterm'))->required()->maxLength(KeytermPolicy::MAX_CHARS)
                 ->unique(ignoreRecord: true, modifyRuleUsing: fn (Unique $rule) => $rule->where('client_id', $this->getOwnerRecord()->getKey()))
                 ->rule(fn () => function (string $attribute, mixed $value, \Closure $fail): void {
                     if (($message = KeytermPolicy::validate((string) $value)) !== null) {
-                        $fail($message);
+                        $fail(__($message));
                     }
                 })
                 ->dehydrateStateUsing(fn (?string $state): string => KeytermPolicy::sanitize([$state])[0] ?? '')
-                ->helperText('Names, products, places or jargon (≤ 50 chars, ≤ 5 words). Live captions use the first 50–100.'),
+                ->helperText(__('Names, products, places or jargon (≤ 50 chars, ≤ 5 words). Live captions use the first 50–100.')),
         ]);
     }
 
     public function table(Table $table): Table
     {
         return $table
+            ->modelLabel(__('keyterm'))->pluralModelLabel(__('keyterms'))
             ->recordTitleAttribute('term')
             ->defaultSort('id')
             ->columns([
-                TextColumn::make('term')->searchable()->weight('medium'),
-                TextColumn::make('created_at')->since()->label('Added'),
+                TextColumn::make('term')->label(__('Keyterm'))->searchable()->weight('medium'),
+                TextColumn::make('created_at')->since()->label(__('Added')),
             ])
             ->headerActions([
-                CreateAction::make()->label('Add keyterm'),
+                CreateAction::make()->label(__('Add keyterm'))->modalHeading(__('Add keyterm')),
                 Action::make('bulkAdd')
-                    ->label('Paste list')
-                    ->schema([Textarea::make('terms')->rows(8)->required()->helperText('One keyterm per line or comma-separated.')])
+                    ->label(__('Paste list'))
+                    ->schema([Textarea::make('terms')->label(__('Keyterms'))->rows(8)->required()->helperText(__('One keyterm per line or comma-separated.'))])
                     ->action(function (array $data): void {
                         /** @var Client $client */
                         $client = $this->getOwnerRecord();
@@ -70,10 +78,10 @@ class KeytermsRelationManager extends RelationManager
                             $existing[] = mb_strtolower($term);
                             $added++;
                         }
-                        Notification::make()->title("Added {$added} keyterms")->success()->send();
+                        Notification::make()->title(trans_choice('Added :count keyterm|Added :count keyterms', $added))->success()->send();
                     }),
             ])
             ->recordActions([EditAction::make(), DeleteAction::make()])
-            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()])]);
+            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()->modalHeading(__('Delete selected keyterms'))])]);
     }
 }

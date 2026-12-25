@@ -60,6 +60,8 @@ abstract class AppTest {
         // Each test is a new process for screen-share privacy (CA-A4): every live-words window Private, nothing hidden by
         // the person, no screen share.
         com.echoledger.mobile.core.ShareGuard.resetForTest()
+        // Robolectric's pipe is a file: its end is no helper that has gone. A test of that says so itself.
+        com.echoledger.mobile.recording.RecordingService.pipeEndEndsRecording = { false }
         runBlocking { app.resetPersistedState() }
         server = FakeServer()
         // Since v1.6 the sign-in has a default server (production in builds on the owner's Mac): in tests it is the fake.
@@ -87,6 +89,13 @@ abstract class AppTest {
         val controller = Robolectric.buildService(type, intent)
         services += controller
         return controller
+    }
+
+    /** Closes a service in the middle of a test, as Android does when it ends the app: once, and not again after the test. */
+    protected fun closeService(service: Service) {
+        val controller = services.single { it.get() === service }
+        services -= controller
+        controller.destroy()
     }
 
     /** A view model the test created itself; its coroutines are cancelled when the test ends. */

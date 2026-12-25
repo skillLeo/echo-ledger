@@ -736,11 +736,11 @@ fun V2SettingsRoot(
 /** The minutes meter's icon (a gauge), never Plan & usage's. */
 val UsageMeterIcon: androidx.compose.ui.graphics.vector.ImageVector get() = EchoIcons.Usage
 
-/** This month's minutes as a bar ("120 of 300 minutes used"); [onClick], if given, opens where they are counted. */
+/** This month's minutes left ("180 of 300 minutes left") with a bar of the used ones; [onClick], if given, opens where they are counted. */
 @Composable
 fun UsageMeter(used: Long, monthly: Long?, onClick: (() -> Unit)? = null) {
     val c = EchoV2.colors
-    val words = monthly?.let { stringResource(R.string.v2_set_usage_of, used.toInt(), it.toInt()) }
+    val words = monthly?.let { stringResource(R.string.v2_set_usage_left, (it - used).coerceAtLeast(0).toInt(), it.toInt()) }
         ?: stringResource(R.string.v2_set_usage_unlimited, used.toInt())
     EchoSettingRow(
         stringResource(R.string.v2_set_usage_title),

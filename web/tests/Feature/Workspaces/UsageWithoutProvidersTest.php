@@ -6,6 +6,7 @@ use App\Filament\Admin\Pages\ServerUsage;
 use App\Filament\Pages\Usage;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use App\Services\Usage\UsageBreakdown;
 use App\Services\Usage\UsageReport;
@@ -177,6 +178,7 @@ it('keeps the provider breakdown for the server\'s operator in the admin panel, 
     Filament::setCurrentPanel('admin');
     $admin = (string) $this->get('/admin/server-usage')->assertOk()->assertSee('By provider')->getContent();
     expect(usageProvidersIn($admin))->toContain('Groq')->toContain('AssemblyAI')->toContain('Anthropic');
+    WebProof::remember(); // the file has people's addresses in it (StaffDownloadsTest)
     $csv = base64_decode((string) data_get(Livewire::test(ServerUsage::class)->callAction('exportCsv')->assertFileDownloaded()->effects, 'download.content'));
     expect($csv)->toContain('Provider,Groq')->toContain('Provider,Anthropic');
 });

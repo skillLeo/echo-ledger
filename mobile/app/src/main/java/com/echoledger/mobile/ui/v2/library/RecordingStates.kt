@@ -464,6 +464,8 @@ fun improveFailedWords(reason: String?): String {
 
         "rate_limited", "too_many_attempts" -> R.string.v2_rec_improve_rate
 
+        "improved_often" -> R.string.v2_rec_improve_often
+
         "no_audio" -> R.string.v2_rec_fail_no_audio
 
         "budget_exceeded", "limit_reached" -> R.string.v2_rec_fail_budget
@@ -544,8 +546,8 @@ object ImproveLines {
     private const val RECENT_MS = 10 * 60_000L
     private const val FAILED_MS = 24 * 60 * 60_000L
 
-    /** Try again helps unless there is nothing to transcribe (as for a failed transcript). */
-    fun retryable(reason: String?): Boolean = reason !in setOf("no_audio", "recording_missing")
+    /** Try again helps unless there is nothing to transcribe (as for a failed transcript), or not before tomorrow. */
+    fun retryable(reason: String?): Boolean = reason !in setOf("no_audio", "recording_missing", "improved_often")
 
     /**
      * [job] the recording's newest Improve; [quick] the transcript is a quick one (a backup engine wrote it);
@@ -684,17 +686,52 @@ fun SummaryPane(vm: MainViewModel, item: LibraryItem, ready: Boolean, notesOnPla
                 }
             }
         }
+        // Each asking is a paid job on the server: one at a time, the buttons wait for its answer.
+        var asked by remember(item.id) { mutableStateOf<String?>(null) }
+        fun write(language: String) {
+            if (asked != null) return
+            asked = language
+            scope.launch {
+                try {
+                    vm.makeNotes(item.id, language)?.let { notes = it }
+                } finally {
+                    asked = null
+                }
+            }
+        }
+        val writing = stringResource(R.string.v2_ws_notes_writing)
+        // Written notes again in the other language, on asking (the computer's Notes language switch).
+        notes?.takeIf { it.status !in setOf("pending", "failed", "skipped") }?.let { note ->
+            val roman = note.language == "roman_urdu"
+            EchoButton(
+                stringResource(if (roman) R.string.v2_rec_notes_again_english else R.string.v2_rec_notes_again_roman),
+                { write(if (roman) "en" else "roman_urdu") },
+                kind = EchoButtonKind.Quiet,
+                loading = asked != null,
+                loadingText = writing
+            )
+        }
         if (notes == null || notes?.status in setOf("failed", "skipped")) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
             ) {
-                EchoButton(stringResource(R.string.v2_rec_write_notes), {
-                    scope.launch { vm.makeNotes(item.id, "en")?.let { notes = it } }
-                }, kind = EchoButtonKind.Secondary)
-                EchoButton(stringResource(R.string.v2_rec_write_notes_roman), {
-                    scope.launch { vm.makeNotes(item.id, "roman_urdu")?.let { notes = it } }
-                }, kind = EchoButtonKind.Quiet)
+                EchoButton(
+                    stringResource(R.string.v2_rec_write_notes),
+                    { write("en") },
+                    kind = EchoButtonKind.Secondary,
+                    enabled = asked == null,
+                    loading = asked == "en",
+                    loadingText = writing
+                )
+                EchoButton(
+                    stringResource(R.string.v2_rec_write_notes_roman),
+                    { write("roman_urdu") },
+                    kind = EchoButtonKind.Quiet,
+                    enabled = asked == null,
+                    loading = asked == "roman_urdu",
+                    loadingText = writing
+                )
             }
         }
     }

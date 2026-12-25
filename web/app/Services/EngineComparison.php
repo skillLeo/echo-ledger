@@ -46,7 +46,7 @@ final class EngineComparison
         $allowed = $this->router->candidates($language, $session);
         $engines = array_values(array_unique(array_filter($engines, fn (SttProviderKey $e): bool => in_array($e, $allowed, true)), SORT_REGULAR));
         if ($engines === []) {
-            throw new RuntimeException('None of these engines can transcribe '.LanguageChoice::label($language).' here. Add their keys on API Credentials.');
+            throw new RuntimeException(__('None of these engines can transcribe :language here. Add their keys on API Credentials.', ['language' => __(LanguageChoice::label($language))]));
         }
         $engines = array_slice($engines, 0, self::MAX_ENGINES);
 
@@ -122,18 +122,23 @@ final class EngineComparison
         }
         $session = $run->captureSession;
         DB::transaction(function () use ($run, $session): void {
-            $alternate = $session->transcripts()->where('kind', TranscriptKind::Alternate->value)->first();
+            // All of them as they are now, under their locks: a version the person chooses at this moment (Retranscriber::choose)
+            // is the transcript to keep, not the second version to throw away.
+            $now = $session->allTranscripts()->whereIn('kind', [TranscriptKind::Alternate->value, TranscriptKind::Final->value, TranscriptKind::Trial->value])->lockForUpdate()->get()
+                ->each(fn (Transcript $one) => $one->setRelation('captureSession', $session));
+            $this->assertRun($now->firstWhere('id', $run->id) ?? throw new RuntimeException('That is not a comparison run.'));
+            $alternate = $now->firstWhere('kind', TranscriptKind::Alternate);
             if ($alternate instanceof Transcript) {
                 $this->discard($alternate);
             }
-            $final = $session->transcripts()->where('kind', TranscriptKind::Final->value)->first();
+            $final = $now->firstWhere('kind', TranscriptKind::Final);
             if ($final instanceof Transcript) {
                 DB::table('transcripts')->where('id', $final->id)->update(['kind' => TranscriptKind::Alternate->value, 'updated_at' => now()]);
             }
             DB::table('transcripts')->where('id', $run->id)->update(['kind' => TranscriptKind::Final->value, 'updated_at' => now()]);
             $session->update(['status' => SessionStatus::Completed, 'final_provider' => $run->provider, 'language' => $run->language ?? $session->language]);
             $session->touch();
-        });
+        }, attempts: 3); // Retranscriber::choose takes the same rows one after the other.
     }
 
     private function assertRun(Transcript $run): void

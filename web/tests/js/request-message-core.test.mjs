@@ -110,6 +110,30 @@ test('reads out what is left in words that fit the number', () => {
     assert.equal(core.countSaid(words, 61, 60, number), 'The message is at its limit of 60 characters.');
 });
 
+test('a draft stays 7 days in the browser: older ones of any link go, and nothing else there does', () => {
+    const now = 1_800_000_000_000;
+    const day = 24 * 3600 * 1000;
+    const kept = new Map([
+        ['el-request-draft:/r/today', JSON.stringify({ html: '<p>a</p>', at: now })],
+        ['el-request-draft:/r/almost', JSON.stringify({ html: '<p>b</p>', at: now - 7 * day + 1 })],
+        ['el-request-draft:/r/old', JSON.stringify({ html: '<p>c</p>', at: now - 7 * day })],
+        ['el-request-draft:/r/older', JSON.stringify({ html: '<p>d</p>', at: now - 90 * day })],
+        ['el-request-draft:/r/undated', JSON.stringify({ html: '<p>e</p>' })],
+        ['el-request-draft:/r/ahead', JSON.stringify({ html: '<p>f</p>', at: now + 400 * day })],
+        ['el-request-draft:/r/broken', '{"html":'],
+        ['el-theme', 'dark'],
+    ]);
+    const storage = { get length() { return kept.size; }, key: (i) => [...kept.keys()][i] ?? null, getItem: (k) => kept.get(k) ?? null, removeItem: (k) => kept.delete(k) };
+
+    core.dropOldDrafts(storage, now);
+    assert.deepEqual([...kept.keys()], ['el-request-draft:/r/today', 'el-request-draft:/r/almost', 'el-theme']);
+    assert.equal(core.draftOf(kept.get('el-request-draft:/r/today'), now).html, '<p>a</p>');
+    // A clock set back a little since the draft was kept.
+    assert.equal(core.draftOf(JSON.stringify({ html: '<p>g</p>', at: now + 1000 }), now).html, '<p>g</p>');
+    for (const none of [null, '', 'null', '{"at":1}', JSON.stringify({ html: '', at: now })]) assert.equal(core.draftOf(none, now), null);
+    assert.doesNotThrow(() => core.dropOldDrafts({ get length() { throw new Error('blocked'); } }, now));
+});
+
 const stopWords = {
     steps: { offline: 'offline', storageFull: 'full', rateLimited: 'later', tooLong: 'longer than :limit', voiceTooLong: 'over :minutes min', humanCheck: 'check',
         voiceUnreadable: 'unreadable', reopen: 'reopen', gone: 'gone', nothing: 'nothing', alreadySent: 'already sent', serverTrouble: 'server', failed: 'failed' },

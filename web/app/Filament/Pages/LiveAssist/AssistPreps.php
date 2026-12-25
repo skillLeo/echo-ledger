@@ -116,6 +116,7 @@ class AssistPreps extends Page implements HasTable
         $tz = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
+            ->pluralModelLabel(fn (): string => (string) $this->getTitle()) // what a screen reader calls the list
             ->query(fn (): Builder => AssistPrep::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->with(['project', 'documents']))
             ->defaultSort('updated_at', 'desc')
             ->recordUrl(fn (AssistPrep $p): string => AssistPrepPage::getUrl(['prep' => $p->id]))

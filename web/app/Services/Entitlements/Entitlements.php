@@ -47,10 +47,13 @@ final class Entitlements
         'ai_notes' => 'AI notes are not in your plan',
     ];
 
-    /** What `403 feature_not_in_plan` says for [$feature], with the product's name where it has one. */
+    /** And for a feature with no sentence of its own. */
+    public const LOCKED_OTHER = 'This is not in your plan';
+
+    /** What `403 feature_not_in_plan` says for [$feature], in English, with the product's name where it has one. */
     public static function lockedMessage(string $feature): string
     {
-        return Brand::fill(self::LOCKED[$feature] ?? 'This is not in your plan');
+        return Brand::fill(self::LOCKED[$feature] ?? self::LOCKED_OTHER);
     }
 
     /** @var array<int, Plan> */
@@ -101,14 +104,15 @@ final class Entitlements
 
     /**
      * Since PR-H06: the plan the workspace is on without the free trial, which plan changes start from (a trial
-     * user's Upgrade to Pro is a move up from Free, and a plan bought ends the trial).
+     * user's Upgrade to Pro is a move up from Free, and a plan bought ends the trial). With [$lock] (the caller holds the
+     * workspace's row, and called forget()) as it is now, whatever the transaction has read before.
      */
-    public function paidPlan(int $workspaceId): Plan
+    public function paidPlan(int $workspaceId, bool $lock = false): Plan
     {
         if (isset($this->paid[$workspaceId])) {
             return $this->paid[$workspaceId];
         }
-        $workspace = Workspace::query()->with('plan')->find($workspaceId);
+        $workspace = Workspace::query()->with('plan')->when($lock, fn ($q) => $q->lockForUpdate())->find($workspaceId);
         $this->workspaces[$workspaceId] = $workspace;
 
         return $this->paid[$workspaceId] = match (true) {
@@ -227,10 +231,10 @@ final class Entitlements
 
     public static function locked(string $feature): ApiError
     {
-        return new ApiError(403, 'feature_not_in_plan', self::lockedMessage($feature), [
+        return new ApiError(403, 'feature_not_in_plan', str_replace(Brand::TOKEN, ':brand', self::LOCKED[$feature] ?? self::LOCKED_OTHER), [
             'feature' => $feature,
             'lowest_plan' => app(self::class)->lowestPlan($feature)?->key,
-        ]);
+        ], values: ['brand' => Brand::name()]);
     }
 
     /**

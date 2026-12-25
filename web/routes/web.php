@@ -35,9 +35,9 @@ use App\Http\Controllers\StudentEmailController;
 use App\Http\Controllers\WorkspaceSwitchController;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\AccountLanguage;
-use App\Http\Middleware\ConsoleLanguage;
 use App\Http\Middleware\EnsureConsoleAccess;
 use App\Http\Middleware\EnsureWorkspaceMember;
+use App\Http\Middleware\LimitRequestSends;
 use App\Http\Middleware\NoReferrerOnInvites;
 use App\Http\Middleware\VisitorLanguage;
 use App\Services\Passkeys;
@@ -160,13 +160,15 @@ Route::get('/admin-export/sessions/{session}/ai/{format}', AdminAiExportControll
     ->name('admin.sessions.ai-export');
 
 // Download all on a request link's submission (since 2.0.0-cc): its message and originals, for the link's maker while
-// request_messages is on; one ZIP at a time for each person (AdminSubmissionZipController).
+// request_messages is on; one ZIP at a time for each person (AdminSubmissionZipController). Why there is none is said in the
+// account's language.
 Route::get('/admin-export/submissions/{submission}/zip', AdminSubmissionZipController::class)
-    ->whereUlid('submission')->middleware([...$console, 'throttle:console-export'])
+    ->whereUlid('submission')->middleware([...$console, AccountLanguage::class, 'throttle:console-export'])
     ->name('admin.submissions.zip');
 
-// Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session).
-Route::middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, EnsureConsoleAccess::class.':full', AccountGate::class, 'throttle:uploads'])
+// Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session). Its
+// answers are said on the page, so in the account's language: AccountLanguage, as ConsoleLanguage answers only in the panel.
+Route::middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, EnsureConsoleAccess::class.':full', AccountGate::class, AccountLanguage::class, 'throttle:uploads'])
     ->prefix('/admin-upload/recordings')->name('admin.uploads.')->group(function (): void {
         Route::post('/', [ConsoleUploadController::class, 'store'])->name('store');
         Route::get('/{recording}', [ConsoleUploadController::class, 'show'])->name('show');
@@ -176,8 +178,9 @@ Route::middleware(['auth:web', AuthenticateSession::class, $consoleVerified, Ens
     });
 
 // Share links (view-only): the token is the only key, so every route is throttled per IP. A people-only link goes by who
-// is signed in, so a session the password change has ended counts for nobody here either.
-Route::middleware([AuthenticateSession::class, 'throttle:share'])->group(function (): void {
+// is signed in, so a session the password change has ended counts for nobody here either. The pages read in the
+// visitor's language (VisitorLanguage), or a signed-in person's own (AccountLanguage), as the request page does.
+Route::middleware([AuthenticateSession::class, 'throttle:share', VisitorLanguage::class, AccountLanguage::class])->group(function (): void {
     Route::get('/s/{token}', [PublicShareController::class, 'show'])->name('share.show');
     Route::post('/s/{token}', [PublicShareController::class, 'unlock'])->middleware('throttle:share-password')->name('share.unlock');
     Route::get('/s/{token}/audio', [PublicShareController::class, 'audio'])->name('share.audio');
@@ -194,10 +197,10 @@ Route::middleware([AuthenticateSession::class, 'throttle:share'])->group(functio
 // reads in the visitor's language (VisitorLanguage), or a signed-in person's own (AccountLanguage), as sign-in does.
 Route::get('/r/{token}', [RequestLinkPageController::class, 'show'])->middleware(['throttle:share', VisitorLanguage::class, AccountLanguage::class])->name('request.show');
 // Since 2.0.0-cc a message page's send token, after the anti-bot check.
-Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.sends');
-// The same 10 an hour per network as a send (they count together); 100 a day per link (RequestSubmissions).
+Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', LimitRequestSends::class.':start'])->name('request.sends');
+// Counted apart from the starts (LimitRequestSends); 100 a day per link besides (RequestSubmissions).
 Route::post('/r/{token}/submissions', [RequestLinkPageController::class, 'submit'])
-    ->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.submissions');
+    ->middleware(['throttle:request-upload', LimitRequestSends::class.':send'])->name('request.submissions');
 Route::middleware('throttle:request-upload')->prefix('/r/{token}/files')->name('request.files.')->group(function (): void {
     Route::post('/', [RequestLinkPageController::class, 'store'])->name('store');
     Route::post('/{upload}/chunks/{index}', [RequestLinkPageController::class, 'chunk'])->whereNumber('index')->name('chunk');
@@ -207,7 +210,7 @@ Route::middleware('throttle:request-upload')->prefix('/r/{token}/files')->name('
 // Sign in with Google (v1.5): Socialite's redirect and callback, then "confirm it is you" when Google's address matches
 // an account not linked yet, or the account has two-step sign-in. Throttled per IP. A session the password change has
 // ended links nothing and confirms nothing here.
-Route::middleware([AuthenticateSession::class, 'throttle:google'])->prefix('/auth/google')->name('auth.google.')->group(function (): void {
+Route::middleware([AuthenticateSession::class, VisitorLanguage::class, AccountLanguage::class, 'throttle:google'])->prefix('/auth/google')->name('auth.google.')->group(function (): void {
     Route::get('/redirect', [GoogleController::class, 'redirect'])->name('redirect');
     Route::get('/callback', [GoogleController::class, 'callback'])->name('callback');
     Route::get('/confirm', [GoogleController::class, 'confirmForm'])->name('confirm');
@@ -216,14 +219,14 @@ Route::middleware([AuthenticateSession::class, 'throttle:google'])->prefix('/aut
 
 // Your account (v1.5): /account/delete without the app (Google Play links to it), and the "Export my data" link.
 // Workspace invitations (v1.5): a signed link for one address, 7 days, once.
-Route::middleware([AuthenticateSession::class, 'signed', 'throttle:account', NoReferrerOnInvites::class])->group(function (): void {
+Route::middleware([AuthenticateSession::class, VisitorLanguage::class, AccountLanguage::class, 'signed', 'throttle:account', NoReferrerOnInvites::class])->group(function (): void {
     Route::get('/invitations/{token}', [InvitationController::class, 'show'])->name('invitations.show');
     // Since the pre-launch audit through AccountGate: a suspended account, or one being deleted, joins nothing.
     Route::post('/invitations/{token}', [InvitationController::class, 'accept'])->middleware(['auth:web', AccountGate::class])->name('invitations.accept');
 });
 
 // Invite links (v1.8 P6.3): "Join Acme on EchoLedger"; the token is the secret, so no signature.
-Route::middleware([AuthenticateSession::class, 'throttle:account', NoReferrerOnInvites::class])->group(function (): void {
+Route::middleware([AuthenticateSession::class, VisitorLanguage::class, AccountLanguage::class, 'throttle:account', NoReferrerOnInvites::class])->group(function (): void {
     Route::get('/join/{token}', [JoinController::class, 'show'])->name('join.show');
     // From here on the link is in the session, encrypted (App\Services\Accounts\JoinSession): no token in an address.
     Route::get('/join', [JoinController::class, 'resume'])->name('join.resume');
@@ -236,7 +239,7 @@ Route::get('/notices/{notification}/open', NoticeOpenController::class)
 
 // The console page's check for browser notifications (PARITY 95): the person's own items, while they have them on.
 Route::get('/notices/browser', BrowserNotificationsController::class)
-    ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, ConsoleLanguage::class, 'throttle:browser-notify'])->name('notices.browser');
+    ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, AccountLanguage::class, 'throttle:browser-notify'])->name('notices.browser');
 
 // The browser's time zone, sent once by a console page while the person has none (BrowserTimezone).
 Route::post('/account/timezone', BrowserTimezoneController::class)
@@ -247,12 +250,12 @@ Route::post('/admin-workspaces/{workspace}/switch', WorkspaceSwitchController::c
     ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, 'throttle:account'])->name('admin.workspaces.switch');
 
 Route::middleware([AuthenticateSession::class, 'throttle:account'])->group(function (): void {
-    Route::get('/account/delete', [AccountPageController::class, 'deletePage'])->name('account.delete');
-    Route::post('/account/delete', [AccountPageController::class, 'delete'])->middleware(['auth:web', AccountGate::class])->name('account.delete.store');
+    Route::get('/account/delete', [AccountPageController::class, 'deletePage'])->middleware([VisitorLanguage::class, AccountLanguage::class])->name('account.delete');
+    Route::post('/account/delete', [AccountPageController::class, 'delete'])->middleware(['auth:web', AccountGate::class, AccountLanguage::class])->name('account.delete.store');
 });
 // Since the security review of 2.0.0-l: the old address's "Put my address back" after an email change; signed, 7 days,
 // no sign-in (whoever changed the address may hold the account). The link shows a page; its button does it.
-Route::middleware(['signed', 'throttle:account'])->group(function (): void {
+Route::middleware(['signed', 'throttle:account', VisitorLanguage::class, AccountLanguage::class])->group(function (): void {
     Route::get('/account/email/restore/{user}', [EmailRestoreController::class, 'show'])->whereNumber('user')->name('account.email.restore');
     Route::post('/account/email/restore/{user}', [EmailRestoreController::class, 'restore'])->whereNumber('user')->name('account.email.restore.store');
 });
@@ -271,8 +274,8 @@ Route::get('/ai-exports/{export}/download', AiExportDownloadController::class)
 
 // The apps' browser sign-in (v1.5, docs/API.md "Signing in with an account"): PKCE S256, the approval page behind the
 // console's sign-in, then the app's echoledger://signed-in link with a one-time code. With the console's session check:
-// a session it has ended (the password changed since) gets the sign-in here too.
-Route::middleware([AuthenticateSession::class, 'throttle:device-sign-in'])->group(function (): void {
+// a session it has ended (the password changed since) gets the sign-in here too. In the reader's language.
+Route::middleware([AuthenticateSession::class, 'throttle:device-sign-in', VisitorLanguage::class, AccountLanguage::class])->group(function (): void {
     Route::get('/device/sign-in', [DeviceSignInController::class, 'show'])->name('device.sign-in');
     Route::post('/device/sign-in', [DeviceSignInController::class, 'approve'])->middleware('auth:web')->name('device.sign-in.approve');
 });
