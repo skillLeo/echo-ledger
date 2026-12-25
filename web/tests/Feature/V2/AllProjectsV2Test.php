@@ -89,7 +89,7 @@ it('puts pinned first, then the latest activity, with each card\'s counts its fo
     $html = ($this->page)('/app/clients');
 
     expect(allProjectsNames($html))->toBe(['Beta', 'Acme Holdings', 'Quiet'])
-        ->and($html)->toContain('data-project-line>4 recordings · 1 file · Last call 24 Dec</span>')
+        ->and($html)->toContain('data-project-line>4 recordings · 1 file · Last call Today</span>')
         ->toContain('data-project-line>1 recording · Last call 14 Dec</span>')
         ->toContain('data-project-line>No recordings yet</span>')
         ->toMatch('~data-v2-object="project" data-v2-object-id="'.$this->beta->id.'" data-v2-object-pinned="1"~')
@@ -208,7 +208,28 @@ it('says the line, the tabs and Sort in Urdu', function () {
 
 it('makes the counts line from what a card holds', function () {
     expect(AllProjectsV2::line(0, 2, null))->toBe('No recordings yet · 2 files')
-        ->and(AllProjectsV2::line(1, 0, '2026-12-24 14:00:00'))->toBe('1 recording · Last call 24 Dec')
+        ->and(AllProjectsV2::line(1, 0, '2026-12-24 14:00:00'))->toBe('1 recording · Last call Today')
         ->and(AllProjectsV2::matches('acmé', 'ACME Holdings'))->toBeTrue()
         ->and(AllProjectsV2::matches('zeta', 'ACME Holdings'))->toBeFalse();
+});
+
+it('says the last call Today, Yesterday or by its day, as the apps\' card', function () {
+    expect(AllProjectsV2::line(2, 0, '2026-12-24 00:10:00'))->toBe('2 recordings · Last call Today')
+        ->and(AllProjectsV2::line(2, 0, '2026-12-23 23:50:00'))->toBe('2 recordings · Last call Yesterday')
+        ->and(AllProjectsV2::line(2, 0, '2026-12-22 12:00:00'))->toBe('2 recordings · Last call 22 Dec')
+        ->and(AllProjectsV2::line(2, 0, '2025-12-24 12:00:00'))->toBe('2 recordings · Last call 24 Dec');
+
+    app()->setLocale('ur');
+    expect(AllProjectsV2::line(2, 0, '2026-12-24 14:00:00'))->toContain('آج')
+        ->and(AllProjectsV2::line(2, 0, '2026-12-23 14:00:00'))->toContain('کل')
+        ->and(AllProjectsV2::line(2, 0, '2026-12-22 14:00:00'))->toContain('22 دسمبر');
+});
+
+it('counts Today and Yesterday in the person\'s own day, not the site\'s', function () {
+    // 15:00 UTC is 20:00 in Karachi; a call at 21:00 UTC the day before was 02:00 there, so today for them.
+    $this->owner->forceFill(['timezone' => 'Asia/Karachi'])->save();
+    $this->actingAs($this->owner);
+
+    expect(AllProjectsV2::line(1, 0, '2026-12-23 21:00:00'))->toBe('1 recording · Last call Today')
+        ->and(AllProjectsV2::line(1, 0, '2026-12-23 12:00:00'))->toBe('1 recording · Last call Yesterday');
 });
