@@ -43,8 +43,9 @@ export function factsFrom({ file, read, counts, last_agreed: last, open }: Befor
     }
     const isYes = entry.what === "yes_waits";
     if (!entry.value || (!isYes && entry.what !== "offer")) return [];
-    // Without a name on it nobody is said to have said it: it waits, as a yes does.
-    const state: NonNullable<AgreedItem["offer"]>["state"] = isYes || !entry.by ? "yes_me" : "proposed";
+    // Without a name on it nobody is said to have said it: it is from a document, or it waits, as a yes does.
+    const isKnown = entry.by !== undefined || entry.proof[0]?.kind === "document";
+    const state: NonNullable<AgreedItem["offer"]>["state"] = isYes || !isKnown ? "yes_me" : "proposed";
     return fact(entry, tileOf({ offer: { value: entry.value, by: entry.by ?? "them", state, proof: entry.proof } }, lang, name));
   };
   const label = LABELS.find((one) => one === file.kind) ?? null;

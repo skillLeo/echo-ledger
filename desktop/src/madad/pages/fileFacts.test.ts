@@ -31,6 +31,10 @@ describe("what the window shows of the picked file beside the page", () => {
     expect(rows()).toEqual(["Website · 5,000 SAR · Agreed 1 Dec", "Logo payment · Promised 2 times · Still open", "first · 50% · Waiting", "hosting · 900 SAR · You said", "app · 3,000 SAR · From a document"]);
   });
 
+  it("puts no name on an offer when nobody is known to have made it", () => {
+    expect(rows({ last_agreed: null, open: [{ ...answer.open[2], by: undefined }] })).toEqual(["hosting · 900 SAR · Waiting"]);
+  });
+
   it("says who promised and by when, and that the day is over", () => {
     const one = (more: object) => rows({ last_agreed: null, open: [{ ...promise, times: 1, ...more }] })[0];
     expect(one({ due: "2026-12-27" })).toBe("Logo payment · James promised it, by 27 Dec · Still open");
