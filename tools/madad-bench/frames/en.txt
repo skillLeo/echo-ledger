@@ -1,0 +1,64 @@
+# Sentences for the rounds. {amount} and the others are filled with a new value each time; [words|fact] are words with a fixed fact.
+# [can't/can|not]: what stands there when somebody loses the "not". Without a slash the words just fall out.
+# Below "ordinary" stand sentences without any key fact: what people say most of the time.
+The website will cost {amount}.
+We can do the whole project for {amount}.
+I can pay {percent} first.
+The first part is {amount} and the rest comes after delivery.
+We need {duration} to finish the design.
+Can we meet on {weekday} at {time}?
+The delivery date is {date}.
+The rent is {amount} [a month|per:month].
+We [can't/can|not] go below {amount}.
+Please send the invoice for {amount} before {weekday}.
+It takes {duration}, maybe a little longer.
+My budget is {amount} for everything.
+The meeting moved to {date} at {time}.
+The price does [not|not] include tax.
+We ordered {number} chairs and {number} lamps.
+I [don't|not] agree with {amount}.
+If you sign on {weekday}, you get {percent} off.
+The order number is {code}.
+Your share is {percent} of the project.
+The contract runs for {duration}.
+We will pay {amount} on {date}.
+The shop opens at {time}.
+They offered {amount}, but we want {amount}.
+Installation takes {duration} and costs {amount}.
+The driver [didn't/did|not] come on {weekday}.
+Add {percent} for the delivery.
+We have {number} people in the team.
+The guarantee is {duration}.
+Call me after {time}.
+The total is {amount} with tax.
+The old price was {amount}, the new price is {amount}.
+He wants {percent} in advance.
+The flight is on {date}.
+We [cannot/can|not] deliver before {date}.
+You still owe us {amount}.
+The bank takes {percent} and that is all.
+# ordinary
+Thank you very much for calling.
+The design looks really good.
+My team likes the colours.
+Could you share your screen, please?
+I will send you the file later.
+Sorry, the line was bad for a moment.
+How is the family?
+We are happy with the work so far.
+Let me check with my partner.
+The photos on the page are beautiful.
+That sounds good to me.
+I will write everything down.
+Please say that again, slowly.
+The office is very quiet this afternoon.
+We should talk about the logo as well.
+I like the way you explained it.
+The customer was happy with the result.
+Let us look at the next page.
+The menu on the phone is easy to use.
+I am in the car, I can hear you well.
+Your colleague was very helpful.
+We are waiting for the pictures.
+It is hot here, how is the weather there?
+Good, then we continue like this.

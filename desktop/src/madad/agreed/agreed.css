@@ -1,0 +1,74 @@
+/* The pages of the deal (flag md_agreed): the points in the side panel, the read back, the green card's tiles, what came back from the
+   client's page, and the card as a picture. Every colour, size and time is a token's. Green stands only where the message says agreed. */
+.mdg {
+  --mdg-line: var(--el-border-hairline) solid var(--el-role-border-default);
+  display: flex; flex-direction: column; gap: var(--el-space-12); min-inline-size: 0; color: var(--el-role-text-primary);
+  font-size: var(--el-desktop-text-body-size); line-height: var(--el-desktop-text-body-line); text-align: start;
+}
+.mdg, .mdg * { box-sizing: border-box; }
+.mdg :is(h2, h3, p, ul, dl, dd) { margin: 0; padding: 0; font: inherit; list-style: none; }
+.mdg .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mdg-quiet, .mdg h3.mdg-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: 1.5; }
+.mdg .mdg-title { display: flex; align-items: center; gap: var(--el-space-8); font-weight: 600; }
+.mdg .mdg-title--now { color: var(--el-role-accent-text); font-size: var(--el-desktop-text-panel-title-size); }
+
+.mdg-points { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.mdg-point { padding: var(--el-space-12); border: var(--mdg-line); border-radius: var(--el-radius-lg); }
+.mdg-topic { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--el-icon-sm) + var(--el-space-12)); }
+.mdg-topic { display: block; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); overflow-wrap: anywhere; }
+.mdg-out { display: grid; flex: none; place-items: center; inline-size: var(--el-space-24); block-size: var(--el-space-24); margin-inline-start: calc(var(--el-space-4) * -1); padding: 0; border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-secondary); cursor: pointer; }
+.mdg-out:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
+.mdg-out:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
+
+.mdg-part { display: flex; align-items: center; gap: var(--el-space-12); min-inline-size: 0; }
+.mdg-part + .mdg-part { margin-block-start: var(--el-space-8); padding-block-start: var(--el-space-8); border-block-start: var(--mdg-line); }
+.mdg-part > .mdf-icon { color: var(--el-role-text-secondary); }
+.mdg-words { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.mdg-value { display: block; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mdg-proof { display: block; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); text-overflow: ellipsis; white-space: nowrap; }
+.mdg-state { flex: none; max-inline-size: 45%; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-align: end; overflow-wrap: anywhere; }
+.mdg-part[data-tone="agreed"] > :is(.mdf-icon, .mdg-state) { color: var(--el-role-success-default); }
+/* An older deal with another word beside it: still there, not green. */
+.mdg-point[data-parts="2"] > .mdg-part:first-child .mdg-value { color: var(--el-role-text-secondary); font-weight: 500; }
+
+.mdg-why { display: flex; align-items: flex-start; gap: var(--el-space-8); padding: var(--el-space-8) var(--el-space-12) !important; border: var(--el-border-hairline) solid var(--el-role-call-line-warn); border-radius: var(--el-radius-lg); background: var(--el-role-warning-soft); font-size: var(--el-desktop-text-secondary-size) !important; }
+.mdg-why > .mdf-icon { margin-block-start: var(--el-space-2); color: var(--el-role-warning-default); }
+
+.mdg-say { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-16); border: var(--el-border-hairline) solid var(--el-role-accent-text); border-radius: var(--el-radius-sheet); background: var(--el-role-accent-soft); }
+.mdg-say[data-waiting] { border-color: var(--el-role-border-default); background: transparent; }
+.mdg .mdg-sentence { font-size: var(--el-text-title-m-size); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.mdg .mdg-say[data-waiting] > .mdg-sentence { font-size: var(--el-desktop-text-row-title-size); }
+.mdg .mdg-meaning { color: var(--el-role-text-secondary); line-height: 1.6; overflow-wrap: anywhere; }
+/* A sentence stands on the page's side, whatever way it runs. */
+.mdg[dir="rtl"] :is(.mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-value, .mdg-their-words) { text-align: right; }
+.mdg[dir="ltr"] :is(.mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-value, .mdg-their-words) { text-align: left; }
+.mdg-acts { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+
+.mdg-covers > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--el-space-12); padding-block: var(--el-space-8); border-block-start: var(--mdg-line); }
+.mdg-covers dt, .mdg-covers dd { min-inline-size: 0; }
+.mdg-covers dd > .mdg-value { text-align: end; }
+
+/* The deal inside the green card of the strip (cards.css draws the card). */
+.mdg-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) + var(--el-space-48)), 1fr)); gap: var(--el-space-8); }
+.mdg-tile { min-inline-size: 0; padding: var(--el-space-8) var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+.mdg-tile .mdg-topic { font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); }
+.mdg-ok { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-success-default); font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); }
+.mdg-ok > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mdg-time { color: var(--el-role-success-default); font-weight: 600; }
+.mdg-by-you { display: block; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-small-size); }
+
+.mdg-answer { gap: var(--el-space-4); padding: var(--el-space-12); border: var(--mdg-line); border-radius: var(--el-radius-lg); }
+.mdg-answer[data-tone="agreed"] { border-color: var(--el-role-call-line-agreed); background: var(--el-role-success-soft); }
+.mdg-answer[data-tone="said"] { border-color: var(--el-role-call-line-warn); background: var(--el-role-warning-soft); }
+.mdg .mdg-answer-title { display: flex; align-items: flex-start; gap: var(--el-space-8); font-weight: 600; }
+.mdg-answer-title > .mdf-icon { margin-block-start: var(--el-space-2); }
+.mdg-answer[data-tone="agreed"] > .mdg-answer-title { color: var(--el-role-success-default); }
+.mdg-answer[data-tone="said"] > .mdg-answer-title { color: var(--el-role-warning-default); }
+/* Written by somebody else: as typed, with its own line ends. */
+.mdg .mdg-their-words { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* Nastaliq stands higher than its size says. */
+:is(.mdg, .mdg-tiles) [data-face="ur"], .mdg[data-face="ur"] { line-height: 1.95; }
+.mdg .mdg-sentence[data-face="ur"] { line-height: 2; }
+
+.mdg-picture { display: block; max-inline-size: 100%; block-size: auto; border: var(--mdg-line); border-radius: var(--el-radius-lg); }
