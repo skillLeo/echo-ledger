@@ -47,9 +47,12 @@ final class TranscriptStore
         // run it there; this first run stays as the second opinion of the short-note check.
         if (($engine = $this->rerouteEngine($transcript, $result)) !== null) {
             // This run is billed first: the second one has to fit in what is left after it. When it may not start (the
-            // minutes, the server's limit, the admin's switch), this finished result is the transcript (since GT-01).
+            // server's limit, the admin's switch), this finished result is the transcript (since GT-01). The question is
+            // asked as the second run's own job will ask it: with this run as an earlier one, which took the person's
+            // minutes (UsageLedger::minutesTaken), so the plan's limit does not stop it here either.
             $this->ledger->recordFinal($transcript, $result);
-            $refused = app(PlanLimits::class)->refusesFinal($transcript, $transcript->captureSession, $engine);
+            $next = (clone $transcript)->fill(['meta' => array_merge($transcript->meta ?? [], $transcript->earlierRuns())]);
+            $refused = app(PlanLimits::class)->refusesFinal($next, $transcript->captureSession, $engine);
             if ($refused === null) {
                 return $this->rerouteDetected($transcript, $result, $engine);
             }
