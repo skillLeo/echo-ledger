@@ -3804,5 +3804,21 @@
     "Link not available": "لنک دستیاب نہیں",
     "This link is no longer available": "یہ لنک اب دستیاب نہیں",
     "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔",
-    "Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔"
+    "Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔",
+    "Submissions": "موصول پیغامات",
+    "No submissions yet": "ابھی کوئی پیغام موصول نہیں ہوا",
+    "What people send through a request link with no project comes here: their message, voice notes, screenshots and files.": "جو لوگ بغیر پروجیکٹ والے درخواست کے لنک سے بھیجیں وہ یہاں آتا ہے: ان کا پیغام، وائس نوٹ، اسکرین شاٹس اور فائلیں۔",
+    "What people send through this project's request links comes here: their message, voice notes, screenshots and files.": "جو لوگ اس پروجیکٹ کے درخواست کے لنکس سے بھیجیں وہ یہاں آتا ہے: ان کا پیغام، وائس نوٹ، اسکرین شاٹس اور فائلیں۔",
+    "Someone": "کوئی",
+    "Submission from :name": ":name کا موصول پیغام",
+    "Through :link": ":link کے ذریعے",
+    "No message, only files.": "کوئی پیغام نہیں، صرف فائلیں۔",
+    "In Trash": "ردی میں",
+    "In :project": ":project میں",
+    "A project": "ایک پروجیکٹ",
+    "File": "فائل",
+    "Show more": "مزید دکھائیں",
+    "Parts of the submission from :name": ":name کے موصول پیغام کے حصے",
+    "Screenshot": "اسکرین شاٹ",
+    "Being filed": "فائل ہو رہا ہے"
 }

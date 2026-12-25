@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cj (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cl (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
 2.0.0-cj (proposed 2026-12-25, accepted when merged; built on 2.0.0-ci): `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `projects_v2`, as proposed in 2.0.0-cd: while it is `true`, the apps and the web console show the redesigned Projects (the sidebar's project list, All projects, a project's page and the New project dialog). Off, or everyone, the admin's lists, no `opt_in`, like `row_menu_v2`; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Until the rest of 2.0.0-cd lands with its server part (`icon`, `color_token`, `description`, the Overview), the new Projects draws each project's initials on a colour picked from its name. Additions only.
 2.0.0-ci (proposed 2026-12-24, accepted when merged; built on 2.0.0-ch): the downloads step stores only what installed apps take. `echoledger:publish-release` refuses an APK signed with any key but the release key (`ECHOLEDGER_ANDROID_FINGERPRINTS`), reads the version code and name from the APK (`--code` optional, checked), and refuses a desktop updater signature not made with the apps' key for that file and version. `/downloads/android.json` and `/downloads/desktop.json` keep their shape. Apps: nothing to change.
 2.0.0-cg (proposed 2026-12-24, accepted when merged; built on 2.0.0-cf): customize the sidebar. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `sidebar_custom` (off, or everyone; the admin's lists; no `opt_in`). While it is on for the person, `GET /api/config` gains `sidebar` `{"version"}`, and `GET /api/settings/sidebar` (`config:read`) and `PUT /api/settings/sidebar` (`sessions:write`) keep the person's sidebar on the server: the order of its items by fixed ids, the hidden ones, names under the icons or icons only, the items already seen (a "New" dot once per person) and the phone's bottom-bar tabs. The server normalizes on read and write: unknown ids dropped, missing ones back in their default place, Record first and Settings and the account last and never hidden, a row it cannot read answered as the default and logged. While the flag is off there is no `sidebar` and both routes answer `404 not_found`. See "Customizing the sidebar (since 2.0.0-cg)". Additions only: older apps ignore them.
@@ -2417,6 +2418,9 @@ show the settings and Submissions only while it is `true`.
   refused for a message its counter allowed.
 - The HTML sent is at most 1 MB, 5,000 elements (a stray `</p>` or `</br>` makes one, as in a browser) and 10,000
   tags of any kind (comments included), else `422 message_too_long` too, before anything is read.
+- Cleaned, the message is at most 1 MB, 10,000 elements (counted the same way) and 20,000 tags, else
+  `422 message_too_long` too, with `limit` (since 2.0.0-cl). Cleaning can make HTML larger than it was sent (each
+  paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again.
 
 **Sending (the public page, no account).** While the flag is on for the link's maker, a send starts with a send
 token; the page then uploads each file with the calls of "Request links" (`POST /r/{token}/files`, its chunks,
@@ -2527,7 +2531,9 @@ changes its submissions; anyone else's is `404 not_found`.
 - `GET /api/request-submissions/{id}/zip` — `library:read` → `200 application/zip`, sent as it is made, named
   `<sender's name, or "Submission"> <YYYY-MM-DD>.zip`: `message.html` (the cleaned message in a plain page),
   `message.txt`, and the originals in `voice-notes/`, `recordings/`, `screenshots/` and `files/`. Removed parts and
-  audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`.
+  audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`. One ZIP at a time for each
+  person (since 2.0.0-cl): another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a
+  `HEAD` request takes no turn.
 - Copy the message: from `message_text` (or `message_html`); there is no call for it.
 - Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}/workspace`)
   gain `request_submission_id` (string or `null`). `GET /api/library/views` `folders` gains `submissions`: the
