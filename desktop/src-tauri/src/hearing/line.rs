@@ -92,6 +92,13 @@ impl Line {
         over as u64 * PACKET_MS
     }
 
+    /// Nobody may have what waits here. The next piece starts a new message at its own place.
+    pub fn forget(&mut self) {
+        self.waiting.clear();
+        self.rest.clear();
+        self.heard_to = None;
+    }
+
     pub fn waiting_ms(&self) -> u64 {
         self.waiting.len() as u64 * PACKET_MS
     }

@@ -8,17 +8,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use desktop_lib::assist::client::{EndReason, Refresh, RelayGrant};
+use desktop_lib::assist::client::{EndReason, RelayGrant};
 use desktop_lib::audio::recorder::{Piece, Recorder};
 use desktop_lib::audio::types::{AudioChunk, Channel};
 use desktop_lib::audio::writer::read_mono_i16;
 use desktop_lib::audio::{RecorderLink, pause_marker, recorder_loop};
 use desktop_lib::hearing::line::{KEEP_PACKETS, Line};
-use desktop_lib::hearing::sender::{self, Policy, Sender, SoundEvent};
+use desktop_lib::hearing::sender::{self, Next, NoTicket, Policy, Sender, Sound, SoundEvent, Talk, Tickets};
 use futures_util::{SinkExt, StreamExt};
 use madad_sound::frame::{self, MAX_PACKET};
 use madad_sound::{Format, Side};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -60,6 +61,8 @@ enum Does {
 
 #[derive(Default)]
 struct Got {
+    /// Everything in its order: a piece of sound, or a text as it came.
+    all: Vec<Option<String>>,
     /// Side, start on the recording clock, samples: only plain messages are opened.
     messages: Vec<(Side, u64, Vec<i16>)>,
     raw: usize,
@@ -89,13 +92,10 @@ impl Relay {
         Relay { url, got }
     }
 
-    fn grant(&self, ticket: &str) -> RelayGrant {
-        RelayGrant { url: self.url.clone(), token: ticket.into(), expires_at: Utc::now() + chrono::Duration::hours(1), pins: vec![] }
-    }
-
-    /// Hands out `t2`, `t3` and so on.
-    fn refresh(&self) -> Refresh {
-        let (grant, count) = (self.grant(""), Arc::new(Mutex::new(1)));
+    /// Hands out `t1`, `t2` and so on.
+    fn tickets(&self) -> Tickets {
+        let grant = RelayGrant { url: self.url.clone(), token: String::new(), expires_at: Utc::now() + chrono::Duration::hours(1), pins: vec![] };
+        let count = Mutex::new(0);
         Arc::new(move || {
             let mut count = count.lock().unwrap();
             *count += 1;
@@ -131,6 +131,7 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
             Message::Binary(bytes) => {
                 let message = frame::read(&bytes).unwrap_or_else(|why| panic!("a broken message: {why}"));
                 let mut got = got.lock().unwrap();
+                got.all.push(None);
                 got.raw += 1;
                 if message.format() == Format::Plain {
                     let samples = message.packets().flat_map(|p| p.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>()).collect();
@@ -138,6 +139,7 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
                 }
                 taken += 1;
             }
+            Message::Text(text) => got.lock().unwrap().all.push(Some(text.to_string())),
             Message::Close(frame) => got.lock().unwrap().closed = frame.map(|f| f.code.into()),
             _ => {}
         }
@@ -155,10 +157,37 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
 
 type Events = Arc<Mutex<Vec<SoundEvent>>>;
 
-fn sender_to(relay: &Relay, policy: Policy) -> (Sender, Events) {
+/// A call that is recorded and has nothing to say beside its sound.
+#[derive(Default)]
+struct OnlySound(Notify);
+
+impl Talk for OnlySound {
+    fn sound(&self) -> Sound {
+        Sound::Goes
+    }
+    fn next(&self) -> Next {
+        Next::Nothing
+    }
+    fn take(&self) -> Option<String> {
+        None
+    }
+    fn news(&self) -> &Notify {
+        &self.0
+    }
+    fn ready(&self, _: &str) {}
+    fn heard(&self, _: &str) {}
+    fn ticket(&self, _: &str) {}
+    fn lost(&self) {}
+}
+
+fn sender_with(tickets: Tickets, talk: Arc<dyn Talk>, policy: Policy) -> (Sender, Events) {
     let events: Events = Arc::default();
     let heard = events.clone();
-    (sender::spawn(relay.grant("t1"), relay.refresh(), policy, Arc::new(move |event| heard.lock().unwrap().push(event))), events)
+    (sender::spawn(tickets, talk, policy, Arc::new(move |event| heard.lock().unwrap().push(event))), events)
+}
+
+fn sender_to(relay: &Relay, policy: Policy) -> (Sender, Events) {
+    sender_with(relay.tickets(), Arc::<OnlySound>::default(), policy)
 }
 
 /// Quick pauses between tries, and plain samples: they can be compared one by one.
@@ -546,4 +575,138 @@ fn a_line_keeps_five_seconds_and_a_piece_that_got_lost_stays_a_gap() {
         assert_eq!(got, places, "{silence} {broken}");
         assert_eq!(line.missed_ms(), 0, "the recorder wrote that silence itself");
     }
+}
+
+/// Text waits here in a row, and the sound goes only when `sound` says so.
+struct Words {
+    waiting: Mutex<std::collections::VecDeque<String>>,
+    after_sound: std::sync::atomic::AtomicBool,
+    sound: Mutex<Sound>,
+    news: Notify,
+}
+
+impl Talk for Words {
+    fn sound(&self) -> Sound {
+        *self.sound.lock().unwrap()
+    }
+    fn next(&self) -> Next {
+        match self.waiting.lock().unwrap().is_empty() {
+            true => Next::Nothing,
+            false if self.after_sound.load(std::sync::atomic::Ordering::SeqCst) => Next::AfterSound,
+            false => Next::Text,
+        }
+    }
+    fn take(&self) -> Option<String> {
+        self.waiting.lock().unwrap().pop_front()
+    }
+    fn news(&self) -> &Notify {
+        &self.news
+    }
+    fn ready(&self, _: &str) {}
+    fn heard(&self, _: &str) {}
+    fn ticket(&self, _: &str) {}
+    fn lost(&self) {}
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sound_and_text_take_turns_and_a_word_for_the_end_waits_for_the_sound_before_it() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let talk = Arc::new(Words { waiting: Mutex::default(), after_sound: false.into(), sound: Mutex::new(Sound::Waits), news: Notify::new() });
+    let (sender, _events) = sender_with(relay.tickets(), talk.clone(), quick());
+    let recording = Recording::start();
+    recording.listen(Channel::Mic, Some(&sender));
+    let give = |from: u64, to: u64| (from..to).for_each(|packet| recording.chunks.send(chunk(Channel::Mic, packet * PACKET, PACKET, nanos(packet * PACKET))).unwrap());
+    // 2 seconds of sound and 30 texts wait: the relay may have the sound only after the first text.
+    give(0, 200);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(relay.got.lock().unwrap().all.len(), 0, "the sound waits for its word");
+    *talk.sound.lock().unwrap() = Sound::Goes;
+    talk.waiting.lock().unwrap().extend((0..30).map(|n| format!("t{n}")));
+    talk.news.notify_one();
+    until("both", || relay.got.lock().unwrap().all.len() >= 50).await;
+    let all = relay.got.lock().unwrap().all.clone();
+    let texts: Vec<String> = all.iter().flatten().cloned().collect();
+    assert_eq!(texts, (0..30).map(|n| format!("t{n}")).collect::<Vec<_>>(), "in their order");
+    assert!(all[..40].chunks(2).all(|two| two[0].is_some() != two[1].is_some()), "one after the other: {:?}", all.iter().map(Option::is_some).collect::<Vec<_>>());
+    // The last word: 130 ms of sound come before it, the last 30 ms in a message of their own.
+    let before = all.len();
+    talk.after_sound.store(true, std::sync::atomic::Ordering::SeqCst);
+    give(200, 213);
+    talk.waiting.lock().unwrap().push_back("over".into());
+    talk.news.notify_one();
+    until("the last word", || relay.got.lock().unwrap().all.last() == Some(&Some("over".into()))).await;
+    assert!(relay.got.lock().unwrap().all.len() >= before + 2, "sound before it");
+    // Nobody wants the sound any more: what waits is thrown away, and nothing of it ever goes.
+    *talk.sound.lock().unwrap() = Sound::Unwanted;
+    let before = relay.got.lock().unwrap().raw;
+    give(213, 400);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    *talk.sound.lock().unwrap() = Sound::Goes;
+    give(400, 430);
+    until("the sound after it", || relay.got.lock().unwrap().raw > before + 1).await;
+    recording.end();
+    let got = relay.got.lock().unwrap();
+    assert!(got.messages.iter().all(|(_, start, _)| *start < 2_130 || *start >= 4_000), "nothing of the time in between");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_that_says_no_ends_it_and_one_that_cannot_say_is_asked_again() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let answers = [NoTicket::Later, NoTicket::Later, NoTicket::Never];
+    let asked = Arc::new(Mutex::new(0));
+    let tickets: Tickets = {
+        let asked = asked.clone();
+        Arc::new(move || {
+            let mut asked = asked.lock().unwrap();
+            *asked += 1;
+            let answer = answers[*asked - 1];
+            Box::pin(async move { Err(answer) })
+        })
+    };
+    let (_sender, events) = sender_with(tickets, Arc::<OnlySound>::default(), quick());
+    until("the end", || events.lock().unwrap().len() == 2).await;
+    assert_eq!(events.lock().unwrap()[1], SoundEvent::Ended(EndReason::GaveUp("The server gives this call no checks.".into())));
+    assert_eq!((*asked.lock().unwrap(), relay.got.lock().unwrap().tickets.len()), (3, 0));
+}
+
+/// The server's ticket, asked for over HTTP as the app does it: where, with what, and what each answer means.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_ticket_of_a_call_is_asked_for_and_read() {
+    use desktop_lib::hearing::app::ticket;
+    use desktop_lib::net::api::ApiClient;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn asked(status: u16, body: &'static str) -> (String, Result<RelayGrant, NoTicket>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let served = tokio::spawn(async move {
+            let (mut tcp, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut part = [0; 4_096];
+            while !request.ends_with(b"{}") {
+                let read = tcp.read(&mut part).await.unwrap();
+                assert!(read > 0, "the whole request");
+                request.extend_from_slice(&part[..read]);
+            }
+            let answer = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            tcp.write_all(answer.as_bytes()).await.unwrap();
+            String::from_utf8(request).unwrap()
+        });
+        let api = ApiClient::new(&base, &[], Some("device-token".into())).unwrap();
+        let answer = ticket(&api, "s-1", vec!["pin".into()]).await;
+        (served.await.unwrap(), answer)
+    }
+    let (request, answer) = asked(200, r#"{"url": "wss://relay.example.com/v1/call", "token": "t1", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2"]}"#).await;
+    assert!(request.starts_with("POST /api/madad/calls/s-1/ticket HTTP/1.1"), "{}", request.lines().next().unwrap_or_default());
+    assert!(request.to_lowercase().contains("authorization: bearer device-token"));
+    let grant = answer.unwrap();
+    assert_eq!((grant.url.as_str(), grant.token.as_str(), grant.expires_at.timestamp(), grant.pins), ("wss://relay.example.com/v1/call", "t1", 1_798_200_900, vec!["pin".to_string()]));
+    for status in [402, 403, 404, 409] {
+        assert_eq!(asked(status, r#"{"code": "x", "message": "No."}"#).await.1, Err(NoTicket::Never), "{status}");
+    }
+    for (status, body) in [(429, "{}"), (500, "{}"), (503, r#"{"code": "relay_unavailable"}"#), (200, "{}")] {
+        assert_eq!(asked(status, body).await.1, Err(NoTicket::Later), "{status}");
+    }
+    let nobody = ApiClient::new("http://127.0.0.1:1", &[], Some("t".into())).unwrap();
+    assert_eq!(ticket(&nobody, "s-1", vec![]).await, Err(NoTicket::Later));
 }

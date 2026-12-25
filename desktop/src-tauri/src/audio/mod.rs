@@ -506,10 +506,10 @@ impl CaptureController {
         }
     }
 
-    /// Hands `channel`'s sound, as it is written, to a call's checks (`crate::hearing`), or stops that. Only a call has
-    /// any: a note's sound goes nowhere.
-    pub fn set_check_sink(&self, channel: Channel, sink: Option<recorder::CheckSink>) {
-        if let Some(active) = self.lock().as_ref().filter(|a| a.info.mode == RecordingMode::Call) {
+    /// Hands `channel`'s sound, as it is written, to the checks of the call `recording` (`crate::hearing`), or stops that.
+    /// Only a call has any: a note's sound goes nowhere, and neither does that of a call which began meanwhile.
+    pub fn set_check_sink(&self, recording: &str, channel: Channel, sink: Option<recorder::CheckSink>) {
+        if let Some(active) = self.lock().as_ref().filter(|a| a.info.mode == RecordingMode::Call && a.info.client_ref == recording) {
             active.link.checks.lock().unwrap_or_else(|p| p.into_inner())[channel.index()] = sink;
             active.link.live_version.fetch_add(1, Ordering::SeqCst);
         }
