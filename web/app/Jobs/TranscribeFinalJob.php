@@ -25,7 +25,6 @@ use App\Services\TranscriptStore;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
-use App\Services\Workspaces\PlanLimits;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
 use App\Stt\Data\SubmitResult;

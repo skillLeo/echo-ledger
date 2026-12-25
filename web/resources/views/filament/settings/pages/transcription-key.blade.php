@@ -8,7 +8,7 @@
         <div style="padding:16px">
             <p class="el-set-title" style="font-weight:400">{{ $after !== null ? __('Free includes :minutes transcription minutes a month. After that, your recordings are transcribed with your own free Groq key. It takes about 2 minutes to set up.', ['minutes' => $after])
                 : __('On a plan without included transcription, transcripts use your own free Groq key. It takes about 2 minutes.') }}</p>
-            <ol style="margin:12px 0 0;padding-left:20px;list-style:decimal;font-size:14px;line-height:22px;color:var(--text)">
+            <ol style="margin:12px 0 0;padding-inline-start:20px;list-style:decimal;font-size:14px;line-height:22px;color:var(--text)">
                 <li>{{ __('Open console.groq.com and sign in. Google is fine.') }}</li>
                 <li>{{ __('Open API Keys, choose Create API Key, name it :brand and copy the key.', ['brand' => \App\Support\Brand::name()]) }}</li>
                 <li>{{ __('Paste it here and choose Save.') }}</li>
