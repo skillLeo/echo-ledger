@@ -62,7 +62,7 @@ it('changes only the head under ui_v2.admin: the saved dashboard plus the design
     app(InterfaceFlags::class)->set('ui_v2.admin', false, 0, [], [$admin->id]);
 
     $html = (string) $this->actingAs($admin, 'web')->get('/admin')->assertOk()->getContent();
-    $head = '/\s*<link rel="stylesheet"[^>]*v2\/admin[^>]*>|<script>\s*\(\(\) => \{\s*const root = document\.documentElement;.*?<\/script>|<style>\s*@font-face \{ font-family: "Noto Nastaliq Urdu".*?<\/style>|<script>\s*\/\/ FIX-06 on the web console.*?window\.ElA11yCore\.install\(document, window\);\s*<\/script>/s';
+    $head = '/\s*<link rel="stylesheet"[^>]*v2\/admin[^>]*>|<script>\s*\(\(\) => \{\s*const root = document\.documentElement;.*?<\/script>|<style>\s*@font-face \{ font-family: "EL Nastaliq".*?<\/style>|<script>\s*\/\/ FIX-06 on the web console.*?window\.ElA11yCore\.install\(document, window\);\s*<\/script>/s';
 
     expect($html)->toContain('root.dataset.theme')
         ->and(trim((string) preg_replace('/\n\s*\n/', "\n", normaliseClassic((string) preg_replace($head, '', $html), (string) session()->token()))))

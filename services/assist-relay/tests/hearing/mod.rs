@@ -27,7 +27,15 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use crate::common::SECRET;
 
 pub const PAUSED: &str = "Checks are paused. Captions continue.";
-pub const ALL: [&str; 6] = ["ear2", "again", "checks", "sentences", "web", "agreed"];
+pub const ALL: [&str; 7] = [
+    "ear2",
+    "again",
+    "checks",
+    "sentences",
+    "web",
+    "agreed",
+    "translate",
+];
 
 // ---- What the server gives out ----
 

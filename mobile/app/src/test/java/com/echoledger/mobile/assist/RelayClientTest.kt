@@ -5,6 +5,7 @@ import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.SocketFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,14 +60,15 @@ class RelayClientTest {
         server.close()
     }
 
-    /** The relay side of one connection: [ready] (when given) goes as soon as it opens. */
-    private fun accept(ready: String? = null) {
+    /** The relay side of one connection: [ready] (when given) goes as soon as it opens, then [close] (when given). */
+    private fun accept(ready: String? = null, close: Int? = null) {
         server.enqueue(
             MockResponse.Builder().webSocketUpgrade(
                 object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         sockets += webSocket
                         ready?.let(webSocket::send)
+                        close?.let { webSocket.close(it, null) }
                     }
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
@@ -240,6 +242,28 @@ class RelayClientTest {
         sockets[0].close(4401, "token_expired")
         waitFor("second connection") { sockets.size == 2 }
         assertEquals("Bearer t2", server.takeRequest(5, TimeUnit.SECONDS)!!.headers["Authorization"])
+        assertTrue(ended.isEmpty())
+    }
+
+    @Test
+    fun `a relay that says ready and closes at once is asked less and less often, each time with one new token`() {
+        repeat(8) { accept(ready(resumed = it > 0), close = 4401) }
+        val asked = AtomicInteger()
+        // The third pause is longer than the test: the client waits in it.
+        val policy = fast.copy(backoffMs = listOf(20, 40, 60_000), goodAfterMs = 60_000)
+        client(refresh = { RelayGrant(url, "t${asked.incrementAndGet() + 1}", null, emptyList()) }, policy = policy).start()
+        waitFor("three connections") { sockets.size == 3 }
+        Thread.sleep(600)
+        assertEquals(3, sockets.size)
+        assertEquals(3, asked.get())
+        assertTrue(ended.isEmpty())
+    }
+
+    @Test
+    fun `a connection that lasted starts the pauses again`() {
+        repeat(8) { accept(ready(resumed = it > 0), close = 1012) }
+        client(policy = fast.copy(backoffMs = listOf(20, 60_000), goodAfterMs = 0)).start()
+        waitFor("one connection after another") { sockets.size == 8 }
         assertTrue(ended.isEmpty())
     }
 

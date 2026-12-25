@@ -19,11 +19,9 @@ use App\Services\Accuracy\AccuracyLab;
 use App\Services\Accuracy\EnginePick;
 use App\Services\Accuracy\EngineRuns;
 use App\Services\Usage\UsageLedger;
-use App\Stt\Data\NormalizedTranscript;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
-use App\Stt\SttManager;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -52,7 +50,6 @@ final class EngineComparison
         private readonly LanguageRouter $router,
         private readonly ProviderCopyEraser $eraser,
         private readonly SettingsRepository $settings,
-        private readonly SttManager $stt,
         private readonly UsageLedger $ledger,
         private readonly EngineRuns $runs,
         private readonly TranscriptStore $store,
@@ -311,24 +308,13 @@ final class EngineComparison
     {
         $provider = $transcript->providerKey();
         $sent = $transcript->provider_job_id !== null && $transcript->provider_job_id !== '' && $provider !== null;
-        if ($sent && ! $transcript->status->isTerminal()) {
-            $this->countUnfinished($transcript, $provider);
-        }
         if ($sent && $transcript->provider_deleted_at === null) {
             $this->eraser->schedule($provider, $transcript->provider_job_id, $transcript->provider_transcript_id);
         }
+        if ($transcript->status === TranscriptStatus::Submitted || ($sent && ! $transcript->status->isTerminal())) {
+            // The engine works on and charges for it, and nobody reads its answer: the cost is counted here, as in Retranscriber::discard.
+            $this->ledger->recordStopped($transcript);
+        }
         $transcript->delete();
-    }
-
-    /**
-     * A run its engine still works on is paid for all the same, and its answer finds no transcript any more: its cost goes
-     * into the ledger now, as its answer would have written it.
-     */
-    private function countUnfinished(Transcript $transcript, SttProviderKey $provider): void
-    {
-        $files = $transcript->captureSession->recordings()->get()->keyBy(fn (Recording $r): string => $r->role->value);
-        $sides = $this->stt->driver($provider)->capabilities()->sendsChannelFiles($files->get(RecordingRole::Channel1->value), $files->get(RecordingRole::Channel2->value)) ? 2 : 1;
-        // Soniox runs one job per side file; the others count the channels of the recording itself.
-        $this->ledger->recordFinal($transcript, new NormalizedTranscript('', [], null, $provider === SttProviderKey::Soniox ? ['audio_channels' => $sides] : []));
     }
 }
