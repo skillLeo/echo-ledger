@@ -1,0 +1,39 @@
+{
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 573100,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 9,
+      "level": "green",
+      "title_key": "check.both_yes",
+      "vars": {"item_ids": ["ag-1"]},
+      "proof": [
+        {
+          "kind": "this_call",
+          "line_id": "me-140",
+          "start_ms": 552000,
+          "end_ms": 563700,
+          "said_by": "me",
+          "quote": "الموقع بخمسة آلاف ريال",
+          "quote_lang": "ar"
+        },
+        {
+          "kind": "this_call",
+          "line_id": "them-251",
+          "start_ms": 571200,
+          "end_ms": 572500,
+          "said_by": "them",
+          "quote": "Yes, that's right.",
+          "quote_lang": "en"
+        }
+      ],
+      "file_id": "p_james",
+      "why": {"line_id": "them-251", "fact_id": "them-251/f1"},
+      "since_ms": 573100
+    }
+  }
+}
