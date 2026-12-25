@@ -352,6 +352,13 @@ class MainActivity : FragmentActivity() {
             publish()
             if (machine.state == LockState.Locked && !unlockInFlight) requestUnlock()
         }
+        // App lock's Lock now: the cover at once, without a prompt (the person just asked to lock).
+        LaunchedEffect(Unit) {
+            com.echoledger.mobile.ui.LockNow.asks.collect {
+                machine.lockNow(lockInput())
+                publish()
+            }
+        }
 
         // Since v1.8 (0.3): the Phone app's copies of imported calls, only with "Delete the Phone app's copy after import"
         // on; Android itself asks the person before anything is deleted.

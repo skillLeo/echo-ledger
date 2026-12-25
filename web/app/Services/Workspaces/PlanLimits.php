@@ -195,7 +195,8 @@ final class PlanLimits
                         continue;
                     }
                     $minutes = self::estimatedMinutes($session, $provider);
-                    $total['minutes'] += $minutes;
+                    // A run after the one that took the person's minutes costs the server only.
+                    $total['minutes'] += UsageLedger::minutesTaken($t) ? 0 : $minutes;
                     $total['cost_usd'] += $this->estimatedCost($session, $provider, $minutes);
                 }
             });
@@ -260,6 +261,15 @@ final class PlanLimits
         $bytesPerSecond = $lossless ? max(8000, (int) ($recording->sample_rate ?: 192000)) * max(1, (int) $recording->channels) * 4 : 125_000;
 
         return intdiv(max(0, $bytes) * 1000, $bytesPerSecond);
+    }
+
+    /**
+     * How long [$recording] counts when an engine gets its file as it is (a driver without ffmpeg): what the device
+     * declared, at least what its size plays (shortestMs), at most a day.
+     */
+    public static function fileMs(?Recording $recording): int
+    {
+        return $recording === null ? 0 : min(self::LONGEST_RECORDING_MS, max((int) $recording->duration_ms, self::shortestMs($recording)));
     }
 
     /** `403 budget_exceeded`: the code devices already handle for the monthly limit, so older builds behave. */

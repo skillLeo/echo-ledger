@@ -1126,6 +1126,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { graph.api()?.shares(sessionId)?.data.orEmpty() }.getOrDefault(emptyList())
     }
 
+    /** Shared › My links: every link the person made; null when it could not be read (the page offers Retry). */
+    suspend fun myLinks(): List<ShareLinkDto>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.allShares()?.data }.getOrNull()
+    }
+
     suspend fun revokeShare(id: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.revokeShare(id) }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The link could not be revoked.") }.isSuccess
@@ -1633,6 +1638,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun filingRules(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto> =
         workspaceCall("The filing rules could not be loaded.") { it.filingRules(clientId) }.orEmpty()
 
+    /**
+     * The project's filing rules for a recording's Details ("Filed by"), with no message when they can't be read (a
+     * teammate's project, offline): null then, and Details says only that a rule filed it.
+     */
+    suspend fun filingRulesQuietly(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto>? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.filingRules(clientId) }.getOrNull() }
+
     suspend fun addFilingRule(clientId: String, kind: String, value: String): com.echoledger.mobile.data.FilingRuleDto? =
         workspaceCall("The rule could not be added.") { it.addFilingRule(clientId, kind, value.trim()) }
 
@@ -1818,6 +1830,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun workspace(clientId: String) = workspaceCall("The project's workspace could not be loaded.") { it.workspace(clientId) }
+
+    /**
+     * A project's Overview (projects_v2), or null when it cannot be read: the page then shows the newest items and the
+     * Ask box, as while its AI is off, and says nothing (a project sent by a teammate has no Overview: 404).
+     */
+    suspend fun projectOverview(clientId: String): com.echoledger.mobile.data.ProjectOverviewDto? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.projectOverview(clientId) }.getOrNull()
+    }
 
     suspend fun setAiNotes(clientId: String, on: Boolean) = workspaceCall("The setting could not be saved.") {
         it.setClientAiNotes(clientId, on)

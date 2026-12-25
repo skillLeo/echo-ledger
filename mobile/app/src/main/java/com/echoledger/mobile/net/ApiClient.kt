@@ -1298,6 +1298,9 @@ class ApiClient(
     suspend fun projectMembers(clientId: String): ProjectMembersResponse =
         call(request("clients/$clientId/members").get().build(), ProjectMembersResponse.serializer())!!
 
+    /** `GET /api/shares`: every link the person made, a recording's or a project's, newest first (Shared › My links). */
+    suspend fun allShares(): ShareListResponse = call(request("shares").get().build(), ShareListResponse.serializer())!!
+
     /** `GET /api/shares?client_id=`: a project's links. */
     suspend fun projectShares(clientId: String): ShareListResponse =
         call(request("shares?client_id=$clientId").get().build(), ShareListResponse.serializer())!!
@@ -1425,6 +1428,10 @@ class ApiClient(
     /** `GET /api/clients/{id}/workspace`: brief, memory, call notes, files and the AI budget. */
     suspend fun workspace(id: String): com.echoledger.mobile.data.WorkspaceDto =
         call(request("clients/$id/workspace").get().build(), com.echoledger.mobile.data.WorkspaceResponse.serializer())!!.data
+
+    /** `GET /api/clients/{id}/overview` (2.0.0-cd): a project's summary from its brief and memory, and its counts. */
+    suspend fun projectOverview(id: String): com.echoledger.mobile.data.ProjectOverviewDto =
+        call(request("clients/$id/overview").get().build(), com.echoledger.mobile.data.ProjectOverviewResponse.serializer())!!.data
 
     /** `PATCH /api/clients/{id}` with `keep_forever` (STO-A): retention never deletes the project's recordings. */
     suspend fun setProjectKeepForever(id: String, on: Boolean): ClientDto {
@@ -2232,6 +2239,25 @@ object ExportNames {
         return clean(extended ?: plain ?: return null)
     }
 
-    /** [name] without what a file system refuses or a path could be made of; null when nothing is left. */
-    fun clean(name: String): String? = name.filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.trim().trimStart('.').ifEmpty { null }
+    /**
+     * [name] without what a file system refuses or a path could be made of, one space at a time, with no dots or spaces at
+     * either end in any mix (". .x" is "x", never the hidden ".x"; nothing Windows cuts off); a Windows device name gets
+     * "_" in front. Null when nothing is left ("", ".", "..", dots and spaces alone). The same rules as the desktop app's
+     * and the web's ZIP names.
+     */
+    fun clean(name: String): String? {
+        val kept = name.filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.replace(SPACES, " ")
+        // Dots and spaces taken off together until neither is at an end: cleaning the result again changes nothing.
+        val trimmed = kept.trim { it == '.' || it.isWhitespace() }
+        return when {
+            trimmed.isEmpty() -> null
+            DEVICE_NAME.containsMatchIn(trimmed) -> "_$trimmed"
+            else -> trimmed
+        }
+    }
+
+    private val SPACES = Regex("[\\s\\p{Z}]+")
+
+    /** Names Windows keeps for devices, with any extension: no file can be saved under them. */
+    private val DEVICE_NAME = Regex("^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\\.|$)", RegexOption.IGNORE_CASE)
 }

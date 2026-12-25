@@ -332,6 +332,7 @@ class RecordingService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        stoppedCall = StoppedCall.kept(this)
         AssistHub.captions = captionsForStart
         headphones.start()
         lifecycleScope.launch {
@@ -467,7 +468,7 @@ class RecordingService : LifecycleService() {
             ACTION_DISARM -> disarm()
 
             ACTION_TOGGLE -> if (capture != null) {
-                stopCapture(fromCall = false, reason = "record button (${intent.getStringExtra(EXTRA_FROM) ?: "unknown"})")
+                stopByHand("record button (${intent.getStringExtra(EXTRA_FROM) ?: "unknown"})")
             } else {
                 val from = intent.getStringExtra(EXTRA_FROM)
                 lifecycleScope.launch {
@@ -487,7 +488,7 @@ class RecordingService : LifecycleService() {
             }
 
             ACTION_STOP -> if (capture != null) {
-                stopCapture(fromCall = false, reason = "Stop (${intent.getStringExtra(EXTRA_FROM) ?: "unknown"})")
+                stopByHand("Stop (${intent.getStringExtra(EXTRA_FROM) ?: "unknown"})")
             } else {
                 settle()
             }
@@ -676,6 +677,7 @@ class RecordingService : LifecycleService() {
             return
         }
         armed = true
+        lookAtStoppedCall()
         graph.helper.setCallListener(callListener)
         // The voice-call mix is armed now (and again whenever the helper restarts), before any call's voice track exists.
         graph.helper.setCallApps(CallTargets.packages(settings.extraCallApps))
@@ -800,6 +802,7 @@ class RecordingService : LifecycleService() {
                 audioCallId = null
             }
             wasInCall = inCall
+            lookAtStoppedCall()
             // Only while the phone is in a call: a helper that came back after the call never says that it ended.
             if (inCall) backupIfMissed(ready)
             main.postDelayed(this, WATCHDOG_MS)
@@ -868,12 +871,46 @@ class RecordingService : LifecycleService() {
     /** The call the backup start already tried, so a helper that refuses is not asked again every 5 s. */
     private var backupTried: String? = null
 
+    /** The call whose recording the person ended while it goes on ([StoppedCall]); in a new process, the last one's. */
+    private var stoppedCall: StoppedCall.Mark? = null
+
+    /** The recordings the helper has begun: another one never takes the id of any, so what is saved is not written over. */
+    private val begun = mutableSetOf<String>()
+
+    /** The person ended [session] while its call goes on: from now on nothing records that call by itself ([StoppedCall]). */
+    private fun leaveAlone(session: Capture) {
+        if (!armed) return
+        val call = callState as? CallState.InCall
+        // A voice note from before the call is not a recording of the call.
+        if (call != null && !session.fromCall && session.startedAt.toEpochMilli() < call.startedAtMs) return
+        val app = call?.app?.wire ?: session.sourceApp.takeIf { session.viaHelper } ?: return
+        stoppedCall = StoppedCall.Mark(app)
+        StoppedCall.keep(this, app)
+    }
+
+    /** A look at the phone's audio mode: whether the call that is left alone has ended. */
+    private fun lookAtStoppedCall() {
+        val mark = stoppedCall ?: return
+        val mode = (getSystemService(AUDIO_SERVICE) as AudioManager).mode
+        stoppedCall = StoppedCall.look(mark, mode, System.currentTimeMillis())
+        if (stoppedCall != null) return
+        StoppedCall.over(this)
+        // A helper that went away never said the end: the next call must not be taken for this one.
+        if (capture == null && callState is CallState.InCall) callState = CallState.Idle
+    }
+
+    private fun isLeftAlone(app: SourceApp): Boolean {
+        lookAtStoppedCall()
+        return stoppedCall?.let { StoppedCall.same(it, app) } == true
+    }
+
     /**
      * A5 (since v1.5): a call was detected but nothing records it 5 s later (a missed start, a helper that came back
      * late): recording starts by itself, and the pill says "Recording started (backup)".
      */
     private fun backupIfMissed(helperReady: Boolean) {
-        val call = callState as? CallState.InCall ?: return
+        var call = callState as? CallState.InCall ?: return
+        if (isLeftAlone(call.app)) return
         val due = com.echoledger.mobile.core.AfterCallCheck.backupDue(
             call.startedAtMs,
             System.currentTimeMillis(),
@@ -882,6 +919,13 @@ class RecordingService : LifecycleService() {
             alreadyTried = backupTried == call.recordingId
         )
         if (!due) return
+        val id = com.echoledger.mobile.core.AfterCallCheck.backupId(call.recordingId, begun)
+        if (id != call.recordingId) {
+            call = call.copy(recordingId = id)
+            callState = call
+            journalCallId = call.recordingId
+            CallJournal.seen(this, call.recordingId, call.app.wire, CallJournal.Seen.HELPER)
+        }
         backupTried = call.recordingId
         CaptureLog.add(this, "backup start", "${call.app.wire}: call seen without a recording")
         startHelperCapture(call.app.wire, call.recordingId, fromCall = true, note = "backup start")
@@ -889,6 +933,10 @@ class RecordingService : LifecycleService() {
     }
 
     private fun onCallEvent(event: CallEvent) {
+        if (event is CallEvent.CallStarted && isLeftAlone(event.app)) {
+            CaptureLog.add(this, "call left alone", "${event.app.wire}: its recording was ended by hand")
+            return
+        }
         if (event is CallEvent.CallStarted && callState !is CallState.InCall) {
             // The capture journal (since v1.8): the helper saw a call while auto-record was armed.
             journalCallId = event.recordingId
@@ -956,6 +1004,7 @@ class RecordingService : LifecycleService() {
             Notifications.cancelAskRecordPhoneCall(this)
         }
         reduceCall(event)
+        if (event is CallEvent.CallEnded) lookAtStoppedCall()
     }
 
     /** "Record" on the ask notification: the phone call still going on is recorded from now. */
@@ -1136,6 +1185,7 @@ class RecordingService : LifecycleService() {
             }
             return
         }
+        begun += id
         // A phone line that gives both voices on one track is recorded as one channel (speakers told apart later); so
         // is an app call below Android 14, which holds only your voice.
         session.channels = runCatching { helper.captureChannels() }.getOrDefault(2).coerceIn(1, 2)
@@ -1499,6 +1549,12 @@ class RecordingService : LifecycleService() {
         val before = pillState.value
         val (next, effects) = PillMachine.reduce(before, event)
         pillState.value = next
+        // From the tap on, not only once its Undo has run out: the app or the helper may be gone before that.
+        if (next.discarding && !before.discarding) capture?.let { leaveAlone(it) }
+        if (event is PillEvent.Undo && before.discarding) {
+            stoppedCall = null
+            StoppedCall.over(this)
+        }
         if ((next.mode == PillState.Mode.DOT) != (before.mode == PillState.Mode.DOT) && next.mode != PillState.Mode.HIDDEN) {
             lifecycleScope.launch { graph.settings.update { it.copy(pillDot = next.mode == PillState.Mode.DOT) } }
         }
@@ -1519,7 +1575,7 @@ class RecordingService : LifecycleService() {
 
                 PillEffect.NextLanguage -> session?.let { setLanguage(it, Languages.next(it.language)) }
 
-                PillEffect.Stop -> session?.let { stopCapture(fromCall = false, reason = "Stop on the recording controls (tapped twice)") }
+                PillEffect.Stop -> stopByHand("Stop on the recording controls (tapped twice)")
 
                 PillEffect.Discard -> session?.let { discardNow(it) }
 
@@ -2297,6 +2353,13 @@ class RecordingService : LifecycleService() {
         PhoneCallLog.find(this, startMs, endMs)
     } else {
         CallerNames.forCall(sourceApp, startMs, endMs)?.let { CallerDto(name = it, source = "whatsapp_notification") }
+    }
+
+    /** The person ends the recording; when its call goes on, that call is left alone ([leaveAlone]). */
+    private fun stopByHand(reason: String) {
+        val session = capture ?: return
+        leaveAlone(session)
+        stopCapture(fromCall = false, reason = reason)
     }
 
     /**

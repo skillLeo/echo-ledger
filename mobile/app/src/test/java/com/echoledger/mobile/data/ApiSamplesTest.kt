@@ -54,6 +54,8 @@ class ApiSamplesTest {
         "client_file" to ClientFileResponse.serializer(),
         "client_instructions" to ClientFileResponse.serializer(),
         "client_memory" to MemoryItemResponse.serializer(),
+        // A project's Overview (2.0.0-cd), read by the redesigned Projects.
+        "client_overview" to ProjectOverviewResponse.serializer(),
         "client_rule_create" to FilingRuleResponse.serializer(),
         "client_rules" to FilingRulesResponse.serializer(),
         "client_share_create" to ShareLinkDto.serializer(),
@@ -125,10 +127,9 @@ class ApiSamplesTest {
     /**
      * Answers the phone does not ask for yet (contract 2.0.0-r, known not to be read yet): the one Activity number
      * (`badge`), Activity's groups (`activity_groups`) and Retry all (`activity_retry_all`). The phone takes them in
-     * UX-08 and Wave 3; each moves to [readBy] with its model then. A project's Overview (`client_overview`, 2.0.0-cd)
-     * comes with the redesigned Projects.
+     * UX-08 and Wave 3; each moves to [readBy] with its model then.
      */
-    private val notUsedYet = setOf("activity_groups", "activity_retry_all", "badge", "client_overview")
+    private val notUsedYet = setOf("activity_groups", "activity_retry_all", "badge")
 
     private val everyField = Json {
         encodeDefaults = true

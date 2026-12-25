@@ -202,6 +202,8 @@ fun V2LibraryScreen(
     /** The title menu's Shared ▸ Shared with me and Request files. */
     onSharedWithMe: () -> Unit = {},
     onRequests: () -> Unit = {},
+    /** The title menu's Shared ▸ My links. */
+    onMyLinks: () -> Unit = {},
     /** A call waiting for Transcribe or Delete, listed in Needs you: where the choice is made (Activity). */
     onReviewWaiting: () -> Unit = {},
     /** The tab it opens on, as one kept from before (tests); the person's own choice is kept across a rotation anyway. */
@@ -853,6 +855,10 @@ fun V2LibraryScreen(
                 onRequests = {
                     menuOpen = false
                     onRequests()
+                },
+                onMyLinks = {
+                    menuOpen = false
+                    onMyLinks()
                 },
                 // Unread's own ⋮ (as the desktop's and the web's Unread view): every unread recording it lists.
                 onMarkAllRead = {
@@ -1710,7 +1716,9 @@ private fun LibraryRow(
             } else {
                 emptyList()
             },
-            labelIcons = labelIcons?.let { LibraryModel.rowIcons(row.item, it) }.orEmpty(),
+            labelIcons = labelIcons?.let { icons ->
+                LibraryModel.rowIcons(row.item, icons, com.echoledger.mobile.ui.v2.components.LabelIcons.current::vector)
+            }.orEmpty(),
             unreadWord = stringResource(R.string.v2_lib_not_opened),
             pinnedWord = pinned,
             importantWord = important
