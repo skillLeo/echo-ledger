@@ -14,7 +14,7 @@
       "next2": ["next to next", "next next"],
       "next2+week": ["week after next"],
       "next2+month": ["month after next"],
-      "every": ["every", "each"],
+      "every": ["every", "each", "every other", "every second", "every third", "every fourth"],
       "or": ["or"],
       "before": ["before", "prior to", "ahead of"],
       "by": ["by", "until", "till", "no later than", "not later than", "up to"],
@@ -27,7 +27,7 @@
       "ago": ["ago"],
       "day_after": ["day after"],
       "day_before": ["day before"],
-      "start": ["early"],
+      "early": ["early"],
       "start+of": ["start of", "beginning of"],
       "middle": ["middle", "mid"],
       "end+of": ["end of"],
@@ -58,7 +58,7 @@
       "after_it": ["اللي بعده", "اللي بعدها", "اللي بعدهم", "اللي وراه", "اللي وراها", "اللي عقبه", "اللي عقبها", "الذي يليه", "التي تليها"],
       "next2+week": ["الأسبوع اللي بعد الجاي", "الأسبوع بعد الجاي", "الأسبوع بعد القادم", "الأسبوع بعد المقبل"],
       "next2+month": ["الشهر اللي بعد الجاي", "الشهر بعد الجاي", "الشهر بعد القادم"],
-      "every": ["كل"],
+      "every": ["كل", "كل ثاني", "كل ثالث"],
       "or": ["أو", "ولا"],
       "before": ["قبل"],
       "by": ["حتى", "إلى", "لحد", "لين", "لغاية", "بحلول"],
@@ -99,7 +99,7 @@
       "next": ["اگلے", "اگلی", "اگلا"],
       "coming": ["آنے والے", "آنے والی", "آنے والا", "آئندہ"],
       "past": ["پچھلے", "پچھلی", "پچھلا", "گزشتہ", "گذشتہ"],
-      "every": ["ہر"],
+      "every": ["ہر", "ہر دوسرے", "ہر دوسری", "ہر دوسرا", "ہر تیسرے"],
       "or": ["یا"],
       "before": ["سے پہلے", "پہلے", "سے قبل", "قبل"],
       "by": ["تک"],
@@ -133,7 +133,7 @@
       "next": ["agle", "agli", "agla", "aglay"],
       "coming": ["aane wale", "anay walay", "aanay wale", "ane wale", "aane wali"],
       "past": ["pichle", "pichli", "pichla", "guzishta"],
-      "every": ["har"],
+      "every": ["har", "har doosre", "har dusre", "har doosri", "har dusri", "har doosra", "har dusra", "har teesre", "har tisre"],
       "or": ["ya"],
       "before": ["se pehle", "se pehlay", "say pehle", "pehle", "pehlay"],
       "by": ["tak"],
@@ -161,9 +161,15 @@
     }
   },
   "ranges": {
-    "says": "'11 to 15 January' is more than one day, and only the second number is a date. 'to' joins a number and a date on either side, 'and' only a number before the date; a dash is a 'to'. 'We start on Monday' is no part of a Monday: in words, 'start' and 'end' count only with their 'of'.",
-    "to": {"en": ["to", "till", "until", "through", "thru"], "ar": ["إلى", "لين", "لحد", "لغاية", "حتى", "ل"], "ur": ["سے", "تا"], "ur-Latn": ["se", "say", "ta"]},
-    "and": {"en": ["and"], "ar": ["و"], "ur": ["اور"], "ur-Latn": ["aur"]}
+    "says": "'11 to 15 January' is more than one day, and only the second number is a date. 'to' and 'and' join a number and a date on either side; a dash is a 'to', the sign & is an 'and'. A number with one of the 'counted' words behind it is no day: 'on January 11 and 15 people come'. 'We start on Monday' is no part of a Monday: in words, 'start' and 'end' count only with their 'of'.",
+    "to": {"en": ["to", "till", "until", "through", "thru"], "ar": ["إلى", "لين", "لحد", "لغاية", "حتى", "ل", "وإلى", "ولين", "ولحد", "ولغاية", "وحتى", "ول"], "ur": ["سے", "تا"], "ur-Latn": ["se", "say", "ta"]},
+    "and": {"en": ["and"], "ar": ["و"], "ur": ["اور"], "ur-Latn": ["aur"]},
+    "counted": {
+      "en": ["people", "persons", "guests", "visitors", "men", "women", "children", "kids", "students", "workers", "others", "more", "boxes", "cartons", "bags", "pieces", "items", "units", "pages", "copies", "chairs", "seats", "tables", "rooms", "cars", "trucks", "percent"],
+      "ar": ["شخص", "شخصا", "أشخاص", "نفر", "أنفار", "ضيف", "ضيفا", "ضيوف", "رجال", "نساء", "أطفال", "طالب", "طلاب", "عامل", "عاملا", "عمال", "موظف", "موظفا", "موظفين", "كرتون", "كراتين", "صندوق", "صناديق", "قطعة", "قطع", "حبة", "حبات", "صفحة", "صفحات", "نسخة", "نسخ", "كرسي", "كراسي", "غرفة", "غرف", "سيارة", "سيارات"],
+      "ur": ["لوگ", "لوگوں", "افراد", "مہمان", "مہمانوں", "بندے", "بندوں", "آدمی", "آدمیوں", "عورتیں", "بچے", "مزدور", "کارکن", "ملازم", "ڈبے", "کارٹن", "صفحے", "کاپیاں", "کرسیاں", "کمرے", "گاڑیاں"],
+      "ur-Latn": ["log", "logon", "afraad", "afrad", "mehman", "mehmaan", "bande", "banday", "aadmi", "admi", "auratein", "bachay", "bache", "mazdoor", "mulazim", "dabbe", "safhe", "kursiyan", "kamre", "gariyan", "gaariyan"]
+    }
   },
   "weeks": {
     "says": "The first day of the week, and how many days later than the seventh it may end. Saudi Arabia ends on Saturday, every other country on Sunday (decided 25 Dec 2026), so that 'not kept' never comes too early. 'other' has two weeks: on a Sunday nobody can say which one is running.",

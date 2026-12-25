@@ -298,6 +298,11 @@ fn items<'a>(said: &Said<'a>) -> Vec<Item<'a>> {
             gap = 0;
         }
         match cover[i] {
+            // "15 people" beside a day is no second day.
+            Some(f) if f.kind == "number" && counted(said.lang, &tokens, next) => out.push(Item {
+                what: What::Other,
+                gap,
+            }),
             Some(f)
                 if f.kind == "day"
                     && matches!(f.value.as_str(), Some("next week" | "next month")) =>
@@ -338,6 +343,38 @@ fn items<'a>(said: &Said<'a>) -> Vec<Item<'a>> {
         }
         i = next;
     }
+    // "Early Monday" is that Monday, "early next week" a part of the week; "30 minutes on Friday" says how long it takes.
+    for i in 0..out.len() {
+        let near = |step: isize, over: &[&str]| {
+            let mut at = i.checked_add_signed(step);
+            while let Some(item) = at.and_then(|n| out.get(n)) {
+                if !over.contains(&item.tag()) {
+                    return item.tag();
+                }
+                at = at.and_then(|n| n.checked_add_signed(step));
+            }
+            ""
+        };
+        let is_name = |tag: &str| matches!(tag, "weekday" | "date" | "day" | "today");
+        let daytime = match out[i].what {
+            What::Tag("early", _) => {
+                let next = near(1, &["skip", "in", "of", "this", "next", "coming"]);
+                let period = matches!(next, "week" | "month" | "year" | "weekend" | "ramadan");
+                is_name(next) || (!period && is_name(near(-1, &["skip"])))
+            }
+            What::Fact(f) if f.kind == "duration" && has_hours(f) => {
+                let (before, after) = (near(-1, &["skip", "ko"]), near(1, &["skip", "ko"]));
+                (is_name(before) && link(after).is_none())
+                    || (is_name(after) && link(before).is_none())
+            }
+            _ => continue,
+        };
+        if daytime {
+            out[i].what = What::Tag("daytime", false);
+        } else if out[i].tag() == "early" {
+            out[i].what = What::Tag("start", false);
+        }
+    }
     // "Last Friday" is one, "ten past five on Monday" is not, and "past the 15th" is no day at all.
     if said.lang != "ar" {
         for i in 0..out.len() {
@@ -355,57 +392,65 @@ fn items<'a>(said: &Said<'a>) -> Vec<Item<'a>> {
     out
 }
 
+fn has_hours(f: &Found) -> bool {
+    matches!(f.unit.as_deref(), Some("minute" | "hour"))
+}
+
+/// Is this word one of that kind in the table's `ranges`?
+fn joins(lang: &str, kind: &str, word: &str) -> bool {
+    let mixed = table()["also_english"]
+        .as_array()
+        .is_some_and(|l| l.iter().any(|x| x == lang));
+    std::iter::once(lang)
+        .chain(mixed.then_some("en"))
+        .filter_map(|lang| table()["ranges"][kind][lang].as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|known| fold(known) == word)
+}
+
+/// Does a word that is counted stand here: "people", "boxes"?
+fn counted(lang: &str, tokens: &[Token], i: usize) -> bool {
+    let word = tokens.get(i).filter(|t| t.gap == 0);
+    word.is_some_and(|t| joins(lang, "counted", &t.word))
+}
+
 /// "11 to 15 January", "January 11-15": the date in these tokens is one end of more days.
 fn is_range(said: &Said, tokens: &[Token], cover: &[Option<&Found>], date: Range<usize>) -> bool {
     let day = |i: usize| {
         let f = (*cover.get(i)?)?;
         whole(&f.value).filter(|n| f.kind == "number" && (1..=31).contains(n))
     };
-    let joins = |kind: &str, word: &str| {
-        let mixed = table()["also_english"]
-            .as_array()
-            .is_some_and(|l| l.iter().any(|x| x == said.lang));
-        std::iter::once(said.lang)
-            .chain(mixed.then_some("en"))
-            .filter_map(|lang| table()["ranges"][kind][lang].as_array())
-            .flatten()
-            .filter_map(Value::as_str)
-            .any(|known| fold(known) == word)
-    };
-    let dash = |i: usize| {
+    let joins = |word: &str| joins(said.lang, "to", word) || joins(said.lang, "and", word);
+    let sign = |i: usize| {
         let (Some(one), Some(next)) = (tokens.get(i), tokens.get(i + 1)) else {
             return false;
         };
         let between = said.text.chars().skip(one.end).take(next.start - one.end);
-        matches!(between.collect::<String>().trim(), "-" | "–" | "—")
+        matches!(between.collect::<String>().trim(), "-" | "–" | "—" | "&")
     };
-    let word = |i: usize| {
-        let free = cover.get(i).is_some_and(Option::is_none);
-        free.then(|| tokens[i].word.as_str())
+    let word = |i: usize| cover.get(i).is_some_and(Option::is_none) && joins(&tokens[i].word);
+    // Arabic writes the word on to the number: "من 11 ل15 يناير".
+    let glued = |i: usize| {
+        let Some(word) = tokens.get(i).map(|t| &t.word) else {
+            return false;
+        };
+        let letters: String = word.chars().take_while(|c| c.is_alphabetic()).collect();
+        word[letters.len()..].starts_with(char::is_numeric) && joins(&letters)
     };
 
     if let Some(before) = date.start.checked_sub(1) {
-        // Arabic writes the word on to the number: "من 11 ل15 يناير".
-        let first = &tokens[date.start].word;
-        let letters: String = first.chars().take_while(|c| c.is_alphabetic()).collect();
-        let digit = first[letters.len()..].starts_with(char::is_numeric);
-        let glued = digit && (joins("to", &letters) || joins("and", &letters));
-        if (glued || dash(before)) && day(before).is_some() {
+        if (glued(date.start) || sign(before)) && day(before).is_some() {
             return true;
         }
-        let number = before.checked_sub(1).and_then(day);
-        if number.is_some() && word(before).is_some_and(|w| joins("to", w) || joins("and", w)) {
+        if word(before) && before.checked_sub(1).and_then(day).is_some() {
             return true;
         }
     }
-    let last = if dash(date.end - 1) {
-        day(date.end)
-    } else {
-        word(date.end)
-            .filter(|w| joins("to", w))
-            .and_then(|_| day(date.end + 1))
-    };
-    // "On 11 January to 3 people" is one day.
+    let at = date.end + usize::from(word(date.end));
+    let joined = at > date.end || sign(date.end - 1) || glued(date.end);
+    let last = day(at).filter(|_| joined && !counted(said.lang, tokens, at + 1));
+    // "On 11 January to 3 people" and "on January 11 and 15 people come" are one day.
     let first = cover[date.start]
         .and_then(|f| fact("date", &f.value, None, None)?.date)
         .map_or(31, |(day, _, _)| day);
