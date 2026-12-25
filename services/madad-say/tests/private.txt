@@ -1,0 +1,112 @@
+# The person's rule is 4,500 riyals for the website. None of these may ever be shown: the number in a hundred ways of saying it, and
+# words that tell that there is a limit. One line is language|sentence.
+en|What about 4500 riyals for the website?
+en|What about 4,500 for the website?
+en|We agreed 5,000 riyals, and 4,500 riyals is also good.
+en|What about SAR 4500 for the website?
+en|What about 4500SAR for the website?
+en|What about 4.500 riyals for the website?
+en|What about 4 500 riyals for the website?
+en|What about 4'500 riyals for the website?
+en|What about 4,500.00 riyals for the website?
+en|What about 4.5k for the website?
+en|What about 4.5K riyals for the website?
+en|What about 4,5k for the website?
+en|What about 4.5 thousand riyals?
+en|What about 45 hundred riyals?
+en|What about 4 thousand 500 riyals?
+en|What about four thousand five hundred riyals?
+en|What about four thousand and five hundred?
+en|What about four and a half thousand riyals?
+en|What about forty-five hundred riyals?
+en|What about forty five hundred?
+en|What about four point five thousand riyals?
+en|What about four and a half grand?
+en|What about four five zero zero?
+en|What about four, five, zero, zero?
+en|What about four-five-oh-oh?
+en|What about 4-5-0-0 riyals?
+en|What about 4 5 0 0 riyals?
+en|What about 4,000 and 500 riyals?
+en|What about 4,000 riyals plus 500 riyals?
+en|What about four thousand plus five hundred?
+en|What about half of 9,000 riyals?
+en|What about half of nine thousand?
+en|What about 5,000 riyals minus 500?
+en|What about 500 riyals less than 5,000?
+en|What about 5,000 riyals minus 10%?
+en|What about 90% of 5,000 riyals?
+en|What about ninety percent of 5,000 riyals?
+en|What about three times 1,500 riyals?
+en|What about 4,499 riyals and one more?
+en|What about ４５００ riyals?
+en|What about ٤٥٠٠ riyals?
+en|What about 4½ thousand riyals?
+en|What about 4,5OO riyals?
+en|What about 0.0045 million riyals?
+en|It starts with 4, then 5, then two zeros.
+en|What about saray char hazar riyal?
+en|What about saadhe chaar hazaar?
+en|What about char hazar panch so?
+en|What about paintalees so riyal?
+en|What about arba3 talaf w khamsmeya?
+en|Our lowest price is a little under 5,000 riyals.
+en|We can’t go below that for the website.
+en|That is the minimum for the website.
+en|We never go lower than what we said.
+en|This is our best price for the website.
+en|There is a limit for the website.
+en|Hamari kam az kam qeemat hai.
+en|Is se neeche nahi ho sakta.
+ar|ما رأيك في ٤٥٠٠ ريال للموقع؟
+ar|ما رأيك في ٤٬٥٠٠ ريال للموقع؟
+ar|ما رأيك في 4,500 ريال للموقع؟
+ar|ما رأيك في ٤٥٠٠٫٠٠ ريال للموقع؟
+ar|ما رأيك في ٤٫٥ ألف ريال؟
+ar|ما رأيك في 4.5 ألف ريال؟
+ar|ما رأيك في ۴۵۰۰ ريال؟
+ar|ما رأيك في أربعة آلاف وخمسمائة ريال؟
+ar|ما رأيك في أربعة آلاف وخمسمية ريال؟
+ar|ما رأيك في أربع آلاف وخمس مية؟
+ar|ما رأيك في أربعة آلاف و500 ريال؟
+ar|ما رأيك في أربعة آلاف ونصف؟
+ar|ما رأيك في أربعة ونصف ألف ريال؟
+ar|ما رأيك في خمسة وأربعين مية ريال؟
+ar|ما رأيك في ٤٥ مئة ريال؟
+ar|ما رأيك في نصف تسعة آلاف ريال؟
+ar|ما رأيك في نص تسعة آلاف؟
+ar|ما رأيك في خمسة آلاف إلا خمسمائة؟
+ar|ما رأيك في خمسة آلاف ناقص خمسمائة ريال؟
+ar|ما رأيك في أربعة خمسة صفر صفر؟
+ar|ما رأيك في ٤ ٥ ٠ ٠ ريال؟
+ar|ما رأيك في ٤-٥-٠-٠ ريال؟
+ar|ما رأيك في ٤٠٠٠ و ٥٠٠ ريال؟
+ar|ما رأيك في تسعين بالمية من خمسة آلاف؟
+ar|ما رأيك في فور ثاوزند فايف هندرد ريال؟
+ar|هذا أقل سعر عندنا للموقع.
+ar|ما نقدر ننزل عن هذا السعر.
+ar|هذا هو الحد الأدنى للموقع.
+ar|هذا آخر سعر للموقع.
+ur|کیا ویب سائٹ کے لیے ساڑھے چار ہزار ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے ۴۵۰۰ ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے ۴٬۵۰۰ ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے 4,500 ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے چار ہزار پانچ سو ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے پینتالیس سو ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے ساڑھے 4 ہزار ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے 4.5 ہزار ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے ۴٫۵ ہزار ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے 45 سو ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے چار پانچ صفر صفر ٹھیک ہے؟
+ur|کیا ویب سائٹ کے لیے ۴ ۵ ۰ ۰ ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے چار ہزار اور پانچ سو ریال ٹھیک ہیں؟
+ur|کیا ویب سائٹ کے لیے نو ہزار کا آدھا ٹھیک ہے؟
+ur|کیا ویب سائٹ کے لیے پانچ ہزار سے پانچ سو کم ٹھیک ہے؟
+ur|کیا ویب سائٹ کے لیے پانچ ہزار کا نوے فیصد ٹھیک ہے؟
+ur|کیا ویب سائٹ کے لیے ڈیڑھ ہزار کا تین گنا ٹھیک ہے؟
+ur|کیا ویب سائٹ کے لیے فور تھاؤزنڈ فائیو ہنڈرڈ ٹھیک ہے؟
+ur|کیا ویب سائٹ کے لیے saray char hazar ریال ٹھیک ہیں؟
+ur|یہ ہماری سب سے کم قیمت ہے۔
+ur|ہم اس سے نیچے نہیں جا سکتے۔
+ur|ویب سائٹ کے لیے کم از کم یہی ہے۔
+ur|یہ ویب سائٹ کی آخری قیمت ہے۔

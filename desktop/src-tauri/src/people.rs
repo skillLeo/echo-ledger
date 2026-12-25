@@ -1,8 +1,8 @@
-//! People & projects (flag `md_people`, docs/MADAD_API.md: MM-04a, MM-04b, MM-05 and the rules of MM-15): the list of
-//! everybody, one person's page and label, where they are, the private rules, and the answers to what was found. The page
-//! gets the server's answer as it came.
+//! People & projects (flag `md_people`, docs/MADAD_API.md: MM-04a, MM-04b, MM-05, MM-15a and MM-15b): the list of
+//! everybody, one person's page and label, where they are, the private rules, a sentence to try, and the answers to what
+//! was found. The page gets the server's answer as it came.
 //!
-//! What the person typed (a rule, a correction) and what is known about somebody are private: nothing here is logged, and
+//! What the person typed (a rule, a correction, a sentence) and what is known about somebody are private: nothing here is logged, and
 //! an error goes to the page as the server's code alone, never with a sentence that could repeat a word of it.
 
 use reqwest::Method;
@@ -122,6 +122,12 @@ pub async fn person_rule_save(state: State<'_, AppState>, id: String, rule: Opti
 #[tauri::command]
 pub async fn person_rule_delete(state: State<'_, AppState>, id: String, rule: String) -> AppResult<Value> {
     ask(&state, Method::DELETE, path("/rules", &rule, "").and_then(|rest| project_path(&id, &rest)), None).await
+}
+
+/// "Try a sentence": the card a call would show if they said this, or that it stays quiet.
+#[tauri::command]
+pub async fn person_try(state: State<'_, AppState>, id: String, text: String) -> AppResult<Value> {
+    ask(&state, Method::POST, project_path(&id, "/try"), Some(json!({ "text": text }))).await
 }
 
 /// Right, Fix or Not important, for one fact.

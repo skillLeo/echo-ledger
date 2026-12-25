@@ -9,22 +9,34 @@ use App\Services\Assist\RelayHealth;
 use App\Services\Entitlements\Entitlements;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\CallKeys;
+use App\Services\Madad\CallSwitch;
 use App\Services\Madad\CallTicket;
 use Illuminate\Testing\TestResponse;
 
 /*
-| For the tests of the calls' tickets: a relay that takes them, a key, and a person with every flag and the Pro plan.
+| For the tests of the calls' tickets: a relay that takes them, a key, the switch for all of Madad in
+| calls on, and a person with every flag and the Pro plan.
 */
+
+require_once __DIR__.'/open_engines.php';
 
 const CALL_FLAGS = ['md_ear2', 'gt_doubt', 'md_check', 'md_agreed'];
 
-/** The relay takes calls (after assistRelaySetUp()) and the server has a key. */
+/** The relay takes calls (after assistRelaySetUp()), the server has a key and made-up engines are open. */
 function callTicketsSetUp(): void
 {
+    openEngines();
+    madadInCallsOn();
     app(RelayHealth::class)->record(['ok' => true, 'version' => '1.0.2', 'features' => ['companion', CallTicket::RELAY_FEATURE]]);
     if (! app(CallKeys::class)->ready()) {
         app(CallKeys::class)->rotate();
     }
+}
+
+/** The one switch for all of Madad in calls is on. What a test switched itself stays as it is, however often this is called. */
+function madadInCallsOn(): void
+{
+    app(CallSwitch::class)->row()['at'] === null && app(CallSwitch::class)->set(true, 0);
 }
 
 /** A question of the relay to [$uri], signed with [$secret]. */
@@ -41,6 +53,7 @@ function callQuestion(string $method, string $uri, string $body = '', string $se
 /** [$device]'s person gets [$flags] on (added to who has them already) and [$plan]. */
 function callChecksFor(Device $device, array $flags = CALL_FLAGS, string $plan = 'pro'): void
 {
+    madadInCallsOn();
     Workspace::query()->whereKey($device->workspace_id)->update(['plan_id' => Plan::query()->where('key', $plan)->value('id'), 'plan_expires_at' => null]);
     app(Entitlements::class)->forget();
     foreach (CALL_FLAGS as $flag) {

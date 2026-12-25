@@ -1,0 +1,18 @@
+[package]
+name = "madad-translate"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "The translation of one line of a call: ready answers, the request to a model, and the check of what comes back. No network, no clock."
+
+[dependencies]
+madad-core = { path = "../madad-core" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# The tests go through tens of thousands of texts. The checks of a test build stay on.
+[profile.dev]
+opt-level = 1

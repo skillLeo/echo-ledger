@@ -13,7 +13,29 @@ This folder is the one copy of the word lists and test tables. The tables are th
 | `settle.json` | cases for the moment a line settles (ear 1 and ear 2), some with every fact and its place in the shown line |
 | `listen_again.json` | cases for the listen-again loop |
 | `caption_lines.json` | cases for a calm caption line |
+| `hint_terms.json` | what of a word hint may go to a speech engine (read by `madad-engines` and by web) |
 
 Rules: never change a word list by hand in another place. A word belongs in `number_words.json`, not in the code of one
 reader. Every new mistake becomes a new case here first, then every reader is fixed until all cases pass: the Rust crate
 first, PHP after it. All sentences are invented; never add words from a real call.
+
+## Lists that need a word
+
+In `number_words.json`:
+
+| List | What it is for |
+|---|---|
+| `other_words` | everyday words that look like a number word when they are written without their marks (اسے is no 80). Compared as they are written, not folded |
+| `numbers.<language>.like_no_number` | words that stand in front of a thousand and are no lost number (قیمت ہزار روپے is 1,000). A word that an engine could write for a number stays out: its thousand is unread, never 1,000 |
+| `numbers.<language>.cut_not_first` | words that are no first piece of a number word that was cut in two (اکی آون ہزار is 51,000) |
+| `numbers.<language>.before_scale` | read as a number only in front of a hundred or a thousand: خمست آلاف, ڈیر لاکھ |
+| `numbers.<language>.scale_after` | a thousand only behind a number: أحد عشر ألفا. ألفا alone is a company |
+| `numbers.<language>.scale_plural` | آلاف, ہزاروں, "thousands": with no number in front nobody said how many |
+| `units.whole_price` | words behind "a thousand riyals and five hundred riyals" that tell that it is one price |
+| `meaning.limits` | "at most", "not more than", "at least", "not less than": which side the limit is on, and which words turn round with a "not" |
+| `meaning.turned` | "before" and "after", "no later than": the same without a number |
+
+In `names.json`: `common_names` are first names and places of the Gulf and Pakistan, only to see a مو that was written into the
+name behind it (موكراتشي is مو كراتشي). `not_a_not` are everyday words that begin the same way (موهبة).
+
+In `key_facts.json`: `ordinary` are sentences without any number. No reader may find one there.

@@ -278,6 +278,21 @@ describe("one person", () => {
     expect(within(panel).queryByText("Not below 4,500.")).toBeNull();
   });
 
+  it("says why a sentence could not be tried, in place of an answer", async () => {
+    const source = sampleSource("en");
+    const says = { rate_limited: ALL_LINES["why.rate_limited"][0], failed: "Nothing is lost. Try again in a moment." } as const;
+    let why: keyof typeof says = "rate_limited";
+    source.tryIt = () => Promise.reject(new PeopleError(why));
+    open({ source, start: james });
+    const panel = await screen.findByRole("complementary", { name: "Try it before the call" });
+    expect(await within(panel).findByText(says.rate_limited)).toBeTruthy();
+    expect(within(panel).queryByText(says.failed)).toBeNull();
+    why = "failed";
+    press("“Okay.”", panel);
+    expect(await within(panel).findByText(says.failed)).toBeTruthy();
+    expect(within(panel).queryByText("Nothing to fix")).toBeNull();
+  });
+
   it("tries the first sentence by itself, and a slow older answer never replaces a newer one", async () => {
     const source = sampleSource("en");
     const real = source.tryIt;

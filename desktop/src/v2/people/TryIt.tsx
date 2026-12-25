@@ -34,7 +34,7 @@ export function TryCard({ trial, apart = false }: { trial: Trial; apart?: boolea
   const [shown, setShown] = useState<Trial | null>(null);
   if (trial.state === "none") return null;
   if (trial.state === "looking") return <div className="el-people-answer" data-tone="quiet"><p className="el-people-answer__kind"><Icon icon={Icons.PendingIcon} />{w("looking")}</p></div>;
-  if (trial.state === "failed") return <div className="el-people-answer" data-tone="quiet"><p className="el-people-answer__kind"><Icon icon={Icons.WarningIcon} />{w(trial.why === "offline" ? "offline" : "failed")}</p><p className="el-secondary">{w("failedAbout")}</p></div>;
+  if (trial.state === "failed") return <div className="el-people-answer" data-tone="quiet"><p className="el-people-answer__kind"><Icon icon={Icons.WarningIcon} />{w(trial.why === "offline" || trial.why === "failed" ? trial.why : `why.${trial.why}`)}</p>{(trial.why === "offline" || trial.why === "failed") && <p className="el-secondary">{w("failedAbout")}</p>}</div>;
   const { answer } = trial;
   if (answer.private && shown !== trial) {
     return (
@@ -56,7 +56,8 @@ export function TryCard({ trial, apart = false }: { trial: Trial; apart?: boolea
     <>
       <div className="el-people-answer" data-tone={TONE[answer.kind]}>
         <p className="el-people-answer__kind"><Icon icon={icon} /><span>{quiet ? w("quiet") : inOrder(answer.title)}</span></p>
-        <p className="el-people-answer__text">{quiet ? w("quietAbout", { words: trial.words }) : inOrder(answer.text)}</p>
+        {quiet ? <p className="el-people-answer__text">{w("quietAbout", { words: trial.words })}</p>
+          : answer.text.split("\n").filter(Boolean).map((line) => <p key={line} className="el-people-answer__text">{inOrder(line)}</p>)}
         {answer.proof && <p className="el-people-answer__proof"><Icon icon={proofIcon(answer.proof)} />{proofWords(answer.proof, words)}</p>}
         {!answer.proof && answer.ruleNumber !== null && <p className="el-people-answer__proof"><Icon icon={Icons.SelectIcon} />{w("ruleNumber", { n: answer.ruleNumber })}</p>}
         {!apart && say}

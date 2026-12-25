@@ -1269,6 +1269,7 @@ export default function MainApp() {
   // md_people: what the list and a person's page share, so the page stays the same one while the app goes between them.
   const people = {
     lang: language() === "ur" ? "ur" as const : "en" as const, projectId, onProject: openProject, onOpenRecording: openRecording, onChanged: () => void loadProjects(), version: projects,
+    tries: !!ui.flags.md_check,
   };
   projectCommands.current = {
     open: (id) => openProject(id),

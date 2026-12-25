@@ -5,8 +5,10 @@ import { api, errorMessage } from "../../lib/ipc";
 import { t } from "../../i18n";
 import { CLIENT_FILE_TYPES, fileExtension } from "../../views/main/ClientWorkspace";
 import { whereAnswer } from "../../madad/pages/beforeAnswer";
+import { calledName } from "../../madad/pages/entries";
 import { listFrom, meaningOf, personFrom, teachingFrom, type ListAnswer, type PageAnswer, type PlaceAnswer, type RuleAnswer, type RuleReading } from "./answers";
 import { PeopleError, WHYS, type PeopleSource, type RuleDraft, type Why } from "./data";
+import { triedFrom, type About, type Tried } from "./tried";
 import { wordsOf, type PeopleLang } from "./words";
 
 const codeOf = (e: unknown): string => { const code = (e as { code?: unknown } | null)?.code; return typeof code === "string" ? code : ""; };
@@ -35,9 +37,12 @@ const fieldsOf = (rule: RuleDraft, version?: string): Record<string, string> => 
 });
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-/** `onChanged`: a name or the place of a recording changed, and the rest of the app shows both. */
-export function serverSource(lang: PeopleLang, { onChanged = () => undefined }: { onChanged?: () => void } = {}): PeopleSource {
+/** `onChanged`: a name or the place of a recording changed, and the rest of the app shows both. `tries`: this person has the
+ *  checks of a call (md_check), so a sentence can be tried. */
+export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tries = false }: { onChanged?: () => void; tries?: boolean } = {}): PeopleSource {
   const words = wordsOf(lang);
+  /** The people whose page was read. */
+  const known = new Map<string, About>();
   /** Two parts of one page that need the same answer at the same moment ask once. */
   const running = new Map<string, Promise<unknown>>();
   const once = <T,>(key: string, ask: () => Promise<unknown>): Promise<T> => {
@@ -53,6 +58,7 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined }: 
     list,
     person: async (id) => {
       const [answer, where, rules] = await Promise.all([page(id), part<PlaceAnswer>(api.personWhere(id)), part<{ data: RuleAnswer[] }>(api.personRules(id))]);
+      known.set(id, { name: calledName(answer.project), rules: rules?.data.map((rule) => rule.id) ?? [] });
       return personFrom(answer, where, rules?.data ?? null, words);
     },
     teaching: async (id) => {
@@ -93,5 +99,14 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined }: 
     },
     verdict: (_, fact, verdict) => asked(verdict.say === "fixed" ? api.answerFact(fact, "fix", verdict.value) : api.answerFact(fact, verdict.say, null)),
     choose: (_, topic, fact) => asked(api.answerTopic(topic, fact)),
+    ...(tries && {
+      tryIt: async (id: string, text: string) => {
+        const answer = await (api.trySentence(id, text) as Promise<Tried>).catch((e: unknown) => {
+          // The relay is away, or it had no room: nobody could look.
+          throw new PeopleError(codeOf(e) === "relay_unavailable" ? "not_checked" : whyFrom(codeOf(e)));
+        });
+        return triedFrom(answer, known.get(id) ?? { rules: [] }, words);
+      },
+    }),
   };
 }

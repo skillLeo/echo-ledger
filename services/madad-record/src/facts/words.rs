@@ -62,6 +62,8 @@ pub(super) struct Words {
     pub answers: Phrases<Answer>,
     /// The same, with the words a translation may use too.
     pub answers_in_translation: Phrases<&'static str>,
+    /// "No problem", لا تشيل هم: a phrase with a "not" that another language may say without one.
+    pub polite_not: Phrases<()>,
     pub but: Phrases<()>,
     pub if_: Phrases<()>,
     pub before_answer: Phrases<()>,
@@ -151,6 +153,7 @@ fn words(own: &Value, lang: &'static str) -> Words {
         not_a_number: of("not_a_number"),
         answers: Phrases::new(answers, lang),
         answers_in_translation: Phrases::new(in_translation, lang),
+        polite_not: phrases(["words", "alone"].iter().flat_map(|list| strings(&shared["meaning"]["polite_not"][*list])).collect()),
         but: of("but"),
         if_: of("if"),
         before_answer: of("before_answer"),

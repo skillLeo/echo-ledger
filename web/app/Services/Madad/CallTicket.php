@@ -62,6 +62,7 @@ final class CallTicket
     public function __construct(
         private readonly CallKeys $keys,
         private readonly CallRights $rights,
+        private readonly CallSwitch $calls,
         private readonly RelayHealth $relay,
         private readonly SettingsRepository $settings,
         private readonly AssistPlans $plans,
@@ -211,7 +212,8 @@ final class CallTicket
     }
 
     /**
-     * The rights that are on for the person and in their plan; with none, the reason.
+     * The rights that are on for the person and in their plan; with none, the reason. While Madad in calls is switched off,
+     * no plan has them.
      *
      * @return non-empty-list<string>
      */
@@ -221,7 +223,7 @@ final class CallTicket
         if ($on === []) {
             throw new ApiError(403, 'turned_off', 'Checks during calls are turned off for now. Captions keep working.', ['feature' => 'call_checks']);
         }
-        $planned = $this->rights->inPlan($on, $user, $workspaceId);
+        $planned = $this->calls->on() ? $this->rights->inPlan($on, $user, $workspaceId) : [];
         if ($planned === []) {
             throw Entitlements::locked((string) config("madad.MA-04d.rights.{$on[0]}.feature"));
         }

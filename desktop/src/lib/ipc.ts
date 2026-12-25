@@ -3119,6 +3119,8 @@ export const api = {
   readPersonRule: (id: string, text: string) => invoke<unknown>("person_rule_read", { id, text }),
   savePersonRule: (id: string, rule: string | null, fields: Record<string, string>) => invoke<unknown>("person_rule_save", { id, rule, fields }),
   deletePersonRule: (id: string, rule: string) => invoke<unknown>("person_rule_delete", { id, rule }),
+  /** What a call would show if they said this: a card, or that it stays quiet. */
+  trySentence: (id: string, text: string) => invoke<unknown>("person_try", { id, text }),
   answerFact: (fact: string, answer: "right" | "fix" | "not_important", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
   answerTopic: (topic: string, fact: string | null) => invoke<unknown>("topic_answer", { topic, fact }),
   /** The native picker for PDF, Word, text and Markdown files; empty when cancelled. */
