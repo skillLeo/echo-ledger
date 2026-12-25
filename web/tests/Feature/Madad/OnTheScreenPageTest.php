@@ -173,7 +173,7 @@ it('asks first which number is right, and one tap answers it without a change to
 it('puts a value on the page\'s side, whatever its own direction, and keeps an Urdu heading off the line under it', function (): void {
     $this->actingAs($this->person, 'web');
 
-    expect(besideChecked($this->call)->html())->toContain('.el-beside .el-b-choice b { font-size: 1.125rem; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; text-align: left; }')
+    expect(besideChecked($this->call)->html())->toContain('.el-beside .el-b-choice b { font-size: 1.25rem; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; text-align: left; }')
         ->toContain('[dir="rtl"] .el-beside .el-b-choice b { text-align: right; }')
         ->toContain('.el-beside .el-b-check h2:lang(ur) { margin-bottom: var(--space-3); }');
 });

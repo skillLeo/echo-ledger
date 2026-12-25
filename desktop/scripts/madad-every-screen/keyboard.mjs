@@ -29,6 +29,16 @@ const stopped = () => {
   return { n: Number(el.dataset.stop), name: (el.getAttribute("aria-label") || el.textContent.trim() || String(el.className)).slice(0, 40), marked, seen, at: [b.x + scrollX, b.y + scrollY, b.width, b.height].map(Math.round), who: el.closest("[class*=md]")?.className.match(/\bmd[\w-]+/)?.[0] ?? "" };
 };
 
+/** The keyboard on the one button of a column that the Tab key stops at; false when button `n` stands in no such column. */
+const toItsColumn = (n) => {
+  const el = document.querySelector(`[data-stop="${n}"]`);
+  const kind = el && el.tabIndex < 0 && el.classList[0];
+  const stop = kind && [...document.querySelectorAll(`${el.localName}.${CSS.escape(kind)}`)].find((one) => one.tabIndex === 0);
+  if (!stop) return false;
+  stop.focus();
+  return document.activeElement === stop;
+};
+
 export async function walk(page) {
   // What lies over the page closes when the keyboard leaves it, so the walk begins at its front.
   await page.evaluate(() => { const over = document.activeElement?.closest("[role=dialog], [role=menu], [role=listbox]"); document.activeElement?.blur(); if (over) { over.tabIndex = -1; over.focus(); } });
@@ -37,16 +47,30 @@ export async function walk(page) {
   const found = [];
   // What was pressed before the walk is where it begins, so the end of the page comes once in the middle of it: then it goes on from the top.
   let ends = 0;
-  for (let i = 0; i < all.length * 2 + 6; i++) {
-    await page.keyboard.press("Tab");
-    const { n, name, marked, seen, at, who } = (await page.evaluate(stopped)) ?? { n: null };
-    if (n === null && ends++ === 0) continue;
-    if (n === null || reached.has(n)) break;
+  const judge = ({ n, name, marked, seen, at, who }) => {
     reached.add(n);
     if (n < 0) found.push({ what: `the keyboard stops at "${name}", which nobody can press`, at, who });
     if (marked > 1.05 && marked < 2.995) found.push({ what: `one hardly sees that the keyboard is on "${name}": ${marked.toFixed(2)} to 1, it needs 3`, at, who });
     if (marked <= 1.05) found.push({ what: `nothing shows that the keyboard is on "${name}"`, at, who });
     if (!seen) found.push({ what: `the keyboard is on "${name}", but it lies under something or outside the window`, at, who });
+  };
+  for (let i = 0; i < all.length * 2 + 6; i++) {
+    await page.keyboard.press("Tab");
+    const now = (await page.evaluate(stopped)) ?? { n: null };
+    if (now.n === null && ends++ === 0) continue;
+    if (now.n === null || reached.has(now.n)) break;
+    judge(now);
+  }
+  // Of a column of the same buttons one is a stop of the Tab key; from there the arrow keys go on to the others.
+  for (let n = 0; n < all.length; n++) {
+    if (reached.has(n) || !(await page.evaluate(toItsColumn, n))) continue;
+    for (const key of ["ArrowUp", "ArrowDown"]) for (let last = null, i = 0; i < all.length; i++) {
+      await page.keyboard.press(key);
+      const now = await page.evaluate(stopped);
+      if (!now || now.n === last) break;
+      last = now.n;
+      if (!reached.has(now.n)) judge(now);
+    }
   }
   all.forEach(({ name, at, who }, n) => { if (!reached.has(n)) found.push({ what: `the keyboard does not reach "${name}"`, at, who }); });
   return found;
