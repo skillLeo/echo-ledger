@@ -25,6 +25,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentText;
+use App\Services\Madad\KeyFacts\NoteCheck;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
@@ -33,7 +34,9 @@ use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
+use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
 use App\Support\PictureMetadata;
 use Closure;
@@ -386,7 +389,9 @@ final class ClientWorkspace
 
             return $note;
         }
-        $note->fill(['status' => 'ready', 'error' => null, 'model' => $result['model'], 'sections' => self::cleanNotes($result['sections'], $segments)])->save();
+        $names = [$client->name, ...array_values(array_unique(array_column($lines, 'speaker')))];
+        $sections = self::cleanNotes($result['sections'], $segments, LanguageChoice::normalize($transcript->language), $note->language, $names);
+        $note->fill(['status' => 'ready', 'error' => null, 'model' => $result['model'], 'sections' => $sections])->save();
         $this->remember($note, $session);
         $this->suggestFixes($transcript, $client);
         if ($brief?->edited !== true && ! self::briefFiles($client->id)->exists()) {
@@ -397,13 +402,18 @@ final class ClientWorkspace
     }
 
     /**
-     * Keeps only well-formed items whose lines exist, with the moment of their first line.
+     * Keeps only well-formed items whose lines exist, with the moment of their first line. Since Madad (MA-11b) an item
+     * with a number, amount, percent, date or time that none of its lines says is marked "verify" too, with the reason in
+     * `check`; the mark of the model is never taken away and the words are never changed.
      *
      * @param  array<string, mixed>  $sections
      * @param  list<array<string, mixed>>  $segments
+     * @param  string|null  $call  the call's language (null = Auto)
+     * @param  string  $notes  the language the notes are written in
+     * @param  list<string>  $names  the speakers and the project, which may have a number in their name
      * @return array<string, list<array<string, mixed>>>
      */
-    public static function cleanNotes(array $sections, array $segments): array
+    public static function cleanNotes(array $sections, array $segments, ?string $call = null, string $notes = 'en', array $names = []): array
     {
         $out = [];
         foreach (array_keys(CallNote::SECTIONS) as $key) {
@@ -427,12 +437,36 @@ final class ClientWorkspace
                 if ($key === 'changes') {
                     $clean['kind'] = in_array($item['kind'] ?? null, ['add', 'remove', 'modify'], true) ? $item['kind'] : 'modify';
                 }
+                $said = array_map(fn (int $i): string => TranscriptViews::withoutAlternatives((string) ($segments[$i]['text'] ?? '')), $clean['lines']);
+                $check = self::numbersNobodySaid($clean['text'], $said, $call, $notes, $names);
+                if ($check !== []) {
+                    $clean['verify'] = true;
+                    $clean['check'] = $check;
+                }
                 $items[] = $clean;
             }
             $out[$key] = $items;
         }
 
         return $out;
+    }
+
+    /**
+     * NoteCheck, which must never cost the notes themselves: they are paid for when it runs.
+     *
+     * @param  list<string>  $lines
+     * @param  list<string>  $names
+     * @return list<array{kind: string, shown: string, heard: string|null}>
+     */
+    private static function numbersNobodySaid(string $text, array $lines, ?string $call, string $notes, array $names): array
+    {
+        try {
+            return NoteCheck::doubts($text, $lines, $call, $notes, $names);
+        } catch (Throwable $e) {
+            Log::warning('The numbers of a call note were not checked', ['error' => $e::class]); // never its words
+
+            return [];
+        }
     }
 
     /** The memory lines of one call: its decisions, changes and open points, dated and citing their moment. */
