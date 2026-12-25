@@ -13,6 +13,7 @@ on:
     paths:
       - 'services/assist-relay/**'
       - 'deploy/relay/**'
+      - '.github/scripts/apt-install.sh'
       - '.github/workflows/relay.yml'
   workflow_dispatch:
 
@@ -93,9 +94,9 @@ jobs:
           workspaces: services/assist-relay -> target
 
       - name: Install sqlite3
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends sqlite3
+        timeout-minutes: 10
+        working-directory: .
+        run: bash .github/scripts/apt-install.sh sqlite3
 
       - name: What this runner is
         run: |

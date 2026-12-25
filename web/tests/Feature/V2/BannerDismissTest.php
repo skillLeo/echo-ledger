@@ -81,7 +81,7 @@ it('writes nothing when a page is drawn: only closing and a rise are saved', fun
     };
     $writes = 0;
     DB::listen(function ($query) use (&$writes): void {
-        if (preg_match('/^update\s+"?users"?/i', $query->sql) === 1) {
+        if (preg_match('/^update\s+users\b/i', plainSql($query->sql)) === 1) {
             $writes++;
         }
     });
