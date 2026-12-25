@@ -2,6 +2,7 @@
 //! only. The words are the part `deeds` of data/words.json.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use madad_core::key_facts::arabic_prefixes;
 use madad_core::text::Token;
@@ -27,15 +28,17 @@ const HE: u8 = 32;
 /// Enough in the line for every deed, and the name of none: "done", "تم".
 const ANY: u8 = 64;
 
-/// What a phrase says of each deed that it speaks of: the number of the deed, and how.
-type Of = Vec<(usize, u8)>;
+/// How a phrase speaks of each deed, by the number of the deed.
+type Of = [u8; 8];
 
-/// The phrases of a language by their first word, the longest first.
-type Phrases = HashMap<String, Vec<(Vec<String>, Of)>>;
+/// The phrases of a language by the hash of their words: they are twenty thousand with all their endings, and as words they would hold 7 MB.
+type Phrases = HashMap<u64, Of>;
 
 pub(crate) struct Deeds {
     names: Vec<String>,
     phrases: [Phrases; 4],
+    /// So many words has the longest phrase.
+    longest: usize,
     /// `wish` is `Sure`, `will` is `Likely`, `if` is `Maybe`, `that` is `Weak`, `behind` is `Near`.
     waits: [Table; 4],
     /// "Karenge" is "will do" in one word.
@@ -51,10 +54,10 @@ pub(crate) struct Deeds {
 }
 
 /// A deed that a text speaks of.
-struct Deed<'a> {
+struct Deed {
     at: usize,
     len: usize,
-    of: &'a Of,
+    of: Of,
     /// The one who did it stands in front of it.
     is_he: bool,
     /// An "and" is written together with it: "ودفعوا".
@@ -66,14 +69,14 @@ struct Side<'a> {
     text: &'a Text,
     waits: Vec<Hit>,
     /// `true`: it stands behind a "want to", an "if" or a "not", so it is not done.
-    deeds: Vec<(Deed<'a>, bool)>,
+    deeds: Vec<(Deed, bool)>,
 }
 
-impl Deed<'_> {
+impl Deed {
     /// The deeds it speaks of in one of these ways.
     fn all(&self, ways: u8) -> impl Iterator<Item = usize> + '_ {
         let way = move |way: u8| if way & HE != 0 && self.is_he { DONE } else { way };
-        self.of.iter().filter(move |(_, one)| way(*one) & ways != 0).map(|(deed, _)| *deed)
+        self.of.iter().enumerate().filter(move |(_, one)| way(**one) & ways != 0).map(|(deed, _)| deed)
     }
 
     fn is(&self, ways: u8) -> bool {
@@ -105,6 +108,7 @@ impl Deeds {
         let mut deeds = Self {
             names: words.keys().cloned().collect(),
             phrases: LANGS.map(|_| HashMap::new()),
+            longest: 0,
             waits: LANGS.map(|lang| table(&d["waits"], lang)),
             will_end: LANGS.map(|lang| keys(&d["waits"][lang.tag()]["will_end"], lang).into_iter().flatten().collect()),
             who: LANGS.map(|lang| ["did", "new"].map(|name| keys(&d["who"][lang.tag()][name], lang).into_iter().flatten().collect())),
@@ -158,49 +162,52 @@ impl Deeds {
                     (0..words.len()).for_each(|deed| deeds.add(lang, key.clone(), deed, ANY));
                 }
             }
-            for phrases in deeds.phrases[lang as usize].values_mut() {
-                phrases.sort_by_key(|(key, _)| std::cmp::Reverse(key.len()));
-            }
+            deeds.phrases[lang as usize].shrink_to_fit();
         }
         deeds
     }
 
     fn add(&mut self, lang: Lang, key: Vec<String>, deed: usize, way: u8) {
-        let Some(first) = key.first() else { return };
-        let known = self.phrases[lang as usize].entry(first.clone()).or_default();
-        let at = known.iter().position(|(one, _)| *one == key).unwrap_or_else(|| {
-            known.push((key, Vec::new()));
-            known.len() - 1
-        });
-        match known[at].1.iter_mut().find(|(one, _)| *one == deed) {
-            Some((_, ways)) => *ways |= way,
-            None => known[at].1.push((deed, way)),
+        if key.is_empty() {
+            return;
         }
+        let mut hash = DefaultHasher::new();
+        key.iter().for_each(|word| word.hash(&mut hash));
+        self.phrases[lang as usize].entry(hash.finish()).or_default()[deed] |= way;
+        self.longest = self.longest.max(key.len());
     }
 
-    fn phrase(&self, toks: &[Token], i: usize, word: &str, lang: Lang) -> Option<(usize, &Of)> {
-        self.phrases[lang as usize].get(word)?.iter().find_map(|(key, of)| {
-            let fits = key.len() <= toks.len() - i && key[1..].iter().zip(&toks[i + 1..]).all(|(k, t)| *k == t.word && !is_pause(&t.gap, false));
-            fits.then_some((key.len(), of))
-        })
+    /// The longest phrase that begins with this word. `word`: how it is written here.
+    fn phrase(&self, toks: &[Token], i: usize, word: &str, lang: Lang) -> Option<(usize, Of)> {
+        let (mut hash, mut found) = (DefaultHasher::new(), None);
+        for len in 1..=self.longest.min(toks.len() - i) {
+            let next = &toks[i + len - 1];
+            if len > 1 && is_pause(&next.gap, false) {
+                break;
+            }
+            let word = if len == 1 { word } else { &next.word };
+            word.hash(&mut hash);
+            found = self.phrases[lang as usize].get(&hash.finish()).map(|of| (len, *of)).or(found);
+        }
+        found
     }
 
     /// Every deed that a text speaks of, from left to right.
-    fn read(&self, text: &Text) -> Vec<Deed<'_>> {
+    fn read(&self, text: &Text) -> Vec<Deed> {
         let (toks, mut out, mut i) = (&text.toks, Vec::new(), 0);
         while i < toks.len() {
             let joined = || {
                 let and = arabic_prefixes(&toks[i].word).into_iter().filter(|_| text.lang == Lang::Ar);
                 // "بنوقع" is "we will sign", and nobody writes "بوقعنا".
                 and.filter_map(|(prefix, rest)| Some((prefix, self.phrase(toks, i, &rest, text.lang)?)))
-                    .find(|(prefix, (_, of))| matches!(*prefix, "و" | "ف") || of.iter().all(|(_, way)| way & (DONE | ORDER) == 0))
+                    .find(|(prefix, (_, of))| matches!(*prefix, "و" | "ف") || of.iter().all(|way| way & (DONE | ORDER) == 0))
                     .map(|(prefix, found)| (prefix == "و", found))
             };
             let Some((is_and, (len, of))) = self.phrase(toks, i, &toks[i].word, text.lang).map(|found| (false, found)).or_else(joined) else {
                 i += 1;
                 continue;
             };
-            out.push(Deed { at: i, len, of, is_he: self.is_he(text, i, of), is_and });
+            out.push(Deed { at: i, len, of, is_he: self.is_he(text, i, &of), is_and });
             i += len;
         }
         out
@@ -212,7 +219,7 @@ impl Deeds {
         let begins = |k: usize| k == 0 || is_pause(&toks[k].gap, false);
         match text.lang {
             // At the beginning "أرسل" is "send it" or "I send", and "أنهى" is only "he finished".
-            Lang::Ar if begins(at) => of.iter().all(|(_, way)| way & (YET | ORDER) == 0),
+            Lang::Ar if begins(at) => of.iter().all(|way| way & (YET | ORDER) == 0),
             Lang::Ar => toks[at - 1].word.starts_with("ال") || did.contains(&toks[at - 1].word),
             Lang::En => at > 0 && did.contains(&toks[at - 1].word),
             // "ہم نے" stands far in front: "آپ نے ہمیں آج تصویریں بھیج دیں".
@@ -251,7 +258,7 @@ impl Deeds {
     fn is_open(&self, text: &Text, waits: &[Hit], nots: &[Hit], deeds: &[Deed], deed: &Deed) -> bool {
         let (at, end) = (deed.at, deed.at + deed.len);
         // "Agree" and not "agreed"
-        let is_now = deed.of.iter().all(|(_, way)| way & (DONE | ORDER) == 0);
+        let is_now = deed.of.iter().all(|way| way & (DONE | ORDER) == 0);
         let (toks, but) = (&text.toks, &self.but[text.lang as usize]);
         fn hit_at(hits: &[Hit], k: usize) -> Option<&Hit> {
             hits.iter().find(|hit| hit.at <= k && k < hit.at + hit.len)
