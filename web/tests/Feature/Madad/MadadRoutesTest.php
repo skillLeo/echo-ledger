@@ -25,7 +25,7 @@ require_once __DIR__.'/Support/madad_routes.php';
 uses(ApiClient::class);
 
 /** The files of pages without sign-in that may be in routes/madad: a new one is a decision, never an accident. */
-const MADAD_PUBLIC_FILES = [];
+const MADAD_PUBLIC_FILES = ['MM-13a.public.php'];
 
 afterEach(function (): void {
     foreach ($this->madadFolders ?? [] as $folder) {
@@ -337,6 +337,57 @@ it('lets a case say that any of several flags opens it, that it answers 403 turn
         ->toContain('api.internal.madad.keys: is sent something, so it is not nobody\'s: its case needs a flag and mixes');
 });
 
+it('holds an address that is asked about many things at once to naming each one it refuses', function (string $old, string $new, array $faults): void {
+    $relay = <<<'PHP'
+        <?php
+        use App\Models\CaptureSession;
+        use App\Services\InterfaceFlags;
+        use Illuminate\Http\Request;
+        use Illuminate\Support\Facades\Route;
+
+        Route::post('/notes/ended', function (Request $request) {
+            $open = CaptureSession::query()->withoutGlobalScopes()->with('user')->whereIn('id', $request->json('notes'))->where('title', 'OPEN')->get()
+                ->filter(fn (CaptureSession $note): bool => app(InterfaceFlags::class)->active('md_window', $note->user, $note->workspace_id));
+
+            return ['ended' => array_values(array_diff($request->json('notes'), $open->modelKeys()))];
+        })->name('notes.ended');
+        PHP;
+    $card = madadCard($this, [
+        'routes/ZZ-01.api.php' => null, 'routes/ZZ-01.web.php' => null, 'routes/ZZ-01.public.php' => null,
+        'routes/ZZ-01.relay.php' => $old === '' ? $relay : madadMistake($relay, $old, $new),
+        'cases/ZZ-01.php' => <<<'PHP'
+            <?php
+            use App\Models\Device;
+            use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+            $ask = fn (string ...$ids): array => ['uri' => '/api/internal/madad/notes/ended', 'body' => ['notes' => $ids]];
+
+            return ['api.internal.madad.notes.ended' => ['method' => 'POST', 'flag' => 'md_window', 'answer' => 200, 'refused_in' => 'ended',
+                'make' => fn (Device $owner) => $ask(Fx::session($owner->user, $owner, ['title' => 'OPEN'])->id),
+                'mixes' => fn (Device $owner, Device $stranger) => [$ask(Fx::MISSING_ID, Fx::session($stranger->user, $stranger, ['title' => 'SHUT'])->id)]]];
+            PHP,
+    ]);
+    $routes = madadOpen($card['routes']);
+    assistRelaySetUp();
+
+    expect(madadRouteFaults($routes, $card['routes'], $card['cases'], []))->toBe([])
+        ->and(madadAnswerFaults($this, madadCases($card['cases'])))->toBe(array_map(fn (string $fault): string => "api.internal.madad.notes.ended: {$fault}", $faults));
+})->with([
+    'a right one' => ['', '', []],
+    'one that knows every note' => ["->where('title', 'OPEN')", '', ['the relay with things that do not belong together (1) is not told every one of them in ended']],
+    'one that asks no flag' => ["->active('md_window', \$note->user, \$note->workspace_id)", '->rules() !== null', ['the relay while md_window is off is not told every one of them in ended']],
+    'one that refuses all' => ["->where('title', 'OPEN')", "->where('title', 'NONE')", ['the relay is told in ended what is fine']],
+    'one that answers without its list' => ["return ['ended' => ", "return ['other' => ", ['the relay with things that do not belong together (1) is not told every one of them in ended',
+        'the relay while md_window is off is not told every one of them in ended', 'the relay is told in ended what is fine']],
+]);
+
+it('lets only an address that is sent a list answer that way', function (): void {
+    $card = madadCard($this, ['cases/ZZ-01.php' => madadMistake(MADAD_CASES, "'api.internal.madad.notes.store' => [", "'api.internal.madad.notes.store' => ['refused_in' => 'ended', ")]);
+
+    expect(madadRouteFaults(madadOpen($card['routes']), $card['routes'], $card['cases'], ['ZZ-01.public.php']))
+        ->toBe(['api.internal.madad.notes.store: only an address of the relay that is sent a list of things may name them in its answer in place of a 404']);
+});
+
 it('opens for any one of the flags an address names', function (): void {
     $device = Fx::device();
     Route::middleware(['api', 'auth:sanctum', EnsureMadadOpen::class.':gt_captions,md_window'])->get('/api/two-flags', fn () => ['ok' => true]);
@@ -429,8 +480,8 @@ it('counts the wrong links of a network, an IPv6 one by its /64, and always open
     $open($links['ended'], '2001:db8:1:1::1')->assertNotFound();
 });
 
-it('never counts a link that opened, not even with a form sent back, and counts one that ends in an error', function (): void {
-    $card = madadCard($this, ['routes/ZZ-01.public.php' => madadMistake(MADAD_PUBLIC, "return response('<p>", "abort_if(request('do') === 'form', 422);\n    abort_if(request('do') === 'break', 500);\n\n    return response('<p>")]);
+it('never counts a link that opened, whatever the card says to it, and counts one that ends in an error', function (): void {
+    $card = madadCard($this, ['routes/ZZ-01.public.php' => madadMistake(MADAD_PUBLIC, "return response('<p>", "abort_if(in_array(request('do'), ['409', '422', '429'], true), (int) request('do'));\n    abort_if(request('do') === 'break', 500);\n\n    return response('<p>")]);
     madadOpen($card['routes']);
     madadFlag('md_agreed', true);
     config(['madad.ZZ-01.wrong_links' => 2]);
@@ -438,7 +489,7 @@ it('never counts a link that opened, not even with a form sent back, and counts 
     $open = fn (string $address) => $this->api()->call('GET', '/m/'.$address, [], [], [], ['REMOTE_ADDR' => '203.0.113.9'])->status();
 
     foreach (range(1, 5) as $n) {
-        expect($open($right))->toBe(200)->and($open($right.'?do=form'))->toBe(422);
+        expect($open($right))->toBe(200)->and($open($right.'?do=422'))->toBe(422)->and($open($right.'?do=409'))->toBe(409)->and($open($right.'?do=429'))->toBe(429);
     }
     expect([$open($right.'?do=break'), $open('wrong'), $open('wrong'), $open($right.'?do=break'), $open($right)])->toBe([500, 404, 429, 429, 200]);
 });

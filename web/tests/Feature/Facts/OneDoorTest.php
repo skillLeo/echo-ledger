@@ -31,7 +31,7 @@ const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
  * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives
  * it one version of one agreement and takes one answer. Only the class that finds the link belongs here.
  */
-const ONE_DOOR_PAGE = [];
+const ONE_DOOR_PAGE = ['app/Services/Madad/AgreementLinks.php'];
 
 /** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
 const ONE_DOOR_RULE_READERS = ['app/Services/Madad/ProjectFacts.php'];
