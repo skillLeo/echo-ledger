@@ -36,7 +36,7 @@ function adminChangedSettings(array $overrides = []): array
         'captions_channels' => 'client_only',
         'assemblyai_region' => 'eu',
         'assemblyai_streaming_model' => 'universal-3-6-pro',
-        'assemblyai_async_models' => ['universal-3-5-pro'],
+        'assemblyai_async_models' => ['assemblyai-stt-3-7'],
         'elevenlabs_base_url' => 'https://eu.api.elevenlabs.io',
         'elevenlabs_model_id' => 'scribe_v2_medical',
         'azure_region' => 'centralindia',
@@ -119,7 +119,7 @@ it('saves every field and reads each one back', function () {
         'display.timezone' => 'Asia/Karachi',
         'assemblyai.region' => 'eu',
         'assemblyai.streaming_model' => 'universal-3-6-pro',
-        'assemblyai.async_models' => ['universal-3-5-pro'],
+        'assemblyai.async_models' => ['assemblyai-stt-3-7'],
         'elevenlabs.base_url' => 'https://eu.api.elevenlabs.io',
         'elevenlabs.model_id' => 'scribe_v2_medical',
         'azure.region' => 'centralindia',
@@ -398,7 +398,7 @@ it('falls back to the default AssemblyAI models when the list is emptied', funct
 
     adminSettingsPage($this)->fillForm(adminChangedSettings(['assemblyai_async_models' => []]))->call('save')->assertHasNoFormErrors();
 
-    expect(app(SettingsRepository::class)->get('assemblyai.async_models'))->toBe(['universal-3-5-pro', 'universal-2']);
+    expect(app(SettingsRepository::class)->get('assemblyai.async_models'))->toBe(['assemblyai-stt-3-7', 'universal-2']);
 });
 
 it('stores the certificate pin set in order and drops blanks', function () {
@@ -621,4 +621,15 @@ it('keeps all five engines of a language list when the settings are saved (since
     adminSettingsPage($this)->assertFormSet(['route_ur_5' => 'assemblyai'])->call('save')->assertHasNoFormErrors();
 
     expect(app(SettingsRepository::class)->get('routing.final')['ur'])->toBe($five);
+});
+
+it('shows and saves a model that closed under the name that answers for it', function () {
+    $settings = app(SettingsRepository::class);
+    $settings->set('assemblyai.async_models', ['universal-3-5-pro', 'universal-2']);
+    $this->signInAsAdmin();
+
+    adminSettingsPage($this)->assertFormSet(['assemblyai_async_models' => ['assemblyai-stt-3-7', 'universal-2']])
+        ->fillForm(['assemblyai_async_models' => ['universal-2', 'universal-3-5-pro']])->call('save')->assertHasNoFormErrors();
+
+    expect($settings->get('assemblyai.async_models'))->toBe(['universal-2', 'assemblyai-stt-3-7']);
 });
