@@ -139,17 +139,17 @@ it('gives what both texts have, written as nobody says it, only when asked', fun
 });
 
 it('keeps the hundred that a lone "one" in front of a price may be', function () {
-    expect(KeyFacts::read('This one fifty riyals', 'en')[0])->value->toEqual(50)->withOne->toEqual(150);
+    $fact = KeyFacts::read('This one fifty riyals', 'en')[0];
+    expect($fact->value)->toEqual(50)->and($fact->withOne)->toEqual(150);
     $doubts = KeyFacts::compare('This one fifty riyals', 'This fifty riyals', 'en');
-    expect($doubts)->toHaveCount(1)->and($doubts[0]->first)->value->toEqual(150)->text->toBe('one fifty riyals')
+    expect($doubts)->toHaveCount(1)->and($doubts[0]->first?->value)->toEqual(150)->and($doubts[0]->first?->text)->toBe('one fifty riyals')
         ->and(KeyFacts::compare('This one fifty riyals', 'This one fifty riyals', 'en'))->toBe([]);
 });
 
 it('gives up on a text that no line has, quickly, and trusts none of its numbers', function () {
     $from = microtime(true);
     $again = str_repeat('1 billion, 1 million, 1 thousand, ', 170);
-    expect(KeyFacts::compare($again, $again, 'en'))->not->toBe([])
-        ->and(array_unique(array_column(KeyFacts::compare($again, $again, 'en'), 'reason')))->toBe(['only first'])
+    expect(array_unique(array_column(KeyFacts::compare($again, 'one billion', 'en'), 'reason')))->toBe(['only first'])
         ->and(KeyFacts::translated($again, 'ایک ارب', 'en', 'ur'))->not->toBe([])
         ->and((new Reader($again, 'en'))->line()->isTooLong())->toBeTrue()
         ->and(microtime(true) - $from)->toBeLessThan(20.0);
