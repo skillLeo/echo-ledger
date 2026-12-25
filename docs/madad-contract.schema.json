@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Madad contract 1.3.0",
+  "title": "Madad contract 1.3.1",
   "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
   "$ref": "#/$defs/envelope",
   "allOf": [
@@ -342,7 +342,7 @@
     "month": {"properties": {"value": {"type": ["integer", "null"], "minimum": 1, "maximum": 12}, "unit": false}},
     "per": {"properties": {"value": {"enum": ["hour", "day", "week", "month", "year", "piece", null]}, "unit": false}},
     "prayer": {"properties": {"value": {"enum": ["fajr", "dhuhr", "asr", "maghrib", "isha", null]}, "unit": {"enum": ["after", "before"]}}},
-    "event": {"properties": {"value": {"enum": ["ramadan", "eid", "national day", null]}, "unit": {"enum": ["after", "before"]}}},
+    "event": {"properties": {"value": {"enum": ["ramadan", "eid", "national day", "q1", "q2", "q3", "q4", null]}, "unit": {"enum": ["after", "before"]}}},
     "not": {"properties": {"value": {"enum": ["not", null]}, "unit": false}},
     "yesno": {"properties": {"value": {"enum": ["yes", "no", "not yet", null]}, "unit": false}},
     "written": {"properties": {"value": {"type": ["string", "null"]}, "unit": false}},

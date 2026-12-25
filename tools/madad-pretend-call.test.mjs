@@ -178,7 +178,13 @@ describe('samples', () => {
     for (const name of badOnes) {
       const bad = sample(name);
       const { errors, unknown } = check(bad);
-      assert.deepEqual(errors.map(({ path }) => path), [bad.wrong.split(': ')[0]], `${name}: ${JSON.stringify(errors)}`);
+      const places = errors.map(({ path }) => path);
+      if (places.length === 0) {
+        // No schema can compare two numbers. What it lets through is refused by the rules of a line.
+        const { facts } = bad.data.line;
+        checkRecord(bad.data.line, (rule, text) => places.push(`data.line.facts[${facts.findIndex(({ id }) => text.startsWith(`${id} `))}].${rule}`));
+      }
+      assert.deepEqual(places, [bad.wrong.split(': ')[0]], `${name}: ${JSON.stringify(errors)}`);
       assert.deepEqual(unknown, ['wrong'], name);
     }
   });
@@ -217,11 +223,11 @@ function broken(rows, options) {
 /** The smallest calls: nobody speaks. Each state is [state, at_ms] and what is special about it. */
 const SIDES = { me: { lang: 'ar' }, them: { lang: 'en' } };
 function quietCall(states = [['before', 0], ['live', 2000], ['after', 9000], ['ended', 9000]]) {
-  const header = { madad_call: '1.2.0', name: 'quiet', title: 'Nobody speaks', duration_ms: 9000, sides: SIDES, invented: true };
+  const header = { madad_call: '1.3.0', name: 'quiet', title: 'Nobody speaks', duration_ms: 9000, sides: SIDES, invented: true };
   const wall = (ms) => `${new Date(Date.UTC(2027, 0, 11, 9) + ms).toISOString().slice(0, 19)}+00:00`;
   return [header, ...states.map(([state, at_ms, { data, ...more } = {}], i) => ({
     v: 1, seq: i + 1, type: 'call.state', call: 'c_quiet', at_ms, ...more,
-    data: { contract: '1.2.0', state, captions: 'on', checks: 'on', wall: wall(at_ms), level: 'needed', sides: SIDES, ...data },
+    data: { contract: '1.3.0', state, captions: 'on', checks: 'on', wall: wall(at_ms), level: 'needed', sides: SIDES, ...data },
   }))];
 }
 
@@ -332,6 +338,20 @@ describe('check of a line', () => {
     assert.deepEqual(record(line('fifteen percent', '50%')), ['readings'], 'a question would show another number');
   });
 
+  test('while a fact is in doubt its value is the one that stands in the text', () => {
+    const { line } = sample('fact.checking').data;
+    const [fact] = line.facts;
+    assert.deepEqual(record(line), []);
+    for (const state of ['held', 'checking', 'not_checked']) {
+      line.state = fact.state = state;
+      fact.value = 9000;
+      assert.deepEqual(record(line), ['covers'], `${state}: the text says 7,000`);
+      fact.value = 7000;
+      assert.deepEqual(record(line), [], state);
+    }
+    assert.deepEqual(record(sample('kinds/not').data.line), [], 'a "not" that no text says is named in missing');
+  });
+
   test('an open question shows both readings, in the words and in the translation', () => {
     for (const [name, one, other] of [
       ['fact.ask', ['fifteen percent or fifty percent?', 'fifteen percent'], ['15% أو 50%؟', '15%']],
@@ -349,6 +369,23 @@ describe('check of a line', () => {
         line.facts[0][field] = place;
       }
     }
+  });
+
+  test('a fact has no more ears than engines that can have heard it', () => {
+    const { line } = sample('fact.clear-after-listen-again').data;
+    const [fact] = line.facts;
+    const heard = (lineEars, factEars, tries, unseen) => {
+      line.ears = lineEars;
+      Object.assign(fact, { ears: factEars, tries, readings: [{ ...fact.readings[0], ears: factEars }] });
+      return rulesOf((refuse) => checkRecord(line, refuse, unseen));
+    };
+    for (const good of [[1, 1, 0], [1, 2, 1], [1, 1, 3], [2, 2, 0], [2, 5, 3], [3, 3, 0]]) assert.deepEqual(heard(...good), [], String(good));
+    for (const bad of [[1, 2, 0], [1, 3, 1], [2, 3, 0], [2, 6, 3]]) assert.deepEqual(heard(...bad), ['ears'], String(bad));
+    assert.deepEqual(heard(2, 5, 1, new Map([[fact.id, 2]])), [], 'our user wanted it heard again');
+    assert.deepEqual(heard(2, 6, 1, new Map([[fact.id, 2]])), ['ears'], 'and still too many');
+    heard(1, 1, 0);
+    fact.readings.push({ value: 50_000, unit: 'dirham', text: '50,000 درہم', ears: 2 });
+    assert.deepEqual(record(line), ['ears'], 'the other reading counts too');
   });
 
   test('when two ears hear two values the fact is never clear in silence', () => {
@@ -797,12 +834,43 @@ describe('every rule', () => {
     assert.deepEqual(quick((rows) => (rows.filter(({ type }) => type === 'line.words')[10].at_ms -= 1)), ['pace'], 'eleven in 999 ms');
   });
 
+  const code = { sentence: the('code'), heard: { code: [{ value: '4471', said: { en: '4471', ar: '4471' } }] } };
+
   test('limit', () => {
     const settle = (after) => small(function* (app) {
-      yield app.line({ side: 'me', sentence: the('code'), heard: { code: [{ value: '4471', said: { en: '4471', ar: '4471' } }] } }).speak().settle({ after }).settledAt + 3000;
+      yield app.line({ side: 'me', ...code }).speak().settle({ after }).settledAt + 3000;
     });
     assert.deepEqual(settle(600), []);
     assert.deepEqual(settle(1500), ['limit']);
+  });
+
+  test('one engine is never counted twice, and each new round of Listen again may bring other ones', () => {
+    const heard = (rounds, change) => small(function* (app) {
+      const line = app.line({ side: 'me', ...code }).speak().settle();
+      yield line.settledAt + 1500;
+      for (let i = 0; i < rounds; i += 1) {
+        line.listenAgain(line.facts[0], 'first', { by: 'user', tries: 1 });
+        yield app.time + 1500;
+      }
+    }, change);
+    const records = (rows) => rows.map(({ data }) => data?.line).filter((line) => line?.ears > 1);
+    assert.deepEqual(heard(0), []);
+    assert.deepEqual(heard(0, (rows) => records(rows).forEach((line) => {
+      line.ears = 1;
+      delete line.ear2;
+    })), ['ears'], 'two ears heard the fact, and one heard the line');
+    assert.deepEqual(heard(3, (rows) => {
+      const [fact] = records(rows).at(-1).facts;
+      assert.deepEqual([fact.ears, fact.tries], [5, 1], 'both ears of the line, and one more engine in each round');
+    }), []);
+
+    const isWord = ({ line, fact_id, by }) => by === 'listen_again' && line.facts.some(({ id, kind }) => id === fact_id && kind === 'word');
+    const quietly = (ears) => after((rows) => {
+      const { line, fact_id } = first(rows, 'fact.clear', isWord);
+      const facts = about(rows, line.id).flatMap((data) => data.line.facts).filter(({ id, state }) => id === fact_id && state === 'clear');
+      for (const fact of facts) fact.ears = fact.readings.find(({ value }) => value === fact.value).ears = ears;
+    });
+    assert.deepEqual([quietly(3), quietly(4)], [[], ['ears']], 'nobody sees the quiet check of a word, and it brings one more at most');
   });
 
   test('no rule is without a case that breaks it alone', () => {

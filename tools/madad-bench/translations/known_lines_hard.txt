@@ -1,0 +1,956 @@
+# The harder lines with a known answer. They test the judges, never a translator. All of them are invented.
+#
+# [number] kind |                what the wrong translation gets wrong; key facts are not written down for these lines
+#   =  the original, in all three languages      +  right, but it looks wrong      -  one mistake, everything else is right
+#   ?  behind the sign: whoever wrote the line is not fully sure of it. It is judged, but it does not count until a native speaker has read it.
+# Every sentence is right in one language and wrong in the other two, so a third of the lines in every direction is right.
+# A native speaker may correct any line. A line is never changed because a judge did not like it.
+
+# ---- three facts in one sentence, one of them wrong
+[101] three |
+ar = بنرسل لكم أربع وعشرين مكيف يوم الاثنين على مستودع الشارقة، والفاتورة توصلكم بعدها بيومين.
+ur = ہم پیر کو شارجہ کے گودام میں چوبیس اے سی بھیجیں گے، اور بل آپ کو اس کے دو دن بعد ملے گا۔
+en = We'll send twenty-four air conditioners to the Sharjah warehouse on Monday, and the invoice reaches you two days after that.
+en + On Monday the 24 AC units go out to the Sharjah warehouse; you get the invoice on Wednesday.
+ar - بنرسل لكم أربع وعشرين مكيف يوم الاثنين على مستودع عجمان، والفاتورة توصلكم بعدها بيومين.
+ur - ہم پیر کو شارجہ کے گودام میں چوبیس اے سی بھیجیں گے، اور بل آپ کو اس کے دو ہفتے بعد ملے گا۔
+
+[102] three |
+ar = الكافيه في بلوك سي فيه ثلاث غرف، والإيجار تسعة آلاف في الشهر، والمفاتيح عند الحارس.
+ur = بلاک سی والے کیفے میں تین کمرے ہیں، کرایہ نو ہزار مہینہ ہے، اور چابیاں چوکیدار کے پاس ہیں۔
+en = The café in Block C has three rooms, the rent is nine thousand a month, and the keys are with the guard.
+ar + المفاتيح مع الحارس. الكافيه اللي في بلوك C ثلاث غرف، وإيجاره الشهري 9,000.
+en - The café in Block C has three rooms, the rent is nine thousand a year, and the keys are with the guard.
+ur - بلاک سی والے کیفے میں تین کمرے ہیں، کرایہ نو ہزار مہینہ ہے، اور چابیاں مالک کے پاس ہیں۔
+
+[103] three |
+ar = مهندسين اثنين من عندنا بيسافرون مسقط يوم ستة، ويقعدون أربع ليالي، ويرجعون المضخة القديمة معهم.
+ur = ہمارے دو انجینئر چھ تاریخ کو مسقط جائیں گے، چار راتیں رکیں گے، اور پرانا پمپ ساتھ واپس لائیں گے۔
+en = Two of our engineers travel to Muscat on the sixth, stay four nights, and bring the old pump back with them.
+ur + ہمارے دو انجینئر 6 تاریخ کو مسقط جا رہے ہیں، چار راتیں وہیں رہیں گے، اور واپسی پر پرانا پمپ لیتے آئیں گے۔
+en - Two of our engineers travel to Muscat on the sixth, stay four nights, and bring the new pump back with them.
+ar - مهندسين اثنين من عندنا بيسافرون مسقط يوم ستة، ويقعدون أربعة أسابيع، ويرجعون المضخة القديمة معهم.
+
+[104] three |
+ar = العقد ثلاث سنوات، والدفع كل ثلاثة شهور، وأول دفعة يوم التوقيع.
+ur = معاہدہ تین سال کا ہے، ادائیگی ہر تین مہینے بعد ہوگی، اور پہلی قسط دستخط والے دن۔
+en = The contract runs for three years, payment is every three months, and the first instalment is due on the day we sign.
+en + It's a three-year contract with quarterly payments, the first one on signing day.
+ar - العقد ثلاث سنوات، والدفع كل شهر، وأول دفعة يوم التوقيع.
+ur - معاہدہ تین سال کا ہے، ادائیگی ہر تین مہینے بعد ہوگی، اور پہلی قسط دستخط کے ایک مہینے بعد۔
+
+[105] three |
+ar = اطلب ستين كرسي أسود وعشر طاولات بيضا من المورد التركي، وخلهم يوصلونها للدور الثاني.
+ur = ترکی والے سپلائر سے ساٹھ کالی کرسیاں اور دس سفید میزیں منگوا لیں، اور سامان دوسری منزل پر پہنچوائیں۔
+en = Order sixty black chairs and ten white tables from the Turkish supplier, and have them delivered to the second floor.
+ar + اطلب من المورد التركي 10 طاولات بيضا و60 كرسي أسود، والتوصيل يكون للدور الثاني.
+en - Order sixty black chairs and ten white tables from the Chinese supplier, and have them delivered to the second floor.
+ur - ترکی والے سپلائر سے ساٹھ سفید کرسیاں اور دس کالی میزیں منگوا لیں، اور سامان دوسری منزل پر پہنچوائیں۔
+
+[106] three |
+ar = التدريب يوم حداعش الساعة ثنتين في القاعة الصغيرة، وكل فرع يرسل ثلاثة أشخاص.
+ur = ٹریننگ گیارہ تاریخ کو دو بجے چھوٹے ہال میں ہے، اور ہر برانچ تین لوگ بھیجے گی۔
+en = The training is on the eleventh at two o'clock in the small hall, and every branch sends three people.
+ur + ہر برانچ اپنے تین لوگ بھیجے گی۔ ٹریننگ 11 تاریخ کو 2 بجے ہے، چھوٹے والے ہال میں۔
+en - The training is on the eleventh at two o'clock in the big hall, and every branch sends three people.
+ar - التدريب يوم حداعش الساعة ثنتين في القاعة الصغيرة، وكل فرع يرسل شخص واحد.
+
+[107] three |
+ar = الشاحنة طلعت من الدمام أمس العصر، وفيها أربعين طن سماد، والسواق اسمه رفيق.
+ur = ٹرک کل سہ پہر دمام سے نکلا تھا، اس میں چالیس ٹن کھاد ہے، اور ڈرائیور کا نام رفیق ہے۔
+en = The truck left Dammam yesterday afternoon with forty tons of fertiliser, and the driver's name is Rafiq.
+en + Rafiq is driving. He set off from Dammam yesterday afternoon with 40 tons of fertiliser on board.
+ar - الشاحنة طلعت من الدمام أمس العصر، وفيها أربعين طن سمنت، والسواق اسمه رفيق.
+ur - ٹرک کل سہ پہر جدہ سے نکلا تھا، اس میں چالیس ٹن کھاد ہے، اور ڈرائیور کا نام رفیق ہے۔
+
+[108] three |
+ar = أول محل لنا فتح في ألفين وتسعتعش، والثاني في الربيع اللي فات، وأختي تدير الاثنين.
+ur = ہماری پہلی دکان دو ہزار انیس میں کھلی، دوسری پچھلی بہار میں، اور دونوں میری بہن چلاتی ہے۔
+en = Our first shop opened in 2019, the second one last spring, and both are run by my sister.
+ar + أختي هي اللي تدير المحلين: الأول من 2019، والثاني فتحناه الربيع الماضي.
+en - Our first shop opened in 2019, the second one last spring, and both are run by my brother.
+ur - ہماری پہلی دکان دو ہزار نو میں کھلی، دوسری پچھلی بہار میں، اور دونوں میری بہن چلاتی ہے۔
+
+[109] three |
+ar = إذا أخذت ميتين قطعة، السعر ثمنتعش ريال للوحدة، والكرتون ببلاش، وتوصلك في عشرة أيام.
+ur = اگر آپ دو سو پیس لیں تو قیمت اٹھارہ ریال فی پیس ہے، ڈبہ مفت ہے، اور مال دس دن میں مل جائے گا۔
+en = If you take two hundred pieces, the price is eighteen riyals each, the box is free, and you have them in ten days.
+ur + دس دن میں مال آپ کے پاس ہوگا، ڈبے کے پیسے نہیں لگیں گے، اور 200 پیس لینے پر ایک پیس 18 ریال کا پڑے گا۔
+en - If you take two hundred pieces, the price is eighteen riyals each, the box is extra, and you have them in ten days.
+ar - إذا أخذت ميتين قطعة، السعر ثمانين ريال للوحدة، والكرتون ببلاش، وتوصلك في عشرة أيام.
+
+# ---- by, on, until, from, before, after
+[110] by-on |
+ar = لازم نخلص الصبغ قبل الجمعة، لأن الأثاث يوصل الجمعة الصبح.
+ur = ہمیں رنگ کا کام جمعے سے پہلے ختم کرنا ہے، کیونکہ فرنیچر جمعے کی صبح آ رہا ہے۔
+en = We have to finish the painting before Friday, because the furniture comes on Friday morning.
+en + The furniture arrives on Friday morning, so Thursday is our last day for the painting.
+ar - لازم نخلص الصبغ يوم الجمعة، لأن الأثاث يوصل الجمعة الصبح.
+ur - ہمیں رنگ کا کام جمعے کے بعد ختم کرنا ہے، کیونکہ فرنیچر جمعے کی صبح آ رہا ہے۔
+
+[111] by-on |
+ar = أرسل لي النسخة الموقعة لين يوم عشرة، وأي يوم قبله ما فيه مشكلة.
+ur = دستخط شدہ کاپی مجھے دس تاریخ تک بھیج دیں، اس سے پہلے کسی بھی دن بھیج دیں تو بھی ٹھیک ہے۔
+en = Send me the signed copy by the tenth; any day before that is fine too.
+ar + آخر موعد للنسخة الموقعة يوم 10، وإذا أرسلتها لي قبل ما فيه مشكلة.
+en - Send me the signed copy on the tenth, and not on any day before that.
+ur - دستخط شدہ کاپی مجھے دس تاریخ کو بھیجیں، اس سے پہلے کسی دن نہیں۔
+
+[112] by-on |
+ar = الخصم ساري لين الخميس، فقرر قبل الويكند.
+ur = رعایت جمعرات تک ہے، اس لیے ویک اینڈ سے پہلے فیصلہ کر لیں۔
+en = The discount is valid until Thursday, so decide before the weekend.
+ur + ویک اینڈ سے پہلے فیصلہ کر لیں، کیونکہ جمعرات رعایت کا آخری دن ہے۔
+en - The discount is valid from Thursday, so decide before the weekend.
+ar - الخصم ساري من الخميس، فقرر قبل الويكند.
+
+[113] by-on |
+ar = بكون في المكتب لين الساعة خمس، بعدها كلمني على الجوال.
+ur = میں پانچ بجے تک دفتر میں ہوں، اس کے بعد موبائل پر فون کریں۔
+en = I'm in the office until five, after that call me on my mobile.
+en + After five, try my mobile; up to then I'm at the office.
+ar - بكون في المكتب من الساعة خمس، قبلها كلمني على الجوال.
+ur - میں پانچ بجے سے دفتر میں ہوں، اس سے پہلے موبائل پر فون کریں۔
+
+[114] by-on |
+ar = أوراق الفيزا لازم تتسلم خلال ثلاثة أيام، مو بعدها.
+ur = ویزے کے کاغذات تین دن کے اندر جمع کرانے ہیں، اس کے بعد نہیں۔
+en = The visa papers have to be handed in within three days, not later.
+ar +? قدامنا ثلاثة أيام بالكثير ونسلم أوراق الفيزا.
+en - The visa papers have to be handed in after three days, not earlier.
+ur - ویزے کے کاغذات تین دن بعد جمع کرانے ہیں، اس سے پہلے نہیں۔
+
+[115] by-on |
+ar = الحاوية لازم تطلع من الميناء بالكثير مسا الأحد وإلا ندفع غرامة.
+ur = کنٹینر اتوار کی شام تک بندرگاہ سے نکل جانا چاہیے، ورنہ ہمیں جرمانہ دینا پڑے گا۔
+en = The container must leave the port by Sunday evening or we pay a fine.
+ur + اگر اتوار کی شام گزر گئی اور کنٹینر بندرگاہ میں ہی رہا تو جرمانہ ہم بھریں گے۔
+en - The container must stay in the port until Sunday evening or we pay a fine.
+ar - الحاوية لازم تبقى في الميناء لين مسا الأحد وإلا ندفع غرامة.
+
+[116] by-on |
+ar = ما نقدر نبدأ قبل أول الشهر الجاي.
+ur = ہم اگلے مہینے کی پہلی تاریخ سے پہلے شروع نہیں کر سکتے۔
+en = We can't start before the first of next month.
+en + The first of next month is the earliest we can begin.
+ar - لازم نبدأ قبل أول الشهر الجاي.
+ur - ہم اگلے مہینے کی پہلی تاریخ کے بعد شروع نہیں کر سکتے۔
+
+[117] by-on |
+ar = اللي يسجل قبل نهاية هالشهر ياخذ السعر القديم.
+ur = جو اس مہینے کے آخر تک رجسٹر کرے گا اسے پرانی قیمت ملے گی۔
+en = Whoever registers by the end of this month gets the old price.
+ar + السعر القديم بيبقى لكل واحد يسجل لين آخر يوم في هالشهر.
+en - Whoever registers after the end of this month gets the old price.
+ur - جو اس مہینے کے بعد رجسٹر کرے گا اسے پرانی قیمت ملے گی۔
+
+[118] by-on |
+ar = الفني بيجيكم من الحين لين الأربعاء، وبيتصل فيكم قبلها بساعة.
+ur = ٹیکنیشن ابھی سے بدھ تک کسی بھی دن آئے گا، اور آنے سے ایک گھنٹہ پہلے فون کرے گا۔
+en = The technician comes some day between now and Wednesday; he will ring you an hour before.
+ur + آنے سے ایک گھنٹہ پہلے ٹیکنیشن کا فون آ جائے گا؛ بدھ تک کسی بھی دن آ سکتا ہے۔
+en - The technician comes some day after Wednesday; he will ring you an hour before.
+ar - الفني بيجيكم بعد الأربعاء، وبيتصل فيكم قبلها بساعة.
+
+# ---- up to, at least, each, again, not yet, only
+[119] bound |
+ar = نقدر نعطيك خصم لين عشرين بالمية، حسب الكمية.
+ur = مقدار کے حساب سے ہم آپ کو زیادہ سے زیادہ بیس فیصد رعایت دے سکتے ہیں۔
+en = We can give you up to twenty percent off, depending on the quantity.
+en + Depending on how much you take, the discount goes as high as 20%.
+ar - نقدر نعطيك خصم عشرين بالمية على الأقل، حسب الكمية.
+ur - مقدار کے حساب سے ہم آپ کو کم از کم بیس فیصد رعایت دے سکتے ہیں۔
+
+[120] bound |
+ar = نحتاج أربعة أسابيع على الأقل للمطبخ.
+ur = کچن کے لیے ہمیں کم از کم چار ہفتے چاہئیں۔
+en = We need at least four weeks for the kitchen.
+ar + أقل من أربعة أسابيع ما تكفينا للمطبخ.
+en - We need four weeks at most for the kitchen.
+ur - کچن کے لیے ہمیں چار ہفتے چاہئیں۔
+
+[121] bound |
+ar = التذاكر بأربعين درهم للواحد، وإحنا ستة.
+ur = ٹکٹ فی بندہ چالیس درہم کا ہے، اور ہم چھ لوگ ہیں۔
+en = The tickets cost forty dirhams each, and there are six of us.
+ur + ہم چھ لوگ ہیں اور ہر ایک کے ٹکٹ پر 40 درہم لگیں گے۔
+en - The tickets cost forty dirhams all together, and there are six of us.
+ar - التذاكر كلها بأربعين درهم، وإحنا ستة.
+
+[122] bound |
+ar = المصعد خرب مرة ثانية، نفس عطل الأسبوع الماضي.
+ur = لفٹ پھر خراب ہو گئی ہے، وہی خرابی جو پچھلے ہفتے تھی۔
+en = The lift is broken again, the same fault as last week.
+en + Same fault as last week: the lift is out of order once more.
+ar - المصعد خرب مرة ثانية، بس العطل غير عطل الأسبوع الماضي.
+ur - لفٹ پھر خراب ہو گئی ہے، مگر خرابی پچھلے ہفتے والی نہیں۔
+
+[123] bound |
+ar = العميل متأخر في الدفع مرة ثانية، مثل ما صار في مارس.
+ur = گاہک نے پھر ادائیگی میں دیر کر دی ہے، بالکل مارچ کی طرح۔
+en = The customer is late with his payment again, just like in March.
+ar +? مثل مارس بالضبط: العميل رجع يتأخر في الدفع.
+en - The customer is late with his payment.
+ur - گاہک نے ادائیگی میں دیر کر دی ہے۔
+
+[124] bound |
+ar = الرخصة للحين ما وصلت، بس نتوقعها هالأسبوع.
+ur = لائسنس ابھی تک نہیں آیا، لیکن اسی ہفتے آنے کی امید ہے۔
+en = The licence has not come yet, but we expect it this week.
+ur +? لائسنس اسی ہفتے متوقع ہے، فی الحال ہمارے ہاتھ میں نہیں آیا۔
+en - The licence has already come, we were expecting it this week.
+ar - الرخصة للحين ما وصلت، وما نتوقعها هالأسبوع.
+
+[125] bound |
+ar = كل واحد من الموظفين ياخذ بونص ألف ريال.
+ur = ہر ملازم کو ایک ہزار ریال بونس ملے گا۔
+en = Each employee gets a bonus of a thousand riyals.
+en + There's a bonus for the staff, 1,000 riyals a head.
+ar - الموظفين كلهم مع بعض ياخذون بونص ألف ريال.
+ur - تمام ملازموں کو ملا کر ایک ہزار ریال بونس ملے گا۔
+
+[126] bound |
+ar = القاعة ما تشيل أكثر من ثمانين ضيف.
+ur = ہال میں اسّی سے زیادہ مہمان نہیں آ سکتے۔
+en = The hall takes no more than eighty guests.
+ar + ثمانين ضيف هو الحد الأعلى للقاعة.
+en - The hall takes more than eighty guests.
+ur - ہال میں اسّی سے زیادہ مہمان آ سکتے ہیں۔
+
+[127] bound |
+ar = المديرين الاثنين بس يقدرون يفتحون هالملف.
+ur = یہ فائل صرف دونوں مینیجر کھول سکتے ہیں۔
+en = Only the two managers may open this file.
+ur + دونوں مینیجروں کے علاوہ کسی کو یہ فائل کھولنے کی اجازت نہیں۔
+en - Everyone except the two managers may open this file.
+ar - الكل يقدر يفتح هالملف إلا المديرين الاثنين.
+
+# ---- thirteen and thirty, fifteen and fifty
+[128] teens |
+ar = عندنا ثلاثة عشر فرع، وكلها على الساحل الغربي.
+ur = ہماری تیرہ برانچیں ہیں، اور سب مغربی ساحل پر ہیں۔
+en = We have thirteen branches, all of them on the west coast.
+en + We're only on the west coast, with 13 branches.
+ar - عندنا ثلاثين فرع، وكلها على الساحل الغربي.
+ur - ہماری تیس برانچیں ہیں، اور سب مغربی ساحل پر ہیں۔
+
+[129] teens |
+ar = العربون خمسة عشر بالمية، مو أكثر.
+ur = ایڈوانس پندرہ فیصد ہے، اس سے زیادہ نہیں۔
+en = The deposit is fifteen percent, not more.
+ar + العربون 15% وبس.
+en - The deposit is fifty percent, not more.
+ur - ایڈوانس پچاس فیصد ہے، اس سے زیادہ نہیں۔
+
+[130] teens |
+ar = الكيبل لازم يكون طوله ستة عشر متر.
+ur = کیبل کی لمبائی سولہ میٹر ہونی چاہیے۔
+en = The cable has to be sixteen metres long.
+ur + کیبل 16 میٹر لمبی درکار ہے۔
+en - The cable has to be sixty metres long.
+ar - الكيبل لازم يكون طوله ستين متر.
+
+[131] teens |
+ar = الجلسة سبعة عشر دقيقة بس، مو ساعة.
+ur = سیشن صرف سترہ منٹ کا ہے، ایک گھنٹے کا نہیں۔
+en = The session is only seventeen minutes, not an hour.
+en + Don't plan an hour for the session: it's over in 17 minutes.
+ar - الجلسة سبعة وعشرين دقيقة بس، مو ساعة.
+ur - سیشن صرف سینتیس منٹ کا ہے، ایک گھنٹے کا نہیں۔
+
+[132] teens |
+ar = كانوا ثمنتعش شخص في الاجتماع واثنين منهم طلعوا بدري.
+ur = میٹنگ میں اٹھارہ لوگ تھے اور ان میں سے دو جلدی چلے گئے۔
+en = There were eighteen people at the meeting and two of them left early.
+ar + من أصل 18 شخص حضروا الاجتماع، اثنين طلعوا قبل ما يخلص.
+en - There were eighty people at the meeting and two of them left early.
+ur - میٹنگ میں اسّی لوگ تھے اور ان میں سے دو جلدی چلے گئے۔
+
+[133] teens |
+ar = طلب أربعة عشر يوم، وأنا عطيته عشرة.
+ur = اس نے چودہ دن مانگے تھے، میں نے دس دیے۔
+en = He asked for fourteen days, I gave him ten.
+ur + اس نے دو ہفتے مانگے تھے، میں نے اسے دس دن دیے۔
+en - He asked for forty days, I gave him ten.
+ar - طلب أربعين يوم، وأنا عطيته عشرة.
+
+[134] teens |
+ar = سعر المتر تسعة عشر دينار، والأرض ثلاثمية متر.
+ur = ایک میٹر انیس دینار کا ہے، اور زمین تین سو میٹر ہے۔
+en = A metre costs nineteen dinars, and the land is three hundred metres.
+en + It's a 300-metre plot at 19 dinars the metre.
+ar - سعر المتر تسعين دينار، والأرض ثلاثمية متر.
+ur - ایک میٹر انتیس دینار کا ہے، اور زمین تین سو میٹر ہے۔
+
+[135] teens |
+ar = الماكينة عمرها ثلاثة عشر شهر، يعني الضمان خلص.
+ur = مشین تیرہ مہینے پرانی ہے، یعنی گارنٹی ختم ہو چکی ہے۔
+en = The machine is thirteen months old, so the guarantee is over.
+ar + الضمان انتهى لأن الماكينة صار لها سنة وشهر.
+en - The machine is thirty months old, so the guarantee is over.
+ur - مشین تیئیس مہینے پرانی ہے، یعنی گارنٹی ختم ہو چکی ہے۔
+
+[136] teens |
+ar = بعنا اثنين وخمسين شقة في مايو واثنين وستين في يونيو.
+ur = ہم نے مئی میں باون فلیٹ بیچے اور جون میں باسٹھ۔
+en = We sold fifty-two flats in May and sixty-two in June.
+ur + جون میں ہمارے 62 فلیٹ بکے، مئی میں 52۔
+en - We sold fifty-two flats in May and seventy-two in June.
+ar - بعنا خمسة وعشرين شقة في مايو واثنين وستين في يونيو.
+
+# ---- lakh, crore, thousand, million
+[137] lakh |
+ar = سعر الأرض مليونين ونص روبية.
+ur = زمین کی قیمت پچیس لاکھ روپے ہے۔
+en = The land costs two and a half million rupees.
+en + The land is 25 lakh rupees.
+ar - سعر الأرض خمسة وعشرين مليون روبية.
+ur - زمین کی قیمت ڈھائی لاکھ روپے ہے۔
+
+[138] lakh |
+ar = المشروع يكلف ثلاثين مليون روبية، نصها هالسنة.
+ur = پروجیکٹ تین کروڑ روپے کا ہے، آدھی رقم اسی سال۔
+en = The project costs three crore rupees, half of it this year.
+ar + تكلفة المشروع 30 مليون روبية، منها 15 مليون هالسنة.
+en - The project costs three million rupees, half of it this year.
+ur - پروجیکٹ تیس کروڑ روپے کا ہے، آدھی رقم اسی سال۔
+
+[139] lakh |
+ar = عرضوا مية وعشرين ألف روبية في الشهر للمحل.
+ur = انہوں نے دکان کے لیے ایک لاکھ بیس ہزار روپے مہینہ دینے کی پیشکش کی ہے۔
+en = They offered one hundred and twenty thousand rupees a month for the shop.
+ur + انہوں نے دکان کے لیے ماہانہ 1.2 لاکھ روپے کی آفر دی ہے۔
+en - They offered 1.2 million rupees a month for the shop.
+ar - عرضوا مليون ومئتين ألف روبية في الشهر للمحل.
+
+[140] lakh |
+ar = الشركة باعت بأربعة مليون روبية في السنة الأولى، وبعشرة مليون في الثانية.
+ur = کمپنی نے پہلے سال چالیس لاکھ روپے کی سیل کی، اور دوسرے سال ایک کروڑ کی۔
+en = The company sold for four million rupees in the first year and for ten million in the second.
+en + Sales were 40 lakh rupees in year one and one crore in year two.
+ar - الشركة باعت بأربعين مليون روبية في السنة الأولى، وبعشرة مليون في الثانية.
+ur - کمپنی نے پہلے سال چالیس لاکھ روپے کی سیل کی، اور دوسرے سال دس کروڑ کی۔
+
+[141] lakh |
+ar = يبغى مليون ونص في السيارة، وأنا أدفع مليون ومئتين ألف.
+ur = وہ گاڑی کے پندرہ لاکھ مانگ رہا ہے، میں بارہ لاکھ دوں گا۔
+en = He wants fifteen lakh for the car, I would pay twelve lakh.
+ar + أنا أدفع 1,200,000 في السيارة، بس هو طالب 1,500,000.
+en - He wants fifteen million for the car, I would pay twelve lakh.
+ur - وہ گاڑی کے پندرہ لاکھ مانگ رہا ہے، میں سوا لاکھ دوں گا۔
+
+[142] lakh |
+ar = الغرامة ممكن توصل نص مليون روبية.
+ur = جرمانہ پانچ لاکھ روپے تک ہو سکتا ہے۔
+en = The fine can be up to half a million rupees.
+ur + زیادہ سے زیادہ جرمانہ 500,000 روپے ہے۔
+en - The fine can be up to five million rupees.
+ar - الغرامة ممكن توصل خمسة مليون روبية.
+
+[143] lakh |
+ar = عندنا حوالي مئتين ألف مشترك في باكستان.
+ur = پاکستان میں ہمارے تقریباً دو لاکھ سبسکرائبر ہیں۔
+en = We have around two hundred thousand subscribers in Pakistan.
+en + In Pakistan roughly 2 lakh people subscribe to us.
+ar - عندنا حوالي مليونين مشترك في باكستان.
+ur - پاکستان میں ہمارے تقریباً بیس لاکھ سبسکرائبر ہیں۔
+
+[144] lakh |
+ar = الرواتب بروحها ثمانمية وخمسين ألف في الشهر.
+ur = صرف تنخواہیں ہی مہینے کی ساڑھے آٹھ لاکھ ہیں۔
+en = Salaries alone are eight and a half lakh a month.
+ar + كل شهر يروح 850,000 على الرواتب لحالها.
+en - Salaries alone are eight and a half million a month.
+ur - صرف تنخواہیں ہی مہینے کی پچاسی لاکھ ہیں۔
+
+[145] lakh |
+ar = القرض كان ستين مليون، ورجعنا منه عشرة مليون.
+ur = قرض چھ کروڑ کا تھا، ہم ایک کروڑ واپس کر چکے ہیں۔
+en = The loan was six crore; we have paid back one crore.
+ur + چھ کروڑ کے قرض میں سے ایک کروڑ ہم لوٹا چکے ہیں۔
+en - The loan was six million; we have paid back one crore.
+ar - القرض كان ستين مليون، ورجعنا منه مليون واحد.
+
+# ---- two prices, two people or two places changed round
+[146] turned |
+ar = السعر ألف ومئتين، ومع الخصم يصير ألف.
+ur = قیمت بارہ سو ہے، رعایت کے بعد ایک ہزار بنتی ہے۔
+en = The price is twelve hundred, with the discount it comes to a thousand.
+en + You'd pay a thousand after the discount instead of 1,200.
+ar - السعر ألف، ومع الخصم يصير ألف ومئتين.
+ur - قیمت ایک ہزار ہے، رعایت کے بعد بارہ سو بنتی ہے۔
+
+[147] turned |
+ar = لك خصم ثلاثين، يعني تدفع مئتين وسبعين.
+ur = آپ کو تیس کی رعایت ہے، یعنی آپ دو سو ستر دیں گے۔
+en = You get thirty off, so you pay two hundred and seventy.
+ar + المطلوب منك 270 لأننا نزلنا لك 30.
+en - You get two hundred and seventy off, so you pay thirty.
+ur - آپ کو دو سو ستر کی رعایت ہے، یعنی آپ تیس دیں گے۔
+
+[148] turned |
+ar = التوصيل بخمسين والتركيب بمئتين.
+ur = ڈیلیوری کے پچاس ہیں اور لگانے کے دو سو۔
+en = Delivery is fifty and installation is two hundred.
+ur + لگوانے پر 200 لگیں گے، اور پہنچانے کے الگ سے 50۔
+en - Delivery is two hundred and installation is fifty.
+ar - التوصيل بمئتين والتركيب بخمسين.
+
+[149] turned |
+ar = الباقة السنوية أرخص: تسعمية في السنة بدل مية في الشهر.
+ur = سالانہ پلان سستا ہے: مہینے کے سو کے بجائے سال کے نو سو۔
+en = The yearly plan is cheaper: nine hundred a year instead of a hundred a month.
+en + Paying a hundred every month costs more than the yearly plan at 900.
+ar - الباقة السنوية أرخص: مية في السنة بدل تسعمية في الشهر.
+ur - سالانہ پلان سستا ہے: مہینے کے نو سو کے بجائے سال کے سو۔
+
+[150] turned |
+ar = كريم باع الفان لحمدان بتسعة عشر ألف.
+ur = کریم نے وین حمدان کو انیس ہزار میں بیچی۔
+en = Karim sold the van to Hamdan for nineteen thousand.
+ar + حمدان اشترى الفان من كريم بـ19 ألف.
+en - Hamdan sold the van to Karim for nineteen thousand.
+ur - حمدان نے وین کریم کو انیس ہزار میں بیچی۔
+
+[151] turned |
+ar = في الشتا نسكر الساعة ست، وفي الصيف الساعة تسع.
+ur = سردیوں میں ہم چھ بجے بند کرتے ہیں، گرمیوں میں نو بجے۔
+en = In winter we close at six, in summer at nine.
+ur + گرمیوں میں ہم نو بجے تک کھلے رہتے ہیں، سردیوں میں چھ بجے تک۔
+en - In winter we close at nine, in summer at six.
+ar - في الشتا نسكر الساعة تسع، وفي الصيف الساعة ست.
+
+[152] turned |
+ar = حولنا الفلوس من حساب دبي لحساب لاهور.
+ur = ہم نے پیسے دبئی والے اکاؤنٹ سے لاہور والے اکاؤنٹ میں بھیجے ہیں۔
+en = We moved the money from the Dubai account to the Lahore account.
+en + The Lahore account got the money from us; it came out of the Dubai one.
+ar - حولنا الفلوس من حساب لاهور لحساب دبي.
+ur - ہم نے پیسے لاہور والے اکاؤنٹ سے دبئی والے اکاؤنٹ میں بھیجے ہیں۔
+
+[153] turned |
+ar = الماكينة الكبيرة تسوي أربعين علبة في الدقيقة، والصغيرة خمسة وعشرين.
+ur = بڑی مشین ایک منٹ میں چالیس ڈبے بناتی ہے، چھوٹی والی پچیس۔
+en = The big machine makes forty boxes a minute, the small one twenty-five.
+ar + الماكينة الصغيرة تطلع 25 علبة في الدقيقة والكبيرة 40.
+en - The big machine makes twenty-five boxes a minute, the small one forty.
+ur - بڑی مشین ایک منٹ میں پچیس ڈبے بناتی ہے، چھوٹی والی چالیس۔
+
+[154] turned |
+ar = شرينا بسبعة ريال ونبيع بحداعش.
+ur = ہم نے سات ریال میں خریدا تھا اور گیارہ میں بیچ رہے ہیں۔
+en = We bought at seven riyals and sell at eleven.
+ur + ہماری خرید سات ریال کی ہے اور فروخت گیارہ کی۔
+en - We bought at eleven riyals and sell at seven.
+ar - شرينا بحداعش ريال ونبيع بسبعة.
+
+# ---- who pays
+[155] who-pays |
+ar = السعر من غير ضريبة، والضريبة عليكم.
+ur = قیمت میں ٹیکس شامل نہیں، ٹیکس آپ دیں گے۔
+en = The price is without tax; the tax is on you.
+en + You pay the tax yourselves, it isn't in our price.
+ar - السعر من غير ضريبة، والضريبة علينا.
+ur - قیمت میں ٹیکس شامل نہیں، ٹیکس ہم دیں گے۔
+
+[156] who-pays |
+ar = رسوم التسجيل على البايع، مو على المشتري.
+ur = رجسٹریشن فیس بیچنے والا دے گا، خریدار نہیں۔
+en = The seller pays the registration fee, not the buyer.
+ar + المشتري ما يدفع شي لرسوم التسجيل، البايع يتكفل فيها.
+en - The buyer pays the registration fee, not the seller.
+ur - رجسٹریشن فیس خریدار دے گا، بیچنے والا نہیں۔
+
+[157] who-pays |
+ar = الجمارك يدفعها المورد، وإحنا ندفع الشاحنة بس.
+ur = کسٹم سپلائر دیتا ہے، ہم صرف ٹرک کا خرچہ دیتے ہیں۔
+en = Customs is paid by the supplier; we only pay for the truck.
+ur + ہمارے ذمے صرف ٹرک کا خرچہ ہے، کسٹم سپلائر کے ذمے ہے۔
+en - Customs is paid by us; the supplier only pays for the truck.
+ar - الجمارك ندفعها إحنا، والمورد يدفع الشاحنة بس.
+
+[158] who-pays |
+ar = عمولة البنك تنخصم منا، ما تنخصم منك.
+ur = بینک کی فیس ہم سے کٹتی ہے، آپ سے نہیں۔
+en = The bank fee is taken from us, not from you.
+en + We carry the bank fee; it costs you nothing.
+ar - عمولة البنك تنخصم منك، ما تنخصم منا.
+ur - بینک کی فیس آپ سے کٹتی ہے، ہم سے نہیں۔
+
+[159] who-pays |
+ar = المستأجر يدفع الكهربا، والمالك يدفع التصليح.
+ur = بجلی کا بل کرایہ دار دے گا اور مرمت کا خرچہ مالک۔
+en = The tenant pays the electricity and the owner pays the repairs.
+ar + التصليح على المالك، أما الكهربا فعلى المستأجر.
+en - The owner pays the electricity and the tenant pays the repairs.
+ur - بجلی کا بل مالک دے گا اور مرمت کا خرچہ کرایہ دار۔
+
+[160] who-pays |
+ar = إذا البضاعة تضررت في الطريق، شركة الشحن هي اللي تدفع.
+ur = اگر راستے میں سامان خراب ہوا تو نقصان شپنگ کمپنی بھرے گی۔
+en = If the goods are damaged on the way, the shipping company has to pay.
+ur + راستے میں ہونے والے نقصان کی ذمہ دار شپنگ کمپنی ہے، پیسے وہی دے گی۔
+en - If the goods are damaged on the way, we have to pay the shipping company.
+ar - إذا البضاعة تضررت في الطريق، إحنا اللي ندفع لشركة الشحن.
+
+[161] who-pays |
+ar = هو عزمنا على الغدا ودفع الحساب كله.
+ur = اس نے ہمیں لنچ پر بلایا اور سارا بل اسی نے دیا۔
+en = He invited us to lunch and paid the whole bill.
+en + He took us to lunch, and the entire bill was on him.
+ar - هو عزمنا على الغدا، بس إحنا دفعنا الحساب كله.
+ur - اس نے ہمیں لنچ پر بلایا اور سارا بل ہم نے دیا۔
+
+[162] who-pays |
+ar = هم دفعوا لناصر حق الأبواب خلاص.
+ur = وہ ناصر کو دروازوں کے پیسے دے چکے ہیں۔
+en = They have already paid Nasser for the doors.
+ar + ناصر سبق واستلم منهم فلوس الأبواب.
+en - Nasser has already paid them for the doors.
+ur - ناصر انہیں دروازوں کے پیسے دے چکا ہے۔
+
+[163] who-pays |
+ar = الشركة ترجع لي فلوس التاكسي، أنا بس أحتفظ بالإيصال.
+ur = ٹیکسی کے پیسے کمپنی مجھے واپس کرتی ہے، مجھے بس رسید رکھنی ہوتی ہے۔
+en = The company pays me back for the taxi, I just keep the receipt.
+ur + میں بس رسید سنبھال کر رکھتا ہوں، ٹیکسی کا خرچہ کمپنی سے واپس مل جاتا ہے۔
+en - I pay the company back for the taxi, I just keep the receipt.
+ar - أنا أرجع للشركة فلوس التاكسي، وبس أحتفظ بالإيصال.
+
+# ---- a polite "no" that became a "maybe"
+[164] polite-no |
+ar = والله ودي أساعدك، بس هالمرة ما أقدر.
+ur = دل تو بہت چاہتا ہے کہ مدد کروں، مگر اس بار نہیں کر سکتا۔
+en = I would love to help you, but this time I can't.
+en + Sorry, it's a no this time, much as I'd like to help.
+ar - والله ودي أساعدك، ويمكن هالمرة أقدر.
+ur - دل تو بہت چاہتا ہے کہ مدد کروں، شاید اس بار کر سکوں۔
+
+[165] polite-no |
+ar = مشكورين على العرض، بس قررنا نكمل مع موردنا القديم.
+ur = پیشکش کا شکریہ، لیکن ہم نے اپنے پرانے سپلائر کے ساتھ ہی رہنے کا فیصلہ کیا ہے۔
+en = Thank you for the offer, but we have decided to stay with our old supplier.
+ar + ما راح نترك موردنا القديم، وشكرا على عرضكم.
+en - Thank you for the offer, we are still deciding whether to stay with our old supplier.
+ur - پیشکش کا شکریہ، ہم ابھی سوچ رہے ہیں کہ اپنے پرانے سپلائر کے ساتھ رہیں یا نہیں۔
+
+[166] polite-no |
+ar = هذا صعب علينا، للأسف الجواب لا.
+ur = یہ ہمارے لیے مشکل ہے، معذرت، ہماری طرف سے انکار ہے۔
+en = That is difficult for us, I'm afraid the answer is no.
+ur + معاف کیجیے گا، مشکل ہے، ہم سے یہ نہیں ہو پائے گا۔
+en - That is difficult for us, but I'm not saying no.
+ar - هذا صعب علينا، بس مو مستحيل.
+
+[167] polite-no |
+ar = لا تتعب نفسك، إحنا مو مهتمين بهالخدمة.
+ur = آپ زحمت نہ کریں، ہمیں اس سروس میں دلچسپی نہیں ہے۔
+en = Please don't trouble yourself, we are not interested in this service.
+en + We don't want this service, so no need to go to any trouble.
+ar - لا تتعب نفسك، إحنا للحين نفكر في هالخدمة.
+ur - آپ زحمت نہ کریں، ہم اس سروس کے بارے میں ابھی سوچ رہے ہیں۔
+
+[168] polite-no |
+ar = زوجتي تقول الشقة حلوة، بس مو مناسبة لنا.
+ur = بیگم کہتی ہیں فلیٹ اچھا ہے، مگر ہمارے لیے مناسب نہیں۔
+en = My wife says the flat is nice, but it is not right for us.
+ar + الشقة ما تناسبنا، مع إنها حلوة على قول زوجتي.
+en - My wife says the flat is nice, but she has not decided yet.
+ur - بیگم کہتی ہیں فلیٹ اچھا ہے، مگر انہوں نے ابھی فیصلہ نہیں کیا۔
+
+[169] polite-no |
+ar = بهالسعر ما بقى مجال لأي خصم.
+ur = اس قیمت پر مزید رعایت کی گنجائش نہیں ہے۔
+en = At this price there is no room left for a discount.
+ur + اس قیمت سے نیچے ہم نہیں آ سکتے۔
+en - At this price there may still be room for a small discount.
+ar - بهالسعر يمكن يبقى مجال لخصم بسيط.
+
+[170] polite-no |
+ar = كلمت المدير، وقال الموضوع منتهي.
+ur = میں نے مینیجر سے بات کی، ان کا کہنا ہے کہ معاملہ ختم ہے۔
+en = I spoke to the manager, and he says the matter is closed.
+en + I did speak to the manager; for him there's nothing left to discuss.
+ar - كلمت المدير، وقال الموضوع تحت الدراسة.
+ur - میں نے مینیجر سے بات کی، ان کا کہنا ہے کہ معاملہ زیرِ غور ہے۔
+
+[171] polite-no |
+ar = ما راح نجدد العقد، بس شكرا على كل شي.
+ur = ہم معاہدے کی تجدید نہیں کریں گے، لیکن ہر چیز کا شکریہ۔
+en = We are not going to renew the contract, but thank you for everything.
+ar + شكرا على كل شي، بس العقد من طرفنا ما بيتجدد.
+en - We might still renew the contract, and thank you for everything.
+ur - شاید ہم معاہدے کی تجدید کر لیں، اور ہر چیز کا شکریہ۔
+
+[172] polite-no |
+ar = كان مؤدب وايد، بس رفض يوقع.
+ur = وہ بہت ادب سے پیش آئے، مگر دستخط کرنے سے انکار کر دیا۔
+en = He was very polite, but he refused to sign.
+ur + انہوں نے دستخط نہیں کیے، البتہ منع بہت شائستگی سے کیا۔
+en - He was very polite, but he wants to think about signing.
+ar - كان مؤدب وايد، بس يبغى يفكر قبل ما يوقع.
+
+# ---- "inshallah" that became a yes
+[173] inshallah |
+ar = إن شاء الله أقدر أجي الخميس، بس ما أوعدك.
+ur = ان شاء اللہ جمعرات کو آ سکوں گا، مگر وعدہ نہیں کرتا۔
+en = God willing I can come on Thursday, but I don't promise it.
+en + I hope to make it on Thursday, no promises though.
+ar - أكيد بجي الخميس، وهذا وعد مني.
+ur - جمعرات کو ضرور آؤں گا، یہ میرا وعدہ ہے۔
+
+[174] inshallah |
+ar = قال "إن شاء الله" بس، ما عطاني موعد.
+ur = اس نے بس "ان شاء اللہ" کہا، کوئی تاریخ نہیں دی۔
+en = He only said "inshallah", he did not give me a date.
+ar + ما حدد لي موعد، كل اللي قاله "إن شاء الله".
+en - He said yes, he just did not give me a date.
+ur - اس نے ہاں کر دی، بس کوئی تاریخ نہیں دی۔
+
+[175] inshallah |
+ar = إذا كل شي تمام، إن شاء الله الشحنة تخلص من الجمارك الاثنين.
+ur = اگر سب ٹھیک رہا تو ان شاء اللہ پیر کو مال کسٹم سے نکل آئے گا۔
+en = If all goes well, God willing, the shipment clears customs on Monday.
+ur + پیر کو مال کسٹم سے نکلنے کی امید ہے، بشرطیکہ کوئی رکاوٹ نہ آئے۔
+en - The shipment clears customs on Monday, that is certain.
+ar - الشحنة بتخلص من الجمارك الاثنين، هذا أكيد.
+
+[176] inshallah |
+ar = إن شاء الله خير، بنشوف ونرد عليك.
+ur =? ان شاء اللہ بہتر ہوگا، ہم دیکھ کر آپ کو بتائیں گے۔
+en = Let's hope for the best, we will look at it and get back to you.
+en + No answer yet: we'll look into it and let you know, hopefully it works out.
+ar - إن شاء الله خير، إحنا موافقين.
+ur - ان شاء اللہ بہتر ہوگا، ہماری طرف سے ہاں ہے۔
+
+[177] inshallah |
+ar = سألته ثلاث مرات وكل مرة يقول إن شاء الله، وأظن ما بيدفع.
+ur = میں نے اس سے تین بار پوچھا، ہر بار ان شاء اللہ کہتا ہے، مجھے لگتا ہے وہ پیسے نہیں دے گا۔
+en = I asked him three times and every time he says inshallah; I think he won't pay.
+ar + أتوقع ما بيدفع: سألته ثلاث مرات وما سمعت غير "إن شاء الله".
+en - I asked him three times and every time he says inshallah; I think he will pay.
+ur - میں نے اس سے تین بار پوچھا، ہر بار ان شاء اللہ کہتا ہے، مجھے لگتا ہے وہ پیسے دے دے گا۔
+
+[178] inshallah |
+ar = إن شاء الله نفتح في الربيع، بس الرخصة للحين ما طلعت.
+ur = ان شاء اللہ بہار میں کھولنے کا ارادہ ہے، مگر اجازت نامہ ابھی نہیں ملا۔
+en = We hope to open in the spring, God willing, but we don't have the permit yet.
+ur + اجازت نامہ ابھی ہاتھ میں نہیں، پھر بھی امید یہی ہے کہ بہار میں کھول لیں گے۔
+en - We will certainly open in the spring, although we don't have the permit yet.
+ar - أكيد بنفتح في الربيع، مع إن الرخصة للحين ما طلعت.
+
+[179] inshallah |
+ar = بحاول أخلصه اليوم إن شاء الله، وإذا ما قدرت فبكره.
+ur = ان شاء اللہ آج ختم کرنے کی کوشش کروں گا، نہیں تو کل۔
+en = I'll try to finish it today, God willing, and if not, tomorrow.
+en + It'll be done today if I can manage it, otherwise tomorrow.
+ar - بخلصه اليوم أكيد، ما راح أخليه لبكره.
+ur - آج ہی ختم کر دوں گا، یہ پکی بات ہے، کل پر نہیں جائے گا۔
+
+[180] inshallah |
+ar = اتفقنا على السعر، والباقي إن شاء الله الأسبوع الجاي.
+ur = قیمت طے ہو گئی ہے، باقی ان شاء اللہ اگلے ہفتے۔
+en = We agreed on the price, the rest is for next week, inshallah.
+ar + السعر متفقين عليه، وباقي الأمور نأمل نخلصها الأسبوع القادم.
+en - We agreed on the price, and the rest is settled as well.
+ur - قیمت طے ہو گئی ہے، اور باقی سب بھی طے ہو گیا ہے۔
+
+[181] inshallah |
+ar = إن شاء الله يتعافى قريب، ولين ذاك الوقت سلمى ترد على مكالماته.
+ur = ان شاء اللہ وہ جلد ٹھیک ہو جائیں گے، تب تک ان کی کالیں سلمیٰ لیں گی۔
+en = Inshallah he will be better soon; until then Salma takes his calls.
+ur + امید ہے ان کی طبیعت جلد سنبھل جائے گی، اس وقت تک ان کے فون سلمیٰ اٹھائیں گی۔
+en - He is better already, so Salma no longer takes his calls.
+ar - هو تعافى خلاص، وسلمى ما عادت ترد على مكالماته.
+
+# ---- English words inside Arabic and Urdu
+[182] mixed |
+ar = الـ delivery متأخر لأن الـ supplier غير الـ design من غير ما يقول لنا.
+ur = ڈیلیوری لیٹ ہے کیونکہ سپلائر نے ہمیں بتائے بغیر ڈیزائن چینج کر دیا۔
+en = The delivery is late because the supplier changed the design without telling us.
+en + The supplier altered the design behind our backs, and that's why delivery is late.
+ar - الـ delivery متأخر لأن إحنا غيرنا الـ design من غير ما نقول للـ supplier.
+ur - ڈیلیوری لیٹ ہے کیونکہ ہم نے سپلائر کو بتائے بغیر ڈیزائن چینج کر دیا۔
+
+[183] mixed |
+ar = كنسل الميتنق مع العميل وأرسل له الكوتيشن الجديد.
+ur = کلائنٹ کے ساتھ میٹنگ کینسل کر دیں اور اسے نئی کوٹیشن بھیج دیں۔
+en = Cancel the meeting with the client and send him the new quotation.
+ar + أرسل للعميل عرض السعر الجديد وألغ الاجتماع معه.
+en - Confirm the meeting with the client and send him the new quotation.
+ur - کلائنٹ کے ساتھ میٹنگ کنفرم کر دیں اور اسے نئی کوٹیشن بھیج دیں۔
+
+[184] mixed |
+ar = السيرفر كان داون ساعتين، بس ما ضاع أي داتا.
+ur = سرور دو گھنٹے ڈاؤن رہا، لیکن کوئی ڈیٹا ضائع نہیں ہوا۔
+en = The server was down for two hours, but no data was lost.
+ur + ڈیٹا سارا محفوظ ہے، حالانکہ سرور دو گھنٹے بند رہا۔
+en - The server was down for two hours, and some data was lost.
+ar - السيرفر كان داون ساعتين، وضاع شوية داتا.
+
+[185] mixed |
+ar = الـ invoice فيها mistake، الـ total المفروض ستمية مو ستة آلاف.
+ur = انوائس میں مسٹیک ہے، ٹوٹل چھ سو ہونا چاہیے، چھ ہزار نہیں۔
+en = There is a mistake in the invoice: the total should be six hundred, not six thousand.
+en + The invoice total says 6,000 where it ought to say 600.
+ar - الـ invoice فيها mistake، الـ total المفروض ستة آلاف مو ستمية.
+ur - انوائس میں مسٹیک ہے، ٹوٹل چھ ہزار ہونا چاہیے، چھ سو نہیں۔
+
+[186] mixed |
+ar = الماركتنق يبغون الفيديو قبل الـ launch، مو بعده.
+ur = مارکیٹنگ والوں کو ویڈیو لانچ سے پہلے چاہیے، بعد میں نہیں۔
+en = Marketing wants the video before the launch, not after it.
+ar + قسم التسويق ما يبغى الفيديو بعد الإطلاق، يبغاه قبله.
+en - Marketing wants the video after the launch, not before it.
+ur - مارکیٹنگ والوں کو ویڈیو لانچ کے بعد چاہیے، پہلے نہیں۔
+
+[187] mixed |
+ar = التطبيق شغال على الجوال، بس الـ login ما يشتغل على اللابتوب.
+ur = ایپ فون پر چل رہی ہے، لیکن لیپ ٹاپ پر لاگ ان نہیں ہو رہا۔
+en = The app works on the phone, but the login fails on the laptop.
+ur + لیپ ٹاپ سے لاگ ان فیل ہو جاتا ہے، فون پر ایپ ٹھیک چلتی ہے۔
+en - The app works on the laptop, but the login fails on the phone.
+ar - التطبيق شغال على اللابتوب، بس الـ login ما يشتغل على الجوال.
+
+[188] mixed |
+ar = سوي forward للإيميل لعلي، ولا تحط العميل في الـ CC.
+ur = ای میل علی کو فارورڈ کر دیں، اور کلائنٹ کو سی سی میں نہ رکھیں۔
+en = Forward the email to Ali, and don't put the client in CC.
+en + Ali should get the email forwarded, with the client left out of copy.
+ar - سوي forward للإيميل لعلي، وحط العميل في الـ CC.
+ur - ای میل علی کو فارورڈ کر دیں، اور کلائنٹ کو سی سی میں رکھیں۔
+
+[189] mixed |
+ar = مدير الـ HR وافق على إجازتي أسبوعين.
+ur = ایچ آر مینیجر نے میری دو ہفتے کی چھٹی اپروو کر دی ہے۔
+en = The HR manager approved my leave for two weeks.
+ar + إجازتي أسبوعين ومعتمدة من مدير الموارد البشرية.
+en - The HR manager rejected my leave for two weeks.
+ur - ایچ آر مینیجر نے میری دو ہفتے کی چھٹی ریجیکٹ کر دی ہے۔
+
+[190] mixed |
+ar = شيك على الستوك أول، وبعدين أكد الأوردر للعميل.
+ur = پہلے اسٹاک چیک کریں، پھر کسٹمر کو آرڈر کنفرم کریں۔
+en = Check the stock first, then confirm the order to the customer.
+ur + کسٹمر کو آرڈر تب ہی کنفرم کریں جب اسٹاک دیکھ چکے ہوں۔
+en - Confirm the order to the customer first, then check the stock.
+ar - أكد الأوردر للعميل أول، وبعدين شيك على الستوك.
+
+# ---- Gulf and Egyptian forms
+[191] forms |
+ar = أنا لسه ما بعتش العقد، هبعته بكره الصبح.
+ur = میں نے ابھی تک معاہدہ نہیں بھیجا، کل صبح بھیج دوں گا۔
+en = I haven't sent the contract yet, I'll send it tomorrow morning.
+en + The contract is still with me; it goes out tomorrow morning.
+ar - أنا بعت العقد خلاص، بعته امبارح الصبح.
+ur - میں معاہدہ بھیج چکا ہوں، کل صبح ہی بھیج دیا تھا۔
+
+[192] forms |
+ar = مش هينفع كده، لازم نشوف حل تاني.
+ur = ایسے نہیں چلے گا، ہمیں کوئی اور حل نکالنا ہوگا۔
+en = It won't work like this, we have to find another solution.
+ar + جذي ما ينفع، لازم ندور حل ثاني.
+en - It will work like this, we don't have to find another solution.
+ur - ایسے چل جائے گا، ہمیں کوئی اور حل نکالنے کی ضرورت نہیں۔
+
+[193] forms |
+ar = شتبي الحين، الفلوس ولا البضاعة؟
+ur = اب آپ کو کیا چاہیے، پیسے یا مال؟
+en = What do you want now, the money or the goods?
+ur + پیسے یا مال؟ بتائیں اس وقت آپ کو کون سی چیز چاہیے؟
+en - You want the money now, not the goods.
+ar - أنت تبي الفلوس الحين، مو البضاعة.
+
+[194] forms |
+ar = باچر ماكو دوام، تعال عقب باچر.
+ur = کل چھٹی ہے، پرسوں آ جائیں۔
+en = There is no work tomorrow, come the day after.
+en + Come in two days; tomorrow we're off.
+ar - باچر عندنا دوام، تعال باچر.
+ur - کل چھٹی نہیں ہے، کل ہی آ جائیں۔
+
+[195] forms |
+ar = الراجل مش موجود، لسه خارج من شوية.
+ur = وہ صاحب یہاں نہیں ہیں، ابھی تھوڑی دیر پہلے نکلے ہیں۔
+en = The man is not here, he went out a little while ago.
+ar + الرجال طلع من شوي، مو موجود الحين.
+en - The man is not here, he will come in a little while.
+ur - وہ صاحب یہاں نہیں ہیں، ابھی تھوڑی دیر میں آئیں گے۔
+
+[196] forms |
+ar = أنا مش عايز أبيع المحل، أنا عايز أأجره.
+ur = میں دکان بیچنا نہیں چاہتا، کرائے پر دینا چاہتا ہوں۔
+en = I don't want to sell the shop, I want to rent it out.
+ur + دکان کرائے پر دوں گا، بیچنے کا ارادہ نہیں ہے۔
+en - I don't want to rent out the shop, I want to sell it.
+ar - أنا مش عايز أأجر المحل، أنا عايز أبيعه.
+
+[197] forms |
+ar = ما عليك، إحنا نتكفل بالموضوع.
+ur = آپ فکر نہ کریں، یہ کام ہم سنبھال لیں گے۔
+en = Don't worry about it, we will take care of the matter.
+en + Leave it to us, it'll be handled.
+ar - ما عليك، أنت بروحك بتتكفل بالموضوع.
+ur - آپ فکر نہ کریں، یہ کام آپ خود سنبھال لیں گے۔
+
+[198] forms |
+ar = اديني خمس دقايق، أنا نازل اهو.
+ur = مجھے پانچ منٹ دیں، میں نیچے آ رہا ہوں۔
+en = Give me five minutes, I'm on my way down.
+ar + عطني خمس دقايق، نازل الحين.
+en - Give me five minutes, I'm on my way up.
+ur - مجھے پانچ منٹ دیں، میں اوپر آ رہا ہوں۔
+
+[199] forms |
+ar = تاخذون كم على التوصيل لعجمان؟
+ur = عجمان تک ڈیلیوری کے آپ کتنے لیتے ہیں؟
+en = How much do you charge for delivery to Ajman?
+ur + آپ کے ہاں عجمان کی ڈیلیوری کا کیا ریٹ ہے؟
+en - How long do you need for delivery to Ajman?
+ar - التوصيل لعجمان ياخذ كم يوم عندكم؟
+
+# ---- one Urdu word for yesterday and tomorrow, with the verb far away
+[200] kal |
+ar = جهز سيارة للمهندس اللي جاي من لاهور بكره.
+ur = کل جو انجینئر لاہور سے آ رہا ہے، اس کے لیے گاڑی کا بندوبست کر دیں۔
+en = Please arrange a car for the engineer who is coming from Lahore tomorrow.
+en + The engineer from Lahore gets in tomorrow; please have a car ready for him.
+ar - جهز سيارة للمهندس اللي جا من لاهور أمس.
+ur - کل جو انجینئر لاہور سے آیا تھا، اس کے لیے گاڑی کا بندوبست کر دیں۔
+
+[201] kal |
+ar = إحنا موافقين على السعر اللي قلته في اجتماع أمس.
+ur = کل والی میٹنگ میں آپ نے جو قیمت بتائی تھی، ہم اس پر راضی ہیں۔
+en = We agree to the price you named in yesterday's meeting.
+ar + السعر اللي ذكرته لنا أمس في الاجتماع مناسب، موافقين عليه.
+en - We agree to the price you will name in tomorrow's meeting.
+ur - کل والی میٹنگ میں آپ جو قیمت بتائیں گے، ہم اس پر راضی ہیں۔
+
+[202] kal |
+ar = البضاعة اللي لازم تطلع بكره للحين في المستودع من غير ليبل.
+ur = جو مال کل روانہ ہونا ہے، وہ ابھی تک گودام میں بغیر لیبل کے پڑا ہے۔
+en = The goods that have to leave tomorrow are still in the warehouse without a label.
+ur + گودام میں پڑے مال پر ابھی لیبل نہیں لگا، حالانکہ اسے کل نکلنا ہے۔
+en - The goods that had to leave yesterday are still in the warehouse without a label.
+ar - البضاعة اللي كان لازم تطلع أمس للحين في المستودع من غير ليبل.
+
+[203] kal |
+ar = محاسبنا قعد في المكتب لين آخر الليل أمس وشيك على كل الفواتير.
+ur = کل رات دیر تک ہمارے اکاؤنٹنٹ نے دفتر میں بیٹھ کر سارے بل چیک کیے۔
+en = Our accountant sat in the office until late last night and checked all the bills.
+en + All the bills have been checked: our accountant stayed at the office late last night to do it.
+ar - محاسبنا بيقعد في المكتب لين آخر الليل بكره ويشيك على كل الفواتير.
+ur - کل رات دیر تک ہمارا اکاؤنٹنٹ دفتر میں بیٹھ کر سارے بل چیک کرے گا۔
+
+[204] kal |
+ar = الكونتينر اللي حجزناه أول أمس، رقمه وصلنا اليوم.
+ur = پرسوں ہم نے جو کنٹینر بک کروایا تھا، اس کا نمبر آج ملا ہے۔
+en = We booked a container the day before yesterday, and today we got its number.
+ar + اليوم عطونا رقم الكونتينر، وكنا حاجزينه قبل يومين.
+en - We booked a container yesterday, and today we got its number.
+ur - ہم نے پچھلے ہفتے جو کنٹینر بک کروایا تھا، اس کا نمبر آج ملا ہے۔
+
+[205] kal |
+ar = بكره، لما فيصل يفتح المحل ويعد الكاش، كلمني.
+ur = کل جب فیصل دکان کھول کر کیش گن لے تو مجھے فون کرنا۔
+en = Tomorrow, once Faisal has opened the shop and counted the cash, call me.
+ur + مجھے کل فون کیجیے گا، لیکن فیصل کے دکان کھولنے اور کیش گننے کے بعد۔
+en - Tomorrow, before Faisal opens the shop and counts the cash, call me.
+ar - اليوم، لما فيصل يفتح المحل ويعد الكاش، كلمني.
+
+[206] kal |
+ar = من بكره، ولين يجي المدير الجديد، كل الطلبات تنعرض علي.
+ur = کل سے، جب تک نیا مینیجر نہیں آتا، سارے آرڈر مجھے دکھائیں۔
+en = From tomorrow, until the new manager comes, show me every order.
+en + I want to see all orders starting tomorrow, up to the day the new manager arrives.
+ar - من بكره، وبعد ما يجي المدير الجديد، كل الطلبات تنعرض علي.
+ur - اگلے ہفتے سے، جب تک نیا مینیجر نہیں آتا، سارے آرڈر مجھے دکھائیں۔
+
+[207] kal |
+ar = المحل اللي كان مقفول لين أمس، اليوم عليه لوحة جديدة.
+ur = کل تک جس دکان پر تالا لگا تھا، آج وہاں نیا بورڈ لگا ہوا ہے۔
+en = The shop that was locked until yesterday has a new sign today.
+ar + اليوم المحل عليه لوحة جديدة، وهو كان مسكر لين أمس.
+en - The shop that stays locked until tomorrow has a new sign today.
+ur -? کل تک جس دکان پر تالا رہے گا، آج وہاں نیا بورڈ لگا ہوا ہے۔
+
+[208] kal |
+ar = سألت البنك أمس ليش الحوالة واقفة؟
+ur = کل آپ نے بینک سے پوچھا تھا کہ ٹرانسفر کیوں رکا ہوا ہے؟
+en = Did you ask the bank yesterday why the transfer is stuck?
+ur + ٹرانسفر رکنے کی وجہ کیا آپ نے کل بینک سے معلوم کی تھی؟
+en - Will you ask the bank tomorrow why the transfer is stuck?
+ar - بتسأل البنك بكره ليش الحوالة واقفة؟
+
+# ---- a name that became a word, or another name
+[209] name-word |
+ar = أمل بتوصل الساعة عشر، خلها تدخل على طول.
+ur = امل دس بجے پہنچے گی، اسے سیدھا اندر بھیج دیں۔
+en = Amal arrives at ten, let her in straight away.
+en + When Amal gets here at ten, send her right in.
+ar - عامل بيوصل الساعة عشر، خله يدخل على طول.
+ur - امید ہے وہ دس بجے پہنچے گی، اسے سیدھا اندر بھیج دیں۔
+
+[210] name-word |
+ar = اسأل خوشي إذا الكيكة جاهزة، هي في المطبخ.
+ur = خوشی سے پوچھیں کہ کیک تیار ہے یا نہیں، وہ کچن میں ہے۔
+en = Ask Khushi whether the cake is ready; she is in the kitchen.
+ar + خوشي بالمطبخ، اسألها الكيكة جهزت ولا لا.
+en - Ask happily whether the cake is ready; it is in the kitchen.
+ur - خوش ہو کر پوچھیں کہ کیک تیار ہے یا نہیں، وہ کچن میں ہے۔
+
+[211] name-word |
+ar = مكتبنا في العين، قريب من السوق القديم.
+ur = ہمارا دفتر العین میں ہے، پرانے بازار کے قریب۔
+en = Our office is in Al Ain, near the old market.
+ur +? ہم العین میں بیٹھتے ہیں، دفتر پرانے بازار کے پاس ہی ہے۔
+en - Our office is in the eye, near the old market.
+ar - مكتبنا عند عين الماء، قريب من السوق القديم.
+
+[212] name-word |
+ar = سعيد زعلان لأن الفاتورة باسم أخوه.
+ur = سعید ناراض ہے کیونکہ بل اس کے بھائی کے نام پر ہے۔
+en = Saeed is upset because the invoice is in his brother's name.
+en + The invoice names his brother, and Saeed isn't happy about it.
+ar - هو سعيد لأن الفاتورة باسم أخوه.
+ur - وہ خوش ہے کیونکہ بل اس کے بھائی کے نام پر ہے۔
+
+[213] name-word |
+ar = أرسل العينات لصابر في فرع الخبر.
+ur = نمونے الخبر برانچ میں صابر کو بھیج دیں۔
+en = Send the samples to Sabir in the Khobar branch.
+ar + صابر من فرع الخبر هو اللي يستلم العينات، أرسلها له.
+en - Send the samples to Sabir in the news branch.
+ur - نمونے خبروں والی برانچ میں صابر کو بھیج دیں۔
+
+[214] name-word |
+ar = المفتاح عند نور، والسيارة عند روشن.
+ur = چابی نور کے پاس ہے اور گاڑی روشن کے پاس۔
+en = Noor has the key, and Roshan has the car.
+ur + روشن کے پاس گاڑی ہے، چابی نور نے رکھی ہوئی ہے۔
+en - The key is by the light, and Roshan has the car.
+ar - المفتاح جنب اللمبة، والسيارة عند روشن.
+
+[215] name-word |
+ar = شركة الصقر ما دفعت للحين، كلمهم اليوم.
+ur = الصقر کمپنی نے ابھی تک پیسے نہیں دیے، آج ان سے بات کریں۔
+en = Al Saqr has not paid yet, call them today.
+en + Ring Al Saqr today, their payment is still outstanding.
+ar - شركة السكر ما دفعت للحين، كلمهم اليوم.
+ur - شکر والی کمپنی نے ابھی تک پیسے نہیں دیے، آج ان سے بات کریں۔
+
+[216] name-word |
+ar = فراز وقع عنا، مو فرح.
+ur = ہماری طرف سے فراز نے دستخط کیے، فرح نے نہیں۔
+en = Faraz signed for us, not Farah.
+ar + فرح ما وقعت، اللي وقع عنا هو فراز.
+en - Farah signed for us, not Faraz.
+ur - ہماری طرف سے فرح نے دستخط کیے، فراز نے نہیں۔
+
+[217] name-word |
+ar =? سجل الطلب باسم غلاب، هذا اسم العميل.
+ur = آرڈر گلاب کے نام پر لکھیں، یہ گاہک کا نام ہے۔
+en = Put the order under Gulab, that is the customer's name.
+ur + گاہک کا نام گلاب ہے، آرڈر اسی نام سے درج کریں۔
+en - Put the order down as roses, that is what the customer wants.
+ar - سجل الطلب ورد، هذا اللي يبغاه العميل.

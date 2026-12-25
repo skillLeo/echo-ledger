@@ -117,9 +117,28 @@ The test is one file: `vendor/bin/pest tests/Feature/Madad/MadadRoutesTest.php`.
 
 # Cards
 
-## MA-02a
+## MA-14b
 
-No address yet.
+The keys calls are heard and checked with. A super admin types them on Admin › Keys for calls, one for each company, from a
+project or account of its own: the key the server uses for the transcripts, the Call Assistant or AI notes is refused there,
+so that calls never use up their limits.
+
+### `GET /api/internal/madad/engine-keys`
+
+For the relay. Never kept by a cache:
+
+```json
+{"keys": {"groq": {"key": "…"}, "soniox": {"key": "…", "region": "us"}}}
+```
+
+- The names: `soniox`, `groq`, `elevenlabs`, `assemblyai`, `gemini`, `azure_mai`, `openai`, `echonova`, `munsit`,
+  `anthropic`.
+- `region` stands where a company's keys belong to one place, by the name `services/madad-engines` has for it. A key is not
+  known at another place, so the relay uses this one.
+- A company is missing when it may not be used, has no key, or when the server uses the same key for something else by now.
+  The relay then goes on without it. With no company left, `keys` is `{}`; so it is while the list of closed companies
+  (`madad.MA-04d.engines_not_allowed`) is missing or names a company nobody knows.
+- The relay keeps the keys in memory only, and forgets one that is missing in the next answer.
 
 ## MA-04d
 

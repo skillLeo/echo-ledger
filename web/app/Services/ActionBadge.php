@@ -27,7 +27,7 @@ final class ActionBadge
 
     /**
      * Marks this reader as the one a request shares (AppServiceProvider): the bell and Activity's menu item both show
-     * the number, read once until forget(), which a changed notification calls.
+     * the number, read once until forget(), which a changed notification or recording calls (changed()).
      */
     public function forRequest(): self
     {
@@ -36,10 +36,18 @@ final class ActionBadge
         return $this;
     }
 
-    /** Forgets the numbers read, after a notification changed. */
+    /** Forgets the numbers read, after what is counted changed. */
     public function forget(): void
     {
         $this->counts = [];
+    }
+
+    /** What the number counts changed (a notification, a waiting recording): the request's reader, if any, reads again. */
+    public static function changed(): void
+    {
+        if (app()->bound(self::class)) {
+            app(self::class)->forget();
+        }
     }
 
     /**
