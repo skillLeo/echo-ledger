@@ -466,7 +466,7 @@ mod tests {
                 &heard("nine, I agree!", &words),
                 20_100,
                 (20_400, 23_800),
-                &[]
+                ("", "en")
             )
             .0,
             "I agree"
@@ -555,7 +555,13 @@ mod tests {
             money: Money::of(50),
         };
         let job = job("I agree.", "en");
-        let heard = super::heard(&row, question, 20_100, (job.start_ms, job.end_ms));
+        let heard = super::heard(
+            &row,
+            question,
+            20_100,
+            (job.start_ms, job.end_ms),
+            &job.heard,
+        );
         compared(heard, job, 20_100, NameList::new(&[]))
             .collect()
             .await
