@@ -853,7 +853,8 @@ pub(super) mod tests {
         let mut say = json!({"id": id, "purpose": "reply", "lang": "en", "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
         say.as_object_mut().expect("an object").extend(more.as_object().expect("an object").clone());
         let line_of = |message: &Value| Some(&message["data"]["line"]).filter(|line| line["id"] == say["why"]["line_id"]).map(|line| line["shown"]["text"].clone());
-        let text = call.sent.iter().rev().find_map(line_of).unwrap_or_default();
+        // A line that is not there has no words.
+        let text = call.sent.iter().rev().find_map(line_of).unwrap_or(json!(""));
         let made_from = json!([{"line_id": say["why"]["line_id"], "text": text}]);
         call.put(at, "say", json!({"made_from": made_from, "item": say}));
     }
@@ -1292,7 +1293,15 @@ pub(super) mod tests {
             let card = json!({"id": "card-9", "check": 6, "level": "amber", "title_key": "check.your_rule", "proof": [rule], "why": {"line_id": "them-1", "fact_id": "them-1/f1"}});
             call.put(at, "card", json!({"made_from": [], "item": card}));
         }
-        let after: [(&str, Act, Option<&str>); 8] = [
+        // Somebody hears "Not now" where the line says "Now". The price itself stays as it was.
+        fn not_now(call: &mut Call, at: u64) {
+            let not = json!({"id": "", "kind": "not", "value": null, "state": "checking", "ears": 1, "tries": 0, "in_heard": [0, 3], "in_shown": [0, 3], "sound": [3_000, 3_300],
+                "readings": [{"value": null, "text": "Now", "ears": 1}, {"value": "not", "text": "Not now", "ears": 1}]});
+            call.put(at, "fact", json!({"line_id": "them-2", "made_from": "Now it is 4,000 riyals.", "round": 1, "by": "listen_again", "fact": not}));
+        }
+        let after: [(&str, Act, Option<&str>); 10] = [
+            ("a \"not\" is heard in its line", not_now, Some("fact_changed")),
+            ("a \"not\" is heard in its line, too late for the record", |call, at| not_now(call, at + 2_500), Some("fact_changed")),
             ("its price is heard again", |call, at| command(call, at, "line.listen_again", json!({"line_id": "them-2", "at": [10, 22]})), Some("fact_changed")),
             ("another price is heard again", |call, at| command(call, at, "line.listen_again", json!({"line_id": "them-1", "at": [6, 18]})), None),
             ("its line goes", |call, at| call.put(at, "gone", json!({"side": "them", "ear_line": 3_000, "reason": "echo"})), Some("line_gone")),
