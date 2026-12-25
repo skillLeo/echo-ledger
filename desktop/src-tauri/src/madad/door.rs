@@ -32,6 +32,8 @@ pub enum FromRelay {
     Is(Relay),
     /// A result, as `madad_record::input` has it: `{"in": "settled", "data": {...}}`.
     Result(String),
+    /// A web page that follows the call wants all of it as it is now ([`super::relay::Link::whole`]).
+    Whole,
 }
 
 // Words are the largest and by far the most: a box for each would only be more work.

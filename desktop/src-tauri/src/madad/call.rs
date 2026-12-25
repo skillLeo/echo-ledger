@@ -22,7 +22,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use madad_record::input::Name;
 use madad_record::keeper::Now;
-use madad_record::output::Out;
+use madad_record::output::{Message, Out};
 use madad_record::record::Sides;
 use tokio::runtime::Handle;
 
@@ -264,6 +264,10 @@ impl Link for Line {
             }
         }
         is_there
+    }
+
+    fn whole(&mut self, parts: Vec<Message>) {
+        self.run.way.whole(parts);
     }
 }
 
