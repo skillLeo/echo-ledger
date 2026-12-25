@@ -8,7 +8,7 @@ mod hearing;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use assist_relay::checks::try_it::{MOST_BYTES, MOST_LETTERS, PATH};
+use assist_relay::checks::try_it::{MOST_BYTES, MOST_LETTERS, PATH, READ_AT_ONCE};
 use assist_relay::config::{RelayConfig, Secret};
 use assist_relay::internal::{InternalApi, InternalError, sign};
 use assist_relay::time::unix_now;
@@ -62,6 +62,30 @@ impl Door {
         let _ = stream.read_to_string(&mut answer).await;
         let status = answer.split(' ').nth(1).and_then(|status| status.parse().ok()).unwrap_or_else(|| panic!("no answer: {answer}"));
         (status, answer.split_once("\r\n\r\n").map(|(_, body)| body.to_owned()).unwrap_or_default())
+    }
+}
+
+impl Door {
+    /// Sends the head of a request and nothing of the body it promises.
+    async fn promises_a_body(&self, at: i64) -> TcpStream {
+        let mut stream = TcpStream::connect(self.relay.addr).await.expect("a connection");
+        let head = format!(
+            "POST {PATH} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {MOST_BYTES}\r\nX-Assist-Timestamp: {at}\r\nX-Assist-Signature: {}\r\n\r\n",
+            "0".repeat(64)
+        );
+        stream.write_all(head.as_bytes()).await.expect("sent");
+        stream
+    }
+
+    /// Asks again until the answer is `wanted`, for two seconds at most.
+    async fn hears(&self, asked: &Value, wanted: Result<(), InternalError>) -> bool {
+        for _ in 0..40 {
+            if self.ask(asked).await.map(|_| ()) == wanted {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
     }
 }
 
@@ -222,4 +246,29 @@ async fn so_many_at_once_and_the_next_one_hears_that_it_is_full() {
     assert_eq!((full, all.iter().filter(|answer| answer.is_ok()).count()), (4, 8));
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(door.ask(&ask).await.is_ok(), "the places are free again");
+}
+
+#[tokio::test]
+async fn only_so_many_bodies_are_read_before_it_is_known_whose_they_are() {
+    let door = Door::of(World::simple().await).await;
+    let ask = asks("The website is 5000 riyals.", &pack("p_james", 5_000));
+    let mut waiting = Vec::new();
+    for _ in 0..READ_AT_ONCE {
+        waiting.push(door.promises_a_body(unix_now()).await);
+    }
+    assert!(door.hears(&ask, Err(InternalError::Status(503))).await, "all places are taken");
+    waiting.clear();
+    assert!(door.hears(&ask, Ok(())).await, "whoever hangs up gives the place back");
+}
+
+#[tokio::test]
+async fn a_time_that_does_not_count_is_refused_before_the_body_comes() {
+    let door = Door::of(World::simple().await).await;
+    for at in [unix_now() - 120, unix_now() + 120, 0] {
+        let mut stream = door.promises_a_body(at).await;
+        let mut start = [0_u8; 12];
+        let answered = tokio::time::timeout(Duration::from_secs(2), stream.read_exact(&mut start)).await;
+        assert!(answered.is_ok_and(|read| read.is_ok()), "it waits for the body");
+        assert_eq!(&start, b"HTTP/1.1 401");
+    }
 }

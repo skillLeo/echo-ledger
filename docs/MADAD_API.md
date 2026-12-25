@@ -666,7 +666,9 @@ Only for this server: `X-Assist-Timestamp` and `X-Assist-Signature` as on every 
 
 `200 {"answer": "card", "card": {…}, "micro_usd": 412}`; `micro_usd` in millionths of a US dollar. A model is asked at most
 twice, for at most 3 cents each time. The language is taken from the words. `401` for a signature that does not fit, `404` while calls are off, `413`, `422 unreadable`, and
-`503 relay_busy` while 8 others are tried: calls come first.
+`503 relay_busy` while 8 others are tried or 32 requests are still being read: calls come first.
+nginx in front of the relay needs a place for this address (services/assist-relay/DEPLOY.md); without it every try is
+`relay_unavailable`.
 
 ## MM-16
 

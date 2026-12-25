@@ -30,7 +30,7 @@ use crate::auth::{AuthError, Claims, MAX_TOKEN_BYTES, TokenVerifier};
 use crate::checks::try_it::{self, NoTry};
 use crate::config::{Limits, RelayConfig, Shared};
 use crate::hearing::{self, Calls, Refused};
-use crate::internal::{SIGNATURE_HEADER, TIMESTAMP_HEADER};
+use crate::internal::{SIGNATURE_HEADER, TIMESTAMP_HEADER, is_recent};
 use crate::protocol::{AuthMessage, ClientEnvelope, ClientMessage, ErrorMessage, ServerEnvelope, ServerMessage};
 use crate::registry::Registry;
 use crate::session::{Inbound, Outbound, close};
@@ -232,7 +232,7 @@ async fn connect_call(State(state): State<AppState>, request: Request) -> Respon
 }
 
 /// One typed sentence, asked by the server for the owner of a file. Only the server can sign it, over the whole body. What
-/// comes without a signature is refused before its body is read.
+/// comes without a signature or too late is refused before its body is read, and only so many bodies are read at once.
 async fn try_sentence(State(state): State<AppState>, request: Request) -> Response {
     if !state.calls.enabled() {
         return not_found().await;
@@ -245,12 +245,17 @@ async fn try_sentence(State(state): State<AppState>, request: Request) -> Respon
         // The signature does not cover it.
         return unsigned();
     }
+    if !is_recent(at, unix_now()) {
+        return unsigned();
+    }
+    let Some(room) = state.calls.room_to_read() else { return busy() };
     let Ok(Ok(body)) = timeout(BODY_WAIT, to_bytes(body, try_it::MOST_BYTES)).await else {
         return http_error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "The request is too large or took too long.");
     };
     if !state.verifier.signed(at, unix_now(), head.method.as_str(), try_it::PATH, &body, signature) {
         return unsigned();
     }
+    drop(room);
     match state.calls.try_sentence(&body).await {
         Ok(tried) => json(StatusCode::OK, &tried),
         Err(NoTry::Unreadable) => http_error(StatusCode::UNPROCESSABLE_ENTITY, "unreadable", "The request cannot be read."),

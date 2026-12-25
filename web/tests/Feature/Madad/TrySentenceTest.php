@@ -60,6 +60,11 @@ function trySentence(Device $device, Client|string $file, mixed $text = 'The web
     return test()->api(Fx::token($device))->postJson('/api/madad/projects/'.($file instanceof Client ? $file->id : $file).'/try', ['text' => $text]);
 }
 
+function formTry(Device $device, Client $file, string $text): TestResponse
+{
+    return test()->api(Fx::token($device))->post("/api/madad/projects/{$file->id}/try", ['text' => $text], ['Accept' => 'application/json']);
+}
+
 function relayAnswers(array $answer = ['answer' => 'quiet', 'micro_usd' => 0], int $status = 200): void
 {
     Http::fake([TRY_AT => Http::response($answer, $status)]);
@@ -122,6 +127,8 @@ it('asks for nobody else, and for no sentence that is none', function (): void {
     foreach (['', '   ', null, ['a'], str_repeat('a', 301)] as $text) {
         trySentence($this->device, $this->story['file'], $text)->assertUnprocessable();
     }
+    // A form can carry bytes that are no text; JSON cannot.
+    formTry($this->device, $this->story['file'], "4000 \xC3\x28")->assertUnprocessable();
     expect(triesSent())->toBe([]);
     trySentence($this->device, $this->story['file'], str_repeat('ن', 300))->assertOk();
 });

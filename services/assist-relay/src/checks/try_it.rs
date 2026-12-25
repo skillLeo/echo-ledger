@@ -35,6 +35,8 @@ pub const MOST_BYTES: usize = 288 * 1024;
 pub const MOST_LETTERS: usize = 300;
 /// Beside the calls, which come first.
 pub const TRIES_AT_ONCE: usize = 8;
+/// So many bodies are read at once. Whose they are is only known when all of a body is there.
+pub const READ_AT_ONCE: usize = 32;
 /// What one question may cost at most, in US cents.
 const MOST_CENTS: u64 = 3;
 /// In a call there is no time for a second question. Here nobody is talking.

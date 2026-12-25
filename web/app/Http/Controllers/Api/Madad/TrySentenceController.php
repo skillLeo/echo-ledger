@@ -21,7 +21,8 @@ final class TrySentenceController extends Controller
         $device = $request->user();
         $own = Client::query()->whereKey($project)->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->first()
             ?? throw new NotFoundHttpException;
-        $text = $request->validate(['text' => ['required', 'string', 'max:'.TrySentence::MAX_LETTERS]])['text'];
+        // The last rule also refuses bytes that are no text.
+        $text = $request->validate(['text' => ['required', 'string', 'max:'.TrySentence::MAX_LETTERS, 'regex:/\S/u']])['text'];
 
         return response()->json($sentence->ask($own, $device, $text))->header('Cache-Control', 'no-store, private');
     }
