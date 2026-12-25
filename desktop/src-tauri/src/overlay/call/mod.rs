@@ -248,7 +248,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     let (starts, changed) = (app.clone(), app.clone());
     *listens = Some([
         app.listen_any("recording:state", move |event| {
-            if hear(event.payload()) {
+            if hear(event.payload(), || wanted(&starts)) {
                 crate::privacy::call_window_private_again(&starts);
                 if let (Some(state), Some(call)) = (starts.try_state::<crate::AppState>(), state::recording_id(event.payload())) {
                     goal::goal_now().starts(&crate::net::sync::paths::recordings(&state.data_dir), &call);
@@ -278,9 +278,17 @@ pub fn ask_for_it() {
     note(Event::Open);
 }
 
-/// What `recording:state` says. A call that ran before the switch went on is left alone until it ends. True when a call
-/// starts with it.
-fn hear(payload: &str) -> bool {
+/// Whether the person wants the window for the call that starts now ("Open the call window" in Settings).
+fn wanted(app: &AppHandle) -> bool {
+    app.try_state::<crate::AppState>().is_none_or(|state| {
+        let with_file = state.capture.info().is_some_and(|recording| recording.client_id.is_some());
+        state.settings().call_window_opens.stays(with_file)
+    })
+}
+
+/// What `recording:state` says. A call that ran before the switch went on is left alone until it ends. `wanted` is asked only
+/// as a call starts. True when one starts with it.
+fn hear(payload: &str, wanted: impl FnOnce() -> bool) -> bool {
     let Some(heard) = state::heard(payload) else { return false };
     let before = {
         let mut inner = inner();
@@ -290,7 +298,9 @@ fn hear(payload: &str) -> bool {
         inner.fresh = false;
         inner.call.recording
     };
-    note(Event::Recording(heard.0));
+    // Asked outside the lock: it reads the settings and the recording.
+    let quietly = before == Recording::Off && heard.0 != Recording::Off && !wanted();
+    note(if quietly { Event::Quietly(heard.0) } else { Event::Recording(heard.0) });
     before == Recording::Off && inner().call.recording != Recording::Off
 }
 
@@ -1219,19 +1229,19 @@ mod tests {
             serde_json::to_string(&now).unwrap()
         };
         // Off (the start): a recording, "Open again" and the X change nothing.
-        assert!(!hear(&call(0)));
+        assert!(!hear(&call(0), || true));
         note(Event::Open);
         assert_eq!(inner().call, Call::default());
         // On while a call runs: it waits for the next one.
         inner().on = true;
         inner().fresh = true;
-        assert!(!hear(&call(60_000)));
+        assert!(!hear(&call(60_000), || true));
         assert_eq!(inner().call, Call::default());
-        assert!(!hear(r#"{"active":false}"#) && !stands());
-        assert!(hear(&call(200)), "a call starts");
+        assert!(!hear(r#"{"active":false}"#, || true) && !stands());
+        assert!(hear(&call(200), || true), "a call starts");
         assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window });
         // Heard once, a long call goes on counting.
-        assert!(!hear(&call(3_600_000)));
+        assert!(!hear(&call(3_600_000), || true));
         assert_eq!(inner().call.shows, Shows::Window);
         // Closed, the small bar still stands for it: a choice to hide it in screen shares holds.
         let nowhere = std::path::Path::new("no such folder");
@@ -1246,12 +1256,15 @@ mod tests {
         assert_eq!(goal::goal_now().text(one(None)), "a lower price");
         note(Event::Close);
         assert!(*goal::goal_now() == goal::Goal::default() && !stands());
-        assert!(hear(&call(100)), "the next call starts");
+        // "Never" in Settings: the next call has the small bar at once. It is asked as a call starts, not every second.
+        assert!(hear(&call(100), || false), "the next call starts");
+        assert_eq!(inner().call.shows, Shows::Bar(Why::Closed));
+        assert!(!hear(&call(1_100), || unreachable!()) && stands());
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
         assert!(!inner().on && !stands());
         assert_eq!(built_for(inner().call, true), (false, false));
-        assert!(!hear(&call(3_601_000)));
+        assert!(!hear(&call(3_601_000), || true));
         assert_eq!(inner().call, Call::default());
         inner().fresh = true;
         // Both places follow it: the app's start and every change of the flags.
@@ -1262,6 +1275,7 @@ mod tests {
         assert!(announce[..announce.find("\n}\n").unwrap()].contains("crate::overlay::call::follow_flag(app, flags.is_on(crate::overlay::call::FLAG));"));
         let code = include_str!("mod.rs");
         let follow = &code[code.find("pub fn follow_flag(").unwrap()..];
+        assert!(follow.contains("if hear(event.payload(), || wanted(&starts)) {"), "the person's choice is asked");
         assert!(follow.find("if on == listens.is_some() {\n        return;").unwrap() < follow.find("listen_any").unwrap(), "off from the start, nothing listens and nothing is built");
     }
 

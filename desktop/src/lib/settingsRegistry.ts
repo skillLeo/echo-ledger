@@ -47,6 +47,8 @@ export interface SettingRequires {
   phoneView?: boolean;
   /** Only with ui_compact_floating (RD-1: the captions and the card small by default, and their size keys). */
   compactFloating?: boolean;
+  /** Only with md_window (the call window), in the new design's Settings. */
+  mdWindow?: boolean;
   /** Only with md_window (the call window), and where its "Hear it" plays into a headset. */
   callWindow?: boolean;
   /** Only with labels_v2 (contract 2.0.0-ce: Settings › Labels, the label editor and the suggested labels). */
@@ -212,6 +214,10 @@ export const SETTINGS: readonly SettingEntry[] = [
 
   { id: "captions", title: "Captions", page: null, root: "Recording", kind: "page", keywords: ["captions", "live text", "overlay", "bubble"], ru: ["caption", "likhai"], ur: ["کیپشن"] },
   { id: "captions.enabled", title: "Live captions while recording", page: "captions", kind: "switch", resettable: true, keywords: ["live captions", "subtitles while recording"] },
+  { id: "captions.call_window", title: "Open the call window", page: "captions", kind: "choice", resettable: true, requires: { mdWindow: true },
+    description: "It always opens to ask if everybody said yes. Then it stays, or a small bar takes its place.",
+    options: opts(["always", "For every call", true], ["with_file", "Only for calls with a person or project"], ["never", "Never"]),
+    keywords: ["call window", "opens by itself", "small bar", "madad", "project"], ru: ["window kholo", "khud khule"], ur: ["کال ونڈو", "خود کھلے"] },
   { id: "captions.style", title: "Style", page: "captions", kind: "page", keywords: ["caption style", "look"] },
   { id: "captions.size", title: "Text size", page: "captions.style", kind: "segmented", resettable: true,
     options: opts(["small", "Small"], ["medium", "Medium", true], ["large", "Large"]), keywords: ["font size", "bigger text", "smaller"], ru: ["bara", "chhota"], ur: ["سائز"] },

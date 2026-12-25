@@ -28,6 +28,8 @@ export interface TranscribeEstimate {
 export type AfterCall = "ask" | "always_transcribe" | "always_audio";
 /** "When to ask" under Ask me (the call choice): after the call (the card) or at the start (the banner by the pill). */
 export type AskWhen = "after" | "start";
+/** "Open the call window" (md_window): for which calls it stays once the recording has begun. */
+export type CallWindowOpens = "always" | "with_file" | "never";
 /** "After each call" as Settings shows it: `off` is Don't record calls (autoMode off; afterCall is kept under it). */
 export type AfterEachCall = "ask" | "always_transcribe" | "always_audio" | "off";
 /** The three choices of the card and the pill's menu (`delete` is "Stop and delete" on the pill). */
@@ -631,6 +633,7 @@ export interface Settings {
   afterCall: AfterCall;
   afterCallNotice: boolean;
   askWhen: AskWhen; // "When to ask" under Ask me
+  callWindowOpens: CallWindowOpens; // "Open the call window" (md_window)
   cardHintSeen: boolean; // the card's first-time line was shown
   cardStreak: CardStreak | null; // the same card choice in a row
   alwaysOffered: boolean; // "Always do this?" was offered (once)
@@ -854,6 +857,7 @@ export interface SettingsPatch {
   overlayCorner?: Corner;
   afterCall?: AfterCall;
   askWhen?: AskWhen;
+  callWindowOpens?: CallWindowOpens;
   skipCallsShorterThanS?: number;
   askUnknownApps?: boolean;
   siteRules?: SiteRule[];
