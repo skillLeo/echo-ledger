@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use futures_util::stream::FuturesUnordered;
+use futures_util::stream::{AbortHandle, FuturesUnordered, abortable};
 use madad_sound::{Clip, Format, Side, Sound, frame};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -70,9 +70,7 @@ const ONCE: (u64, u64) = (BEFORE_MS, 1);
 /// Milliseconds of sound one call may cut in a second, and at once: people who talk take turns.
 const CUT_MS_PER_SECOND: u32 = 1_500;
 const CUT_MS_AT_ONCE: u32 = 90_000;
-/// The longest job for a line, and the memory one takes for each of its bytes. A line of 18 s with all its words and facts
-/// is about 6,000 bytes.
-const MAX_JOB: usize = 16 * 1024;
+/// The memory a job takes for each of its bytes, at most (how many words and facts it may have is limited).
 const JOB_COST: usize = 4;
 /// The same for the names of a call: each is kept with its sounds and its letters, and once more for the engines.
 const NAMES_COST: usize = 8;
@@ -85,6 +83,8 @@ pub(super) enum Control {
     Attach(Box<(CallClaims, Wire)>),
     /// The server took a right away: these are left.
     Rights(Box<CallClaims>),
+    /// The person's file was deleted or taken away: the call goes on without it.
+    NoFile,
     /// The server says that this call must stop.
     Stop,
     /// Another call of the same person takes the place.
@@ -120,6 +120,36 @@ struct Waiting {
     held: Hold,
 }
 
+/// Why a line is not heard again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoClip {
+    /// Too many lines of this call wait already.
+    Row,
+    /// The memory for this call or for all calls is full.
+    Memory,
+    /// The call has had its seconds of clips.
+    Spent,
+    /// Too many clips were being cut.
+    Turn,
+    /// The cut broke.
+    Broke,
+    /// The line is longer than any line can be.
+    TooLong,
+    /// Its sound is not there, and why not.
+    Sound(&'static str),
+}
+
+impl NoClip {
+    /// What the app hears: what is the relay's own business is one word.
+    fn code(self) -> &'static str {
+        match self {
+            NoClip::Sound(code) => code,
+            NoClip::TooLong => "too_long",
+            _ => "busy",
+        }
+    }
+}
+
 /// For the log: numbers only.
 #[derive(Debug, Default)]
 struct Counts {
@@ -129,6 +159,12 @@ struct Counts {
     ahead: u64,
     results: u64,
     pauses: u64,
+    /// Lines without a clip, by the reason.
+    no_row: u64,
+    no_memory: u64,
+    spent: u64,
+    no_turn: u64,
+    no_sound: u64,
 }
 
 /// One line with an engine: what came next, and the rest that is still to come.
@@ -197,6 +233,8 @@ pub(super) struct Call {
     names: Arc<Names>,
     waiting: VecDeque<Waiting>,
     listening: FuturesUnordered<Next>,
+    /// The line of each of these, and the way to end it.
+    ends: Vec<(String, AbortHandle)>,
     /// Lines that wait for their first answer.
     at_work: usize,
     /// Facts that are listened to again.
@@ -257,6 +295,7 @@ impl Call {
             names,
             waiting: VecDeque::new(),
             listening: FuturesUnordered::new(),
+            ends: Vec::new(),
             at_work: 0,
             read_after: None,
             tick_at: now + TICK,
@@ -288,6 +327,11 @@ impl Call {
             ahead = self.counts.ahead,
             results = self.counts.results,
             pauses = self.counts.pauses,
+            no_row = self.counts.no_row,
+            no_memory = self.counts.no_memory,
+            spent = self.counts.spent,
+            no_turn = self.counts.no_turn,
+            no_sound = self.counts.no_sound,
         );
         self.place.leave(&mut self.orders);
     }
@@ -318,6 +362,7 @@ impl Call {
                     self.take_ticket(*claims, Instant::now());
                     self.say_rights().await;
                 }
+                Some(Control::NoFile) => self.forget_file(),
                 Some(Control::Stop) => {
                     self.forget();
                     self.say_paused("stopped").await;
@@ -428,9 +473,16 @@ impl Call {
         self.again.stop_all();
     }
 
+    /// The call forgets all it knows from the person's file, and what was made from it: a result that is kept for the next
+    /// connection may be. A part that brings a file into the call drops it here.
+    fn forget_file(&mut self) {
+        self.lines.forget_results();
+    }
+
     fn stop_hearing(&mut self) {
         self.waiting.clear();
         self.listening.clear();
+        self.ends.clear();
         self.pausing.forget();
         self.at_work = 0;
         self.lines.stop();
@@ -582,6 +634,7 @@ impl Call {
                     Unread::Broken => ("bad_message", "This is not a message of the call."),
                     // The same words whether there is such a call or not.
                     Unread::OtherCall => ("other_call", "This message is for another call."),
+                    Unread::BadJob => ("bad_job", "This job is more than one line."),
                 };
                 self.error(code, message, now).await;
                 return ControlFlow::Continue(());
@@ -611,6 +664,10 @@ impl Call {
                     .retain(|waiting| waiting.asked.line.id != line_id);
                 self.again.gone(&line_id);
                 self.lines.remove(&line_id);
+                // An engine that has it lets go of its clip now, and the next line has its place.
+                for (_, end) in self.ends.iter().filter(|(id, _)| *id == line_id) {
+                    end.abort();
+                }
             }
             Heard::SecondEar(asked) => {
                 self.second_ear(asked, message.as_ref().len(), now).await;
@@ -681,31 +738,28 @@ impl Call {
             }
             Start::No => return,
         }
-        let line_id = asked.line.id.clone();
-        if bytes > MAX_JOB {
-            return self.no_clip(&line_id, "too_long").await;
-        }
-        self.lines.ear1(&line_id, asked.ear1.as_deref());
+        self.lines.ear1(&asked.line.id, asked.ear1.as_deref());
         self.pausing.line(&asked.line);
         let started = self.pausing.take(&asked);
+        if started.is_none() && self.waiting.len() >= MAX_WAITING {
+            return self.no_clip(&asked.line.id, NoClip::Row).await;
+        }
         let Ok(held) = Hold::of(&self.held, bytes * JOB_COST) else {
-            return self.no_clip(&line_id, "busy").await;
+            return self.no_clip(&asked.line.id, NoClip::Memory).await;
         };
         if let Some(started) = started {
             // It is being heard already, so it needs neither a clip nor a turn.
+            let line_id = asked.line.id.clone();
             let ask = self.ask(asked, started, held);
             let answers = self.place.calls.ears.go_on(ask);
-            self.listen(line_id, answers);
-        } else if self.waiting.len() < MAX_WAITING {
-            self.waiting.push_back(Waiting {
-                ready_at_ms: asked.line.end_ms.saturating_add(AFTER_MS + PACKET_MS),
-                give_up: now + SOUND_WAIT,
-                asked,
-                held,
-            });
-        } else {
-            self.no_clip(&line_id, "busy").await;
+            return self.listen(line_id, answers);
         }
+        self.waiting.push_back(Waiting {
+            ready_at_ms: asked.line.end_ms.saturating_add(AFTER_MS + PACKET_MS),
+            give_up: now + SOUND_WAIT,
+            asked,
+            held,
+        });
     }
 
     /// Facts of one line are open, or our user wants one heard again: the loops start. Where one cannot, the fact stays as it is,
@@ -867,9 +921,11 @@ impl Call {
     /// Takes what the engines say about a line, as it comes.
     fn listen(&mut self, line_id: String, answers: Listening) {
         let until = Instant::now() + EAR_WAIT;
+        let (answers, end) = abortable(answers);
         self.at_work += 1;
+        self.ends.push((line_id.clone(), end));
         self.listening
-            .push(next_answer(line_id, true, answers, until));
+            .push(next_answer(line_id, true, Box::pin(answers), until));
     }
 
     /// The other side paused after `voice`: an engine starts now. Without a clip or an engine for it, the line is heard when
@@ -898,12 +954,7 @@ impl Call {
         }
     }
 
-    async fn cut(
-        &mut self,
-        waiting: Waiting,
-        now: Instant,
-        until: Instant,
-    ) -> Result<Ask, &'static str> {
+    async fn cut(&mut self, waiting: Waiting, now: Instant, until: Instant) -> Result<Ask, NoClip> {
         let Waiting {
             asked, mut held, ..
         } = waiting;
@@ -946,10 +997,10 @@ impl Call {
         held: &mut Hold,
         now: Instant,
         until: Instant,
-    ) -> Result<Clip, &'static str> {
+    ) -> Result<Clip, NoClip> {
         let line_ms = to_ms.saturating_sub(from_ms);
         if line_ms > MAX_CLIP_MS - BEFORE_MS - AFTER_MS {
-            return Err("too_long");
+            return Err(NoClip::TooLong);
         }
         let ms = line_ms + 2 * around;
         // What a call may cost is the relay's to say, however many jobs the app gives it.
@@ -957,13 +1008,13 @@ impl Call {
         if self.place.clips_ms.load(Ordering::Relaxed) + ms > most_ms
             || !self.cutting.take(ms as usize, now)
         {
-            return Err("busy");
+            return Err(NoClip::Spent);
         }
         held.grow((ms * CLIP_BYTES_PER_MS * copies) as usize)
-            .map_err(|_| "busy")?;
+            .map_err(|_| NoClip::Memory)?;
         let turn = timeout_at(until, self.place.calls.cuts.clone().acquire_owned()).await;
         let Ok(Ok(_turn)) = turn else {
-            return Err("busy");
+            return Err(NoClip::Turn);
         };
         let span = Span {
             side,
@@ -977,21 +1028,30 @@ impl Call {
                 self.place.clips_ms.fetch_add(ms, Ordering::Relaxed);
                 Ok(clip)
             }
-            Some(Err(why)) => Err(why.code()),
+            Some(Err(why)) => Err(NoClip::Sound(why.code())),
             None => {
                 tracing::warn!(target: "assist_relay::telemetry", event = "call_cut_broke", call = %self.place.id);
-                Err("busy")
+                Err(NoClip::Broke)
             }
         }
     }
 
     /// There is no clip of this line, so nothing more will come for it: the app need not wait.
-    async fn no_clip(&mut self, line_id: &str, why: &'static str) {
+    async fn no_clip(&mut self, line_id: &str, why: NoClip) {
+        let counts = &mut self.counts;
+        *match why {
+            NoClip::Row => &mut counts.no_row,
+            NoClip::Memory => &mut counts.no_memory,
+            NoClip::Spent => &mut counts.spent,
+            // Each broken cut has its own line in the log.
+            NoClip::Turn | NoClip::Broke => &mut counts.no_turn,
+            NoClip::TooLong | NoClip::Sound(_) => &mut counts.no_sound,
+        } += 1;
         self.on_answer(
             line_id,
             Some(Answer {
                 of: "ear2",
-                data: json!({ "no_clip": why }),
+                data: json!({ "no_clip": why.code() }),
                 wrote: None,
             }),
         )
@@ -1011,6 +1071,8 @@ impl Call {
         if more && self.lines.heard(&heard.line_id).is_some() {
             let next = next_answer(heard.line_id, false, heard.rest, heard.until);
             self.listening.push(next);
+        } else {
+            self.ends.retain(|(id, _)| *id != heard.line_id);
         }
     }
 

@@ -5,393 +5,36 @@
 //! socket, and look at what it leaves behind.
 
 mod common;
+mod hearing;
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use assist_relay::auth::{AuthError, TokenSigner};
-use assist_relay::config::{CallsConfig, DEFAULT_CONFIG, RelayConfig, Secret, Shared};
-use assist_relay::hearing::ears::{Ask, Ears, Listening};
-use assist_relay::hearing::lines::{Answer, Word};
-use assist_relay::hearing::ticket::{CALL_AUDIENCE, CallClaims, CallSigner, Right};
-use assist_relay::hearing::{Calls, Refused, Wire};
-use assist_relay::internal::{
-    CALL_KEYS_PATH, InternalApi, SIGNATURE_HEADER, TIMESTAMP_HEADER, verify,
-};
+use assist_relay::config::{CallsConfig, DEFAULT_CONFIG, RelayConfig, Secret};
+use assist_relay::hearing::lines::Word;
+use assist_relay::hearing::ticket::{CallClaims, CallSigner, Right};
+use assist_relay::hearing::{Refused, Wire};
+use assist_relay::internal::CALL_KEYS_PATH;
 use assist_relay::time::unix_now;
+use axum::http::Method;
 use common::{SECRET, claims, companion_claims, harness, listen, listen_with, receive, sign};
-use futures_util::{SinkExt, StreamExt, stream};
+use futures_util::SinkExt;
+use hearing::*;
 use madad_sound::frame::write;
-use madad_sound::{Encoder, Format, Packet, Side};
+use madad_sound::{Format, Packet, Side};
 use serde_json::{Value, json};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, sleep, timeout_at};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-
-const PAUSED: &str = "Checks are paused. Captions continue.";
-const ALL: [&str; 6] = ["ear2", "again", "checks", "sentences", "web", "agreed"];
-
-// ---- What the server gives out ----
-
-fn ticket(user: &str, workspace: &str, call: &str) -> CallClaims {
-    let now = unix_now();
-    CallClaims {
-        iss: "echoledger".into(),
-        aud: CALL_AUDIENCE.into(),
-        sub: user.into(),
-        ws: workspace.into(),
-        sid: call.into(),
-        dev: format!("device-of-{user}"),
-        n: 1,
-        rights: Some(ALL.map(str::to_owned).to_vec()),
-        iat: now,
-        exp: now + 600,
-        jti: "t-1".into(),
-        role: None,
-    }
-}
-
-/// The ticket of the same call with this number.
-fn number(n: u64, claims: CallClaims) -> CallClaims {
-    CallClaims {
-        n,
-        jti: format!("t-{n}"),
-        ..claims
-    }
-}
-
-fn with_rights(rights: Option<&[&str]>) -> CallClaims {
-    CallClaims {
-        rights: rights.map(|names| names.iter().map(|name| (*name).to_owned()).collect()),
-        ..ticket("user-1", "ws-1", "c-1")
-    }
-}
-
-/// The server's private key. The relay under test knows only the public half.
-fn signer() -> CallSigner {
-    CallSigner::new("test-key", &[7; 32]).unwrap()
-}
-
-fn signed(claims: &CallClaims) -> String {
-    signer().sign(claims)
-}
-
-// ---- Engines that write down what they get ----
-
-#[derive(Debug, Clone, Copy, Default)]
-enum How {
-    #[default]
-    Answers,
-    /// Answers at once, and after 2 seconds once more.
-    Twice,
-    /// Fails: no answer.
-    Fails,
-    /// Never comes back, and keeps the clip.
-    Hangs,
-    /// Breaks the call.
-    Breaks,
-}
-
-/// What an engine got: the line with its words and facts to compare with, and the clip's place.
-#[derive(Debug, Clone, PartialEq)]
-struct Got {
-    side: Side,
-    line_ms: (u64, u64),
-    lang: Option<String>,
-    ear1: Option<String>,
-    text: String,
-    words: Vec<Word>,
-    facts: Vec<Value>,
-    from_ms: u64,
-    to_ms: u64,
-}
-
-#[derive(Debug, Default)]
-struct Engine {
-    how: How,
-    got: Mutex<Vec<Got>>,
-}
-
-impl Engine {
-    fn got(&self) -> Vec<Got> {
-        self.got.lock().unwrap().clone()
-    }
-}
-
-impl Ears for Engine {
-    fn hear(&self, ask: Ask) -> Listening {
-        let clip = &ask.clip;
-        assert_eq!(
-            clip.samples().len() as u64,
-            (clip.to_ms() - clip.from_ms()) * 16
-        );
-        self.got.lock().unwrap().push(Got {
-            side: ask.side,
-            line_ms: (ask.start_ms, ask.end_ms),
-            lang: ask.lang.clone(),
-            ear1: ask.ear1.clone(),
-            text: ask.text.clone(),
-            words: ask.words.clone(),
-            facts: ask.facts.clone(),
-            from_ms: clip.from_ms(),
-            to_ms: clip.to_ms(),
-        });
-        let how = self.how;
-        // The clip is held for as long as an answer may come.
-        Box::pin(stream::unfold((ask, 0), move |(ask, given)| async move {
-            match (how, given) {
-                (How::Answers | How::Twice, 0) => {}
-                (How::Twice, 1) => sleep(SECOND * 2).await,
-                (How::Hangs, _) => std::future::pending().await,
-                (How::Breaks, _) => panic!("an engine broke"),
-                _ => return None,
-            }
-            let answer = Answer {
-                of: "ear2",
-                data: json!({"words": format!("{} again", ask.text)}),
-                wrote: None,
-            };
-            Some((answer, (ask, given + 1)))
-        }))
-    }
-}
-
-// ---- The relay's calls, without the relay ----
-
-struct Relay {
-    calls: Arc<Calls>,
-    config: Arc<Shared<RelayConfig>>,
-    engine: Arc<Engine>,
-}
-
-fn relay_with(how: How, change: impl FnOnce(&mut CallsConfig)) -> Relay {
-    let mut config = RelayConfig::built_in();
-    config.calls.enabled = true;
-    config.calls.keys = vec![signer().public()];
-    change(&mut config.calls);
-    let config = Arc::new(Shared::new(config));
-    let engine = Arc::new(Engine {
-        how,
-        ..Engine::default()
-    });
-    Relay {
-        calls: Calls::new(config.clone(), "echoledger", engine.clone()),
-        config,
-        engine,
-    }
-}
-
-fn relay() -> Relay {
-    relay_with(How::Answers, |_| {})
-}
-
-impl Relay {
-    /// Connects with this ticket, as the server does: it is checked, then the connection is given to its call.
-    async fn open(&self, claims: &CallClaims) -> Result<App<DuplexStream>, Refused> {
-        let claims = self.calls.admit(&signed(claims))?;
-        let (near, far) = tokio::io::duplex(256 * 1024);
-        self.calls.connect(claims.clone(), Wire::new(Box::new(far)));
-        Ok(App {
-            socket: WebSocketStream::from_raw_socket(near, Role::Client, None).await,
-            call: claims.sid,
-            seq: 0,
-            at_ms: 0,
-        })
-    }
-
-    /// Connects, and says that the recording runs with the checks on.
-    async fn live(&self, claims: &CallClaims) -> App<DuplexStream> {
-        let mut app = self.open(claims).await.expect("a place");
-        assert_eq!(app.next().await["type"], "ready");
-        app.state("live", "on").await;
-        app
-    }
-
-    fn held(&self) -> usize {
-        self.calls.held_bytes()
-    }
-
-    /// Waits until the relay holds `bytes` of sound.
-    async fn holds(&self, bytes: usize, within: Duration) {
-        let until = Instant::now() + within;
-        while self.held() != bytes {
-            assert!(
-                Instant::now() < until,
-                "{} bytes held, not {bytes}",
-                self.held()
-            );
-            sleep(Duration::from_millis(10)).await;
-        }
-    }
-}
-
-/// The recording app of one call.
-struct App<S> {
-    socket: WebSocketStream<S>,
-    call: String,
-    seq: u64,
-    /// Where the recording is.
-    at_ms: u64,
-}
-
-impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
-    async fn send(&mut self, message: Message) {
-        self.socket.send(message).await.expect("sent");
-    }
-
-    async fn say(&mut self, kind: &str, data: Value) {
-        self.seq += 1;
-        let message = json!({"v": 1, "seq": self.seq, "type": kind, "call": self.call, "at_ms": self.at_ms, "data": data});
-        self.send(Message::Text(message.to_string().into())).await;
-    }
-
-    async fn state(&mut self, state: &str, checks: &str) {
-        self.say(
-            "call.state",
-            json!({"contract": "1.1.0", "state": state, "captions": "on", "checks": checks}),
-        )
-        .await;
-    }
-
-    /// The line ends, and the app's keeper wants it heard again.
-    async fn finish(&mut self, id: &str, from_ms: u64, to_ms: u64) {
-        self.say("line.final", json!({"line": line(id, from_ms, to_ms)}))
-            .await;
-        self.job("second_ear", second_ear(id, from_ms, to_ms)).await;
-    }
-
-    async fn job(&mut self, job: &str, data: Value) {
-        let message =
-            json!({"type": "job", "call": self.call, "at_ms": self.at_ms, "do": job, "data": data});
-        self.send(Message::Text(message.to_string().into())).await;
-    }
-
-    async fn sound(&mut self, piece: &[u8]) {
-        self.send(Message::Binary(piece.to_vec().into())).await;
-    }
-
-    /// The pieces of `side` from `from_ms` to `to_ms`, as fast as they go.
-    async fn sounds(&mut self, side: Side, from_ms: u64, to_ms: u64) {
-        for piece in pieces(side, from_ms, to_ms) {
-            self.sound(&piece).await;
-        }
-    }
-
-    /// The next message, or the close of the connection.
-    async fn next(&mut self) -> Value {
-        self.next_until(Instant::now() + Duration::from_secs(300))
-            .await
-            .expect("a message")
-    }
-
-    async fn next_until(&mut self, until: Instant) -> Option<Value> {
-        loop {
-            match timeout_at(until, self.socket.next()).await.ok()? {
-                Some(Ok(Message::Text(text))) => {
-                    return Some(serde_json::from_str(text.as_str()).expect("JSON"));
-                }
-                Some(Ok(Message::Close(frame))) => {
-                    let (code, reason) = frame.map_or((1005, String::new()), |f| {
-                        (f.code.into(), f.reason.to_string())
-                    });
-                    return Some(json!({"type": "close", "code": code, "reason": reason}));
-                }
-                Some(Ok(_)) => {}
-                Some(Err(_)) | None => return Some(json!({"type": "gone"})),
-            }
-        }
-    }
-
-    /// Stays connected for a while, and gives what came meanwhile.
-    async fn stay(&mut self, long: Duration) -> Vec<Value> {
-        let until = Instant::now() + long;
-        let mut seen = Vec::new();
-        while let Some(message) = self.next_until(until).await {
-            let over = message["type"] == "gone" || message["type"] == "close";
-            seen.push(message);
-            if over {
-                break;
-            }
-        }
-        seen
-    }
-}
-
-fn line(id: &str, from_ms: u64, to_ms: u64) -> Value {
-    let side = id.split('-').next().unwrap();
-    json!({"id": id, "side": side, "n": 1, "rev": 5, "state": "held", "start_ms": from_ms, "end_ms": to_ms, "lang": "en",
-           "ears": 1, "heard": {"text": words(id)}, "shown": {"text": words(id), "from": "ear1"}, "facts": []})
-}
-
-/// The job for a line, as the app's keeper writes it.
-fn second_ear(id: &str, from_ms: u64, to_ms: u64) -> Value {
-    let side = id.split('-').next().unwrap();
-    json!({"line_id": id, "side": side, "start_ms": from_ms, "end_ms": to_ms, "lang": "en", "heard": words(id),
-           "words": [{"text": "seven", "start_ms": from_ms, "end_ms": to_ms, "conf": 0.71}],
-           "facts": [{"id": format!("{id}/f1"), "kind": "money", "value": 7000, "state": "held"}]})
-}
-
-fn words(id: &str) -> String {
-    format!("Invented words of {id}, seven thousand riyals")
-}
-
-fn result(call: &str, line_id: &str, data: Value) -> Value {
-    json!({"type": "result", "call": call, "line_id": line_id, "text": words(line_id), "of": "ear2", "data": data})
-}
-
-fn heard_again(call: &str, line_id: &str) -> Value {
-    result(
-        call,
-        line_id,
-        json!({"words": format!("{} again", words(line_id))}),
-    )
-}
-
-/// 8 seconds of an invented voice in packets of 20 ms, which then begin again. Packed once, because it takes a while.
-const VOICE_PACKETS: usize = 400;
-
-fn voice() -> &'static [Vec<u8>] {
-    static VOICE: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
-    VOICE.get_or_init(|| {
-        let mut encoder = Encoder::new(Format::Opus).unwrap();
-        (0..VOICE_PACKETS)
-            .map(|packet| {
-                let samples = std::array::from_fn(|n| {
-                    let at = (packet * 320 + n) as f32 / 16_000.0;
-                    let pitch = 130.0 + 40.0 * (at * 2.0).sin();
-                    let voice: f32 = (1..6u8)
-                        .map(|k| (at * pitch * f32::from(k) * std::f32::consts::TAU).sin())
-                        .sum();
-                    (voice * 2_500.0 * (at * 7.0).sin().abs()) as i16
-                });
-                encoder.encode(&samples).unwrap().as_ref().to_vec()
-            })
-            .collect()
-    })
-}
-
-fn pieces(side: Side, from_ms: u64, to_ms: u64) -> impl Iterator<Item = Vec<u8>> {
-    (from_ms..to_ms).step_by(100).map(move |start_ms| {
-        let first = (start_ms / 20) as usize % VOICE_PACKETS;
-        let packets = &voice()[first..first + 5];
-        let packets: Vec<Packet> = packets
-            .iter()
-            .map(|bytes| Packet::new(Format::Opus, bytes).unwrap())
-            .collect();
-        write(side, start_ms, &packets).unwrap().as_ref().to_vec()
-    })
-}
-
-const SECOND: Duration = Duration::from_secs(1);
 
 // ---- The way of one line ----
 
@@ -494,6 +137,33 @@ async fn an_engine_that_fails_or_hangs_costs_the_line_its_result_and_nothing_els
             .sum();
         assert_eq!(relay.held(), ring, "{how:?}: the clips are gone");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_line_that_is_taken_back_gives_its_clip_and_its_place_back_at_once() {
+    let relay = relay_with(How::Hangs, |_| {});
+    let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    app.sounds(Side::Them, 0, 6_000).await;
+    for n in 1..=4u64 {
+        app.finish(&format!("them-{n}"), n * 1_000, n * 1_000 + 500)
+            .await;
+    }
+    let moment = Duration::from_millis(100);
+    assert_eq!(app.stay(moment).await, Vec::<Value>::new());
+    assert_eq!(relay.engine.got().len(), 3, "three at a time");
+    let gone = |n: u64| json!({"line_id": format!("them-{n}"), "reason": "echo"});
+    app.say("line.gone", gone(2)).await;
+    assert_eq!(app.stay(moment).await, Vec::<Value>::new());
+    let got = relay.engine.got();
+    assert_eq!((got.len(), got[3].line_ms), (4, (4_000, 4_500)));
+
+    for n in [1, 3, 4] {
+        app.say("line.gone", gone(n)).await;
+    }
+    let ring: usize = pieces(Side::Them, 0, 6_000)
+        .map(|piece| piece.len() - 10)
+        .sum();
+    relay.holds(ring, moment).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -600,6 +270,19 @@ async fn a_job_this_relay_cannot_do_is_answered_at_once_and_an_unknown_one_is_le
     app.job("command", json!({"name": "say.skip"})).await;
     app.job("dance", json!(7)).await;
     assert_eq!(app.stay(SECOND * 5).await, Vec::<Value>::new());
+
+    // 16 KiB of empty objects are not the facts of one line.
+    let mut job = second_ear("them-1", 1_000, 2_000);
+    job["facts"] = json!(vec![json!({}); 5_000]);
+    app.job("second_ear", job).await;
+    assert_eq!(
+        app.next().await,
+        json!({"type": "error", "call": "c-1", "code": "bad_job", "message": "This job is more than one line."})
+    );
+    app.sounds(Side::Them, 0, 4_000).await;
+    app.job("second_ear", second_ear("them-1", 1_000, 2_000))
+        .await;
+    assert_eq!(app.next().await, heard_again("c-1", "them-1"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1245,10 +928,6 @@ async fn before_the_app_has_said_that_the_checks_are_on_no_sound_is_taken() {
 
 // ---- Too much sound ----
 
-fn paused(call: &str, code: &str) -> Value {
-    json!({"type": "checks", "call": call, "state": "paused", "code": code, "message": PAUSED})
-}
-
 #[tokio::test(start_paused = true)]
 async fn a_side_that_sends_too_much_loses_its_checks_within_a_second_and_gets_them_back() {
     let relay = relay();
@@ -1478,6 +1157,62 @@ async fn a_call_that_was_stopped_stays_stopped_until_a_newer_ticket_comes() {
     let refused = relay.open(&second).await.map(|_| ()).unwrap_err();
     assert_eq!(refused, Refused::Stopped);
     relay.calls.stop("c-77", 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_calls_not_known_yet()
+{
+    let relay = relay();
+    let with = |n: u64| number(n, ticket("user-1", "ws-1", "c-1"));
+    // The order comes before the call has opened anything here.
+    relay.calls.stop("c-1", 3);
+    for n in [1, 2, 3] {
+        let refused = relay.open(&with(n)).await.map(|_| ()).unwrap_err();
+        assert_eq!(refused, Refused::Stopped, "ticket {n}");
+    }
+    // An older order that comes late takes nothing back.
+    relay.calls.stop("c-1", 1);
+    assert_eq!(
+        relay.open(&with(3)).await.map(|_| ()).unwrap_err(),
+        Refused::Stopped
+    );
+    let mut app = relay.live(&with(4)).await;
+
+    // The call runs with a lower number than the order names: a ticket up to that number does not bring it back.
+    relay.calls.stop("c-1", 6);
+    assert_eq!(app.stay(SECOND).await[0], paused("c-1", "stopped"));
+    for n in [4, 5, 6] {
+        let refused = relay.open(&with(n)).await.map(|_| ()).unwrap_err();
+        assert_eq!(refused, Refused::Stopped, "ticket {n}");
+    }
+
+    // Between the check of the ticket and its connection.
+    sleep(SECOND).await;
+    let claims = relay.calls.admit(&signed(&with(7))).unwrap();
+    relay.calls.stop("c-1", 7);
+    let (near, far) = tokio::io::duplex(1024);
+    relay.calls.connect(claims, Wire::new(Box::new(far)));
+    let mut app = App {
+        socket: WebSocketStream::from_raw_socket(near, Role::Client, None).await,
+        call: "c-1".into(),
+        seq: 0,
+        at_ms: 0,
+    };
+    let close = json!({"type": "close", "code": 4401, "reason": "ticket_refused"});
+    assert_eq!(app.next().await, close);
+
+    // A right, and the file, from a call that comes later.
+    relay.calls.take_right("c-2", 3, "ear2");
+    relay.calls.take_right("c-2", 3, "file");
+    let with = |n: u64| number(n, ticket("user-1", "ws-1", "c-2"));
+    let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "ear2").collect();
+    let mut app = relay.open(&with(2)).await.unwrap();
+    assert_eq!(app.next().await["rights"], json!(left));
+    for (n, rights) in [(3, json!(left)), (4, json!(ALL))] {
+        app.say("ticket", json!({"token": signed(&with(n))})).await;
+        assert_eq!(app.next().await["rights"], rights, "ticket {n}");
+        assert_eq!(relay.calls.may_have_file("c-2", n), n == 4);
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -1731,76 +1466,9 @@ async fn an_app_that_says_nothing_for_a_minute_is_let_go() {
 
 // ---- The keys the server names ----
 
-/// The server, as far as the keys go: what it says next, and how often it was asked. Only a signed request is answered.
-#[derive(Clone, Default)]
-struct KeyServer {
-    says: Arc<Mutex<Option<Value>>>,
-    asked: Arc<Mutex<usize>>,
-}
-
-impl KeyServer {
-    async fn start(&self) -> InternalApi {
-        let server = self.clone();
-        let app = axum::Router::new().route(
-            CALL_KEYS_PATH,
-            axum::routing::get(move |headers: axum::http::HeaderMap| async move {
-                let header = |name: &str| {
-                    headers
-                        .get(name)
-                        .and_then(|value| value.to_str().ok())
-                        .unwrap_or_default()
-                        .to_owned()
-                };
-                let (at, signature) = (
-                    header(TIMESTAMP_HEADER).parse().unwrap_or(0),
-                    header(SIGNATURE_HEADER),
-                );
-                if !verify(
-                    &Secret::new(SECRET),
-                    at,
-                    unix_now(),
-                    "GET",
-                    CALL_KEYS_PATH,
-                    b"",
-                    &signature,
-                ) {
-                    return (axum::http::StatusCode::UNAUTHORIZED, String::new());
-                }
-                *server.asked.lock().unwrap() += 1;
-                match server.says.lock().unwrap().clone() {
-                    Some(answer) => (axum::http::StatusCode::OK, answer.to_string()),
-                    None => (
-                        axum::http::StatusCode::BAD_GATEWAY,
-                        "seven thousand riyals".to_owned(),
-                    ),
-                }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        InternalApi::new(&format!("http://{addr}"), vec![Secret::new(SECRET)]).unwrap()
-    }
-
-    fn says(&self, answer: Option<Value>) {
-        *self.says.lock().unwrap() = answer;
-    }
-
-    fn asked(&self) -> usize {
-        *self.asked.lock().unwrap()
-    }
-
-    /// Lets `long` go by on the test's clock, and gives a request that starts then the time it really needs.
-    async fn after(&self, long: Duration) {
-        tokio::time::pause();
-        tokio::time::advance(long).await;
-        tokio::time::resume();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-    }
-}
-
-fn keys(signers: &[&CallSigner]) -> Option<Value> {
-    Some(json!({"keys": signers.iter().map(|signer| signer.public()).collect::<Vec<_>>()}))
+fn keys(signers: &[&CallSigner]) -> Says {
+    let keys: Vec<_> = signers.iter().map(|signer| signer.public()).collect();
+    Says::Answer(json!({"keys": keys}))
 }
 
 #[tokio::test]
@@ -1827,7 +1495,7 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
     );
 
     // Switched off, nothing is asked: a server that does not know the address yet hears nothing of it.
-    let server = KeyServer::default();
+    let server = Server::at(Method::GET, CALL_KEYS_PATH);
     server.says(keys(&[&old]));
     relay.calls.fetch_keys(server.start().await);
     server.after(SECOND * 60).await;
@@ -1856,13 +1524,13 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
     );
 
     // The server is away, or says something else: the keys stay, and it is asked again after 30 s.
-    server.says(None);
+    server.says(Says::Fault);
     server.after(SECOND * 600).await;
-    server.says(Some(
+    server.says(Says::Answer(
         json!({"keys": [{"kid": "new-key", "alg": "EdDSA", "public": "seven"}]}),
     ));
     server.after(SECOND * 30).await;
-    server.says(Some(json!({"message": "Not found"})));
+    server.says(Says::Answer(json!({"message": "Not found"})));
     server.after(SECOND * 30).await;
     assert_eq!(
         (server.asked(), admits(&new), admits(&old)),
@@ -1891,7 +1559,7 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
     assert_eq!(server.asked(), asked + 1);
 
     // The server has said nothing for a day: a key may be stolen and taken out by now.
-    server.says(None);
+    server.says(Says::Fault);
     server.after(SECOND * 3600 * 23).await;
     assert_eq!(admits(&new), Ok(()));
     server.after(SECOND * 3600).await;
@@ -1902,7 +1570,9 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
 
     // The example key of the tests is known to everybody, and the server has no key any more.
     let example: Value = serde_json::from_str(include_str!("fixtures/call_ticket.json")).unwrap();
-    server.says(Some(json!({"keys": [example["keys"][0], new.public()]})));
+    server.says(Says::Answer(
+        json!({"keys": [example["keys"][0], new.public()]}),
+    ));
     server.after(SECOND * 600).await;
     let ticket = example["ticket"].as_str().unwrap();
     assert_eq!(
@@ -1921,7 +1591,7 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
 #[tokio::test]
 async fn keys_in_the_relays_own_settings_are_used_and_the_server_is_not_asked() {
     let relay = relay();
-    let server = KeyServer::default();
+    let server = Server::at(Method::GET, CALL_KEYS_PATH);
     server.says(keys(&[]));
     relay.calls.fetch_keys(server.start().await);
     server.after(SECOND * 700).await;
@@ -2062,11 +1732,9 @@ async fn every_bad_ticket_gets_the_same_answer_and_only_a_good_one_a_socket() {
         "/v1/call",
         &format!("Authorization: Bearer {}\r\n", signed(&good)),
     );
-    let answer = ask(relay.addr, &again).await;
-    assert!(
-        answer.starts_with("HTTP/1.1 429") && answer.contains("too_many_connections"),
-        "{answer}"
-    );
+    let second = open(relay.addr, &signed(&good)).await.map(|_| ());
+    assert!(matches!(second, Err(tungstenite::Error::Http(answer))
+        if answer.status() == 429 && answer.body().as_ref().is_some_and(|body| String::from_utf8_lossy(body).contains("too_many_connections"))));
 
     let now = unix_now();
     let mut answers = BTreeSet::new();
@@ -2128,6 +1796,9 @@ async fn every_bad_ticket_gets_the_same_answer_and_only_a_good_one_a_socket() {
         plain.starts_with("HTTP/1.1 400") && plain.contains("websocket_required"),
         "{plain}"
     );
+    // It opened nothing, so the app need not wait for a second.
+    let mut app = open(relay.addr, &signed(&good)).await.expect("a socket");
+    assert_eq!(app.next().await["type"], "ready");
 
     // And a ticket for a call opens no live answers.
     let assist = common::open(relay.addr, Some(&signed(&good)))
@@ -2329,14 +2000,14 @@ async fn a_call_with_marked_sound(addr: SocketAddr, marker: &[u8]) {
     let codes: Vec<&Value> = errors.map(|error| &error["code"]).collect();
     assert_eq!(codes, ["bad_sound"], "{seen:?}");
     // More than a second after the last error.
-    sleep(SECOND / 4).await;
+    sleep(SECOND * 5 / 4).await;
     for _ in 0..200 {
         app.say("ticket", json!({"token": "seven.thousand.riyals"}))
             .await;
     }
-    let told = app.stay(Duration::from_millis(500)).await;
-    assert!((1..=3).contains(&told.len()), "{told:?}");
-    assert_eq!(told[0]["code"], "ticket_refused");
+    assert_eq!(app.next().await["code"], "ticket_refused");
+    let more = app.stay(Duration::from_millis(500)).await;
+    assert!(more.len() <= 2, "{more:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
