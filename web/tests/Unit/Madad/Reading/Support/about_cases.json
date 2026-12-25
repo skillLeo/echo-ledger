@@ -6,7 +6,9 @@
     "logo": {"en": "Logo", "ar": "الشعار", "ur": "لوگو", "words": [], "kind": "price"},
     "host": {"en": "Hosting", "ar": "الاستضافة", "ur": "ہوسٹنگ", "words": [], "kind": "price"},
     "kitchen": {"en": "Kitchen", "ar": "المطبخ", "ur": "کچن", "words": [], "kind": "price"},
-    "drawers": {"en": "Drawers", "ar": "الأدراج", "ur": "دراز", "words": [], "kind": "scope"}
+    "drawers": {"en": "Drawers", "ar": "الأدراج", "ur": "دراز", "words": [], "kind": "scope"},
+    "oak": {"en": "Oak", "ar": "البلوط", "ur": "شیشم", "words": [], "kind": "scope"},
+    "deposit": {"en": "Deposit", "ar": "العربون", "ur": "ایڈوانس", "words": [], "kind": "payment"}
   }, "cases": [
     ["en", "The website is 5,000 and the app is 3,000.", [["5,000", "price", "web"], ["3,000", "price", "app"]]],
     ["en", "For the website it's 5,000, for the app 3,000.", [["5,000", "price", "web"], ["3,000", "price", "app"]]],
@@ -93,7 +95,7 @@
     ["ur", "اگر ایپ بھی لیں تو ویب سائٹ پینتالیس ہزار کی۔", [["پینتالیس ہزار", "price", "web"]]],
     ["ur", "ویب سائٹ ایپ سے سستی ہے، پچاس ہزار۔", [["پچاس ہزار", "price", "web"]]],
     ["ur", "کچن دراز کے ساتھ دو لاکھ اسی ہزار کا ہے۔", [["دو لاکھ اسی ہزار", "price", "kitchen"]]],
-    ["ur", "ویب سائٹ کا ایڈوانس بیس ہزار اور ایپ کا دس ہزار۔", [["بیس ہزار", "payment", "web"], ["دس ہزار", "payment", "app"]]],
+    ["ur", "ویب سائٹ کا ایڈوانس بیس ہزار اور ایپ کا دس ہزار۔", [["بیس ہزار", "payment", "web|deposit"], ["دس ہزار", "payment", "app"]]],
     ["ur", "ایپ کتنے کی ہے؟¶تیس ہزار۔¶اور ویب سائٹ؟¶پچاس ہزار۔", [["پچاس ہزار", "price", "web"]]],
     ["ur", "ایپ چھوڑیں، ویب سائٹ کی بات کریں، پچاس ہزار میں کر دیں گے۔", [["پچاس ہزار", "price", "web"]]],
     ["ur", "پچاس ہزار کی ویب سائٹ اور تیس ہزار کی ایپ۔", [["پچاس ہزار", "price", "web"], ["تیس ہزار", "price", "app"]]],
@@ -114,7 +116,37 @@
     ["ar", "الـ app جاهز، والـ website خمسة آلاف ريال.", [["خمسة آلاف ريال", "price", "web"]]],
     ["ur", "website کے پچاس ہزار اور app کے تیس ہزار۔", [["پچاس ہزار", "price", "web"], ["تیس ہزار", "price", "app"]]],
     ["ur", "app ready ہے، website پچاس ہزار کی ہے۔", [["پچاس ہزار", "price", "web"]]],
-    ["ur", "website میں logo شامل ہے، پچاس ہزار۔", [["پچاس ہزار", "price", "web"]]]
+    ["ur", "website میں logo شامل ہے، پچاس ہزار۔", [["پچاس ہزار", "price", "web"]]],
+    ["en", "It is 5,000 for the website, and the app is 3,000.", [["5,000", "price", "web"], ["3,000", "price", "app"]]],
+    ["en", "The website will cost you 5,000, while the app comes to 3,000.", [["5,000", "price", "web"], ["3,000", "price", "app"]]],
+    ["en", "The website, that is 5,000, and the app, that is 3,000.", [["5,000", "price", "web"], ["3,000", "price", "app"]]],
+    ["en", "The app is included and the website is 5,000.", [["5,000", "price", "web"]]],
+    ["en", "Once the app is live, the website is 5,000.", [["5,000", "price", "web"]]],
+    ["en", "The kitchen in oak is 28,000.", [["28,000", "price", "kitchen"]]],
+    ["en", "And for the kitchen?¶Ten drawers at 90 each.", [["90 each", "price", "drawers"]]],
+    ["en", "The website 5,000 the app 3,000 the logo", [["3,000", "price", ""]]],
+    ["en", "The website and the app are 5,000 each.", [["5,000 each", "price", "web|app"]]],
+    ["en", "The website is ready and 3,000 is for the app.", [["3,000", "price", "app"]]],
+    ["en", "The website is 5,000 the app comes later.", [["5,000", "price", "web"]]],
+    ["en", "How much is the website?¶It's 5,000 and the app comes later.", [["5,000", "price", "web"]]],
+    ["en", "How much is the website?¶5,000 and the app 3,000.", [["5,000", "price", "web"], ["3,000", "price", "app"]]],
+    ["en", "What about the deposit?¶The rest at website launch.", [["The rest at website launch", "condition", "deposit"]]],
+    ["en", "Kitchen: drawers in oak, 28,000.", [["28,000", "price", "kitchen|drawers"]]],
+    ["en", "Do you want the app?¶Not the app, 5,000.", [["5,000", "price", ""]]],
+    ["en", "The app is done the website is 5,000.", [["5,000", "price", "web"]]],
+    ["en", "What about the website?¶The logo must be ready first.", [["The logo must be ready first", "condition", "logo"]]],
+    ["en", "And the app?¶That makes 5,000. For the website.", [["5,000", "price", "web"]]],
+    ["en", "Without the app and the logo the website is 5,000.", [["5,000", "price", "web"]]],
+    ["ar", "وش عن الموقع؟¶الشعار لازم يجهز أول.", [["الشعار لازم يجهز أول", "condition", "logo"]]],
+    ["ar", "المطبخ في البلوط بثمانية وعشرين ألف.", [["بثمانية وعشرين ألف", "price", "kitchen"]]],
+    ["ar", "الموقع والتطبيق بخمسة آلاف كل واحد.", [["بخمسة آلاف كل واحد", "price", "web|app"]]],
+    ["ar", "نأخذ للموقع خمسة آلاف وللتطبيق ثلاثة آلاف.", [["خمسة آلاف", "price", "web"], ["ثلاثة آلاف", "price", "app"]]],
+    ["ar", "شعار التطبيق بمئتي ريال.", [["بمئتي ريال", "price", "logo"]]],
+    ["ur", "ایڈوانس کا کیا ہو گا؟¶باقی پیسے ویب سائٹ چلنے والے دن۔", [["باقی پیسے ویب سائٹ چلنے والے دن", "condition", "deposit"]]],
+    ["ur", "کچن شیشم میں دو لاکھ اسی ہزار کا ہے۔", [["دو لاکھ اسی ہزار", "price", "kitchen"]]],
+    ["ur", "ویب سائٹ کا کیا ہوا؟¶پہلے لوگو تیار ہونا چاہیے۔", [["پہلے لوگو تیار ہونا چاہیے", "condition", "logo"]]],
+    ["ur", "ویب سائٹ کی قیمت پچاس ہزار ہے جبکہ ایپ کی قیمت تیس ہزار ہے۔", [["پچاس ہزار", "price", "web"], ["تیس ہزار", "price", "app"]]],
+    ["ur-Latn", "website ke pachas hazar aur app ke tees hazar honge.", [["pachas hazar", "price", "web"], ["tees hazar", "price", "app"]]]
   ]},
   {"topics": {
     "hall": {"en": "Hall", "ar": "القاعة", "ur": "ہال", "words": ["the hall", "القاعة", "ہال", "hall"], "kind": "price"},
@@ -354,5 +386,15 @@
     ["ur-Latn", "Subtitles das hazaar ke hain, voice-over bees hazaar ka.", [["das hazaar", "price", "subtitles"], ["bees hazaar", "price", "voice"]]],
     ["ar", "ال reels الواحد بثلاثمية، وال drone بألف وخمسمية.", [["بثلاثمية", "price", "reels"], ["بألف وخمسمية", "price", "drone"]]],
     ["ur", "Drone والا بندہ اتوار کو free ہے، editing اس کے بعد ہو گی، film آپ کو پچیس تاریخ کو ملے گی۔", [["اتوار", "date", "drone"], ["پچیس تاریخ", "date", "film"]]]
+  ]},
+  {"topics": {
+    "kitchen": {"en": "Kitchen", "ar": "المطبخ", "ur": "کچن", "words": ["the price"], "kind": "price"},
+    "drawers": {"en": "Drawers", "ar": "الأدراج", "ur": "دراز", "words": [], "kind": "scope"},
+    "care": {"en": "Monthly care", "ar": "الصيانة الشهرية", "ur": "ماہانہ دیکھ بھال", "words": ["the care"], "kind": "price"},
+    "visits": {"en": "Visits", "ar": "الزيارات", "ur": "وزٹ", "words": [], "kind": "quantity"}
+  }, "cases": [
+    ["en", "The price of the drawers is 900.", [["900", "price", "drawers"]]],
+    ["en", "The care is 100 a visit.", [["100 a visit", "price", "care"]]],
+    ["en", "Four visits a year, the care is 400.", [["400", "price", "care"]]]
   ]}
  ]}

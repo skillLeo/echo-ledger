@@ -57,7 +57,6 @@ final class Names
                 while (count($words) > 1 && Nearby::isOnly(['before_thing'], $words[0], $lang)) {
                     array_shift($words); // "The app" is meant by "an app" and "your app" too.
                 }
-                $names[$key][] = $name;
                 $names[$key][] = implode(' ', $words);
                 $last = array_pop($words);
                 foreach ($last === null ? [] : Words::oneAndMany($last, $lang) as $other) {

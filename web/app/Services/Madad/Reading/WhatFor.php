@@ -56,9 +56,8 @@ final class WhatFor
             return true;
         }
         $from = max([$in->from, ...array_filter(array_column($others, 1), static fn (int $to): bool => $to <= $value->from)]);
-        $to = min([$in->to, ...array_filter(array_column($others, 0), static fn (int $at): bool => $at >= $value->to)]);
-        $left = array_values(array_filter($heads, static fn (Named $one): bool => $one->from >= $from && $one->to <= $value->from));
-        $right = array_values(array_filter($heads, static fn (Named $one): bool => $one->from >= $value->to && $one->to <= $to));
+        $left = array_values(array_filter($heads, static fn (Named $one): bool => $one->from >= $from && $one->to <= $value->from && ! self::isTaken($line, $one, $names, $others, $kind)));
+        $right = array_values(array_filter($heads, static fn (Named $one): bool => $one->from >= $value->to));
         $left = $left !== [] && self::isLinkedLeft($line, $left, $names, $value) ? $left : [];
         $right = $right !== [] && self::isLinkedRight($line, $value, $right[0], $names, $kind) ? $right : [];
         if ($left !== [] && $right !== []) {
@@ -107,7 +106,7 @@ final class WhatFor
     {
         $isMoney = in_array($kind, self::MONEY, true);
         $roles = [];
-        $holds = null;
+        $holds = $said = null;
         foreach ($names as $n => $name) {
             $before = $roles[$n - 1] ?? null;
             $isIn = self::stands('in_thing', $line, $name->from, true) || self::stands('in_thing_behind', $line, $name->to, false);
@@ -121,9 +120,13 @@ final class WhatFor
                 self::isCounted($line, $name, $value) || ($isMoney && self::isUnit($line, $name)) => Role::Counted,
                 default => Role::Head,
             };
-            // "Without the app and the shop": what is said of the first is said of the next one too.
-            if ($role === Role::Head && $before !== null && in_array($before[1], [Role::Not, Role::Part, Role::When], true) && self::isRow($line, $before[0], $name, false)) {
-                $role = $before[1];
+            if ($role === Role::Head && $before !== null) {
+                // "Without the app and the shop": what is said of the first is said of the next one too, but not "the drawers are
+                // oak and the kitchen …".
+                $isSaid = self::isSaidOf($line, $before[0], $name);
+                $isCarried = ! $isSaid && $n !== $said && in_array($before[1], [Role::Not, Role::Part, Role::When], true) && self::isRow($line, $before[0], $name, false);
+                $role = $isSaid ? Role::Part : ($isCarried ? $before[1] : $role);
+                $said = $isSaid ? $n + 1 : $said;
             }
             $roles[] = [$name, $role];
             // "The logo is included in the website", "with the suit the alterations are free": the value is for what holds the other.
@@ -226,6 +229,20 @@ final class WhatFor
         $value = array_find($line->facts(), static fn (Fact $fact): bool => $fact->start >= $name->to);
 
         return Nearby::isOnly([...self::JOINS, 'was_words'], self::text($line, $name->to, $value === null ? $end : min($end, $value->start)), $line->lang());
+    }
+
+    /**
+     * "5,000 for the website, and the app is 3,000": the website has its value.
+     *
+     * @param  list<Named>  $names
+     * @param  list<array{0: int, 1: int}>  $others  the other values of the line
+     */
+    private static function isTaken(Line $line, Named $name, array $names, array $others, string $kind): bool
+    {
+        $before = array_values(array_filter($others, static fn (array $one): bool => $one[1] <= $name->from));
+        $last = $before === [] ? null : new Span($line, ...end($before));
+
+        return $last !== null && Words::has('for_thing', self::text($line, $last->to, $name->from), $line->lang()) && self::isLinkedRight($line, $last, $name, $names, $kind);
     }
 
     /**
@@ -335,6 +352,16 @@ final class WhatFor
         }
 
         return self::isEach($value) && Nearby::isOnly(self::JOINS, self::text($line, $name->to, $value->from), $lang) ? $name : null;
+    }
+
+    /** "The drawers are oak": the second is no other thing. Urdu says "is" behind both. */
+    private static function isSaidOf(Line $line, Named $one, Named $next): bool
+    {
+        $lang = $line->lang();
+        $gap = self::text($line, $one->to, $next->from);
+
+        return $lang === 'en' && (new Span($line, $one->from, $one->to))->clause()->to >= $next->from
+            && Words::has('is_words', $gap, $lang) && Nearby::isOnly(['is_words', 'before_thing'], $gap, $lang);
     }
 
     /** «فرش پر نوے ہزار لگیں گے»: ninety thousand go into the floor. */
