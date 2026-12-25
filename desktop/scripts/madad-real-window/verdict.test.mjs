@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, moments, narrow, shared, smaller, standing, typing } from "./verdict.mjs";
+import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, manyCalls, minutes, moments, narrow, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -86,6 +86,47 @@ test("the call window is neither the main window nor the small bar", () => {
 test("call: a good recording with the window standing", () => {
   assert.equal(call(recorded, { words: "so", needs: ["headset out"] }).result, "passed");
   assert.equal(call({ ...recorded, seen: looks([1, 2]) }, { words: "so" }).result, "passed", "it may take its time to come");
+});
+
+/** Fifty calls, 5 s apart: 49 of 20 s and the last of 3 minutes. The window comes 3 s after each start, and the app's windows are listed every second. */
+const fifty = Array.from({ length: 50 }, (_, i) => ({ startedAt: i * 25_000, endedAt: i * 25_000 + (i < 49 ? 20_000 : 180_000) }));
+/** `stands(n, into)`: does the window stand in call n, so many seconds after its start? */
+const listed = (stands, twice = []) => Array.from({ length: 49 * 25 + 185 }, (_, second) => {
+  const n = Math.min(49, Math.floor(second / 25)) + 1;
+  return { at: second * 1000, windows: stands(n, second - (n - 1) * 25) ? Array(twice.includes(n) ? 2 : 1).fill(big) : [{ ...big, onTop: false }] };
+});
+const over = (n) => (n < 50 ? 20 : 180);
+const watched = (without = [], twice = []) => listed((n, into) => into >= 3 && into <= over(n) && !without.includes(n), twice);
+const summary50 = { calls: 50, failures: [] };
+
+test("many calls: the window comes in each of them, never two at once, and goes again", () => {
+  const good = manyCalls({ summary: summary50, calls: fifty, seen: watched() }, 50);
+  assert.equal(good.result, "passed", good.words);
+  assert.match(good.words, /^50 calls in one run of the app: .* in every one .*, never two at once; .* after 49 of 49/);
+  assert.match(manyCalls({ summary: summary50, calls: fifty, seen: watched([7, 31]) }, 50).words, /never came in 2 of 50 calls: 7, 31$/);
+  assert.match(manyCalls({ summary: summary50, calls: fifty, seen: watched([], [12]) }, 50).words, /two call windows at once in call 12$/);
+});
+
+test("many calls: a window that is hardly there, comes late or goes early is a failure", () => {
+  const say = (stands) => manyCalls({ summary: summary50, calls: fifty, seen: listed(stands) }, 50);
+  assert.match(say((n, into) => into >= 3 && into <= over(n)).words, /every one of them within 3 s \(10 are allowed\) and stood until its end/);
+  assert.match(say((n, into) => into === 3).words, /^the call window went away before the end of 50 of 50 calls: 1 \(after 4 s\), 2 /);
+  assert.match(say((n, into) => into >= 3 && into <= (n === 50 ? 8 : 20)).words, /^the call window went away before the end of 1 of 50 calls: 50 \(after 9 s\)$/);
+  assert.match(say((n, into) => into >= (n >= 30 ? 18 : 3) && into <= over(n)).words, /^the call window came later than 10 s in 21 of 50 calls: 30 \(18 s\), 31 /);
+  assert.match(say((n, into) => into >= 3 && into <= over(n) && !(n === 12 && into === 9)).words, /^the call window went away before the end of 1 of 50 calls: 12 \(after 9 s\)$/, "it blinks once");
+  assert.equal(say((n, into) => into >= 10 && into <= over(n) - 4).result, "passed", "the last moment it may come, and the first it may go");
+});
+
+test("many calls: a window that stays between two calls is told, and is no failure by itself", () => {
+  const stays = watched().map((one) => ({ ...one, windows: [big] }));
+  assert.match(manyCalls({ summary: summary50, calls: fifty, seen: stays }, 50).words, /after 0 of 49/);
+});
+
+test("many calls: fewer than were asked for is a failure, also when the script says nothing else", () => {
+  assert.match(manyCalls({ summary: { calls: 12, failures: [] }, calls: fifty.slice(0, 13), seen: watched() }, 50).words, /^only 12 of 50 calls/);
+  assert.match(manyCalls({ summary: { calls: 12, failures: ["The app stopped in call 13 of 50."] }, calls: fifty.slice(0, 13), seen: watched() }, 50).words, /^The app stopped in call 13 of 50\. \(12 of 50 calls were made and sent\)$/);
+  assert.equal(manyCalls({ summary: null, calls: [], seen: [] }, 50).result, "not measured");
+  assert.equal(manyCalls({ summary: summary50, calls: fifty, seen: watched().filter(({ at }) => at < 500_000 || at > 530_000) }, 50).result, "not measured", "nobody looked in call 21");
 });
 
 test("call: a window that goes away, or never comes, is a failure", () => {
@@ -309,6 +350,24 @@ test("every answer of the Windows tools is one that can be read", () => {
   assert.throws(() => answer("ok"), /that is no answer: ok/);
 });
 
+test("which tests a run makes: by hand, else as build.txt says, else the usual ones", here, () => {
+  const folder = mkdtempSync(join(tmpdir(), "which-"));
+  const file = join(folder, "build.txt");
+  const which = (text, env = {}) => {
+    writeFileSync(file, text);
+    const ran = spawnSync("sh", [fileURLToPath(new URL("which.sh", import.meta.url)), file], { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" });
+    return ran.status === 0 ? ran.stdout.trim().split("\n") : ran.status;
+  };
+  const usual = ["only=plain,typing,clock,killed,screen,narrow,busy,shared", "calls=headset,held,server"];
+  try {
+    assert.deepEqual(which("ci/madad-desktop-9\n"), usual);
+    assert.deepEqual(which("ci/madad-desktop-9\nonly: none\ncalls: fifty\n"), ["only=none", "calls=fifty"]);
+    assert.deepEqual(which("ci/madad-desktop-9\r\ncalls: fifty\r\n"), [usual[0], "calls=fifty"]);
+    assert.deepEqual(which("ci/madad-desktop-9\ncalls: fifty\n", { CALLS: "long", ONLY: "" }), [usual[0], "calls=long"]);
+    assert.equal(which("ci/madad-desktop-9\ncalls: $(id)\n"), 1);
+  } finally { rmSync(folder, { recursive: true }); }
+});
+
 test("nothing of this starts on anybody's own computer", () => {
   const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, ...own } = process.env;
   for (const script of ["run.mjs", "call.mjs"]) {
@@ -332,4 +391,49 @@ test("nothing of this starts on anybody's own computer", () => {
   const keep = windows.match(/public static string Keep\(.*?\n    \}/s)[0];
   assert.equal(windows.split(".Save(").length, 2, "one picture is saved");
   assert.ok(keep.includes("CopyFromScreen(call.Location, Point.Empty, call.Size,") && keep.includes(".Save("));
+});
+
+/** The recording's bar stands on top in both apps, whatever else does. */
+const bar = { ...big, width: 420, height: 84 };
+const captionsOfToday = { ...big, width: 460, height: 146 };
+const showing = (...windows) => looks().map((one) => ({ ...one, windows: [{ ...big, onTop: false }, bar, ...windows] }));
+/** One measured run: `took` is the app's own share and its page's, minute by minute; the first minute is the start. */
+const measured = (app, took, more = {}) => ({
+  app, summary: { failures: [] }, startedAt: 0, endedAt: 95_000, seen: showing(app === "today" ? captionsOfToday : big),
+  minutes: [[90, 90], ...took].map(([own, page], i) => ({ minute: String(i + 1), phase: "recording", app_cpu_pct: String(own), webview_cpu_pct: String(page) })), ...more
+});
+const steady = (own, page) => Array.from({ length: 4 }, () => [own, page]);
+const four = (today, now, last = now) => [measured("today", today), measured("new", now), measured("today", today), measured("new", last)];
+
+test("processor: at most a tenth more than today's app, the app and its page together", () => {
+  const same = processor(four(steady(12, 8), steady(13, 8.4)));
+  assert.equal(same.result, "passed", same.words);
+  assert.match(same.words, /today's app 20\.0 and 20\.0 %, the new one 21\.4 and 21\.4 % \(\+7 %/);
+  assert.match(processor(four(steady(12, 8), steady(14, 9))).words, /\(\+15 %/);
+  assert.equal(processor(four(steady(12, 8), steady(14, 9))).result, "FAILED");
+  assert.equal(processor(four(steady(12, 8), steady(9, 8))).result, "passed", "less is good");
+  assert.equal(processor(four(steady(2, 1), steady(2.5, 1.2))).result, "passed", "less than one point of a core");
+  assert.equal(processor(four([[12, 8], [12, 8], [70, 60], [12, 8]], steady(12, 8))).result, "passed", "one wild minute decides nothing");
+});
+
+test("processor: what was not measured is not passed", () => {
+  const good = steady(12, 8);
+  assert.equal(processor(four(good, steady(13, 8), steady(20, 12))).result, "not measured", "the new app's two runs are too far apart");
+  assert.equal(processor(four(good, good).slice(0, 3)).result, "not measured", "the new app ran once");
+  assert.match(processor([measured("today", good, { seen: showing() }), ...four(good, good).slice(1)]).words, /^run 1 \(today app\): its captions window was not there 1\d of/, "only the bar");
+  assert.equal(processor([measured("today", good), measured("new", steady(8, 6), { seen: showing() }), ...four(good, steady(8, 6)).slice(2)]).result, "not measured", "the new app shows only its bar, and takes less");
+  assert.equal(processor([measured("today", good), measured("new", good, { seen: showing(captionsOfToday) }), ...four(good, good).slice(2)]).result, "not measured", "the new app shows the window of today");
+  assert.equal(processor([measured("today", steady(12, 8)), measured("new", steady(20, 12)), measured("today", steady(25, 15)), measured("new", steady(20, 13))]).result, "not measured", "a restless machine does not pass either");
+  assert.equal(processor([measured("today", good, { summary: null }), ...four(good, good).slice(1)]).result, "not measured");
+  assert.equal(processor([measured("today", [[12, 8]]), ...four(good, good).slice(1)]).result, "not measured", "one minute only");
+  assert.equal(processor([measured("today", steady(0, 0)), ...four(good, good).slice(1)]).result, "not measured", "nothing was read");
+  const stopped = { summary: { failures: ["The app stopped."] } };
+  assert.deepEqual(processor([measured("today", good, stopped), ...four(good, good).slice(1)]), { result: "not measured", words: "run 1 (today app): The app stopped." });
+  assert.deepEqual(processor([measured("today", good), measured("new", good, stopped), ...four(good, good).slice(2)]), { result: "FAILED", words: "run 2 (new app): The app stopped." });
+});
+
+test("the rows of a measurement are read by their names, from both systems", () => {
+  const row = { minute: "2", phase: "recording", app_cpu_pct: "12.5", webview_cpu_pct: "" };
+  assert.deepEqual(minutes("minute,phase,app_cpu_pct,webview_cpu_pct\n2,recording,12.5,\n"), [row]);
+  assert.deepEqual(minutes('"minute","phase","app_cpu_pct","webview_cpu_pct"\r\n"2","recording","12.5",""\r\n'), [row]);
 });

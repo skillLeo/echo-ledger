@@ -23,7 +23,7 @@ export interface StripChoicesProps {
 export function StripChoices({ lang, level, onLevel, choices, onChange }: StripChoicesProps) {
   return (
     <>
-      <Pick label={word("L.level", lang)} value={level} options={levelsIn(lang)} onPick={(next) => onLevel?.(next)} reason={onLevel ? null : word("after.notYet", lang)} />
+      <Pick label={word("L.level", lang)} value={level} options={levelsIn(lang)} onPick={(next) => onLevel?.(next)} reason={onLevel ? null : word("L.needCall", lang)} />
       <span className="mdf-gap" />
       <div className="mda-strip-switches" role="group" aria-label={word("L.show", lang)}>
         {SHOWN.map(([what, name]) => <Switch key={what} small label={word(name, lang)} on={choices[what]} onChange={(on) => onChange({ [what]: on })} />)}

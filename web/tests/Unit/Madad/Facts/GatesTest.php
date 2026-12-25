@@ -286,23 +286,31 @@ it('reads on a page what the client pays and what the one who offers does', func
     'an order' => [['Purchase order, quotation 12', 'The soil is on you.'], 'The soil is on you', ['soil'], 'value'],
 ]);
 
+/** The seconds the processor has worked for this test run: a busy machine makes the clock go on, not these. */
+function gateWork(): float
+{
+    $used = getrusage();
+
+    return $used['ru_utime.tv_sec'] + $used['ru_stime.tv_sec'] + ($used['ru_utime.tv_usec'] + $used['ru_stime.tv_usec']) / 1e6;
+}
+
 it('is done with a very long line at once, whatever is said in it again and again', function (string $part) {
     $text = implode(' ', array_map(static fn (int $n): string => str_replace('#', (string) $n, $part), range(1, 200)));
     $words = array_slice(explode(' ', $text), 300, 8);
     $lines = Lines::ofCall(gateSegments(['them: And the frames?', "me: {$text}", 'them: Yes, okay, deal.']));
-    $from = microtime(true);
+    $from = gateWork();
 
     foreach (['price', 'scope', 'date', 'quantity', 'promise'] as $kind) {
         Gates::run('call', $lines, [new Claim('L2', implode(' ', $words), $kind, topic: 'T1', topicWords: ['frames', 'hooks'], yesRef: 'L3', yesQuote: 'Yes, okay, deal.')]);
     }
 
     // It takes about a second. When every "no" asked again for all that stands before it, it never came to an end.
-    expect(microtime(true) - $from)->toBeLessThan(40.0);
+    expect(gateWork() - $from)->toBeLessThan(12.0);
 })->with(['frames # are included, hooks no,', 'part # no,', 'yes okay deal #,', 'if you want # it is free,', 'It is #00 dollars.', 'on Monday the #th or on Friday,', 'you pay nothing not anything']);
 
 it('is done with a very long answer at once too, and with a long line between the offer and the yes', function (string $part) {
     $text = implode(' ', array_map(static fn (int $n): string => str_replace('#', (string) (1 + $n % 40), $part), range(1, 100)));
-    $from = microtime(true);
+    $from = gateWork();
 
     foreach (['price' => ['The frames are 5,800 dollars', '5,800 dollars'], 'date' => ['We bring the frames on Thursday the ninth', 'on Thursday the ninth'], 'payment' => ['You pay thirty percent for the frames now', 'thirty percent']] as $kind => [$offer, $quote]) {
         foreach ([["{$text} Yes, deal.", 'Good.', 'L2'], [$text, 'Yes, deal.', 'L3']] as [$answer, $next, $yes]) {
@@ -312,7 +320,7 @@ it('is done with a very long answer at once too, and with a long line between th
     }
 
     // It takes about two seconds. When every number of the answer was looked for from the start again, it took minutes.
-    expect(microtime(true) - $from)->toBeLessThan(40.0);
+    expect(gateWork() - $from)->toBeLessThan(12.0);
 })->with(['thirty percent, thirty, okay.', '#,000 and #,500,', 'It is #,800 dollars, okay?', 'Let me check. Good.', 'No no, the wood is safe.']);
 
 it('reads nothing from a line that is longer than any line can be, and believes nothing beside it', function () {
@@ -393,7 +401,9 @@ it('has every word of its lists in four writings, and finds each of them in a li
         'on_day ar', 'month_of en', 'month_of ar', 'one_unit en', 'takes ur', 'takes ur-Latn', 'takes_behind en',
         'takes_behind ar', 'from_day ur', 'change_or_not en', 'change_or_not ur', 'change_or_not ur-Latn', 'not_what en',
         'not_what ur-Latn', 'no_number ar', 'no_number ur', 'no_not en', 'no_not ur', 'no_not ur-Latn', 'single en',
-        'single ur', 'single ur-Latn',
+        'single ur', 'single ur-Latn', 'with_thing_behind en', 'when_thing_behind en', 'when_thing_behind ar', 'in_thing ur',
+        'in_thing ur-Latn', 'in_thing_behind en', 'in_thing_behind ar', 'for_thing_behind en', 'for_thing_behind ar', 'spent_on en',
+        'spent_on ar',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });

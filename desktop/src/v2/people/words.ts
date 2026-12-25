@@ -186,7 +186,7 @@ const LINES = {
   drop: ["Drop a file here, or choose one", "ضع ملفًا هنا أو اختر ملفًا", "فائل یہاں چھوڑیں یا چنیں"],
   dropKinds: ["PDF, Word, Excel, pictures, text and voice notes", "PDF وWord وExcel والصور والنصوص والرسائل الصوتية", "PDF، Word، Excel، تصویریں، متن اور وائس نوٹس"],
 
-  dropKindsApp: ["PDF, Word and text files", "ملفات PDF وWord ونصوص", "PDF، Word اور متن کی فائلیں"],
+  dropKindsApp: ["PDF, Word, Excel, pictures and text", "PDF وWord وExcel والصور والنصوص", "PDF، Word، Excel، تصویریں اور متن"],
   adding: ["Adding", "تتم الإضافة", "شامل ہو رہا ہے"],
 
   // Your rules.
@@ -317,8 +317,9 @@ const LINES = {
   "old.stop": ["Stop", "إيقاف", "روکیں"],
   which: ["Which one is you?", "أي صوت هو صوتك؟", "ان میں سے آپ کون ہیں؟"],
   whichAbout: ["Until you say so, nothing in this call counts as agreed.", "حتى تجيب، لا يُعد أي شيء في هذه المكالمة متفقًا عليه.", "جب تک آپ نہ بتائیں، اس کال کی کوئی بات طے شدہ نہیں مانی جائے گی۔"],
-  whichAgain: ["With your answer it is read once more, for {price}.", "بعد إجابتك تُقرأ مرة أخرى مقابل {price}.", "آپ کے جواب کے ساتھ یہ {price} میں ایک بار پھر پڑھی جائے گی۔"],
   whichMe: ["This is me", "هذا أنا", "یہ میں ہوں"],
+  whichMePaid: ["This is me · read again for {price}", "هذا أنا · اقرأها مرة أخرى مقابل {price}", "یہ میں ہوں · {price} میں دوبارہ پڑھیں"],
+  whichAgain: ["If you choose a voice, it is read once more.", "إذا اخترت صوتًا، فستُقرأ مرة أخرى.", "اگر آپ کوئی آواز چنیں تو یہ ایک بار پھر پڑھی جائے گی۔"],
   whichNot: ["Not sure", "لست متأكدًا", "یقین نہیں"],
   step2: ["Check", "راجع", "چیک کریں"],
   step2About: ["{assistant} found these. Are they right?", "وجد {assistant} هذه المعلومات. هل هي صحيحة؟", "{assistant} کو یہ ملا ہے۔ کیا یہ درست ہے؟"],

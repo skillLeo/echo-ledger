@@ -633,7 +633,7 @@ describe("Files", () => {
     tab("Files");
     fireEvent.click(screen.getByRole("button", { name: "Add files" }));
     await waitFor(() => expect(callsOf("client_file_upload")).toEqual([{ id: "c1", path: "C:\\docs\\scope v2.pdf" }]));
-    expect(props.notify).toHaveBeenCalledWith("Only PDF, Word (.docx), text and Markdown files can be added.", false, undefined);
+    expect(props.notify).toHaveBeenCalledWith("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.", false, undefined);
     expect(await screen.findByText("scope v2.pdf")).toBeInTheDocument();
     expect(screen.getAllByText("Reading…").length).toBeGreaterThan(0);
   });

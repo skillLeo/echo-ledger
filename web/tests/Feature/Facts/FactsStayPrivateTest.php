@@ -60,25 +60,25 @@ require_once __DIR__.'/../Assist/Support/prep_helpers.php';
 
 /*
 | What a project knows stays with its person. A private rule ("never below 4,321") is the person's alone for ever: no
-| page, answer, export, link, message or request that leaves the server may say it. The facts and agreements are not
-| shown anywhere yet either; when the person's own pages show them, those doors go into PRIVATE_DOORS_THAT_SHOW_FACTS
-| and the rule's check stays as it is.
+| page, answer, export, link, message or request that leaves the server may say it. The facts and agreements stand in
+| the person's own full copy and nowhere else yet; when the person's own pages show them, those doors go into
+| PRIVATE_DOORS_THAT_SHOW_FACTS and the rule's check stays as it is.
 |
 | Every sweep opens the doors as they are found in the application (its routes, panels, tools and senders), so a door
 | added later is searched too, or fails here until it says how it is opened. Every sweep also finds a word planted in
 | what the doors show today: one that finds nothing at all has not looked.
 |
-| The one place that may hold the rule one day is the person's own full copy of their account (Export my data): it is
-| theirs. Today it does not hold it, and nothing here forbids it: expectRuleNowhere leaves that one file out.
+| The one place that may hold the rule is the person's own full copy of their account (Export my data): it is theirs, so
+| expectRuleNowhere leaves that one file out. OwnExportTest says what stands in it, and that it is the asking person's.
 */
 
 uses(ApiClient::class);
 
-/** The doors that may show Bob his own facts, agreements and topics. None today: add his own pages here, nothing else. */
-const PRIVATE_DOORS_THAT_SHOW_FACTS = [];
-
-/** The full copy of the person's own account, the only door where their rule may stand one day. */
+/** The full copy of the person's own account, the only door where their rule may stand. */
 const PRIVATE_DOORS_OWN_COPY = 'export of the whole account';
+
+/** The doors that may show Bob his own facts, agreements and topics: his full copy. Add his own pages here, nothing else. */
+const PRIVATE_DOORS_THAT_SHOW_FACTS = [PRIVATE_DOORS_OWN_COPY];
 
 beforeEach(function () {
     Fx::fakeRecordingsDisk();
@@ -99,7 +99,7 @@ function expectRuleNowhere(array $shown): void
     expect(privateDoorsWith(array_diff_key($shown, [PRIVATE_DOORS_OWN_COPY => true]), ['RULE']))->toBe([], 'A door shows the person\'s private rule. It may never leave their own rules page.');
 }
 
-/** Today: nothing shows facts, agreements or topics. Only the list above changes when the person's own pages do. */
+/** Nothing but the list above shows facts, agreements or topics. Only that list changes when the person's own pages do. */
 function expectFactsNotShownYet(array $shown): void
 {
     expect(array_diff_key(privateDoorsWith($shown, ['FACT', 'DEAL', 'TOPIC']), array_flip(PRIVATE_DOORS_THAT_SHOW_FACTS)))
@@ -480,6 +480,7 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
     $post("/api/sessions/{$s}/ask", $question)->assertOk();
     $post('/api/ask', $question)->assertOk();
     $this->api($token)->post("/api/clients/{$c}/files", ['file' => UploadedFile::fake()->createWithContent('offer.pdf', pdfFixture(1))])->assertCreated();
+    $this->api($token)->post("/api/clients/{$c}/files", ['file' => UploadedFile::fake()->image('offer.jpg', 40, 40)])->assertCreated();
     // Recordings filed in it: a title, the Roman Urdu and English views, a screen described.
     $untitled = Fx::session($b['bob'], $b['device'], ['title' => null, 'client_id' => $c]);
     Fx::transcript($untitled, PRIVATE_DOORS_PLANT.' the website is five thousand riyals');
@@ -527,7 +528,7 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
     expectRuleNowhere($shown);
     expectFactsNotShownYet($shown);
     // A photo, a PDF or a screen goes out alone, with no word of the project beside it.
-    expectLookedInto($shown, array_filter(array_keys(PrivateDoorsWire::$sent), fn (string $door): bool => preg_match('/::(pdfText|imageText|describe) /', $door) === 0));
+    expectLookedInto($shown, array_filter(array_keys(PrivateDoorsWire::$sent), fn (string $door): bool => preg_match('/::(pdfText|photoText|imageText|describe) /', $door) === 0));
     expectLookedInto($shown, ['AnthropicModels::stream 0']);
 });
 

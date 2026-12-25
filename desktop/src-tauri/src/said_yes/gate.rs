@@ -83,7 +83,7 @@ pub fn began(app: &AppHandle, recording: &str) -> bool {
     crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(recording));
     *state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()) = Some(recording.to_owned());
     // What was pressed and when, at 0:00. It never says that anybody agreed.
-    if let Err(e) = state.capture.mark(Some(mark(&crate::words::language())), Some(&pressed(yes.to_keep()))) {
+    if let Err(e) = state.capture.mark(Some(in_language(&MARK, &crate::words::language())), Some(&pressed(yes.to_keep()))) {
         eprintln!("[echoledger] marking the yes a recording began with: {e}");
     }
     tell(app);
@@ -94,8 +94,15 @@ pub fn began(app: &AppHandle, recording: &str) -> bool {
 const MARK: [(&str, &str); 3] =
     [("en", "You pressed “Everybody said yes”"), ("ar", "ضغطتَ «وافق الجميع»"), ("ur", "آپ نے ”سب نے ہاں کہا“ دبایا")];
 
-fn mark(language: &str) -> &'static str {
-    MARK.iter().find(|(of, _)| *of == language).unwrap_or(&MARK[0]).1
+/// `yes.stopped.recording`, for a no whose call is over: its window has no step any more that could say it.
+const DELETED: [(&str, &str); 3] = [
+    ("en", "Someone said no. What was recorded of this call is deleted."),
+    ("ar", "رفض أحدهم. حُذِف ما سُجِّل من هذه المكالمة."),
+    ("ur", "کسی نے منع کیا۔ اس کال کی جو ریکارڈنگ ہوئی تھی، وہ حذف کر دی گئی ہے۔"),
+];
+
+fn in_language(words: &[(&str, &'static str); 3], language: &str) -> &'static str {
+    words.iter().find(|(of, _)| *of == language).unwrap_or(&words[0]).1
 }
 
 /// "record_and_translate 2026-12-28 16:20:05": each question that was answered, and when.
@@ -121,7 +128,24 @@ async fn begin(app: &AppHandle, start: Start) {
         eprintln!("[echoledger] a call everybody said yes to did not start: {why}");
     }
     // The start is through, so nothing else has the yes.
-    held().start_ended(Arc::try_unwrap(yes).ok(), why);
+    let failed = {
+        let mut held = held();
+        held.start_ended(Arc::try_unwrap(yes).ok(), why);
+        held.why().is_some()
+    };
+    // The window was closed meanwhile: it comes back with the reason, or the call would go on unrecorded and nobody would know.
+    if failed && !crate::overlay::call::stands() {
+        crate::overlay::call::ask_for_it();
+    }
+}
+
+/// What a start answers to a window of the app that asked for it: one that waits for its yes is no error there, as the call
+/// window came with the question.
+pub fn asked(started: AppResult<()>) -> AppResult<()> {
+    match started {
+        Err(AppError::WaitsForYes) => Ok(()),
+        started => started,
+    }
 }
 
 /// A recording is over, whatever ended it.
@@ -143,12 +167,27 @@ pub fn window_closed() {
 
 /// Somebody signed out: nothing of their call stays.
 pub fn forget() {
-    *held() = Held::default();
+    held().forget();
 }
 
-/// Whether the recording went because somebody said no: the call window says so, so nothing else does.
-pub fn stopped(recording: &str) -> bool {
-    held().stopped(recording)
+/// Whether somebody said no to `recording`, so it goes also when it is over already.
+pub fn goes(recording: &str) -> bool {
+    held().goes(recording)
+}
+
+/// [`goes`], asked once where it is decided what becomes of a recording that is over. A no after it finds nothing to delete.
+pub fn decided(recording: &str) -> bool {
+    held().decided(recording)
+}
+
+/// What is said outside the call window when `recording` was stopped and deleted. None: somebody said no, and the window says it.
+/// `by_rule`: the words for a recording that no answer of a person stopped, but a rule.
+pub fn deleted_notice(recording: &str, by_rule: &'static str) -> Option<&'static str> {
+    let mut held = held();
+    if held.must_tell(recording) {
+        return Some(in_language(&DELETED, &crate::words::language()));
+    }
+    (!held.stopped(recording)).then_some(by_rule)
 }
 
 /// Whether `message` is only that a start waits: the window that came with the question says it.
@@ -181,6 +220,8 @@ pub struct ShownStep {
     pub refused: bool,
     /// It was recorded for a while, and that recording is deleted: "nothing was heard" would not be true.
     pub stopped: bool,
+    /// The start after the yes is under way: only a no counts now.
+    pub starting: bool,
     /// Why the start after the yes did not begin, in the app's English words.
     pub why: Option<String>,
 }
@@ -200,13 +241,14 @@ pub struct ShownGiven {
 
 impl Shown {
     fn of(held: &mut Held) -> Self {
-        let (stopped, why) = (held.after_a_stop(), held.why().map(str::to_owned));
+        let (stopped, starting, why) = (held.after_a_stop(), held.starting(), held.why().map(str::to_owned));
         let given = held.given().map(|given| ShownGiven { kind: given.kind, pressed_at: given.pressed_at });
         let step = held.step().map(|step| ShownStep {
             kind: step.kind(),
             answers: step.answers().iter().map(|(question, at)| ShownAnswer { question: *question, yes: at.is_some() }).collect(),
             refused: step.refused(),
             stopped,
+            starting,
             why,
         });
         Self { step, given }
@@ -319,10 +361,11 @@ mod tests {
         assert_eq!(json(&mut held), serde_json::json!({ "step": null, "given": null }));
         held.ask("zoom", Kind::Recording, true, false, NO_WANTS);
         let step = |yes: bool, refused: bool, stopped: bool, why: Option<&str>| {
-            serde_json::json!({ "step": { "kind": "recording", "answers": [{ "question": "record_and_translate", "yes": yes }], "refused": refused, "stopped": stopped, "why": why }, "given": null })
+            serde_json::json!({ "step": { "kind": "recording", "answers": [{ "question": "record_and_translate", "yes": yes }], "refused": refused, "stopped": stopped, "starting": false, "why": why }, "given": null })
         };
         assert_eq!(json(&mut held), step(false, false, false, None));
         let start = held.yes(Question::RecordAndTranslate, 7).unwrap();
+        assert_eq!(json(&mut held)["step"]["starting"], true, "pressed, and nothing has begun yet");
         held.start_ended(Some(start.yes), Some("no microphone".into()));
         assert_eq!(json(&mut held), step(true, false, false, Some("no microphone")));
         let start = held.yes(Question::RecordAndTranslate, 8).unwrap();
@@ -344,17 +387,33 @@ mod tests {
     #[test]
     fn a_recording_keeps_what_was_pressed_and_when_in_words_that_fit() {
         let words: serde_json::Value = serde_json::from_str(include_str!("../../../../tokens/words/call.json")).unwrap();
-        for (language, text) in MARK {
-            assert_eq!(words["words"]["yes.mark"][language], text, "{language}");
-            assert_eq!(mark(language), text);
-            assert!(text.chars().count() <= 40, "{language}: a mark keeps 40 letters");
+        for (key, ours) in [("yes.mark", MARK), ("yes.stopped.recording", DELETED)] {
+            for (language, text) in ours {
+                assert_eq!(words["words"][key][language], text, "{language}");
+                assert_eq!(in_language(&ours, language), text);
+            }
+            assert_eq!(in_language(&ours, "fr"), ours[0].1);
         }
-        assert_eq!(mark("fr"), MARK[0].1);
+        assert!(MARK.iter().all(|(_, text)| text.chars().count() <= 40), "a mark keeps 40 letters");
         let at = Local.with_ymd_and_hms(2026, 12, 28, 16, 20, 5).unwrap().timestamp_millis() as u64;
         assert_eq!(pressed(&[(Question::RecordAndTranslate, at)]), "record_and_translate 2026-12-28 16:20:05");
         let two = pressed(&[(Question::Record, at), (Question::Translate, at + 3_000)]);
         assert_eq!(two, "record 2026-12-28 16:20:05, translate 2026-12-28 16:20:08");
         assert!(two.chars().count() <= 200);
+    }
+
+    #[test]
+    fn a_window_that_asks_for_a_call_gets_no_error_while_it_waits() {
+        assert!(asked(Err(AppError::WaitsForYes)).is_ok());
+        assert!(matches!(asked(Err(AppError::NotPaired)), Err(AppError::NotPaired)), "a refusal stays one");
+        // Every command that starts a call goes through it.
+        let commands = include_str!("../commands.rs");
+        for start in ["toggle_captions(&app)", "start_call_recording(&app, ", "record_now(&app)", "record_into(&app, "] {
+            let at = commands.find(&format!("crate::actions::{start}")).unwrap_or_else(|| panic!("{start}"));
+            let line = commands[..at].rfind('\n').unwrap();
+            assert!(commands[line..at].contains("crate::said_yes::gate::asked(crate::start_log::by("), "{start}");
+            assert_eq!(commands.matches(&format!("crate::actions::{start}")).count(), 1, "{start}");
+        }
     }
 
     #[test]

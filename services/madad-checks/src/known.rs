@@ -1,5 +1,6 @@
 //! What the checks know at this moment. The rules read it; only `Checks` changes it.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use madad_core::text::tokens;
@@ -27,6 +28,8 @@ pub(crate) struct Known {
     /// The topics that came up in this call, with their own ids (`c-1`).
     new_topics: Vec<Topic>,
     new_named: TopicWords,
+    /// Those that turned out to be topics of the file: their own id, and the one in the file.
+    of_file: BTreeMap<String, String>,
     /// What was agreed in this call, the newest last. For the lines after it, it wins over the pack.
     deals: Vec<CallDeal>,
     /// In the order of speech.
@@ -58,6 +61,10 @@ impl Known {
         }
         (self.call, self.wall_at_ms) = (Some(call.clone()), at_ms);
         is_other
+    }
+
+    pub fn not_before(&mut self, at_ms: u64) {
+        self.since_ms = self.since_ms.max(at_ms);
     }
 
     /// Both sides with what is known of their country and time zone, and the time of day (`wall` at `wall_at_ms`).
@@ -116,15 +123,20 @@ impl Known {
         at
     }
 
-    /// The oldest lines go when all together take more than their room, and some more of them, so that this happens rarely. The
+    /// About the memory of all lines together.
+    pub fn bytes(&self) -> usize {
+        self.lines.iter().map(|seen| seen.bytes).sum()
+    }
+
+    /// The oldest lines go when all together take more than `room`, and some more of them, so that this happens rarely. The
     /// answer: their ids.
-    pub fn forget_oldest(&mut self) -> Vec<String> {
-        let mut held: usize = self.lines.iter().map(|seen| seen.bytes).sum();
-        if held <= ROOM {
+    pub fn forget_oldest(&mut self, room: usize) -> Vec<String> {
+        let mut held = self.bytes();
+        if held <= room {
             return Vec::new();
         }
         let goes = |seen: &&Seen| {
-            let is_too_much = held > ROOM / 10 * 9;
+            let is_too_much = held > room / 10 * 9;
             held -= seen.bytes;
             is_too_much
         };
@@ -135,6 +147,38 @@ impl Known {
     }
 
     // ---- the topics
+
+    /// The pack of the open file. What came up in this call before it was there may be a topic of the file: then it is that one,
+    /// also in what was agreed and in the answers of the first look.
+    pub fn take_pack(&mut self, pack: Pack) {
+        self.pack = Some(pack);
+        self.new_named = TopicWords::default();
+        for topic in std::mem::take(&mut self.new_topics) {
+            let Some((lang, name)) = topic.names_as_written.first_key_value() else { continue };
+            if let Some(known) = self.topic_called(name, lang) {
+                self.of_file.insert(topic.id, known);
+            } else {
+                self.new_named.put(name, self.new_topics.len());
+                self.new_topics.push(topic);
+            }
+        }
+        for deal in &mut self.deals {
+            if let Some(known) = self.of_file.get(&deal.topic) {
+                deal.topic.clone_from(known);
+            }
+        }
+        for seen in &mut self.lines {
+            if let Looked::Answer(answer) = &mut seen.look {
+                answer.rename(&self.of_file);
+            }
+        }
+    }
+
+    /// The id of the topic with this name.
+    fn topic_called(&self, name: &str, lang: &str) -> Option<String> {
+        let words = tokens(name, lang);
+        self.find(&words, lang).into_iter().find(|named| named.words == (0..words.len())).map(|named| named.topic.id.clone())
+    }
 
     pub fn topics_of_file(&self) -> &[Topic] {
         self.pack.as_ref().map(|pack| pack.topics.as_slice()).unwrap_or_default()
@@ -191,9 +235,8 @@ impl Known {
     /// Its id. One with the name of a known topic is that topic, one whose name cannot be trusted is none.
     fn take_topic(&mut self, new: &NewTopic, lang: &str, count: &mut u32) -> Option<String> {
         let name = new.name.as_deref()?;
-        let words = tokens(name, lang);
-        if let Some(known) = self.find(&words, lang).into_iter().find(|named| named.words == (0..words.len())) {
-            return Some(known.topic.id.clone());
+        if let Some(known) = self.topic_called(name, lang) {
+            return Some(known);
         }
         *count += 1;
         let id = format!("c-{count}");
@@ -204,7 +247,12 @@ impl Known {
 
     /// The deal of this call as it stands now: every topic both sides said yes to. The answer: the topics with another deal than
     /// before.
-    pub fn take_deals(&mut self, deals: Vec<(String, Deal)>) -> Vec<String> {
+    pub fn take_deals(&mut self, mut deals: Vec<(String, Deal)>) -> Vec<String> {
+        for (topic, _) in &mut deals {
+            if let Some(known) = self.of_file.get(topic) {
+                topic.clone_from(known);
+            }
+        }
         let after_ms = self.lines.last().map_or(0, |seen| seen.line.start_ms);
         let mut topics: Vec<String> = deals.iter().map(|(topic, _)| topic.clone()).chain(self.deals.iter().map(|known| known.topic.clone())).collect();
         topics.sort_unstable();

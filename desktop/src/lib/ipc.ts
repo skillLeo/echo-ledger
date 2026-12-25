@@ -28,6 +28,8 @@ export interface TranscribeEstimate {
 export type AfterCall = "ask" | "always_transcribe" | "always_audio";
 /** "When to ask" under Ask me (the call choice): after the call (the card) or at the start (the banner by the pill). */
 export type AskWhen = "after" | "start";
+/** "Open the call window" (md_window): for which calls it stays once the recording has begun. */
+export type CallWindowOpens = "always" | "with_file" | "never";
 /** "After each call" as Settings shows it: `off` is Don't record calls (autoMode off; afterCall is kept under it). */
 export type AfterEachCall = "ask" | "always_transcribe" | "always_audio" | "off";
 /** The three choices of the card and the pill's menu (`delete` is "Stop and delete" on the pill). */
@@ -631,6 +633,7 @@ export interface Settings {
   afterCall: AfterCall;
   afterCallNotice: boolean;
   askWhen: AskWhen; // "When to ask" under Ask me
+  callWindowOpens: CallWindowOpens; // "Open the call window" (md_window)
   cardHintSeen: boolean; // the card's first-time line was shown
   cardStreak: CardStreak | null; // the same card choice in a row
   alwaysOffered: boolean; // "Always do this?" was offered (once)
@@ -854,6 +857,7 @@ export interface SettingsPatch {
   overlayCorner?: Corner;
   afterCall?: AfterCall;
   askWhen?: AskWhen;
+  callWindowOpens?: CallWindowOpens;
   skipCallsShorterThanS?: number;
   askUnknownApps?: boolean;
   siteRules?: SiteRule[];
@@ -2402,8 +2406,9 @@ export interface AskPayload {
 }
 
 export interface NavigatePayload {
-  /** "coach": the assistant's page (the menus' Call Assistant and Practice an Interview…, section "practice"). */
-  view: "library" | "record" | "settings" | "coach";
+  /** "coach": the assistant's page (the menus' Call Assistant and Practice an Interview…, section "practice"). "project": the page of the
+   *  person or project `section`. */
+  view: "library" | "record" | "settings" | "coach" | "project";
   pendingId: string | null;
   rename: boolean;
   /** A recording to open (an OS notification was clicked, B18). */
@@ -2608,6 +2613,8 @@ export interface CallYes {
     refused: boolean;
     /** A recording ran and was deleted because of the no. */
     stopped: boolean;
+    /** The start after the yes is under way: only "no" counts now. */
+    starting: boolean;
     /** Why the start after the yes did not begin, in the core's English words. */
     why: string | null;
   } | null;
@@ -3159,7 +3166,7 @@ export const api = {
   myVoice: (id: string, recording: string, voice: string | null, usd: number) => invoke<unknown>("old_calls_voice", { id, recording, voice, usd }),
   answerFact: (fact: string, answer: "right" | "fix" | "not_important", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
   answerTopic: (topic: string, fact: string | null) => invoke<unknown>("topic_answer", { topic, fact }),
-  /** The native picker for PDF, Word, text and Markdown files; empty when cancelled. */
+  /** The native picker for PDF, Word, Excel, text and Markdown files and photos; empty when cancelled. */
   pickClientFiles: () => invoke<string[]>("client_files_pick"),
   uploadClientFile: (id: string, path: string) => invoke<{ data: ClientFile }>("client_file_upload", { id, path }),
   addClientInstructions: (id: string, text: string, name: string | null = null) => invoke<{ data: ClientFile }>("client_instructions_add", { id, name, text }),
@@ -3606,6 +3613,12 @@ export const api = {
   madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
   /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
   madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
+  /** "Open the full file": the main window comes to the front with that person or project. */
+  madadOpenFile: (file: string) => invoke<void>("madad_open_file", { file }),
+  /** Which voices of the call that runs are switched off: recorded, and neither written nor checked. With a `voice` that one goes off or on first. */
+  madadVoice: (voice: "me" | "them" | null, off: boolean) => invoke<{ me: boolean; them: boolean }>("madad_voice", { voice, off }),
+  /** The captions of the call that runs, on or off. The recording goes on either way. */
+  madadCaptions: (on: boolean) => invoke<void>("madad_captions", { on }),
   /** The person's own files, by name only. */
   madadPeople: () => invoke<{ id: string; name: string; kind: string | null }[]>("madad_people"),
   /** "Add new" in that list. `validation_failed`: there is one with this name already. */

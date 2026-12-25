@@ -15,8 +15,16 @@ fn the_second_set_too() {
     ask(include_str!("blind2.json"));
 }
 
+/// Once as it is today, when nobody says what a line did with its value, and once where every value is known to be an offer.
 fn ask(questions: &str) {
-    let file: J = serde_json::from_str(include_str!("questions.json")).unwrap();
+    let mut file: J = serde_json::from_str(include_str!("questions.json")).unwrap();
+    let today = one_way(questions, &file);
+    file["pack"]["topics"].as_array_mut().unwrap().iter_mut().filter(|t| t["last"].is_object()).for_each(|t| t["last"]["status"] = "offered".into());
+    file["calls"]["busy"]["said"].as_array_mut().unwrap().iter_mut().for_each(|s| s["act"] = "offer".into());
+    assert!(one_way(questions, &file) >= today);
+}
+
+fn one_way(questions: &str, file: &J) -> usize {
     let blind: Vec<J> = serde_json::from_str(questions).unwrap();
     let pack = Pack::read(file["pack"].clone()).unwrap();
     let today = file["today"].as_str().unwrap();
@@ -41,4 +49,5 @@ fn ask(questions: &str) {
     }
     println!("{} questions: {right} right, {} missed, {} wrong\n-- missed\n{}\n-- wrong\n{}", blind.len(), missed.len(), wrong.len(), missed.join("\n"), wrong.join("\n"));
     assert!(wrong.is_empty());
+    right
 }

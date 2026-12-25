@@ -212,22 +212,36 @@ describe('a run nobody got a transcript from', function () {
             ->and(countedRows($run)->map(fn (UsageLedgerEntry $r): array => [$r->report_id, $r->billed_ms, $r->duration_ms])->all())->toBe([["final/{$run->id}/job_1", 0, 60_000]]);
     });
 
-    it('keeps the cost of a comparison run that is started again while its engine still has it', function (TranscriptStatus $status, array $booked) {
+    it('leaves a comparison run alone that is started again while its engine still has it, so that it is paid once', function () {
         $transcript = countedFinal($this, 'soniox');
         app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
         $session = $transcript->captureSession;
         $run = app(EngineComparison::class)->start($session, [SttProviderKey::Soniox], 'en')[0];
-        $run->update(['status' => $status, 'provider_job_id' => 'job_1', 'submitted_at' => now()]);
+        $run->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job_1', 'submitted_at' => now()]);
 
-        app(EngineComparison::class)->start($session, [SttProviderKey::Soniox], 'en');
+        // Its own answer will book it. A second run would be a second payment for one result.
+        expect(app(EngineComparison::class)->start($session, [SttProviderKey::Soniox], 'en'))->toBe([])
+            ->and($session->trials()->sole()->only(['id', 'status', 'provider_job_id']))->toBe(['id' => $run->id, 'status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job_1'])
+            ->and(countedRows($run))->toHaveCount(0);
+
+        app(UsageLedger::class)->recordFinal($run->refresh(), new NormalizedTranscript('x', []));
+
+        expect(countedRows($run)->map(fn (UsageLedgerEntry $r): array => [$r->report_id, $r->duration_ms])->all())->toBe([["final/{$run->id}/job_1", 60_000]]);
+    });
+
+    it('books nothing for a comparison run that never began and is started again', function () {
+        $transcript = countedFinal($this, 'soniox');
+        app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
+        $session = $transcript->captureSession;
+        $run = app(EngineComparison::class)->start($session, [SttProviderKey::Soniox], 'en')[0];
+
+        $again = app(EngineComparison::class)->start($session, [SttProviderKey::Soniox], 'en');
 
         expect(Transcript::query()->find($run->id))->toBeNull()
-            ->and(countedRows($run)->map(fn (UsageLedgerEntry $r): array => [$r->report_id === "final/{$run->id}/job_1", $r->billed_ms, $r->duration_ms])->all())->toBe($booked)
+            ->and($again)->toHaveCount(1)
+            ->and(countedRows($run)->all())->toBe([])
             ->and(($this->used)())->toBe(0.0);
-    })->with([
-        'the engine has it' => [TranscriptStatus::Submitted, [[true, 0, 60_000]]],
-        'it never began' => [TranscriptStatus::Pending, []],
-    ]);
+    });
 
     it('keeps the cost of a run whose recording is erased while an engine that answers later has it', function (string $erase) {
         $transcript = countedFinal($this, 'soniox', sides: true);

@@ -912,8 +912,10 @@ folders are listed above the tabs.
   by itself (**Make again** rewrites it on purpose).
 - **Memory.** Decisions, open questions and changes from every call, dated, each with the call it came from. Hold a
   line to pin or remove it, or **Add** your own.
-- **Files.** Add PDF, Word, text or Markdown files, or **Paste instructions**. They feed the brief and Ask, and stay
-  encrypted on our server.
+- **Files.** Add PDF, Word, Excel (.xlsx), text or Markdown files and photos of papers, or **Paste instructions**. They
+  feed the brief and Ask, and stay encrypted on our server. Hidden rows and sheets of an Excel file are left out. Take a
+  photo straight from above and in good light: what cannot be read for certain is marked **[?]**, never guessed. A voice
+  note is a recording: import it and pick the project. On the computer you can drop it on the project's Files.
 - **Ask.** Ask anything about the project ("When did we agree to launch?"). The answer is short and lists its sources:
   a call and the moment, or a file and the page. Answers can be in English or Roman Urdu.
 - **Rate or report an answer.** Under each answer, tap the thumbs up or thumbs down to say whether it helped (tap it

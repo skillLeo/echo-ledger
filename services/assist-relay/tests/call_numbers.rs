@@ -161,7 +161,7 @@ fn is_taken(part: &Value) {
 async fn everything_that_left_is_in_the_numbers_and_so_is_who_was_right() {
     let relay = relay();
     relay.stage.does("mai-2.5", says(300, SIX));
-    relay.stage.does("gpt-transcribe", says(1_300, SIX));
+    relay.stage.does("groq-whisper", says(1_300, SIX));
     let mut app = App::new(&relay, AGAIN).await;
     app.line(FOUR, "en", "").await;
     app.pass(8_000).await;
@@ -185,7 +185,7 @@ async fn everything_that_left_is_in_the_numbers_and_so_is_who_was_right() {
     let told = |engine, job| ["right", "wrong"].map(|name| of(&parts, engine, job, name));
     assert_eq!(told("soniox-rt-v6", "ear1"), [0, 1]);
     assert_eq!(told("mai-2.5", "ear2"), [1, 0]);
-    assert_eq!(told("gpt-transcribe", "again"), [1, 0]);
+    assert_eq!(told("groq-whisper", "again"), [1, 0]);
     let asked = |engine, job| of(&parts, engine, job, "asked");
     assert!(asked("mai-2.5", "ear2") >= 1);
     assert_eq!(
@@ -194,7 +194,7 @@ async fn everything_that_left_is_in_the_numbers_and_so_is_who_was_right() {
         "both heard the same line"
     );
     let speed =
-        ["within_1200", "within_2500"].map(|name| of(&parts, "gpt-transcribe", "again", name));
+        ["within_1200", "within_2500"].map(|name| of(&parts, "groq-whisper", "again", name));
     assert_eq!(speed, [0, 1]);
 
     let left = relay.stage.asked();
@@ -210,7 +210,7 @@ async fn a_judge_and_what_ends_in_a_question_are_counted_too() {
     let relay = relay();
     relay.stage.does("mai-2.5", says(300, SIX));
     let other = "We can deliver 80 pieces in March.";
-    relay.stage.does("gpt-transcribe", says(300, other));
+    relay.stage.does("groq-whisper", says(300, other));
     relay.stage.judge_says(200, stage::Says::CannotTell);
     let mut app = App::new(&relay, AGAIN).await;
     app.line(FOUR, "en", "").await;
@@ -270,7 +270,7 @@ async fn why_there_was_no_answer_is_counted_by_its_name() {
     ] {
         let relay = relay();
         relay.stage.does("mai-2.5", fails(100, error));
-        relay.stage.does("gpt-transcribe", says(300, FOUR));
+        relay.stage.does("groq-whisper", says(300, FOUR));
         let mut app = App::new(&relay, EAR2).await;
         app.line(FOUR, "en", "").await;
         app.pass(3_000).await;
@@ -287,7 +287,7 @@ async fn why_there_was_no_answer_is_counted_by_its_name() {
         );
         assert_eq!(mai("asked"), 0, "{name}: who heard nothing is not asked");
         assert_eq!(
-            of(&parts, "gpt-transcribe", "ear2", "within_1200"),
+            of(&parts, "groq-whisper", "ear2", "within_1200"),
             1,
             "{name}"
         );

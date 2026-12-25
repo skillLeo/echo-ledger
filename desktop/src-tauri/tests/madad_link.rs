@@ -248,6 +248,8 @@ struct App {
     asked: Mutex<Vec<String>>,
     people: Mutex<Vec<Person>>,
     sinks: Mutex<[Option<CheckSink>; 2]>,
+    /// The sides whose place in the live captions is silence.
+    quiet: Mutex<[bool; 2]>,
     /// What the live engine was told, call by call.
     translated: Mutex<Vec<Option<String>>>,
     /// Everything this module did to the app.
@@ -265,6 +267,7 @@ impl App {
             asked: Mutex::default(),
             people: Mutex::default(),
             sinks: Mutex::default(),
+            quiet: Mutex::default(),
             translated: Mutex::default(),
             touched: AtomicU64::new(0),
             heard: relay.lines.clone(),
@@ -330,6 +333,12 @@ impl Here for App {
         self.touched.fetch_add(1, Ordering::SeqCst);
         if lock(&self.recording).as_deref() == Some(recording) {
             lock(&self.sinks)[side.index()] = sink;
+        }
+    }
+
+    fn quiet(&self, recording: &str, side: Channel, quiet: bool) {
+        if lock(&self.recording).as_deref() == Some(recording) {
+            lock(&self.quiet)[side.index()] = quiet;
         }
     }
 
@@ -1116,7 +1125,8 @@ async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
     let links = calls.links();
     let give = |link: &mut Box<dyn Link>, call: &str, moment: &str| link.give(Now { steady_ms: 0, rec_ms: 500 }, &state(call, moment, "on"));
     // Muted before there is any link.
-    calls.mute(Channel::Mic, true);
+    assert!(calls.mute(Channel::Mic, true));
+    assert_eq!((calls.muted(), *lock(&app.quiet)), ([true, false], [true, false]), "the live captions do not get it either");
     let mut first = links(&"c_1".into());
     assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (false, true));
     until("the first", || give(&mut first, "c_1", "live") && !relay.line().messages.is_empty()).await;
@@ -1130,6 +1140,7 @@ async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
     calls.mute(Channel::Mic, false);
     assert!(app.hears(Channel::Mic));
     calls.mute(Channel::System, true);
+    assert_eq!((calls.muted(), *lock(&app.quiet)), ([false, true], [false, true]));
     // The next link comes while the recording is paused: no sound goes, though pieces lie there.
     let mut third = links(&"c_3".into());
     assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (true, false));
@@ -1141,6 +1152,10 @@ async fn a_second_link_for_the_same_recording_keeps_a_muted_side_and_a_pause() {
     *lock(&app.recording) = Some("rec-2".into());
     let _fourth = links(&"c_4".into());
     assert_eq!((app.hears(Channel::Mic), app.hears(Channel::System)), (true, true));
+    assert_eq!(calls.muted(), [false, false]);
+    // Without a recording there is nothing to mute, and whoever pressed hears that.
+    *lock(&app.recording) = None;
+    assert!(!calls.mute(Channel::Mic, true) && calls.muted() == [false, false]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1182,6 +1197,7 @@ fn told(orders: &door::Orders) -> Vec<Value> {
                 FromRelay::Is(There::On) => json!("on"),
                 FromRelay::Is(There::Away) => json!("away"),
                 FromRelay::Is(There::New) => json!("new"),
+                FromRelay::Is(There::UsedUp) => json!("used_up"),
                 FromRelay::Result(text) => serde_json::from_str(&text).unwrap(),
                 FromRelay::Whole => json!("whole"),
             })

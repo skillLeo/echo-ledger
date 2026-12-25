@@ -106,7 +106,7 @@ return [
 - `flag` is one name or a list; for the try with the flag off, all of them are off. An app that has to know why may answer
   `403` with the code `turned_off` there: its case says `'off' => 403`.
 - A relay address that names nothing, is sent nothing and answers nothing of a person says `'nobodys' => true` in place of
-  `flag` and `mixes`.
+  `flag` and `mixes`, and stands on the short list `MADAD_NOBODYS` in MadadRoutesTest: whoever adds one reads its answer first.
 - A relay address that is sent a list of things and answers for each says in which list of its answer the refused ones stand,
   as `'refused_in' => 'stop'`. The test then looks there for every id of the `mixes`, and for the owner's own while the flag is
   off, in place of a 404; the owner's own must not be there otherwise.

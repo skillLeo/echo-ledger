@@ -58,6 +58,7 @@ for (const lang of ["en", "ar", "ur"]) {
   SHOTS.push([`24-old-dearer-${lang}-dark`, at("dearer", "dark"), 1440, 900, [["press", read]]], [`24-old-going-${lang}-light`, at("going", "light"), 1440, 900]);
   SHOTS.push([`24-old-stopped-${lang}-dark`, at("going", "dark"), 1440, 900, [["press", stop]]], [`24-old-failed-${lang}-dark`, at("failed", "dark"), 1440, 900]);
   SHOTS.push([`24-old-little-${lang}-dark`, at("little", "dark"), 1440, 900], [`24-old-held-${lang}-light`, at("held", "light"), 1440, 900]);
+  SHOTS.push([`24-old-again-${lang}-dark`, at("again", "dark"), 1440, 900], [`24-old-again-${lang}-light-900`, at("again", "light"), 900, 700]);
 }
 for (const state of ["loading", "failed", "offline"]) SHOTS.push([`22-${state}-en-dark`, `page=list&state=${state}`, 1440, 900]);
 

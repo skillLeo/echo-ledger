@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Madad contract 1.7.0",
+  "title": "Madad contract 1.9.0",
   "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
   "$ref": "#/$defs/envelope",
   "allOf": [
@@ -541,10 +541,20 @@
               "private": {"const": true},
               "vars": {
                 "required": ["op", "now"],
-                "properties": {"op": {"enum": ["at_least", "at_most", "never"]}, "limit": {"$ref": "#/$defs/value"}, "now": {"$ref": "#/$defs/value"}},
-                "if": {"properties": {"op": {"const": "never"}}},
-                "then": {"properties": {"limit": false}},
-                "else": {"required": ["limit"]}
+                "properties": {
+                  "op": {"enum": ["at_least", "at_most", "never"]},
+                  "limit": {"$ref": "#/$defs/value"},
+                  "now": {"$ref": "#/$defs/value"},
+                  "agreed": {"$ref": "#/$defs/value"},
+                  "difference": {"$ref": "#/$defs/value"},
+                  "agreed_for": {"$ref": "#/$defs/topics"},
+                  "now_for": {"$ref": "#/$defs/topics"},
+                  "before": {"$ref": "#/$defs/value"}
+                },
+                "allOf": [
+                  {"if": {"properties": {"op": {"const": "never"}}}, "then": {"properties": {"limit": false}}, "else": {"required": ["limit"]}},
+                  {"if": {"required": ["agreed"]}, "then": {"properties": {"before": false}}}
+                ]
               }
             }
           }
@@ -744,6 +754,7 @@
         "state": {"enum": ["before", "live", "paused", "after", "ended"]},
         "captions": {"enum": ["on", "reconnecting", "off"]},
         "checks": {"enum": ["on", "paused", "off"]},
+        "checks_why": {"description": "Only beside paused. used_up: this call has had as many as it may, until they are on again.", "enum": ["used_up"]},
         "sentences": {"description": "off: nobody can write a sentence now. Missing means on.", "enum": ["on", "off"]},
         "sentences_why": {"description": "Only beside off. used_up: this call has had as many as it may, until it ends.", "enum": ["used_up"]},
         "looks": {"description": "off: no model looks at the lines now, and only the plainest prices are compared. Missing means on.", "enum": ["on", "off"]},
@@ -766,8 +777,10 @@
         "message_key": {"$ref": "#/$defs/id"},
         "vars": {"type": "object", "additionalProperties": true}
       },
-      "if": {"properties": {"sentences": {"const": "off"}}, "required": ["sentences"]},
-      "else": {"properties": {"sentences_why": false}}
+      "allOf": [
+        {"if": {"properties": {"sentences": {"const": "off"}}, "required": ["sentences"]}, "else": {"properties": {"sentences_why": false}}},
+        {"if": {"properties": {"checks": {"const": "paused"}}, "required": ["checks"]}, "else": {"properties": {"checks_why": false}}}
+      ]
     },
     "level": {"enum": ["captions", "needed", "every_line"]},
     "call.snapshot": {

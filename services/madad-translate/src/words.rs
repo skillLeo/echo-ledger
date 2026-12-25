@@ -20,6 +20,8 @@ pub(crate) enum Level {
     Weak,
     /// A partner that asks for none itself.
     Maybe,
+    /// The same, and enough for the first step too.
+    Likely,
     /// Asks for its partner in the other text.
     Sure,
 }
@@ -93,12 +95,63 @@ pub(crate) struct Words {
     question: [HashSet<String>; 4],
     /// Words the reader folds into another word: kept apart here.
     apart: [HashSet<String>; 4],
-    /// Arabic "ما" is "not" and also "what".
-    pub ma: HashSet<String>,
-    pub ma_own: HashSet<String>,
-    what: [HashSet<String>; 4],
+    ma: Ma,
+    /// A yes of its own at the beginning of an answer: "Sure, let me look".
+    first: [Table; 4],
+    /// For the first step only: "works for us", "we'll confirm it" binds as "we agree" does.
+    pub suits: [Table; 4],
+    /// "Want to", "let us", "must": what is agreed then is not agreed yet.
+    pub wish: [Table; 4],
+    /// "بس" is "only" and "but": one of the two must be in the answer.
+    pub just: [Table; 4],
+    pub or_but: [Table; 4],
+    /// What is dear when nobody said it: money, a signature. With the parts of words that are enough in the line.
+    dear: Vec<(Group, [HashSet<String>; 4])>,
     joined: Joined,
 }
+
+/// Arabic "ما" is "not" and also "what".
+struct Ma {
+    words: HashSet<String>,
+    /// Those that can say "it is not" with a "هو" behind them: "مما هو" is "than it is".
+    before_he: HashSet<String>,
+    /// "ما هو" in two words, and in one.
+    he: HashSet<String>,
+    in_one: HashSet<String>,
+    /// What "ما هو" asks for when it stands in front of it.
+    asked: HashSet<String>,
+    /// Words for "what", "all", "how" in every language: a kind that stands in both texts says nothing about a "ما".
+    kinds: Vec<[HashSet<String>; 4]>,
+}
+
+impl Ma {
+    fn load(d: &J, one: impl Fn(&J, Lang) -> HashSet<String>) -> Self {
+        let words = |name: &str| one(&d[name], Lang::Ar);
+        let kinds = list_of(&d["kinds"]).map(|kind| LANGS.map(|lang| one(&kind[lang.tag()], lang))).collect();
+        Self { words: words("ma"), before_he: words("before_he"), he: words("he"), in_one: words("in_one"), asked: words("asked"), kinds }
+    }
+
+    /// How many words "ما هو" or "ماهي" are here.
+    fn len(&self, toks: &[Token], i: usize) -> Option<usize> {
+        if self.in_one.contains(&toks[i].word) {
+            return Some(1);
+        }
+        (self.before_he.contains(&toks[i].word) && toks.get(i + 1).is_some_and(|t| self.he.contains(&t.word))).then_some(2)
+    }
+
+    /// "ما هو" in front of another word: with a word that says how something is it is "it is not ...", in front of "the
+    /// price" or "سعركم" it is "what is ...". `None`: nothing stands behind it, or it is something else.
+    fn he(&self, toks: &[Token], i: usize) -> Option<(usize, Level)> {
+        let len = self.len(toks, i)?;
+        let next = toks.get(i + len).filter(|t| !t.gap.contains(|c: char| !c.is_whitespace()))?;
+        let whose = || ["كم", "ك", "ها", "ه", "هم", "نا", "ي"].iter().filter_map(|end| next.word.strip_suffix(*end)).any(|word| self.asked.contains(word));
+        let asks = next.word.starts_with("ال") || self.asked.contains(&next.word) || whose();
+        Some(if asks { (len, Level::Other) } else { (len + 1, Level::Sure) })
+    }
+}
+
+/// A "ما" that is a "what".
+const WHAT: &str = "=what";
 
 pub(crate) static WORDS: LazyLock<Words> = LazyLock::new(Words::load);
 
@@ -152,8 +205,11 @@ impl Table {
         let (mut out, mut i) = (Vec::new(), 0);
         while i < toks.len() {
             let word = &toks[i].word;
-            let found = self.at(toks, i, word).or_else(|| if lang == Lang::Ar { self.arabic(toks, i, word) } else { None }).or_else(|| self.of_two(toks, i, lang));
+            let he = |i: usize| if self.denies && lang == Lang::Ar { WORDS.ma.he(toks, i) } else { None };
+            let found = he(i).or_else(|| self.at(toks, i, word)).or_else(|| if lang == Lang::Ar { self.arabic(toks, i, word) } else { None }).or_else(|| self.of_two(toks, i, lang));
             match found {
+                // "هو ما" (it is what) ends where "ما هو راضي" (he is not happy) begins
+                Some((len, Level::Other)) if len > 1 && he(i + len - 1).is_some_and(|(_, level)| level == Level::Sure) => i += len - 1,
                 Some((len, level)) => {
                     out.push(Hit { at: i, len, level });
                     i += len;
@@ -164,11 +220,11 @@ impl Table {
         out
     }
 
-    /// One of the two words that were written as one. The "not" itself stands as a whole in its own table, and [`Self::arabic`]
-    /// has already looked behind an "and" in front of them.
+    /// One of the two words that were written as one, also behind an "and". The "not" itself stands as a whole in its own table.
     fn of_two(&self, toks: &[Token], i: usize, lang: Lang) -> Option<(usize, Level)> {
         let (word, two) = (toks[i].word.as_str(), &WORDS.joined.two[lang as usize]);
-        let [first, then] = two.get(word)?;
+        let after_and = || arabic_prefixes(word).iter().filter(|(prefix, _)| matches!(*prefix, "و" | "ف")).find_map(|(_, rest)| two.get(rest.as_str()));
+        let [first, then] = two.get(word).or_else(|| if lang == Lang::Ar { after_and() } else { None })?;
         // A longer phrase would need the word after `first`, and that is `then`.
         self.at(toks, i, first).filter(|(len, _)| *len == 1).or_else(|| self.at(toks, i, then))
     }
@@ -224,9 +280,7 @@ impl Words {
                 for (name, level) in levels {
                     for key in keys(&words[*name], lang) {
                         let latin = key.first().is_some_and(|w| w.is_ascii());
-                        // Word by word, but "ما هو جاهز" (it is not ready) as a whole, because "ما هو" alone is "what is".
-                        let longer = || rows.iter().any(|(other, level)| *level == Level::Other && key.len() > 2 && key[..2] == other[..]);
-                        if (!mixed || latin) && (!single || *level == Level::Other || key.len() == 1 || longer()) {
+                        if (!mixed || latin) && (!single || *level == Level::Other || *name == "wide" || key.len() == 1) {
                             rows.push((key, *level));
                         }
                     }
@@ -238,7 +292,7 @@ impl Words {
             }
             Table::new(rows, denies)
         };
-        let all = [("other", Level::Other), ("sure", Level::Sure), ("maybe", Level::Maybe), ("weak", Level::Weak), ("near", Level::Near)];
+        let all = [("other", Level::Other), ("sure", Level::Sure), ("likely", Level::Likely), ("maybe", Level::Maybe), ("weak", Level::Weak), ("near", Level::Near)];
         let group = |name: &str, g: &J| Group {
             name: name.to_string().leak(),
             never_added: g["rule"].as_str().is_some_and(|rule| rule.contains("never added")),
@@ -265,17 +319,26 @@ impl Words {
             wide: LANGS.map(|lang| table(&d["groups"]["not"], lang, &wide, true, true)),
             start: one(&d["groups"]["order"]["en"]["start"], Lang::En),
             question: LANGS.map(|lang| one(&d["question"][lang.tag()], lang)),
-            ma: one(&d["what"]["ma"], Lang::Ar),
-            ma_own: one(&d["what"]["own"], Lang::Ar),
-            what: LANGS.map(|lang| one(&d["what"][lang.tag()], lang)),
+            first: LANGS.map(|lang| table(&d["groups"]["yes"], lang, &[("first", Level::Sure), ("first_okay", Level::Maybe)], false, false)),
+            suits: LANGS.map(|lang| table(&d["groups"]["agreed"], lang, &[("suits", Level::Sure)], false, false)),
+            wish: LANGS.map(|lang| table(&d["groups"]["agreed"], lang, &[("wish", Level::Sure)], false, false)),
+            just: LANGS.map(|lang| table(&d["groups"]["only"], lang, &[("just", Level::Sure)], false, false)),
+            or_but: LANGS.map(|lang| table(&d["groups"]["only"], lang, &[("or_but", Level::Sure)], false, false)),
+            dear: ["money", "contract"]
+                .map(|name| (group(name, &d["dear"][name]), LANGS.map(|lang| one(&d["dear"][name][lang.tag()]["part"], lang))))
+                .into(),
+            ma: Ma::load(&d["what"], one),
             joined: Joined::load(&d["joined"], two),
             apart,
         }
     }
 
     pub fn read(&self, text: &str, lang: Lang) -> Text {
-        let toks = read(text, lang, &self.apart[lang as usize]);
+        let mut toks = read(text, lang, &self.apart[lang as usize]);
         let (asks, marked) = self.asks(text, lang, &toks);
+        if lang == Lang::Ar {
+            self.what_is(&mut toks, &marked);
+        }
         Text { lang, toks, asks, marked }
     }
 
@@ -319,11 +382,61 @@ impl Words {
         (out, marked)
     }
 
-    /// How many of the words "ما" in the Arabic text are a "what", told by the other text.
+    /// How many of the words "ما" in the Arabic text are a "what": the other text has more words for "what" or "all" than
+    /// this one has of the same kind.
     pub fn whats(&self, arabic: &Text, other: &Text) -> usize {
-        let there = other.toks.iter().filter(|t| self.what[other.lang as usize].contains(&t.word)).count();
-        let own = arabic.toks.iter().filter(|t| self.ma_own.contains(&t.word)).count();
-        there.saturating_sub(own)
+        let count = |text: &Text, kind: &[HashSet<String>; 4]| {
+            let words = &kind[text.lang as usize];
+            let joined = |t: &Token| text.lang == Lang::Ar && arabic_prefixes(&t.word).iter().any(|(_, rest)| words.contains(rest));
+            text.toks.iter().filter(|t| words.contains(&t.word) || joined(t)).count()
+        };
+        let more: usize = self.ma.kinds.iter().map(|kind| count(other, kind).saturating_sub(count(arabic, kind))).sum();
+        more.saturating_sub(arabic.toks.iter().filter(|t| t.word == WHAT).count())
+    }
+
+    /// "ما هي أوقات الدوام؟" is a "what", whatever stands behind it: at the beginning of a question, or before "the ... of
+    /// the ...". "ما هو جاهز؟" and "العقد ما هو جاهز؟" stay a "not".
+    fn what_is(&self, toks: &mut [Token], marked: &[bool]) {
+        let has_the = |t: Option<&Token>| t.is_some_and(|t| t.word.starts_with("ال"));
+        for i in (0..toks.len()).filter(|i| marked[*i]) {
+            let Some(len) = self.ma.len(toks, i).filter(|_| !self.is_not(toks, i)) else { continue };
+            let is_first = i == 0 || toks[i].gap.contains(|c: char| !c.is_whitespace());
+            if is_first || has_the(toks.get(i + len + 1)) {
+                toks[i].word = WHAT.to_string();
+            }
+        }
+    }
+
+    /// "ما هو جاهز": a phrase of the table that says "it is not ready".
+    fn is_not(&self, toks: &[Token], i: usize) -> bool {
+        let not = self.groups.iter().find(|group| group.name == "not").expect("the words of not");
+        not.tables[Lang::Ar as usize].at(toks, i, &toks[i].word).is_some_and(|(len, level)| len > 1 && level == Level::Sure)
+    }
+
+    /// Whether a text has a word of this list, and (`told`) not only in a question.
+    pub fn holds(&self, lists: &[Table; 4], text: &Text, told: bool) -> bool {
+        lists[text.lang as usize].hits(&text.toks, text.lang).iter().any(|hit| !told || !text.asks[hit.at])
+    }
+
+    /// Whether a text has a yes between two marks, or at one of its ends: "Sure, let me look at it", "God willing, sure".
+    /// An "okay" there is worth less.
+    pub fn yes_of_its_own(&self, text: &Text) -> Option<Level> {
+        let first = self.first[text.lang as usize].hits(&text.toks, text.lang);
+        let yes = self.groups.iter().find(|group| group.name == "yes").expect("the words of yes").hits(text);
+        let mark = |at: usize| text.toks.get(at).is_none_or(|t| t.gap.contains(|c: char| !c.is_whitespace() && !c.is_alphanumeric()));
+        // "..., right?" asks for a yes
+        let begins = |at: usize| at == 0 || (mark(at) && !text.asks[at]) || yes.iter().any(|hit| hit.at + hit.len == at && hit.at == 0);
+        first.iter().filter(|hit| begins(hit.at) && mark(hit.at + hit.len)).map(|hit| hit.level).max()
+    }
+
+    /// Money or a signature that only the answer speaks of. In the line a part of a word is enough: "أسعاركم", "هيدفع", "$5".
+    pub fn dear(&self, said: &Text, shown: &Text) -> Option<&'static str> {
+        let has = |(group, parts): &(Group, [HashSet<String>; 4])| {
+            let part = |t: &Token| parts[said.lang as usize].iter().any(|part| t.word.contains(part.as_str()));
+            !group.hits(said).is_empty() || said.toks.iter().any(|t| part(t) || [&t.gap, &t.text].iter().any(|text| text.contains(['$', '€', '£', '₹', '﷼'])))
+        };
+        let new = |group: &Group| group.hits(shown).iter().any(|hit| hit.level == Level::Sure);
+        self.dear.iter().find(|dear| new(&dear.0) && !has(dear)).map(|(group, _)| group.name)
     }
 
     /// Every "not" of a text for the first step, without question tags and without the "ما" that is a "what". "No, no"
@@ -344,16 +457,15 @@ impl Words {
     }
 
     /// Takes the last `count` words "ما" out: the "not" of the Gulf stands in front of the verb, so in front of a "what".
-    /// The "ما" of "ما هو جاهز" (it is not ready) stays.
+    /// The "ما" of "ما هو جاهز" (it is not ready) stays; that of any other "ما هو" goes last.
     pub fn take_out(&self, toks: &mut [Token], count: usize) {
         if count == 0 {
             return;
         }
-        let not = self.groups.iter().find(|group| group.name == "not").expect("the words of not");
-        let hits = not.tables[Lang::Ar as usize].hits(toks, Lang::Ar);
-        let stays: HashSet<usize> = hits.iter().filter(|hit| hit.len > 1 && hit.level == Level::Sure).map(|hit| hit.at).collect();
-        for (_, t) in toks.iter_mut().enumerate().rev().filter(|(i, t)| self.ma.contains(&t.word) && !stays.contains(i)).take(count) {
-            t.word = "=what".to_string();
+        let ma: Vec<usize> = (0..toks.len()).rev().filter(|i| self.ma.words.contains(&toks[*i].word) && !self.is_not(toks, *i)).collect();
+        let (is_not, other): (Vec<usize>, Vec<usize>) = ma.into_iter().partition(|i| self.ma.he(toks, *i).is_some_and(|(_, level)| level == Level::Sure));
+        for i in other.into_iter().chain(is_not).take(count) {
+            toks[i].word = WHAT.to_string();
         }
     }
 }

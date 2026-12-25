@@ -529,6 +529,9 @@ pub struct CallState {
     pub state: Moment,
     pub captions: Captions,
     pub checks: Checks,
+    /// Why they are paused, when our user is told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks_why: Option<ChecksWhy>,
     /// Whether anybody can write a sentence to say now. Missing means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sentences: Option<Sentences>,
@@ -597,6 +600,15 @@ pub enum Checks {
 pub enum Sentences {
     On,
     Off,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChecksWhy {
+    /// This call has had as many as it may. It ends when the checks are on again.
+    UsedUp,
     #[serde(other, skip_serializing)]
     Unknown,
 }

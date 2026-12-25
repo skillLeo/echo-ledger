@@ -85,6 +85,8 @@ pub struct Keeper {
     /// What the app wants of the checks. The readers see `paused` while the relay is away.
     checks: Checks,
     relay: Relay,
+    /// The relay said last that the checks of this call are used up.
+    checks_used_up: bool,
     /// What the app itself said of the person's file, and what the checks of the relay have of it. `None`: nobody said anything.
     pack: Option<Pack>,
     relay_pack: Option<PackState>,
@@ -229,6 +231,7 @@ impl Keeper {
             relay_pack: None,
             state,
             relay: Relay::On,
+            checks_used_up: false,
             trusts: [facts::certain, facts::believable],
             commands: HashSet::new(),
             lines: Vec::new(),

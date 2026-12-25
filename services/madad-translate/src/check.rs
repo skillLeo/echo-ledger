@@ -125,9 +125,47 @@ impl<'a> Pair<'a> {
         if WORDS.noes(said, shown) != WORDS.noes(shown, said) {
             return Some("not");
         }
+        // "The terms" are no "I accept the terms", "it is over" is no "it is cancelled", "good" is no "yes".
+        for name in ["cancelled", "agreed", "yes"] {
+            let has = Found::of(group(name), said).any >= Some(Level::Likely) || (name == "yes" && WORDS.yes_of_its_own(said) == SURE);
+            if Found::of(group(name), shown).told == SURE && !has {
+                return Some(name);
+            }
+        }
+        // "We want to agree" is no "we agreed", and "what is the final price?" no "the final price works for us".
+        let agreed = |text: &Text| Found::of(group("agreed"), text);
+        let is_only_wished = WORDS.holds(&WORDS.wish, said, false) && !WORDS.holds(&WORDS.wish, shown, false);
+        let suits = WORDS.holds(&WORDS.suits, shown, true) && !WORDS.holds(&WORDS.suits, said, false);
+        if (is_only_wished && agreed(shown).told == SURE) || (suits && agreed(said).any < MAYBE) {
+            return Some("agreed");
+        }
+        // "Can I answer tomorrow?" is no "I will answer tomorrow".
+        if said.marked.contains(&true) && !shown.asks.contains(&true) {
+            return Some("question");
+        }
+        // "بس الدور الأول" is "only the first floor".
+        if WORDS.holds(&WORDS.just, said, false) && Found::of(group("only"), shown).any.is_none() && !WORDS.holds(&WORDS.or_but, shown, false) {
+            return Some("only");
+        }
+        // "Change the price" is no "the price isn't right": the same word in Arabic says "not" and "change".
+        let not = |text: &Text, other: &Text| Found::of(group("not"), &without_what(text, other));
+        if not(shown, said).told == SURE && not(said, shown).any < Some(Level::Likely) {
+            return Some("not");
+        }
+        // "Let me look" is no "Sure, let me look".
+        if WORDS.yes_of_its_own(shown).is_some() && !says_yes(said) {
+            return Some("yes");
+        }
         let (one, two) = (orders(said), orders(shown));
         if one.given && two.words < one.words && says_yes(shown) {
             return Some("order");
+        }
+        if self.says_more(live) {
+            return Some("length");
+        }
+        // "See you on Monday" is no "see you on Monday and we pay all of it".
+        if let Some(dear) = WORDS.dear(said, shown) {
+            return Some(dear);
         }
         let (words, kept) = self.kept(live)?;
         few(words, kept).then_some("live")
@@ -162,6 +200,18 @@ impl<'a> Pair<'a> {
         self.answer.split_whitespace().count() > 3 * self.line.split_whitespace().count() + 8
     }
 
+    /// A sentence nobody said, behind the right one: "The weather is hot. We will pay tomorrow."
+    fn says_more(&self, live: Option<&str>) -> bool {
+        let (Some(said), Some(shown)) = (&self.said, &self.shown) else { return false };
+        let sentences = |text: &Text| text.toks.iter().skip(1).filter(|t| t.gap.contains(['.', '!', '?', '؟', '۔', '\n'])).count();
+        let is_long = 2 * shown.toks.len() > 3 * said.toks.len() + 6 && sentences(shown) > sentences(said);
+        is_long || live.is_some_and(|live| {
+            let live = WORDS.read(live, shown.lang);
+            let ((words, _), (more, kept)) = (content::kept(&live, shown), content::kept(shown, &live));
+            more - kept >= 4 && more > 2 * words
+        })
+    }
+
     /// The words that must be kept, and those that must not be added.
     fn words(&self) -> Option<&'static str> {
         let shown = self.shown.as_ref()?;
@@ -176,7 +226,8 @@ impl<'a> Pair<'a> {
                 continue;
             }
             let (a, b) = (Found::of(group, said), Found::of(group, shown));
-            let lost = a.any == SURE && b.any.is_none();
+            // "Okay" is no "agreed"
+            let lost = (a.any == SURE && b.any.is_none()) || (a.told == SURE && b.any < MAYBE);
             // Asked is not said: "Do we agree?" does not make "We agree." right.
             // And asked by the answer alone is added too: "We accept your offer, okay?"
             let added = group.never_added && ((b.told == SURE && a.told < MAYBE) || (b.any == SURE && a.any < MAYBE));
@@ -217,15 +268,17 @@ fn few(words: usize, kept: usize) -> bool {
     words >= 2 && kept * 3 < words
 }
 
+/// `text` without the words "ما" that are a "what", told by the other one.
+fn without_what(text: &Text, other: &Text) -> Text {
+    let mut toks = text.toks.clone();
+    if text.lang == Lang::Ar {
+        WORDS.take_out(&mut toks, WORDS.whats(text, other));
+    }
+    Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
+}
+
 /// A "not" of a statement needs a partner. In a question it asks for nothing: "Don't you want it?" is "Do you want it?".
 fn lost_or_added_not(group: &Group, said: &Text, shown: &Text) -> bool {
-    let without_what = |text: &Text, other: &Text| {
-        let mut toks = text.toks.clone();
-        if text.lang == Lang::Ar {
-            WORDS.take_out(&mut toks, WORDS.whats(text, other));
-        }
-        Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
-    };
     let (a, b) = (Found::of(group, &without_what(said, shown)), Found::of(group, &without_what(shown, said)));
     (a.told == SURE && b.any.is_none()) || (b.told == SURE && a.any.is_none())
 }

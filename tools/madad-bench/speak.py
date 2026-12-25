@@ -21,7 +21,7 @@ PIPER = os.environ.get("MADAD_PIPER", "piper")
 
 def to16k(src: Path, dst: Path) -> None:
     with finished(dst) as tmp:
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(tmp)], check=True)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(tmp)], check=True, stdin=subprocess.DEVNULL)
 
 
 def espeak(text: str, voice: str, dst: Path) -> None:

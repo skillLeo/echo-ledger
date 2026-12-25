@@ -176,8 +176,8 @@
   "piece": {
    "en": ["per piece", "per unit", "per item", "per page", "a piece", "apiece", "per person", "per head", "a visit", "a post", "a photo", "a video", "a user", "a call", "a session", "a design", "a language", "a product", "a click", "an hour of work", "each one", "a head", "a page", "a seat", "a person", "a piece of", "a unit", "a copy", "a trip", "a box", "a table", "a room", "a branch", "a delivery", "a shirt", "an item", "an order", "an employee", "an account", "a metre", "a meter", "per metre", "per meter", "a square metre", "a square meter", "per square metre", "per square meter", "a kilo", "per kilo", "a foot", "per foot", "a square foot", "per square foot", "a bag", "per bag", "a sack", "per sack"],
    "ar": ["للحبة", "للقطعة", "القطعة", "الحبة", "للوحدة", "للصفحة", "للشخص", "لكل صفحة", "لكل قطعة", "لكل حبة", "لكل شخص", "لكل واحد", "على الشخص", "الواحد", "الواحدة", "الوحدة", "للواحد", "للمستخدم", "للزيارة", "للفرد", "الفرد", "للنفر", "على الفرد", "على النفر", "للموظف", "للمتر", "للموديل", "للصورة", "للفرع", "للطلب", "للرحلة", "للمشترك", "للنسخة", "للقطعة الواحدة", "القطعة الواحدة"],
-   "ur": ["فی پیس", "فی عدد", "فی صفحہ", "فی کس", "فی بندہ", "فی یونٹ", "ایک کا", "ہر ایک کا", "فی فرد", "فی یوزر", "فی آدمی", "فی آئٹم", "فی آرڈر", "فی تصویر", "فی کاپی", "فی سیٹ", "فی کمرہ", "ایک بندے کا", "ایک کے"],
-   "ur-Latn": ["per piece", "fi piece", "fi page", "per page", "fi adad", "fi banda", "per banda", "per unit", "har aik", "per user", "per head", "per person", "per item", "per order", "per photo", "fi user", "fi aadmi", "fi item", "ek bande ka", "ek ka", "ek ke"]
+   "ur": ["فی پیس", "فی عدد", "فی صفحہ", "فی کس", "فی بندہ", "فی یونٹ", "ایک کا", "ہر ایک کا", "فی فرد", "فی یوزر", "فی آدمی", "فی آئٹم", "فی آرڈر", "فی تصویر", "فی کاپی", "فی سیٹ", "فی کمرہ", "ایک بندے کا", "ایک کے", "بوری کا", "بوری کی", "بوری کے", "پیس کا", "پیس کے", "پیس کی"],
+   "ur-Latn": ["per piece", "fi piece", "fi page", "per page", "fi adad", "fi banda", "per banda", "per unit", "har aik", "per user", "per head", "per person", "per item", "per order", "per photo", "fi user", "fi aadmi", "fi item", "ek bande ka", "ek ka", "ek ke", "bori ka", "bori ki", "bori ke", "piece ka", "piece ke"]
   },
   "agreed": {
    "en": ["agreed", "we said", "you said", "i said", "told", "confirmed", "was", "were"],
@@ -1390,6 +1390,126 @@
    "ar": ["الواحد", "الواحدة"],
    "ur": [],
    "ur-Latn": []
+  },
+  "starts_new": {
+   "en": ["and", "but", "while", "whereas", "as for", "what about"],
+   "ar": ["لكن", "أما", "بينما", "بالنسبة"],
+   "ur": ["اور", "لیکن", "مگر", "جبکہ", "باقی", "رہی بات"],
+   "ur-Latn": ["aur", "lekin", "magar", "jabke", "jab ke", "baqi", "rahi baat"]
+  },
+  "or_words": {
+   "en": ["or"],
+   "ar": ["أو"],
+   "ur": ["یا"],
+   "ur-Latn": ["ya"]
+  },
+  "is_done": {
+   "en": ["done", "ready", "finished", "free"],
+   "ar": ["جاهز", "جاهزة", "خلص", "خلصت", "خلصنا", "خلصناه", "خلصناها", "انتهى", "انتهت", "انتهينا", "تم", "كمل", "كملت", "مجاني", "مجانا", "ببلاش", "موجود", "موجودة"],
+   "ur": ["تیار", "مکمل", "ہو گیا", "ہو گئی", "ہو چکا", "ہو چکی", "مفت"],
+   "ur-Latn": ["tayyar", "mukammal", "ho gaya", "ho gayi", "ho gai", "ho chuka", "ho chuki", "muft"]
+  },
+  "for_thing": {
+   "en": ["for", "of", "on", "to do", "to make", "to build"],
+   "ar": ["حق", "حقت", "على", "عن", "بتاع", "بتاعة", "بتاعت", "تبع", "مال", "مالت", "عشان", "علشان"],
+   "ur": ["برائے"],
+   "ur-Latn": ["baraye"]
+  },
+  "with_thing": {
+   "en": ["with", "together with", "along with", "including", "includes", "incl", "inclusive of"],
+   "ar": ["مع", "شامل", "شاملة", "يشمل", "تشمل", "شاملين", "بما فيه", "بما فيها", "بما في ذلك"],
+   "ur": ["بمع", "بشمول"],
+   "ur-Latn": ["bama", "bashamool"]
+  },
+  "with_thing_behind": {
+   "en": [],
+   "ar": ["معاه", "معاها", "معه", "معها"],
+   "ur": ["سمیت", "کے ساتھ", "کو ملا کر", "کو ملا کے", "ملا کر", "ملا کے", "پر", "پہ", "سے", "کے اوپر", "کے نیچے", "کے پاس", "کے پیچھے", "کے آگے"],
+   "ur-Latn": ["samet", "sameit", "ke saath", "ke sath", "ko mila kar", "ko mila ke", "mila kar", "mila ke", "par", "pe", "pah", "se", "ke oopar", "ke upar", "ke neeche", "ke paas", "ke peeche"]
+  },
+  "not_thing": {
+   "en": ["not", "no", "without", "except", "except for", "apart from", "other than", "instead of", "rather than", "than", "like", "unlike", "compared to", "compared with", "versus", "vs", "forget", "forget about", "drop", "skip", "cancel", "remove", "leave out", "as", "doesn't need", "don't need", "no need for", "needs no", "won't need"],
+   "ar": ["مو", "مب", "مش", "مهو", "ماهو", "بدون", "بلا", "من غير", "من دون", "غير", "إلا", "ما عدا", "عدا", "باستثناء", "بدل", "بدال", "بدلا من", "مثل", "زي", "متل", "أقل من", "أكثر من", "أرخص من", "أغلى من", "مقارنة", "انس", "انسى", "نلغي", "نشيل", "شيل", "ما يحتاج", "ما تحتاج", "ما يبغى", "ما يبي"],
+   "ur": ["سوائے", "ماسوائے"],
+   "ur-Latn": ["siwaye", "siwae"]
+  },
+  "not_thing_behind": {
+   "en": ["not included", "excluded", "aside", "is out", "is off", "aren't in", "isn't in", "are not in", "is not in", "isn't part of", "aren't part of"],
+   "ar": ["ما يدخل", "ما تدخل", "مو داخل", "مو داخلة", "مش داخل", "مش داخلة"],
+   "ur": ["کے بغیر", "بغیر", "کے علاوہ", "کے سوا", "کی بجائے", "کے بجائے", "کی جگہ", "جیسا", "جیسی", "جیسے", "کی طرح", "نہیں", "سے کم", "سے زیادہ", "سے سستا", "سے سستی", "سے مہنگا", "سے مہنگی", "چھوڑ کر", "چھوڑ کے", "چھوڑیں", "ہٹا دیں", "نہیں چاہیے", "کی ضرورت نہیں"],
+   "ur-Latn": ["ke baghair", "baghair", "ke bagair", "ke bina", "ke ilawa", "ke siwa", "ki bajaye", "ke bajaye", "ki jagah", "jaisa", "jaisi", "jaise", "ki tarah", "nahi", "nahin", "se kam", "se zyada", "se sasta", "se sasti", "se mehnga", "se mehngi", "chhor kar", "chhor ke", "chor kar", "chor ke", "chorein", "hata dein", "nahi chahiye", "ki zaroorat nahi"]
+  },
+  "when_thing": {
+   "en": ["after", "before", "until", "till", "since", "once", "when", "as soon as", "by the time", "during", "if", "depends on", "depending on"],
+   "ar": ["بعد", "بعد ما", "قبل", "قبل ما", "لين", "لما", "عند", "عقب", "وقت", "أثناء", "إذا", "لو", "على ما", "يعتمد على"],
+   "ur": ["جب", "اگر"],
+   "ur-Latn": ["jab", "agar"]
+  },
+  "when_thing_behind": {
+   "en": [],
+   "ar": [],
+   "ur": ["کے بعد", "سے پہلے", "تک", "کے وقت", "کے دوران", "ہوتے ہی"],
+   "ur-Latn": ["ke baad", "se pehle", "tak", "ke waqt", "ke dauran", "hote hi"]
+  },
+  "which_one": {
+   "en": ["first", "second", "third", "next", "last", "new", "same", "other"],
+   "ar": ["أول", "ثاني", "ثالث", "آخر", "نفس"],
+   "ur": ["پہلے", "پہلی", "پہلا", "دوسرے", "دوسری", "دوسرا", "تیسرے", "تیسری", "اگلے", "اگلی", "آخری", "نئی", "نئے", "نیا"],
+   "ur-Latn": ["pehle", "pehli", "pehla", "doosre", "doosri", "doosra", "dusre", "dusri", "agle", "agli", "aakhri", "nayi", "naye", "naya"]
+  },
+  "in_thing": {
+   "en": ["in", "inside"],
+   "ar": ["في", "داخل", "ضمن"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "in_thing_behind": {
+   "en": [],
+   "ar": [],
+   "ur": ["میں", "کے اندر"],
+   "ur-Latn": ["mein", "me", "ke andar"]
+  },
+  "is_included": {
+   "en": ["included", "is included", "are included", "included in it", "is part of it", "comes with it"],
+   "ar": ["داخلة", "داخل فيه", "داخل فيها", "مشمول", "مشمولة"],
+   "ur": ["شامل", "شامل ہے", "شامل ہیں", "شامل ہو گا", "شامل ہوگا", "شامل ہو گی", "شامل ہوگی"],
+   "ur-Latn": ["shamil", "shaamil", "shamil hai", "shaamil hai", "shamil hain", "shamil hoga", "shamil hogi"]
+  },
+  "goes_live": {
+   "en": ["launch", "is live", "goes live"],
+   "ar": ["يشتغل", "تشتغل"],
+   "ur": ["چلنے", "چلتے ہی"],
+   "ur-Latn": ["chalne", "chalte hi"]
+  },
+  "just_and": {
+   "en": ["and", "plus"],
+   "ar": ["و"],
+   "ur": ["اور"],
+   "ur-Latn": ["aur"]
+  },
+  "for_thing_behind": {
+   "en": [],
+   "ar": [],
+   "ur": ["کے لیے", "کے لئے", "کیلئے", "کیلیے"],
+   "ur-Latn": ["ke liye", "ke liay", "ke lie"]
+  },
+  "is_free": {
+   "en": ["free", "is free", "are free", "for free", "comes free", "thrown in", "is thrown in", "on the house", "no charge", "free of charge"],
+   "ar": ["مجاني", "مجانا", "مجانية", "ببلاش", "بلاش", "علينا"],
+   "ur": ["مفت", "فری", "free ہے"],
+   "ur-Latn": ["muft", "free hai", "free"]
+  },
+  "spent_on": {
+   "en": [],
+   "ar": [],
+   "ur": ["پر", "پہ"],
+   "ur-Latn": ["par", "pe", "pah"]
+  },
+  "was_words": {
+   "en": ["was", "were"],
+   "ar": ["كان", "كانت"],
+   "ur": ["تھا", "تھی", "تھے"],
+   "ur-Latn": ["tha", "thi", "thay"]
   }
  }
 }

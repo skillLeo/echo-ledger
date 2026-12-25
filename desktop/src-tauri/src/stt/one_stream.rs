@@ -170,6 +170,15 @@ pub struct Handover {
     pub ends_at: Instant,
 }
 
+impl Handover {
+    /// The same steps when the run must hand over at `now` already, not only before its grant ends (pure): never later
+    /// than they were.
+    pub fn brought_forward(self, now: Instant, timing: &HandoverTiming) -> Self {
+        let ends_at = self.ends_at.min(now + timing.lead);
+        Self { ask_at: self.ask_at.min(now), switch_by: self.switch_by.min(ends_at - timing.margin), ends_at }
+    }
+}
+
 /// When a run hands over (pure): from each socket's connect (`None` before it connected) and its grant's
 /// `max_session_seconds`, the earliest end counting. None while a socket has not connected, for a run with no limit,
 /// and for one whose grant is shorter than `timing.min_grant`.

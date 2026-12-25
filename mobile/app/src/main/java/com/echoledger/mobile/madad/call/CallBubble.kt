@@ -122,11 +122,11 @@ internal fun CallBubbleBody(now: CallNow, bubble: CallBubble, send: CallActions,
     val app = CallLook.colors.app
     Column(Modifier.fillMaxWidth().clip(shape).background(app.bgCanvas).shareCaptureBorder(window.hidden, shape)) {
         BubbleHead(now, window)
-        val noChecks = now.state?.run { state == "live" && checks != "on" } == true
+        val noChecks = now.state?.takeIf { it.state == "live" && it.checks != "on" }
         when {
             now.state?.state == "paused" -> Warned(CallLook.words.word("window.pausedStrip"))
             now.state?.captions == "reconnecting" -> Warned(CallLook.words.word("window.crashed"))
-            noChecks -> Warned(CallLook.words.word("strip.noChecks"))
+            noChecks != null -> Warned(noChecksText(noChecks))
         }
         CaptionLines(now.lines, now.state, Modifier.fillMaxWidth().height(window.captions))
         val name = now.state?.sides?.them?.name

@@ -9,7 +9,6 @@ pub mod clock;
 pub mod devices;
 pub mod dsp;
 pub mod health;
-pub mod levels;
 pub mod live_feed;
 pub mod mic_only;
 pub mod mock;
@@ -23,6 +22,8 @@ pub mod sound_route;
 pub mod timeline;
 pub mod types;
 pub mod writer;
+
+pub use madad_ear::levels;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -96,6 +97,8 @@ pub struct RecorderLink {
     pub live: Arc<Mutex<LiveSinks>>,
     /// The sinks of a call's checks (`crate::hearing`), beside the captions' and re-read with them.
     pub checks: Arc<Mutex<CheckSinks>>,
+    /// The sides the person muted: recorded as before, and silence for the captions.
+    pub quiet: Arc<Mutex<[bool; 2]>>,
     pub live_version: Arc<AtomicU64>,
     /// RMS level of the last packet per channel, for the meters.
     pub levels: Arc<Mutex<[f32; 2]>>,
@@ -164,6 +167,9 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
             let [mic, system] = link.checks.lock().unwrap_or_else(|p| p.into_inner()).clone();
             recorder.set_check_sink(Channel::Mic, mic);
             recorder.set_check_sink(Channel::System, system);
+            let [mic, system] = *link.quiet.lock().unwrap_or_else(|p| p.into_inner());
+            recorder.set_quiet(Channel::Mic, mic);
+            recorder.set_quiet(Channel::System, system);
             seen_version = version;
         }
     };
@@ -544,6 +550,15 @@ impl CaptureController {
     pub fn set_check_sink(&self, recording: &str, channel: Channel, sink: Option<recorder::CheckSink>) {
         if let Some(active) = self.lock().as_ref().filter(|a| a.info.mode == RecordingMode::Call && a.info.client_ref == recording) {
             active.link.checks.lock().unwrap_or_else(|p| p.into_inner())[channel.index()] = sink;
+            active.link.live_version.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// The person muted `channel` in the call `recording`, or not any more: its caption stream gets silence, the recording goes
+    /// on as it was. It ends with this recording.
+    pub fn set_quiet(&self, recording: &str, channel: Channel, quiet: bool) {
+        if let Some(active) = self.lock().as_ref().filter(|a| a.info.mode == RecordingMode::Call && a.info.client_ref == recording) {
+            active.link.quiet.lock().unwrap_or_else(|p| p.into_inner())[channel.index()] = quiet;
             active.link.live_version.fetch_add(1, Ordering::SeqCst);
         }
     }
