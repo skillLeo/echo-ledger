@@ -39,10 +39,11 @@ final class SaidNumbers
      * @param  string  $written  the language of the text: "en", "roman_urdu", "ur" or "ar"
      * @param  list<string>  $names  names that may hold a number of their own ("Speaker 2")
      * @param  string  $asked  the question, if the text answers one
+     * @param  bool  $advice  the text tells what could be said: NoteCheck
      */
-    public function __construct(private readonly array $lines, ?string $language, public readonly string $written, array $names = [], private readonly string $asked = '')
+    public function __construct(private readonly array $lines, ?string $language, public readonly string $written, array $names = [], private readonly string $asked = '', bool $advice = false)
     {
-        $this->check = new NoteCheck($lines, $language, $written, $names);
+        $this->check = new NoteCheck($lines, $language, $written, $names, $advice);
     }
 
     /**
@@ -54,14 +55,14 @@ final class SaidNumbers
      * @param  string|null  $latin  the language of a text in Latin letters: "en" or "roman_urdu"; null: told by its words
      * @param  list<string>  $names
      */
-    public static function of(array $lines, ?string $spoken, string $text, ?string $latin = null, array $names = [], string $asked = ''): self
+    public static function of(array $lines, ?string $spoken, string $text, ?string $latin = null, array $names = [], string $asked = '', bool $advice = false): self
     {
         $written = match (true) {
             ScriptCheck::counts($text)['arabic'] > 0 => $spoken === 'ar' || KeyFacts::guessLang($text) === 'ar' ? 'ar' : 'ur',
             default => $latin ?? (KeyFacts::guessLang($text) === 'ur-Latn' ? 'roman_urdu' : 'en'),
         };
 
-        return new self(array_map(static fn (string $line): string => SureWords::isSure($line, $spoken) ? SureWords::withoutMarkers($line) : '', $lines), $spoken, $written, $names, $asked);
+        return new self(array_map(static fn (string $line): string => SureWords::isSure($line, $spoken) ? SureWords::withoutMarkers($line) : '', $lines), $spoken, $written, $names, $asked, $advice);
     }
 
     /**

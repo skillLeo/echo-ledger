@@ -9,7 +9,6 @@ use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Models\Client;
 use App\Models\ClientMemoryItem;
-use App\Models\Device;
 use App\Services\Assist\AssistAsk;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\AssistReport;
@@ -97,6 +96,19 @@ describe('a sentence against the lines it names', function (): void {
             ->and(SaidNumbers::of($lines, 'en', 'x')->signed('It is 7,000 dollars.'))->toBe('It is 7,000 dollars (verify).')
             ->and(SaidNumbers::of($lines, 'en', 'x')->signed('It is 900 dollars.'))->toBe('It is 900 dollars.');
     });
+
+    it('lets advice name the money of a known number only when nobody named another one', function (array $lines, string $text, bool $marked): void {
+        expect(SaidNumbers::of($lines, 'en', $text, advice: true)->signed($text) !== $text)->toBe($marked)
+            // What tells what was said is not advice: there the money has to be named.
+            ->and(SaidNumbers::of($lines, 'en', 'It was 300,000 rupees.')->signed('It was 300,000 rupees.') !== 'It was 300,000 rupees.')->toBe(! in_array('We pay in rupees.', $lines, true));
+    })->with([
+        'no money named' => [['Give a range: 250,000 to 300,000.'], 'I am looking for 300,000 rupees a month.', false],
+        'the same money named' => [['Give a range: 250,000 to 300,000.', 'We pay in rupees.'], 'I am looking for 300,000 rupees a month.', false],
+        'another money named' => [['Give a range: 250,000 to 300,000.', 'We pay in riyals.'], 'I am looking for 300,000 rupees a month.', true],
+        'another number' => [['Give a range: 250,000 to 300,000.'], 'I am looking for 400,000 rupees a month.', true],
+        'a number of another kind' => [['Give a range: 250,000 to 300,000.'], 'I can start in 3 weeks.', true],
+        'no number at all' => [['Nothing here.'], 'I am looking for 300,000 rupees a month.', true],
+    ]);
 
     it('marks every sentence with a digit when the check breaks', function (): void {
         // A line that is not there breaks the reader.

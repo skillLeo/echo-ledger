@@ -51,8 +51,9 @@ final class NoteCheck
      * @param  string|null  $call  the call's language (null = Auto: told line by line); one the word lists do not know is not checked
      * @param  string  $notes  the language the notes are written in: "en", "roman_urdu", "ur" or "ar"
      * @param  list<string>  $names  the speakers and the project: "Speaker 2" is a name, not a number
+     * @param  bool  $advice  the text tells what could be said, not what was said: when the lines name no money at all, it may
      */
-    public function __construct(private readonly array $lines, private readonly ?string $call, string $notes = 'en', private readonly array $names = [])
+    public function __construct(private readonly array $lines, private readonly ?string $call, string $notes = 'en', private readonly array $names = [], private readonly bool $advice = false)
     {
         $this->notes = match ($notes) {
             'roman_urdu' => 'ur-Latn',
@@ -136,7 +137,7 @@ final class NoteCheck
                 // Two wrong dates and one that was said: which of them it should have been is not for code to guess.
                 $only = count(array_filter($wrong, static fn (Fact $w): bool => self::sameKind($fact, $w))) === 1;
                 $out[] = ['fact' => $fact, 'heard' => $only ? self::only($fact, $heard, $open) : null];
-            } elseif ($fact->kind === 'amount' && $fact->unit !== null && ! self::isNamed($fact->unit, $this->currencies())) {
+            } elseif ($fact->kind === 'amount' && $fact->unit !== null && ! self::isNamed($fact->unit, $this->currencies()) && ! ($this->advice && $this->currencies() === [])) {
                 // "Five thousand" as "5,000 euros": the number is right, the currency is the model's own.
                 $out[] = ['fact' => $fact, 'heard' => array_find($heard, static fn (Fact $h): bool => self::isIn($fact, [$h]))?->text];
             }

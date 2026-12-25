@@ -331,12 +331,13 @@ final class AssistReport
         $known = [...$said, ...array_values(array_map('strval', (array) ($input['facts'] ?? []))), ...array_values($meeting), ...array_values($hints)];
         // One reader for all texts of a language: each line of the call is read once.
         $readers = [];
-        $of = function (string $text, bool $prepared = false) use (&$readers, $said, $known, $spoken): SaidNumbers {
+        $of = function (string $text, bool $prepared = false, bool $advice = false) use (&$readers, $said, $known, $spoken): SaidNumbers {
             $reader = SaidNumbers::of([], $spoken, $text);
 
-            return $readers[$reader->written.($prepared ? '+' : '')] ??= SaidNumbers::of($prepared ? $known : $said, $spoken, $text, names: ['Me', 'Them']);
+            return $readers[$reader->written.($prepared ? '+' : '').($advice ? '?' : '')]
+                ??= SaidNumbers::of($prepared ? $known : $said, $spoken, $text, names: ['Me', 'Them'], advice: $advice);
         };
-        $sign = fn (string $text, bool $prepared = false): string => $text === '' ? '' : $of($text, $prepared)->signed($text);
+        $sign = fn (string $text, bool $prepared = false, bool $advice = false): string => $text === '' ? '' : $of($text, $prepared, $advice)->signed($text);
 
         $words['summary'] = $sign($words['summary']);
         if ($words['summary_translation'] !== null) {
@@ -346,7 +347,7 @@ final class AssistReport
         $words['action_items'] = array_map($sign, $words['action_items']);
         // What is right, and a better answer, may come from what the person prepared.
         $words['mistakes'] = array_map(fn (array $m): array => ['said' => $sign($m['said']), 'fact' => $sign($m['fact'], true)], $words['mistakes']);
-        $words['qa'] = array_map(fn (array $v): array => [...$v, 'better_answer' => $sign($v['better_answer'], true)], $words['qa']);
+        $words['qa'] = array_map(fn (array $v): array => [...$v, 'better_answer' => $sign($v['better_answer'], prepared: true, advice: true)], $words['qa']);
         if ($words['follow_up_email'] !== null) {
             $reader = $of($words['follow_up_email']['body']);
             [$subject, $body] = [$reader->without($words['follow_up_email']['subject']), $reader->without($words['follow_up_email']['body'])];
