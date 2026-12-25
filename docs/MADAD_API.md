@@ -457,6 +457,25 @@ contact or a rule that files a call out of the Inbox changes nothing.
 
 A `404`, `409` or `422` stays the same when it is asked again.
 
+## MM-12b
+
+### `GET /api/madad/calls/{session}/agreement`
+
+Which saved agreement is the one of this call, for the person whose call it is: the app has the deal from the relay and needs
+the id for its link. Right `library:read`, flag `md_agreed`.
+
+```json
+{"data": {"agreement": "01J…", "version": 2, "langs": ["en", "ar"], "agreed_at": "2027-01-05T08:19:50.000000Z", "taken_back": false}}
+```
+
+- It is the newest one that **this** call made. A later call may have made the next version; that one is the later call's.
+- `langs` are the languages of the card, in its order. No name, word or number of the agreement is in the answer.
+- `agreed_at` is the `agreed_at` that the relay sent, in UTC. An app whose own deal has a later one waits: this version is not
+  the one its person sees, unless nothing but the moment changed (then no new version is written).
+- `taken_back`: nothing of the call is agreed any more. A new yes in the call makes a new agreement, and then that is told.
+- `404` while nothing is saved (the relay saves ten seconds after the yes, or at the end of the call: ask again), for every
+  other person's call, for a recording in the Trash, and for a call that was moved out of the project it was agreed in.
+
 ## MM-13a
 
 No address yet.
