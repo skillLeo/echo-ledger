@@ -1,0 +1,128 @@
+/* The pages before and after a call and the choice of the person. Every colour and size is a token (frame.test.ts reads this file too). */
+
+.mdp { --mdp-care: color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); --mdp-good: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); display: flex; flex: 1; min-block-size: 0; }
+.mdp-side { display: flex; flex: 1; flex-direction: column; gap: var(--el-space-8); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-24) var(--el-space-16); overflow: hidden auto; }
+.mdp-side--me { flex: 0 0 calc(var(--el-call-window-split) * 100%); border-inline-end: var(--mdf-line); }
+:where(.mdp, .mdp-pick, .mdp-learned, .mdp-practice) :where(h2, h3, p, ol, ul, dl, dd) { margin: 0; padding: 0; font: inherit; list-style: none; }
+:where(.mdp, .mdp-pick, .mdp-learned) :where(input:not([type="checkbox"])) { appearance: none; inline-size: 100%; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
+:where(.mdp, .mdp-pick, .mdp-learned) :where(input):focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
+
+.mdp-words { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.mdp-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+.mdp-value, .mdp-say, .mdp-known > strong, .mdp-person strong, .mdp-learned > strong { min-inline-size: 0; overflow-wrap: anywhere; }
+.mdp-value { font-weight: 500; }
+.mdp-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-12); min-block-size: var(--el-space-40); }
+.mdp h2 { font-weight: 600; }
+/* The app's own headings have another face (styles.css). */
+:is(.mdp, .mdp-pick) :is(h2, h3) { font-family: inherit; }
+.mdp .mdp-big-title, .mdp-pick .mdp-big-title { font-size: var(--el-desktop-text-panel-title-size); line-height: var(--el-desktop-text-panel-title-line); font-weight: 600; }
+.mdp-face { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-speaker-them); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
+.mdp-face[data-side="me"] { color: var(--el-role-speaker-me); }
+.mdp-list, .mdp-sentences { display: flex; flex-direction: column; gap: var(--el-space-8); }
+
+/* Before */
+.mdp-ready { display: flex; align-items: center; gap: var(--el-space-4); margin-inline-start: auto; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
+.mdp-ready[data-ready], .mdp-check[data-state="ok"] > .mdf-icon:last-child { color: var(--el-role-success-default); }
+.mdp-ready[data-wrong], .mdp-help, .mdp-check[data-state="wrong"] > .mdf-icon:last-child { color: var(--el-role-danger-default); }
+.mdp-ready > .mdf-icon, .mdp-check > .mdf-icon:last-child, .mdp-brief .mdf-icon, .mdp-act .mdf-icon, .mdp-answered .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mdp-check, .mdp-step, .mdp-open { display: flex; align-items: center; gap: var(--el-space-12); min-block-size: calc(var(--el-space-48) + var(--el-space-4)); padding: var(--el-space-4) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+.mdp-check[data-state="wrong"] { border-color: color-mix(in srgb, var(--el-role-danger-default) 40%, transparent); }
+.mdp-check > .mdf-icon:first-child { color: var(--el-role-text-secondary); }
+.mdp-help { font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+.mdp-goal { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: auto; padding-block-start: var(--el-space-8); }
+.mdp-two { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--el-space-8); }
+.mdp-brief { display: flex; flex-direction: column; gap: var(--el-space-4); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+.mdp-brief > h3 { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
+.mdp-brief > h3[data-tone="good"] { color: var(--el-role-success-default); }
+.mdp-brief > h3[data-tone="care"] { color: var(--el-role-warning-default); }
+.mdp-known { display: flex; flex-direction: column; }
+.mdp-known > strong, .mdp-learned > strong { font-size: var(--el-desktop-text-page-title-size); line-height: var(--el-desktop-text-page-title-line); font-weight: 600; }
+.mdp .mdp-title { margin-block-start: var(--el-space-4); color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
+.mdp-sentence { display: flex; align-items: center; gap: var(--el-space-12); padding: var(--el-space-12); padding-inline-start: var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+/* Three sentences share the height that is left, as far as a card stays a card. */
+.mdp-sentences { flex: 1; }
+.mdp-sentence { flex: 1 0 auto; max-block-size: calc(var(--el-space-64) + var(--el-space-48)); }
+.mdp-say { font-weight: 600; }
+.mdp-meaning { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
+/* Their own direction, but on the side where the window's reading starts. */
+[dir="ltr"] :is(.mdp-say, .mdp-meaning, .mdp-message > span) { text-align: left; }
+[dir="rtl"] :is(.mdp-say, .mdp-meaning, .mdp-message > span) { text-align: right; }
+/* Nastaliq needs the height, here as in the captions. */
+:is(.mdp-say, .mdp-meaning, .mdp-message > span, .mdp-card-side)[data-face="ur"] { line-height: var(--el-call-caption-urdu-line); }
+.mdp-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--el-space-16); padding: var(--el-space-24); color: var(--el-role-text-secondary); text-align: center; }
+
+/* After */
+.mdp--after .mdp-side { gap: var(--el-space-12); }
+.mdp-wanted { display: flex; flex: none; flex-direction: column; padding-block-end: var(--el-space-12); border-block-end: var(--mdf-line); overflow-wrap: anywhere; }
+.mdp-step { min-block-size: calc(var(--el-space-48) + var(--el-space-12)); cursor: pointer; }
+.mdp-step > input { flex: none; inline-size: var(--el-icon-md); block-size: var(--el-icon-md); margin: 0; accent-color: var(--el-role-accent-default); }
+.mdp-step[data-done] .mdp-value { color: var(--el-role-text-secondary); text-decoration: line-through; }
+.mdp-open { flex-wrap: wrap; border-color: var(--mdp-care); background: var(--el-role-warning-soft); }
+.mdp-open > .mdf-icon { color: var(--el-role-warning-default); }
+.mdp-open > .mdp-words { flex-basis: calc(var(--el-space-64) * 2); }
+.mdp-card { display: grid; flex: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--el-space-64) * 3.5)), 1fr)); border: var(--el-border-hairline) solid var(--mdp-care); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
+.mdp-card[data-agreed] { border-color: var(--mdp-good); }
+.mdp-card-side { min-inline-size: 0; padding: var(--el-space-16) var(--el-space-20); }
+.mdp-card-side > h3 { display: flex; align-items: center; gap: var(--el-space-8); padding-block-end: var(--el-space-8); color: var(--el-role-warning-default); font-size: var(--el-text-section-size); font-weight: 600; }
+.mdp-card[data-agreed] h3 { color: var(--el-role-success-default); }
+.mdp-card-side dl > div { display: flex; justify-content: space-between; gap: var(--el-space-12); padding-block: var(--el-space-8); border-block-start: var(--mdf-line); }
+.mdp-card-side[data-face="ur"] dl > div { padding-block: 0; }
+.mdp-card-side dt { color: var(--el-role-text-secondary); }
+.mdp-card-side dd { font-weight: 600; text-align: end; }
+.mdp-three { display: grid; flex: none; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 2.5), 1fr)); gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
+.mdp-three > li { display: flex; align-items: center; gap: var(--el-space-8); }
+.mdp-three > li > span { display: grid; flex: none; place-items: center; inline-size: var(--el-icon-lg); block-size: var(--el-icon-lg); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-text-primary); font-size: var(--el-text-caption-size); font-weight: 600; }
+.mdp-message { display: flex; flex: none; flex-direction: column; padding: var(--el-space-8) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); }
+.mdp-acts { display: flex; flex: none; flex-wrap: wrap; gap: var(--el-space-8); }
+.mdp-learned-inside { display: flex; flex: none; flex-direction: column; gap: var(--el-space-8); }
+
+/* Buttons of the pages */
+.mdp-act { display: flex; align-items: center; justify-content: center; gap: var(--el-space-8); min-block-size: var(--mdf-press); padding: var(--el-space-4) var(--el-space-16); border: var(--el-border-hairline) solid transparent; border-radius: var(--el-radius-lg); font-weight: 500; text-align: center; }
+.mdp-act--main { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); font-weight: 600; }
+.mdp-act--tint { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); font-weight: 600; }
+.mdp-act--outlined { border-color: var(--el-role-border-strong); background: var(--el-role-bg-surface); }
+.mdp-act--quiet { color: var(--el-role-text-secondary); }
+.mdp-act--main:hover { background: var(--el-role-accent-hover); }
+.mdp-act:is(.mdp-act--outlined, .mdp-act--quiet):hover, .mdp-check:hover, .mdp-step:hover, .mdp-person:hover { background: var(--el-role-state-hover); }
+.mdp-act[aria-pressed="true"]:not(.mdp-act--tint) { border-color: var(--el-role-accent-default); color: var(--el-role-accent-text); }
+.mdp-act[aria-disabled="true"] { border-color: var(--el-role-border-default); background: transparent; color: var(--el-role-text-secondary); cursor: default; }
+
+/* The strip's cards */
+.mdp-practice { display: flex; flex: 0 1 calc(var(--el-space-64) * 4); flex-direction: column; justify-content: center; gap: var(--el-space-8); min-inline-size: 0; text-align: center; }
+.mdp-practice .mdf-holder > .mdp-act { inline-size: 100%; }
+.mdf[data-strip="row"] .mdp-practice { flex: none; }
+.mdf[data-strip="row"] .mdp-practice .mdp-act { min-block-size: var(--el-space-32); }
+.mdf[data-side] .mdp-practice { flex: none; order: -1; }
+.mdp-learned { display: flex; flex: 1 0 calc(var(--el-space-64) * 3.5); flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
+.mdp-learned-acts { display: flex; align-items: center; gap: var(--el-space-4); min-block-size: var(--mdf-press); margin-block-start: auto; }
+.mdp-learned-acts > .mdf-holder { flex: 1 1 auto; }
+.mdp-learned-acts .mdp-act { inline-size: 100%; padding-inline: var(--el-space-8); }
+.mdp-answered { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); }
+.mdp-answered:has(.mdf-icon) { color: var(--el-role-success-default); }
+.mdf[data-moment="after"] .mdf-strip-cards { overflow: auto hidden; }
+.mdf[data-moment="after"][data-side] .mdf-strip-cards { overflow: hidden auto; }
+.mdf[data-side] .mdp-learned, .mdp-learned-inside > .mdp-learned { flex: none; }
+
+/* The choice of the person or project */
+.mdp-pick { display: flex; flex: 1; flex-direction: column; gap: var(--el-space-8); min-block-size: 0; min-inline-size: 0; padding: var(--el-space-16) var(--el-space-16) var(--el-space-16); }
+.mdp-pick > :not(.mdp-people) { flex: none; }
+.mdp-people { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--el-space-2); min-block-size: calc(var(--el-space-64)); overflow: hidden auto; }
+.mdp-people:empty { min-block-size: 0; }
+.mdp-person { display: flex; align-items: center; gap: var(--el-space-12); min-block-size: calc(var(--el-space-48) + var(--el-space-4)); padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-lg); cursor: pointer; }
+.mdp-person[aria-selected="true"] { background: var(--el-role-accent-soft); }
+.mdp-person[data-at] { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
+.mdp-person strong { font-weight: 600; }
+.mdp-person > .mdf-icon { color: var(--el-role-accent-text); }
+.mdp-person-icon { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); }
+.mdp-pick-acts { display: flex; gap: var(--el-space-8); padding-block-start: var(--el-space-12); border-block-start: var(--mdf-line); }
+.mdp-pick-acts > .mdf-holder { flex: 1; min-inline-size: 0; }
+.mdp-pick-acts .mdp-act { inline-size: 100%; overflow-wrap: anywhere; }
+
+/* Small windows: one side under the other, and the page of the middle scrolls as one. */
+.mdf:is([data-stacked], [data-side]) .mdp { flex-direction: column; overflow: hidden auto; }
+.mdf:is([data-stacked], [data-side]) .mdp-side { flex: none; padding-inline: var(--el-space-16); overflow: visible; }
+.mdf:is([data-stacked], [data-side]) .mdp-side--me { border-inline-end: 0; border-block-end: var(--mdf-line); }
+.mdf[data-side] .mdp-two { grid-template-columns: minmax(0, 1fr); }
+.mdf:is([data-stacked], [data-side]) :is(.mdp-sentences, .mdp-sentence) { flex: none; max-block-size: none; }
+/* At 200% text the list keeps the room of the explanation. */
+.mdf[data-stacked] .mdp-pick > .mdp-quiet:not([role]) { display: none; }
