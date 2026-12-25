@@ -213,6 +213,7 @@ it('writes a line where rows are deleted by a query, which tells no model event'
         'Services/Assist/AssistReport.php: ClientMemoryItem' => ['made anew from the same call'],
         'Services/CallRules.php: CallRule' => ['a rule that got this one\'s name takes its place'],
         'Services/ClientAi/ClientWorkspace.php: ClientMemoryItem' => ['made anew from the same call'],
+        'Services/Madad/ProjectFacts.php: ClientFact' => ['what an earlier reading of these words found and nobody answered: the next reading takes its place, nobody deleted it'],
         'Services/Screens/ScreenStore.php: Screen' => ['delete() writes the line', 'eraseFor() goes with the recording'],
         'Services/TempFileSweeper.php: RequestUpload' => ['never sent: cleared by its date, in a restored copy too'],
         'Services/Workspaces/WorkspaceEraser.php: WorkspaceMember' => ['goes with the workspace, which is erased again'],
