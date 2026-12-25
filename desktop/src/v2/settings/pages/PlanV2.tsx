@@ -140,8 +140,8 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
   const until = request.approved_until ?? e.plan?.expires_at ?? null;
   const paidAt = request.payment?.paid_at ?? request.timeline?.find((step) => step.step === "receipt_sent")?.at ?? null;
   const send = request.reference_code
-    ? t("Send :amount to our bank account, then add a screenshot of the receipt. Reference :reference.", { amount: amount ?? t("the amount") })
-    : t("Send :amount to our bank account, then add a screenshot of the receipt.", { amount: amount ?? t("the amount") });
+    ? t("Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.", { amount: amount ?? t("the amount") })
+    : t("Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.", { amount: amount ?? t("the amount") });
   const received = paidAt ? `${t("We got your receipt on :date at :time.", { date: rowDate(paidAt), time: formatTime(new Date(paidAt)) })} ` : "";
   // The server's sentence about when receipts are checked, in the window's language when known, else in its own isolate so
   // an English sentence after the Urdu one keeps its full stop where it belongs.
@@ -424,7 +424,7 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
           </>} />
       )}
       {allowed && (request || above.length > 0) && (
-        <Group title={t("Payments")} footer={<Line text={t("Payments are by bank transfer. We switch your plan on after we see the money in our account.")} />}>
+        <Group title={t("Payments")} footer={<Line text={t("Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.")} />}>
           {request && stage !== null && (
             <ListRow compact anchor="plan.history" title={t(":plan, 1 month", { plan: planName(e.plans.find((p) => p.key === request.plan) ?? { key: request.plan, name: "" }) })}
               meta={historyLine(request)} value={request.amount_due_pkr ? rupees(request.amount_due_pkr) : request.amount_due ?? undefined} chevron onClick={() => status("status")} />

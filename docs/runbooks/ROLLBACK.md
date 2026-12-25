@@ -96,8 +96,8 @@ also be done by hand.
    ```
    Every deploy's migrations are rehearsed up, down and up again on a copy of production first
    (deploy/rehearse-migrations.sh), so this is the tested way. If a migration failed halfway, roll back only the ones
-   that ran. Some older migrations cannot be undone on this database: for a rollback that far, restore the database
-   instead (below).
+   that ran. If that count is 0, skip this step: `--step=0` does not mean none, it undoes the release before. Some
+   older migrations cannot be undone on this database: for a rollback that far, restore the database instead (below).
 4. **Put the files back.**
    ```
    while IFS= read -r f; do [ -n "$f" ] && rm -f "$f"; done < <backup folder>/added.txt
