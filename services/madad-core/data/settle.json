@@ -698,7 +698,7 @@
    "ear2": "ما اتفقنا",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 0,
+   "doubts": 1,
    "quiet": 0,
    "clear": 0,
    "word": [
@@ -793,6 +793,1115 @@
    "clear": 0,
    "word": null,
    "shown": "ما نقدر"
+  },
+  {
+   "id": "W54",
+   "name": "a lost \"not\" is a doubt at its place, the price is clear",
+   "lang": "en",
+   "ear1": "we can't pay nine thousand riyals",
+   "ear2": "we can pay nine thousand riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "we can't pay nine thousand riyals",
+   "facts": [
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "can't"
+    ],
+    [
+     "clear",
+     "amount",
+     9000,
+     9000,
+     "nine thousand riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W55",
+   "name": "a \"not\" that only ear 2 heard: the place is the word that stands there",
+   "lang": "en",
+   "ear1": "we can pay nine thousand riyals",
+   "ear2": "we can't pay nine thousand riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "we can pay nine thousand riyals",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "can"
+    ],
+    [
+     "clear",
+     "amount",
+     9000,
+     9000,
+     "nine thousand riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W56",
+   "name": "Arabic shows ear 2: the places are those of ear 2's words",
+   "lang": "ar",
+   "ear1": "السعر تسعة آلاف ريال والتسليم يوم الأحد",
+   "ear2": "السعر ٩٠٠٠ ريال والتسليم يوم الأحد",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر ٩٠٠٠ ريال والتسليم يوم الأحد",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     9000,
+     9000,
+     "٩٠٠٠ ريال"
+    ],
+    [
+     "clear",
+     "weekday",
+     "sunday",
+     "sunday",
+     "الأحد"
+    ]
+   ]
+  },
+  {
+   "id": "W57",
+   "name": "one ear: fifteen sounds like fifty, it waits",
+   "lang": "en",
+   "ear1": "I can give you fifteen percent",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "I can give you fifteen percent",
+   "facts": [
+    [
+     "held",
+     "percent",
+     15,
+     null,
+     "fifteen percent"
+    ]
+   ]
+  },
+  {
+   "id": "W58",
+   "name": "one ear: four thousand sounds like no other number",
+   "lang": "en",
+   "ear1": "the price is four thousand riyals",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "the price is four thousand riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     null,
+     "four thousand riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W59",
+   "name": "a yes against a no",
+   "lang": "en",
+   "ear1": "yes",
+   "ear2": "no",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "yes",
+   "facts": [
+    [
+     "checking",
+     "yesno",
+     "yes",
+     "no",
+     "yes"
+    ]
+   ]
+  },
+  {
+   "id": "W60",
+   "name": "two spellings of the same yes",
+   "lang": "en",
+   "ear1": "Okay, fine",
+   "ear2": "OK fine",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "Okay, fine",
+   "facts": [
+    [
+     "clear",
+     "yesno",
+     "yes",
+     "yes",
+     "Okay"
+    ]
+   ]
+  },
+  {
+   "id": "W61",
+   "name": "ear 2 comes after the line has settled: ear 1's words stay, the price is a doubt",
+   "lang": "ar",
+   "ear1": "السعر سبعة آلاف ريال",
+   "ear2": "السعر تسعة آلاف ريال",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر سبعة آلاف ريال",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     7000,
+     9000,
+     "سبعة آلاف ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W62",
+   "name": "ear 2 comes late and agrees: ear 1's words stay, the price is clear",
+   "lang": "ar",
+   "ear1": "السعر تسعة الاف ريال",
+   "ear2": "السعر تسعة آلاف ريال",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "السعر تسعة الاف ريال",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     9000,
+     9000,
+     "تسعة الاف ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W63",
+   "name": "both agree, but ear 1 was not sure of the number",
+   "lang": "ur",
+   "ear1": "قیمت بیس ہزار روپے ہے",
+   "ear2": "قیمت بیس ہزار روپے ہے",
+   "confidence": {
+    "بیس": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت بیس ہزار روپے ہے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     20000,
+     20000,
+     "بیس ہزار روپے"
+    ]
+   ]
+  },
+  {
+   "id": "W64",
+   "name": "an hour without الساعة",
+   "lang": "ar",
+   "ear1": "نلتقي على سبع",
+   "ear2": "نلتقي على تسع",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "نلتقي على سبع",
+   "facts": [
+    [
+     "checking",
+     "time",
+     420,
+     540,
+     "سبع"
+    ]
+   ]
+  },
+  {
+   "id": "W65",
+   "name": "the same small number, once in letters and once as a digit",
+   "lang": "en",
+   "ear1": "one thing we need is 500 chairs",
+   "ear2": "1 thing we need is 500 chairs",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "one thing we need is 500 chairs",
+   "facts": [
+    [
+     "clear",
+     "number",
+     500,
+     500,
+     "500"
+    ]
+   ]
+  },
+  {
+   "id": "W66",
+   "name": "two prices, one differs: the other one is clear",
+   "lang": "en",
+   "ear1": "500 now and 300 later",
+   "ear2": "500 now and 900 later",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "500 now and 300 later",
+   "facts": [
+    [
+     "clear",
+     "number",
+     500,
+     500,
+     "500"
+    ],
+    [
+     "checking",
+     "number",
+     300,
+     900,
+     "300"
+    ]
+   ]
+  },
+  {
+   "id": "W67",
+   "name": "a yes that only one ear has waits",
+   "lang": "ur",
+   "ear1": "جی ہاں پانچ ہزار",
+   "ear2": "پانچ ہزار",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "جی ہاں پانچ ہزار",
+   "facts": [
+    [
+     "held",
+     "yesno",
+     "yes",
+     null,
+     "جی ہاں"
+    ],
+    [
+     "clear",
+     "number",
+     5000,
+     5000,
+     "پانچ ہزار"
+    ]
+   ]
+  },
+  {
+   "id": "W68",
+   "name": "ear 1 in the wrong letters: ear 2's price waits",
+   "lang": "ur",
+   "ear1": "हम पाँच हज़ार देंगे",
+   "ear2": "ہم پانچ ہزار دیں گے",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ہم پانچ ہزار دیں گے",
+   "facts": [
+    [
+     "held",
+     "number",
+     null,
+     5000,
+     "پانچ ہزار"
+    ]
+   ]
+  },
+  {
+   "id": "W69",
+   "name": "ear 2 wrote the \"not\" into the next word: ear 1's words are shown",
+   "lang": "ar",
+   "ear1": "أنا مو موافق",
+   "ear2": "أنا مموافق",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "أنا مو موافق",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "yesno",
+     "no",
+     "no",
+     "مو موافق"
+    ]
+   ]
+  },
+  {
+   "id": "W70",
+   "name": "ear 1 wrote it into the word: ear 2's are shown",
+   "lang": "ar",
+   "ear1": "أنامو موافق",
+   "ear2": "أنا مو موافق",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "أنا مو موافق",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "yesno",
+     "no",
+     "no",
+     "مو موافق"
+    ]
+   ]
+  },
+  {
+   "id": "W71",
+   "name": "both wrote it into a word: it is heard and it waits",
+   "lang": "ar",
+   "ear1": "أنا مموافق على هذا السعر",
+   "ear2": "أنامو موافق على هلسار",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "أنا مموافق على هذا السعر",
+   "facts": [
+    [
+     "held",
+     "not",
+     "not",
+     null,
+     "مموافق"
+    ],
+    [
+     "clear",
+     "yesno",
+     "no",
+     "no",
+     "مموافق"
+    ]
+   ]
+  },
+  {
+   "id": "W72",
+   "name": "one ear lost the \"not\" inside a word",
+   "lang": "ar",
+   "ear1": "أنا مموافق",
+   "ear2": "أنا موافق",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "أنا مموافق",
+   "facts": [
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "مموافق"
+    ]
+   ]
+  },
+  {
+   "id": "W73",
+   "name": "a \"not\" that moved is two doubts",
+   "lang": "ar",
+   "ear1": "ما نقدر نسلم وندفع",
+   "ear2": "نقدر نسلم وما ندفع",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ما نقدر نسلم وندفع",
+   "facts": [
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "ما"
+    ],
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "وندفع"
+    ]
+   ]
+  },
+  {
+   "id": "W74",
+   "name": "6 to 6,000 dollars is sixty-six thousand: both ears wrote the same, and it still waits",
+   "lang": "en",
+   "ear1": "the rent is 6-6,000 dollars",
+   "ear2": "the rent is six to six thousand dollars",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "the rent is 6-6,000 dollars",
+   "facts": [
+    [
+     "held",
+     "amount",
+     6,
+     6,
+     "6"
+    ],
+    [
+     "held",
+     "amount",
+     6000,
+     6000,
+     "6,000 dollars"
+    ]
+   ]
+  },
+  {
+   "id": "W75",
+   "name": "six to three chairs is sixty-three",
+   "lang": "en",
+   "ear1": "we need 6-3 chairs",
+   "ear2": "we need six to three chairs",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "we need 6-3 chairs",
+   "facts": [
+    [
+     "held",
+     "number",
+     6,
+     6,
+     "6"
+    ],
+    [
+     "held",
+     "number",
+     3,
+     3,
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "W76",
+   "name": "a range with \"from\" is meant as one",
+   "lang": "en",
+   "ear1": "from 6 to 6,000 dollars",
+   "ear2": "from 6 to 6,000 dollars",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "from 6 to 6,000 dollars",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     6,
+     6,
+     "6"
+    ],
+    [
+     "clear",
+     "amount",
+     6000,
+     6000,
+     "6,000 dollars"
+    ]
+   ]
+  },
+  {
+   "id": "W77",
+   "name": "a common range is clear",
+   "lang": "en",
+   "ear1": "we need 5 to 10 chairs",
+   "ear2": "we need five to ten chairs",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "we need 5 to 10 chairs",
+   "facts": [
+    [
+     "clear",
+     "number",
+     5,
+     5,
+     "5"
+    ],
+    [
+     "clear",
+     "number",
+     10,
+     10,
+     "10"
+    ]
+   ]
+  },
+  {
+   "id": "W78",
+   "name": "sixty-six thousand in two pieces",
+   "lang": "en",
+   "ear1": "the rent is 60 6,000 dollars",
+   "ear2": "the rent is 60 6,000 dollars",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "the rent is 60 6,000 dollars",
+   "facts": [
+    [
+     "held",
+     "amount",
+     60,
+     60,
+     "60"
+    ],
+    [
+     "held",
+     "amount",
+     6000,
+     6000,
+     "6,000 dollars"
+    ]
+   ]
+  },
+  {
+   "id": "W79",
+   "name": "ear 2 wrote a broken word: ear 1's words are shown, and the number waits",
+   "lang": "ar",
+   "ear1": "الضمان ثلاث شهور",
+   "ear2": "الضمان 3اث شهور",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "الضمان ثلاث شهور",
+   "facts": [
+    [
+     "held",
+     "duration",
+     3,
+     3,
+     "ثلاث شهور"
+    ]
+   ]
+  },
+  {
+   "id": "W80",
+   "name": "both wrote a broken word",
+   "lang": "en",
+   "ear1": "we need 3hirtwo chairs",
+   "ear2": "we need 3hirtwo chairs",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "we need 3hirtwo chairs",
+   "facts": [
+    [
+     "held",
+     "number",
+     3,
+     3,
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "W81",
+   "name": "ear 1 wrote a broken word and is shown: one more listen for it",
+   "lang": "en",
+   "ear1": "we met 3ree people",
+   "ear2": "we met three people",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": [
+    "3ree",
+    "three"
+   ],
+   "shown": "we met 3ree people",
+   "facts": [
+    [
+     "held",
+     "number",
+     3,
+     3,
+     "3"
+    ],
+    [
+     "held",
+     "word",
+     "3 ree",
+     "three",
+     "3ree"
+    ]
+   ]
+  },
+  {
+   "id": "W82",
+   "name": "ear 2 heard nothing: ear 1 may have invented the sentence",
+   "lang": "ar",
+   "ear1": "المترجمات لكثير من الاشتراك في القناة",
+   "ear2": "-",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": [
+    "المترجمات لكثير من الاشتراك في القناة",
+    null
+   ],
+   "shown": "المترجمات لكثير من الاشتراك في القناة",
+   "facts": [
+    [
+     "held",
+     "word",
+     "المترجمات لكثير من الاشتراك في القناه",
+     null,
+     "المترجمات لكثير من الاشتراك في القناة"
+    ]
+   ]
+  },
+  {
+   "id": "W83",
+   "name": "ear 2 heard nothing: a price waits with its line",
+   "lang": "en",
+   "ear1": "the price is 9,000 riyals",
+   "ear2": "",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": [
+    "the price is 9,000 riyals",
+    null
+   ],
+   "shown": "the price is 9,000 riyals",
+   "facts": [
+    [
+     "held",
+     "word",
+     "the price is 9,000 riyals",
+     null,
+     "the price is 9,000 riyals"
+    ],
+    [
+     "held",
+     "amount",
+     9000,
+     null,
+     "9,000 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W84",
+   "name": "ear 2 heard nothing: a short yes is often missed",
+   "lang": "en",
+   "ear1": "yes",
+   "ear2": "-",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "yes",
+   "facts": [
+    [
+     "held",
+     "yesno",
+     "yes",
+     null,
+     "yes"
+    ]
+   ]
+  },
+  {
+   "id": "W85",
+   "name": "less and more: one more listen",
+   "lang": "en",
+   "ear1": "the price is less than 5,000 riyals",
+   "ear2": "the price is more than 5,000 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": [
+    "less",
+    "more"
+   ],
+   "shown": "the price is less than 5,000 riyals",
+   "facts": [
+    [
+     "held",
+     "word",
+     "less",
+     "more",
+     "less"
+    ],
+    [
+     "clear",
+     "amount",
+     5000,
+     5000,
+     "5,000 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W86",
+   "name": "first and last",
+   "lang": "en",
+   "ear1": "The first payment is 5,000 riyals",
+   "ear2": "The last payment is 5,000 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": [
+    "first",
+    "last"
+   ],
+   "shown": "The first payment is 5,000 riyals",
+   "facts": [
+    [
+     "held",
+     "word",
+     "first",
+     "last",
+     "first"
+    ],
+    [
+     "clear",
+     "amount",
+     5000,
+     5000,
+     "5,000 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W87",
+   "name": "inclusive and exclusive are nearly the same letters",
+   "lang": "en",
+   "ear1": "the price is inclusive of VAT",
+   "ear2": "the price is exclusive of VAT",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": [
+    "inclusive",
+    "exclusive"
+   ],
+   "shown": "the price is inclusive of VAT",
+   "facts": [
+    [
+     "held",
+     "word",
+     "inclusive",
+     "exclusive",
+     "inclusive"
+    ]
+   ]
+  },
+  {
+   "id": "W88",
+   "name": "we take and we give",
+   "lang": "ur",
+   "ear1": "ہم پیسے لیں گے",
+   "ear2": "ہم پیسے دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": [
+    "لیں",
+    "دیں"
+   ],
+   "shown": "ہم پیسے لیں گے",
+   "facts": [
+    [
+     "held",
+     "word",
+     "لين",
+     "دين",
+     "لیں"
+    ]
+   ]
+  },
+  {
+   "id": "W89",
+   "name": "in کر لیں and کر دیں the second verb is a small one",
+   "lang": "ur",
+   "ear1": "ہم کام کر لیں گے",
+   "ear2": "ہم کام کر دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ہم کام کر لیں گے",
+   "facts": []
+  },
+  {
+   "id": "W90",
+   "name": "a million and a half in groups of three digits",
+   "lang": "en",
+   "ear1": "the price is 1 500 000 dollars",
+   "ear2": "the price is 1,500,000 dollars",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "the price is 1 500 000 dollars",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     1500000,
+     1500000,
+     "1 500 000 dollars"
+    ]
+   ]
+  },
+  {
+   "id": "W91",
+   "name": "a name is written as the list writes it, and the price behind it moves",
+   "lang": "en",
+   "ear1": "khaled mansouri will pay 9,000 riyals",
+   "ear2": "khaled mansouri will pay 9,000 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "Khalid Al Mansoori will pay 9,000 riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     9000,
+     9000,
+     "9,000 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W92",
+   "name": "this one fifty in both ears: fifty, or 150 with its \"one\", so it waits",
+   "lang": "en",
+   "ear1": "this one fifty riyals",
+   "ear2": "this one fifty riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "this one fifty riyals",
+   "facts": [
+    [
+     "held",
+     "amount",
+     50,
+     50,
+     "fifty riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W93",
+   "name": "ear 2 wrote the fifty in digits: it is clear",
+   "lang": "en",
+   "ear1": "this one fifty riyals",
+   "ear2": "this one 50 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "this one fifty riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     50,
+     50,
+     "fifty riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W94",
+   "name": "only one ear has the \"one\"",
+   "lang": "en",
+   "ear1": "this one fifty riyals",
+   "ear2": "this fifty riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "this one fifty riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     150,
+     50,
+     "one fifty riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W95",
+   "name": "ones and tens without their \"and\": 31,000 or 30,000, it waits",
+   "lang": "ar",
+   "ear1": "الجديد واحد ثلاثين ألف ريال",
+   "ear2": "الجديد واحد ثلاثين ألف ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "الجديد واحد ثلاثين ألف ريال",
+   "facts": [
+    [
+     "held",
+     "amount",
+     30000,
+     30000,
+     "ثلاثين ألف ريال"
+    ]
+   ]
   }
  ]
 }

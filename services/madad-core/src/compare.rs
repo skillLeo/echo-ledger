@@ -5,13 +5,14 @@
 //! - a weak number ("one", ألف, دو) is compared with what the other ear heard at the same place. Heard by one ear only, it
 //!   is an ordinary word and no doubt;
 //! - "not thirty, thirteen" against "thirty, not thirteen" are two lost "nots", although both ears heard one;
-//! - what no fact explains (a code with letters, a month without a price, "before" against "after") is found in the words
-//!   that differ: two different numbers are a doubt, anything else gets one more listen that nobody sees (`check`).
+//! - what no fact explains (a code with letters, a month without a price, "before" against "after", "less" against "more")
+//!   is found in the words that differ: two different numbers are a doubt, anything else gets one more listen that nobody
+//!   sees (`check`).
 //!
-//! A translation has other words in another order, so only the facts count, and a "not" that the other language says
-//! without one ("I only have", "wrong", "until") is no doubt.
+//! A translation has other words in another order, so only the facts count, wherever they stand (see [`Anywhere`]), and a
+//! "not" that the other language says without one ("I only have", "wrong", "until") is no doubt.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
@@ -21,6 +22,18 @@ use crate::value::{Value, py_mod};
 
 /// Below this share of the same words, ear 2 heard something else (noise, another person).
 pub const TOO_DIFFERENT: f64 = 0.5;
+
+/// More words than any line has: an engine that says the same words again and again. Lining them up would cost minutes, so
+/// nothing is compared and every fact of the first text is a doubt.
+const NO_LINE: usize = 1_000;
+
+fn no_line(a: &Line, b: &Line) -> bool {
+    a.toks.len().max(b.toks.len()) > NO_LINE
+}
+
+fn all_doubts(l: &Line) -> Vec<Doubt> {
+    l.every.iter().filter(|f| !f.weak && !f.soft).map(|f| Doubt::new(&f.kind, Some(f.clone()), None)).collect()
+}
 
 /// Two readings that do not say the same.
 #[derive(Clone, Debug, PartialEq)]
@@ -175,22 +188,63 @@ impl Beside {
     }
 
     /// The words of the first text for something only the second one has: what stands at that place, else the next word.
-    fn place_in_a(&self, b: &Range<usize>, a_len: usize) -> Option<Range<usize>> {
-        let (mut from, mut to, mut gap) = (usize::MAX, 0, None);
-        for i in b.clone() {
-            let r = self.in_a(i);
-            if r.is_empty() {
-                gap.get_or_insert(r.start);
-            } else {
-                (from, to) = (from.min(r.start), to.max(r.end));
-            }
-        }
-        if from < to {
-            return Some(from..to);
-        }
-        let at = gap?;
-        if at < a_len { Some(at..at + 1) } else { a_len.checked_sub(1).map(|last| last..a_len) }
+    fn place_in_a(&self, b: &Range<usize>) -> Option<Range<usize>> {
+        other_place(b, |i| self.in_a(i), self.of_a.len())
     }
+
+    fn place_in_b(&self, a: &Range<usize>) -> Option<Range<usize>> {
+        other_place(a, |i| self.in_b(i), self.of_b.len())
+    }
+}
+
+/// The words of the other text beside `own`, or the next word when nothing stands there. `len`: the words of the other text.
+fn other_place(own: &Range<usize>, beside: impl Fn(usize) -> Range<usize>, len: usize) -> Option<Range<usize>> {
+    let (mut from, mut to, mut gap) = (usize::MAX, 0, None);
+    for i in own.clone() {
+        let r = beside(i);
+        if r.is_empty() {
+            gap.get_or_insert(r.start);
+        } else {
+            (from, to) = (from.min(r.start), to.max(r.end));
+        }
+    }
+    if from < to {
+        return Some(from..to);
+    }
+    let at = gap?;
+    if at < len { Some(at..at + 1) } else { len.checked_sub(1).map(|last| last..len) }
+}
+
+/// Where the words of one ear stand in the words of the other. Places count characters; the second number is the first
+/// character behind the words.
+pub struct Places {
+    first: Vec<(usize, usize)>,
+    second: Vec<(usize, usize)>,
+    beside: Option<Beside>,
+}
+
+impl Places {
+    /// The words of the second text beside a place of the first one, or the next word when ear 2 heard nothing there.
+    pub fn in_second(&self, place: (usize, usize)) -> Option<(usize, usize)> {
+        let beside = self.beside.as_ref()?;
+        chars_of(&self.second, &beside.place_in_b(&words_of(&self.first, place)?)?)
+    }
+
+    /// The same the other way round.
+    pub fn in_first(&self, place: (usize, usize)) -> Option<(usize, usize)> {
+        let beside = self.beside.as_ref()?;
+        chars_of(&self.first, &beside.place_in_a(&words_of(&self.second, place)?)?)
+    }
+}
+
+fn words_of(toks: &[(usize, usize)], place: (usize, usize)) -> Option<Range<usize>> {
+    let from = toks.partition_point(|t| t.1 <= place.0);
+    let to = toks.partition_point(|t| t.0 < place.1);
+    (from < to).then_some(from..to)
+}
+
+fn chars_of(toks: &[(usize, usize)], words: &Range<usize>) -> Option<(usize, usize)> {
+    Some((toks.get(words.start)?.0, toks.get(words.end.checked_sub(1)?)?.1))
 }
 
 /// The words a fact covers.
@@ -318,20 +372,27 @@ pub struct Compared {
     pub check: Option<Doubt>,
     /// How many of the words are the same, 0.0 to 1.0.
     pub alike: f64,
+    pub places: Places,
+    /// A word of each text that nobody writes like this ("3hirtwo", مموافق for مو موافق), by its characters.
+    pub broken: [Option<(usize, usize)>; 2],
 }
 
-/// The words of a line, each number as one word however it was written: "nine thousand riyals" and "9,000".
-fn heard(l: &Line) -> Vec<String> {
-    let numbers: Vec<(Range<usize>, &Fact)> = l.every.iter().filter(|f| COUNT.contains(&f.kind.as_str())).map(|f| (span(&l.toks, f), f)).collect();
+/// The words of a line, each number as one word however it was written: "nine thousand riyals" and "9,000". `nots`: false
+/// leaves out what moves when a "not" moves, the "nots" and the و before a word (ما نقدر نسلم وندفع, نقدر نسلم وما ندفع).
+fn heard(l: &Line, nots: bool) -> Vec<String> {
+    let facts: Vec<(Range<usize>, &Fact)> = l.every.iter().filter(|f| COUNT.contains(&f.kind.as_str()) || (!nots && f.kind == "not")).map(|f| (span(&l.toks, f), f)).collect();
+    let bare = |w: &str| w.strip_prefix('و').filter(|rest| !nots && rest.chars().count() > 2).unwrap_or(w).to_string();
     let (mut out, mut i) = (Vec::new(), 0);
     while i < l.toks.len() {
-        match numbers.iter().find(|(r, _)| r.contains(&i)) {
+        match facts.iter().find(|(r, _)| r.contains(&i)) {
             Some((r, f)) => {
-                out.push(f.value.py_str());
+                if f.kind != "not" {
+                    out.push(f.value.py_str());
+                }
                 i = r.end;
             }
             None => {
-                out.push(l.toks[i].word.clone());
+                out.push(bare(&l.toks[i].word));
                 i += 1;
             }
         }
@@ -339,9 +400,17 @@ fn heard(l: &Line) -> Vec<String> {
     out
 }
 
+/// How much of two lines is the same. A "not" that moved or got lost does not make them two different lines.
+fn share(a: &Line, b: &Line) -> f64 {
+    let (x, y) = (heard(a, false), heard(b, false));
+    let without = if x.is_empty() || y.is_empty() { 0.0 } else { alike(&x, &y) };
+    alike(&heard(a, true), &heard(b, true)).max(without)
+}
+
 /// How much of two lines is the same.
 pub(crate) fn lines_alike(a: &str, b: &str, lang: &str) -> f64 {
-    alike(&heard(&line(a, lang)), &heard(&line(b, lang)))
+    let (a, b) = (line(a, lang), line(b, lang));
+    if no_line(&a, &b) { 0.0 } else { share(&a, &b) }
 }
 
 /// 1.0 = the same words, 0.0 = nothing in common.
@@ -387,10 +456,17 @@ impl Side<'_> {
 pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     let lang = language(lang);
     let (la, lb) = (line(first, lang), line(second, lang));
-    let near = alike(&heard(&la), &heard(&lb));
+    let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
+    let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
+    let places = Places { first: ends(&la), second: ends(&lb), beside: None };
+    let broken = [la.broken, lb.broken];
+    if no_line(&la, &lb) {
+        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), check: None, alike: 0.0, places, broken };
+    }
+    let near = share(&la, &lb);
     let short = la.toks.len() <= 3 && lb.toks.len() <= 3;
     let beside = Beside::new(&la.toks, &lb.toks);
-    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), check: None, alike: near };
+    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), check: None, alike: near, places, broken };
     {
         let mut a = Side { line: &la, known: vec![false; la.toks.len()] };
         let mut b = Side { line: &lb, known: vec![false; lb.toks.len()] };
@@ -399,21 +475,34 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
         }
         if near >= TOO_DIFFERENT || short {
             nots_of_two(&mut a, &mut b, &beside, lang, &mut out);
-            other_words(&a, &b, &beside, &mut out);
+            other_words(&a, &b, &beside, lang, &mut out);
         } else {
             nots_by_count(&la, &lb, &mut out);
         }
+        out.doubts.retain(|d| !for_one(d, &la, &lb));
         for d in &mut out.doubts {
             if d.place.is_none()
                 && let Some(f) = &d.second
             {
-                d.place = beside.place_in_a(&span(&lb.toks, f), la.toks.len()).and_then(|r| place(&la.toks, &r));
+                d.place = beside.place_in_a(&span(&lb.toks, f)).and_then(|r| place(&la.toks, &r));
             }
         }
     }
-    let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
-    (out.first, out.second) = (listed(la), listed(lb));
+    (out.first, out.second, out.places.beside) = (listed(la), listed(lb), Some(beside));
     out
+}
+
+/// "this one fifty riyals" with the "one" as a part of its number: 150 riyals.
+fn joined(l: &Line, f: &Fact, r: &Range<usize>, value: Option<f64>) -> Fact {
+    let mut f = f.clone();
+    if let Some(v) = value
+        && r.start > 0
+    {
+        (f.value, f.start) = (Value::Num(v), l.toks[r.start - 1].start as i64);
+        f.text = slice(&l.chars, l.toks[r.start - 1].start, f.end.max(0) as usize);
+        f.also.clear();
+    }
+    f
 }
 
 fn facts_of_two(a: &mut Side, b: &mut Side, group: &[&str], beside: &Beside, out: &mut Compared) {
@@ -423,9 +512,16 @@ fn facts_of_two(a: &mut Side, b: &mut Side, group: &[&str], beside: &Beside, out
     let ra: Vec<Range<usize>> = fa.iter().map(|f| span(&la.toks, f)).collect();
     let rb: Vec<Range<usize>> = fb.iter().map(|f| span(&lb.toks, f)).collect();
     let (pairs, left) = row(&fa, &fb, &|i, j| Some(beside.touch(&ra[i], &rb[j])));
+    // "this one fifty", and the other ear has no "one": it may have lost a hundred
+    let alone = |l: &Line, r: &Range<usize>| !(r.start.saturating_sub(3)..r.start).any(|n| l.loose[n] == Some(1.0));
     for (i, j) in pairs {
         a.know(ra[i].clone());
         b.know(rb[j].clone());
+        let (x, y) = (fa[i].with_one.filter(|_| alone(lb, &rb[j])), fb[j].with_one.filter(|_| alone(la, &ra[i])));
+        if x.is_some() || y.is_some() {
+            out.doubts.push(Doubt::new(&fa[i].kind, Some(joined(la, fa[i], &ra[i], x)), Some(joined(lb, fb[j], &rb[j], y))));
+            continue;
+        }
         out.pairs.push((fa[i].uid, fb[j].uid));
         if fa[i].bare && fb[j].bare && ra[i].start > 0 && rb[j].start > 0 {
             // "x thousand" and "y thousand", and nobody can read x and y
@@ -449,7 +545,9 @@ fn facts_of_two(a: &mut Side, b: &mut Side, group: &[&str], beside: &Beside, out
             }
             (Some(i), None) => {
                 let (f, r) = (fa[i], &ra[i]);
-                let said = f.value.num().is_some_and(|v| r.clone().any(|n| beside.in_b(n).any(|m| lb.loose[m] == Some(v) && free(&rb, &fb, m))));
+                let there = f.value.num().and_then(|v| r.clone().flat_map(|n| beside.in_b(n)).find(|m| lb.loose[*m] == Some(v) && free(&rb, &fb, *m)));
+                there.into_iter().for_each(|m| b.known[m] = true);
+                let said = there.is_some();
                 let again = !COUNT.contains(&f.kind.as_str()) && said_twice(&la.toks, r);
                 let words = same_words(r, &|n| beside.of_a[n]);
                 if said || again || (words && r.clone().all(|n| beside.in_b(n).all(|m| free(&rb, &fb, m)))) {
@@ -464,7 +562,9 @@ fn facts_of_two(a: &mut Side, b: &mut Side, group: &[&str], beside: &Beside, out
             }
             (None, Some(j)) => {
                 let (f, r) = (fb[j], &rb[j]);
-                let said = f.value.num().is_some_and(|v| r.clone().any(|n| beside.in_a(n).any(|m| la.loose[m] == Some(v) && free(&ra, &fa, m))));
+                let there = f.value.num().and_then(|v| r.clone().flat_map(|n| beside.in_a(n)).find(|m| la.loose[*m] == Some(v) && free(&ra, &fa, *m)));
+                there.into_iter().for_each(|m| a.known[m] = true);
+                let said = there.is_some();
                 let again = !COUNT.contains(&f.kind.as_str()) && said_twice(&lb.toks, r);
                 let words = same_words(r, &|n| beside.of_b[n]);
                 if said || again || (words && r.clone().all(|n| beside.in_a(n).all(|m| free(&ra, &fa, m)))) {
@@ -614,13 +714,19 @@ fn words_differ(la: &Line, lb: &Line, a: Range<usize>, b: Range<usize>) -> Doubt
 }
 
 /// The words that differ and that no fact explains.
-fn other_words(a: &Side, b: &Side, beside: &Beside, out: &mut Compared) {
+fn other_words(a: &Side, b: &Side, beside: &Beside, lang: &str, out: &mut Compared) {
     let (la, lb) = (a.line, b.line);
     let mut found: Option<(usize, Doubt)> = None;
+    // "less than" and "more than", لیں گے and دیں گے; in کر لیں and کر دیں the verb is a small one
+    let small = |l: &Line, i: usize| i > 0 && book(lang).opposites_not_after.contains(&l.toks[i - 1].word);
+    // "first" is a weak number too
+    let loose = |s: &Side, i: usize| !s.known[i] || s.line.every.iter().any(|f| f.weak && span(&s.line.toks, f).contains(&i));
+    let turned = |i: usize, j: usize| loose(a, i) && loose(b, j) && book(lang).opposite(&la.toks[i].word, &lb.toks[j].word) && !(small(la, i) && small(lb, j));
     for block in beside.blocks.iter().filter(|k| !k.same) {
         let marked = |s: &Side, r: &Range<usize>| r.clone().filter(|i| !s.known[*i] && s.line.marks[*i] != Mark::None).collect::<Vec<usize>>();
         let (ma, mb) = (marked(a, &block.a), marked(b, &block.b));
-        if ma.is_empty() && mb.is_empty() {
+        let turns = block.a.clone().any(|i| block.b.clone().any(|j| turned(i, j)));
+        if ma.is_empty() && mb.is_empty() && !turns {
             continue;
         }
         let number = |l: &Line, list: &[usize]| list.iter().any(|i| matches!(l.marks[*i], Mark::Digits | Mark::Number));
@@ -664,8 +770,8 @@ fn other_words(a: &Side, b: &Side, beside: &Beside, out: &mut Compared) {
         let d = words_differ(la, lb, ra.clone(), rb);
         let spelled = d.first.as_ref().zip(d.second.as_ref()).is_some_and(|(x, y)| nearly(&x.value.py_str(), &y.value.py_str()));
         let numbers = number(la, &ma) || number(lb, &mb);
-        if numbers || !spelled {
-            found = Some((ra.start, d));
+        if numbers || !spelled || turns {
+            found = Some((ra.start, d)); // "inclusive" and "exclusive" are nearly the same letters
         }
     }
     if let Some((_, d)) = found
@@ -686,6 +792,9 @@ pub fn nearly(x: &str, y: &str) -> bool {
 /// The facts of a line that its translation does not say.
 pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt> {
     let (mut a, mut b) = (line(first, lang), line(second, to));
+    if no_line(&a, &b) {
+        return all_doubts(&a);
+    }
     for (l, text, lang) in [(&mut a, first, lang), (&mut b, second, to)] {
         // کل is already decided by the verb when it can be; when it cannot, no translation may choose
         for f in l.every.iter_mut().filter(|f| f.kind == "day" && f.value == Value::from("kal")) {
@@ -695,45 +804,192 @@ pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt
             f.two_meanings.clear();
         }
     }
+    let hours: HashSet<u64> = plain_hours(&a, lang).into_iter().chain(plain_hours(&b, to)).collect();
     let mut out = Vec::new();
     for group in [&COUNT[..], &DAYS[..], &["per"][..]] {
         let fa: Vec<&Fact> = a.every.iter().filter(|f| group.contains(&f.kind.as_str())).collect();
         let fb: Vec<&Fact> = b.every.iter().filter(|f| group.contains(&f.kind.as_str())).collect();
-        let (_, mut left) = row(&fa, &fb, &|_, _| None);
-        // "10% on 5000 riyals" may become "5,000 riyals with 10%": a fact may stand elsewhere among other kinds, but
-        // "30% now, 70% later" may not become "70% now, 30% later"
-        let kin = |x: &Fact, y: &Fact| x.kind == y.kind && same_money(x, y);
-        let moved = |i: usize, j: usize| {
-            let (x, y) = (fa[i], fb[j]);
-            let (ka, kb): (Vec<&Fact>, Vec<&Fact>) = (fa.iter().copied().filter(|f| kin(f, x)).collect(), fb.iter().copied().filter(|f| kin(f, x)).collect());
-            kin(x, y) && x.value == y.value && row(&ka, &kb, &|_, _| None).0.iter().any(|(p, q)| ka[*p].uid == x.uid && kb[*q].uid == y.uid)
-        };
-        let (ones, twos): (Vec<usize>, Vec<usize>) = (left.iter().filter_map(|l| l.0).collect(), left.iter().filter_map(|l| l.1).collect());
-        for i in ones {
-            if let Some(j) = twos.iter().copied().find(|j| left.iter().any(|l| l.1 == Some(*j)) && moved(i, *j)) {
-                let mut next = Vec::new();
-                for (x, y) in left {
-                    let kept = (x.filter(|x| *x != i), y.filter(|y| *y != j));
-                    if kept != (None, None) {
-                        next.push(kept);
-                    }
-                }
-                left = next;
-            }
-        }
-        for (x, y) in left {
-            let light = |f: &Fact| f.weak || f.soft;
-            let (x, y) = (x.map(|i| fa[i]), y.map(|j| fb[j]));
-            match (x, y) {
-                (Some(f), None) | (None, Some(f)) if light(f) => {}
-                (None, None) => {}
-                _ => out.push(Doubt::new(x.or(y).map_or("", |f| f.kind.as_str()), x.cloned(), y.cloned())),
-            }
-        }
+        out.extend(Anywhere::new(&fa, &fb, dual_noun(&a, lang) || dual_noun(&b, to)).compare(&hours));
     }
+    out.retain(|d| !for_one(d, &a, &b));
+    month_by_number(&mut out, (&a, lang), (&b, to));
     out.extend(codes_in_translation(&a, &b));
     out.extend(not_in_translation(&a, &b));
     out
+}
+
+/// شهر 3 is March, and so is "month 3" in its translation: the month and the number behind the word "month" are no doubt.
+fn month_by_number(out: &mut Vec<Doubt>, a: (&Line, &str), b: (&Line, &str)) {
+    let said = |(l, lang): (&Line, &str)| -> Vec<(u64, String)> {
+        let behind = |f: &&Fact| f.kind == "number" && span(&l.toks, f).start.checked_sub(1).is_some_and(|p| book(lang).month_said.contains(&l.toks[p].word));
+        l.every.iter().filter(behind).map(|f| (f.uid, f.value.py_str())).collect()
+    };
+    for (uid, number) in said(b).into_iter().chain(said(a)) {
+        let month = |f: &Option<Fact>| f.as_ref().is_some_and(|f| f.kind == "month" && f.value.py_str() == number);
+        let Some(at) = out.iter().position(|d| (month(&d.first) && d.second.is_none()) || (d.first.is_none() && month(&d.second))) else { continue };
+        out.remove(at);
+        out.retain(|d| !d.first.iter().chain(&d.second).any(|f| f.uid == uid));
+    }
+}
+
+/// "50,000 for a month" is 50,000 a month: a "per" that the other text says as one month, one day.
+fn for_one(d: &Doubt, a: &Line, b: &Line) -> bool {
+    let (per, other) = match (&d.first, &d.second) {
+        (Some(per), None) if per.kind == "per" => (per, b),
+        (None, Some(per)) if per.kind == "per" => (per, a),
+        _ => return false,
+    };
+    other.every.iter().any(|f| f.kind == "duration" && f.value.num() == Some(1.0) && f.unit.as_deref() == per.value.as_str())
+}
+
+/// The numbers that can be an hour, by what stands beside them: "at 3", "from three", "3 or 4", "is 3 okay?", تین سے, or nothing
+/// more behind them. "3 chairs" are none. By `uid`.
+fn plain_hours(l: &Line, lang: &str) -> Vec<u64> {
+    let [before, after] = &book(lang).clock_plain;
+    let hour = |f: &&Fact| f.kind == "number" && f.unit.is_none() && f.value.num().is_some_and(|v| (1.0..=12.0).contains(&v));
+    let beside = |f: &&Fact| {
+        let r = span(&l.toks, f);
+        let next = l.toks.get(r.end).filter(|t| !t.gap.contains(['.', ',', ';', ':', '!', '?', '،', '؛', '؟', '۔']));
+        next.is_none_or(|t| after.contains(&t.word)) || r.start.checked_sub(1).is_some_and(|p| before.contains(&l.toks[p].word))
+    };
+    l.every.iter().filter(hour).filter(beside).map(|f| f.uid).collect()
+}
+
+/// Arabic says "two devices" in one word, جهازين: then a two without a partner is no doubt.
+fn dual_noun(l: &Line, lang: &str) -> bool {
+    let two = |i: usize| {
+        let w = &l.toks[i].word;
+        !l.toks[i].latin && w.chars().count() >= 5 && (w.ends_with("ين") || w.ends_with("ان")) && l.loose[i].is_none()
+    };
+    lang == "ar" && (0..l.toks.len()).any(two)
+}
+
+/// The facts of one group in a line and its translation, matched wherever they stand: Urdu puts the days before the price
+/// where English puts them behind it. Facts of one kind and unit keep their order: "500 now and 300 later" is not "300 now
+/// and 500 later". A plain hour is the full hour: الساعة ثلاثة is "at three" and not "half past three".
+struct Anywhere<'f> {
+    a: &'f [&'f Fact],
+    b: &'f [&'f Fact],
+    /// (place in `a`, place in `b`)
+    pairs: Vec<(usize, usize)>,
+    /// One of the texts has a word such as جهازين.
+    dual: bool,
+}
+
+/// The same kind and unit.
+fn kin(x: &Fact, y: &Fact) -> bool {
+    x.kind == y.kind && same_money(x, y)
+}
+
+impl<'f> Anywhere<'f> {
+    fn new(a: &'f [&'f Fact], b: &'f [&'f Fact], dual: bool) -> Self {
+        Anywhere { a, b, pairs: Vec::new(), dual }
+    }
+
+    fn free_a(&self, i: usize) -> bool {
+        self.pairs.iter().all(|p| p.0 != i)
+    }
+
+    fn free_b(&self, j: usize) -> bool {
+        self.pairs.iter().all(|p| p.1 != j)
+    }
+
+    /// The longest row of equal facts of each kind and unit.
+    fn in_order(&mut self, wanted: &dyn Fn(&Fact) -> bool) {
+        let mut seen: HashSet<usize> = HashSet::new();
+        for i in 0..self.a.len() {
+            if seen.contains(&i) || !wanted(self.a[i]) {
+                continue;
+            }
+            let mine: Vec<usize> = (i..self.a.len()).filter(|k| !seen.contains(k) && kin(self.a[i], self.a[*k])).collect();
+            seen.extend(&mine);
+            let mine: Vec<usize> = mine.into_iter().filter(|k| self.free_a(*k)).collect();
+            let theirs: Vec<usize> = (0..self.b.len()).filter(|k| self.free_b(*k) && kin(self.a[i], self.b[*k])).collect();
+            let (x, y): (Vec<&Fact>, Vec<&Fact>) = (mine.iter().map(|k| self.a[*k]).collect(), theirs.iter().map(|k| self.b[*k]).collect());
+            self.pairs.extend(row(&x, &y, &|_, _| None).0.into_iter().map(|(p, q)| (mine[p], theirs[q])));
+        }
+    }
+
+    /// Two of the same kind and unit never change places.
+    fn swaps(&self, i: usize, j: usize) -> bool {
+        self.pairs.iter().any(|&(k, l)| (i < k) != (j < l) && (kin(self.a[i], self.a[k]) || kin(self.b[j], self.b[l])))
+    }
+
+    fn where_fits(&mut self, mut fits: impl FnMut(&Fact, &Fact) -> bool) {
+        for i in 0..self.a.len() {
+            for j in 0..self.b.len() {
+                if self.free_a(i) && self.free_b(j) && !self.swaps(i, j) && fits(self.a[i], self.b[j]) {
+                    self.pairs.push((i, j));
+                }
+            }
+        }
+    }
+
+    fn compare(mut self, hours: &HashSet<u64>) -> Vec<Doubt> {
+        // the hours first, so that "at three" is not taken for the three chairs
+        self.in_order(&|f| f.kind == "time");
+        let hour = |time: &Fact, number: &Fact| {
+            let same_hour = |t: f64, n: f64| py_mod(t, 720.0) == py_mod(n * 60.0, 720.0);
+            time.kind == "time" && hours.contains(&number.uid) && time.value.num().zip(number.value.num()).is_some_and(|(t, n)| same_hour(t, n))
+        };
+        self.where_fits(|x, y| hour(x, y) || hour(y, x));
+        self.in_order(&|f| f.kind != "time");
+        // "the 15th" for "15 January". "15,000 rupees" for "15,000" only when one text has a number more and the other an
+        // amount more: "12 people for three days" is not "3 people for 12 days"
+        let mut more: HashMap<String, i32> = HashMap::new();
+        let add = |more: &mut HashMap<String, i32>, f: &Fact, n: i32| *more.entry(f.kind.clone()).or_default() += n;
+        self.a.iter().for_each(|f| add(&mut more, f, 1));
+        self.b.iter().for_each(|f| add(&mut more, f, -1));
+        for (x, y) in self.pairs.iter().map(|p| (self.a[p.0], self.b[p.1])).filter(|(x, y)| x.kind != y.kind) {
+            add(&mut more, x, -1); // an hour has taken its number
+            add(&mut more, y, 1);
+        }
+        self.where_fits(|x, y| {
+            let count = |f: &Fact| more.get(&f.kind).copied().unwrap_or(0);
+            let other = x.kind != y.kind;
+            if !same(x, y) || (other && (count(x) < 1 || count(y) > -1)) {
+                return false;
+            }
+            if other {
+                add(&mut more, x, -1);
+                add(&mut more, y, 1);
+            }
+            true
+        });
+        self.left()
+    }
+
+    /// The facts without a partner, each beside the one that most likely took its place: the same kind and unit between the
+    /// same two neighbours, then the same kind, then a plain number. A weak or soft fact alone is no doubt.
+    fn left(&self) -> Vec<Doubt> {
+        let (a, b) = (self.a, self.b);
+        let mut x: Vec<usize> = (0..a.len()).filter(|i| self.free_a(*i)).collect();
+        let mut y: Vec<usize> = (0..b.len()).filter(|j| self.free_b(*j)).collect();
+        // how many matched ones of its kind and unit stand before it
+        let before_a = |i: usize| self.pairs.iter().filter(|p| p.0 < i && kin(a[p.0], a[i])).count();
+        let before_b = |j: usize| self.pairs.iter().filter(|p| p.1 < j && kin(b[p.1], b[j])).count();
+        // "one" is an ordinary word in every language; "nine", a date like 5/3 and "in March" are not
+        let counts = |f: &Fact| !f.weak || f.value.num().map_or(f.kind != "number", |v| v >= 2.0);
+        let count = |f: &Fact| COUNT.contains(&f.kind.as_str());
+        let took: [&dyn Fn(usize, usize) -> bool; 3] = [
+            &|i, j| kin(a[i], b[j]) && before_a(i) == before_b(j),
+            &|i, j| a[i].kind == b[j].kind && !kin(a[i], b[j]),
+            &|i, j| a[i].kind != b[j].kind && !a[i].weak && !b[j].weak && (!count(a[i]) || a[i].kind == "number" || b[j].kind == "number"),
+        ];
+        let mut out: Vec<(usize, Doubt)> = Vec::new();
+        for took in took {
+            x.retain(|&i| {
+                let Some(at) = y.iter().position(|&j| counts(a[i]) && counts(b[j]) && took(i, j)) else { return true };
+                out.push((i, Doubt::new(&a[i].kind, Some(a[i].clone()), Some(b[y.remove(at)].clone()))));
+                false
+            });
+        }
+        let alone = |f: &Fact| !f.weak && !f.soft && !(self.dual && f.kind == "number" && f.value.num() == Some(2.0));
+        out.extend(x.into_iter().filter(|i| alone(a[*i])).map(|i| (i, Doubt::new(&a[i].kind, Some(a[i].clone()), None))));
+        out.sort_by_key(|d| d.0);
+        let second = y.into_iter().filter(|j| alone(b[*j])).map(|j| Doubt::new(&b[j].kind, None, Some(b[j].clone())));
+        out.into_iter().map(|d| d.1).chain(second).collect()
+    }
 }
 
 /// A15 and A50, INV-4721 and INV-4271: letters and digits written as one. Only when both texts have such codes: Q1 may
@@ -901,4 +1157,68 @@ pub fn sounds_like_another(fact: &Fact, lang: &str) -> bool {
     let Some(pairs) = l.confusable.get(lang) else { return !parts.is_empty() };
     let same_place = |p: &Part, pair: &[f64]| !p.inside || pair.iter().all(|x| if p.v < 10.0 { *x < 10.0 } else { *x >= 20.0 && py_mod(*x, 10.0) == 0.0 && *x < 100.0 });
     parts.iter().any(|p| pairs.iter().any(|pair| pair.contains(&p.v) && same_place(p, pair)))
+}
+
+/// Two readings of one place that sound alike: 7,000 and 9,000, fifteen and fifty, Tuesday and Thursday. Then a lead of one
+/// vote is not enough. 7,000 and 12,000 do not, and neither do 9,000 and 9,500: there a word is missing. Two names always
+/// do. For a language without a list of its own everything may.
+pub fn sound_alike(a: &Fact, b: &Fact, lang: &str) -> bool {
+    let (lang, l) = (language(lang), lists());
+    let named = |kind: &str, x: &str, y: &str| {
+        let pairs = l.confusable_names.get(&(kind.to_string(), lang.to_string()));
+        pairs.is_some_and(|pairs| pairs.iter().any(|p| p.iter().any(|v| v == x) && p.iter().any(|v| v == y)))
+    };
+    let Some(pairs) = l.confusable.get(lang) else { return true };
+    let pair = |x: f64, y: f64| pairs.iter().any(|p| p.contains(&x) && p.contains(&y));
+    let near = |x: f64, y: f64| x == y || numbers_alike(x.abs(), y.abs(), lang, &pair);
+    let (x, y) = (a.value.py_str(), b.value.py_str());
+    match (a.kind.as_str(), b.kind.as_str()) {
+        ("name", _) | (_, "name") => true,
+        _ if a.kind == b.kind && x == y => false, // riyals and dirhams, am and pm
+        ("weekday", "weekday") | ("month", "month") => named(&a.kind, &x, &y),
+        ("time", "time") => {
+            let clock = |f: &Fact| f.value.num().map(|v| (py_mod((v / 60.0).floor() + 11.0, 12.0) + 1.0, py_mod(v, 60.0)));
+            clock(a).zip(clock(b)).is_some_and(|((h, m), (hour, minute))| near(h, hour) && near(m, minute))
+        }
+        ("date", "date") => {
+            let parts = |v: &str| v.split('-').map(str::to_string).collect::<Vec<String>>();
+            let (p, q) = (parts(&x), parts(&y));
+            let day = |v: &[String]| v.first().and_then(|d| d.parse::<f64>().ok());
+            let month = p.get(1).zip(q.get(1)).is_none_or(|(m, n)| m == n || named("month", m, n));
+            month && day(&p).zip(day(&q)).is_some_and(|(d, e)| near(d, e))
+        }
+        ("code", "code") => {
+            let same = |(c, d): (char, char)| c == d || c.to_digit(10).zip(d.to_digit(10)).is_some_and(|(c, d)| pair(f64::from(c), f64::from(d)));
+            x.chars().count() == y.chars().count() && x.chars().zip(y.chars()).all(same)
+        }
+        _ => a.value.num().zip(b.value.num()).is_some_and(|(x, y)| near(x, y)),
+    }
+}
+
+/// Two different numbers whose words sound alike, each at its place: thousands beside thousands, tens beside tens.
+fn numbers_alike(x: f64, y: f64, lang: &str, pair: &dyn Fn(f64, f64) -> bool) -> bool {
+    if pair(x, y) {
+        return true;
+    }
+    let again = |x: f64, y: f64| x == y || (x > 0.0 && y > 0.0 && numbers_alike(x, y, lang, pair));
+    let urdu = lang.starts_with("ur");
+    let scales: &[f64] = if urdu { &[1e9, 1e7, 1e5, 1e3, 1e2] } else { &[1e9, 1e6, 1e3, 1e2] };
+    let scale = |v: f64| scales.iter().copied().find(|s| v >= *s);
+    match (scale(x), scale(y)) {
+        (Some(s), Some(t)) if s == t => {
+            let (many, more) = ((x / s).floor(), (y / s).floor());
+            pair(x / s, y / s) || (again(py_mod(x, s), py_mod(y, s)) && (again(many, more) || pair(many * s, more * s))) // ڈیڑھ لاکھ, ڈھائی لاکھ
+        }
+        // five lakh and five crore, one million and one billion
+        (Some(s), Some(t)) => x / s == y / t && pair(s, t),
+        (None, None) if !urdu && x > 20.0 && y > 20.0 && is_whole(x) && is_whole(y) => {
+            let (tens, ones) = (|v: f64| v - py_mod(v, 10.0), |v: f64| py_mod(v, 10.0));
+            again(ones(x), ones(y)) && again(tens(x), tens(y))
+        }
+        _ => false,
+    }
+}
+
+fn is_whole(v: f64) -> bool {
+    v.fract() == 0.0
 }

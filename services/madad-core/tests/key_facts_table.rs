@@ -40,7 +40,7 @@ fn read() {
     let t = table();
     let mut bad = Vec::new();
     let rows = t["read"].as_array().unwrap();
-    assert!(rows.len() >= 697, "the table lost read rows: {}", rows.len());
+    assert!(rows.len() >= 1025, "the table lost read rows: {}", rows.len());
     for row in rows {
         let text = row["text"].as_str().unwrap();
         let got = kf::read(text, lang(row, "lang").as_deref());
@@ -61,7 +61,7 @@ fn compare() {
     let t = table();
     let mut bad = Vec::new();
     let rows = t["compare"].as_array().unwrap();
-    assert!(rows.len() >= 166, "the table lost compare rows: {}", rows.len());
+    assert!(rows.len() >= 241, "the table lost compare rows: {}", rows.len());
     for row in rows {
         let (first, second) = (row["first"].as_str().unwrap(), row["second"].as_str().unwrap());
         let got = kf::compare(first, second, lang(row, "lang").as_deref(), lang(row, "second_lang").as_deref());
@@ -81,6 +81,25 @@ fn compare() {
         }
     }
     assert!(bad.is_empty(), "{} of {} compare rows differ:\n{}", bad.len(), rows.len(), bad.join("\n"));
+}
+
+/// Two readings that sound alike need a lead of two votes. For "fr" there is no list: then everything may.
+#[test]
+fn alike() {
+    let t = table();
+    let rows = t["alike"].as_array().unwrap();
+    assert!(rows.len() >= 26, "the table lost alike rows: {}", rows.len());
+    let mut bad = Vec::new();
+    for row in rows {
+        let tag = row["lang"].as_str().unwrap();
+        let fact = |key: &str| kf::read(row[key].as_str().unwrap(), Some(tag)).into_iter().next().unwrap_or_else(|| panic!("{} reads no fact", row["id"]));
+        let (x, y) = (fact("first"), fact("second"));
+        let (one, two) = (kf::sound_alike(&x, &y, tag), kf::sound_alike(&y, &x, tag));
+        if one != two || Some(one) != row["alike"].as_bool() {
+            bad.push(format!("{} {} | {}: {one}, the other way round {two}", row["id"], row["first"], row["second"]));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 #[test]

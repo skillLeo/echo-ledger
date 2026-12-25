@@ -1,6 +1,6 @@
-//! Runs data/names.json against the names port, exactly as the Python reference test does.
+//! Runs data/names.json against the names of a call.
 
-use madad_core::names::{NameIn, NameList};
+use madad_core::names::{NameIn, NameList, Written};
 use serde_json::{Value as J, json};
 
 fn data() -> J {
@@ -11,6 +11,11 @@ fn s<'a>(case: &'a J, key: &str) -> &'a str {
     case[key].as_str().unwrap_or_else(|| panic!("{key} is a string in {case}"))
 }
 
+fn strings<'a>(case: &'a J, key: &str) -> Vec<&'a str> {
+    let list = case[key].as_array().unwrap_or_else(|| panic!("{key} is a list in {case}"));
+    list.iter().map(|x| x.as_str().expect("a string")).collect()
+}
+
 fn names(d: &J) -> NameList {
     let list: Vec<NameIn> = d["names"]
         .as_array()
@@ -19,58 +24,225 @@ fn names(d: &J) -> NameList {
         .map(|n| NameIn {
             id: s(n, "id").to_string(),
             kind: n.get("kind").and_then(J::as_str).map(str::to_string),
-            forms: n["forms"].as_array().expect("forms").iter().map(|f| f.as_str().expect("form").to_string()).collect(),
+            forms: strings(n, "forms").into_iter().map(str::to_string).collect(),
         })
         .collect();
     NameList::new(&list)
 }
 
+/// A list of names with one form each; every name is its own id.
+fn list_of(kind: &str, forms: &[&str]) -> NameList {
+    let name = |f: &&str| NameIn { id: f.to_string(), kind: Some(kind.to_string()), forms: vec![f.to_string()] };
+    NameList::new(&forms.iter().map(name).collect::<Vec<_>>())
+}
+
+fn arabic(name: &str) -> bool {
+    madad_core::text::arabic_letters(name)
+}
+
 /// Runs every case of one section; fails once with all the differences.
-fn run(section: &str, got: impl Fn(&NameList, &J) -> J, want: &str) {
+fn run(section: &str, wrong: impl Fn(&NameList, &J) -> Vec<String>) {
     let d = data();
     let list = names(&d);
     let cases = d[section].as_array().expect("section");
-    let mut wrong = Vec::new();
+    let (mut lines, mut failed) = (Vec::new(), 0);
     for c in cases {
-        let g = got(&list, c);
-        if g != c[want] {
-            wrong.push(format!("{}: got {g}, want {}", s(c, "id"), c[want]));
-        }
+        let w = wrong(&list, c);
+        failed += usize::from(!w.is_empty());
+        lines.extend(w.into_iter().map(|x| format!("{}: {x}", s(c, "id"))));
     }
-    println!("{section}: {} of {} pass", cases.len() - wrong.len(), cases.len());
+    println!("{section}: {} of {} pass", cases.len() - failed, cases.len());
     assert!(!cases.is_empty(), "no {section} cases");
-    assert!(wrong.is_empty(), "{section}: {} of {} fail:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+    assert!(lines.is_empty(), "{section}: {failed} of {} fail:\n{}", cases.len(), lines.join("\n"));
+}
+
+/// One answer of a case against what the table wants.
+fn check(got: J, want: &J) -> Vec<String> {
+    if got == *want { Vec::new() } else { vec![format!("got {got}, want {want}")] }
+}
+
+/// The words of both sides of every doubt.
+fn doubts(list: &NameList, ear1: &str, ear2: &str, lang: &str) -> J {
+    let text = |f: &Option<madad_core::key_facts::Fact>| f.as_ref().map_or(J::Null, |f| J::String(f.text.clone()));
+    J::Array(list.compare(ear1, ear2, lang).iter().map(|d| json!([text(&d.first), text(&d.second)])).collect())
 }
 
 #[test]
 fn find() {
-    run(
-        "find",
-        |list, c| {
-            J::Array(list.find(s(c, "text"), s(c, "lang")).iter().map(|f| json!([f.text, f.ids[0], f.how])).collect())
-        },
-        "want",
-    );
+    run("find", |list, c| {
+        let found = list.find(s(c, "text"), s(c, "lang"));
+        check(J::Array(found.iter().map(|f| json!([f.text, f.ids[0], f.how])).collect()), &c["want"])
+    });
 }
 
 #[test]
 fn write() {
-    run("write", |list, c| J::String(list.write(s(c, "text"), s(c, "lang"))), "want");
+    run("write", |list, c| check(J::String(list.write(s(c, "text"), s(c, "lang"))), &c["want"]));
 }
 
 #[test]
 fn compare() {
-    run(
-        "compare",
-        |list, c| {
-            let text = |f: &Option<madad_core::key_facts::Fact>| f.as_ref().map_or(J::Null, |f| J::String(f.text.clone()));
-            J::Array(
-                list.compare(s(c, "ear1"), s(c, "ear2"), s(c, "lang"))
-                    .iter()
-                    .map(|d| json!([text(&d.first), text(&d.second)]))
-                    .collect(),
-            )
-        },
-        "doubts",
-    );
+    run("compare", |list, c| check(doubts(list, s(c, "ear1"), s(c, "ear2"), s(c, "lang")), &c["doubts"]));
+}
+
+/// One name of the list, another name heard in the same sentence: what is found, written and doubted.
+fn heard(kind: &str, listed: &str, heard: &str, same: bool) -> Vec<String> {
+    let (lang, before, after) = if arabic(listed) && arabic(heard) { ("ar", "سألت ", " اليوم") } else { ("en", "I will ask ", " today") };
+    let (line, other) = (format!("{before}{heard}{after}"), format!("{before}{listed}{after}"));
+    let list = list_of(kind, &[listed]);
+    let mut wrong = Vec::new();
+    let mut must = |ok: bool, what: String| {
+        if !ok {
+            wrong.push(format!("list {listed}, heard {heard}: {what}"));
+        }
+    };
+    let found: Vec<(String, &str)> = list.find(&line, lang).into_iter().map(|f| (f.text, f.how)).collect();
+    if same {
+        must(found == [(heard.to_string(), "same")], format!("found {found:?}"));
+    } else {
+        must(!found.contains(&(heard.to_string(), "same")), "taken for the name of the list".to_string());
+    }
+    // a name is written like the list only in its own letters
+    let want = if same && !arabic(listed) && !arabic(heard) { &other } else { &line };
+    let written = list.write(&line, lang);
+    must(written == *want, format!("written {written:?}"));
+    let count = |a: &str, b: &str| list.compare(a, b, lang).len();
+    let one = usize::from(!same);
+    must(count(&line, &other) == one && count(&other, &line) == one, format!("{} doubts, want {one}", count(&line, &other)));
+    must(count(&line, &line) == 0, "a doubt although both heard the same".to_string());
+    wrong
+}
+
+#[test]
+fn spellings() {
+    run("spellings", |_, c| {
+        let (kind, same, other) = (s(c, "kind"), strings(c, "same"), strings(c, "other"));
+        let mut wrong = Vec::new();
+        for a in &same {
+            for b in same.iter().filter(|b| *b != a) {
+                wrong.extend(heard(kind, a, b, true));
+            }
+            for b in &other {
+                wrong.extend(heard(kind, a, b, false));
+                wrong.extend(heard(kind, b, a, false));
+            }
+        }
+        wrong
+    });
+}
+
+#[test]
+fn two_people() {
+    run("two_people", |_, c| {
+        let (text, lang) = (s(c, "text"), s(c, "lang"));
+        let list = list_of("person", &strings(c, "list"));
+        let found = list.find(text, lang);
+        let mut wrong = check(J::Array(found.iter().map(|f| json!([f.text, f.ids, f.how])).collect()), &c["want"]);
+        wrong.extend(check(J::String(list.write(text, lang)), &c["written"]));
+        wrong
+    });
+}
+
+/// The characters of a text from one position up to another.
+fn cut(text: &str, (from, to): (usize, usize)) -> String {
+    text.chars().skip(from).take(to - from).collect()
+}
+
+/// A position in characters of the first place where `words` stand in `text`.
+fn position(text: &str, words: &str) -> (usize, usize) {
+    let at = text.find(words).unwrap_or_else(|| panic!("{words} stands in {text}"));
+    let from = text[..at].chars().count();
+    (from, from + words.chars().count())
+}
+
+/// The old text with every change of the map made again must be the new text.
+fn map_is_right(old: &str, new: &Written) -> bool {
+    let (mut text, mut at) = (String::new(), 0);
+    for c in &new.changes {
+        text += &cut(old, (at, c.from.0));
+        if text.chars().count() != c.to.0 {
+            return false;
+        }
+        text += &cut(&new.text, c.to);
+        at = c.from.1;
+    }
+    text += &cut(old, (at, old.chars().count()));
+    text == new.text
+}
+
+#[test]
+fn places() {
+    run("places", |list, c| {
+        let (text, lang) = (s(c, "text"), s(c, "lang"));
+        let new = list.write_with_map(text, lang);
+        let mut wrong = check(J::String(new.text.clone()), &c["want"]);
+        for pair in c["places"].as_array().expect("places") {
+            let (from, to) = position(text, pair[0].as_str().expect("words"));
+            let got = cut(&new.text, new.place(from, to));
+            if got != pair[1] {
+                wrong.push(format!("{} landed on {got:?}, want {}", pair[0], pair[1]));
+            }
+        }
+        wrong
+    });
+}
+
+/// `write` and `write_with_map` give the same text for every text of the table, and the map leads from one to the other.
+#[test]
+fn every_line_has_a_right_map() {
+    let d = data();
+    let list = names(&d);
+    let (mut lines, mut changed) = (0, 0);
+    for section in ["find", "write", "compare", "two_people", "ordinary", "places"] {
+        for c in d[section].as_array().expect("section") {
+            for text in ["text", "ear1", "ear2"].iter().filter_map(|k| c[*k].as_str()) {
+                let new = list.write_with_map(text, s(c, "lang"));
+                assert_eq!(new.text, list.write(text, s(c, "lang")), "{}", s(c, "id"));
+                assert!(map_is_right(text, &new), "{}: {new:?}", s(c, "id"));
+                lines += 1;
+                changed += usize::from(!new.changes.is_empty());
+            }
+        }
+    }
+    println!("{lines} lines, {changed} with a name in another spelling");
+    assert!(changed > 10);
+}
+
+/// Text that no list or line should hold, as a name and as a line: nothing may panic.
+#[test]
+fn odd_text_never_panics() {
+    let odd = [
+        "", " ", "-", "'", "’", "ء", "ى", "ة", "ال", "الل", "ـــ", "ًٌٍ", "a", "A", "aa", "ee", "eee", "y", "w", "h", "ooooooooooooooooooo",
+        "aeiouyaeiouyaeiouy", "Yyyy Wwww", "Hh", "qu", "que", "Al", "al al", "Abdul", "abdl", "Abdel-", "عبد", "é", "ÉÉ", "İi̇", "ẞß",
+        "👍🏽", "👨‍👩‍👧", "\u{200f}خالد\u{200f}", "\0", "\n", "7", "٧", "7a", "a7", ".", "؟", "ﷺ", "ﻻ", "𝒜lice", "ख़ालिद", "Халид", "哈立德",
+        "Khalid\u{301}", "Mʼbeki", "O'Brien", "x-y-z", "…", "\u{feff}",
+    ];
+    for (n, (lang, kind)) in [("en", "person"), ("ar", "person"), ("ur", "company"), ("ur-Latn", "person"), ("xx", "place")].into_iter().enumerate() {
+        let list = list_of(kind, &odd);
+        for a in odd {
+            for b in odd.iter().skip(n).step_by(5) {
+                let line = format!("{a}{b} {b} {a}");
+                let new = list.write_with_map(&line, lang);
+                assert!(map_is_right(&line, &new), "{line:?}");
+                let end = line.chars().count() + 2;
+                for at in 0..end {
+                    let (from, to) = new.place(at, end - at);
+                    assert!(from <= to, "{line:?}");
+                }
+                list.compare(&line, b, lang);
+            }
+        }
+    }
+}
+
+#[test]
+fn ordinary() {
+    run("ordinary", |_, c| {
+        let (text, lang) = (s(c, "text"), s(c, "lang"));
+        let list = list_of("person", &strings(c, "list"));
+        let found: Vec<String> = list.find(text, lang).into_iter().map(|f| f.text).collect();
+        let mut wrong = check(json!(found), &json!([]));
+        wrong.extend(check(J::String(list.write(text, lang)), &c["text"]));
+        wrong
+    });
 }
