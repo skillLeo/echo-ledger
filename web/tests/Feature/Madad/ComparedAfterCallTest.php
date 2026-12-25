@@ -139,6 +139,8 @@ const PRICE_ON_SCREEN = [[2, 0, 'The website costs 50,000 riyals.'], [1, 6000, '
 
 const PRICE_AND_DATE = [[2, 0, 'The website costs 15,000 riyals.'], [1, 6000, 'We start on 30 March.']];
 
+const SMALL_TALK = [[2, 0, 'Good morning.'], [2, 5000, 'How are you?'], [2, 10_000, 'Fine.'], [2, 15_000, 'Good.'], [2, 20_000, 'So.'], [2, 25_000, 'Well.'], [2, 30_000, 'The website.']];
+
 const PRICE_POINTS = [['amount', '50,000 riyals', '15,000 riyals'], ['date', '13 March', '30 March']];
 
 describe('the points of a call', function (): void {
@@ -401,6 +403,231 @@ it('an answer is about its own point alone, not about another one of the same mo
     'both speak at once' => [[[1, 0, 'I can pay 50,000 riyals.'], [2, 0, 'The website costs 50,000 riyals.']], [[1, 0, 'I can pay 15,000 riyals.'], [2, 0, 'The website costs 15,000 riyals.']]],
     'a price and a day in one breath' => [[[2, 0, 'Pay 50,000 riyals 13 March.']], [[2, 0, 'Pay 15,000 riyals 30 March.']]],
 ]);
+
+describe('two wrong prices in one line', function (): void {
+    beforeEach(function (): void {
+        $this->call = calledFor($this);
+        sendCaptions($this, $this->call, [[2, 0, 'The website costs 50,000 riyals and the app 20,000 riyals.']]);
+        // An engine that gives no time for each word: then everything of the line sits at its start.
+        $this->hear = function (string $text): array {
+            $transcript = $this->call->transcripts()->firstOrCreate(['kind' => TranscriptKind::Final], ['provider' => 'gemini', 'status' => TranscriptStatus::Processing, 'language' => 'en']);
+            app(TranscriptStore::class)->complete($transcript, new NormalizedTranscript('', [Segment::fromArray(['channel' => 2, 'start_ms' => 0, 'end_ms' => 5000, 'text' => $text, 'speaker' => 'Client', 'language' => 'en'])], 'en', []));
+
+            return toConfirm($this, $this->call);
+        };
+        $this->points = ($this->hear)('The website costs 15,000 riyals and the app 30,000 riyals.')['points'];
+        expect(array_column($this->points, 'transcript'))->toBe(['15,000 riyals', '30,000 riyals'])->and(array_unique(array_column($this->points, 'at_ms')))->toHaveCount(1);
+    });
+
+    it('are answered one by one, and taken back one by one', function (int $one): void {
+        [$mine, $other] = [$this->points[$one], $this->points[1 - $one]];
+
+        expect(answerPoint($this, $this->call, $mine['id'], 'screen'))->toBe(['state' => 'done', 'points' => [$other], 'answered' => 1])
+            ->and(answerPoint($this, $this->call, $other['id'], 'transcript'))->toBe(['state' => 'done', 'points' => [], 'answered' => 2])
+            ->and(answerPoint($this, $this->call, $mine['id'], null))->toBe(['state' => 'done', 'points' => [$mine], 'answered' => 1])
+            ->and(answerPoint($this, $this->call, $other['id'], null))->toBe(['state' => 'done', 'points' => $this->points, 'answered' => 0]);
+    })->with([0, 1]);
+
+    it('stay two when another engine writes the call: an answer goes to the one it was about', function (int $one, string $heard, array $left): void {
+        answerPoint($this, $this->call, $this->points[$one]['id'], 'screen');
+
+        $this->travel(1)->minutes();
+        $list = ($this->hear)($heard);
+
+        expect(array_column($list['points'], 'transcript'))->toBe($left);
+    })->with([
+        'the first, both in other words' => [0, 'The website costs fifteen thousand riyals and the app thirty thousand riyals.', ['thirty thousand riyals']],
+        'the second, both in other words' => [1, 'The website costs fifteen thousand riyals and the app thirty thousand riyals.', ['fifteen thousand riyals']],
+        'the first, and now it is as on the screen' => [0, 'The website costs 50,000 riyals and the app 30,000 riyals.', ['30,000 riyals']],
+        'the second, and now it is as on the screen' => [1, 'The website costs 15,000 riyals and the app 20,000 riyals.', ['15,000 riyals']],
+        'the first, and now it has a third price' => [0, 'The website costs 16,000 riyals and the app 30,000 riyals.', ['16,000 riyals', '30,000 riyals']],
+    ]);
+});
+
+it('an answer goes to the nearest of two places where both say the same', function (int $one): void {
+    $call = calledFor($this);
+    sendCaptions($this, $call, [[2, 0, 'Pay 50,000 riyals, 50,000 riyals.']]);
+    bestTranscript($call, [[2, 0, 'Pay 15,000 riyals, 15,000 riyals.']]);
+    $points = toConfirm($this, $call)['points'];
+    expect(array_column($points, 'at_ms'))->toBe([500, 1500])->and(array_unique(array_column($points, 'screen')))->toBe(['50,000 riyals']);
+    answerPoint($this, $call, $points[$one]['id'], 'screen');
+
+    $this->travel(1)->minutes();
+    bestTranscript($call, [[2, 100, 'Pay 15,000 riyals, 15,000 riyals.']]);
+    expect(array_column(toConfirm($this, $call)['points'], 'at_ms'))->toBe([[1600, 600][$one]]);
+
+    // Both are answered: nobody is asked again, whatever a third engine hears.
+    answerPoint($this, $call, toConfirm($this, $call)['points'][0]['id'], 'screen');
+    $this->travel(1)->minutes();
+    bestTranscript($call, [[2, 500, 'Pay 15,000 riyals, 15,000 riyals.']]);
+    expect(toConfirm($this, $call))->toMatchArray(['points' => [], 'answered' => 2]);
+})->with([0, 1]);
+
+it('an answer about words the screen did not have never hides others', function (): void {
+    $call = calledFor($this);
+    sendCaptions($this, $call, [[2, 0, 'The website is ready now.']]);
+    bestTranscript($call, [[2, 0, 'The website is 15,000 riyals now.']]);
+    answerPoint($this, $call, toConfirm($this, $call)['points'][0]['id'], 'screen');
+
+    $this->travel(1)->minutes();
+    bestTranscript($call, [[2, 200, 'The website is 15,000 riyals now.']]);
+    expect(toConfirm($this, $call))->toMatchArray(['points' => [], 'answered' => 1]);
+
+    $this->travel(1)->minutes();
+    bestTranscript($call, [[2, 0, 'The website is 90,000 riyals now.']]);
+    expect(shortPoints(toConfirm($this, $call)))->toBe([['amount', null, '90,000 riyals']]);
+});
+
+it('an answer is about the two texts its person saw: a third price is asked about', function (string $right): void {
+    $call = calledFor($this);
+    sendCaptions($this, $call, PRICE_ON_SCREEN);
+    bestTranscript($call, PRICE_AND_DATE);
+    answerPoint($this, $call, toConfirm($this, $call)['points'][0]['id'], $right);
+
+    $this->travel(1)->minutes();
+    bestTranscript($call, [[2, 0, 'The website costs 60,000 riyals.'], PRICE_AND_DATE[1]]);
+    expect(toConfirm($this, $call))->toMatchArray(['answered' => 0])->and(shortPoints(toConfirm($this, $call))[0])->toBe(['amount', '50,000 riyals', '60,000 riyals']);
+
+    // The first engine again: the answer is still there.
+    $this->travel(1)->minutes();
+    bestTranscript($call, PRICE_AND_DATE);
+    expect(toConfirm($this, $call))->toMatchArray(['answered' => 1])->and(shortPoints(toConfirm($this, $call)))->toBe([PRICE_POINTS[1]]);
+})->with(ComparedAfterCall::RIGHT);
+
+describe('a value that runs over the end of a line of the transcript', function (): void {
+    beforeEach(function (): void {
+        $this->list = function (string $language, array $screen, array $best, bool $hasWordTimes = true): array {
+            $this->call = calledFor($this);
+            sendCaptions($this, $this->call, $screen, $language);
+            $rows = array_map(static fn (array $row): array => ['speaker' => 'Client'] + ($hasWordTimes ? $row : array_diff_key($row, ['words' => true])), heardLines($best, $language));
+            $transcript = $this->call->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Processing, 'language' => $language]);
+            $this->best = app(TranscriptStore::class)->complete($transcript, new NormalizedTranscript('', array_map(Segment::fromArray(...), $rows), $language, []));
+
+            return toConfirm($this, $this->call);
+        };
+    });
+
+    it('is shown', function (string $language, array $screen, array $best, bool $hasWordTimes = true): void {
+        expect(($this->list)($language, $screen, $best, $hasWordTimes))->toMatchArray(['state' => 'done', 'answered' => 0])
+            ->and(toConfirm($this, $this->call)['points'])->toHaveCount(1);
+    })->with([
+        'after one word' => ['en', [[2, 0, 'It costs fifty thousand riyals.']], [[2, 0, 'It costs fifteen'], [2, 1500, 'thousand riyals.']]],
+        'a long price' => ['en', [[2, 0, 'It costs two hundred and fifty five thousand riyals.']], [[2, 0, 'It costs two hundred and sixty five'], [2, 3500, 'thousand riyals.']]],
+        'before the coin' => ['en', [[2, 0, 'It costs two hundred and fifty five thousand riyals.']], [[2, 0, 'It costs two hundred and sixty five thousand'], [2, 4000, 'riyals.']]],
+        'over three lines' => ['en', [[2, 0, 'It costs two hundred and fifty five thousand riyals.']], [[2, 0, 'It costs two hundred'], [2, 2000, 'and sixty five'], [2, 3500, 'thousand riyals.']]],
+        'a phone number' => ['en', [[2, 0, 'My number is zero five five one two three four five six seven.']], [[2, 0, 'My number is zero five five one two three four'], [2, 5000, 'five six eight.']]],
+        'Arabic' => ['ar', [[2, 0, 'السعر مية وخمسة وعشرين ألف وخمسمية ريال.']], [[2, 0, 'السعر مية وخمسة وثلاثين ألف وخمسمية'], [2, 3000, 'ريال.']]],
+        'Urdu' => ['ur', [[2, 0, 'قیمت دو لاکھ پچاس ہزار پانچ سو روپے ہے۔']], [[2, 0, 'قیمت دو لاکھ ساٹھ ہزار پانچ سو'], [2, 3500, 'روپے ہے۔']]],
+        'a long line without word times' => ['en', [[2, 0, 'We talked about it with the owner yesterday and the website costs fifty thousand riyals.']],
+            [[2, 0, 'We talked about it with the owner yesterday and the website costs fifteen'], [2, 6500, 'thousand riyals.']], false],
+        'late in a call' => ['en', [...SMALL_TALK, [2, 60_000, 'It costs two hundred and fifty five thousand riyals.']],
+            [...SMALL_TALK, [2, 60_000, 'It costs two hundred and sixty five'], [2, 63_500, 'thousand riyals.']]],
+        'over more lines than anybody looks at' => ['en', [[2, 0, 'My number is zero five five one two three four five six seven.']],
+            [[2, 0, 'My number is'], ...array_map(static fn (string $word, int $n): array => [2, 1500 + 1000 * $n, $word], explode(' ', 'zero five five one two three four five six eight'), range(0, 9))]],
+        'with a sound in it' => ['en', [[2, 0, 'It costs two hundred and fifty five thousand riyals.']], [[2, 0, 'It costs two hundred and sixty um five'], [2, 4000, 'thousand riyals.']]],
+    ]);
+
+    it('goes when the second line of it is written anew, and stays when another word is', function (): void {
+        $list = ($this->list)('en', [...SMALL_TALK, [2, 60_000, 'It costs two hundred and fifty five thousand riyals.']],
+            [...SMALL_TALK, [2, 60_000, 'It costs two hundred and sixty five'], [2, 63_500, 'thousand riyals.'], [2, 69_000, 'Okay then.']]);
+        expect($list['points'])->toHaveCount(1);
+        $edit = function (int $line, string $text): array {
+            app(TranscriptEditor::class)->edit($this->best->refresh(), [$line => $text], 'Me');
+
+            return toConfirm($this, $this->call)['points'];
+        };
+
+        expect($edit(7, 'It will cost two hundred and sixty five'))->toBe($list['points'])
+            ->and($edit(9, 'Okay.'))->toBe($list['points'])
+            ->and($edit(8, 'million riyals.'))->toBe([]);
+    });
+});
+
+describe('captions that are sent a second time', function (): void {
+    it('are compared again', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, [PRICE_AND_DATE[0]]);
+        bestTranscript($call, PRICE_AND_DATE);
+        toConfirm($this, $call);
+
+        $this->travel(1)->minutes();
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+
+        expect(shortPoints(toConfirm($this, $call)))->toBe(PRICE_POINTS);
+    });
+
+    it('win when they come while the first ones are compared', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+        DB::table('transcripts')->where('kind', 'live')->update(['meta' => '{}']);
+        $runs = 0;
+        DB::listen(function (QueryExecuted $query) use (&$runs): void {
+            if (str_contains($query->sql, 'transcript_line_records') && $runs++ === 0) {
+                DB::table('transcripts')->where('kind', 'live')->update(['completed_at' => now()->addMinute()]);
+            }
+        });
+
+        app(ComparedAfterCall::class)->compare($call->refresh());
+
+        expect($runs)->toBeGreaterThan(0)->and(Transcript::query()->where('kind', TranscriptKind::Live)->sole()->meta)->not->toHaveKey('to_confirm.points');
+    });
+
+    it('with another price than the answer was about are a new question', function (): void {
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+        answerPoint($this, $call, toConfirm($this, $call)['points'][0]['id'], 'transcript');
+
+        $this->travel(1)->minutes();
+        sendCaptions($this, $call, [[2, 0, 'The website costs 90,000 riyals.'], PRICE_ON_SCREEN[1]]);
+
+        expect(toConfirm($this, $call))->toMatchArray(['answered' => 0])->and(shortPoints(toConfirm($this, $call))[0])->toBe(['amount', '90,000 riyals', '15,000 riyals']);
+    });
+});
+
+it('never says that nothing differs where nothing could be compared', function (string $language, string $screen, string $best): void {
+    $call = calledFor($this);
+    sendCaptions($this, $call, [[2, 0, $screen]], $language);
+    bestTranscript($call, [[2, 0, $best]], $language);
+
+    expect(toConfirm($this, $call))->toBe(['state' => 'none', 'points' => [], 'answered' => 0])
+        // It is settled: the next look starts no work.
+        ->and(firstLook($this, $call)['state'])->toBe('none');
+})->with([
+    'the transcript in Hindi letters' => ['ur', 'قیمت 35000 روپے ہے۔', 'कीमत 25000 रुपये है।'],
+    'the screen in Hindi letters' => ['ur', 'कीमत 25000 रुपये है।', 'قیمت 35000 روپے ہے۔'],
+    'French' => ['fr', 'Le site coûte 50000 euros.', 'Le site coûte 15000 euros.'],
+]);
+
+it('the same mistake twice at one moment is one point with one name', function (): void {
+    $call = calledFor($this);
+    sendCaptions($this, $call, [[2, 0, 'It costs 50,000 riyals yes 50,000 riyals.']]);
+    $transcript = $call->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'gemini', 'status' => TranscriptStatus::Processing, 'language' => 'en']);
+    app(TranscriptStore::class)->complete($transcript, new NormalizedTranscript('', [Segment::fromArray(['channel' => 2, 'start_ms' => 0, 'end_ms' => 4000, 'text' => 'It costs 15,000 riyals yes 15,000 riyals.', 'speaker' => 'Client', 'language' => 'en'])], 'en', []));
+
+    $ids = array_column(toConfirm($this, $call)['points'], 'id');
+
+    expect($ids)->toBe(array_values(array_unique($ids)))->not->toBe([]);
+    foreach ($ids as $id) {
+        $list = answerPoint($this, $call, $id, 'transcript');
+    }
+    expect($list['points'])->toBe([]);
+});
+
+it('the name of a point tells nobody its words: it stands in addresses, and those in logs', function (): void {
+    $names = [];
+    foreach (['base64:'.base64_encode(str_repeat('a', 32)), 'base64:'.base64_encode(str_repeat('b', 32))] as $key) {
+        config(['app.key' => $key]);
+        $call = calledFor($this);
+        sendCaptions($this, $call, PRICE_ON_SCREEN);
+        bestTranscript($call, PRICE_AND_DATE);
+        app(ComparedAfterCall::class)->compare($call->refresh());
+        $names[] = Transcript::query()->where('kind', TranscriptKind::Live)->latest('id')->first()->meta['to_confirm']['points'][0]['id'];
+    }
+
+    expect($names[0])->toMatch('/^[0-9a-f]{16}$/')->not->toBe($names[1]);
+});
 
 describe('when somebody writes in the transcript', function (): void {
     beforeEach(function (): void {

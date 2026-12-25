@@ -12,6 +12,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\DoubleCheck;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\ShortNoteCheck;
 use App\Support\FlagScope;
 use Illuminate\Database\QueryException;
@@ -25,11 +26,12 @@ use Throwable;
  * screen (ToConfirm), at most five points. A point asks somebody to listen again. Nothing in a transcript is changed here,
  * and a point goes away when its person says which was right, or writes its line anew.
  *
- * The points stay in `meta` of the live transcript, so they go where it goes. They name the run they were compared with:
- * another best transcript is compared again, and the answers given before are kept.
+ * The points stay in `meta` of the live transcript, so they go where it goes. They name the two runs that were compared:
+ * another best transcript, or captions that are sent again, are compared again, and the answers given before are kept.
  *
  * @phpstan-type Point array{id: string, side: string, at_ms: int, kind: string, screen: string|null, transcript: string|null, why: string}
- * @phpstan-type Kept array{best?: string, lines?: bool, counted?: bool, points?: list<array{id: string, side: string, at_ms: int, kind: string, screen: string|null, transcript: string|null, why: string, line: string}>, answers?: list<array{id: string, side: string, at_ms: int, kind: string, right: string}>}
+ * @phpstan-type Answer array{id: string, side: string, at_ms: int, kind: string, screen: string|null, transcript: string|null, right: string}
+ * @phpstan-type Kept array{best?: string, live?: string, readable?: bool, lines?: bool, counted?: bool, points?: list<array{id: string, side: string, at_ms: int, kind: string, screen: string|null, transcript: string|null, why: string, line: string, more: int|null}>, answers?: list<Answer>}
  */
 final class ComparedAfterCall
 {
@@ -38,7 +40,7 @@ final class ComparedAfterCall
 
     public const DONE = 'done';
 
-    /** There is nothing to compare: no captions, or no transcript. */
+    /** There is nothing to compare: no captions, no transcript, or one of them in letters or a language nobody here can read. */
     public const NONE = 'none';
 
     /** Which of the two was right. */
@@ -49,11 +51,17 @@ final class ComparedAfterCall
     /** A second engine that listens again gets this long. Then the points come without it. */
     private const SECOND_HEARING_MINUTES = 10;
 
-    /** Two points this near, of one kind and one side, are about the same words. */
+    /** Two engines put the same words at most this far apart. */
     private const SAME_MS = 1000;
+
+    /** What an answer keeps of its point, to find it again in another transcript. */
+    private const ABOUT = ['id' => true, 'side' => true, 'at_ms' => true, 'kind' => true, 'screen' => true, 'transcript' => true];
 
     /** A line this near belongs to a point: the two engines never agree on where a line starts. */
     private const NEAR_MS = 2000;
+
+    /** So many lines a long price can run on into. */
+    private const RUNS_ON = 4;
 
     private const MOST_ANSWERS = 20;
 
@@ -72,7 +80,7 @@ final class ComparedAfterCall
     {
         [$live, $best] = self::transcripts($recording);
         $kept = self::kept($live);
-        if ($live === null || $best?->status !== TranscriptStatus::Completed || ($kept['best'] ?? null) !== self::run($best)) {
+        if ($live === null || $best?->status !== TranscriptStatus::Completed || ! self::isAbout($kept, $live, $best)) {
             $state = self::isToCome($recording, $live, $best) ? self::WAITING : self::NONE;
             // The lines of the call start this by themselves. Nobody did when there are none, or when another transcript became
             // the best one: so nothing has to listen to every transcript that is saved.
@@ -82,18 +90,21 @@ final class ComparedAfterCall
 
             return ['state' => $state, 'points' => [], 'answered' => 0];
         }
-        $answers = $kept['answers'] ?? [];
+        $answers = self::answersTo($kept['points'] ?? [], $kept['answers'] ?? []);
         $points = [];
         $answered = 0;
         foreach ($kept['points'] ?? [] as $point) {
-            if (self::answerTo($point, $answers) !== null) {
+            if (isset($answers[$point['id']])) {
                 $answered++;
             } elseif (self::stillStands($point, $best->segments ?? [])) {
-                $points[] = array_diff_key($point, ['line' => true]);
+                $points[] = array_diff_key($point, ['line' => true, 'more' => true]);
             }
         }
 
-        return ['state' => self::DONE, 'points' => $points, 'answered' => $answered];
+        // "Nothing differs" is only said where the two could be compared.
+        $isCompared = ($kept['readable'] ?? false) || ($kept['points'] ?? []) !== [];
+
+        return ['state' => $isCompared ? self::DONE : self::NONE, 'points' => $points, 'answered' => $answered];
     }
 
     /**
@@ -104,12 +115,16 @@ final class ComparedAfterCall
     public function answer(CaptureSession $recording, string $id, ?string $right): array
     {
         $this->change($recording, function (array $kept) use ($id, $right): array {
-            $point = array_find($kept['points'] ?? [], static fn (array $point): bool => $point['id'] === $id)
+            [$points, $answers] = [$kept['points'] ?? [], $kept['answers'] ?? []];
+            $point = array_find($points, static fn (array $point): bool => $point['id'] === $id)
                 ?? throw new ApiError(404, 'point_not_found', 'This point is not on the list any more.');
-            $others = array_filter($kept['answers'] ?? [], static fn (array $answer): bool => self::answerTo($point, [$answer]) === null);
-            $new = $right === null ? [] : [['id' => $id, 'side' => $point['side'], 'at_ms' => $point['at_ms'], 'kind' => $point['kind'], 'right' => $right]];
+            $before = self::answersTo($points, $answers)[$id] ?? null;
+            if ($before !== null) {
+                unset($answers[$before]);
+            }
+            $new = $right === null ? [] : [[...array_intersect_key($point, self::ABOUT), 'right' => $right]];
 
-            return ['answers' => array_slice([...array_values($others), ...$new], -self::MOST_ANSWERS)] + $kept;
+            return ['answers' => array_slice([...array_values($answers), ...$new], -self::MOST_ANSWERS)] + $kept;
         });
 
         return $this->of($recording);
@@ -132,17 +147,22 @@ final class ComparedAfterCall
         }
         $lines = $this->records($recording);
         $kept = self::kept($live);
-        if (($kept['best'] ?? null) === self::run($best) && ($lines === [] || ($kept['lines'] ?? false))) {
+        if (self::isAbout($kept, $live, $best) && ($lines === [] || ($kept['lines'] ?? false))) {
             return true;
         }
         $heard = $best->segments ?? [];
-        $points = array_map(static fn (array $point): array => self::point($point, $heard), ToConfirm::points($heard, $lines !== [] ? $lines : $live->segments ?? []));
+        $shown = $lines !== [] ? $lines : $live->segments ?? [];
+        $points = array_map(static fn (array $point): array => self::point($point, $heard), ToConfirm::points($heard, $shown));
+        // The same mistake twice at one moment is one question.
+        $points = array_values(array_column($points, null, 'id'));
+        $readable = ToConfirm::readable($heard) && ToConfirm::readable($shown);
         [$rows, $screen] = $lines === [] ? [[], []] : self::numbers($heard, $lines, $live->provider);
 
-        $this->change($recording, static function (array $kept) use ($best, $lines, $points, $rows, $screen, $recording): array {
+        $this->change($recording, static function (array $kept, Transcript $liveNow) use ($live, $best, $lines, $points, $readable, $rows, $screen, $recording): array {
             $now = Transcript::query()->whereKey($best->id)->where('kind', TranscriptKind::Final)->first(['id', 'completed_at']);
-            // Another run became the best one meanwhile, or the lines came and were compared: the later one counts.
-            if (! $now instanceof Transcript || self::run($now) !== self::run($best) || ($lines === [] && ($kept['lines'] ?? false) && ($kept['best'] ?? null) === self::run($best))) {
+            // Another run became the best one meanwhile, the captions were sent again, or the lines came and were compared: the
+            // later one counts.
+            if (! $now instanceof Transcript || self::run($now) !== self::run($best) || self::run($liveNow) !== self::run($live) || ($lines === [] && ($kept['lines'] ?? false) && self::isAbout($kept, $live, $best))) {
                 return $kept;
             }
             $isCounted = $kept['counted'] ?? false;
@@ -150,7 +170,7 @@ final class ComparedAfterCall
                 CallNumbers::count($rows, $screen, $recording->started_at);
             }
 
-            return ['best' => self::run($best), 'lines' => $lines !== [], 'counted' => $isCounted || $lines !== [], 'points' => $points] + $kept;
+            return ['best' => self::run($best), 'live' => self::run($live), 'readable' => $readable, 'lines' => $lines !== [], 'counted' => $isCounted || $lines !== [], 'points' => $points] + $kept;
         });
 
         return true;
@@ -165,10 +185,16 @@ final class ComparedAfterCall
         return [$recording->liveTranscript()->first(), $recording->finalTranscript()->first()?->setRelation('captureSession', $recording)];
     }
 
-    /** One run of an engine: the same row is written again when a recording is transcribed anew. */
-    private static function run(Transcript $best): string
+    /** One run of an engine: the same row is written again when a recording is transcribed anew, or its captions are sent again. */
+    private static function run(Transcript $transcript): string
     {
-        return $best->id.'@'.($best->completed_at?->getTimestamp() ?? 0);
+        return $transcript->id.'@'.($transcript->completed_at?->getTimestamp() ?? 0);
+    }
+
+    /** @param  Kept  $kept */
+    private static function isAbout(array $kept, Transcript $live, Transcript $best): bool
+    {
+        return [$kept['live'] ?? null, $kept['best'] ?? null] === [self::run($live), self::run($best)];
     }
 
     private static function isToCome(CaptureSession $recording, ?Transcript $live, ?Transcript $best): bool
@@ -235,59 +261,118 @@ final class ComparedAfterCall
     /**
      * @param  array{side: string, at_ms: int, kind: string, screen: string|null, best: string|null, why: string}  $found
      * @param  array<mixed>  $best
-     * @return array{id: string, side: string, at_ms: int, kind: string, screen: string|null, transcript: string|null, why: string, line: string}
+     * @return array{id: string, side: string, at_ms: int, kind: string, screen: string|null, transcript: string|null, why: string, line: string, more: int|null}
      */
     private static function point(array $found, array $best): array
     {
+        $more = $found['best'] === null ? null : array_find(range(0, self::RUNS_ON), static fn (int $more): bool => self::stands($found['best'], self::near($best, $found['at_ms'], $more)));
+
         return [
-            'id' => substr(hash('sha256', (string) json_encode($found)), 0, 16),
+            // It stands in addresses, and those in logs: without the key nobody finds the words behind it.
+            'id' => substr(hash_hmac('sha256', 'to-confirm|'.json_encode($found), (string) config('app.key')), 0, 16),
             'side' => $found['side'], 'at_ms' => $found['at_ms'], 'kind' => $found['kind'],
             'screen' => $found['screen'], 'transcript' => $found['best'], 'why' => str_replace(' ', '_', $found['why']),
-            'line' => self::mark(self::near($best, $found['at_ms'])),
+            'line' => self::mark(self::near($best, $found['at_ms'], $more ?? 0)), 'more' => $more,
         ];
     }
 
     /**
-     * The answer that is about [$point]: another engine says the same place in other words, and nobody is asked twice.
+     * Which answer belongs to which point: the one that was given to it. When another engine wrote the call, an old answer
+     * goes to the nearest point where both say what they said then, and never to more than one: so nobody is asked twice
+     * for other words, and no wrong price is gone before anybody saw it.
      *
-     * @param  array{id: string, side: string, at_ms: int, kind: string, ...}  $point
-     * @param  list<array{id: string, side: string, at_ms: int, kind: string, right: string}>  $answers
+     * @param  list<Point>  $points
+     * @param  list<Answer>  $answers
+     * @return array<string, int> the place in [$answers] by the point's id
      */
-    private static function answerTo(array $point, array $answers): ?string
+    private static function answersTo(array $points, array $answers): array
     {
-        return array_find($answers, static fn (array $answer): bool => $answer['id'] === $point['id']
-            || ($answer['side'] === $point['side'] && $answer['kind'] === $point['kind'] && abs($answer['at_ms'] - $point['at_ms']) <= self::SAME_MS))['right'] ?? null;
+        $ids = array_column($points, 'id');
+        $of = [];
+        $near = [];
+        foreach ($answers as $n => $answer) {
+            if (in_array($answer['id'], $ids, true)) {
+                $of[$answer['id']] = $n;
+
+                continue;
+            }
+            foreach ($points as $point) {
+                if (self::isSamePlace($point, $answer)) {
+                    $near[] = [abs($answer['at_ms'] - $point['at_ms']), $point['id'], $n];
+                }
+            }
+        }
+        // The closest pair first, so no answer takes the place that belongs to another one.
+        usort($near, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+        foreach ($near as [, $id, $n]) {
+            if (! isset($of[$id]) && ! in_array($n, $of, true)) {
+                $of[$id] = $n;
+            }
+        }
+
+        return $of;
+    }
+
+    /**
+     * An answer is about the two texts its person saw: with a third price at the same place they are asked again.
+     *
+     * @param  Point  $point
+     * @param  Answer  $answer
+     */
+    private static function isSamePlace(array $point, array $answer): bool
+    {
+        return $answer['side'] === $point['side'] && $answer['kind'] === $point['kind'] && abs($answer['at_ms'] - $point['at_ms']) <= self::SAME_MS
+            && self::saysTheSame($answer['screen'], $point['screen']) && self::saysTheSame($answer['transcript'], $point['transcript']);
+    }
+
+    /** "15,000 riyals" and "fifteen thousand riyals". */
+    private static function saysTheSame(?string $one, ?string $other): bool
+    {
+        if ($one === null || $other === null || $one === $other) {
+            return $one === $other;
+        }
+        [$one, $other] = [KeyFacts::read($one), KeyFacts::read($other)];
+
+        return count($one) === 1 && count($other) === 1 && KeyFacts::same($one[0], $other[0]);
     }
 
     /**
      * Whether nobody wrote the words of a point anew since. Other words of its line may change: a name put right says
      * nothing about the price behind it.
      *
-     * @param  array{at_ms: int, transcript: string|null, line: string, ...}  $point
+     * @param  array{at_ms: int, transcript: string|null, line: string, more: int|null, ...}  $point
      * @param  array<mixed>  $best
      */
     private static function stillStands(array $point, array $best): bool
     {
-        $near = self::near($best, $point['at_ms']);
-        if ($point['transcript'] === null) {
-            return self::mark($near) === $point['line']; // the transcript has no words for it, so its lines have to be the same
-        }
+        $near = self::near($best, $point['at_ms'], $point['more'] ?? 0);
 
-        return array_any($near, static fn (string $text): bool => str_contains($text, self::plain($point['transcript'])));
+        // Without words in the transcript, or where they never stood like this ("sixty, um, five"), its lines have to be the same.
+        return $point['transcript'] === null || $point['more'] === null ? self::mark($near) === $point['line'] : self::stands($point['transcript'], $near);
+    }
+
+    /** @param  array<int, string>  $texts */
+    private static function stands(string $words, array $texts): bool
+    {
+        return array_any($texts, static fn (string $text): bool => str_contains($text, self::plain($words)));
     }
 
     /**
      * What was said around a moment, the lines of each channel as one text: a price can start in one line and end in the next.
+     * A long one can end much later: then the next [$more] lines of the channel belong to it too.
      *
      * @param  array<mixed>  $best
      * @return array<int, string>
      */
-    private static function near(array $best, int $at): array
+    private static function near(array $best, int $at, int $more): array
     {
-        $texts = [];
-        foreach ($best as $row) {
-            if (is_array($row) && is_string($row['text'] ?? null) && (int) ($row['start_ms'] ?? 0) - self::NEAR_MS <= $at && (int) ($row['end_ms'] ?? 0) + self::NEAR_MS >= $at) {
-                $channel = (int) ($row['channel'] ?? 1);
+        $rows = array_filter($best, static fn (mixed $row): bool => is_array($row) && is_string($row['text'] ?? null));
+        usort($rows, static fn (array $a, array $b): int => (int) ($a['start_ms'] ?? 0) <=> (int) ($b['start_ms'] ?? 0));
+        $texts = $after = [];
+        foreach ($rows as $row) {
+            $channel = (int) ($row['channel'] ?? 1);
+            $isNear = (int) ($row['start_ms'] ?? 0) - self::NEAR_MS <= $at && (int) ($row['end_ms'] ?? 0) + self::NEAR_MS >= $at;
+            if ($isNear || (isset($texts[$channel]) && ($after[$channel] = ($after[$channel] ?? 0) + 1) <= $more)) {
                 $texts[$channel] = self::plain(($texts[$channel] ?? '').' '.$row['text']);
             }
         }
@@ -318,7 +403,7 @@ final class ComparedAfterCall
      * Changes what is kept with the live transcript, one after the other. The recording itself stays as it is: for the apps
      * nothing of it is new.
      *
-     * @param  callable(Kept): Kept  $change
+     * @param  callable(Kept, Transcript): Kept  $change  gets what is kept now, and the row it is kept in
      */
     private function change(CaptureSession $recording, callable $change): void
     {
@@ -328,7 +413,7 @@ final class ComparedAfterCall
                 if (! $live instanceof Transcript) {
                     return;
                 }
-                $kept = $change(self::kept($live));
+                $kept = $change(self::kept($live), $live);
                 CaptureSession::withoutTouching(static fn (): bool => $live->forceFill(['meta' => [...($live->meta ?? []), self::META => $kept]])->save());
             }, attempts: 3);
         } catch (QueryException $e) {
