@@ -8,7 +8,7 @@
     <string name="v2_set_help_q_receipt">ادائیگی کا اسکرین شاٹ کیسے بھیجوں؟</string>
     <string name="v2_set_help_a_receipt">ترتیبات › پلان اور استعمال کھولیں، اپنی درخواست کھولیں اور رسید لگائیں دبائیں۔</string>
     <string name="v2_set_help_q_key">ٹرانسکرپٹس میری اپنی Groq کلید سے کب بنتے ہیں؟</string>
-    <string name="v2_set_help_a_key">جس پلان میں ٹرانسکرپشن شامل نہیں، اس پر ٹرانسکرپٹس آپ کی اپنی مفت Groq کلید سے بنتے ہیں۔ console.groq.com پر ایک کلید بنائیں اور اسے ترتیبات › ٹرانسکرپشن کی کلید میں پیسٹ کریں۔</string>
+    <string name="v2_set_help_a_key">جب Free پلان پر اس مہینے کے منٹ ختم ہو جائیں، اور جس پلان میں ٹرانسکرپشن شامل نہیں اس پر ہمیشہ۔ console.groq.com پر ایک مفت کلید بنائیں اور اسے ترتیبات › ٹرانسکرپشن کی کلید میں پیسٹ کریں۔</string>
     <string name="v2_set_help_q_minutes">میرے منٹ کب نئے سرے سے شروع ہوتے ہیں؟</string>
     <string name="v2_set_help_a_minutes">آپ کے منٹ ہر مہینے کی 1 تاریخ کو نئے سرے سے شروع ہوتے ہیں۔ بچے ہوئے منٹ اگلے مہینے میں نہیں جاتے۔</string>
     <string name="v2_set_help_q_dark">ڈارک موڈ کیسے آن کروں؟</string>

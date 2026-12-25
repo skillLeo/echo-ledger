@@ -733,6 +733,8 @@ data class EntitlementPlanDto(
     val color: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("trial_minutes_left") val trialMinutesLeft: Long = 0,
+    /** Since 2.0.0-cw: on this plan (the free one, with minutes) the person's own key is used once the month's minutes are used up. */
+    @SerialName("own_key_after_minutes") val ownKeyAfterMinutes: Boolean = false,
     /** Since 2.0.0-ap: the plan approved to start when this one ends, or null. */
     val next: PlanNextDto? = null,
     /** Since 2.2: the free Pro trial while it runs, else null. */

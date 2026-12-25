@@ -507,6 +507,7 @@ private fun ThisMonth(res: Resources, plan: PlanState, onOpenKey: () -> Unit, el
                 planLimitWords(res, "monthly_minutes", minutes.used, minutes.limit),
                 f,
                 when {
+                    f != null && f >= 1f && plan.goesOnWithOwnKey -> stringResource(R.string.v2_pl_own_key_until, reset)
                     f != null && f >= 1f -> stringResource(R.string.v2_pl_paused_until, reset)
                     f != null && f >= WARN_SHARE -> stringResource(R.string.v2_pl_used_pct, Math.round(f * 100), reset)
                     else -> stringResource(R.string.v2_pl_resets, reset)
