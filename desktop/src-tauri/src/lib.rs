@@ -953,6 +953,8 @@ pub fn run() {
             madad::hear::madad_hear_ready,
             madad::hear::madad_hear,
             madad::hear::madad_hear_stop,
+            madad::hear::madad_headset,
+            madad::hear::madad_headsets,
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,

@@ -76,7 +76,7 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
   it("each workflow that installs Rust names the same version, the chip's own build of it on Windows", () => {
     const pinned = workflows.flatMap((name) => steps(read(`workflows/${name}`)).filter((step) => step.name.startsWith("dtolnay/rust-toolchain@"))
       .map((step) => ({ name, toolchain: step.text.match(/\n\s+toolchain: ([^\n]+)/)?.[1].trim() ?? "" })));
-    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "madad-crates.yml", "relay.yml"]);
+    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-tests.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "madad-crates.yml", "relay.yml"]);
     const versions = pinned.map((step) => step.toolchain.replace(/-\$\{\{ matrix\.target \}\}$/, ""));
     for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(new Set(versions).size, "one version in all of them").toBe(1);
@@ -661,6 +661,8 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     const dir = scratch("madad-phone-");
     writeFileSync(join(dir, "gradlew"), '#!/bin/sh\nprintf "%s\\n" "$@"\n');
     chmodSync(join(dir, "gradlew"), 0o755);
+    // Without names it takes the packages that the branch has tests of: here the call screens, and no caption rules yet.
+    mkdirSync(join(dir, "app/src/test/java/com/echoledger/mobile/madad"), { recursive: true });
     const ask = (classes: string) => {
       const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, CLASSES: classes, RUNNER_TEMP: dir, JAVA_HOME_17_X64: dir } });
       return { status: run.status, tests: run.stdout.split("\n").filter((_, at, all) => all[at - 1] === "--tests") };

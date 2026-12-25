@@ -8,6 +8,7 @@ import { Said, type Digits } from "../cards/Said";
 import { IconButton } from "../frame/BarButton";
 import { FrameIcon, SoundWave } from "../frame/icons";
 import { menuProps } from "../frame/menuText";
+import { Act } from "../pages/Act";
 import type { PrivacyKind } from "../frame/privacy";
 import type { Proof } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -25,6 +26,8 @@ export interface ProofSound {
   /** How far it is, in ms from the quote's start. Null: it is still. */
   playing: number | null;
   cannot: Cannot | null;
+  /** Only the person can say whether this device is a headset. Until they do, nothing plays. */
+  ask?: { device: string; onAnswer: (headset: boolean) => void } | null;
   /** How loud each part of it is, 0 to 1. Without them the bar is one line. */
   levels?: readonly number[];
 }
@@ -67,12 +70,13 @@ export function ProofPanel(props: ProofPanelProps) {
 function Spoken({ proof, lang, digits, name, sound, around }: ProofPanelProps & { proof: Extract<Proof, { start_ms: number }> }) {
   const silent = proof.kind !== "this_call" && !proof.playable;
   const cannot = silent ? "no_sound" : sound?.cannot ?? null;
-  const reason = cannot ? word(CANNOT[cannot], lang) : sound ? null : word("after.notYet", lang);
+  const ask = (!silent && sound?.ask) || null;
+  const reason = ask ? word("side.isHeadset", lang) : cannot ? word(CANNOT[cannot], lang) : sound ? null : word("after.notYet", lang);
   const quote: SpokenLine = { said_by: proof.said_by, start_ms: proof.start_ms, text: proof.quote, lang: proof.quote_lang };
   const line = (which: "before" | "quote" | "after", one: SpokenLine | undefined) => one && <OneLine key={which} line={one} lang={lang} digits={digits} name={name} marked={which === "quote"} />;
   return (
     <>
-      <PlayBar ms={proof.end_ms - proof.start_ms} lang={lang} digits={digits} quote={proof.quote} sound={sound} reason={reason} />
+      <PlayBar ms={proof.end_ms - proof.start_ms} lang={lang} digits={digits} quote={proof.quote} sound={sound} reason={reason} ask={ask} />
       <ol className="mdx-lines">{line("before", around?.before)}{line("quote", quote)}{line("after", around?.after)}</ol>
       {!reason && <Said own as="p" className="mdx-quiet mdx-foot" text={name ? word("L.pfNote", lang, { name }) : word("side.noteAny", lang)} lang={lang} />}
     </>
@@ -91,7 +95,7 @@ function OneLine({ line: { said_by, start_ms, text, lang: said, unsure }, lang, 
 }
 
 /** One button, how far it is, and how long it is. Like every player it runs from left to right in all languages. */
-function PlayBar({ ms, lang, digits, quote, sound, reason }: { ms: number; lang: WindowLang; digits?: Digits; quote: string; sound: ProofSound | null; reason: string | null }) {
+function PlayBar({ ms, lang, digits, quote, sound, reason, ask }: { ms: number; lang: WindowLang; digits?: Digits; quote: string; sound: ProofSound | null; reason: string | null; ask: ProofSound["ask"] }) {
   const why = useId();
   const playing = reason === null ? sound?.playing ?? null : null;
   // Its sound ends with it, whatever closes it.
@@ -109,7 +113,17 @@ function PlayBar({ ms, lang, digits, quote, sound, reason }: { ms: number; lang:
         <SoundWave className="mdx-wave" levels={sound?.levels} played={played} />
         <Said own className="mdx-quiet mdx-length" text={minuteOf(Math.max(1000, Math.round(ms / 1000) * 1000))} lang={lang} digits={digits} />
       </div>
-      {reason && <p id={why} className="mdx-quiet mdx-why"><Said own text={reason} lang={lang} /></p>}
+      {reason && !ask && <p id={why} className="mdx-quiet mdx-why"><Said own text={reason} lang={lang} /></p>}
+      {ask && (
+        <div className="mdx-headset" role="group" aria-labelledby={why}>
+          <p id={why}><Said own text={reason ?? ""} lang={lang} /></p>
+          <p className="mdx-quiet"><bdi>{ask.device}</bdi></p>
+          <div>
+            <Act look="outlined" onPress={() => ask.onAnswer(true)}>{word("side.headset", lang)}</Act>
+            <Act look="outlined" onPress={() => ask.onAnswer(false)}>{word("side.speakers", lang)}</Act>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

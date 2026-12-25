@@ -14,6 +14,7 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
+use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
@@ -82,6 +83,8 @@ it('loads its script and look from the folder of the deploy, each with its hash,
     File::ensureDirectoryExists($public.'/call-page');
     $this->withVite();
     app()->usePublicPath($public);
+    // A console page that a test before this one drew would leave Livewire's own script in this page too.
+    Livewire::flushState();
     try {
         $this->get($this->address)->assertOk()->assertSee('This page is not ready yet.')->assertDontSee('<script', false);
 

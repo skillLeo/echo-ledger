@@ -991,7 +991,7 @@ class ListCaptureSessions extends ListRecords
         // quick filters, then the rows grouped by day; the chosen recording still opens beside the list.
         if (ConsoleV2::library()) {
             return $schema->components([
-                $this->followedCall(),
+                ...$this->followedCall(),
                 View::make('filament.library.uploader')->visible(fn (): bool => ! ConsoleAccess::readOnly())
                     ->viewData(fn (): array => ['config' => self::uploaderConfig(), 'compact' => true]),
                 // Since 2.0.0-p: the filter panel left of the list, the one toolbar row, then the pills and the rows.
@@ -1016,7 +1016,7 @@ class ListCaptureSessions extends ListRecords
         }
 
         return $schema->components([
-            $this->followedCall(),
+            ...$this->followedCall(),
             View::make('filament.library.uploader')->visible(fn (): bool => ! ConsoleAccess::readOnly())
                 ->viewData(fn (): array => ['config' => self::uploaderConfig(), 'compact' => true]),
             // Since v1.6 (P4.2, P4.4): the column (places and projects) beside the list; the chosen recording opens in a
@@ -1036,12 +1036,17 @@ class ListCaptureSessions extends ListRecords
         ]);
     }
 
-    /** The way to the page that follows a running call (MC-13): nothing while no call of this person runs, or the page is not open. */
-    private function followedCall(): View
+    /**
+     * The way to the page that follows a running call (MC-13). Without one the page has no part for it at all: a hidden part
+     * still leaves its empty column in the page.
+     *
+     * @return list<View>
+     */
+    private function followedCall(): array
     {
-        return View::make('madad.follow-call-bar')
-            ->visible(fn (): bool => ! ConsoleAccess::readOnly() && $this->followed() !== null)
-            ->viewData(fn (): array => ['address' => $this->followed()]);
+        $address = ConsoleAccess::readOnly() ? null : $this->followed();
+
+        return $address === null ? [] : [View::make('madad.follow-call-bar')->viewData(['address' => $address])];
     }
 
     private function followed(): ?string

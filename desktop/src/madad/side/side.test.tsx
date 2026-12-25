@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import type { AgreedItem, CallEvent, Proof, Say } from "../store/events";
 import { LineStoreProvider } from "../store/hooks";
 import { createLineStore } from "../store/lineStore";
 import { fastCall } from "../store/testCall";
-import type { WindowLang } from "../words";
+import { word, type WindowLang } from "../words";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, useQuestions, type ProofPanelProps, type ProofSound, type Question } from ".";
 import { ANSWER_MS } from "./questions";
 
@@ -113,6 +113,22 @@ describe("an opened proof", () => {
     cleanup();
     open(call, { sound: null });
     expect(button(/^Hear it: /).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it.each(LANGS)("asks once whether an unknown device is a headset, with two answers of the same weight: %s", (lang) => {
+    const onAnswer = vi.fn();
+    open(call, { lang, sound: still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer } }) });
+    const question = screen.getByRole("group", { name: word("side.isHeadset", lang) });
+    expect(question.textContent).toContain("External Headphones");
+    // The question stands in place of the reason.
+    expect(screen.queryByText(word("side.noHeadphones", lang))).toBeNull();
+    const [headset, speakers, ...more] = within(question).getAllByRole("button");
+    expect([headset.textContent, speakers.textContent, more.length]).toEqual([word("side.headset", lang), word("side.speakers", lang), 0]);
+    expect(headset.className).toBe(speakers.className);
+    fireEvent.click(speakers);
+    fireEvent.click(headset);
+    expect(onAnswer.mock.calls).toEqual([[false], [true]]);
+    expect(screen.getByRole("button", { name: new RegExp(word("L.hear", lang)) }).getAttribute("aria-disabled")).toBe("true");
   });
 
   it("names a website and when it was looked at, and leads nowhere", () => {

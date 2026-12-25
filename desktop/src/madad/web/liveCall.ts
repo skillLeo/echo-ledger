@@ -30,7 +30,7 @@ type Refusal = "refused" | "over" | { again: number };
 function meaning(answer: Response): Refusal {
   if (answer.status === 409) return "over";
   if ([401, 403, 404, 419].includes(answer.status)) return "refused";
-  const seconds = Number(answer.headers.get("Retry-After"));
+  const seconds = Number(answer.headers.get("retry-after"));
   return { again: Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1_000, AGAIN_MS.most) : 0 };
 }
 
