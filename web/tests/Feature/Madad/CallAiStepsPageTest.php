@@ -147,6 +147,30 @@ it('never brings back from an old page what somebody switched off in the meantim
     expect(($this->row)('sentence')['on'])->toBeFalse()->and(($this->row)('first_look')['on'])->toBeTrue();
 });
 
+it('has fast mode for the sentences only, off until it is switched on, and an old page never brings it back', function () {
+    openEngines();
+    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
+    $this->signInAsAdmin();
+    $isFast = fn (): bool => app(AiSteps::class)->row('sentence')['fast'];
+    $save = fn ($page, array $row) => $page->fillForm(['asks' => ['sentence' => $row]])->call('save')->assertHasNoFormErrors()->assertNotified('Saved');
+
+    $page = ($this->openPage)()->assertSet('data.asks.sentence.fast', false)->assertFormFieldDoesNotExist('asks.short_reply.fast')->assertFormFieldDoesNotExist('asks.first_look.fast');
+    expect(($this->text)($page))->toContain('Fast mode')->toContain('costs twice as much')->and($isFast())->toBeFalse();
+    $save($page, ['fast' => true]);
+    expect($isFast())->toBeTrue();
+
+    // Another field, saved from here, leaves it on; what somebody else switched off meanwhile stays off.
+    $old = ($this->openPage)()->assertSet('data.asks.sentence.fast', true);
+    $save(($this->openPage)(), ['asks' => 70]);
+    expect($isFast())->toBeTrue();
+    $save(($this->openPage)(), ['fast' => false]);
+    $save($old, ['cents' => 120]);
+    expect($isFast())->toBeFalse()->and(AuditEvent::query()->where('event', 'settings_changed')->orderBy('id')->pluck('summary')->all())->toBe([
+        'AI in calls: What to say on, 1.5 s, 75 questions, 130 cents, fast mode off → on', 'AI in calls: What to say on, 1.5 s, 75 → 70 questions, 130 cents, fast mode on',
+        'AI in calls: What to say on, 1.5 s, 70 questions, 130 cents, fast mode on → off', 'AI in calls: What to say on, 1.5 s, 70 questions, 130 → 120 cents',
+    ]);
+});
+
 it('writes only the fields changed on an old page over the row as it is saved now', function (array $meanwhile, array $here, array $row, string $log) {
     openEngines();
     app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);

@@ -296,6 +296,10 @@ pub struct Translated {
     /// The exact text it was made from: the one of the job.
     pub made_from: String,
     pub text: String,
+    /// The `again` of the job: whether it is the answer of the second try. After a break the first job goes out twice, and its two
+    /// answers are one opinion. Missing (an older relay): the same text as the first answer is no second one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
 }
 
 /// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear

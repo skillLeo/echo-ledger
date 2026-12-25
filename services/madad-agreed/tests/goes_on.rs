@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Call, text_value, topic};
+use common::{Call, WELL, line, text_value, topic};
 use madad_agreed::{FilePoint, KnownPoint, News, Said};
 use madad_record::record::*;
 use serde_json::json;
@@ -145,6 +145,32 @@ fn its_own_word_that_comes_back_changes_nothing() {
         call.act(|deals, now| deals.goes_on(now, points));
         assert!(call.seen.deals.len() == count && call.seen.keeps.is_empty());
     }
+}
+
+/// An app says its points again when its connection comes back. The question that our user has just asked is still open then.
+#[test]
+fn the_same_points_said_again_do_not_end_a_read_back() {
+    let mut call = second();
+    call.read_out("The website is 4,500 riyals.");
+    let count = call.seen.deals.len();
+    let points = vec![
+        known("ag-2", 2, topic("t-website")),
+        known("ag-4", 1, topic("t-app")),
+    ];
+    call.act(|deals, now| deals.goes_on(now, points));
+    assert!(call.seen.deals.len() == count && call.state_now() == AgreedState::WaitingThem);
+    call.them(YES);
+    let item = call.item("t-website").expect("the point");
+    assert!(item.version == 3 && call.deal("t-website") == Some(4_500.0));
+}
+
+#[test]
+fn without_a_file_there_is_nothing_to_go_on_from() {
+    let mut call = Call::with_file("en", None);
+    let count = call.seen.deals.len();
+    let points = vec![known("ag-2", 2, topic("t-website"))];
+    call.act(|deals, now| deals.goes_on(now, points));
+    assert!(call.seen.deals.len() == count && call.seen.keeps.is_empty());
 }
 
 #[test]
@@ -369,4 +395,33 @@ fn an_app_that_says_anything_makes_no_deal() {
     call.state.file_id = Some("p_sara".to_string());
     call.tell_state();
     assert!(call.seen.keeps.is_empty() && call.seen.before.is_empty());
+}
+
+/// They take their yes back, and our user confirms a newer one by hand while this relay is away. Then the line that took the
+/// first one back turns out to be something else: the old agreement stands again, but not over the newer one.
+#[test]
+fn an_agreement_that_stands_again_does_not_hide_a_newer_one_from_elsewhere() {
+    for is_newer in [false, true] {
+        let mut call = Call::new("en");
+        call.read_out("The website is 5,000 riyals.");
+        call.them(YES);
+        let item = call.item("t-website").expect("the point");
+        let (id, version) = (item.id.clone(), item.version);
+        call.ms += 5_000;
+        let back = call.them("I take that back.");
+        assert!(call.deal("t-website").is_none());
+        if is_newer {
+            let points = vec![known(&id, version + 1, topic("t-website"))];
+            call.act(|deals, now| deals.goes_on(now, points));
+        }
+        let old = &call.lines[&back];
+        let at = [old.start_ms, old.end_ms.expect("it has ended")];
+        let mut again = line(&back, Side::Them, at, "I take the red bag.", "en", WELL);
+        again.rev = old.rev + 1;
+        call.give(again);
+        assert_eq!(call.deal("t-website").is_some(), !is_newer);
+        assert_eq!(call.seen.keeps.contains(&id), is_newer);
+        // The same agreement has the same number: a reader drops only what is older.
+        assert!(is_newer || call.item("t-website").is_some_and(|item| item.version == version));
+    }
 }

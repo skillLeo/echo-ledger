@@ -9,6 +9,7 @@ import java.time.Duration
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.SocketFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,12 @@ data class CallPolicy(
     val openMs: Long = 10_000,
     /** How long an open connection may take to say `ready`. */
     val readyMs: Long = 10_000,
+    /**
+     * A connection that held for this long after its `ready` was a good one: the pauses start from the first again. A relay
+     * that says `ready` and closes at once would otherwise be asked without an end, each time with a new ticket, and the
+     * server counts those together with what the recording itself needs.
+     */
+    val heldMs: Long = 10_000,
     /** The next ticket is fetched this long before the old one ends, and never sooner than [ticketRetryMs] after it. */
     val ticketEarlyMs: Long = 120_000,
     val ticketRetryMs: Long = 10_000,
@@ -40,7 +47,8 @@ data class CallPolicy(
     val notYetMs: Long = 1_000,
     /**
      * OkHttp ends a connection whose ping has no answer when the next one is due. So a line that died without a word is
-     * noticed after 6 to 12 seconds, at the latest when the computer notices it.
+     * noticed after 6 to 12 seconds, at the latest when the computer notices it. A message that can't be written for this
+     * long ends it too: while sound stands in a full queue OkHttp sends no ping.
      */
     val pingMs: Long = 6_000,
     /** A phone that slept for this long has lost its connection, whatever the socket says. */
@@ -94,10 +102,12 @@ sealed interface CallNews {
 /**
  * One call's connection to the relay, for its sound and its text, on a thread of its own from [start] to the end.
  *
- * - It fetches its tickets itself: the first one, a new one before the old one ends, and one whenever the relay wants
- *   another. When the server says no, it is over.
+ * - It fetches its tickets itself: the first one, a new one before the old one ends, one whenever the relay wants another,
+ *   and one when something else has to stand in it ([wantsAnother]). When the server says no, it is over; only a no to the
+ *   last kind leaves the ticket that is still good.
  * - Nothing goes out before the relay's `ready`. Then a message for each 100 ms of a side, the oldest sound first. Sound
- *   and text take turns, so neither waits for more than one message of the other.
+ *   and text take turns, so neither waits for more than one message of the other. Of the whole call for a web page one
+ *   part is on its way at a time ([Next.Part]).
  * - OkHttp would take 16 MB into a queue of its own without a word. The next message is handed over only when that queue
  *   is nearly empty, so what gets too old waits in [SoundOut] and is thrown away there.
  * - The person is told once when sound had to be thrown away, and once when the checks caught up. The connection comes
@@ -125,6 +135,7 @@ class CallRelay(
     private sealed interface Event {
         data object Woken : Event
         data object NewNetwork : Event
+        data object Wanted : Event
         data class Ticket(val answer: TicketAnswer) : Event
         data class Opened(val on: WebSocket) : Event
         class Said(val on: WebSocket, val text: String) : Event
@@ -147,13 +158,23 @@ class CallRelay(
     private val woken = AtomicBoolean(false)
     private val started = AtomicBoolean(false)
 
+    /** How often something else had to stand in the ticket. */
+    private val wanted = AtomicInteger()
+
     @Volatile private var end = End.NotYet
 
     // Everything from here on belongs to the connection's thread.
     private val asking = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var asked = false
     private var ticket: CallTicket? = null
+
+    /** When the ticket has to be a newer one, and when the next is asked for: sooner when something else has to stand in it. */
+    private var renewAt = 0L
     private var ticketAt = 0L
+
+    /** [wanted] when the last ticket was asked for, and when the newest one was. */
+    private var askedFor = 0
+    private var has = 0
     private var client: Pair<CallTicket, OkHttpClient>? = null
 
     /** The person was told that the checks are paused. */
@@ -162,8 +183,9 @@ class CallRelay(
 
     private var opened = false
 
-    /** The relay said `ready` on this connection. */
+    /** The relay said `ready` on this connection, and when. */
     private var ready = false
+    private var readyAt = 0L
 
     /** The last message was a text: sound goes next. */
     private var textWent = false
@@ -175,6 +197,15 @@ class CallRelay(
     /** There is new sound or new text, or [Talk] answers something else. From any thread; never waits. */
     fun wake() {
         if (woken.compareAndSet(false, true)) events.offer(Event.Woken)
+    }
+
+    /**
+     * Something else has to stand in the ticket from now on: the next one is fetched at once, for the connection that is
+     * open. One that was asked for before this does not count. From any thread; never waits.
+     */
+    fun wantsAnother() {
+        wanted.incrementAndGet()
+        events.offer(Event.Wanted)
     }
 
     /** Sends what is still here and closes the connection: the call is over. */
@@ -211,7 +242,7 @@ class CallRelay(
     }
 
     private fun carry(): CallEnd {
-        // Tries in a row without a `ready`, and tickets refused in a row.
+        // Tries in a row without a connection that held, and tickets refused in a row.
         var attempt = 0
         var refused = 0
         while (true) {
@@ -220,7 +251,7 @@ class CallRelay(
             var needsTicket = used == null
             if (used != null) {
                 val served = serve(used, policy.openWithin(attempt))
-                if (ready) {
+                if (ready && clock() - readyAt >= policy.heldMs) {
                     attempt = 0
                     refused = 0
                 }
@@ -318,9 +349,18 @@ class CallRelay(
                 // The old network may hold this connection for half a minute more, and nothing arrives.
                 Event.NewNetwork -> return Served.Lost(NEW_NETWORK)
 
+                Event.Wanted -> if (ready) hurries()
+
                 is Event.Ticket -> when (val answer = take(event.answer)) {
                     is TicketAnswer.Here -> if (ready) talk.ticket(answer.ticket.token)
-                    TicketAnswer.Never -> return Served.Refused
+
+                    // The ticket that is there is still good. Before its end it is asked for once more, and at once when
+                    // something else again was wanted meanwhile.
+                    TicketAnswer.Never -> {
+                        if (clock() >= renewAt) return Served.Refused
+                        ticketAt = if (askedFor == wanted.get()) renewAt else clock()
+                    }
+
                     else -> ticketAt = clock() + policy.ticketRetryMs
                 }
 
@@ -341,11 +381,18 @@ class CallRelay(
             talk.heard(text)
         } else if (isReady(text)) {
             ready = true
+            readyAt = clock()
             textWent = false
             talk.ready(text)
             // It came while this connection was being opened with the one before.
             ticket?.let { if (it !== with) talk.ticket(it.token) }
+            hurries()
         }
+    }
+
+    /** The next ticket is asked for now when something else has to stand in it than in the newest one. */
+    private fun hurries() {
+        if (has != wanted.get()) ticketAt = clock()
     }
 
     /** How long nothing can happen but an event. */
@@ -353,7 +400,7 @@ class CallRelay(
         !ready -> (readyBy - now).coerceIn(1, LOOK_MS)
 
         // OkHttp says nothing when its queue is empty again.
-        socket.queueSize() > NEARLY_EMPTY -> BUSY_MS
+        socket.queueSize() > NEARLY_EMPTY || talk.next() == Next.Part -> BUSY_MS
 
         // The end of what somebody said: its last message is short and goes when the side has been quiet for a moment.
         sound.waitingMs() > 0 && talk.sound() == Sound.Goes -> QUIET_MS
@@ -383,6 +430,8 @@ class CallRelay(
             sound.take(flush = all || next == Next.AfterSound)?.let { return sendSound(socket, it) }
         }
         if (next == Next.Nothing) return false
+        // The one before it is not on the wire yet, or the call is over and its pages with it.
+        if (next == Next.Part && (all || socket.queueSize() > 0)) return false
         textWent = true
         return talk.take()?.let(socket::send) ?: false
     }
@@ -421,6 +470,7 @@ class CallRelay(
     /** Asks for a ticket; the answer comes as an event. */
     private fun ask() {
         asked = true
+        askedFor = wanted.get()
         asking.launch {
             // An error too: nobody else would catch it here, and it would end the app with its recording.
             val answer = try {
@@ -436,7 +486,11 @@ class CallRelay(
         asked = false
         if (answer is TicketAnswer.Here) {
             ticket = answer.ticket
-            ticketAt = clock() + policy.ticketIn(answer.ticket.lastsMs)
+            has = askedFor
+            renewAt = clock() + policy.ticketIn(answer.ticket.lastsMs)
+            ticketAt = renewAt
+            // One that was asked for too early is no loss: the relay takes the newest.
+            hurries()
         }
         return answer
     }
@@ -484,6 +538,7 @@ class CallRelay(
         val made = RelayClient.clientFor(RelayGrant(with.url, with.token, null, with.pins), base) ?: return null
         val own = made.newBuilder()
             .pingInterval(Duration.ofMillis(policy.pingMs))
+            .writeTimeout(Duration.ofMillis(policy.pingMs))
             .socketFactory(ShortQueue(made.socketFactory))
             .build()
         client?.second?.let(::release)

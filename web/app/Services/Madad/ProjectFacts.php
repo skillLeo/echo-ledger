@@ -17,6 +17,7 @@ use App\Models\ClientFactSource;
 use App\Models\ClientFile;
 use App\Models\ClientPlace;
 use App\Models\ClientRule;
+use App\Models\ClientSentences;
 use App\Models\ClientTopic;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
@@ -27,6 +28,7 @@ use App\Services\Deletions\DeletedStep;
 use App\Services\Deletions\DeletionLine;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
+use App\Services\Madad\Pack\SentenceCheck;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use Carbon\CarbonInterface;
@@ -67,15 +69,17 @@ use LogicException;
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
  * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: list<int|float|string>|null, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: CarbonInterface}
- * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null}
- * @phpstan-type Taken array{id: string, text_hash: string, try: int, part: int, lost: bool, my_speaker: ?string, links: array<string, string>}
+ * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null, pages?: int|null}
+ * @phpstan-type Taken array{id: string, text_hash: string, try: int, part: int, lost: bool, my_speaker: ?string, pages: ?int, links: array<string, string>}
  * @phpstan-type Unread array{from: Carbon, to: Carbon}
  * @phpstan-type CardPoint array{what: 'agreed'|'promise'|'yes_waits'|'offer', id: string, topic: array{id: string, kind: string, names: array<string, string>}|null, by: ?string, yes_by: ?string, value: ?array<string, mixed>, at: ?Carbon, due: ?string, late: bool, times: int}
  * @phpstan-type Counts array{calls: int, voice_notes: int, documents: int, last_call_at: ?Carbon, read: array{done: int, of: int}, knows: int, agreed: int, open: int, last_agreed: list<CardPoint>, to_settle: list<CardPoint>, private: array{rules: int}}
+ * @phpstan-type SentencesRow array{mark: string, state: string, items: list<Sentence>|null, asked_at: Carbon}
  * @phpstan-type Rule array{kind: string, op: string, text: string, value?: array<string, mixed>|null, topic_id?: string|null, language?: string|null, reader?: string|null}
  *
  * @phpstan-import-type Shown from AgreementOnPage
  * @phpstan-import-type Point from ClientAgreement
+ * @phpstan-import-type Sentence from SentenceCheck
  *
  * @phpstan-type AgreementRow array{id: string, root_id: ?string, version: int, status: string, shown: Shown, points: list<Point>, fingerprint: string, lines: ?array<string, mixed>, recording_id: ?string, agreed_at: ?Carbon, sent_at: ?Carbon, withdrawn_at: ?Carbon, client_answer: ?string, client_note: ?string, client_answered_at: ?Carbon}
  */
@@ -103,6 +107,9 @@ final class ProjectFacts
 
     /** A source of which nothing was read yet. */
     private const UNREAD = ['text_hash' => null, 'tries' => 0, 'parts' => 0, 'kept' => 0, 'dropped' => null, 'read_at' => null];
+
+    /** In place of a label: the person was asked which voice is theirs and cannot say. For everybody else it is not known. */
+    private const NOT_SURE = '';
 
     /** A source in one of these states was read here, or is going to be. */
     private const KNOWN = ['waiting', 'reading', 'read'];
@@ -704,6 +711,75 @@ final class ProjectFacts
         }
     }
 
+    // ---- The sentences before a call -------------------------------------------------------------------------------
+
+    /**
+     * What was asked for the page before a call (Pack\Sentences) and what was kept of it, the newest question first. `mark`
+     * says which facts it was made from; `items` is null while nobody has answered.
+     *
+     * @return list<SentencesRow>
+     */
+    public function sentences(): array
+    {
+        return array_values($this->rows(ClientSentences::class)->orderByDesc('id')->get()->map(static fn (ClientSentences $asked): array => [
+            'mark' => $asked->mark, 'state' => $asked->state, 'items' => $asked->items, 'asked_at' => $asked->created_at,
+        ])->all());
+    }
+
+    /**
+     * Takes the one question for [$mark], before it is sent. Not when it was asked before, whatever came of it, and not while
+     * another one of this project is on its way, which is at most [$seconds] old. [$may] counts what was spent and says
+     * whether one more may be asked: nobody else can take one here meanwhile.
+     *
+     * @param  Closure(): bool  $may
+     * @return bool true: it is the caller's to ask
+     */
+    public function takeSentences(string $mark, int $seconds, Closure $may): bool
+    {
+        return $this->saving(function () use ($mark, $seconds, $may): bool {
+            $asked = $this->rows(ClientSentences::class)->lockForUpdate()->get(['id', 'mark', 'state', 'created_at']);
+            $since = now()->subSeconds($seconds);
+            if ($asked->contains(static fn (ClientSentences $one): bool => $one->mark === $mark || ($one->state === 'writing' && $one->created_at->gt($since))) || ! $may()) {
+                return false;
+            }
+            ClientSentences::query()->create([...$this->keys(), 'mark' => $mark, 'state' => 'writing']);
+
+            return true;
+        });
+    }
+
+    /**
+     * What is kept of the answer: nothing at all is an answer too, and the question is not asked again.
+     *
+     * @param  list<Sentence>  $items
+     */
+    public function keepSentences(string $mark, array $items): void
+    {
+        $this->saving(fn () => $this->rows(ClientSentences::class)->where('mark', $mark)->lockForUpdate()->first()?->forceFill(['state' => 'written', 'items' => $items])->save());
+    }
+
+    /** The question for [$mark] was never worked on: as if nobody had asked. */
+    public function dropSentences(string $mark): void
+    {
+        $this->saving(fn () => $this->rows(ClientSentences::class)->where('mark', $mark)->delete());
+    }
+
+    /** What was made from facts that are not those of the page any more goes. */
+    public function keepOnlySentences(string $mark): void
+    {
+        $this->saving(fn () => $this->rows(ClientSentences::class)->where('mark', '!=', $mark)->delete());
+    }
+
+    /**
+     * The projects that keep any, for the night that drops old ones. Ids only.
+     *
+     * @return list<string>
+     */
+    public static function withSentences(): array
+    {
+        return ClientSentences::query()->withoutGlobalScopes()->distinct()->orderBy('client_id')->pluck('client_id')->all();
+    }
+
     // ---- The person's own rules: for their screen "Your rules" and the checks of their own call --------------------
 
     /**
@@ -1052,9 +1128,9 @@ final class ProjectFacts
     // ---- What is read, and counts --------------------------------------------------------------------------------
 
     /**
-     * A finished call or voice note waits to be read: a new one, one with new words, or one that was in another file of this
-     * person before. The very words that wait, that are being read or that were read do not wait again; those that failed or
-     * were left out do when somebody asks for it [$again].
+     * A finished call, a voice note or a paper waits to be read: a new one, one with new words, or one that was in another
+     * file of this person before. The very words that wait, that are being read or that were read do not wait again; those
+     * that failed, were left out or wait for a yes to their price do when somebody asks for it [$again].
      *
      * @param  Source  $source
      * @param  string|null  $skip  a fixed word: nobody may read it, and this is why
@@ -1062,38 +1138,57 @@ final class ProjectFacts
      */
     public function waits(array $source, ?string $skip = null, ?string $reason = null, bool $again = false): bool
     {
-        $links = Arr::only($source, ['capture_session_id', 'transcript_id']);
+        ['links' => $links, 'which' => $which] = self::links($source);
 
-        return $this->saving(function () use ($source, $links, $skip, $reason, $again): bool {
-            $row = $this->rows(ClientFactSource::class)->where('capture_session_id', $links['capture_session_id'])->lockForUpdate()->first();
-            $isNew = $row?->transcript_id !== $links['transcript_id'];
-            if ($row !== null && ! $isNew && ! ($again && in_array($row->state, ['failed', 'skipped'], true))) {
+        return $this->saving(function () use ($source, $links, $which, $skip, $reason, $again): bool {
+            $row = $this->rows(ClientFactSource::class)->where($which)->lockForUpdate()->first();
+            $isNew = $row === null || $row->transcript_id !== ($links['transcript_id'] ?? null);
+            if (! $isNew && ! ($again && (in_array($row->state, ['failed', 'skipped'], true) || ($row->state === 'waiting' && $row->reason === 'long')))) {
                 return false;
             }
+            // Written down anew while it waited: it is still one the person asked for, and may stop.
+            $reason ??= $row?->state === 'waiting' && $row->reason === 'asked' ? 'asked' : null;
             $row ??= new ClientFactSource([...$this->keys(), ...$source]);
             // Another transcript has its own labels: who of them is the person must be asked again.
             $row->fill([...$source, ...self::UNREAD, 'state' => $skip === null ? 'waiting' : 'skipped', 'reason' => $skip ?? $reason, ...($isNew ? ['my_speaker' => null] : [])]);
             if (! $this->isThere($row)) {
                 return false;
             }
-            $this->rows(ClientFactSource::class, everyFile: true)->where('capture_session_id', $links['capture_session_id'])->where('client_id', '!=', $this->projectId)->delete();
+            $this->rows(ClientFactSource::class, everyFile: true)->where($which)->where('client_id', '!=', $this->projectId)->delete();
 
             return $row->touch() && $skip === null;
         }, $links);
     }
 
     /**
-     * What is read next in this file. Corrected words first: code looks at them for nothing, and until then nothing of that
-     * call is shown. Then the call that waits longest, then those the person asked for (`asked`), the newest first. One that
-     * could not be read (`busy`, `money`) comes again after [$retry] minutes, and one whose job never came back after [$lost].
+     * What a source is read from, and what names its one row here: the call, or the paper.
      *
-     * @return array{recording_id: string, transcript_id: string, edited: bool}|null
+     * @param  Source  $source
+     * @return array{links: array<string, string>, which: array<string, string>}
+     */
+    private static function links(array $source): array
+    {
+        $links = array_filter(Arr::only($source, ['capture_session_id', 'transcript_id', 'client_file_id']));
+        $which = Arr::only($links, isset($links['client_file_id']) ? ['client_file_id'] : ['capture_session_id']);
+
+        return $which === [] ? throw new LogicException('What is read is a call, a voice note or a file.') : ['links' => $links, 'which' => $which];
+    }
+
+    /**
+     * What is read next in this file. Corrected words first: code looks at them for nothing, and until then nothing of that
+     * call is shown. Then the call or paper that waits longest, then those the person asked for (`asked`), the newest first.
+     * One that could not be read (`busy`, `money`) comes again after [$retry] minutes, and one whose job never came back after
+     * [$lost]. A paper with a price nobody said yes to (`long`) is none of them.
+     *
+     * @return array{recording_id: string, transcript_id: string, edited: bool}|array{paper_id: string, edited: false}|null
      */
     public function nextToRead(int $retry = 9, int $lost = 30): ?array
     {
-        $now = ['edited', 'asked', 'who'];
-        $waits = fn (): Builder => $this->rows(ClientFactSource::class)->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))
-            ->whereIn('transcript_id', Transcript::query()->where(['kind' => TranscriptKind::Final, 'status' => TranscriptStatus::Completed])->select('id'));
+        $now = ['edited', 'asked', 'who', 'long'];
+        $waits = fn (): Builder => $this->rows(ClientFactSource::class)->where(fn (Builder $there) => $there
+            ->where(fn (Builder $call) => $call->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))
+                ->whereIn('transcript_id', Transcript::query()->where(['kind' => TranscriptKind::Final, 'status' => TranscriptStatus::Completed])->select('id')))
+            ->orWhereIn('client_file_id', $this->rows(ClientFile::class)->where('status', 'ready')->select('id')));
         $row = $waits()->where(['state' => 'waiting', 'reason' => 'edited'])->where(fn (Builder $q) => $q->where('tries', 0)->orWhere('updated_at', '<=', now()->subMinutes($retry)))
             ->orderBy('happened_at')->orderBy('id')->first()
             ?? $waits()->where(fn (Builder $q) => $q
@@ -1103,7 +1198,11 @@ final class ProjectFacts
                 ->orderBy('happened_at')->orderBy('id')->first()
             ?? $waits()->where(['state' => 'waiting', 'reason' => 'asked'])->orderByDesc('happened_at')->orderByDesc('id')->first();
 
-        return $row === null ? null : ['recording_id' => (string) $row->capture_session_id, 'transcript_id' => (string) $row->transcript_id, 'edited' => $row->reason === 'edited'];
+        return match (true) {
+            $row === null => null,
+            $row->client_file_id !== null => ['paper_id' => $row->client_file_id, 'edited' => false],
+            default => ['recording_id' => (string) $row->capture_session_id, 'transcript_id' => (string) $row->transcript_id, 'edited' => $row->reason === 'edited'],
+        };
     }
 
     /**
@@ -1117,6 +1216,25 @@ final class ProjectFacts
             ->whereHas('finalTranscript', fn (Builder $words) => $words->where('status', TranscriptStatus::Completed)
                 ->whereNotExists(fn (QueryBuilder $row) => $row->from('client_fact_sources')->whereColumn('client_fact_sources.transcript_id', 'transcripts.id')))
             ->orderByDesc('ended_at')->limit($most)->pluck('id')->all()));
+    }
+
+    /**
+     * The same for papers, and for a pasted text: those that can be read since these days and that no reader was told about,
+     * and copies of a paper that is no longer there, for which they were left out.
+     *
+     * @return list<string> the papers, newest first
+     */
+    public static function missedPapers(Carbon $from, Carbon $to, int $most): array
+    {
+        $left = static fn (QueryBuilder $row): QueryBuilder => $row->from('client_fact_sources')->whereColumn('client_fact_sources.client_file_id', 'client_files.id')->where(['state' => 'skipped', 'reason' => 'twice'])
+            ->whereNotExists(static fn (QueryBuilder $other) => $other->from('client_fact_sources as other')->whereColumn('other.client_id', 'client_fact_sources.client_id')
+                ->whereColumn('other.text_hash', 'client_fact_sources.text_hash')->whereNotNull('other.client_file_id')->whereIn('other.state', self::KNOWN));
+
+        return array_values(array_map(strval(...), ClientFile::query()->withoutGlobalScopes()->where('status', 'ready')
+            ->where(static fn (Builder $q) => $q->where(static fn (Builder $new) => $new->whereBetween('updated_at', [$from, $to])
+                ->whereNotExists(static fn (QueryBuilder $row) => $row->from('client_fact_sources')->whereColumn('client_fact_sources.client_file_id', 'client_files.id')))
+                ->orWhereExists($left))
+            ->orderByDesc('created_at')->limit($most)->pluck('id')->all()));
     }
 
     /**
@@ -1138,14 +1256,16 @@ final class ProjectFacts
     }
 
     /**
-     * For the nightly look too: the files in which a call waits, those after [$after] in the order of their ids. Their three
-     * ids and nothing of what is in them, so the door opens for each of them as it always does.
+     * For the nightly look too: the files in which a call or a paper waits, those after [$after] in the order of their ids.
+     * Their three ids and nothing of what is in them, so the door opens for each of them as it always does. A paper that waits
+     * for a yes to its price is not one of them.
      *
      * @return list<array{client: string, workspace: int, user: int}>
      */
-    public static function whereCallsWait(int $most, string $after = ''): array
+    public static function whereSourcesWait(int $most, string $after = ''): array
     {
-        return array_values(ClientFactSource::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->whereNotNull('capture_session_id')->whereIn('state', ['waiting', 'reading'])
+        return array_values(ClientFactSource::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->whereIn('state', ['waiting', 'reading'])
+            ->where(fn (Builder $why) => $why->whereNull('reason')->orWhere('reason', '!=', 'long'))
             ->where('client_id', '>', $after)
             ->toBase()->groupBy('client_id', 'workspace_id', 'user_id')->orderBy('client_id')->limit($most)->get(['client_id', 'workspace_id', 'user_id'])
             ->map(static fn (object $row): array => ['client' => (string) $row->client_id, 'workspace' => (int) $row->workspace_id, 'user' => (int) $row->user_id])->all());
@@ -1170,8 +1290,30 @@ final class ProjectFacts
                 'transcript_id' => (string) $call->words_id, 'happened_at' => Carbon::parse($call->started_at), 'ms' => self::length($call)])->all());
     }
 
+    /**
+     * The papers of this file that nobody read and that wait for the person, newest first: for the price of them. With the
+     * pages of each: null when nobody was told about it, 0 when it waits to be counted.
+     *
+     * @return list<array{source_type: string, client_file_id: string, happened_at: Carbon, pages: int|null}>
+     */
+    public function unreadPapers(): array
+    {
+        $known = $this->rows(ClientFactSource::class)->whereNotNull('client_file_id')->get(['client_file_id', 'state', 'reason', 'pages'])->keyBy('client_file_id');
+        $waits = static fn (?ClientFactSource $row): bool => $row === null || self::isForThePerson($row) || ($row->state === 'failed' && $row->pages > 0);
+
+        return array_values($this->rows(ClientFile::class)->where('status', 'ready')->orderByDesc('created_at')->orderByDesc('id')->get(['id', 'created_at'])
+            ->filter(static fn (ClientFile $paper): bool => $waits($known->get($paper->id)))
+            ->map(static fn (ClientFile $paper): array => ['source_type' => 'document', 'client_file_id' => $paper->id, 'happened_at' => $paper->created_at, 'pages' => $known->get($paper->id)?->pages])->all());
+    }
+
+    /** A paper that nobody reads before the person saw its price and said yes: counted, or still to be counted. */
+    private static function isForThePerson(ClientFactSource $row): bool
+    {
+        return $row->state === 'waiting' && ($row->pages === 0 || $row->reason === 'long');
+    }
+
     /** How long a call was, for its price. When nobody measured it, from its start to its end; when it has none, an hour. */
-    private static function length(object $call): int
+    public static function length(object $call): int
     {
         $ms = (int) $call->duration_ms ?: (int) ($call->ended_at === null ? 0 : Carbon::parse($call->started_at)->diffInMilliseconds($call->ended_at));
 
@@ -1332,26 +1474,96 @@ final class ProjectFacts
     }
 
     /**
-     * The person says which of the two voices of a recording is theirs. It is read once more, now with who said what.
+     * The person says which of the two voices of a recording is theirs. A call that still waits is read with the answer, for
+     * nothing more. One that was read, in part or whole, begins anew and is paid anew: only when they know that ([$again]).
      *
-     * @return bool false when nothing of this call was read, or when they said the same before
+     * @return bool false when nothing changed: it is known already, was never read, or would be paid once more and not [$again]
      */
-    public function iAm(string $recordingId, string $transcriptId, string $label): bool
+    public function iAm(string $recordingId, string $transcriptId, string $label, bool $again = true): bool
     {
         $links = ['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId];
 
-        return $this->saving(function () use ($links, $label): bool {
+        return $this->saving(function () use ($links, $label, $again): bool {
             $row = $this->rows(ClientFactSource::class)->where($links)->lockForUpdate()->first();
-
             // One that was left out stays left out: nobody knows its day, or it says nothing.
-            return $row !== null && in_array($row->state, self::KNOWN, true) && $row->my_speaker !== $label && $row->fill([...self::UNREAD, 'state' => 'waiting', 'reason' => 'who', 'my_speaker' => $label])->touch();
+            if ($row === null || $row->my_speaker === $label || ! in_array($row->state, self::KNOWN, true)) {
+                return false;
+            }
+            if ($row->state === 'waiting' && $row->reason !== 'edited' && $row->parts === 0) {
+                return $row->fill(['my_speaker' => $label])->touch();
+            }
+
+            return $again && $row->fill([...self::UNREAD, 'state' => 'waiting', 'reason' => 'who', 'my_speaker' => $label])->touch();
         }, $links);
+    }
+
+    /** The person cannot say which of the two voices is theirs, and is not asked again: nobody said yes in this call then. */
+    public function cannotSay(string $recordingId, string $transcriptId): bool
+    {
+        $links = ['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId];
+
+        return $this->saving(fn (): bool => $this->rows(ClientFactSource::class)->where($links)->whereNull('my_speaker')->update(['my_speaker' => self::NOT_SURE]) > 0, $links);
+    }
+
+    /**
+     * The person wants no more old calls read. The one that is read now is finished, for it is paid; those that only wait do
+     * so no more. A call that ended just now, corrected words and an answered question are not what they stopped.
+     *
+     * @param  Carbon  $before  a call from before then is an old one
+     * @return int how many do not wait any more
+     */
+    public function stopWaiting(Carbon $before): int
+    {
+        return $this->saving(fn (): int => $this->askedFor($before)->update(['state' => 'failed', 'reason' => 'stopped']));
+    }
+
+    /** Whether calls wait that the person said yes to, and that Stop would stop. */
+    public function asksForOld(Carbon $before): bool
+    {
+        return $this->askedFor($before)->exists();
+    }
+
+    /**
+     * The calls that wait because the person asked. One that was tried says only why it waits (`busy`, `money`, `key`): an old
+     * one was asked for, a new one is read by itself. A long one that is read in part is not among them: the rest of it is
+     * read as well, or what was paid would be lost.
+     *
+     * @return Builder<ClientFactSource>
+     */
+    private function askedFor(Carbon $before): Builder
+    {
+        return $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where(['state' => 'waiting', 'parts' => 0])
+            ->where(fn (Builder $why) => $why->where('reason', 'asked')->orWhere(fn (Builder $late) => $late->whereNotIn('reason', ['asked', 'edited', 'who'])->where('happened_at', '<', $before)));
+    }
+
+    /**
+     * How many calls and voice notes of this file are how far, by their state and the fixed word beside it.
+     *
+     * @return list<array{state: string, reason: string|null, calls: int}>
+     */
+    public function howFar(): array
+    {
+        return array_values($this->rows(ClientFactSource::class)->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))
+            ->toBase()->groupBy('state', 'reason')->orderBy('state')->orderBy('reason')->selectRaw('state, reason, count(*) as calls')->get()
+            ->map(static fn (object $row): array => ['state' => (string) $row->state, 'reason' => $row->reason === null ? null : (string) $row->reason, 'calls' => (int) $row->calls])->all());
+    }
+
+    /** @return list<string> the recordings the person asked for that are read next and nobody said whose voice is whose, newest first */
+    public function askedNext(int $most): array
+    {
+        return array_values(array_map(strval(...), $this->rows(ClientFactSource::class)->where(['state' => 'waiting', 'reason' => 'asked'])->whereNull('my_speaker')
+            ->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))->orderByDesc('happened_at')->orderByDesc('id')->limit($most)->pluck('capture_session_id')->all()));
     }
 
     /** The label that is the person in a recording with one channel, once they said it. */
     public function mySpeaker(string $recordingId, string $transcriptId): ?string
     {
-        return $this->rows(ClientFactSource::class)->where(['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId])->first()?->my_speaker;
+        return self::known($this->rows(ClientFactSource::class)->where(['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId])->first()?->my_speaker);
+    }
+
+    private static function known(?string $label): ?string
+    {
+        return $label === self::NOT_SURE ? null : $label;
     }
 
     /** @return list<string> the recordings that were read without knowing which of their two voices is the person, newest first */
@@ -1371,33 +1583,58 @@ final class ProjectFacts
      */
     public function forgetCall(string $recordingId): bool
     {
-        return $this->saving(function () use ($recordingId): bool {
-            if ($this->rows(CaptureSession::class)->whereKey($recordingId)->exists()) {
-                return false; // It is here again.
-            }
-            $facts = $this->rows(ClientFact::class)->where('capture_session_id', $recordingId);
-            $topics = $facts->clone()->whereNotNull('topic_id')->distinct()->pluck('topic_id')->all();
-            $this->standAgain($facts->clone()->lockForUpdate()->get(['id', 'replaced_at', 'replaced_by'])->keyBy('id')->all(), $recordingId);
-            $facts->delete();
-            $this->dropUnnamed(array_values($topics));
-
-            $isKnown = $this->knows($recordingId);
-            $this->rows(ClientFactSource::class)->where('capture_session_id', $recordingId)->delete();
-
-            return $isKnown;
-        }, ['capture_session_id' => $recordingId]);
+        return $this->saving(fn (): bool => ! $this->rows(CaptureSession::class)->whereKey($recordingId)->exists() // It may be here again.
+            && $this->forget('capture_session_id', $recordingId), ['capture_session_id' => $recordingId]);
     }
 
     /**
-     * Before the facts of a moved call go: what had only them in front of it stands or waits again, as if that call had
+     * A paper went to another file, as a call does, or it was deleted, and what was found in it with it. The names go that
+     * nothing else carries.
+     *
+     * @return list<string> the copies of a paper that is no longer there: they were left out because of it, and nobody read them
+     */
+    public function forgetPaper(string $fileId): array
+    {
+        return $this->saving(function () use ($fileId): array {
+            if ($this->rows(ClientFile::class)->whereKey($fileId)->exists()) {
+                return []; // It is here again.
+            }
+            $this->forget('client_file_id', $fileId);
+            $this->dropUnnamed();
+            $papers = $this->rows(ClientFactSource::class)->whereNotNull('client_file_id')->whereNotNull('text_hash')->orderBy('id')->get(['client_file_id', 'state', 'reason', 'text_hash']);
+
+            return array_values($papers->where('reason', 'twice')->whereNotIn('text_hash', $papers->whereIn('state', self::KNOWN)->pluck('text_hash')->all())->unique('text_hash')->pluck('client_file_id')->all());
+        });
+    }
+
+    /**
+     * @param  'capture_session_id'|'client_file_id'  $column
+     * @return bool it was read here, or waited to be
+     */
+    private function forget(string $column, string $id): bool
+    {
+        $facts = $this->rows(ClientFact::class)->where($column, $id);
+        $topics = $facts->clone()->whereNotNull('topic_id')->distinct()->pluck('topic_id')->all();
+        $this->standAgain($facts->clone()->lockForUpdate()->get(['id', 'replaced_at', 'replaced_by'])->keyBy('id')->all());
+        $facts->delete();
+        $this->dropUnnamed(array_values($topics));
+
+        $source = $this->rows(ClientFactSource::class)->where($column, $id);
+        $isKnown = $source->clone()->whereIn('state', self::KNOWN)->exists();
+        $source->delete();
+
+        return $isKnown;
+    }
+
+    /**
+     * Before the facts of something that moved go: what had only them in front of it stands or waits again, as if it had
      * never been here. Where a later fact from elsewhere had taken their place, that one is in front of it now.
      *
-     * @param  array<string, ClientFact>  $going  all facts of the call, by id
+     * @param  array<string, ClientFact>  $going  all facts of the call or the paper, by id
      */
-    private function standAgain(array $going, string $recordingId): void
+    private function standAgain(array $going): void
     {
-        $behind = $this->rows(ClientFact::class)->whereIn('replaced_by', array_keys($going))
-            ->where(fn (Builder $q) => $q->whereNull('capture_session_id')->orWhere('capture_session_id', '!=', $recordingId))->lockForUpdate()->get();
+        $behind = $this->rows(ClientFact::class)->whereIn('replaced_by', array_keys($going))->whereNotIn('id', array_keys($going))->lockForUpdate()->get();
         foreach ($behind as $fact) {
             $front = $going[(string) $fact->replaced_by];
             while (isset($going[(string) $front->replaced_by])) {
@@ -1438,7 +1675,8 @@ final class ProjectFacts
      * and when they are not in this file (any more). Other words are taken at once, also while the old ones are being read;
      * the same ones again when the job that took them did not come back within [$minutes]: it is `lost` then, and its
      * question may be paid. What failed or was skipped waits for somebody who asks for it [$again]. A long call goes on
-     * with its next `part`, also when a line of it was corrected since: wordsChanged says what follows then.
+     * with its next `part`, also when a line of it was corrected since: wordsChanged says what follows then. The very same
+     * paper twice in one file is read once: the second is left out as `twice`.
      *
      * @param  Source  $source
      * @param  array{text_hash: string, reader: string, prompt: string}  $with  a keyed hash of the words, and who reads them how
@@ -1446,11 +1684,7 @@ final class ProjectFacts
      */
     public function takeToRead(array $source, array $with, int $minutes = 30, bool $again = false): ?array
     {
-        $links = array_filter(Arr::only($source, ['capture_session_id', 'transcript_id', 'client_file_id']));
-        $which = Arr::only($links, isset($links['client_file_id']) ? ['client_file_id'] : ['capture_session_id']);
-        if ($which === []) {
-            throw new LogicException('What is read is a call, a voice note or a file.');
-        }
+        ['links' => $links, 'which' => $which] = self::links($source);
 
         return $this->saving(function () use ($source, $with, $links, $which, $minutes, $again): ?array {
             $row = $this->rows(ClientFactSource::class)->where($which)->lockForUpdate()->first();
@@ -1473,6 +1707,11 @@ final class ProjectFacts
             }
             // It was in another file of the same person before: there is one row for each call, and it is read here now.
             $this->rows(ClientFactSource::class, everyFile: true)->where($which)->where('client_id', '!=', $this->projectId)->delete();
+            if (isset($which['client_file_id']) && $this->rows(ClientFactSource::class)->where('client_file_id', '!=', $which['client_file_id'])->where('text_hash', $row->text_hash)->whereIn('state', self::KNOWN)->exists()) {
+                $row->fill(['state' => 'skipped', 'reason' => 'twice', 'tries' => 0])->touch();
+
+                return null;
+            }
             $row->touch();
 
             return self::taken($row, $isLost, $links);
@@ -1513,7 +1752,7 @@ final class ProjectFacts
      */
     private static function taken(ClientFactSource $row, bool $isLost, array $links): array
     {
-        return ['id' => $row->id, 'text_hash' => (string) $row->text_hash, 'try' => $row->tries, 'part' => $row->parts, 'lost' => $isLost, 'my_speaker' => $row->my_speaker, 'links' => $links];
+        return ['id' => $row->id, 'text_hash' => (string) $row->text_hash, 'try' => $row->tries, 'part' => $row->parts, 'lost' => $isLost, 'my_speaker' => self::known($row->my_speaker), 'pages' => $row->pages, 'links' => $links];
     }
 
     /**
@@ -1524,7 +1763,7 @@ final class ProjectFacts
      * that waits goes on later with the part it stopped at; one that failed leaves no half of a call behind.
      *
      * @param  Taken  $taken  what takeToRead gave
-     * @param  array{reason?: string|null, kept?: int, dropped?: array<string, int>|null, asked?: bool}  $counts  not `asked` (no money): it does not count as a try
+     * @param  array{reason?: string|null, kept?: int, dropped?: array<string, int>|null, asked?: bool, pages?: int|null}  $counts  not `asked` (no money): it does not count as a try; `pages` of a paper, once they are counted
      * @return bool false when it is not this job's any more: it was taken again, its words are other ones now, or it went
      */
     public function wasRead(array $taken, string $state, array $counts = [], bool $first = true): bool
@@ -1556,10 +1795,24 @@ final class ProjectFacts
                 },
                 // Each part has its own tries.
                 ...($state === 'reading' ? ['tries' => 1] : (($counts['asked'] ?? true) ? [] : ['tries' => 0])),
+                ...(isset($counts['pages']) ? ['pages' => $counts['pages']] : []),
             ]);
 
             return $row->touch();
         }, $taken['links']);
+    }
+
+    /**
+     * What the parts of a paper gave that are read: how many the gates dropped, by reason, and how many facts with a value it
+     * gave, and how many of those are sure.
+     *
+     * @return array{dropped: array<string, int>, values: int, sure: int}
+     */
+    public function soFar(string $fileId): array
+    {
+        $values = $this->rows(ClientFact::class)->where(['client_file_id' => $fileId, 'made_by' => 'import'])->whereNotNull('value');
+
+        return ['dropped' => $this->rows(ClientFactSource::class)->where('client_file_id', $fileId)->first()->dropped ?? [], 'values' => $values->clone()->count(), 'sure' => $values->clone()->where('proof_state', 'ok')->count()];
     }
 
     /**
@@ -1608,13 +1861,14 @@ final class ProjectFacts
 
     /**
      * How far the reading is of each source that has a reader: `waiting`, `reading`, `read`, `failed` or `skipped`, a call by
-     * the transcript that was read and a document by its file. One that is not here was never given to a reader.
+     * the transcript that was read and a document by its file. One that is not here was never given to a reader; a paper that
+     * waits for a yes to its price is not here either.
      *
      * @return array{transcripts: array<string, string>, files: array<string, string>}
      */
     public function sourceStates(): array
     {
-        $sources = $this->rows(ClientFactSource::class)->get(['transcript_id', 'client_file_id', 'state']);
+        $sources = $this->rows(ClientFactSource::class)->get(['transcript_id', 'client_file_id', 'state', 'reason', 'pages'])->reject(self::isForThePerson(...));
 
         return [
             'transcripts' => $sources->whereNotNull('transcript_id')->pluck('state', 'transcript_id')->all(),
@@ -1773,12 +2027,21 @@ final class ProjectFacts
      */
     public static function deletions(): array
     {
+        // As in saving(): the pack of a call that still runs is older than this, and a rule that is gone leaves no row to tell.
+        $noted = static function (Model $row): void {
+            Client::acrossPeople()->whereKey($row->getAttribute('client_id'))->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
+        };
+
         return [
-            DeletedKind::deleted('own_rule', ClientRule::class, 'own rules of a project'),
+            DeletedKind::deleted('own_rule', ClientRule::class, 'own rules of a project', static function (ClientRule $rule) use ($noted): void {
+                $rule->delete();
+                $noted($rule);
+            }),
             DeletedKind::deleted('topic', ClientTopic::class, 'topics of a project'),
             DeletedKind::deleted('fact', ClientFact::class, 'facts of a project'),
-            DeletedKind::ended('agreement', ClientAgreement::class, 'withdrawn_at', 'agreements taken back', static function (ClientAgreement $agreement, DeletionLine $line): void {
+            DeletedKind::ended('agreement', ClientAgreement::class, 'withdrawn_at', 'agreements taken back', static function (ClientAgreement $agreement, DeletionLine $line) use ($noted): void {
                 $agreement->forceFill(['status' => 'withdrawn', 'withdrawn_at' => Carbon::createFromTimestamp($line->at)])->save();
+                $noted($agreement);
             }),
             // Taken away, its row stays without a country, so our user is not asked again.
             new DeletedKind('place', ClientPlace::class, new DeletedStep('places of the other side', static fn (ClientPlace $place): bool => $place->country !== null, static function (ClientPlace $place): void {
@@ -1793,7 +2056,8 @@ final class ProjectFacts
     /**
      * Everything the person or a call saves here goes through this. It locks the project's row, so what comes at the same
      * moment waits, and then sees what was saved. A new row locks what it points to as well (its foreign keys), and only when
-     * it is written: that is taken here before, from the top down as everywhere, or two would wait for each other.
+     * it is written: that is taken here before, from the top down as everywhere, or two would wait for each other. The
+     * project keeps when that was, for the pack of a call that runs (CallPack::savedAt).
      *
      * @template TResult
      *
@@ -1813,8 +2077,10 @@ final class ProjectFacts
             if ($project === null) {
                 throw new LogicException('This project, workspace and person do not belong together any more.');
             }
+            $saved = $save();
+            $this->files()->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
 
-            return $save();
+            return $saved;
         }, self::ATTEMPTS);
     }
 

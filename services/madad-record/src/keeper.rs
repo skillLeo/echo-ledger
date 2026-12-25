@@ -17,6 +17,7 @@ mod translate;
 /// How important a card is: the lowest number goes first. For whoever shows one card without a call.
 pub use cards::rank as rank_of_card;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use madad_core::names::{NameIn, NameList};
@@ -92,6 +93,7 @@ pub struct Keeper {
     relay_pack: Option<PackState>,
     /// `facts::certain` for the first answer of a model, `facts::believable` for the last one.
     trusts: [translate::Trusts; 2],
+    compared: RefCell<translate::Compared>,
     commands: HashSet<String>,
 
     lines: Vec<Entry>,
@@ -233,6 +235,7 @@ impl Keeper {
             relay: Relay::On,
             checks_used_up: false,
             trusts: [facts::certain, facts::believable],
+            compared: RefCell::default(),
             commands: HashSet::new(),
             lines: Vec::new(),
             by_id: HashMap::new(),
@@ -274,6 +277,7 @@ impl Keeper {
             Input::Names(names) => {
                 let names: Vec<NameIn> = names.into_iter().map(|name| NameIn { id: name.id, kind: name.kind, forms: name.forms }).collect();
                 self.names = NameList::new(&names);
+                self.compared.take();
             }
             Input::Relay(relay) => self.change_relay(relay),
             Input::Words(words) => self.words(words),
@@ -348,6 +352,7 @@ impl Keeper {
     #[doc(hidden)]
     pub fn trust_with(&mut self, certain: translate::Trusts, believable: translate::Trusts) {
         self.trusts = [certain, believable];
+        self.compared.take();
     }
 
     /// Counts for the log and the measurements: never a word, a name or a value.

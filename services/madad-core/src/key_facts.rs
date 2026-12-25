@@ -19,13 +19,36 @@ pub use crate::compare::{Doubt, compare, same, sound_alike, sounds_like_another}
 use crate::data::{number_words, strings};
 use crate::difflib::SequenceMatcher;
 use crate::text::{Token, fold, is_alpha, is_decimal, is_mark, is_space, slice, strip, tokens, tokens_of};
-use crate::value::{Value, is_int, num_str, py_floordiv, py_mod, py_round_int, tidy};
+use crate::value::{Value, is_int, num_str, num_with_commas, py_floordiv, py_mod, py_round_int, tidy};
 
 static NEXT_UID: AtomicU64 = AtomicU64::new(1);
 
 /// A fresh identity for a fact: Python compares facts by identity (`id(f)`) in `settle`.
 pub fn next_uid() -> u64 {
     NEXT_UID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Two numbers that may be one, as an engine writes what it hears: "200 and 50 dirhams", "7,000, 200 rupees". One text alone
+/// says two.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pieces {
+    /// Where the two stand, without what follows them.
+    pub at: (i64, i64),
+    pub value: f64,
+    /// The number in one, "250".
+    pub written: Option<String>,
+    /// An amount that everybody says so: one number also when both ears wrote two pieces.
+    pub alone: bool,
+    /// Without an "and": clear only when the other ear wrote one.
+    pub late: bool,
+}
+
+/// "500 reels": films, or riyals.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LateCoin {
+    pub unit: String,
+    pub end: i64,
+    pub beside_a_price: bool,
 }
 
 /// One fact of a line (`key_facts.Fact`). Positions count characters; -1 = not set.
@@ -65,9 +88,13 @@ pub struct Fact {
     /// Written as nobody says it: an end of "6-6,000 dollars" (sixty-six thousand), or a part of a word such as "3hirtwo". It
     /// is never clear, not even when both ears wrote the same.
     pub odd: bool,
-    /// The word for its coin is an ordinary one too: "1,200 reels" are 1,200 riyals, or films. Clear only when the other ear
-    /// heard the coin.
+    /// The word for its coin is an ordinary one too: "1,200 reels" are 1,200 riyals, or films. Or its number may be two:
+    /// "7,000, 200 rupees". Clear only when the other ear heard the coin, or the one number.
     pub late: bool,
+    /// With the number before it this may be one number. Two ears decide it.
+    pub pieces: Option<Pieces>,
+    /// The word behind this number may be its coin. Two ears decide it.
+    pub coin: Option<LateCoin>,
     /// "this one fifty riyals" is 50 riyals. This is the value if the "one" is a part of the number: 150.
     pub with_one: Option<f64>,
     /// A "not" that takes one thing out: "except", إلا, سوائے. "But" is its partner in another language too.
@@ -104,6 +131,8 @@ impl Fact {
             per: None,
             odd: false,
             late: false,
+            pieces: None,
+            coin: None,
             with_one: None,
             except: false,
             uid: next_uid(),
@@ -399,6 +428,16 @@ pub struct Words {
     prefix_alone: HashMap<String, f64>,
     /// ڈیر, دیر: "one and a half" written like an ordinary word, so only before a hundred or a thousand.
     before_scale: HashMap<String, f64>,
+    /// ساتھ is "with", and right before a lakh or a thousand سات, seven: nobody says "with lakh". Not behind "of" and "my":
+    /// کے ساتھ لاکھ روپے is "with it a lakh rupees".
+    with_before_scale: HashMap<String, f64>,
+    with_not_behind: HashSet<String>,
+    /// سارے is ساڑھے as it sounds, and "all": before 6,000 in digits it is "all".
+    part_or_all: HashSet<String>,
+    /// A scale that counts only behind a number or before money: "the LAC unit" is the AC unit.
+    scale_behind: HashSet<String>,
+    /// الفان is "the van" too: two thousand only with its hamza or before money.
+    dual_or_thing: HashSet<String>,
     /// عرب is "Arab", and a billion between a number and money.
     scale_before_money: HashMap<String, f64>,
     /// أحد عشر ألفا: a thousand only behind a number. ألفا alone is a company.
@@ -480,6 +519,11 @@ impl Words {
             prefix_part: map("prefix_part"),
             prefix_alone: map("prefix_alone"),
             before_scale: map("before_scale"),
+            with_before_scale: map("with_before_scale"),
+            with_not_behind: set("with_not_behind"),
+            part_or_all: set("part_or_all"),
+            scale_behind: set("scale_behind"),
+            dual_or_thing: set("dual_or_thing"),
             scale_before_money: map("scale_before_money"),
             scale_after: map("scale_after"),
             scale_plural: set("scale_plural"),
@@ -563,6 +607,10 @@ pub struct Book {
     currency_dual: Phrases,
     /// "reels" behind 1,000 or more: riyals.
     late_money: (f64, HashMap<String, String>),
+    /// From how much on, and by how much, a round number before them is money too: "the 500 reels".
+    late_round: Option<(f64, f64)>,
+    /// Beside a price they are the coin and nothing else: words before the number, behind the coin, and between.
+    late_price: [HashSet<String>; 3],
     late_money_before: HashMap<String, HashSet<String>>,
     /// Behind "a thousand riyals and five hundred riyals" they tell that it is one price: لهذا المشروع, مع الضريبة.
     whole_price: HashSet<String>,
@@ -780,6 +828,8 @@ impl Book {
                 u["late_money"]["from"].as_f64().unwrap_or(f64::MAX),
                 u["late_money"]["words"].as_object().into_iter().flatten().filter_map(|(x, coin)| Some((fold(x, lang), coin.as_str()?.to_string()))).collect(),
             ),
+            late_round: u["late_money"]["round"][0].as_f64().zip(u["late_money"]["round"][1].as_f64()),
+            late_price: ["price_before", "price_behind", "price_between"].map(|k| folded(&u["late_money"][k])),
             late_money_before: u["late_money"]["only_before"].as_object().into_iter().flatten().map(|(x, then)| (fold(x, lang), strings(then).iter().map(|x| fold(x, lang)).collect())).collect(),
             whole_price: folded(&u["whole_price"]["words"]),
             small_money: u["small_money"]
@@ -920,6 +970,11 @@ impl Book {
     }
 
     /// Whether the word is a coin behind a thousand or more: reels.
+    /// From how much on such a word is always read as a coin.
+    pub(crate) fn late_money_from(&self) -> f64 {
+        self.late_money.0
+    }
+
     pub(crate) fn is_late_money(&self, word: &str) -> bool {
         self.late_money.1.contains_key(word)
     }
@@ -1190,9 +1245,9 @@ impl<'a> Reader<'a> {
         self.looks.set(self.looks.get() + 1);
         let t = self.toks.get(i)?;
         if first_is_digit(&t.word) {
-            return look(K::Digits, 0.0, false);
+            return if self.is_again(i) { None } else { look(K::Digits, 0.0, false) };
         }
-        if self.b.percent.at(&self.toks, i, false).is_some() {
+        if self.b.percent.at(&self.toks, i, false).is_some() || self.is_again(i) || i > 0 && self.is_again(i - 1) {
             return None; // بالمية is 'percent', not 'with a hundred'
         }
         for l in self.lists(i) {
@@ -1216,6 +1271,31 @@ impl<'a> Reader<'a> {
         None
     }
 
+    /// الفان وخمسمية is 2,500: a van is not followed by "and five hundred".
+    fn hundreds_with_and(&self, i: usize, ahead: usize) -> bool {
+        let n = if self.word(i) == "و" { i + 1 } else { i };
+        let and = n > i || self.word(i).starts_with('و');
+        let digits = read_digits(self.word(n).trim_start_matches('و')).map(|(v, _)| v);
+        let value = || ahead.checked_sub(1).and_then(|ahead| self.look_on(n, ahead)).map(|k| k.v);
+        and && self.toks.get(i).is_some_and(|t| strip(&t.gap).is_empty()) && digits.or_else(value).is_some_and(|v| (100.0..1000.0).contains(&v))
+    }
+
+    /// دوبارہ, "again", as an engine writes it that puts digits for numbers: "2 بارہ". Not two at twelve o'clock, and two words may
+    /// be a number: "room دو بارہ".
+    fn is_again(&self, i: usize) -> bool {
+        self.lang == "ur"
+            && self.word(i + 1) == "باره"
+            && self.word(i) == "2"
+            && strip(&self.toks[i + 1].gap).is_empty()
+            && self.b.clock_after.at(&self.toks, i + 2, false).is_none()
+            && !(self.unit_at(i + 2) || self.thing_after(i + 1) || self.is_size(i + 2))
+    }
+
+    /// A hundred, a thousand, a lakh: دو بارہ ہزار is two or twelve thousand, and not "a thousand again".
+    fn is_size(&self, i: usize) -> bool {
+        i < self.toks.len() && self.lists(i).iter().any(|l| l.hundred.contains(self.word(i)) || l.scale.contains_key(self.word(i)))
+    }
+
     /// The word lists a word is looked up in.
     fn lists(&self, i: usize) -> Vec<&'static Words> {
         match (self.toks[i].latin, self.lang) {
@@ -1234,12 +1314,18 @@ impl<'a> Reader<'a> {
         if l.lang == "ar" && TEEN_FIRST.contains(&w) && matches!(self.word(i + 1), "عشر" | "عشره") {
             return look(K::Teen, if w.starts_with("احد") { 11.0 } else { 12.0 }, has_and);
         }
+        let before_money = || [&self.b.currency, &self.b.percent].iter().any(|p| p.at(&self.toks, i + 1, false).is_some());
+        // Only the word itself is looked at: in a line of nothing else each one would ask all those before it.
+        let part = |w: &str| small_word(w) || l.half.contains(w) || l.hundred.contains(w) || l.prefix_part.contains_key(w);
+        let behind = || self.after_number(i, l) || i > 0 && strip(&self.toks[i].gap).is_empty() && part(self.word(i - 1));
+        if (l.scale_behind.contains(w) && !behind() || l.dual_or_thing.contains(w) && !self.toks[i].text.contains('أ') && !self.hundreds_with_and(i + 1, ahead)) && !before_money() {
+            return None;
+        }
         for (table, kind) in [(&l.value, K::Value), (&l.hundreds, K::Hundreds), (&l.scale, K::Scale), (&l.dual, K::Dual), (&l.joined, K::Joined), (&l.times, K::Times), (&l.part_after, K::Part)] {
             if let Some(&v) = table.get(w) {
                 return look(kind, v, has_and);
             }
         }
-        let before_money = || [&self.b.currency, &self.b.percent].iter().any(|p| p.at(&self.toks, i + 1, false).is_some());
         if l.hundred.contains(w) && (!l.hundred_after.contains(w) || self.after_number(i, l) || before_money()) {
             return look(K::Hundred, 100.0, has_and);
         }
@@ -1248,6 +1334,12 @@ impl<'a> Reader<'a> {
             && matches!(next(), Some(K::Hundred | K::Scale))
         {
             return look(K::Value, v, has_and);
+        }
+        if let Some(&v) = l.with_before_scale.get(w)
+            && !(i > 0 && l.with_not_behind.contains(self.word(i - 1)))
+            && matches!(next(), Some(K::Hundred | K::Scale))
+        {
+            return look(K::Value, v, false);
         }
         if !joined.is_empty() {
             return None;
@@ -1278,7 +1370,8 @@ impl<'a> Reader<'a> {
         if let Some(&v) = l.prefix_part.get(w) {
             // ساڑھی with another last letter is a sari, ساری is "all"
             let other = l.lang == "ur" && self.toks[i].text.ends_with(['ی', 'ي']);
-            return if other { None } else { look(K::BeforePart, v, false) };
+            let all = l.part_or_all.contains(w) && read_digits(self.word(i + 1)).is_some_and(|(v, _)| v >= 100.0);
+            return if other || all { None } else { look(K::BeforePart, v, false) };
         }
         if l.less.contains(w) {
             return look(K::Less, 0.0, false);
@@ -1609,7 +1702,8 @@ impl<'a> Reader<'a> {
                             cur = Some(n.v + k.v);
                             step = Some(2);
                         } else if n.kind == K::Digits && read_digits(self.word(j + 1)).is_some() {
-                            cur = read_digits(self.word(j + 1)).map(|(d, _)| d + k.v);
+                            // ساڑھے 6,000 is 6,500: the half belongs to the thousand that the digits stand for
+                            cur = read_digits(self.word(j + 1)).map(|(d, _)| with_part(d, k.v).0);
                             step = Some(2);
                         } else if matches!(n.kind, K::Hundred | K::Scale) && k.v != 0.5 {
                             cur = Some(1.0 + k.v);
@@ -2043,6 +2137,8 @@ impl<'a> Reader<'a> {
             true
         });
         self.late_money(&mut out);
+        self.perhaps_another(&mut out);
+        self.pieces(&mut out);
         self.one_price_or_two(&mut out);
         self.share_per(&mut out);
         self.odd_ranges(&mut out);
@@ -2055,18 +2151,91 @@ impl<'a> Reader<'a> {
         (out, weak)
     }
 
+    /// Which two numbers may be one, for the comparison of two ears.
+    fn pieces(&self, facts: &mut [Fact]) {
+        for n in 1..facts.len() {
+            facts[n].pieces = self.as_one(&facts[n - 1], &facts[n]);
+        }
+    }
+
+    /// The two as one number that an engine wrote in two pieces, as it sounds. Not between two ends.
+    fn as_one(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
+        let digits = |n: usize| self.toks.get(n).filter(|t| first_is_digit(&t.word) && !t.word.starts_with('0')).and_then(|t| Some(read_digits(&t.word)?.0)).filter(|v| is_int(*v));
+        let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
+        let x = digits(last).filter(|x| a.kind == "number" && a.value.num() == Some(*x) && a.start == self.toks[last].start as i64)?;
+        let y = digits(first)?;
+        let times = b.value.num()? / y; // 200 and 50 thousand
+        let hundreds = py_mod(x, 100.0) == 0.0;
+        // Everybody says "and" inside "two hundred and fifty", only Arabic also inside "two thousand and five hundred".
+        let (whole, usual) = if py_mod(x, 1000.0) == 0.0 && y < 1000.0 && times == 1.0 || hundreds && y < 100.0 && (times == 1.0 || x < 1000.0 && times >= 1000.0) {
+            (x + y, y < 100.0 || self.lang == "ar")
+        } else if hundreds && x < 1000.0 && py_mod(y, 1000.0) == 0.0 && y < 100_000.0 && times == 1.0 {
+            (x * 1000.0 + y, y >= 10_000.0) // "500 and 2,000 dirhams" are two prices more often than 502,000
+        } else {
+            return None;
+        };
+        let gap = |n: usize| self.toks.get(n).map_or("", |t| strip(&t.gap));
+        let and = first == last + 2 && self.look(last + 1).is_some_and(|k| k.kind == K::And);
+        let behind = end + if b.coin.is_some() { 2 } else { 1 };
+        let between = |n: usize| lists().between.contains(self.word(n));
+        if !(and || first == last + 1) || last > 0 && between(last - 1) || between(behind) || between(behind + 1) {
+            return None;
+        }
+        // Urdu has no "and" inside a number.
+        let close = and && usual && gap(last + 1).is_empty() && gap(first).is_empty() && (self.lang != "ur" || self.toks[last + 1].latin);
+        let ends = || self.ends_part(behind) || gap(first) != "." && (self.b.per.at(&self.toks, behind, false).is_some() || self.b.whole_price.contains(self.word(behind)) || self.b.limits.clause.contains(self.word(behind)));
+        let listed = last > 0 && digits(last - 1).is_some() && !gap(last).is_empty();
+        let apart = || first == last + 1 && (gap(first).is_empty() || x >= 1000.0 && matches!(gap(first), "," | "،" | ".")) && !listed && ends();
+        let texts = [&self.toks[last].text, &self.toks[first].text];
+        let written = if whole >= 10_000.0 || texts.iter().any(|t| t.contains(',')) { num_with_commas(whole) } else { num_str(whole) };
+        Some(Pieces {
+            at: (a.start, self.toks[first].end as i64),
+            value: whole * times,
+            written: texts.iter().all(|t| t.is_ascii()).then_some(written),
+            alone: (b.kind == "amount" || b.coin.is_some()) && (close || apart()),
+            late: !close,
+        })
+    }
+
+    /// "the price is 500 rails", "92,000 rails off the invoice", and not "the price of 1,200 rails". `first`: the number, `coin`: the word.
+    fn beside_a_price(&self, first: usize, coin: usize) -> bool {
+        let [before, behind, between] = &self.b.late_price;
+        let part = |n: usize| !self.begins_part(n + 1);
+        let own = (0..first).rev().take(4).take_while(|n| part(*n)).find(|n| !between.contains(self.word(*n)));
+        let next = (coin + 1..self.toks.len()).take(4).take_while(|n| !self.begins_part(*n)).find(|n| !between.contains(self.word(*n)));
+        own.is_some_and(|n| before.contains(self.word(n))) || next.is_some_and(|n| behind.contains(self.word(n)))
+    }
+
     /// "32,000 reels" are riyals, "30 reels" are films.
     fn late_money(&self, facts: &mut [Fact]) {
         let (from, words) = &self.b.late_money;
-        for f in facts.iter_mut().filter(|f| f.kind == "number" && f.value.num().is_some_and(|v| v >= *from)) {
+        let round = |v: f64| self.b.late_round.is_some_and(|(from, by)| v >= from && py_mod(v, by) == 0.0);
+        for f in facts.iter_mut().filter(|f| f.kind == "number" && f.value.num().is_some_and(|v| v >= *from || round(v))) {
             let Some(n) = self.token_at(f.end - 1).map(|n| n + 1) else { continue };
             // "8,200 real a year", and not "8,200 real people"
             let ends = |then: &HashSet<String>| self.toks.get(n + 1).is_none_or(|t| !strip(&t.gap).is_empty() || then.contains(&t.word));
             let fits = |t: &&Token| strip(&t.gap).is_empty() && self.b.late_money_before.get(&t.word).is_none_or(ends);
             if let Some((t, coin)) = self.toks.get(n).filter(fits).and_then(|t| Some((t, words.get(&t.word)?))) {
-                (f.kind, f.unit, f.end, f.late) = ("amount".into(), Some(coin.clone()), t.end as i64, true);
+                let beside_a_price = self.token_at(f.start).is_some_and(|first| self.beside_a_price(first, n));
+                f.coin = Some(LateCoin { unit: coin.clone(), end: t.end as i64, beside_a_price });
+                if f.value.num() < Some(*from) {
+                    continue; // "500 reels" may be films
+                }
+                (f.kind, f.unit, f.end, f.late) = ("amount".into(), Some(coin.clone()), t.end as i64, !beside_a_price);
                 f.text = slice(&self.chars, f.start as usize, t.end);
             }
+        }
+    }
+
+    /// "سارے 6,000" is "all 6,000" or six and a half thousand, "ساتھ لاکھ" nearly always سات لاکھ: clear only when the other ear heard
+    /// it plainly.
+    fn perhaps_another(&self, facts: &mut [Fact]) {
+        for f in facts.iter_mut().filter(|f| matches!(f.kind.as_str(), "amount" | "number" | "percent" | "duration")) {
+            let Some(at) = self.token_at(f.start) else { continue };
+            let l = self.lists(at)[0];
+            let all = at > 0 && f.value.num() >= Some(100.0) && first_is_digit(self.word(at)) && self.lists(at - 1)[0].part_or_all.contains(self.word(at - 1));
+            let held = l.prefix_part.get(self.word(at)).zip(read_digits(self.word(at + 1))).is_some_and(|(part, (d, _))| with_part(d, *part).1);
+            f.late |= all || held || l.with_before_scale.contains_key(self.word(at));
         }
     }
 
@@ -2982,7 +3151,7 @@ impl<'a> Reader<'a> {
         }
         let long = |x: &str, n: usize| x.chars().count() >= n;
         let first = |x: &str| x.chars().next() == word.chars().next();
-        if long(word, 4) && l.prefix_part.keys().any(|k| long(k, 5) && first(k) && one_slip(k, word)) {
+        if long(word, 4) && !l.part_or_all.contains(word) && l.prefix_part.keys().any(|k| long(k, 5) && first(k) && one_slip(k, word)) {
             return Some(t[i - 1].start as i64);
         }
         if !bare {
@@ -3584,6 +3753,21 @@ fn py_int(s: &str) -> Option<u64> {
 
 fn all_digits(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A half or a quarter spoken in front of digits, and whether the digits held it already: ساڑھے 6,000 is 6,500, and so is ساڑھے 6,500,
+/// where the engine wrote the whole number behind its first word.
+fn with_part(digits: f64, part: f64) -> (f64, bool) {
+    for scale in [1e7, 1e5, 1e3, 1e2].into_iter().filter(|scale| digits >= *scale) {
+        let rest = py_mod(digits, scale);
+        if rest == 0.0 {
+            return (digits + part * scale, false);
+        }
+        if rest == py_mod(part, 1.0) * scale {
+            return (digits, true);
+        }
+    }
+    (digits + part, false)
 }
 
 /// '15,000' -> (15000, []); '1,50,000' -> (150000, []); '15.000' -> (15000, [15]); '2.5' -> (2.5, []).

@@ -11,16 +11,21 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
+use desktop_lib::audio::live_feed::{LiveFeed, LiveSink};
+use desktop_lib::audio::types::Channel;
 use desktop_lib::net::models::{AudioSpec, Grant};
+use desktop_lib::stt::handover::Timeline;
+use desktop_lib::stt::kept::{KEPT_MAX, Kept};
 use desktop_lib::stt::protocol::SttEvent;
 use desktop_lib::stt::one_stream::{Ended, classify};
-use desktop_lib::stt::stream::{Fresh, SessionOptions, TOKEN_RAN_OUT_ERROR, run_session, run_session_with};
+use desktop_lib::stt::resume::ResumeTiming;
+use desktop_lib::stt::stream::{Fresh, SessionOptions, SessionUsage, TOKEN_RAN_OUT_ERROR, run_session, run_session_into, run_session_with};
 use desktop_lib::stt::terms::{AskNames, AssistTerms};
 
 type Ws = WebSocketStream<tokio::net::TcpStream>;
@@ -1002,6 +1007,293 @@ fn feed_real_time(pcm: UnboundedSender<Vec<u8>>, audio: Vec<u8>) -> std::time::I
         }
     });
     started
+}
+
+/// An engine for which each loudness is a word (1000 is "w1"). It ends a line after 0.7 s of silence and times each word by
+/// the sound it got. `breaks_after` so many ms of sound the connection is gone.
+async fn loudness_assemblyai(ws: Ws, breaks_after: Option<u64>) {
+    loudness_engine(ws, breaks_after, None).await
+}
+
+/// The same, and it hears no faster than the real one: 1.25 times as fast as people speak.
+async fn slow_assemblyai(ws: Ws) {
+    loudness_engine(ws, None, Some(1.25)).await
+}
+
+async fn loudness_engine(mut ws: Ws, breaks_after: Option<u64>, speed: Option<f64>) {
+    ws.send(Message::text(BEGIN)).await.unwrap();
+    let mut heard_at = tokio::time::Instant::now();
+    let (mut ms, mut line): (u64, Vec<(i32, u64, u64)>) = (0, Vec::new());
+    while let Some(Ok(message)) = ws.next().await {
+        match message {
+            Message::Binary(bytes) => {
+                if let Some(speed) = speed {
+                    heard_at = heard_at.max(tokio::time::Instant::now()) + Duration::from_millis(bytes.len() as u64 / 32).div_f64(speed);
+                    tokio::time::sleep_until(heard_at).await;
+                }
+                for sample in bytes.chunks(32) {
+                    let word = (i32::from(i16::from_le_bytes([sample[0], sample[1]])) + 500) / 1_000;
+                    ms += 1;
+                    match line.last_mut() {
+                        Some((last, _, end)) if word == *last && *end == ms - 1 => *end = ms,
+                        _ if word > 0 => line.push((word, ms - 1, ms)),
+                        _ => {}
+                    }
+                    if line.last().is_some_and(|(_, _, end)| ms - end >= 700) {
+                        let words: Vec<Value> = line.iter().map(|(_, start, end)| json!({"start": start, "end": end})).collect();
+                        let text: Vec<String> = line.drain(..).map(|(word, ..)| format!("w{word}")).collect();
+                        let turn = json!({"type": "Turn", "end_of_turn": true, "turn_is_formatted": true, "transcript": text.join(" "), "words": words});
+                        ws.send(Message::text(turn.to_string())).await.unwrap();
+                    }
+                    if breaks_after == Some(ms) {
+                        return;
+                    }
+                }
+            }
+            Message::Text(text) if text.as_str().contains("Terminate") => {
+                let _ = ws.send(Message::text(TERMINATION)).await;
+                let _ = ws.close(None).await;
+                return;
+            }
+            Message::Close(_) => return,
+            _ => {}
+        }
+    }
+}
+
+/// The computer's sound in a recording: where each word stands (ms; 0.3 s each, "w1" first), given to `feed` in packets of
+/// 10 ms from `from` to `to`.
+fn say(feed: &mut LiveFeed, words: &[u64], from: u64, to: u64) {
+    for at in (from..to).step_by(10) {
+        let word = words.iter().position(|start| (*start..start + 300).contains(&at)).map_or(0, |n| n + 1);
+        feed.sound(Channel::System, at * 16, &[word as f32 * 1_000.0 / 32_768.0; 160]);
+        feed.reached((at + 10) * 16, (at + 10) * 1_000_000);
+    }
+}
+
+/// A run's lines, each with its time in the recording (ms, from and to).
+type TimedLines = Arc<Mutex<Vec<(String, u64, u64)>>>;
+/// What one run of a side is: its task, its lines, and what stops it.
+type SideRun = (JoinHandle<Result<SessionUsage, String>>, TimedLines, watch::Sender<bool>);
+
+/// A run's task, with what the run says of itself at its end.
+fn run_task(port: u16, pcm: UnboundedReceiver<Vec<u8>>, stopped: watch::Receiver<bool>, hear: impl Fn(SttEvent) + Send + Sync + 'static, options: SessionOptions) -> JoinHandle<Result<SessionUsage, String>> {
+    tokio::spawn(async move {
+        let mut usage = SessionUsage::default();
+        run_session_into(grant("assemblyai_v3", port, 50, vec![]), pcm, stopped, hear, options, &mut usage).await.map(|()| usage)
+    })
+}
+
+/// One run of a side.
+fn run_of_side(feed: &mut LiveFeed, port: u16, since: Option<u64>) -> SideRun {
+    let (to, pcm) = unbounded_channel();
+    let (stop, stopped) = watch::channel(false);
+    let (lines, timeline) = (Arc::new(Mutex::new(Vec::new())), Timeline::new(0, std::time::Instant::now()));
+    let (sink, times) = (lines.clone(), timeline.clone());
+    let begins = Some(Arc::new(move |ms, behind| timeline.begins_at(ms, behind)) as Arc<dyn Fn(u64, u64) + Send + Sync>);
+    feed.attach(Channel::System, Some(LiveSink { to, begins, since, listens: None }), 0, 0);
+    let options = if since.is_some() { SessionOptions::LIVE.resumed() } else { SessionOptions::LIVE };
+    let hear = move |event| {
+        if let SttEvent::Final { text, start_ms: Some(start), end_ms: Some(end) } = event {
+            let (base, _) = times.get();
+            sink.lock().unwrap().push((text, base + start, base + end));
+        }
+    };
+    (run_task(port, pcm, stopped, hear, options), lines, stop)
+}
+
+#[tokio::test]
+async fn a_stream_that_breaks_in_a_sentence_and_opens_again_five_seconds_later_has_every_word_once_at_its_time() {
+    // w1 w2, a pause, w3 w4 (it breaks in w4) w5, quiet, w6 before the next stream is there, w7 w8 after it.
+    let words = [500, 1_000, 2_600, 3_100, 3_600, 7_900, 8_600, 9_100];
+    let mut feed = LiveFeed::default();
+    let (port, _first) = serve(|ws| loudness_assemblyai(ws, Some(3_200))).await;
+    let (task, first, _stop) = run_of_side(&mut feed, port, None);
+    // The connection is there before anybody speaks, as one second is all a stream keeps before its start.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    say(&mut feed, &words, 0, 3_300);
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await.expect("the stream broke");
+    let lines = first.lock().unwrap().clone();
+    assert_eq!(lines, [("w1 w2".to_string(), 500, 1_300)], "the sentence it broke in was never finished");
+
+    // As the app does: the side's sound is kept, the next stream comes after five seconds.
+    feed.attach(Channel::System, Some(LiveSink::from(unbounded_channel().0).broken()), 0, 0);
+    say(&mut feed, &words, 3_300, 8_300);
+    let (port, _second) = serve(|ws| loudness_assemblyai(ws, None)).await;
+    let began = std::time::Instant::now();
+    let (task, second, stop) = run_of_side(&mut feed, port, Some(lines[0].2));
+    say(&mut feed, &words, 8_300, 10_500);
+    wait_for("the last line", Duration::from_secs(10), || second.lock().unwrap().iter().any(|(text, ..)| text.ends_with("w8"))).await;
+    let took = began.elapsed();
+    stop.send(true).unwrap();
+    task.await.unwrap().unwrap();
+
+    let lines = second.lock().unwrap().clone();
+    assert_eq!(lines.iter().map(|(text, ..)| text.as_str()).collect::<Vec<_>>(), ["w3 w4 w5", "w6 w7 w8"], "every word once");
+    for ((text, start, end), (from, to)) in lines.iter().zip([(2_600, 3_900), (7_900, 9_400)]) {
+        assert!(start.abs_diff(from) <= 60 && end.abs_diff(to) <= 60, "{text} said from {from} to {to} ms stands from {start} to {end} ms");
+    }
+    // Nine seconds of sound waited: neither at once nor as slowly as they were said (the long silence is left out).
+    assert!((Duration::from_secs(2)..Duration::from_secs(7)).contains(&took), "{took:?}");
+}
+
+/// One run of a call whose words are kept, as the app opens it: what is kept goes to it first, and what it has finished is
+/// forgotten.
+fn run_of_kept(kept: &Arc<Kept>, port: u16, resumes: bool) -> SideRun {
+    let (to, pcm) = unbounded_channel();
+    let (stop, stopped) = watch::channel(false);
+    let (lines, timeline) = (Arc::new(Mutex::new(Vec::new())), Timeline::new(0, std::time::Instant::now()));
+    kept.hand(Channel::System, to);
+    kept.timed_by(Channel::System, timeline.clone());
+    let options = if resumes { SessionOptions::LIVE.resumed() } else { SessionOptions::LIVE };
+    let options = options.with_words(true).with_resume(Some(ResumeTiming::SONIOX)).with_pre_begin(KEPT_MAX);
+    let (sink, kept) = (lines.clone(), kept.clone());
+    let hear = move |event| {
+        if let SttEvent::Final { text, start_ms: Some(start), end_ms: Some(end) } = event {
+            let (base, _) = timeline.get();
+            kept.finished(Channel::System, base + end);
+            sink.lock().unwrap().push((text, base + start, base + end));
+        }
+    };
+    (run_task(port, pcm, stopped, hear, options), lines, stop)
+}
+
+/// Longer than the capture keeps anything for a stream (`live_feed::KEPT`): a call whose words are kept has its own sound,
+/// and the next stream catches up with it at its pace.
+#[tokio::test]
+async fn a_call_whose_words_are_kept_breaks_for_half_a_minute_and_has_every_word_once_at_its_time() {
+    // w1 w2, a pause, w3 (it breaks behind it) w4, then w5, w6 w7 and w8 while no stream is there, w9 when one is again.
+    let words = [500, 1_000, 2_600, 3_500, 9_000, 17_000, 17_500, 26_000, 34_000];
+    let mut feed = LiveFeed::default();
+    let kept = Arc::new(Kept::new("call", 0));
+    let input = kept.feed(Channel::System, || true);
+    feed.attach(Channel::System, Some(kept.sink(Channel::System, input.clone())), 0, 0);
+    let (port, _first) = serve(|ws| loudness_assemblyai(ws, Some(3_200))).await;
+    let (task, first, _stop) = run_of_kept(&kept, port, false);
+    say(&mut feed, &words, 0, 3_300);
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await.expect("the stream broke");
+
+    // The capture goes on giving to the same place, and the next stream gets it from there.
+    kept.park();
+    say(&mut feed, &words, 3_300, 33_500);
+    feed.attach(Channel::System, Some(kept.sink(Channel::System, input)), 0, 0);
+    let (port, _second) = serve(|ws| loudness_assemblyai(ws, None)).await;
+    wait_for("all of it is kept", Duration::from_secs(5), || kept.kept(Channel::System) >= Duration::from_secs(31)).await;
+    let began = std::time::Instant::now();
+    let (task, second, stop) = run_of_kept(&kept, port, true);
+    say(&mut feed, &words, 33_500, 36_000);
+    wait_for("the last line", Duration::from_secs(20), || second.lock().unwrap().iter().any(|(text, ..)| text.ends_with("w9"))).await;
+    let took = began.elapsed();
+    stop.send(true).unwrap();
+    task.await.unwrap().unwrap();
+
+    let lines = [first.lock().unwrap().clone(), second.lock().unwrap().clone()].concat();
+    let said = [("w1 w2", 500, 1_300), ("w3 w4", 2_600, 3_800), ("w5", 9_000, 9_300), ("w6 w7", 17_000, 17_800), ("w8", 26_000, 26_300), ("w9", 34_000, 34_300)];
+    assert_eq!(lines.iter().map(|(text, ..)| text.as_str()).collect::<Vec<_>>(), said.map(|(text, ..)| text), "every word once");
+    for ((text, start, end), (_, from, to)) in lines.iter().zip(said) {
+        assert!(start.abs_diff(from) <= 60 && end.abs_diff(to) <= 60, "{text} said from {from} to {to} ms stands from {start} to {end} ms");
+    }
+    // 33 seconds waited: neither at once nor as slowly as they were said (the long silences are left out).
+    assert!((Duration::from_secs(4)..Duration::from_secs(16)).contains(&took), "{took:?}");
+}
+
+/// A run that goes on for a broken one, with ten words waiting for it (12 s, each a line of its own) and an engine that hears
+/// no faster than the real one.
+async fn ten_words_behind() -> (Arc<Kept>, SideRun) {
+    let words: Vec<u64> = (0..10).map(|n| 500 + n * 1_200).collect();
+    let mut feed = LiveFeed::default();
+    let kept = Arc::new(Kept::new("call", 0));
+    let input = kept.feed(Channel::System, || true);
+    feed.attach(Channel::System, Some(kept.sink(Channel::System, input)), 0, 0);
+    say(&mut feed, &words, 0, 12_300);
+    wait_for("all of it is kept", Duration::from_secs(5), || kept.kept(Channel::System) >= Duration::from_millis(12_200)).await;
+    let (port, _engine) = serve(slow_assemblyai).await;
+    let run = run_of_kept(&kept, port, true);
+    wait_for("it hears", Duration::from_secs(5), || !run.1.lock().unwrap().is_empty()).await;
+    (kept, run)
+}
+
+/// Another language, or the end of its grant: the sound goes to the next run from here on, and what still waits is this
+/// one's. Sent in one piece, the engine would hear three seconds of it.
+#[tokio::test]
+async fn a_run_that_hands_over_while_it_catches_up_hears_all_that_waited_first() {
+    let (kept, (task, lines, _stop)) = ten_words_behind().await;
+    let (next, _hears) = unbounded_channel();
+    kept.hand(Channel::System, next);
+    let usage = tokio::time::timeout(Duration::from_secs(20), task).await.expect("it ends by itself").unwrap().unwrap();
+    let lines = lines.lock().unwrap().clone();
+    let all: Vec<String> = (1..=10).map(|n| format!("w{n}")).collect();
+    assert_eq!(lines.iter().map(|(text, ..)| text.as_str()).collect::<Vec<_>>(), all, "every word once");
+    assert!(!usage.unheard);
+}
+
+/// The same run is stopped while what waited goes to its engine: a stop is never waited for that long.
+#[tokio::test]
+async fn a_stop_ends_a_run_that_still_catches_up_after_its_hand_over() {
+    let (kept, (task, _lines, stop)) = ten_words_behind().await;
+    kept.park();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    stop.send(true).unwrap();
+    let usage = tokio::time::timeout(Duration::from_millis(3_500), task).await.expect("three seconds for its last words").unwrap().unwrap();
+    assert!(usage.unheard);
+}
+
+/// The call ends: it can't wait until the engine has caught up, so the run says that its last lines may not be all.
+#[tokio::test]
+async fn a_run_stopped_while_it_catches_up_says_that_not_all_was_heard() {
+    let (_kept, (task, lines, stop)) = ten_words_behind().await;
+    stop.send(true).unwrap();
+    let usage = task.await.unwrap().unwrap();
+    assert!(lines.lock().unwrap().len() < 10, "the engine had no time for all of it");
+    assert!(usage.unheard);
+
+    // One that is with the call again says nothing of the kind: its engine heard all of it.
+    let (_kept, (task, lines, stop)) = ten_words_behind().await;
+    wait_for("the last line", Duration::from_secs(20), || lines.lock().unwrap().len() == 10).await;
+    stop.send(true).unwrap();
+    assert!(!task.await.unwrap().unwrap().unheard);
+}
+
+/// Switched off and stopped in one go: the sound that still waits is not sent as the last words of the stream.
+#[tokio::test]
+async fn a_stop_with_captions_off_sends_nothing_of_the_sound_that_waits() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::ZERO, true, vec![])).await;
+    let (pcm, pcm_rx) = unbounded_channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let listens = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    // A pause of the pace, so the stop is what comes next.
+    let options = SessionOptions::LIVE.with_audio_gate(listens.clone()).resumed();
+    let task = tokio::spawn(run_session_with(grant("assemblyai_v3", port, 250, vec![]), pcm_rx, stop_rx, |_| {}, options));
+    pcm.send(speech(12_000)).unwrap();
+    wait_for("the first two seconds", Duration::from_secs(5), || binaries(&log).len() >= 8).await;
+    let sent = binaries(&log).len();
+    listens.store(false, std::sync::atomic::Ordering::SeqCst);
+    stop.send(true).unwrap();
+    task.await.unwrap().unwrap();
+    assert!(binaries(&log).len() <= sent + 1, "{} pieces after {sent}", binaries(&log).len());
+}
+
+#[tokio::test]
+async fn sound_that_waits_goes_nowhere_once_nobody_listens() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::ZERO, true, vec![])).await;
+    let (pcm, pcm_rx) = unbounded_channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let listens = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let options = SessionOptions::LIVE.with_audio_gate(listens.clone()).resumed();
+    let task = tokio::spawn(run_session_with(grant("assemblyai_v3", port, 50, vec![]), pcm_rx, stop_rx, |_| {}, options));
+    pcm.send(speech(12_000)).unwrap();
+    wait_for("the first two seconds", Duration::from_secs(5), || binaries(&log).len() >= 40).await;
+    listens.store(false, std::sync::atomic::Ordering::SeqCst);
+    let sent = binaries(&log).len();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(binaries(&log).len() <= sent + 1, "captions were switched off: the rest stays here");
+    stop.send(true).unwrap();
+    task.await.unwrap().unwrap();
+    assert!(binaries(&log).len() <= sent + 1, "nor does it go at the end");
 }
 
 fn forced(log: &Log) -> usize {

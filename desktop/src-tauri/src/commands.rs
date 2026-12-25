@@ -329,6 +329,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         forget_sign_in_mark(&state.data_dir, &signing_in, false);
         return Err(AppError::Keychain(e));
     }
+    // A call that is read only was the sign-in before's: it ends with that one's token (outside the queue's lock, which it takes).
+    crate::read_only::app::end(app);
     // What a hand-over that failed failed with, and whether settings.json is the sign-in before's again.
     let handed: Result<(), (AppError, bool)> = {
         // Held until the new sign-in's id is noted: whatever reads the sign-in id and the token under this lock
@@ -718,6 +720,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     // One sign-in or sign-out at a time (`adopt_registration`): a sign-in that fails never gives the keychain the token
     // before back after this forgot it. Held until the token in memory is gone and the settings say signed out.
     let one_at_a_time = state.sign_in_lock.lock().await;
+    // A call that is read only ends as this account's (outside the queue's lock, which it takes).
+    crate::read_only::app::end(&app);
     state.token_store.forget().map_err(AppError::Keychain)?;
     {
         // The sign-in ends as the account it was, under the queue lock with the token (as a sign-in does). The token
@@ -2115,7 +2119,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         levels: state.capture.levels(),
         auto: info.is_some() && state.auto_started.load(std::sync::atomic::Ordering::SeqCst),
         hidden: state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst),
-        language: info.as_ref().and_then(|i| state.recording_language(&i.client_ref)),
+        language: info.as_ref().and_then(|i| state.call_language(&i.client_ref)),
         bluetooth_mic: info.is_some() && state.bluetooth_mic.load(std::sync::atomic::Ordering::SeqCst),
         screens: info.as_ref().and_then(|_| state.screens.pill()),
         screens_auto: info.as_ref().is_none_or(|i| crate::screens::automatic_for(&state.settings().screen_auto_off, &i.source_app)),

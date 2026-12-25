@@ -5,9 +5,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { before } from "../../../scripts/screens/madadPagesData";
 import file from "../../../../tokens/words/call.json";
 import { FrameView, type FrameViewProps } from "../frame/FrameView";
 import type { FrameSize } from "../frame/size";
+import { Before } from "../pages";
 import { word, type WindowLang } from "../words";
 import { KeepChoice, ReadOnlyStrip, ReadOnlyWaits, sayIt, type KeepChoiceProps, type ReadOnlySays, type ReadOnlyWhy } from "./index";
 
@@ -74,11 +76,28 @@ describe("the choice before a call", () => {
   });
 });
 
+describe("the page before the call", () => {
+  const page = (keepsNothing: boolean) => <Before lang="en" assistant="Madad" data={before("en", "ready")} goal="" onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={() => {}} keepsNothing={keepsNothing} />;
+
+  it("offers no sentence that says the call is recorded, and asks for no goal nobody will use", () => {
+    const { container, rerender } = render(page(false));
+    const said = () => [...container.querySelectorAll(".mdp-say")].map((s) => s.textContent);
+    const all = said();
+    expect(all[0]).toMatch(/records and translates/);
+    expect(screen.getByRole("textbox", { name: word("L.goalQ", "en") })).toBeTruthy();
+    rerender(page(true));
+    expect(said()).toEqual(all.slice(1));
+    expect(container.textContent).not.toMatch(/record/i);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
 describe("the strip before the call", () => {
   it("promises no check and no answer in any language", () => {
     for (const lang of LANGS) {
       for (const as of ["cards", "row", "stack"] as const) {
         const { container, unmount } = render(<ReadOnlyWaits lang={lang} as={as} />);
+        container.querySelector(".mdf-tip")?.remove();
         expect(container.textContent).toBe(word("readOnly.name", lang) + word("readOnly.off", lang));
         unmount();
       }
@@ -87,9 +106,9 @@ describe("the strip before the call", () => {
 });
 
 describe("the strip during the call", () => {
-  const strip = (as: FrameSize["strip"], asks: boolean, lang: WindowLang = "en") => {
+  const strip = (as: FrameSize["strip"], asks: boolean, lang: WindowLang = "en", untranslated = false) => {
     const [onGoOn, onRecord] = [vi.fn(), vi.fn()];
-    render(<ReadOnlyStrip lang={lang} as={as} asks={asks} onGoOn={onGoOn} onRecord={onRecord} />);
+    render(<ReadOnlyStrip lang={lang} as={as} asks={asks} untranslated={untranslated} onGoOn={onGoOn} onRecord={onRecord} />);
     return { onGoOn, onRecord };
   };
 
@@ -97,12 +116,38 @@ describe("the strip during the call", () => {
     strip("cards", false);
     expect(screen.getByText("This call is not saved")).toBeTruthy();
     expect(screen.getByText(/the text is gone\.$/)).toBeTruthy();
-    for (const name of ["checks", "answers to say", word("tab.1", "en"), word("tab.2", "en"), "marks", word("bar.5", "en")]) expect(screen.getByText(/^Off in this call/).textContent).toContain(name);
+    for (const name of ["checks", "answers to say", word("tab.1", "en"), word("tab.2", "en"), "marks", word("bar.5", "en"), word("bar.7", "en")]) expect(screen.getByText(/^Off in this call/).textContent).toContain(name);
     expect(screen.queryByRole("button"), "no “save after all”").toBeNull();
+  });
+
+  it("says when the captions have no translation, also in a low window, and never while they have one", () => {
+    for (const lang of LANGS) for (const as of ["cards", "row"] as const) for (const untranslated of [true, false]) {
+      strip(as, false, lang, untranslated);
+      const said = document.querySelector(".mdk-words")!.textContent!;
+      expect(said.includes(word("readOnly.untranslated", lang)), `${lang} ${as} ${untranslated}`).toBe(untranslated);
+      expect(said, `${lang} ${as}`).toContain(word("readOnly.live.more", lang));
+      cleanup();
+    }
+    strip("cards", true, "en", true);
+    expect(screen.queryByText(word("readOnly.untranslated", "en")), "one question at a time").toBeNull();
   });
 
   it("names the parts that are off as the window names them", () => {
     for (const lang of LANGS) for (const key of ["tab.1", "tab.2", "bar.5"] as const) expect(word("readOnly.off", lang), `${lang} ${key}`).toContain(word(key, lang));
+  });
+
+  it("shows the whole line of a low window when it is pressed, and lets it go again", () => {
+    strip("row", false);
+    const line = screen.getByRole("button", { name: word("readOnly.live.more", "en") });
+    const whole = () => line.nextElementSibling?.hasAttribute("data-whole");
+    expect([line.getAttribute("aria-expanded"), whole()]).toEqual(["false", false]);
+    fireEvent.click(line);
+    expect([line.getAttribute("aria-expanded"), whole()]).toEqual(["true", true]);
+    fireEvent.keyDown(line, { key: "Escape" });
+    expect(whole()).toBe(false);
+    fireEvent.click(line);
+    fireEvent.blur(line);
+    expect(whole()).toBe(false);
   });
 
   it("keeps the first two sentences in a low window", () => {
@@ -120,6 +165,17 @@ describe("the strip during the call", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop and ask them" }));
     expect(onRecord).toHaveBeenCalledOnce();
   });
+
+  it("gives the keyboard back to where it was before the question", () => {
+    const page = (asks: boolean) => <><button type="button">Pause</button><ReadOnlyStrip lang="en" as="cards" asks={asks} untranslated={false} onGoOn={() => {}} onRecord={() => {}} /></>;
+    const { rerender } = render(page(false));
+    const pause = screen.getByRole("button", { name: "Pause" });
+    pause.focus();
+    rerender(page(true));
+    expect(document.activeElement?.textContent).toBe("Go on reading");
+    rerender(page(false));
+    expect(document.activeElement).toBe(pause);
+  });
 });
 
 describe("the window while a call is read only", () => {
@@ -127,7 +183,7 @@ describe("the window while a call is read only", () => {
     const props: FrameViewProps = {
       lang: "en", moment: "live", time: { ms: 256_000, running: false }, assistant: "Madad", file: { name: "James" }, them: "James", app: "Google Meet", privacy: "private", layout: "split",
       onLayout: () => {}, onAction: vi.fn(), captionsOn: true, ownButtons: true, keepsNothing: true, panel: () => null,
-      strip: (as) => <ReadOnlyStrip lang={more.lang ?? "en"} as={as} asks={false} onGoOn={() => {}} onRecord={() => {}} />, children: <div />, ...more,
+      strip: (as) => <ReadOnlyStrip lang={more.lang ?? "en"} as={as} asks={false} untranslated={false} onGoOn={() => {}} onRecord={() => {}} />, children: <div />, ...more,
     };
     return render(<FrameView {...props} />);
   };
@@ -150,6 +206,15 @@ describe("the window while a call is read only", () => {
     frame({});
     expect(screen.getAllByText("Read only").some((e) => e.classList.contains("mdf-state-word"))).toBe(true);
     expect(screen.getByRole("button", { name: "Close this window. The translation stops." })).toBeTruthy();
+  });
+
+  it("has no small bar while it runs or is paused, as the text would go with the window and nothing would say so", () => {
+    const small = () => screen.queryByRole("button", { name: word("L.mini", "en") });
+    for (const [moment, keepsNothing, stands] of [["live", true, false], ["paused", true, false], ["before", true, true], ["live", false, true], ["paused", false, true]] as const) {
+      const view = frame({ moment, keepsNothing });
+      expect(small() !== null, `${moment} ${keepsNothing ? "keeps nothing" : "recorded"}`).toBe(stands);
+      view.unmount();
+    }
   });
 
   it("has nothing that needs a saved call, and says why, also before the call", () => {

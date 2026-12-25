@@ -213,7 +213,7 @@ mod tests {
             assert_eq!(usual(heard), Some(usual_one), "{heard}");
         }
         // names as they are, everyday words, rare words, two names with one sound, and no name at all
-        for word in ["عدنان", "عیسی", "زہیر", "ایسی", "ایسے", "سارا", "ڈرانے", "اسمان", "تارک", "نزیر", "کتاب", "مزید", ""] {
+        for word in ["عدنان", "عیسی", "زہیر", "ایسی", "ایسے", "سارا", "ڈرانے", "اسمان", "تارک", "نزیر", "کتاب", "مزید", "آسمان", "آسمانی", "آسماں", "زکیہ", "ذکیہ", ""] {
             assert_eq!(usual(word), None, "{word}");
         }
     }

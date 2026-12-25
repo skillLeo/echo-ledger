@@ -105,7 +105,7 @@ describe("People & projects in the app", () => {
 
   it("has a place to try a sentence only where the checks of a call are on", async () => {
     for (const on of [true, false]) {
-      app({ md_people: true, md_check: on });
+      app({ md_people: true, md_check: on, md_window: on });
       respond("person_try", { answer: "quiet", card: null });
       await openPlace("People & projects");
       fireEvent.click(within(await list()).getByRole("button", { name: "Omar Trading" }));
@@ -119,7 +119,11 @@ describe("People & projects in the app", () => {
         fireEvent.submit(field.form!);
         expect(await screen.findByText("Nothing to fix")).toBeInTheDocument();
         expect(callsOf("person_try")).toEqual([{ id: "c0", text: "We can start on Sunday." }]);
+        fireEvent.click(screen.getByRole("button", { name: "Good answer" }));
+        expect(await screen.findByText("Thank you.")).toBeInTheDocument();
+        expect(callsOf("person_try_rate")).toEqual([{ id: "c0", check: 0, good: true }]);
       }
+      expect(screen.queryByRole("button", { name: "Paste text" }) !== null, String(on)).toBe(on);
       cleanup();
     }
   }, 120_000);

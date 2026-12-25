@@ -47,10 +47,11 @@ async fn the_pretend_call_shows_exactly_the_planned_cards() {
         assert_eq!(played.private().iter().map(about).collect::<Vec<_>>(), [json!([6, "them-5", 4_000, 5_000, "r-1"])], "{lang}");
         let others: Vec<Value> = played.came(4..=9).into_iter().filter(Value::is_object).collect();
         let planned = played.planned(4..=9);
-        assert!(others.iter().all(|card| planned.contains(card)), "{lang}: a card the story does not have: {others:?}");
+        let is_planned = |card: &Value| planned.iter().any(|planned| played.is_the_planned(card, planned));
+        assert!(others.iter().all(is_planned), "{lang}: a card the story does not have: {others:?}");
         // Planned, and not of this relay: the app makes the red card itself (7), and the green one (9) needs a second ear, which nobody
         // plays here (`agreed.rs`).
-        let not_here: Vec<&Value> = planned.iter().filter(|card| card.is_object() && !others.contains(card)).map(|card| &card["check"]).collect();
+        let not_here: Vec<&Value> = planned.iter().filter(|card| card.is_object() && !others.iter().any(|other| played.is_the_planned(other, card))).map(|card| &card["check"]).collect();
         assert_eq!(not_here, [7, 9], "{lang}: planned, and it did not come");
         assert_eq!(played.world.files.asked.lock().unwrap()[0], json!({"call": "c-1", "file_id": "p_james"}));
         assert!(played.world.model.times() >= 9, "{lang}: {} questions", played.world.model.times());
@@ -180,7 +181,11 @@ async fn a_call_never_asks_more_than_its_money_and_its_limits_let_it() {
     let came = cards(&app.stay(A_MOMENT).await);
     assert!(came.iter().any(|card| said(card) == Some(7_500)), "{came:?}");
     assert_eq!(world.model.times(), 3);
-    assert!(world.bills.0.lock().unwrap().iter().all(|bill| bill.call == "c-1" && bill.kind == "first_look" && bill.how == "measured"));
+    // Each question has its line. The sentences of these cards have their own limit and their own tests (`checks_sentences.rs`).
+    let bills: Vec<String> = world.bills.0.lock().unwrap().iter().map(|bill| format!("{} {} {}", bill.call, bill.kind, bill.how)).collect();
+    let (sentences, looks): (Vec<_>, Vec<_>) = bills.iter().partition(|bill| bill.starts_with("c-1 sentence "));
+    assert_eq!(looks, ["c-1 first_look measured"; 3]);
+    assert!(sentences.len() <= 7, "one for each price at most: {bills:?}");
 }
 
 /// The connection breaks, the call is over in the relay, and then the app comes back to it.

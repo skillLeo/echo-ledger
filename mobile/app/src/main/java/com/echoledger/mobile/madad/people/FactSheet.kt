@@ -164,7 +164,7 @@ private fun Hear(proof: Proof, around: PeopleAround, onHear: (String, Long) -> U
 /** Buttons side by side, and under each other where they do not fit. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Buttons(content: @Composable () -> Unit) = FlowRow(
+internal fun Buttons(content: @Composable () -> Unit) = FlowRow(
     horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
     verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
 ) { content() }

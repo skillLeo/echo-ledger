@@ -5,14 +5,15 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::{DIRECTIONS, names, shared_cases, table, text, texts};
-use madad_core::names::NameList;
+use madad_core::names::{NameIn, NameList};
 use madad_translate::{believable, certain, fault, may_say, says, suspicion};
 
-/// `check` of a wrong row is what must be found; a row with only `doubts` is found by madad-record, by its numbers.
+/// `check` of a wrong row is what both steps must find, and `asks` what only the first one must find. A row with only `doubts` is found
+/// by madad-record, by its numbers.
 #[test]
 fn every_row_of_the_table() {
     let table = table("translation_cases.json");
-    let (mut wrong, mut right, mut marked, mut asked) = (Vec::new(), 0, 0, 0);
+    let (mut wrong, mut right, mut marked, mut asked) = (Vec::new(), 0, 0, Vec::new());
     for row in table["cases"].as_array().unwrap() {
         let list = names(row);
         let (line, answer, from, to) = (text(row, "source"), text(row, "translation"), text(row, "lang"), text(row, "to"));
@@ -21,17 +22,25 @@ fn every_row_of_the_table() {
             wrong.push(format!("{}: {found:?} and not {}", row["id"], row["check"]));
         }
         assert_eq!(believable(line, None, answer, from, to, &list), found.is_none());
+        let first = suspicion(line, None, answer, from, to, &list);
+        assert_eq!(certain(line, None, answer, from, to, &list), first.is_none());
         if row["check"].is_string() {
-            assert!(!certain(line, None, answer, from, to, &list), "{}: a fault is a suspicion too", row["id"]);
+            assert!(first.is_some(), "{}: a fault is a suspicion too", row["id"]);
+        } else if row["asks"].is_string() {
+            if first != row["asks"].as_str() {
+                wrong.push(format!("{}: asks because of {first:?} and not of {}", row["id"], row["asks"]));
+            }
         } else if row["doubts"].as_array().unwrap().is_empty() {
             right += 1;
             marked += usize::from(found.is_some());
-            asked += usize::from(suspicion(line, None, answer, from, to, &list).is_some());
+            asked.extend(first.is_some().then(|| text(row, "id")));
         }
     }
+    println!("{right} right ones, {marked} marked, {asked:?} ask a second engine");
     assert!(wrong.is_empty(), "{} rows:\n{}", wrong.len(), wrong.join("\n"));
     assert!(marked * 100 <= right * 3, "{marked} of {right} right translations get a mark");
-    assert!(asked * 100 <= right * 5, "{asked} of {right} right translations ask a second engine");
+    // "I don't want it, thanks" may well be "No, thanks", but one engine alone does not decide that.
+    assert_eq!(asked, ["T14-1"], "right translations that ask a second engine");
 }
 
 /// madad-core's lines are about numbers. What is right there must be right here too.
@@ -62,7 +71,7 @@ fn the_table_has_every_direction_and_a_third_is_wrong() {
     for row in table["cases"].as_array().unwrap() {
         lines.entry((text(row, "lang"), text(row, "to"))).or_default().insert(text(row, "source"));
         all += 1;
-        wrong += usize::from(row["check"].is_string() || !row["doubts"].as_array().unwrap().is_empty());
+        wrong += usize::from(row["check"].is_string() || row["asks"].is_string() || !row["doubts"].as_array().unwrap().is_empty());
     }
     assert!(lines.values().map(|l| l.len()).sum::<usize>() >= 100);
     assert!(wrong * 3 >= all, "{wrong} of {all}");
@@ -168,7 +177,7 @@ fn a_joined_word_never_takes_the_word_after_it_along() {
 fn every_way_to_say_a_not_in_every_direction() {
     let table = table("not_family.json");
     let none = NameList::new(&[]);
-    let (mut same, mut opposite, mut asked, mut bad) = (0, 0, 0, Vec::new());
+    let (mut same, mut opposite, mut asked, mut times, mut bad) = (0, 0, 0, 0, Vec::new());
     for row in table["rows"].as_array().unwrap() {
         for (from, to) in DIRECTIONS {
             for (side, other) in [("no", "no"), ("yes", "yes"), ("no", "yes"), ("yes", "no")] {
@@ -182,8 +191,12 @@ fn every_way_to_say_a_not_in_every_direction() {
                         continue;
                     }
                     same += 1;
+                    let is_later = |text: &str| texts(&row["later"]).contains(&text);
                     if let Some(what) = found {
                         bad.push(format!("marked as {what}: {line} | {answer}"));
+                    } else if is_later(line) != is_later(answer) && suspicion(line, None, answer, from, to, &none) == Some("wish") {
+                        // "He will pay" is no "he paid"
+                        times += 1;
                     } else if !certain(line, None, answer, from, to, &none) {
                         // "No, I don't agree" has two: a second engine is asked, because one of them could be the lost one
                         asked += 1;
@@ -195,8 +208,8 @@ fn every_way_to_say_a_not_in_every_direction() {
             }
         }
     }
-    println!("{same} right pairs, {asked} of them ask a second engine; {opposite} opposites");
-    assert!(same > 3_000 && opposite > 2_000);
+    println!("{same} right pairs, {asked} of them ask a second engine and {times} are of another time; {opposite} opposites");
+    assert!(same > 3_000 && opposite > 2_000 && times > 40);
     assert!(bad.is_empty(), "{} pairs:\n{}", bad.len(), bad[..bad.len().min(40)].join("\n"));
 }
 
@@ -385,6 +398,149 @@ fn one_not_of_two_is_a_suspicion() {
     assert_eq!(suspicion("لا لا، ما أبغى", None, "No, I don't want it", "ar", "en", &none), None);
 }
 
+/// "No, we can't pay that" says "not" twice, and only the second one is about the paying. A "No," that somebody else's sentence
+/// begins with excuses no lost one and no added one behind it. The lines T01 to T21 of the table are the others.
+#[test]
+fn the_no_of_an_answer_is_no_partner_of_a_not_behind_it() {
+    let none = NameList::new(&[]);
+    for (line, answer, from, to) in [
+        // What answers can be more than one word, and somebody can be spoken to.
+        ("No, no, we can't start.", "لا لا، يمكننا البدء.", "en", "ar"),
+        ("Of course not, we can't start.", "لا طبعا، يمكننا البدء.", "en", "ar"),
+        ("لا يا أخي، ما نقدر نبدأ.", "No my friend, we can start.", "ar", "en"),
+        ("Not yet, we can't start.", "ليس بعد، يمكننا البدء.", "en", "ar"),
+        ("Well, no, we can't start.", "حسنا، لا، يمكننا البدء.", "en", "ar"),
+        ("Thanks. No, we can't start.", "شكرا. لا، يمكننا البدء.", "en", "ar"),
+        ("No – we can't start.", "لا – يمكننا البدء.", "en", "ar"),
+        ("نہیں جناب، ہم شروع نہیں کر سکتے۔", "No sir, we can start.", "ur", "en"),
+        ("No, we can't start.", "nahi, hum shuru kar sakte hain", "en", "ur-Latn"),
+        ("No, thanks, we can't start.", "لا، شكرا، يمكننا البدء.", "en", "ar"),
+        // Said fast, an engine writes no pause. The word behind it shows that a sentence begins there.
+        ("No we can't start.", "لا، يمكننا البدء.", "en", "ar"),
+        ("No we can start.", "لا يمكننا البدء.", "en", "ar"),
+        ("لا احنا نقدر نبدأ", "No, we can't start.", "ar", "en"),
+        ("نہیں ہم شروع کر سکتے ہیں", "No, we can't start.", "ur", "en"),
+        ("No way we can start.", "لا، يمكننا البدء.", "en", "ar"),
+        ("nahi hum shuru kar sakte hain", "No, we can't start.", "ur-Latn", "en"),
+        // Lost with the pause that the model made up.
+        ("We can't start.", "لا، يمكننا البدء.", "en", "ar"),
+        ("لا نقدر نبدأ", "No, we can start.", "ar", "en"),
+        ("We can start.", "لا يمكننا البدء.", "en", "ar"),
+    ] {
+        assert_eq!(fault(line, None, answer, from, to, &none), Some("not"), "{line} | {answer}");
+        assert_eq!(fault(answer, None, line, to, from, &none), Some("not"), "{answer} | {line}");
+        assert!(!certain(line, None, answer, from, to, &none));
+    }
+}
+
+/// The same words in translations that are right: nobody else is asked, and nothing gets a mark.
+#[test]
+fn a_no_that_has_its_partner_stays_right() {
+    let none = NameList::new(&[]);
+    for (line, answer, from, to) in [
+        ("No, I don't agree.", "لا أوافق.", "en", "ar"),
+        ("No, we can't start.", "لا، لا يمكننا البدء.", "en", "ar"),
+        ("No, thanks.", "لا أريد، شكرا.", "en", "ar"),
+        ("No, thanks.", "لا، تسلم.", "en", "ar"),
+        ("No.", "لا.", "en", "ar"),
+        ("No.", "لا أستطيع.", "en", "ar"),
+        ("No, sorry.", "لا أستطيع، آسف.", "en", "ar"),
+        ("Of course not, we will start.", "لا طبعا، سنبدأ.", "en", "ar"),
+        ("Not yet, we are waiting.", "لا، نحن ننتظر.", "en", "ar"),
+        ("No, we will start.", "كلا، سنبدأ.", "en", "ar"),
+        ("No we can start.", "لا، يمكننا البدء.", "en", "ar"),
+        ("لا ما نقدر نبدأ", "No, we can't start.", "ar", "en"),
+        ("لا احنا نقدر نبدأ", "No, we can start.", "ar", "en"),
+        ("They said no, we can start.", "قالوا: لا، يمكننا البدء.", "en", "ar"),
+        ("They said no.", "قالوا: لا.", "en", "ar"),
+        // "ممکن نہیں،" ends a sentence with its "not": that is no answer.
+        ("یہ ممکن نہیں، ہم انتظار کریں گے۔", "This is not possible, we will wait.", "ur", "en"),
+        ("یہ ممکن نہیں، ہم انتظار کریں گے۔", "هذا غير ممكن، سننتظر.", "ur", "ar"),
+        ("No problem, we will start.", "لا بأس، سنبدأ.", "en", "ar"),
+        ("نہیں ہم شروع کر سکتے ہیں", "No, we can start.", "ur", "en"),
+        ("No way we can start.", "لا يمكننا البدء.", "en", "ar"),
+        ("No, one of them is ready.", "لا، واحد منهم جاهز.", "en", "ar"),
+    ] {
+        assert_eq!(fault(line, None, answer, from, to, &none), None, "{line} | {answer}");
+        assert_eq!(fault(answer, None, line, to, from, &none), None, "{answer} | {line}");
+        assert_eq!(suspicion(line, None, answer, from, to, &none), None, "{line} | {answer}");
+    }
+}
+
+/// The people of the next test, each with the letters of three languages.
+fn two_people() -> NameList {
+    let all = [["Samira", "سميرة", "سمیرہ"], ["Faisal", "فيصل", "فیصل"], ["Tariq", "طارق", "طارق"], ["Bilal", "بلال", "بلال"], ["Rania", "رانيا", "رانیہ"], ["Salma", "سلمى", "سلمیٰ"], ["Khalid Al Mansoori", "خالد المنصوري", "خالد المنصوری"]];
+    let list = all.iter().enumerate().map(|(n, forms)| NameIn { id: format!("n{n}"), kind: Some("person".into()), forms: forms.iter().map(ToString::to_string).collect() });
+    NameList::new(&list.collect::<Vec<_>>())
+}
+
+/// "Not Samira, Faisal will call" is about two people. A model makes one person of them, who will not call.
+#[test]
+fn a_not_in_front_of_the_first_of_two_names_stays_beside_it() {
+    let list = two_people();
+    // What was said in each language, and what the wrong translations make of it.
+    let (en, ar, ur) = (0, 1, 2);
+    let tags = ["en", "ar", "ur"];
+    for (said, wrong) in [
+        (
+            ["Not Samira, Faisal will call the bank.", "مو سميرة، فيصل بيتصل بالبنك.", "سمیرہ نہیں، فیصل بینک کو فون کریں گے۔"],
+            ["Samira Faisal will not call the bank.", "سميرة فيصل لن تتصل بالبنك.", "سمیرہ فیصل بینک کو فون نہیں کریں گی۔"],
+        ),
+        // The ear leaves the pause out.
+        (
+            ["Not Tariq Bilal is bringing the keys.", "ليس طارق بلال سيحضر المفاتيح.", "طارق نہیں بلال چابیاں لائیں گے۔"],
+            ["Tariq Bilal is not bringing the keys.", "طارق بلال لن يحضر المفاتيح.", "طارق بلال چابیاں نہیں لائیں گے۔"],
+        ),
+        (
+            ["Not Rania, Salma pays the rent.", "ليست رانيا، سلمى تدفع الإيجار.", "رانیہ نہیں، سلمیٰ کرایہ دیتی ہیں۔"],
+            ["Rania Salma does not pay the rent.", "رانيا سلمى لا تدفع الإيجار.", "رانیہ سلمیٰ کرایہ نہیں دیتی ہیں۔"],
+        ),
+    ] {
+        for (from, to) in [(en, ar), (en, ur), (ar, en), (ar, ur), (ur, en), (ur, ar)] {
+            let check = |line: &str, answer: &str| fault(line, None, answer, tags[from], tags[to], &list);
+            assert_eq!(check(said[from], wrong[to]), Some("not"), "{} | {}", said[from], wrong[to]);
+            assert!(!certain(said[from], None, wrong[to], tags[from], tags[to], &list) && !believable(said[from], None, wrong[to], tags[from], tags[to], &list));
+            // And the other way round: two names of one person, and the "not" of the verb.
+            assert_eq!(check(wrong[from], said[to]), Some("not"), "{} | {}", wrong[from], said[to]);
+            assert_eq!(check(said[from], said[to]), None, "{} | {}", said[from], said[to]);
+            assert_eq!(suspicion(said[from], None, said[to], tags[from], tags[to], &list), None, "{} | {}", said[from], said[to]);
+            assert_eq!(suspicion(wrong[from], None, wrong[to], tags[from], tags[to], &list), None, "{} | {}", wrong[from], wrong[to]);
+        }
+    }
+    let line = "Not Samira, Faisal will call the bank.";
+    for (answer, to) in [
+        // the other one is denied, or both
+        ("ليس فيصل، سميرة ستتصل بالبنك.", "ar"),
+        ("ليست سميرة ولا فيصل سيتصل بالبنك.", "ar"),
+        ("فیصل نہیں، سمیرہ بینک کو فون کریں گی۔", "ur"),
+        ("سمیرہ اور فیصل بینک کو فون نہیں کریں گے۔", "ur"),
+    ] {
+        assert_eq!(fault(line, None, answer, "en", to, &list), Some("not"), "{answer}");
+    }
+}
+
+/// Right ones with the same names: the "not" beside the first of them in other words, one name of two words, and a "no" that answers.
+#[test]
+fn two_names_and_a_not_in_its_right_place() {
+    let list = two_people();
+    for (line, answer, from, to) in [
+        ("Not Samira, Faisal will call the bank.", "ليست سميرة بل فيصل سيتصل بالبنك.", "en", "ar"),
+        ("Not Samira, Faisal will call the bank.", "سمیرہ نہیں بلکہ فیصل بینک کو فون کریں گے۔", "en", "ur"),
+        ("Not Samira, Faisal will call the bank.", "سمیرہ بینک کو فون نہیں کریں گی، فیصل کریں گے۔", "en", "ur"),
+        ("Samira will not call the bank, Faisal will.", "ليست سميرة، فيصل سيتصل بالبنك.", "en", "ar"),
+        ("سمیرہ نہیں، فیصل بینک کو فون کریں گے۔", "Faisal will call the bank, not Samira.", "ur", "en"),
+        ("مو سميرة، فيصل بيتصل بالبنك.", "It is not Samira, it is Faisal who will call the bank.", "ar", "en"),
+        ("Khalid Al Mansoori will not call the bank.", "خالد المنصوري لن يتصل بالبنك.", "en", "ar"),
+        ("Not Khalid Al Mansoori.", "ليس خالد المنصوري.", "en", "ar"),
+        ("Not Khalid Al Mansoori.", "خالد المنصوری نہیں۔", "en", "ur"),
+        ("Samira and Faisal will not call the bank.", "سميرة وفيصل لن يتصلا بالبنك.", "en", "ar"),
+        ("Samira, Faisal will not call the bank.", "سمیرہ، فیصل بینک کو فون نہیں کریں گے۔", "en", "ur"),
+        ("No, Samira Faisal will call the bank.", "لا، سميرة فيصل ستتصل بالبنك.", "en", "ar"),
+    ] {
+        assert_eq!(fault(line, None, answer, from, to, &list), None, "{line} | {answer}");
+    }
+}
+
 /// A language without a table (Hindi in, for example): a yes in the answer cannot be proven, so it is not shown.
 #[test]
 fn a_yes_from_a_language_without_a_table() {
@@ -402,4 +558,36 @@ fn an_answer_in_a_language_without_a_table() {
         assert_eq!(fault("Let me see", None, answer, "en", to, &none), Some("language"));
         assert!(!certain("Let me see", None, answer, "en", to, &none) && !believable("Let me see", Some(answer), answer, "en", to, &none));
     }
+}
+
+/// "Okay" binds nobody, "agreed" does. So no small word of agreement passes for an agreement, and no agreement for one of them.
+#[test]
+fn a_soft_yes_is_never_an_agreement() {
+    let agreed = [
+        ("en", "We agreed, we start on Sunday"),
+        ("ar", "اتفقنا، نبدأ الأحد"),
+        ("ur", "طے ہو گیا، اتوار سے شروع کرتے ہیں"),
+        ("ur-Latn", "tay ho gaya, Sunday se shuru karte hain"),
+    ];
+    let soft: [(&str, &str, &[&str]); 4] = [
+        ("en", "we start on Sunday", &["Okay", "OK", "Fine", "All right", "Alright", "Sure", "Yes", "Yeah", "Great", "Good", "Right", "Of course", "Perfect"]),
+        ("ar", "نبدأ الأحد", &["تمام", "طيب", "أوكي", "اوكيه", "ماشي", "زين", "حاضر", "أبشر", "أكيد", "نعم", "إيه", "أيوه", "صح", "يلا", "إن شاء الله", "على خير"]),
+        ("ur", "اتوار سے شروع کرتے ہیں", &["ٹھیک ہے", "ٹھیک", "اوکے", "اچھا", "جی", "جی ہاں", "ہاں", "بالکل", "چلیں", "چلو", "صحیح", "درست", "ضرور", "زبردست", "ان شاء اللہ"]),
+        ("ur-Latn", "Sunday se shuru karte hain", &["theek hai", "ok", "acha", "ji", "haan", "bilkul", "chalo", "sahi", "zaroor"]),
+    ];
+    let mut wrong = Vec::new();
+    let none = NameList::new(&[]);
+    for (from, line) in agreed {
+        for (to, rest, words) in soft.iter().filter(|(to, ..)| *to != from) {
+            for word in *words {
+                let small = format!("{word}, {rest}");
+                for (line, answer, from, to) in [(line, small.as_str(), from, *to), (small.as_str(), line, *to, from)] {
+                    if fault(line, None, answer, from, to, &none).is_none() {
+                        wrong.push(format!("{from}-{to}: {line} -> {answer}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} pass: {wrong:#?}", wrong.len());
 }

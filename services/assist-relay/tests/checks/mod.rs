@@ -22,7 +22,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 use crate::common::SECRET;
 use crate::hearing::{App, Engine, Relay, number, signer, ticket};
@@ -219,6 +219,11 @@ impl World {
         self.switch(|rows| rows["asks"]["missed"] = json!({"models": [MODEL], "timeout_ms": 1_500, "most_asks": 20, "most_cents": 5}));
     }
 
+    /// Whether a first look has a question whose answer the relay does not have yet: each one that is over has its line of money.
+    pub fn is_asked(&self) -> bool {
+        self.bills.0.lock().unwrap().iter().filter(|bill| bill.kind == "first_look").count() < self.model.times()
+    }
+
     pub fn switch(&self, change: impl FnOnce(&mut Value)) {
         let mut rows = switches();
         change(&mut rows);
@@ -233,10 +238,43 @@ impl World {
             app.say("call.state", state(Some(file_id))).await;
         }
         // What was agreed before the call is told as soon as the file is there. That has its own tests (`agreed.rs`).
-        let came = app.stay(A_MOMENT).await;
+        let came = match &claims.file_id {
+            Some(file_id) if self.tells_the_file(claims, file_id) => file_is_there(&mut app, file_id).await,
+            _ => app.stay(A_MOMENT).await,
+        };
         assert!(came.iter().all(|message| message["of"] == "agreed"), "{came:?}");
         app
     }
+
+    /// Whether the app hears of this file when its pack comes: the pack has a deal, and the call may know of it.
+    fn tells_the_file(&self, claims: &CallClaims, file_id: &str) -> bool {
+        let may = |name: &str| claims.rights.iter().flatten().any(|right| right == name);
+        let packs = self.files.packs.lock().unwrap();
+        // The file of somebody else is not used, and without the checks nobody asks for one.
+        let is = |sent: &Value, claimed: &str| sent.as_u64().is_some_and(|id| claimed.parse() == Ok(id));
+        let is_theirs = |pack: &&Value| is(&pack["user_id"], &claims.sub) && is(&pack["workspace_id"], &claims.ws);
+        let topics = packs.get(file_id).filter(is_theirs).and_then(|pack| pack["topics"].as_array());
+        may("agreed") && may("checks") && topics.is_some_and(|topics| topics.iter().any(|topic| topic["deal"].is_object()))
+    }
+}
+
+/// What comes until the pack of this file is there, and a moment longer. The relay tells with it what was agreed before the call,
+/// so no test has to guess how long a busy computer takes: a line that is said before the pack is not compared with it.
+pub async fn file_is_there(app: &mut App<DuplexStream>, file_id: &str) -> Vec<Value> {
+    let mut came = came_until(app, |message| message["of"] == "agreed" && message["data"]["item"]["file_id"] == file_id).await;
+    came.extend(app.stay(A_MOMENT).await);
+    came
+}
+
+/// Every message up to the first one that is meant.
+pub async fn came_until(app: &mut App<DuplexStream>, is_meant: impl Fn(&Value) -> bool) -> Vec<Value> {
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut came = Vec::new();
+    while !came.last().is_some_and(&is_meant) {
+        let next = app.next_until(until).await;
+        came.push(next.unwrap_or_else(|| panic!("not in 10 seconds, only: {came:?}")));
+    }
+    came
 }
 
 /// The ticket of the invented user 31 in workspace 12, whose file this is.

@@ -21,6 +21,8 @@ mod translate;
 mod value;
 mod words;
 
+pub(crate) use translate::{Beside, Spoken};
+
 /// A finished line as ear 1 gave it.
 #[derive(Clone, Copy)]
 pub struct HeardLine<'a> {
@@ -43,6 +45,7 @@ pub struct Ear2Words {
 }
 
 /// The line against its translation.
+#[derive(Clone, PartialEq)]
 pub struct InTranslation {
     /// For each fact of the line, in the same order: where the translation says it. A "not" without a place is not missing:
     /// nobody looks for it here, services/madad-translate does.
@@ -63,6 +66,12 @@ pub fn moving(text: &str, lang: &str, names: &NameList) -> Vec<(String, Place)> 
 /// A line ear 1 has finished: the words to show (a name the way the user writes it) and its facts, all `held`, without
 /// ids, in the order of the shown words.
 pub fn finished(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>) {
+    let (shown, facts, _) = finished_and_read(line, names);
+    (shown, facts)
+}
+
+/// The same with what was read of the line, so that nobody has to read it again for its translation.
+pub(crate) fn finished_and_read(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>, Spoken) {
     line::finished(line, names)
 }
 
@@ -90,6 +99,13 @@ pub fn with_late_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Se
     settle::with_ear2(job, ear2, names, true)
 }
 
+/// The words of a value that was heard once more, as the screen writes them: a coin in its usual form ("715 riyals" for "715 reals"), and
+/// a "not" as a word of its own (مو كراتشي for موكراتشي). `other`: how the line has this value.
+pub fn as_shown(words: &str, other: &str, lang: &str, names: &NameList) -> String {
+    let [words, other] = [words, other].map(|words| text::Text::heard(words, lang, names));
+    ears::written(&words, Some(&other), None).text
+}
+
 /// Whether the words at this place are no value that anybody says ("8-1000 riyals", "3hirtwo"). Who hears them once more has
 /// still not heard a value.
 pub fn nobody_says(text: &str, lang: &str, place: Place) -> bool {
@@ -110,6 +126,14 @@ pub fn same_worth(a: &Worth, b: &Worth) -> bool {
     value::same_worth(a, b)
 }
 
+/// Whether these words say all of the fact's value: "715 riyals", and not only 715. A name, a code and a "not" have none that can
+/// be read, so any words will do.
+pub fn says_all(words: &str, lang: &str, fact: &Fact) -> bool {
+    let Some(value) = fact.value.as_ref().filter(|_| !matches!(fact.kind.as_str(), "name" | "code" | "word" | "not")) else { return true };
+    let wanted = Worth { kind: fact.kind.clone(), value: Some(value.clone()), unit: fact.unit.clone(), per: None, names: None };
+    values(words, lang).iter().any(|said| said.kind == wanted.kind && said.unit == wanted.unit && same_worth(said, &wanted))
+}
+
 /// Every value that a text says, in its order.
 pub fn values(text: &str, lang: &str) -> Vec<Worth> {
     let found = read::read(&text::Text::new(text, lang), &NameList::new(&[]));
@@ -118,7 +142,13 @@ pub fn values(text: &str, lang: &str) -> Vec<Worth> {
 
 /// Compares every fact of the line with its translation, except the kind `not`.
 pub fn translated(shown: &str, facts: &[Fact], from: &str, translation: &str, to: &str, names: &NameList) -> InTranslation {
-    translate::translated(shown, facts, from, translation, to, names)
+    Beside::new(shown, from, translation, to, names, []).translated(facts, names)
+}
+
+/// Whether [`translated`] sees no difference between two facts: it looks at their value and their words, and at the readings of an open
+/// question. Who heard it, how often and how sure it is changes nothing.
+pub(crate) fn is_same_to_translate(a: &Fact, b: &Fact) -> bool {
+    translate::is_same(a, b)
 }
 
 /// The translation with the new value in the place of the old one, only when that is certain to be right: the old value (or

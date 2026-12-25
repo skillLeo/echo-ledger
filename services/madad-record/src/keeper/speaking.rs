@@ -391,15 +391,16 @@ impl Keeper {
 
         let words = in_line(end.words, line.start_ms, end_ms);
         let lang = self.lang_of(&line);
-        let finished = |text: &str| facts::finished(&HeardLine { text, lang: &lang, start_ms: line.start_ms, end_ms, words: &words }, &self.names);
-        let (mut shown, mut found) = finished(&text);
+        let finished = |text: &str| facts::finished_and_read(&HeardLine { text, lang: &lang, start_ms: line.start_ms, end_ms, words: &words }, &self.names);
+        let (mut shown, mut found, mut read) = finished(&text);
         if let Some(place) = found.get(MOST_FACTS).and_then(|fact| fact.in_heard) {
             text = tidy(at(&text, [0, place[0]]).unwrap_or_default());
-            (shown, found) = finished(&text);
+            (shown, found, read) = finished(&text);
             found.truncate(MOST_FACTS);
         }
+        self.compared.get_mut().was_read(read);
         line.heard = Some(Heard { text: text.clone(), conf: end.conf.map(short) });
-        // Only the names may be written in another way than ear 1 did.
+        // Only what the shared rules write in another way than ear 1 may differ from it (`names` in section 4.2).
         let is_written = shown.names && tidy(&shown.text) == shown.text && units(&shown.text) <= MOST_UNITS;
         let shown_text = if is_written { shown.text } else { text.clone() };
         let mut found: Vec<Fact> = named(found).into_iter().filter_map(|fact| mend(fact, None, &line, &shown_text, &lang)).collect();

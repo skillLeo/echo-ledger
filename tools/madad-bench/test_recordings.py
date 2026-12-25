@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 import recordings as r
+from degrade import save    # it needs the rule files: a machine without them says so while this file is loaded, and runs none of it
 
 SAID = [("The price is nine thousand riyals.", [["amount", 9000, "riyal"]], ["nine thousand riyals"]), ("We do not deliver on Friday.", [["not", "not", None], ["weekday", "friday", None]], ["not", "Friday"]),
         ("Call me at half past three.", [["time", 210, None]], ["half past three"]), ("The room is on the second floor.", [], [])]
@@ -104,7 +105,6 @@ class Recordings(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.d = Path(d.name)
-        from degrade import save
         voices = {v: [x for i, x in enumerate(ROWS) if i % 5 == k] for k, v in enumerate("abcde")}
         for n, people in enumerate(r.rooms(voices), 1):
             x, lines = r.one_room(f"en-{n}", people, lambda row: np.full(1200 * r.RATE, 900.0))

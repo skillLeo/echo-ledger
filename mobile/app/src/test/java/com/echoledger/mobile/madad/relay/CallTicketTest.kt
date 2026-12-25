@@ -6,7 +6,9 @@ import com.echoledger.mobile.testsupport.bodyText
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** `POST /api/madad/calls/{session}/ticket` as the server gives it (docs/MADAD_API.md), and what the call does with it. */
@@ -14,7 +16,10 @@ class CallTicketTest {
     private val server = FakeServer()
     private val path = "/api/madad/calls/01JCALL/ticket"
     private val api = ApiClient(server.baseUrl, pins = emptyList(), token = "7|eld_0123456789abcdef")
-    private val tickets = ServerTickets({ true }, { "01JCALL" }, { listOf("sha256/pin") }) { api.callTicket(it, me = "ur", them = "ar-AE") }
+    private val picked = Picked()
+    private val tickets = ServerTickets({ true }, { "01JCALL" }, { listOf("sha256/pin") }, picked) { session, person ->
+        api.callTicket(session, me = "ur", them = "ar-AE", person)
+    }
 
     @After
     fun close() = server.close()
@@ -50,6 +55,77 @@ class CallTicketTest {
         assertEquals(TicketAnswer.Later, says(402, """{"code":"budget_exhausted","reason":"held","message":"Try again."}"""))
         assertEquals(TicketAnswer.Later, says(503, """{"code":"relay_unavailable","message":"Later."}"""))
         assertEquals("not a word of it can be read", TicketAnswer.Later, says(200, "<html>"))
+    }
+
+    private val given = """{"url":"wss://relay.example.com/v1/call","token":"tick","expires_at":"2031-03-01T12:15:00+00:00","rights":[]}"""
+    private val langs = """"langs":{"me":"ur","them":"ar-AE"}"""
+
+    private fun bodies() = server.requestsTo("POST", path).map { it.bodyText() }
+
+    @Test
+    fun `the server hears of a pick once, and of nobody only when nobody was picked`() {
+        server.on("POST", path, FakeServer.json(200, given))
+        assertFalse("a call begins with nobody", picked.pick(null))
+        ask()
+        assertTrue(picked.pick("p_1"))
+        assertFalse("the same one again is no news", picked.pick("p_1"))
+        repeat(2) { ask() }
+        assertTrue(picked.pick(null))
+        repeat(2) { ask() }
+        val none = "{$langs}"
+        assertEquals(listOf(none, """{"file_id":"p_1",$langs}""", none, """{"file_id":null,$langs}""", none), bodies())
+    }
+
+    @Test
+    fun `a pick that did not arrive is told again, and one that came meanwhile is not lost`() {
+        picked.pick("p_1")
+        server.on("POST", path, FakeServer.json(503, """{"code":"relay_unavailable","message":"Later."}"""))
+        assertEquals(TicketAnswer.Later, ask())
+        val asked = picked.ask()
+        picked.pick("p_2")
+        picked.told(asked)
+        assertEquals(Person.Is("p_2"), picked.ask())
+        // Back to the one the server was told of last: it may have been told of the other in between.
+        picked.pick("p_1")
+        picked.told(Person.Is("p_2"))
+        assertEquals(Person.Is("p_1"), picked.ask())
+        picked.told(Person.Is("p_1"))
+        assertEquals(Person.AsBefore, picked.ask())
+    }
+
+    @Test
+    fun `a person the server does not have costs the file and not the checks`() {
+        for (no in listOf(404 to "file_not_found", 422 to "validation_failed")) {
+            val refused = FakeServer.json(no.first, """{"code":"${no.second}","message":"No."}""")
+            server.on("POST", path) { if ("p_gone" in it.bodyText()) refused else FakeServer.json(200, given) }
+            picked.pick("p_gone")
+            assertTrue("$no", ask() is TicketAnswer.Here)
+            assertEquals("""{"file_id":null,$langs}""", bodies().last())
+            assertEquals("not asked for again", Person.AsBefore, picked.ask())
+            picked.pick(null)
+            picked.told(Person.Nobody)
+        }
+        // Every other no means the call itself.
+        server.on("POST", path, FakeServer.json(404, """{"code":"session_not_found","message":"No."}"""))
+        picked.pick("p_1")
+        val before = bodies().size
+        assertEquals(TicketAnswer.Never, ask())
+        assertEquals(before + 1, bodies().size)
+    }
+
+    @Test
+    fun `the picked person stands in no text of these objects`() {
+        assertFalse("p_1" in "${Person.Is("p_1")}")
+    }
+
+    @Test
+    fun `who it may be is asked with what is known, in the body`() {
+        val who = "/api/madad/calls/who"
+        server.on("POST", who, FakeServer.json(200, """{"files":[{"id":"p_1","name":"James","kind":"team","why":"number","more":1}]}"""))
+        val file = runBlocking { api.callWho("James", "whatsapp") }.files.single()
+        assertEquals(listOf("p_1", "James", "team", "number"), listOf(file.id, file.name, file.kind, file.why))
+        runBlocking { api.callWho(null, null) }
+        assertEquals(listOf("""{"name":"James","app":"whatsapp"}""", "{}"), server.requestsTo("POST", who).map { it.bodyText() })
     }
 
     @Test

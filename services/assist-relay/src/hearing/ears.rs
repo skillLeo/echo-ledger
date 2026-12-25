@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt, stream};
-use madad_core::key_facts::guess_lang;
-use madad_core::names::{NameIn, NameList};
+use madad_core::key_facts::{guess_lang, language};
+use madad_core::names::{NameIn, NameList, letters_of, sounds};
 use madad_engines::Heard;
 use madad_record::input::{HeardWord, Name};
 use madad_record::output::SecondEar;
@@ -95,11 +95,15 @@ pub struct Speech {
 
 impl Speech {
     pub(super) fn of(lang: Option<&str>, text: &str, ear1: Option<&str>) -> Self {
+        let language = lang.unwrap_or_else(|| guess_lang(text)).to_owned();
+        // "5000" has no letters: then the language says which ones it would have.
+        let has_letters = text.chars().any(char::is_alphabetic);
+        let latin = if has_letters { compare::is_latin_text(text) } else { !matches!(madad_core::key_facts::language(&language), "ar" | "ur") };
         Speech {
-            language: lang.unwrap_or_else(|| guess_lang(text)).to_owned(),
             english_inside: compare::has_english_inside(text),
-            latin: compare::is_latin_text(text),
+            latin,
             family: compare::family(ear1),
+            language,
         }
     }
 
@@ -115,7 +119,7 @@ impl Speech {
         Question {
             clip: madad_engines::Clip::new(clip.samples()),
             english_inside: self.english_inside,
-            names: names.to_listen_for(self.latin),
+            names: names.to_listen_for(&self),
             not_family: Some(self.family),
             money: money.clone(),
             language: self.language,
@@ -185,11 +189,27 @@ impl Started {
     }
 }
 
+/// The forms of a name that sound the same, by their numbers: "Khalid" and خالد are one name in two spellings, "Robert" and "Bob" are two.
+fn spellings(forms: &[String]) -> Vec<Vec<usize>> {
+    let heard: Vec<Vec<String>> = forms.iter().map(|form| sounds(form)).collect();
+    let is_same = |one: &[String], two: &[String]| one.len() == two.len() && one.iter().zip(two).all(|(one, two)| one.chars().any(|sound| two.contains(sound)));
+    let mut called: Vec<Vec<usize>> = Vec::new();
+    for (n, form) in heard.iter().enumerate() {
+        match called.iter_mut().find(|one| is_same(&heard[one[0]], form)) {
+            Some(one) => one.push(n),
+            None => called.push(vec![n]),
+        }
+    }
+    called
+}
+
 /// The names of a call as the app gives them: people, companies, places and products. For most calls there are none.
 pub struct Names {
     list: NameList,
     /// The likeliest name first.
     rows: Vec<NameIn>,
+    /// Which forms of each name sound the same: they are one name in several spellings. Compared once, not for every line.
+    called: Vec<Vec<Vec<usize>>>,
     #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
     held: Hold,
 }
@@ -209,6 +229,7 @@ impl Names {
             .collect();
         Names {
             list: NameList::new(&rows),
+            called: rows.iter().map(|name| spellings(&name.forms)).collect(),
             rows,
             held,
         }
@@ -222,13 +243,33 @@ impl Names {
         &self.list
     }
 
-    /// What an engine should listen for in a line in these letters. The names in the same ones come first: a company takes a
-    /// certain number of them, and leaves out the rest.
-    pub(super) fn to_listen_for(&self, latin: bool) -> Vec<String> {
-        let forms = self.rows.iter().flat_map(|name| &name.forms);
-        let mut forms: Vec<String> = forms.cloned().collect();
-        forms.sort_by_key(|form| compare::is_latin_text(form) != latin);
-        forms
+    /// What an engine should listen for in such a line: every name once, as the line's language writes it, the likeliest
+    /// first. A company takes a certain number of them and leaves out the rest: with each spelling there was room for half
+    /// of the people. Behind them come the names that nobody wrote in these letters, the second name somebody has ("Bob"),
+    /// and, where English words stand in the line, the English spellings.
+    pub(super) fn to_listen_for(&self, speech: &Speech) -> Vec<String> {
+        let lang = language(&speech.language);
+        let own = |form: &str| compare::is_latin_text(form) == speech.latin;
+        let [mut first, mut foreign, mut second, mut english]: [Vec<String>; 4] = Default::default();
+        for (name, spellings) in self.rows.iter().zip(&self.called) {
+            let forms = |one: &Vec<usize>| one.iter().map(|n| &name.forms[*n]).collect::<Vec<&String>>();
+            let mut called: Vec<Vec<&String>> = spellings.iter().map(forms).collect();
+            called.sort_by_key(|one| !one.iter().any(|form| own(form)));
+            for (n, one) in called.into_iter().enumerate() {
+                let mine = || one.iter().filter(|form| own(form));
+                let best = mine().find(|form| letters_of(form, lang)).or_else(|| mine().next());
+                let to = match best {
+                    Some(_) if n == 0 => &mut first,
+                    None if n == 0 => &mut foreign,
+                    _ => &mut second,
+                };
+                to.push(best.copied().unwrap_or(one[0]).clone());
+                if best.is_some() && speech.english_inside {
+                    english.extend(one.iter().find(|form| !own(form)).map(|form| (*form).clone()));
+                }
+            }
+        }
+        [first, foreign, second, english].concat()
     }
 
     /// The names that are said in one of these texts, also when they are written a little differently there. Whoever else is

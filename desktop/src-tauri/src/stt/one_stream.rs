@@ -28,6 +28,21 @@ pub enum Feature {
     Assist,
     /// Practice (V23-08): the microphone alone with no recording (`audio::mic_only`), only while none runs.
     Practice,
+    /// "Read only" (`read_only`): both sides of a call that nobody records, only while none runs.
+    ReadOnly,
+}
+
+/// How the captions of a call that is read only stand ([`StreamPlan::reads`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reads {
+    /// They listen.
+    Live,
+    /// They connect, or connect again by themselves.
+    Coming,
+    /// They connect again and again in vain, and still try: no start may wait for them any longer.
+    Failing,
+    /// They were refused, or something else has the stream: they do not come by themselves.
+    Gone,
 }
 
 /// How a provider session ended, as far as trying again goes.
@@ -320,6 +335,16 @@ impl StreamPlan {
                 n if n < UNAVAILABLE_AFTER => Shown::Reconnecting,
                 _ => Shown::Unavailable,
             },
+        }
+    }
+
+    /// How the captions of the call that is read only stand.
+    pub fn reads(&self) -> Reads {
+        match (self.shown(Feature::ReadOnly), self.phase) {
+            (Shown::Live, _) => Reads::Live,
+            (Shown::Off, _) | (_, Phase::GaveUp) => Reads::Gone,
+            (Shown::Unavailable, _) => Reads::Failing,
+            (Shown::Connecting | Shown::Starting | Shown::Reconnecting, _) => Reads::Coming,
         }
     }
 

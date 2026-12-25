@@ -139,6 +139,25 @@ describe.each(CALLS)("somebody who listens to the ten minutes of %s", (name) => 
   });
 });
 
+it("has nothing left to read once a call that keeps nothing is over", () => {
+  const store = createLineStore();
+  const page = render(<LineStoreProvider value={store}><CallWindow store={store} lang="en" layout="split" /></LineStoreProvider>).container;
+  const log = () => [...page.querySelectorAll("[role=log] > *")].map((row) => row.textContent!);
+  const events = read("story-en").slice(0, 200);
+  for (const event of events) act(() => { store.push(event); vi.advanceTimersByTime(200); });
+  const lines = store.lists.all.ids().map((id) => store.line(id)!.record);
+  const texts = [...log(), ...lines.flatMap(({ shown, translation }) => [shown.text, translation?.text])].filter((text): text is string => !!text);
+  expect([log().length, lines.length].every((count) => count > 3)).toBe(true);
+  // What desk.rs sends at its end (`empty`): the whole call once more, without a line.
+  const { call, seq, at_ms } = events[events.length - 1];
+  act(() => {
+    store.push({ v: 1, seq, type: "call.snapshot", call, at_ms, data: { part: 1, last: true, older: 0, call: { ...store.call().state!, state: "after" }, agreed: { state: "none", items: [] }, lines: [] } } as CallEvent);
+    vi.advanceTimersByTime(5_000);
+  });
+  expect([log(), store.lists.all.ids()]).toEqual([[], []]);
+  expect(texts.filter((text) => page.textContent!.includes(text))).toEqual([]);
+});
+
 it("draws once for a message, and nothing more when nobody speaks: a long call costs battery only while there is talk", () => {
   const store = createLineStore();
   let drawn = 0;

@@ -151,7 +151,12 @@ export interface TryAnswer {
   private?: boolean;
   /** What to say: in the language of the other side first, then in the person's own. */
   say: Said[];
+  /** The check that spoke, by its number (docs/MADAD_CONTRACT.md, 6.1). Missing: none did. */
+  check?: number;
 }
+
+/** Under a tried sentence: good, or what is right instead. */
+export type Rating = { good: true } | { good: false; text: string };
 
 export interface SourceRow {
   id: string;
@@ -214,7 +219,8 @@ export interface PeopleSource {
   verdict: (id: string, factId: string, verdict: Verdict) => Promise<void>;
   choose: (id: string, topicId: string, factId: string) => Promise<void>;
   tryIt?: (id: string, words: string) => Promise<TryAnswer>;
-  rateTry?: (id: string, words: string, answer: { good: true } | { good: false; text: string }) => Promise<void>;
+  /** What is right becomes one more text to learn from; only that it was good, or not, is counted. */
+  rateTry?: (id: string, answer: TryAnswer, rating: Rating) => Promise<void>;
 }
 
 /** What went wrong, in the server's own codes; each has its words (words.ts, "why.…"). Anything else is `failed`. */

@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,11 +26,13 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.echoledger.mobile.madad.agreed.SendCard
 import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** Where a card and a sentence show what they stand on, there is room for two. */
-private const val PROOFS = 2
+internal const val PROOFS = 2
 
 @Composable
 internal fun toneOf(level: String): Tone = CallLook.colors.run {
@@ -50,16 +55,32 @@ private fun signOf(check: Int): ImageVector = when (check) {
 /** The double tick: both said yes. */
 internal val BothYes: ImageVector get() = Icons.Outlined.DoneAll
 
+/** What to say: one bubble with its words, as on the computer. */
+internal val SayThis: ImageVector get() = Icons.AutoMirrored.Outlined.Chat
+
 /** The other side's voice, as it comes out of the phone. */
 internal val TheirVoice: ImageVector get() = Icons.AutoMirrored.Outlined.VolumeUp
 
 /** One card: its title, its values side by side, and what it stands on. A screen reader says it when it comes. */
 @Composable
-internal fun CheckCard(card: CallCard, text: CardText, actions: CallActions, modifier: Modifier = Modifier) {
+internal fun CheckCard(
+    card: CallCard,
+    text: CardText,
+    actions: CallActions,
+    modifier: Modifier = Modifier,
+    /** How many places it stands on are shown. */
+    proofs: Int = PROOFS
+) {
     val tone = toneOf(card.level)
     Part(tone, modifier, closes = true) {
+        val says = answers(card, actions)
         PartTitle(signOf(card.check), text.title, tone.ink, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-            Cross { actions.send(CallCommand.closeCard(card.id)) }
+            if (says == null) {
+                Cross { actions.send(CallCommand.closeCard(card.id)) }
+            } else {
+                if (!largeText()) Wrong { says(CallCommand.wrong(card.id)) }
+                Cross("L.notImp") { says(CallCommand.notImportant(card.id)) }
+            }
         }
         if (text.boxes.isNotEmpty()) SideBySide(text.boxes) { box, place -> ValueBox(box, tone, place) }
         val why = card.why
@@ -69,14 +90,41 @@ internal fun CheckCard(card: CallCard, text: CardText, actions: CallActions, mod
             }
         }
         // A card about a private rule says nothing more than its text does.
-        if (!card.ofRule) card.proof.take(PROOFS).forEach { ProofRow(it, actions) }
+        if (!card.ofRule) card.proof.take(proofs).forEach { ProofRow(it, actions) }
         if (card.check == CHECK_BOTH_YES) SendCard(actions)
+        // Beside the title there is no room for it with large letters.
+        if (says != null && largeText()) Wrong(Modifier.fillMaxWidth()) { says(CallCommand.wrong(card.id)) }
     }
 }
 
+/** Only a warning can be wrong or not important, and one press answers it. Null: the card is no warning. */
 @Composable
-internal fun Cross(onClick: () -> Unit) =
-    SignButton(EchoIcons.Close, CallLook.words.word("phone.closeCard"), CallLook.colors.app.textSecondary, onClick)
+private fun answers(card: CallCard, actions: CallActions): ((CallCommand) -> Unit)? {
+    val answered = remember(card.id) { mutableStateOf(false) }
+    if (card.level != "amber" && card.level != "red") return null
+    return { says ->
+        if (!answered.value) {
+            answered.value = true
+            actions.send(says)
+        }
+    }
+}
+
+/** The card itself is a mistake. */
+@Composable
+private fun Wrong(modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    modifier
+        .heightIn(min = EchoTokens.Layout.controlTouchMin)
+        .clip(RoundedCornerShape(EchoTokens.Phone.rowRadius))
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = EchoTokens.Space.s8),
+    contentAlignment = Alignment.Center
+) { Word(CallLook.words.word("card.wrong"), EchoTokens.Phone.callNote, CallLook.colors.app.textSecondary) }
+
+/** The way to put a part away. [says]: what it stands for, for who hears the screen. */
+@Composable
+internal fun Cross(says: String = "phone.closeCard", onClick: () -> Unit) =
+    SignButton(EchoIcons.Close, CallLook.words.word(says), CallLook.colors.app.textSecondary, onClick)
 
 @Composable
 private fun ValueBox(box: CardBox, tone: Tone, modifier: Modifier) {
@@ -182,7 +230,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
         else -> "L.sayT"
     }
     Part(plainTone(), modifier, closes = true) {
-        PartTitle(EchoIcons.Ask, words.word(title), app.accentText, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        PartTitle(SayThis, words.word(title), app.accentText, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             Cross { actions.send(CallCommand.closeSay(say.id)) }
         }
         say.note?.let { Said(it.text, it.lang, EchoTokens.Phone.callBody, app.textPrimary) }
@@ -204,7 +252,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
 
             sentence != null && !readsBack && now.state?.usedUp == true -> UsedUp(now.state, Modifier.fillMaxWidth())
 
-            sentence != null && !readsBack && now.state?.sentences != "off" -> {
+            sentence != null && !readsBack && now.state.writesSentences -> {
                 CallButton(words.word("L.another"), EchoIcons.Refresh, ButtonLook.LINED, Modifier.fillMaxWidth()) {
                     actions.send(CallCommand.another(say.id))
                 }
@@ -280,13 +328,3 @@ internal fun WaitingPart(state: CallState?, assistant: String, actions: CallActi
         StopReading(actions)
     }
 }
-
-/** Opens the card for the other side. Nothing goes out by itself. */
-@Composable
-internal fun SendCard(actions: CallActions) = CallButton(
-    CallLook.words.word("phone.sendCard"),
-    EchoIcons.WhatsApp,
-    ButtonLook.MAIN,
-    Modifier.fillMaxWidth(),
-    height = EchoTokens.Phone.callMainHeight
-) { actions.send(CallCommand.SEND_CARD) }

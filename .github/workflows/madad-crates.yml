@@ -21,6 +21,7 @@ on:
       - 'tools/madad-pretend-call/**'
       - 'tools/madad-pretend-engines/**'
       - 'docs/madad-samples/**'
+      - 'docs/MADAD_CONTRACT.md'
       - 'docs/MADAD_PACK.md'
       - 'desktop/src/lib/devanagari.ts'
       - 'desktop/src/lib/devanagari.test.ts'

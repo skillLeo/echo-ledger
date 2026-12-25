@@ -780,10 +780,17 @@ impl Call {
 
     /// The lines that the checks look back at count in the memory of the relay, beside the sound. Above the limit of one call
     /// its oldest lines go. They go too when the relay is nearly full and the call has many, also while nobody speaks in it:
-    /// before any call loses its sound, or what is agreed in it.
+    /// before any call loses its sound, or what is agreed in it. What the answers keep of the lines counts as well then, up to
+    /// half: the checks always have their newest lines.
     fn count_lines(&mut self) {
-        let is_in_the_way = |kept| kept > FEW_LINES && !self.place.calls.held.has_room();
         let counted = self.lines_held.bytes();
+        let mut of_answers = 0;
+        if counted > FEW_LINES / 2 && !self.place.calls.held.has_room() {
+            self.answers.make_room();
+            of_answers = self.answers.kept_bytes().min(FEW_LINES / 2);
+        }
+        let is_in_the_way =
+            |kept| kept + of_answers > FEW_LINES && !self.place.calls.held.has_room();
         let now = self.checks.kept_now();
         if now.is_none() && !is_in_the_way(counted) {
             return;
@@ -791,7 +798,13 @@ impl Call {
         let all = now.unwrap_or(counted);
         let mut kept = all;
         while self.lines_held.set(kept).is_err() || is_in_the_way(kept) {
-            kept = self.checks.keep_within(kept / 10 * 9);
+            let left = self.checks.keep_within(kept / 10 * 9);
+            // Only lines can go. What is left is there, so it counts.
+            if left >= kept {
+                self.lines_held.is_now(left);
+                break;
+            }
+            kept = left;
         }
         self.counts.forgot += u64::from(kept < all);
     }
@@ -1456,7 +1469,8 @@ impl Call {
         self.translating.ask(job, &before, &names);
     }
 
-    /// `text` is what it was made from: when the line says something else by now, the app drops it.
+    /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
+    /// after a break the first job can be answered twice, and that is one opinion and not two.
     async fn on_translated(&mut self, done: Done) {
         let Done { job, answer } = done;
         let Ok(text) = answer else {
@@ -1468,7 +1482,7 @@ impl Call {
             line_id: &job.line_id,
             text: &job.text,
             of: TRANSLATION,
-            data: &json!({ "text": text }),
+            data: &json!({ "text": text, "again": job.again }),
         };
         self.send(result.text()).await;
     }

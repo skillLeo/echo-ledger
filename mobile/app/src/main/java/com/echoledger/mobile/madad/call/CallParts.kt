@@ -1,7 +1,9 @@
 package com.echoledger.mobile.madad.call
 
+import com.echoledger.mobile.madad.agreed.CardSender
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.KeptCall
+import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.Leaves
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.madad.keeper.ToRelay
@@ -40,6 +42,9 @@ internal interface Ear {
     /** The names of the call, as the record gets them. */
     fun names(input: String)
 
+    /** Whose file our user picked for the call; null: nobody's. */
+    fun isWith(file: String?)
+
     /** The recording is over. What was said before that still comes. */
     fun finish()
 
@@ -67,6 +72,9 @@ internal interface Way {
     /** The next thing for the relay. The call's thread: it must not wait. False: the relay can't be reached now. */
     fun give(at: CallTime, leaves: Leaves): Boolean
 
+    /** The whole call as it is now, which [FromRelay.whole] asked for. The call's thread: it must not wait. */
+    fun whole(parts: List<KeptMessage>)
+
     /** New sound waits in the tap. The recorder's thread: it must not wait. */
     fun wake()
 
@@ -75,6 +83,9 @@ internal interface Way {
 
     /** The names of the call, the likeliest first: a list as the contract has it. */
     fun names(json: String)
+
+    /** Whose file our user picked for the call, right behind the state that says so; null: nobody's. It must not wait. */
+    fun isWith(file: String?)
 
     /** The record has said its last. What waits here still goes, then the relay is told that the call is over. */
     fun stop()
@@ -90,6 +101,9 @@ internal interface FromRelay {
 
     /** The relay is `on`, `away`, or back without this call (`new`). */
     fun relayIs(now: String)
+
+    /** Somebody follows the call on a web page and has nothing of it yet. */
+    fun whole()
 }
 
 /** The parts of a call, each made by its own hands. A test gives its own. */
@@ -102,4 +116,13 @@ internal interface CallParts {
 
     /** The way of the record [call]. It fetches the sound from [tap]. Null: there is no relay for this phone. */
     fun way(call: String, tap: SoundTap, back: FromRelay): Way?
+
+    /** The call is over: the last record of every line, as [Watcher.lines] has them. The call's thread. */
+    fun lines(contract: String, snapshot: List<String>) = Unit
+
+    /** The recording is deleted: nothing of [lines] stays. */
+    fun forget() = Unit
+
+    /** What sends the card of an agreement. Null: nobody can from here. */
+    fun card(): CardSender? = null
 }

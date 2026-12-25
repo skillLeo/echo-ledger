@@ -39,6 +39,41 @@ fn at_once(rows: &[(&str, &str, &str, &str)]) {
     assert!(kept.is_empty(), "{} right ones are held back\n{kept:#?}", kept.len());
 }
 
+/// "Not more than 5,000" and "we won't pay more than 5,000" are "5,000 at most": the "not" belongs to the limit there, so a translation
+/// may say it without one. It never stands for the "not" of another part of the line.
+#[test]
+fn the_not_of_a_limit_is_the_limit() {
+    marked(
+        "not",
+        &[
+            ("ما ندفع أكثر من 5,000 ريال", "ar", "en", "We pay at most 5,000 riyals", "We pay more than 5,000 riyals"),
+            ("مو أكثر من أسبوعين", "ar", "ur", "زیادہ سے زیادہ دو ہفتے", "دو ہفتے سے زیادہ"),
+            ("ما نقدر نسلم، ما ياخذ أكثر من أسبوع", "ar", "en", "We can't deliver, it takes a week at most", "We can deliver, it takes a week at most"),
+            ("رقم 5,000 ریال سے زیادہ نہیں ہے", "ur", "en", "The amount is at most 5,000 riyals", "The amount is more than 5,000 riyals"),
+            ("raqam 5000 se zyada nahi hai", "ur-Latn", "en", "The amount is 5,000 at most", "The amount is more than 5,000"),
+            ("We can't give more than two weeks", "en", "ur-Latn", "hum zyada se zyada do haftay de sakte hain", "hum do haftay se zyada de sakte hain"),
+            ("We will not pay, the amount is at most 5,000", "en", "ar", "ما راح ندفع، المبلغ 5,000 كحد أقصى", "سندفع، المبلغ لا يزيد عن 5,000"),
+            ("We don't agree, not more than 5,000", "en", "ar", "ما نوافق، 5,000 كحد أقصى", "نوافق، 5,000 كحد أقصى"),
+            ("We can't deliver, it takes at least 10 days", "en", "ur", "ہم ڈیلیور نہیں کر سکتے، 10 دن سے کم نہیں لگیں گے", "ہم ڈیلیور کر سکتے ہیں، 10 دن سے کم نہیں لگیں گے"),
+        ],
+    );
+    at_once(&[
+        ("The amount is not more than 5,000 riyals", "en", "ar", "المبلغ 5,000 ريال كحد أقصى"),
+        ("The amount is not more than 5,000 riyals", "en", "ur", "رقم 5,000 ریال سے زیادہ نہیں ہے"),
+        ("It takes no less than 10 days", "en", "ar", "يستغرق على الأقل 10 أيام"),
+        ("It takes no less than 10 days", "en", "ur", "10 دن سے کم نہیں لگتے"),
+        ("المبلغ لا يقل عن 5,000 ريال", "ar", "en", "The amount is at least 5,000 riyals"),
+        ("We pay no more than 5,000 riyals", "en", "ar", "ما ندفع أكثر من 5,000 ريال"),
+    ]);
+    asked(&[
+        ("The amount is not more than 5,000 riyals", "en", "ar", "المبلغ أكثر من 5,000 ريال"),
+        ("المبلغ لا يقل عن 5,000 ريال", "ar", "en", "The amount is less than 5,000 riyals"),
+        ("المبلغ لا يقل عن 5,000 ريال", "ar", "en", "The amount is at most 5,000 riyals"),
+        // two limits, and only one of them is still there
+        ("ما ندفع أكثر من 5,000 وما ننتظر أكثر من أسبوع", "ar", "en", "We pay at most 5,000 and wait more than a week"),
+    ]);
+}
+
 /// The Gulf's "ما" is a "not" beside "all", "how" and "anything" too: they stand in the line in words of their own.
 #[test]
 fn ma_is_not_a_what_because_of_all_or_how() {

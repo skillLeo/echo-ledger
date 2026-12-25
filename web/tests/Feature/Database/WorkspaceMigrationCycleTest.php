@@ -2747,6 +2747,68 @@ it('adds where the person of a project is, unknown for every project, and takes 
     expect($schema->hasTable('client_places'))->toBeTrue();
 });
 
+/** When something of what a project knows was saved last. */
+const CYCLE_FACTS_SAVED = '2027_03_15_000001_a_project_remembers_when_something_was_saved';
+
+it('adds when something of a project was saved, unknown for every project there is, and takes it away again keeping the project', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACTS_SAVED)]);
+    expect($schema->hasColumn('clients', 'facts_saved_ms'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $db->table('clients')->insert(['id' => (string) Str::ulid(), 'name' => 'Ahmed', 'workspace_id' => $workspace, 'user_id' => $user, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('clients')->get(['name', 'facts_saved_ms'])->map(fn (object $row): array => (array) $row)->all())->toBe([['name' => 'Ahmed', 'facts_saved_ms' => null]]);
+    $db->table('clients')->update(['facts_saved_ms' => 1_800_000_000_123]); // More than fits into 32 bits.
+    expect((int) $db->table('clients')->value('facts_saved_ms'))->toBe(1_800_000_000_123);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACTS_SAVED)]);
+    expect($schema->hasColumn('clients', 'facts_saved_ms'))->toBeFalse()->and($db->table('clients')->pluck('name')->all())->toBe(['Ahmed']);
+    cycleArtisan('migrate');
+    expect($schema->hasColumn('clients', 'facts_saved_ms'))->toBeTrue();
+});
+
+/** The questions the person can begin a call with. */
+const CYCLE_CLIENT_SENTENCES = '2027_03_13_000001_create_client_sentences_table';
+
+it('adds the sentences before a call, none for every project, and takes them away again keeping the project', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_SENTENCES)]);
+    expect($schema->hasTable('client_sentences'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$gone, $stays] = array_map(fn (string $name): string => tap((string) Str::ulid(), fn (string $id) => $db->table('clients')->insert(['id' => $id, 'name' => $name, ...$owner, ...$made])), ['Ahmed', 'James']);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_sentences')->count())->toBe(0);
+
+    // One question for the same facts of a project, answered or not; it goes with the project.
+    $ask = fn (string $project, string $facts, ?string $items = null): bool => $db->table('client_sentences')->insert(['id' => (string) Str::ulid(), 'client_id' => $project, 'mark' => hash('sha256', $facts), 'state' => $items === null ? 'writing' : 'written', 'items' => $items, ...$owner, ...$made]);
+    $ask($gone, 'a');
+    $ask($stays, 'a', str_repeat('x', 20_000));
+    $ask($stays, 'b');
+    expect(fn () => $ask($stays, 'b'))->toThrow(QueryException::class)
+        ->and(fn () => $ask((string) Str::ulid(), 'a'))->toThrow(QueryException::class);
+    $db->table('clients')->where('id', $gone)->delete();
+    expect($db->table('client_sentences')->pluck('client_id')->all())->toBe([$stays, $stays]);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_SENTENCES)]);
+    expect($schema->hasTable('client_sentences'))->toBeFalse()
+        ->and($db->table('clients')->pluck('name')->all())->toBe(['James']);
+    cycleArtisan('migrate');
+    expect($schema->hasTable('client_sentences'))->toBeTrue();
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 
@@ -2774,6 +2836,34 @@ it('adds when the person answered about a topic, empty for every topic there is,
     expect($schema->hasColumn('client_topics', 'answered_at'))->toBeFalse()->and($db->table('client_topics')->pluck('slug')->all())->toBe(['website-price']);
     cycleArtisan('migrate');
     expect($schema->hasColumn('client_topics', 'answered_at'))->toBeTrue();
+});
+
+/** How many pages of a paper may be read for facts (Madad). */
+const CYCLE_PAPER_PAGES = '2027_03_14_000001_a_paper_remembers_its_pages';
+
+it('adds the pages of a paper, unknown for every source there is, and takes them away again keeping the source', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAPER_PAGES)]);
+    expect($schema->hasTable('client_fact_sources'))->toBeTrue()->and($schema->hasColumn('client_fact_sources', 'pages'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $source] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Ahmed', ...$owner, ...$made]);
+    $db->table('client_fact_sources')->insert(['id' => $source, 'client_id' => $project, 'source_type' => 'document', 'state' => 'read', ...$owner, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_fact_sources')->pluck('pages', 'id')->all())->toBe([$source => null]);
+    $db->table('client_fact_sources')->update(['pages' => 100_000]);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAPER_PAGES)]);
+    expect($schema->hasColumn('client_fact_sources', 'pages'))->toBeFalse()->and($db->table('client_fact_sources')->pluck('state')->all())->toBe(['read']);
+    cycleArtisan('migrate');
+    expect($schema->hasColumn('client_fact_sources', 'pages'))->toBeTrue();
 });
 
 /** The calls that got a ticket (Madad). */
@@ -2888,4 +2978,19 @@ it('works out what contacts and rules are found by again, keeps every number as 
 
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PHONE_NUMBERS)]);
     expect($found())->toBe($before)->and($kept())->toBe($typed);
+});
+
+/** What people say about the answers to the sentences they try: counts for a week, and nothing about anybody. */
+const CYCLE_TRY_NUMBERS = '2027_03_13_000002_create_madad_try_numbers_table';
+
+it('has no counts of tried sentences before, and one row for a week and a check after', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TRY_NUMBERS)]);
+    expect($db->getSchemaBuilder()->hasTable('madad_try_numbers'))->toBeFalse();
+
+    cycleArtisan('migrate');
+    $row = ['week' => '2027-03-15', 'check' => 0];
+    expect($db->table('madad_try_numbers')->insertOrIgnore($row))->toBe(1)->and($db->table('madad_try_numbers')->insertOrIgnore($row))->toBe(0)
+        ->and((array) $db->table('madad_try_numbers')->sole(['good', 'wrong']))->toEqual(['good' => 0, 'wrong' => 0]);
 });

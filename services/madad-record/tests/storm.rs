@@ -47,7 +47,9 @@ struct Source {
 
 fn sources() -> Vec<Source> {
     let mut calls = all();
-    calls.push(Saved::read(include_str!("support/little-call.jsonl")).expect("a saved call"));
+    for call in [include_str!("support/little-call.jsonl"), include_str!("support/written-call.jsonl")] {
+        calls.push(Saved::read(call).expect("a saved call"));
+    }
     let translations = |call: &Saved| {
         let lines = call.sent.iter().filter_map(|sent| Line::deserialize(sent.message.as_ref()?.data.get("line")?).ok());
         lines.filter_map(|line| Some((line.shown.text, line.translation?.text))).collect()

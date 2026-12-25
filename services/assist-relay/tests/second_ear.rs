@@ -293,10 +293,81 @@ async fn without_a_second_ear_no_line_is_ever_red() {
     }
 }
 
+/// Whisper is the only one with a key, and Groq is full or slow. Nothing waits for it: the line stands at its usual time, no
+/// price turns red, and what nobody else heard is "not checked". An answer that comes after all still counts.
+#[tokio::test(start_paused = true)]
+async fn a_call_waits_for_no_whisper_that_is_full_or_slow() {
+    let full = |retry_after| fails(50, EngineError::RateLimited { retry_after });
+    let (seven, late) = ("I can pay seven thousand riyals.", 5_000);
+    for (does, ends_as) in [
+        (full(None), "not_checked"),
+        (full(Some(Duration::from_secs(20))), "not_checked"),
+        (says(late, seven), "clear"),
+        (says(late, "I can pay eleven thousand riyals."), "ask"),
+    ] {
+        let relay = relay_without_keys();
+        relay.keys(&["groq"]);
+        relay.stage.does("groq-whisper", does);
+        let mut app = App::new(&relay, AGAIN).await;
+        for n in 1..=3 {
+            app.line(seven, "en", "").await;
+            let id = app.now_shown()["id"].clone();
+            app.pass(late - 500).await;
+            // What an earlier line still gets is not about this one.
+            let news = app
+                .seen
+                .iter()
+                .filter(|(_, message)| message.pointer("/data/line/id") == Some(&id));
+            let settled = news
+                .clone()
+                .find(|(_, message)| message["type"] == "line.settled");
+            let (after, _) = settled.unwrap_or_else(|| panic!("line {n} never stood, {does:?}"));
+            assert!(*after <= 1_500, "line {n} stood after {after} ms, {does:?}");
+            let states: Vec<&str> = news
+                .filter_map(|(_, message)| message.pointer("/data/line/facts/0/state")?.as_str())
+                .collect();
+            let is_red = |state: &&str| matches!(*state, "checking" | "ask" | "clear");
+            assert!(!states.iter().any(is_red), "line {n}, {does:?}: {states:?}");
+        }
+        app.pass(20_000).await;
+        assert_eq!(app.now_shown()["facts"][0]["state"], ends_as, "{does:?}");
+    }
+}
+
 // ---- The call ----
 
+/// Whisper takes 20 names. With every spelling of each of them it knew 13 people of 29.
 #[tokio::test(start_paused = true)]
-async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line_first() {
+async fn an_engine_is_told_every_name_once_as_the_language_of_the_line_writes_it() {
+    let relay = relay();
+    let mut app = App::new(&relay, EAR2).await;
+    let names = json!({"names": [
+        {"id": "p1", "kind": "person", "forms": ["Yusuf", "یوسف", "يوسف"]},
+        {"id": "c1", "kind": "company", "forms": ["Noor Trading"]},
+        {"id": "p2", "kind": "person", "forms": ["Robert Miller", "Bob", "بوب"]},
+        {"id": "p3", "kind": "person", "forms": ["فاطمة", "Fatima", "Fatma", "فاطمہ"]},
+    ]});
+    app.send(&json!({"type": "names", "call": RECORD, "at_ms": 1, "data": names})).await;
+    let rows: [(&str, &str, &[&str]); 6] = [
+        ("وين كانوا أمس", "ar", &["يوسف", "بوب", "فاطمة", "Noor Trading", "Robert Miller"]),
+        ("وہ کل کہاں تھے", "ur", &["یوسف", "بوب", "فاطمہ", "Noor Trading", "Robert Miller"]),
+        // English words inside: Whisper may write a name in English letters too.
+        ("وہ meeting میں تھے", "ur", &["یوسف", "بوب", "فاطمہ", "Noor Trading", "Robert Miller", "Yusuf", "Bob", "Fatima"]),
+        ("Where were they yesterday", "en", &["Yusuf", "Noor Trading", "Robert Miller", "Fatima", "Bob"]),
+        ("woh kal kahan thay", "ur-Latn", &["Yusuf", "Noor Trading", "Robert Miller", "Fatima", "Bob"]),
+        // A line without a letter says nothing about the letters.
+        ("5000", "ar", &["يوسف", "بوب", "فاطمة", "Noor Trading", "Robert Miller"]),
+    ];
+    for (text, lang, told) in rows {
+        relay.stage.does("mai-2.5", says(300, "5000"));
+        app.line(text, lang, "").await;
+        app.pass(2_000).await;
+        assert_eq!(relay.stage.asked().last().expect("an engine").names, told, "{lang}: {text}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_names_of_the_call_reach_the_engine() {
     let relay = relay();
     relay
         .stage
@@ -317,10 +388,7 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
     app.send(&message).await;
     app.line("Has Faisal seen it?", "en", "").await;
     app.pass(2_000).await;
-    assert_eq!(
-        relay.stage.asked()[1].names,
-        ["Faisal", "Noor Trading", "فيصل"]
-    );
+    assert_eq!(relay.stage.asked()[1].names, ["Faisal", "Noor Trading"]);
 
     // The person's file is taken away, and the names may be from it: what an engine makes with them now is not wanted any
     // more, and the next line is heard without them.

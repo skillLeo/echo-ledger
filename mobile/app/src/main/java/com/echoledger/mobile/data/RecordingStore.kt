@@ -1,6 +1,9 @@
 package com.echoledger.mobile.data
 
 import android.content.Context
+import com.echoledger.mobile.calls.Decisions
+import com.echoledger.mobile.calls.SkippedCalls
+import com.echoledger.mobile.madad.call.LastLines
 import com.echoledger.mobile.recording.RecordingShots
 import com.echoledger.mobile.recording.UnfinishedRecordings
 import java.io.File
@@ -113,7 +116,12 @@ data class LocalRecording(
      * asked (`full_device_days`). It is never deleted for it, and goes again once the storage has room.
      */
     val storageHeldAt: Long? = null,
-    val storageHeldDays: Int? = null
+    val storageHeldDays: Int? = null,
+    /**
+     * Whose file our user picked for the call while it ran (madad). Right before each try to send it the phone looks who else
+     * can see that file ([com.echoledger.mobile.net.PickedFile]). Null: nobody's, or it was filed by hand since.
+     */
+    val pickedFile: String? = null
 )
 
 /**
@@ -125,6 +133,9 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
     private val dir = File(context.noBackupFilesDir, "recordings").apply { mkdirs() }
 
     private val app: Context = context.applicationContext ?: context
+
+    /** What stood on the screen of its calls, until that is on the server too: it goes with a recording, however that goes. */
+    internal val lines = LastLines(File(context.noBackupFilesDir, "last-lines"), cipher)
 
     private val _changes = MutableStateFlow(0L)
 
@@ -163,6 +174,7 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
             UnfinishedRecordings.settle(metaFile(meta.id))
             if (get(meta.id) == null) throw java.io.IOException("the recording could not be listed")
         }
+        linesFollow(stored)
         plain.delete()
         return stored
     }
@@ -232,7 +244,12 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
 
     /** Reads, changes and saves one recording as one step against [deleteIf] (since v1.8.1). */
     fun update(id: String, transform: (LocalRecording) -> LocalRecording): LocalRecording? =
-        synchronized(this) { get(id)?.let(transform)?.also(::save) }
+        synchronized(this) { get(id)?.let(transform)?.also(::save)?.also(::linesFollow) }
+
+    /** A recording that is on its way out, skipped or kept as audio only needs no lines, whatever Undo brings back. */
+    private fun linesFollow(meta: LocalRecording) {
+        if (meta.transcribe == false || meta.state == Decisions.DISCARDING || meta.state == SkippedCalls.STATE) lines.forget(meta.id)
+    }
 
     /**
      * Deletes the recording only while [still] holds, in the same step as the check (since v1.8.1): an [update] made
@@ -253,6 +270,7 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
         metaFile(id).delete()
         if (!uploaded) {
             RecordingShots.forget(app, id)
+            lines.forget(id)
             // Its call may still have results on their way.
             com.echoledger.mobile.recording.RecordingService.deleted(id)
         }

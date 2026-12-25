@@ -238,9 +238,8 @@ impl Restacks {
 
     /// Does every ask not done yet, one `restack` after another, each starting after the one before ended and covering
     /// every ask made before it started. Returns at once, false, while another caller is the runner (it sees this ask
-    /// when its restack ends). Where a panic unwinds (debug and test builds), a restack that panics is said and counted
-    /// as done, and the stack stays usable; a release build aborts on a panic (`panic = "abort"`, Cargo.toml), so there
-    /// the catch never runs. Blocks: call it off the async workers.
+    /// when its restack ends). In debug and test builds a restack that panics is said and counted as done, and
+    /// the stack stays usable; a release build ends on a panic (`crate::panics`), so there the catch never runs. Blocks: call it off the async workers.
     pub fn drain(&self, mut restack: impl FnMut()) -> bool {
         let mut ran = false;
         while self.running.compare_exchange(false, true, SeqCst, SeqCst).is_ok() {
@@ -249,7 +248,7 @@ impl Restacks {
                 if self.done.load(SeqCst) >= noted {
                     break;
                 }
-                // Only where panics unwind (debug and test builds); a release build has aborted before this.
+                // Only in debug and test builds; a release build has ended before this.
                 if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut restack)) {
                     let why = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
                     eprintln!("[echoledger] putting the floating windows in order failed: {why}");

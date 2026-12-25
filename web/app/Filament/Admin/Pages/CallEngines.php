@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Enums\SttUseCase;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\User;
@@ -28,13 +29,15 @@ use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use UnitEnum;
 
 /**
- * Admin panel → Engines for calls: each engine, judge and model that gets something of a call (Engines), with its switch, its
- * time limit and what is still missing. A row with something missing cannot be switched on; one that is on can always be
- * switched off. A switch counts with the relay's next question, within seconds.
+ * Admin panel → Engines for calls: each engine, judge and model that may check what was said in a call (Engines), with its
+ * switch, its time limit and what is still missing. A row with something missing cannot be switched on; one that is on can
+ * always be switched off. A switch counts with the relay's next question. What hears a call live is not switched here: the
+ * page only says who that is, what it gets and where it is set.
  *
  * @property-read Schema $form
  */
@@ -54,6 +57,9 @@ class CallEngines extends Page
     /** What is missing at the company, for all its rows together; the other parts are named at each row. */
     private const COMPANY_PARTS = ['allowed', 'opted_out', 'key'];
 
+    /** The page every company has to stand on before it gets anything. */
+    private const PRIVACY_PAGE = 'views/legal/privacy.blade.php';
+
     /** What this page itself fills in. */
     private const OWN_PARTS = ['timeout_ms', 'on'];
 
@@ -68,8 +74,6 @@ class CallEngines extends Page
     protected static ?string $title = 'Engines for calls';
 
     protected static ?string $slug = 'engines-for-calls';
-
-    protected ?string $subheading = 'What may get something of a call. A switch counts within seconds, for running calls too.';
 
     /** @var array<string, mixed>|null */
     public ?array $data = [];
@@ -90,6 +94,13 @@ class CallEngines extends Page
         return config('madad.open') === true && $user instanceof User && $user->is_super_admin;
     }
 
+    /** How a switch counts; or, while the list of closed companies cannot be trusted, that nothing is open. */
+    public function getSubheading(): string
+    {
+        return self::closedListFault()
+            ?? 'The engines, judges and models that may check a call. One that is switched off is gone from running calls within a minute. One that is switched on is there for new calls; a running call may get it later, or not at all.';
+    }
+
     public function mount(Engines $engines): void
     {
         $this->fillForm($engines);
@@ -105,7 +116,7 @@ class CallEngines extends Page
                 continue;
             }
             $sections[] = Section::make($name)->schema([
-                ...self::points(fn (Engines $engines): array => self::missingAt($company, $ids[0], $engines)),
+                ...self::points(fn (Engines $engines): array => self::sentences($ids[0], array_intersect($engines->missing($ids[0]), self::COMPANY_PARTS), $engines)),
                 ...($engines->asksOptOut($company) ? [$this->trainingOff($company)] : []),
                 ...array_map($this->rowOf(...), $ids),
             ]);
@@ -118,6 +129,7 @@ class CallEngines extends Page
     public function content(Schema $schema): Schema
     {
         return $schema->components([
+            self::heardLive(),
             Form::make([EmbeddedSchema::make('form')])->id('form')->livewireSubmitHandler('save')
                 ->footer([Actions::make([Action::make('save')->label('Save')->submit('save')->keyBindings(['mod+s'])])]),
         ]);
@@ -136,22 +148,34 @@ class CallEngines extends Page
                 $since[$company] = $day;
             }
         }
-        $rows = [];
+        $rows = $switchedOn = [];
         app(SettingsRepository::class)->flush();
         foreach ($this->shown['rows'] as $id => $before) {
             $typed = (array) ($state['rows'][self::key($id)] ?? []);
-            // A switch that cannot be used is not sent: it stays as it was.
-            $now = ['on' => (bool) ($typed['on'] ?? $before['on']), 'seconds' => (int) ($typed['seconds'] ?? $before['seconds'])];
+            // A switch that cannot be used is not in the state. What the browser sent for it is looked at all the same, so
+            // that it is refused with its reason.
+            $now = [
+                'on' => (bool) ($typed['on'] ?? $this->data['rows'][self::key($id)]['on'] ?? $before['on']),
+                'seconds' => (int) ($typed['seconds'] ?? $before['seconds']),
+            ];
             // Only what was changed here, over the row as it is saved now: somebody else may have changed the rest since.
             $saved = self::saved($id, $engines);
             $row = array_replace($saved, array_diff_assoc($now, $before));
-            if ($row !== $saved) {
-                $rows[$id] = $row;
+            if ($row === $saved) {
+                continue;
+            }
+            $rows[$id] = $row;
+            if ($row['on'] && ! $saved['on']) {
+                $switchedOn[] = $id;
             }
         }
-        if (($faults = self::faults($rows, $since, $engines)) !== []) {
+        if (($faults = self::faults($switchedOn, $since, $engines)) !== []) {
             foreach ($faults as $id => $fault) {
                 $this->addError('data.rows.'.self::key($id).'.on', $fault);
+                // A switch that cannot be used goes back, or it would refuse the next save too.
+                if (self::isShut($id, $engines)) {
+                    $this->data['rows'][self::key($id)]['on'] = false;
+                }
             }
             Notification::make()->title('Nothing saved')->body('Correct what is marked in red.')->danger()->send();
 
@@ -166,7 +190,7 @@ class CallEngines extends Page
         }
         foreach ($rows as $id => $row) {
             $engines->set($id, $row['on'], $row['seconds'] * 1000, $by);
-            $log[] = "{$id} ".($row['on'] ? 'on' : 'off').", {$row['seconds']} s";
+            $log[] = ($engines->row($id)['model'] ?? $id).' '.($row['on'] ? 'on' : 'off').", {$row['seconds']} s";
         }
         if ($log !== []) {
             app(AuditLog::class)->record('settings_changed', $by, null, 'Engines for calls: '.implode(' · ', $log));
@@ -176,47 +200,78 @@ class CallEngines extends Page
     }
 
     /**
-     * The rows that may not be switched on, with the reason.
+     * Those of [$ids] that may not be switched on, each with what it still needs.
      *
-     * @param  array<string, array{on: bool, seconds: int}>  $rows  only those that change
-     * @param  array<string, string|null>  $since  only what changes
+     * @param  list<string>  $ids
+     * @param  array<string, string|null>  $since  the days that change with the same save
      * @return array<string, string>
      */
-    private static function faults(array $rows, array $since, Engines $engines): array
+    private static function faults(array $ids, array $since, Engines $engines): array
     {
         $faults = [];
-        foreach ($rows as $id => $row) {
-            if (! $row['on']) {
-                continue;
-            }
-            $company = (string) ($engines->row($id)['company'] ?? '');
+        foreach ($ids as $id) {
+            $row = (array) $engines->row($id);
             $missing = array_diff($engines->missing($id), self::OWN_PARTS);
-            if (array_key_exists($company, $since)) {
-                $missing = $since[$company] === null && $engines->asksOptOut($company) ? [...$missing, 'opted_out'] : array_diff($missing, $since[$company] === null ? [] : ['opted_out']);
+            if ($row['needs_opt_out'] && array_key_exists($row['company'], $since)) {
+                $missing = [...array_diff($missing, ['opted_out']), ...($since[$row['company']] === null ? ['opted_out'] : [])];
             }
             if ($missing !== []) {
-                $faults[$id] = 'It cannot be switched on: something is still missing.';
+                $faults[$id] = 'It cannot be switched on yet. '.implode(' ', self::sentences($id, $missing, $engines));
             }
         }
 
         return $faults;
     }
 
+    /** Whether something is missing in the row [$id] that is not filled in on this page. */
+    private static function isShut(string $id, Engines $engines): bool
+    {
+        return array_diff($engines->missing($id), self::OWN_PARTS) !== [];
+    }
+
+    /** Who hears a call while it runs. That is set elsewhere, so there is no switch: only what it gets, and the way there. */
+    private static function heardLive(): Section
+    {
+        $sides = ['both' => 'both sides', 'client_only' => 'the other people'][app(SettingsRepository::class)->captionChannels()] ?? null;
+        $gets = static fn (string $when): string => $sides === null
+            ? 'Captions are off for everybody now, so no live sound of a call goes there.'
+            : "{$when} it gets the live sound of {$sides}, and the names and words it should know.";
+        $captions = app(SettingsRepository::class)->providerFor(SttUseCase::LiveCaptions);
+        $instead = implode(' or ', array_diff([self::COMPANIES['assemblyai'], self::COMPANIES['soniox']], [self::COMPANIES[$captions->value] ?? '']));
+
+        return Section::make('Heard live, not switched here')->columns(['default' => 1, 'lg' => 2])
+            ->description('They get this whatever is switched below. The Call Assistant and the transcripts have settings of their own too.')
+            ->schema([
+                Fieldset::make('Live captions: '.(self::COMPANIES[$captions->value] ?? $captions->getLabel()))->columns(1)->schema([
+                    Text::make($gets('While captions run').($sides === null ? '' : " When it cannot take a call, {$instead} can get the sound in its place.")),
+                    Text::make('Set in Settings › Captions.'),
+                    Actions::make([Action::make('openCaptions')->label('Open Settings')->color('gray')->url(fn (): string => Settings::getUrl(panel: 'admin'))]),
+                ]),
+                Fieldset::make('Translated calls: '.self::COMPANIES['soniox'])->columns(1)->schema([
+                    Text::make($gets('While a call is translated')),
+                    Text::make('Set in Interface flags, "Madad: translated captions in calls" and "Madad: the new call window". Which plans have it is set in Plans.'),
+                    Actions::make([Action::make('openFlags')->label('Open Interface flags')->color('gray')->url(fn (): string => InterfaceFlagsPage::getUrl(panel: 'admin'))]),
+                ]),
+            ]);
+    }
+
     private function rowOf(string $id): Fieldset
     {
         $row = (array) app(Engines::class)->row($id);
         $key = self::key($id);
-        $isShut = fn (Engines $engines): bool => array_diff($engines->missing($id), self::OWN_PARTS) !== [];
 
         return Fieldset::make((string) $row['model'])->columns(2)->schema([
             Toggle::make("rows.{$key}.on")->label('On')
                 // Off and with something missing: it cannot be switched on. One that is on can always be switched off.
-                ->disabled(fn (Engines $engines): bool => ! ($this->shown['rows'][$id]['on'] ?? false) && $isShut($engines))
+                ->disabled(fn (Engines $engines): bool => ! ($this->shown['rows'][$id]['on'] ?? false) && self::isShut($id, $engines))
                 ->helperText(self::KINDS[(string) $row['kind']] ?? null),
             TextInput::make("rows.{$key}.seconds")->label('Time limit')->suffix('seconds')->integer()->required()
                 ->minValue(Engines::MIN_SECONDS)->maxValue(Engines::MAX_SECONDS)
                 ->helperText('Slower answers are not used.'),
-            ...self::points(fn (Engines $engines): array => self::missingIn($id, $engines)),
+            // The theme greys every text; this one has to be seen.
+            Text::make('On, but shut: no check goes there while something is missing.')->extraAttributes(['style' => 'color: var(--text)'])->columnSpanFull()
+                ->visible(fn (Engines $engines): bool => ($engines->row($id)['on'] ?? false) && self::isShut($id, $engines)),
+            ...self::points(fn (Engines $engines): array => self::sentences($id, array_diff($engines->missing($id), self::COMPANY_PARTS, self::OWN_PARTS), $engines)),
             Text::make(fn (Engines $engines): string => self::changed($engines->row($id) ?? []))
                 ->visible(fn (Engines $engines): bool => ($engines->row($id)['at'] ?? null) !== null)->columnSpanFull(),
         ]);
@@ -226,7 +281,7 @@ class CallEngines extends Page
     {
         return DatePicker::make("since.{$company}")->label('Training is switched off in our account since')
             ->native()->maxDate(today())
-            ->helperText('Look in the account first. Empty: not confirmed, and nothing of a call goes there.');
+            ->helperText('Look in the account first. Empty: not confirmed, and no clip for a check goes there.');
     }
 
     /**
@@ -247,35 +302,79 @@ class CallEngines extends Page
         ];
     }
 
-    /** @return list<string> what is missing at [$company], for all its rows; [$id] is one of them */
-    private static function missingAt(string $company, string $id, Engines $engines): array
+    /**
+     * What each of [$parts] of the row [$id] still needs, in plain words.
+     *
+     * @param  array<int, string>  $parts  of Engines::PARTS
+     * @return list<string>
+     */
+    private static function sentences(string $id, array $parts, Engines $engines): array
     {
-        $points = [];
-        foreach (array_intersect(self::COMPANY_PARTS, $engines->missing($id)) as $part) {
-            array_push($points, ...match ($part) {
-                'allowed' => Engines::toDo($company) ?: ['This company may not get anything of a call for now.'],
-                'opted_out' => ['Somebody has to confirm below that training is switched off in our account.'],
-                default => [EngineKeys::places($company) === [] ? 'It has no key of its own for calls (Keys for calls).' : 'It has no key of its own for calls, or no region (Keys for calls).'],
-            });
-        }
+        $row = (array) $engines->row($id);
+        $company = (string) ($row['company'] ?? '');
 
-        return $points;
+        return array_merge(...array_values(array_map(fn (string $part): array => match ($part) {
+            'allowed' => self::notAllowed($company),
+            'opted_out' => ['Somebody has to confirm that training is switched off in our account.'],
+            'key' => self::keyNeeds($company),
+            'driver' => [match (true) {
+                ! $row['built'] => 'It is not built yet.',
+                $row['needs'] !== [] => 'It still needs: '.implode(', ', $row['needs']).'.',
+                default => 'It names no model.',
+            }],
+            'price' => ['Its price is not known.'],
+            'keeps' => ['It is not known how long the company keeps what it gets.'],
+            'deletes' => ['It is not known how the company deletes what it got.'],
+            'trains' => [$row['trains'] === true ? 'The company trains on what it gets.' : 'It is not known whether the company trains on what it gets.'],
+            'privacy_page' => [self::isOnOurPage($company) ? 'Our privacy page names it, but does not say yet all that it has to say.' : 'Our privacy page does not name it.'],
+            default => ['It is not in the list of engines.'],
+        }, $parts)));
     }
 
-    /** @return list<string> what is missing in the row [$id] itself */
-    private static function missingIn(string $id, Engines $engines): array
+    /** @return list<string> what must be done before [$company] may get anything for a check */
+    private static function notAllowed(string $company): array
     {
-        $trains = $engines->row($id)['trains'] ?? null;
+        $toDo = Engines::toDo($company);
 
-        return array_values(array_map(fn (string $part): string => match ($part) {
-            'driver' => 'It is not built yet.',
-            'price' => 'Its price is not known.',
-            'keeps' => 'It is not known how long the company keeps what it gets.',
-            'deletes' => 'It is not known how the company deletes what it got.',
-            'trains' => $trains === true ? 'The company trains on what it gets.' : 'It is not known whether the company trains on what it gets.',
-            'privacy_page' => 'Our privacy page does not name it.',
-            default => 'It is not in the list of engines.',
-        }, array_diff($engines->missing($id), self::COMPANY_PARTS, self::OWN_PARTS)));
+        return match (true) {
+            app(EngineKeys::class)->mayBeUsed($company) => $toDo,
+            self::closedListFault() !== null => [...$toDo, 'Shut like all others until the list of closed companies is right (top of this page).'],
+            default => $toDo ?: ['It is on the list of closed companies (config/madad.php).'],
+        };
+    }
+
+    /** What is wrong with the list of closed companies itself, which shuts every engine; null when it can be trusted. */
+    private static function closedListFault(): ?string
+    {
+        if (! is_array(config('madad.MA-04d.engines_not_allowed'))) {
+            return 'Every engine is shut: the list of closed companies is missing in config/madad.php.';
+        }
+        $unknown = app(EngineKeys::class)->unknownNames();
+
+        return $unknown === [] ? null
+            : 'Every engine is shut: the list of closed companies names "'.implode('", "', $unknown).'", and no company here has that name. Correct it in config/madad.php.';
+    }
+
+    /** @return list<string> what is missing at the key of [$company] */
+    private static function keyNeeds(string $company): array
+    {
+        $keys = app(EngineKeys::class);
+        $key = $keys->key($company);
+        $noRegion = EngineKeys::places($company) !== [] && $keys->place($company) === null;
+        if ($key === null) {
+            return [$noRegion ? 'It has no key of its own for calls, and no region (Keys for calls).' : 'It has no key of its own for calls (Keys for calls).'];
+        }
+
+        return [
+            ...($keys->isTranscriptsKey($company, $key) ? ['Its key for calls is one the server uses for something else too. It needs one of its own (Keys for calls).'] : []),
+            ...($noRegion ? ['Its key for calls has no region (Keys for calls).'] : []),
+        ];
+    }
+
+    /** Whether our privacy page has [$company] in its table of who gets what, whatever it says there. */
+    private static function isOnOurPage(string $company): bool
+    {
+        return str_contains((string) file_get_contents(resource_path(self::PRIVACY_PAGE)), '<td>'.Str::before(self::COMPANIES[$company] ?? '?', ' ('));
     }
 
     /** @param  array<string, mixed>  $row */

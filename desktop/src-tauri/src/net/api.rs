@@ -1230,6 +1230,12 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `POST /api/madad/topics/{topic}/answer`: which of two values is the deal, or later.
+    pub async fn answer_topic(&self, topic: &str, answer: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("madad/topics/{topic}/answer"))))?.json(answer).send().await?;
+        Self::parse(resp).await
+    }
+
     /// `GET /api/madad/projects/{project}/before` (MM-05): what a file knows, for the page before a call.
     pub async fn file_before(&self, file: &str) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.get(self.url(&format!("madad/projects/{file}/before"))))?.send().await?;
@@ -1352,6 +1358,12 @@ impl ApiClient {
     /// Open session (since v1.1): `POST /api/sessions` without `artifacts`; status `recording`, no upload slots.
     pub async fn open_session(&self, req: &OpenSessionRequest) -> AppResult<CreateSessionResponse> {
         let resp = self.authed(self.http.post(self.url("sessions")))?.json(req).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/sessions` with `keep: "nothing"` (`read_only::server`): a call the server keeps nothing of but its minutes.
+    pub async fn open_read_only(&self, request: &serde_json::Value) -> AppResult<crate::read_only::server::Opened> {
+        let resp = self.authed(self.http.post(self.url("sessions")))?.json(request).send().await?;
         Self::parse(resp).await
     }
 

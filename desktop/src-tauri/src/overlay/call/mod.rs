@@ -277,14 +277,14 @@ pub fn stands() -> bool {
 }
 
 /// Whether the captions of a call stand in this window, so the captions window has nothing of its own to show. Not where the
-/// page could not be drawn, and not for a call from before the switch went on: this window leaves that one alone.
+/// page could not be drawn or the person does not want the window for this call and has not opened it, and not for a call from before the switch went on: this window leaves that one alone.
 pub fn has_captions() -> bool {
     let inner = inner();
     draws_captions(inner.on, inner.fresh, inner.call.shows)
 }
 
 fn draws_captions(on: bool, fresh: bool, shows: Shows) -> bool {
-    on && !fresh && shows != Shows::Bar(state::Why::Failed)
+    on && !fresh && !matches!(shows, Shows::Bar(state::Why::Failed | state::Why::NotWanted))
 }
 
 /// Where a call's captions stand now, looked at with everything else that changes here: this window may give up, close for
@@ -392,6 +392,10 @@ async fn follow(app: AppHandle) {
         let _ = tauri::async_runtime::spawn_blocking(move || {
             look_at_page(&app);
             carry_out(&app);
+            // Nobody reads a call whose window is gone.
+            if !stands() {
+                crate::read_only::app::window_gone(&app);
+            }
             place_captions(&app);
             keep_place(&app);
             if look {
@@ -1324,7 +1328,9 @@ mod tests {
         assert!(hear(&call(100), || true), "the next call starts");
         // Somebody signs in while a call is recorded: its window stays.
         sign_in_ends();
-        assert_eq!((inner().call.recording, inner().call.shows), (Recording::On, Shows::Window));
+        // Looked at once: a second look in the same statement would wait for the first one for ever.
+        let now = inner().call;
+        assert_eq!((now.recording, now.shows), (Recording::On, Shows::Window));
         note(Event::Recording(Recording::Off));
         assert!(!stands(), "and goes as that call ends");
         let madad = include_str!("../../madad/mod.rs");
@@ -1332,7 +1338,7 @@ mod tests {
         assert!(ends[..ends.find("\n}\n").unwrap()].contains("crate::overlay::call::sign_in_ends();"));
         // "Never" in Settings: the next account's call has the small bar at once. It is asked as a call starts, not every second.
         assert!(hear(&call(100), || false), "the next account's own call");
-        assert_eq!(inner().call.shows, Shows::Bar(Why::Closed));
+        assert_eq!(inner().call.shows, Shows::Bar(Why::NotWanted));
         assert!(!hear(&call(1_100), || unreachable!()) && stands());
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
@@ -1379,7 +1385,9 @@ mod tests {
             assert!(!draws(false, false, shows), "{shows:?}: the switch is off");
             assert!(!draws(true, true, shows), "{shows:?}: a call from before the switch");
         }
-        assert!(!draws(true, false, Shows::Bar(Why::Failed)), "nobody else shows them then");
+        for why in [Why::Failed, Why::NotWanted] {
+            assert!(!draws(true, false, Shows::Bar(why)), "{why:?}: nobody else shows them then");
+        }
     }
 
     /// A call window that gives up, or whose switch goes off, in the middle of a call: the captions run on and are paid for.
@@ -1403,6 +1411,9 @@ mod tests {
         assert_eq!(told(&[(true, true, open), (true, true, closed), (true, true, open)]), [false], "closed by hand: no second window");
         assert_eq!(told(&[(false, true, open), (false, true, failed), (false, false, gone)]), [false; 0], "captions off: nothing comes");
         assert_eq!(told(&[(false, true, open), (true, true, failed)]), [true], "turned on as it gave up");
+        // "Never" in Settings: the captions window as without this one, until the person opens this one.
+        let quiet = Shows::Bar(Why::NotWanted);
+        assert_eq!(told(&[(true, true, quiet), (true, true, quiet), (true, true, open), (true, true, closed)]), [true, false], "quiet, opened, closed");
         // The one task looks at it after each change.
         let code = include_str!("mod.rs");
         let follow = &code[code.find("async fn follow(").unwrap()..];
@@ -1460,7 +1471,8 @@ mod tests {
         for (file, code) in [("mod.rs", include_str!("mod.rs")), ("state.rs", include_str!("state.rs")), ("place.rs", include_str!("place.rs")), ("crash.rs", include_str!("crash.rs")), ("mac.rs", include_str!("mac.rs"))] {
             let run = code.split("#[cfg(test)]").next().unwrap();
             for never in ["actions::", ".capture", "stop_recording", "pause_recording", ".hide()", ".show()", ".set_focus()", "makeKey"] {
-                let called = run.lines().filter(|line| !line.trim_start().starts_with("//")).any(|line| line.contains(never));
+                // What runs may be read, and nothing else be done with it.
+                let called = run.lines().filter(|line| !line.trim_start().starts_with("//")).any(|line| line.replace(".capture.info()", "").contains(never));
                 assert!(!called, "{file} has {never}");
             }
         }

@@ -1361,8 +1361,10 @@ it passes on.
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
     `data.made_from` is what the app shows.
-  - `of: "translation"`: `data` is `{"text": "…"}`, the line in the language that the job asked for. `text` is that of the job here,
-    and not the line's `heard`.
+  - `of: "translation"`: `data` is `{"text": "…", "again": false}`, the line in the language that the job asked for. `text` is that of
+    the job here, and not the line's `heard`. `again` is always there and is the one of the job: `true` for the answer of the second
+    try. After a break the first job goes out twice, and its two answers are one opinion: only an answer with `again: true` is a
+    second engine's.
   - `of: "card"`, without `line_id` and `text`: a card of the checks, `{"made_from": [{"line_id", "text"}], "item": {…}}`
     (`FromChecks` in services/madad-record/src/input.rs). `made_from` names every line it stands on, with the exact words the
     app showed; when one of them says something else by now, the app drops the card. With an `id` the app has already it is the
@@ -1468,7 +1470,7 @@ the number for lost. A message without a number, as a job, never goes to a page.
 | One side | 25 KB a second, 50 KB at once | the checks pause 10 s, the call's sound goes |
 | One connection | 75 KB a second, 300 KB at once | it is read slower |
 | Sound held for one call | 4 MB | the checks pause |
-| Lines the checks look back at, for one call | 15 MB, 2,600 bytes and more for each: about five hours of talk | the oldest go, with their cards (`line_gone`) |
+| Lines the checks look back at, for one call | 15 MB, 3,000 bytes and more for each: about four hours of talk | the oldest go, with their cards (`line_gone`) |
 | Sound and lines held for all calls | 530 MB, enough for every call that has a place | with less than a tenth free, a call that has more than 1 MB of lines forgets its oldest. With nothing free, the checks of the call that comes last pause, until there is room again |
 | Sound kept | 90 s of each side | the older goes |
 | Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |

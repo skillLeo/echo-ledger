@@ -128,6 +128,8 @@ pub struct Shown {
     pub text: String,
     /// Whose words these are.
     pub from: Ear,
+    /// A fact is written in another way than the ear wrote it: a name as the user's list has it, a coin in its usual form, a "not" that
+    /// stood in one word with its neighbour.
     #[serde(default, skip_serializing_if = "no")]
     pub names: bool,
     #[serde(default, skip_serializing_if = "no")]

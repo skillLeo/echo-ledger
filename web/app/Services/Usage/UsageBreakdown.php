@@ -44,6 +44,8 @@ final class UsageBreakdown
         'client_fixes' => 'Suggested fixes',
         'client_file' => 'Reading files',
         'client_call_facts' => 'Facts from calls',
+        'client_paper_facts' => 'Facts from files',
+        'client_call_sentences' => 'Sentences before a call',
         'live_captions' => 'Live captions',
         'dictation' => 'Dictation',
         'final_transcript' => 'Final transcripts',

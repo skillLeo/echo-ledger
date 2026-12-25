@@ -28,8 +28,9 @@ const CLOSING_MS = 2000;
 export async function inTime(messages, speed, write, signal) {
   const start = performance.now();
   for (const message of messages) {
-    const early = start + (message.at - messages[0].at) / speed - performance.now();
-    if (early > 0) await wait(early, undefined, { signal });
+    const early = () => start + (message.at - messages[0].at) / speed - performance.now();
+    // A timer counts whole milliseconds and can end a little before its time, so the clock is asked again behind it.
+    while (early() > 0) await wait(Math.ceil(early()), undefined, { signal });
     signal?.throwIfAborted();
     await write(message);
   }

@@ -11,7 +11,12 @@ use desktop_lib::audio::types::{AudioChunk, Channel};
 use desktop_lib::audio::writer::read_mono_i16;
 use desktop_lib::audio::{RecorderLink, pause_marker, recorder_loop, resume_marker};
 use desktop_lib::stt::handover::Timeline;
+use desktop_lib::stt::captions::CaptionEvent;
+use desktop_lib::stt::heard::{Became, Ears};
 use desktop_lib::stt::kept::Kept;
+use desktop_lib::stt::seam::Treat;
+use madad_record::Input;
+use madad_record::record::Sound;
 use tokio::sync::mpsc::{Receiver, UnboundedReceiver, unbounded_channel};
 
 const SIDES: [Channel; 2] = [Channel::Mic, Channel::System];
@@ -143,5 +148,61 @@ async fn the_words_stand_right_when_the_recorder_begins_later_than_it_was_asked(
             let stands_at = from_ms + (first / SAMPLES_PER_MS) as u64;
             assert!(stands_at.abs_diff(said_at_ms) <= 1, "{side:?}, run first: {run_is_first}: at {stands_at} ms, from {from_ms} ms on");
         }
+    }
+}
+
+/// From the recorder to the finished line: good, too quiet and clipped sound, a piece the device never sent, a pause of the
+/// recording in the middle of a word, and a side that is muted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_line_says_how_the_recorder_heard_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let recorder = Recorder::create(dir.path(), false).unwrap();
+    let (to, chunks) = channel();
+    let link = RecorderLink::default();
+    let ears = Arc::new(Ears::default());
+    let (mut told, recording) = (ears.listen(), ears.start("call", false));
+    let kept = Arc::new(Kept::new("call", 0).measured_by(recording.sounds().clone()));
+    let mut runs = Vec::new();
+    for side in SIDES {
+        // The other side is measured too while captions do not listen: a line may have begun before.
+        link.live.lock().unwrap()[side.index()] = Some(kept.sink(side, kept.feed(side, move || side == Channel::Mic)));
+        let (run, words) = unbounded_channel();
+        kept.hand(side, run);
+        runs.push(words);
+    }
+    say(&to, 0, 2_000, [Some(0.2), None]);
+    say(&to, 2_000, 4_000, [Some(0.008), Some(0.2)]);
+    say(&to, 4_000, 6_000, [Some(1.0), Some(0.2)]);
+    // 300 ms of the microphone never come.
+    say(&to, 6_000, 7_000, [Some(0.2), Some(0.2)]);
+    say(&to, 7_000, 7_300, [None, Some(0.2)]);
+    say(&to, 7_300, 9_000, [Some(0.2), Some(0.2)]);
+    to.send(pause_marker()).unwrap();
+    say(&to, 9_000, 12_000, [Some(PAUSED), Some(PAUSED)]);
+    to.send(resume_marker()).unwrap();
+    say(&to, 30_000, 31_000, [Some(0.2), Some(0.2)]);
+    drop(to);
+    std::thread::spawn(move || recorder_loop(recorder, chunks, &link).unwrap()).join().unwrap();
+    for words in &mut runs {
+        assert_eq!(heard(words, 160_000).await.len(), 160_000, "10 s");
+    }
+
+    let lines = [
+        (Channel::Mic, 200, 1_900, Some(Sound::Normal)),
+        (Channel::Mic, 2_100, 3_900, Some(Sound::Quiet)),
+        (Channel::Mic, 4_100, 5_900, Some(Sound::Clipped)),
+        (Channel::Mic, 6_200, 8_000, Some(Sound::Gaps)),
+        (Channel::Mic, 8_200, 9_800, Some(Sound::Normal)), // the pause was at 9,000
+        (Channel::Mic, 10_500, 11_500, None),
+        (Channel::System, 200, 1_500, Some(Sound::Gaps)), // muted
+        (Channel::System, 6_200, 8_000, Some(Sound::Normal)),
+    ];
+    for (n, (side, start_ms, end_ms, sound)) in lines.into_iter().enumerate() {
+        let ear = recording.ear(side, n as u64);
+        let line = CaptionEvent::Final { speaker: side.speaker().into(), channel: side.index() as u8 + 1, text: "We can pay".into(), start_ms, end_ms };
+        let part = ear.part(Some(&line), end_ms).unwrap();
+        ear.became(part, &Treat::Whole, &Became::default(), false, Instant::now());
+        let Some(Input::End(end)) = std::iter::from_fn(|| told.try_recv().ok()).map(|told| told.input).find(|input| matches!(input, Input::End(_))) else { panic!("no line") };
+        assert_eq!((end.start_ms, end.end_ms, end.sound), (start_ms, end_ms, sound), "{side:?}");
     }
 }

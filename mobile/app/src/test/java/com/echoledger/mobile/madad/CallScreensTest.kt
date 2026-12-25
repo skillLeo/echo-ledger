@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -63,6 +64,7 @@ class CallScreensTest {
             resume = tap("resume"),
             stop = tap("stop"),
             openAndCall = tap("open"),
+            sendCard = tap("send card"),
             hear = if (full) ({ taps += "hear" }) else null
         )
     }
@@ -289,14 +291,58 @@ class CallScreensTest {
     }
 
     @Test
+    fun `under a warning the sentence to say and its meaning are seen without a scroll`() {
+        show(SavedCall.at("ur", SavedCall.PRICE))
+        for (code in listOf("ur", "ar", "en")) {
+            language = code
+            now = SavedCall.at(code, SavedCall.PRICE)
+            compose.waitForIdle()
+            val bar = box(words("bar.7")).top
+            for (text in listOf(now.say!!.text!!, now.say!!.meaning!!.text)) {
+                val ends = compose.onAllNodes(reads(text)).onFirst().getUnclippedBoundsInRoot().bottom.value
+                assertTrue("$code: it ends at $ends, the bar begins at $bar", ends <= bar)
+            }
+            // The newest line stays on the screen with them.
+            val line = compose.onAllNodes(reads(now.lines.last().line.shown.text)).onFirst().getUnclippedBoundsInRoot()
+            assertTrue("$code: the newest line begins at ${line.top}", line.top.value >= box(words("phone.onlyYou")).bottom)
+        }
+    }
+
+    @Test
+    fun `a warning is answered once, wrong or not important, and only a warning`() {
+        show(SavedCall.at("ur", SavedCall.PRICE))
+        val card = now.card!!
+        assertTrue("amber or red", card.level == "amber" || card.level == "red")
+        tap(words("card.wrong"))
+        tap(words("card.wrong"))
+        tap(hasContentDescription(words("L.notImp")))
+        assertEquals(listOf(CallCommand.wrong(card.id)), sent)
+        val message = """{"v":1,"command":"card.wrong","command_id":"k-1","call":"c_1","data":{"card_id":"${card.id}"}}"""
+        assertEquals(message, sent.single().message("c_1", "k-1"))
+
+        now = now.copy(card = card.copy(id = "the-next"))
+        compose.waitForIdle()
+        tap(hasContentDescription(words("L.notImp")))
+        assertEquals("the next warning can be answered again", CallCommand.notImportant("the-next"), sent.last())
+
+        for (level in listOf("green", "teal")) {
+            now = now.copy(card = card.copy(id = level, level = level))
+            compose.waitForIdle()
+            assertFalse("$level is no warning", has(words("card.wrong")))
+            tap(hasContentDescription(words("phone.closeCard")))
+            assertEquals(CallCommand.closeCard(level), sent.last())
+        }
+    }
+
+    @Test
     fun `the buttons of a card, a sentence and the level say what they do`() {
         show(SavedCall.at("ur", SavedCall.PRICE))
         val card = now.card!!
         val say = now.say!!
         assertTrue("the sentence in their language and its meaning", has("ديسمبر") && has("دسمبر"))
         tap(words("L.another"))
-        tap(hasContentDescription(words("phone.closeCard")))
-        assertEquals(listOf(CallCommand.another(say.id), CallCommand.closeCard(card.id)), sent)
+        tap(hasContentDescription(words("L.notImp")))
+        assertEquals(listOf(CallCommand.another(say.id), CallCommand.notImportant(card.id)), sent)
         tap(words("L.hear"))
         assertEquals(listOf("hear"), taps)
 
@@ -307,7 +353,45 @@ class CallScreensTest {
         tap(words("level.everyLine"))
         tap(words("bar.7"))
         tap(words("L.whatT"))
-        assertEquals(listOf(CallCommand.level("every_line"), CallCommand.READ_BACK, CallCommand.ask(words("L.whatT"))), sent)
+        assertEquals(listOf(CallCommand.level("every_line"), CallCommand.READ_BACK, CallCommand.ASK), sent)
+        val question = """{"v":1,"command":"say.ask","command_id":"k-1","call":"c_1","data":{"text":""}}"""
+        assertEquals("any good answer to their newest line", question, CallCommand.ASK.message("c_1", "k-1"))
+    }
+
+    /** The relay writes every new sentence, and only the recording that still runs can be stopped or marked. */
+    @Test
+    fun `no button stands there that nobody would answer`() {
+        show(SavedCall.at("ur", SavedCall.PRICE))
+        val asked = now.copy(card = null, say = null)
+        val running = now.state!!
+        fun stands(state: CallState, call: CallNow = asked) {
+            now = call.copy(state = state)
+            compose.waitForIdle()
+        }
+        val sentence = now
+        for (state in listOf(running.copy(sentences = "off"), running.copy(checks = "off"), running.copy(checks = "paused"))) {
+            stands(state)
+            assertTrue("$state", !has(words("L.whatT")) && has(words("bar.6")) && has(words("level.whenNeeded")))
+            stands(state, sentence)
+            assertTrue("the sentence itself stays", has("ديسمبر") && !has(words("L.another")))
+        }
+        stands(running, asked.copy(lines = emptyList()))
+        assertFalse("nobody said anything yet", has(words("L.whatT")))
+        for (over in listOf("after", "ended")) {
+            stands(running.copy(state = over))
+            for (word in listOf(
+                "L.whatT",
+                "bar.6",
+                "level.whenNeeded",
+                "bar.8",
+                "bar.9",
+                "bar.7"
+            )) {
+                assertFalse("$over: $word", has(words(word)))
+            }
+        }
+        stands(running)
+        assertTrue(listOf("L.whatT", "bar.6", "level.whenNeeded", "bar.8", "bar.9", "bar.7").all { has(words(it)) })
     }
 
     /** The words for suggested answers that are used up, with or without the second sentence. */
@@ -426,95 +510,6 @@ class CallScreensTest {
         assertTrue("each in its own place", has(words("strip.checksUsedUp")) && has(usedUp(goesOn = false)))
     }
 
-    /** The words for suggested answers that are used up, with or without the second sentence. */
-    private fun usedUp(goesOn: Boolean = true) = words("strip.usedUp") + if (goesOn) " " + words("strip.goOn") else ""
-
-    @Test
-    fun `suggested answers that are used up are said in the place of their button, and no line above moves`() {
-        val used = live.copy(sentences = "off", sentencesWhy = "used_up")
-        val lines = listOf(StoredLine(line("them-1", "clear")))
-        show(CallNow(live, lines = lines))
-        for (reads in listOf("ur", "ar", "en")) {
-            language = reads
-            now = CallNow(live, lines = lines)
-            compose.waitForIdle()
-            val (ask, mark, price) = listOf(words("L.whatT"), words("bar.6"), "السعر").map { box(it) }
-            assertFalse(reads, has(words("strip.usedUp")))
-
-            now = CallNow(used, lines = lines)
-            compose.waitForIdle()
-            assertTrue(reads, has(usedUp()))
-            assertFalse("$reads: nobody is asked any more", has(words("L.whatT")))
-            assertEquals("$reads: the line stays", price, box("السعر"))
-            assertEquals("$reads: the mark stays in its row", mark.center.y, box(words("bar.6")).center.y, 1f)
-            assertEquals("$reads: in the button's row", ask.center.y, box(usedUp()).center.y, 1f)
-        }
-        tap(words("bar.6"))
-        assertEquals("mark works as before", listOf("mark"), taps)
-        assertEquals(emptyList<CallCommand>(), sent)
-    }
-
-    @Test
-    fun `that captions and checks go on is said only while they do, and nothing of it after the call`() {
-        val used = live.copy(sentences = "off", sentencesWhy = "used_up")
-        show(CallNow(used))
-        assertTrue(has(usedUp()))
-        val stopped = listOf(
-            used.copy(checks = "paused"),
-            used.copy(checks = "off"),
-            used.copy(captions = "off"),
-            used.copy(state = "paused")
-        )
-        for (state in stopped) {
-            now = CallNow(state)
-            compose.waitForIdle()
-            assertTrue("$state", has(usedUp(goesOn = false)) && !has(words("strip.goOn")))
-        }
-        now = CallNow(live.copy(sentences = "off"))
-        compose.waitForIdle()
-        assertFalse("nobody can write one for now: that is not used up", has(words("strip.usedUp")))
-        assertFalse("and a button with nothing behind it is not drawn", has(words("L.whatT")))
-        for (state in listOf("before", "after", "ended")) {
-            now = CallNow(used.copy(state = state))
-            compose.waitForIdle()
-            assertFalse(state, has(words("strip.usedUp")))
-        }
-        now = CallNow(live)
-        compose.waitForIdle()
-        assertTrue("the next call has its button", has(words("L.whatT")))
-    }
-
-    @Test
-    fun `a sentence that stands there stays, and the button for another one says that they are used up`() {
-        val price = SavedCall.at("ur", SavedCall.PRICE)
-        show(price)
-        assertTrue(has(words("L.another")))
-        now = price.copy(state = price.state!!.copy(sentences = "off", sentencesWhy = "used_up"))
-        compose.waitForIdle()
-        assertTrue("the sentence and its meaning stay", has("ديسمبر") && has("دسمبر"))
-        assertTrue(has(words("strip.usedUp")))
-        assertFalse(has(words("L.another")))
-        now = price.copy(state = price.state.copy(sentences = "off"))
-        compose.waitForIdle()
-        assertFalse(has(words("strip.usedUp")) || has(words("L.another")))
-    }
-
-    @Test
-    fun `a screen reader says by itself only once that they are used up`() {
-        val used = live.copy(sentences = "off", sentencesWhy = "used_up")
-        fun tells(): LiveRegionMode? {
-            val place = compose.onAllNodes(reads(words("strip.usedUp"))).fetchSemanticsNodes().single()
-            return place.config.getOrNull(SemanticsProperties.LiveRegion)
-        }
-        show(CallNow(used))
-        assertEquals(LiveRegionMode.Polite, tells())
-        now = SavedCall.at("ur", SavedCall.PRICE).copy(state = used)
-        compose.waitForIdle()
-        now = CallNow(used)
-        compose.waitForIdle()
-        assertNull("back after a card: no second time", tells())
-    }
-
     @Test
     fun `reading it back can be said with a tap, and only while it is being read`() {
         show(SavedCall.at("ur", SavedCall.READ_BACK))
@@ -595,7 +590,10 @@ class CallScreensTest {
         assertTrue("the words are in sight again", has("آج قیمت"))
         assertTrue("and the card is still there", has(words("card.agreed")) && has(words("phone.sendCard")))
         tap(words("phone.sendCard"))
-        assertEquals(listOf(CallCommand.SEND_CARD), sent)
+        assertEquals(listOf("send card"), taps)
+        actions = actions(full = false)
+        compose.waitForIdle()
+        assertFalse("with nobody to open it there is no button", has(words("phone.sendCard")))
     }
 
     /** An item keeps its old deal beside a new offer. */
@@ -670,6 +668,17 @@ class CallScreensTest {
         now = CallNow(ready.copy(captions = "reconnecting"))
         compose.waitForIdle()
         assertTrue(has(words("window.crashed")))
+    }
+
+    @Test
+    fun `nothing can be paused or ended before a call and after it`() {
+        show(CallNow(live))
+        for (key in listOf("bar.8", "bar.9")) assertTrue(key, has(words(key)))
+        for (state in listOf(null, live.copy(state = "ended"), live.copy(state = "after"))) {
+            now = CallNow(state)
+            compose.waitForIdle()
+            for (key in listOf("bar.8", "bar.9", "bar.11")) assertFalse("$key, ${state?.state}", has(words(key)))
+        }
     }
 
     @Test

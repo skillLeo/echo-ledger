@@ -49,6 +49,29 @@ fn fifty_of_fifty_clips_start_and_end_in_their_place() {
     assert!(worst > 0.9, "{worst}");
 }
 
+/// Every clip has a decoder of its own, which has not heard what came before. The packets it may run in on must be enough for
+/// it to say from the first sample on what a decoder says that heard a second and a half more.
+#[test]
+fn a_clip_begins_as_if_its_decoder_had_heard_everything() {
+    let ring = one_side(Side::Them, OPUS, &voice(9, 80_000));
+    let (mut worst, mut place) = (0.0f64, 0);
+    for from in (2_000..79_000).step_by(70) {
+        let clip = ring.cut(Side::Them, from, from + 200, 0, 0).unwrap();
+        let longer = ring.cut(Side::Them, from, from + 200, 1_500, 0).unwrap();
+        let (mut off, mut all) = (0.0f64, 1.0f64);
+        for (&got, &right) in clip.samples().iter().zip(&longer.samples()[at(1_500)..]) {
+            off += (f64::from(got) - f64::from(right)).powi(2);
+            all += f64::from(right).powi(2);
+        }
+        let share = (off / all).sqrt();
+        if share > worst {
+            (worst, place) = (share, from);
+        }
+    }
+    println!("the most that 1,100 beginnings are off: {worst:.3} at {place} ms");
+    assert!(worst < 0.05, "{worst} at {place} ms");
+}
+
 #[test]
 fn plain_samples_come_back_as_they_are() {
     let said = voice(3, 5_000);
@@ -251,7 +274,12 @@ fn a_packet_that_cannot_be_unpacked_is_a_gap() {
     }
     assert_eq!(why(ring.cut(Side::Me, 300, 800, 0, 0)), NoClip::Gap { from_ms: 500, to_ms: 520 });
     assert!(ring.cut(Side::Me, 100, 450, 0, 0).is_ok());
-    assert!(ring.cut(Side::Me, 700, 900, 0, 0).is_ok());
+    // In the run-in of a clip it does no harm: the clip begins behind it.
+    for from in [540, 600, 700] {
+        let clip = ring.cut(Side::Me, from, 900, 0, 0).unwrap();
+        assert!(alike(&clip.samples()[at(100)..], &said[at(from + 100)..at(900)]) > 0.9, "from {from}");
+    }
+    assert_eq!(why(ring.cut(Side::Me, 510, 900, 0, 0)), NoClip::Gap { from_ms: 500, to_ms: 520 });
 }
 
 #[test]

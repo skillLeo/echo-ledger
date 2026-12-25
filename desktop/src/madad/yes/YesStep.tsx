@@ -39,7 +39,8 @@ export function YesStep({ lang, step, theirLanguage, onYes, onNo, onNotYet, onAs
         <p className="mdy-quiet">{w(refused ? (stopped ? `yes.stopped.${kind}` : "yes.refused.more") : starting ? "readOnly.opening" : "yes.first")}</p>
       </div>
       {refused ? (
-        <div className="mdy-acts"><Act look="outlined" onPress={onAskAgain}>{w("yes.again")}</Act></div>
+        // Not while the recording is still being finished: nobody could start another one yet.
+        !starting && <div className="mdy-acts"><Act look="outlined" onPress={onAskAgain}>{w("yes.again")}</Act></div>
       ) : (
         <div className="mdy-parts">
           <Notice lang={lang} kind={kind} theirLanguage={theirLanguage} />

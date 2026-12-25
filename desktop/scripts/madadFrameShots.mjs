@@ -118,6 +118,8 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["page-before-which-1024", "moment=before&page=which", 1024, 700],
   ["page-before-which-side", "moment=before&page=which", 418, 860],
   ["page-before-confirm", "moment=before&page=confirm", 1440, 900],
+  ["page-before-writing", "moment=before&page=writing", 1440, 900],
+  ["page-before-no-sentences", "moment=before&page=no-sentences", 1440, 900],
   ["page-before-confirm-fix", "moment=before&page=confirm", 1440, 900, 1, ".mdp-learned .mdp-act--outlined"],
   ["page-before-confirm-1024", "moment=before&page=confirm", 1024, 700],
   ["page-before-1024", "moment=before&page=ready", 1024, 700],

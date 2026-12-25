@@ -388,6 +388,48 @@ describe('check of a line', () => {
     assert.deepEqual(record(line), ['ears'], 'the other reading counts too');
   });
 
+  test('a fact may be written in another way than the ear wrote it when the line says so, and nothing else may', () => {
+    const values = { not: { value: 'not' }, amount: { value: 4600, unit: 'dirham' }, percent: { value: 5 } };
+    const line = (heard, shown, names = true) => {
+      const [ear, one] = [marked(heard), heardTwice('them-3', 5000, shown, values)];
+      Object.assign(one, { state: 'held', ears: 1, rev: 1, heard: { text: ear.text }, shown: { ...one.shown, ...(names && { names }) } });
+      for (const fact of one.facts) Object.assign(fact, { state: 'held', ears: 1, in_heard: ear.places[fact.kind], readings: [{ ...fact.readings[0], ears: 1 }] });
+      return one;
+    };
+    const final = (...how) => rulesOf((refuse) => {
+      const one = line(...how);
+      checkRecord(one, refuse);
+      checkStep({ type: 'line.final', data: { line: one }, highest: 2 }, refuse);
+    });
+    // The engine wrote the "not" into the word beside it, and the coin as it sounds.
+    const heard = 'الاجتماع {not:موكراتشي} والسعر {amount:4600 ديرهمس}.';
+    assert.deepEqual(final(heard, 'الاجتماع {not:مو} كراتشي والسعر {amount:4600 درهم}.'), []);
+    assert.deepEqual(final(heard, 'الاجتماع {not:مو} كراتشي والسعر {amount:4600 درهم}.', false), ['covers', 'words'], 'and the line does not say it');
+    assert.deepEqual(final(heard, 'اللقاء {not:مو} كراتشي والسعر {amount:4600 درهم}.'), ['words'], 'another word');
+    assert.deepEqual(final(heard, 'الاجتماع {not:مو} لاهور والسعر {amount:4600 درهم}.'), ['words'], 'another word beside the "not"');
+    assert.deepEqual(final(heard, 'الاجتماع كراتشي {not:مو} والسعر {amount:4600 درهم}.'), ['words'], 'the "not" at another word');
+    assert.deepEqual(final('السعر {percent:موخمسة} بالمئة', 'السعر مو {percent:خمسة} بالمئة'), ['words'], 'a "not" that is no fact');
+    assert.deepEqual(final('الشقة {not:مؤامنة}.', 'الشقة {not:مو} آمنة.'), ['words'], 'a letter more');
+    assert.deepEqual(final('الشقة {not:مؤامنة}.', 'الشقة {not:مو} امنة.'), []);
+    // Words of numbers that are no fact alone.
+    assert.deepEqual(final('کئی منتہس کے {amount:4600 ڈیرہمز}', 'کئی منتھس کے {amount:4600 درہم}'), []);
+    assert.deepEqual(final('کئی منتہس کے {amount:4600 ڈیرہمز}', 'کئی دنوں کے {amount:4600 درہم}'), ['words']);
+    // A name that everybody knows, on no list: as everybody writes it, and never another name.
+    for (const [as, usual, other] of [['لهور', 'لاهور', 'دبي'], ['فلهور', 'فلاهور', 'لاهور'], ['ادنان', 'عدنان', 'عمران'], ['آئیشہ،', 'عائشہ،', 'عائشہ'], ['تارک', 'طارق', 'صادق']]) {
+      const row = (word) => final(`${as} {amount:4600 ديرهمس}`, `${word} {amount:4600 درهم}`);
+      assert.deepEqual([row(usual), row(other)], [[], ['words']], `${as}: ${usual}, not ${other}`);
+    }
+
+    // The other ear heard the coin too.
+    const before = line('We pay {amount:4,600 dear hams}.', 'We pay {amount:4,600 dear hams}.', false);
+    const settled = (shown) => {
+      const now = line('We pay {amount:4,600 dear hams}.', shown);
+      return rulesOf((refuse) => checkStep({ type: 'line.settled', data: { line: { ...now, rev: 2, ears: 2 }, changed: true }, before, highest: 2 }, refuse));
+    };
+    assert.deepEqual(settled('We pay {amount:4,600 dirhams}.').filter((rule) => rule === 'words'), []);
+    assert.deepEqual(settled('You pay {amount:4,600 dirhams}.').filter((rule) => rule === 'words'), ['words']);
+  });
+
   test('when two ears hear two values the fact is never clear in silence', () => {
     // Ear 1 heard 15% and ear 2 heard 50%, one ear each.
     const final = heardTwice('them-3', 5000, 'We pay {percent:15%} first.', { percent: { value: 15 } });
@@ -1048,6 +1090,7 @@ describe('what one half of a sentence in the text says', () => {
     for (const id of ['them-1', 'me-2', 'me-1']) reader.lines.set(id, heardTwice(id, 5000, 'Good morning.'));
     assert.deepEqual(reader.inOrder().map(({ id }) => id), ['me-1', 'me-2', 'them-1']);
 
+    says('Everything outside of the facts stays as it was heard', 'then its place there is that whole word, and so is the one of a fact beside it');
     says('in the order of `shown.text`, and their places there never overlap');
     const line = heardTwice('them-3', 5000, 'We pay {percent:15%} first.', { percent: { value: 15 } });
     const twice = { ...line, facts: [...line.facts, { ...line.facts[0], id: 'them-3/f2' }] };
@@ -1446,8 +1489,11 @@ describe('time and place', () => {
   };
 
   test('messages come at their moment, or as many times faster as asked', async () => {
-    // From the first message on, not from 0: a call that is joined late does not wait for its past.
-    assert.ok((await lasts(at(9_000_000, 9_000_030, 9_000_060), 1)) >= 59, 'real time');
+    // From the first message on, not from 0: a call that is joined late does not wait for its past. Never too early.
+    for (let i = 0; i < 20; i++) {
+      const real = await lasts(at(9_000_000, 9_000_003, 9_000_006 + i / 10), 1);
+      assert.ok(real >= 6 + i / 10, `real time: ${6 + i / 10} ms took ${real} ms`);
+    }
     const fast = await lasts(at(0, 2_500, 5_000), 100);
     assert.ok(fast >= 45 && fast < 5_000, `100 times faster took ${fast} ms`);
     assert.ok((await lasts(at(0, 36_000_000), Infinity)) < 5_000, 'max does not wait');

@@ -13,6 +13,9 @@ const HARMLESS = /^(?:idempotency|sec websocket|prompt cache) key$|\bkey (?:term
 const NO_KEY = /^\s*(?:\d{1,9}|true|false|null|soniox-api-key)?\s*$/i;
 /** A browser can send a key only in this header, so everything in it counts, however the list is written. */
 const PROTOCOLS = 'sec websocket protocol';
+/** { "type": "string" } is how the form of an answer says what will stand there, so it holds no key. */
+const KINDS = ['string', 'number', 'integer', 'boolean', 'null', 'array', 'object'];
+const isForm = (value) => value !== null && typeof value === 'object' && Object.keys(value).length === 1 && KINDS.includes(value.type);
 
 /** Whether a name says that its value is a secret. "tokens" is how many, and "keywords" or an "author" are neither. */
 export function isSecret(name) {
@@ -53,7 +56,7 @@ class Look {
       return Object.fromEntries(Object.entries(value).map(([name, one]) => {
         // { "key": "domain", "value": "Health" } is how a list of pairs is written, as in the context of Soniox.
         const isPair = name === 'key' && Object.hasOwn(value, 'value');
-        return [name, this.json(one, secret ?? (isSecret(name) && !isPair ? name : undefined))];
+        return [name, this.json(one, secret ?? (isSecret(name) && !isPair && !isForm(one) ? name : undefined))];
       }));
     }
     if (secret !== undefined) return this.value(secret, value);

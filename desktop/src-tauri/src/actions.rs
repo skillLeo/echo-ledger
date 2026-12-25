@@ -333,6 +333,10 @@ pub async fn start_call_recording(app: &AppHandle, source_app: &str, auto: bool)
 
 /// Starts a two-channel recording from a clean slate; `captions` decides whether live captions open with it.
 pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: bool, captions: bool) -> AppResult<()> {
+    // A call that is read only is not recorded: the call window asks whether it is to be (`read_only`).
+    if !crate::read_only::app::may_record(app) {
+        return Ok(());
+    }
     let state = app.state::<crate::AppState>();
     // One recording at a time: a call during a voice note saves the note and carries on in its pill.
     let switch = match crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode)) {
@@ -383,6 +387,8 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     // A practice hears on the microphone alone (V23-08): a recording's start ends it. After the capture has started,
     // so a practice starting meanwhile either finds the recording (and refuses) or is ended here.
     crate::assist::live::end_practice(app);
+    // The same for "Read only": a call is never both.
+    crate::read_only::app::end(app);
     bind_recording(&state, &info.client_ref);
     if !crate::said_yes::gate::began(app, &info.client_ref) {
         // Somebody said no while the capture started: it goes before anything hears or shows it. The note is kept all the same.
@@ -619,6 +625,10 @@ async fn toggle_note(app: &AppHandle, mode: RecordingMode) -> AppResult<()> {
 /// Starts a recording of one side, as `source_app`: a voice note (the microphone, or the sound playing here), or Record
 /// now's recording in the room (the microphone, `call_guard::IN_PERSON_SOURCE`).
 fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &str) -> AppResult<()> {
+    // Nor while a call is read only (`start_call_recording_with`).
+    if !crate::read_only::app::may_record(app) {
+        return Ok(());
+    }
     let state = app.state::<crate::AppState>();
     if !state.is_paired() {
         return Err(AppError::NotPaired);
@@ -636,8 +646,9 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     let missing = checked_permissions(&state, mode)?;
     clear_captions(app);
     let info = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state))?;
-    // A recording's start ends a practice (as a call's does).
+    // A recording's start ends a practice and a call that is read only (as a call's does).
     crate::assist::live::end_practice(app);
+    crate::read_only::app::end(app);
     bind_recording(&state, &info.client_ref);
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
@@ -694,8 +705,9 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
         // No message pops up (REC-03): the pill says Recording, the window's status line Recording · in person.
         RecordNow::InPerson => start_microphone_or_sound(app, RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE)?,
     }
-    // REC-03: only a call's start pops up; otherwise the pill, and the window's live status line, say it records.
-    if let Some(notice) = notice {
+    // REC-03: only a call's start pops up; otherwise the pill, and the window's live status line, say it records. Nothing
+    // does when the call is read only and the call window asks first (`read_only`).
+    if let Some(notice) = notice.filter(|_| state.capture.is_recording()) {
         toast_to(app, notice, Target::Page("record"));
     }
     Ok(())
@@ -709,6 +721,8 @@ pub async fn start_backup(app: &AppHandle, source: crate::detect::classify::Sour
         return;
     }
     match start_call_recording(app, source.as_str(), true).await {
+        // The call is read only: nothing started, and nothing says it did.
+        Ok(()) if !state.capture.is_recording() => {}
         Ok(()) => {
             toast_to(app, BACKUP_TITLE, Target::Page("record"));
             crate::notifications::send(app, crate::notifications::Category::CallCapture, BACKUP_TITLE, BACKUP_BODY);
@@ -1018,6 +1032,7 @@ pub async fn save_before_quit(app: &AppHandle) {
     crate::app_life::quit_save()
         .run(|| async {
             let started = Instant::now();
+            crate::read_only::app::end(app);
             if app.state::<crate::AppState>().capture.is_recording() {
                 let _ = stop_recording_for_quit(app).await;
             }
@@ -1237,6 +1252,10 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         crate::screens::forget(app, &client_ref);
         let sessions: Vec<String> = session.into_iter().chain(late).collect();
         delete_sessions(&state, started.as_ref(), &sessions)?;
+        // The call is over too, so no step in its window says that a no was heard.
+        if said_no && let Some(text) = crate::said_yes::gate::deleted_notice(&client_ref, crate::call_rules::STOPPED_TEXT) {
+            crate::refusal::say(app, text, crate::refusal::Asked::Other);
+        }
         // Deleted on purpose: nothing to say about what it held.
         if pill != Some(CallChoice::Delete) && !said_no {
             // Where Stop was pressed: the pill, still on screen as it closes, says it in plain words (a pill the person
@@ -2293,7 +2312,7 @@ fn recording_owner_locked(state: &crate::AppState, started: Option<&crate::owner
 
 /// Who the server sessions of a recording that started in sign-in `started` are deleted for, read under the queue lock
 /// the caller holds (`owner::delete_for`): with the token here only while it is the recording's account's.
-fn delete_for_locked(state: &crate::AppState, started: Option<&crate::owner::SignIn>) -> crate::owner::DeleteFor {
+pub(crate) fn delete_for_locked(state: &crate::AppState, started: Option<&crate::owner::SignIn>) -> crate::owner::DeleteFor {
     let ended_as = started.and_then(|s| state.ended_as(s.number));
     crate::owner::delete_for(started, &state.signed_in_locked(), ended_as.as_ref(), state.owner().as_ref())
 }
@@ -2466,29 +2485,54 @@ pub async fn set_recording_language(app: &AppHandle, language: Option<String>) -
     let Some(info) = state.capture.info() else {
         return Err(AppError::msg("No recording is running."));
     };
-    let language = crate::settings::language_or_none(language.as_deref());
-    // A timestamped mark: the server cuts the audio here and transcribes each piece in its language. The first change
-    // also records the language the recording started with.
-    let before = state.recording_language(&info.client_ref);
-    if before != language {
-        let at_ms = state.capture.elapsed_ms();
-        let mut marks = state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner());
-        let list = match marks.as_mut() {
-            Some((client_ref, list)) if *client_ref == info.client_ref => list,
-            _ => {
-                *marks = Some((info.client_ref.clone(), vec![crate::net::models::LanguageMarkDto { at_ms: 0, language: before.clone() }]));
-                &mut marks.as_mut().expect("just set").1
-            }
-        };
-        list.retain(|m| m.at_ms < at_ms || m.at_ms == 0);
-        list.push(crate::net::models::LanguageMarkDto { at_ms, language: language.clone() });
-    }
-    *state.recording_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((info.client_ref.clone(), language));
+    speaks_from(&state, &info.client_ref, crate::settings::language_or_none(language.as_deref()), state.capture.elapsed_ms());
     // The stream reopens in the new language once the chip has rested (a few clicks through the languages reopen it
     // once), within its start window.
     state.stream.language_changed(app);
     emit_recording_state(app);
     Ok(())
+}
+
+/// Our user says that the recording `client_ref` is in `language` from `at_ms` on. That counts more than what was heard.
+pub fn speaks_from(state: &crate::AppState, client_ref: &str, language: Option<String>, at_ms: u64) {
+    let was_heard = state.heard_language.lock().unwrap_or_else(|p| p.into_inner()).take_if(|(of, _)| of == client_ref).is_some();
+    let before = state.recording_language(client_ref);
+    if was_heard || before != language {
+        mark_language(&mut state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner()), client_ref, before, language.clone(), at_ms);
+    }
+    *state.recording_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), language));
+}
+
+/// They were heard to speak `language` in the recording `client_ref`, since `from_ms`.
+pub fn heard_from(state: &crate::AppState, client_ref: &str, language: &str, from_ms: u64) {
+    let picked = state.recording_language(client_ref);
+    let before = state.heard_language(client_ref);
+    mark_heard(&mut state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner()), client_ref, picked, before.as_deref(), language, from_ms);
+    *state.heard_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), language.to_string()));
+}
+
+/// The mark of a heard language (pure). A mark is an order for the transcript, on both sides of the call. This language is
+/// true of one side, and nobody said it: so from there on nothing is ordered, and the server finds what each side speaks.
+/// Once is enough, and without an order there is none to take back.
+fn mark_heard(marks: &mut Option<(String, Vec<crate::net::models::LanguageMarkDto>)>, client_ref: &str, picked: Option<String>, before: Option<&str>, language: &str, from_ms: u64) {
+    let Some(order) = picked.as_deref() else { return };
+    if order != language && before.is_none_or(|before| before == order) {
+        mark_language(marks, client_ref, picked, None, from_ms);
+    }
+}
+
+/// A timestamped mark (pure): the server cuts the audio here and transcribes each piece in its language. The first change
+/// also records the language the recording started with.
+fn mark_language(marks: &mut Option<(String, Vec<crate::net::models::LanguageMarkDto>)>, client_ref: &str, before: Option<String>, language: Option<String>, at_ms: u64) {
+    let list = match marks.as_mut() {
+        Some((of, list)) if of == client_ref => list,
+        _ => {
+            *marks = Some((client_ref.to_string(), vec![crate::net::models::LanguageMarkDto { at_ms: 0, language: before }]));
+            &mut marks.as_mut().expect("just set").1
+        }
+    };
+    list.retain(|m| m.at_ms < at_ms || m.at_ms == 0);
+    list.push(crate::net::models::LanguageMarkDto { at_ms, language });
 }
 
 pub async fn pending_assign_client(app: &AppHandle, id: &str, client_id: Option<String>) -> AppResult<pending::PendingItem> {
@@ -4455,6 +4499,46 @@ mod pill_tests {
     }
 
     #[test]
+    fn nothing_records_a_call_that_is_read_only_and_whatever_records_ends_one() {
+        // Before anything else of the start: a call that is read only is not recorded, whoever asks (`read_only`).
+        let code = code();
+        for name in ["pub async fn start_call_recording_with(", "fn start_microphone_or_sound("] {
+            let start = body(code, name);
+            let gate = start.find("if !crate::read_only::app::may_record(app) {\n        return Ok(());\n    }").unwrap_or_else(|| panic!("{name} asks"));
+            assert!(gate < start.find("let state = app.state::<crate::AppState>();").unwrap(), "{name}: first");
+            // One chosen at the same moment has either seen the capture or is ended here.
+            let capture = start.find("state.capture.start(").unwrap();
+            let ends = start.find("crate::read_only::app::end(app);").unwrap_or_else(|| panic!("{name} ends it"));
+            assert!(capture < ends && ends < start.find("bind_recording(").unwrap(), "{name}: once the capture runs");
+        }
+        assert_eq!(code.matches("state.capture.start(").count(), 2, "no other way to record");
+        // Nothing says "recording" when nothing records.
+        assert!(body(code, "pub async fn record_now(").contains("notice.filter(|_| state.capture.is_recording())"));
+        assert!(body(code, "pub async fn start_backup(").contains("Ok(()) if !state.capture.is_recording() => {}"));
+        assert!(include_str!("assist/live.rs").contains("if !state.capture.is_recording() && crate::read_only::app::is_on(app) {\n            return Err(start_stopped());"));
+        // It ends with the app, the sign-in, the switch and its window.
+        let quit = body(code, "pub async fn save_before_quit(");
+        assert!(quit.contains("crate::read_only::app::end(app);"));
+        let commands = include_str!("commands.rs");
+        let out = body(commands, "pub async fn unpair(");
+        assert!(out.find("crate::read_only::app::end(&app);").unwrap() < out.find("state.token_store.forget()").unwrap(), "with the token it was opened with");
+        let new = body(commands, "async fn adopt_registration(");
+        assert!(new.find("crate::read_only::app::end(app);").unwrap() < new.find("*state.token.lock().unwrap() = Some(registered.token);").unwrap());
+        assert!(include_str!("ui_flags.rs").contains("crate::read_only::app::follow_flag(app, flags.is_on(crate::read_only::app::FLAG));"));
+        assert!(include_str!("overlay/call/mod.rs").contains("            if !stands() {\n                crate::read_only::app::window_gone(&app);"));
+        // "Your voice" and "Their voice" are off in it as in a recording, also for Live translation.
+        let madad = include_str!("madad/mod.rs");
+        assert!(body(madad, "pub fn madad_voice(").contains("|| crate::read_only::app::mute(window.app_handle(), side, off);"));
+        assert!(body(madad, "fn voices_off(").contains("crate::read_only::app::muted(app)"));
+        assert!(include_str!("translate/mod.rs").contains("crate::madad::their_voice_off(app)"));
+        // What the last run left is known before anything can record, also from the Jump List.
+        let lib = include_str!("lib.rs");
+        let set_up = lib.find("read_only::app::set_up(&handle);").expect("set up");
+        assert!(set_up < lib.find("taskbar::run_jump_task(").unwrap() && set_up < lib.find("detect::spawn_auto_mode(").unwrap());
+        assert!(lib.contains("read_only::app::read_only,"), "the window's command");
+    }
+
+    #[test]
     fn a_call_starting_during_a_voice_note_starts_at_once_and_the_note_is_kept_while_it_records() {
         let start = body(code(), "pub async fn start_call_recording_with(");
         assert!(start.contains("crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode))"), "one recording at a time");
@@ -4715,6 +4799,42 @@ mod pill_tests {
         assert!(now.contains("switching: info.is_none() && state.recording_switch.load("), "pill_check and recording_state say so");
         assert!(body(code(), "pub fn close_orphan_pill(").contains("state.recording_switch.load("), "its pill is no orphan meanwhile");
         assert!(body(code(), "pub fn emit_recording_state(").contains("recording_switch.load("), "no \"nothing records\" is sent");
+    }
+
+    #[test]
+    fn a_language_that_changes_in_a_recording_is_marked_where_it_begins_with_the_one_before_it() {
+        let mark = |at_ms: u64, language: Option<&str>| crate::net::models::LanguageMarkDto { at_ms, language: language.map(str::to_string) };
+        let of = |language: &str| Some(language.to_string());
+        let mut marks = Some(("another".to_string(), vec![mark(0, None)]));
+        // The captions moved to Arabic at 61.5 s; that was only known some seconds later.
+        super::mark_language(&mut marks, "rec", of("en"), of("ar"), 61_500);
+        assert_eq!(marks, Some(("rec".into(), vec![mark(0, Some("en")), mark(61_500, Some("ar"))])));
+        super::mark_language(&mut marks, "rec", of("ar"), None, 90_000);
+        assert_eq!(marks.as_ref().unwrap().1[2..], [mark(90_000, None)]);
+        // One that begins before a mark takes its place: the marks only go forward.
+        super::mark_language(&mut marks, "rec", None, of("ur"), 80_000);
+        assert_eq!(marks.unwrap().1, [mark(0, Some("en")), mark(61_500, Some("ar")), mark(80_000, Some("ur"))]);
+    }
+
+    #[test]
+    fn a_heard_language_is_no_order_for_the_transcript_and_ends_the_one_that_was_not_true_any_more() {
+        let mark = |at_ms: u64, language: Option<&str>| crate::net::models::LanguageMarkDto { at_ms, language: language.map(str::to_string) };
+        let of = |language: &str| Some(language.to_string());
+        let mut marks = None;
+        // Nobody ordered a language: there is nothing to end.
+        super::mark_heard(&mut marks, "rec", None, None, "ar", 48_200);
+        assert_eq!(marks, None);
+        // The picked one is heard badly, but no other one was heard yet.
+        super::mark_heard(&mut marks, "rec", of("en"), None, "en", 20_000);
+        assert_eq!(marks, None);
+        // Arabic, since their first line in it. The server finds the language of each side from there on.
+        super::mark_heard(&mut marks, "rec", of("en"), Some("en"), "ar", 48_200);
+        let ends = Some(("rec".to_string(), vec![mark(0, Some("en")), mark(48_200, None)]));
+        assert_eq!(marks, ends);
+        // Then Urdu, and English again: it is ended once.
+        super::mark_heard(&mut marks, "rec", of("en"), Some("ar"), "ur", 90_000);
+        super::mark_heard(&mut marks, "rec", of("en"), Some("ur"), "en", 120_000);
+        assert_eq!(marks, ends);
     }
 
     #[test]
