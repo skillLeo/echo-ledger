@@ -254,8 +254,9 @@ captions.
 | `401`, `429`, any `5xx`, no answer at all | Signed out, too many at once, the server's own trouble, no internet | comes again, for 14 days |
 
 They hang on the live transcript, packed and sealed. They go with it in every way a recording can go, stay when only the sound
-is deleted, and stand in the person's own export as `live-captions-records.json`. No address gives them back, and no page
-shows them. In the server's own code `App\Services\Madad\CallLines::of($recording)` does.
+is deleted, and stand in the person's own export as `live-captions-records.json`. Records that cannot be opened never stop an
+export: they are left out, and `could_not_be_opened` names their file at that recording in `manifest.json`. No address gives
+them back, and no page shows them. In the server's own code `App\Services\Madad\CallLines::of($recording)` does.
 
 ## MC-13
 

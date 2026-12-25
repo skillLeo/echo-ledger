@@ -481,6 +481,32 @@ it('is in the person\'s own export, beside the live captions', function (): void
     @unlink($path);
 });
 
+it('leaves out of the export only what cannot be opened, and says so in its list', function (): void {
+    [$broken, $whole] = [captionedCall($this->device, ['title' => 'Broken']), captionedCall($this->device, ['title' => 'Whole'])];
+    foreach ([$broken, $whole] as $call) {
+        sendLines($this->device, $call, [markedLine()])->assertCreated();
+    }
+    $live = Transcript::query()->withoutGlobalScopes()->where('capture_session_id', $broken->id)->where('kind', TranscriptKind::Live->value)->value('id');
+    expect(DB::table('transcript_line_records')->where('transcript_id', $live)->update(['records' => 'not a sealed text']))->toBe(1);
+    $export = AccountExport::query()->create(['user_id' => $this->device->user_id, 'status' => 'making']);
+    app(AccountExporter::class)->build($export);
+    $path = (string) tempnam(sys_get_temp_dir(), 'zip');
+    app(RecordingFiles::class)->decryptToFile((string) $export->fresh()->path, $path, $export->id);
+    $zip = new ZipArchive;
+    $zip->open($path);
+    $listed = collect(json_decode((string) $zip->getFromName('manifest.json'), true)['recordings'])->keyBy('id');
+    $folder = 'recordings/'.$broken->started_at->format('Y-m-d').' Broken';
+
+    expect($export->fresh()->status)->toBe('ready')
+        ->and($listed[$broken->id]['could_not_be_opened'])->toBe([$folder.'/live-captions-records.json'])
+        ->and($listed[$broken->id]['files'])->toContain($folder.'/live-captions.json')->not->toContain($folder.'/live-captions-records.json')
+        ->and($zip->locateName($folder.'/live-captions-records.json'))->toBeFalse()
+        ->and($listed[$whole->id])->not->toHaveKey('could_not_be_opened')
+        ->and($listed[$whole->id]['files'])->toContain('recordings/'.$whole->started_at->format('Y-m-d').' Whole/live-captions-records.json');
+    $zip->close();
+    @unlink($path);
+});
+
 it('only adds its own table, and takes only that away again', function (): void {
     $columns = fn (): array => collect(Schema::getTableListing(schemaQualified: false))->diff(['transcript_line_records'])->mapWithKeys(fn (string $t): array => [$t => Schema::getColumnListing($t)])->all();
     $before = $columns();
