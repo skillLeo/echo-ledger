@@ -5,9 +5,10 @@ declare(strict_types=1);
 use App\Models\Client;
 use App\Models\Device;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Workspaces\CurrentWorkspace;
 
-/** A file of [$of] with one topic and one rule. */
-$file = function (Device $of): array {
+/** A file of [$of] with one topic and one rule, made as that person: somebody else can be signed in by then. */
+$file = fn (Device $of): array => CurrentWorkspace::runAs((int) $of->workspace_id, function () use ($of): array {
     $client = Client::factory()->create(['user_id' => $of->user_id, 'workspace_id' => $of->workspace_id]);
     $door = ProjectFacts::of($client->id, (int) $of->workspace_id, (int) $of->user_id);
 
@@ -19,7 +20,7 @@ $file = function (Device $of): array {
         'rule' => $rule,
         'seen' => $door->privateRules()[0]['updated_at']->toIso8601String(),
     ];
-};
+}, (int) $of->user_id);
 $typed = ['text' => 'Not below 4,500 SAR', 'op' => 'at_least', 'kind' => 'price'];
 $change = fn (array $of): array => [...$typed, 'updated_at' => $of['seen']];
 $write = ['right' => 'sessions:write', 'flag' => 'md_window'];
