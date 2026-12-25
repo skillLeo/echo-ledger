@@ -5,6 +5,7 @@ import { Proofs } from "../cards/Proofs";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
 import { menuProps } from "../frame/menuText";
+import type { PrivacyKind } from "../frame/privacy";
 import type { Proof, Say } from "../store/events";
 import { ASK_LETTERS, ProofButton, sayFor } from "../strip";
 import { word, type WindowLang } from "../words";
@@ -15,6 +16,8 @@ export interface AskPanelProps {
   digits?: Digits;
   assistant: string;
   questions: readonly Question[];
+  /** An answer that leans on a rule of the user stands only in a window nobody else sees. */
+  privacy: PrivacyKind;
   /** What is being written. It stays outside, so a look at another page loses nothing. */
   text: string;
   onText: (text: string) => void;
@@ -24,7 +27,7 @@ export interface AskPanelProps {
   onOpen: ((proof: Proof) => void) | null;
 }
 
-export function AskPanel({ lang, digits, assistant, questions, text, onText, onAsk, onHear, onOpen }: AskPanelProps) {
+export function AskPanel({ lang, digits, assistant, questions, privacy, text, onText, onAsk, onHear, onOpen }: AskPanelProps) {
   const list = useRef<HTMLDivElement>(null);
   const last = questions[questions.length - 1];
   // The newest question and its answer are what is looked for.
@@ -41,7 +44,7 @@ export function AskPanel({ lang, digits, assistant, questions, text, onText, onA
                 {one.text !== undefined && <p className="mdx-asked"><span className="mdf-only-heard">{word("side.youAsked", lang)}: </span><Said own text={one.text} lang="" /></p>}
                 {one.state === "looking" && <p className="mdx-quiet mdx-looking" role="status"><FrameIcon name="again" /><Said own text={word("side.looking", lang)} lang={lang} /></p>}
                 {one.state === "unsure" && <Hint text={word("side.unsure", lang)} said={lang} lang={lang} />}
-                {one.state === "answered" && <Answer say={one.say} lang={lang} digits={digits} onHear={onHear} onOpen={onOpen} />}
+                {one.state === "answered" && <Answer say={one.say} privacy={privacy} lang={lang} digits={digits} onHear={onHear} onOpen={onOpen} />}
               </li>
             ))}
           </ol>
@@ -59,8 +62,8 @@ const Hint = ({ text, said, lang }: { text: string; said: string; lang: WindowLa
   <div className="mdx-hint"><span className="mdx-quiet"><FrameIcon name="eye" />{word("side.onlyYou", lang)}</span><Said own as="p" text={text} lang={said} /></div>
 );
 
-function Answer({ say: given, lang, digits, onHear, onOpen }: { say: Say | undefined; lang: WindowLang; digits?: Digits } & Pick<AskPanelProps, "onHear" | "onOpen">) {
-  const say = sayFor(given);
+function Answer({ say: given, privacy, lang, digits, onHear, onOpen }: { say: Say | undefined; lang: WindowLang; digits?: Digits } & Pick<AskPanelProps, "privacy" | "onHear" | "onOpen">) {
+  const say = sayFor(given, privacy);
   if (!say) return null;
   return (
     <>

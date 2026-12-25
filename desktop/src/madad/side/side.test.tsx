@@ -161,7 +161,7 @@ describe("words from outside", () => {
       open({ ...of("document"), name: bad, quote: bad });
       expect(seen()).toContain(bad);
       cleanup();
-      render(<AskPanel lang="en" assistant="Madad" text="" onText={() => {}} onAsk={() => true} onHear={() => {}} onOpen={() => {}} questions={[{ id: "q", text: bad, state: "answered", say: { id: "s", purpose: "answer", why: { line_id: "l" }, lang: "en", text: bad, meaning: { lang: "ar", text: bad }, note: { lang: "en", text: bad } } }]} />);
+      render(<AskPanel lang="en" assistant="Madad" privacy="private" text="" onText={() => {}} onAsk={() => true} onHear={() => {}} onOpen={() => {}} questions={[{ id: "q", text: bad, state: "answered", say: { id: "s", purpose: "answer", why: { line_id: "l" }, lang: "en", text: bad, meaning: { lang: "ar", text: bad }, note: { lang: "en", text: bad } } }]} />);
       expect([...document.querySelectorAll(".mdx-asked > span:last-child, .mdx-hint > p, .mdx-say > p")].map((el) => el.textContent)).toEqual([bad, bad, bad, bad]);
       expect(document.querySelectorAll("script, img, iframe, a, h1, style, svg[onload]").length).toBe(0);
       cleanup();
@@ -376,7 +376,7 @@ describe("Ask", () => {
 
   const Panel = ({ questions = [], onAsk = () => true, ...more }: Partial<Parameters<typeof AskPanel>[0]>) => {
     const [words, setWords] = useState("");
-    return <AskPanel lang="en" assistant="Madad" questions={questions} text={words} onText={setWords} onAsk={onAsk} onHear={() => {}} onOpen={() => {}} {...more} />;
+    return <AskPanel lang="en" assistant="Madad" privacy="private" questions={questions} text={words} onText={setWords} onAsk={onAsk} onHear={() => {}} onOpen={() => {}} {...more} />;
   };
   const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Ask Madad. Only you see it." });
   const write = (words: string) => { fireEvent.change(field(), { target: { value: words } }); fireEvent.submit(field()); };
@@ -414,5 +414,15 @@ describe("Ask", () => {
     expect(document.querySelector("[role=alert]")).toBeNull();
     fireEvent.click(button(/^Hear it: /));
     expect(onHear).toHaveBeenCalledExactlyOnceWith(call);
+  });
+
+  it("has no answer that leans on a rule where somebody else may see the window: its words may say the rule", () => {
+    const [plain, leaning] = [answer("a", { sources: [web] }), answer("b", { note: { lang: "en", text: "Only a hint" }, sources: [web, rule] })];
+    for (const privacy of KINDS) {
+      render(<Panel privacy={privacy} questions={[{ id: "1", text: "VAT?", state: "answered", say: plain }, { id: "2", text: "The least?", state: "answered", say: leaning }]} />);
+      const isMine = privacy === "private";
+      expect([document.querySelectorAll(".mdx-asked").length, document.querySelectorAll(".mdx-say").length, text().includes("Only a hint")], privacy).toEqual([2, isMine ? 2 : 1, isMine]);
+      cleanup();
+    }
   });
 });
