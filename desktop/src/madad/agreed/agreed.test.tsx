@@ -187,6 +187,14 @@ describe("a whole call", () => {
     expect(document.querySelectorAll(".mdc-proof")).toHaveLength(2);
   });
 
+  it("says on the green card once, in our words, that the user heard the yes", () => {
+    const card = story("en").flatMap((e) => (e.type === "check.card" && e.data.card.check === 9 ? [e.data.card as CheckCard] : []))[0];
+    const byHand = { kind: "user", text: "The other side said yes.", at: "2026-12-25T11:11:43+03:00", said_by: "them" } as Proof;
+    const { container } = render(<BothYes card={{ ...card, proof: [card.proof![0], byHand] }} agreed={sample("agreed.changed-agreed")} lang="en" name="James" />);
+    expect(container.textContent!.split("You heard the yes")).toHaveLength(2);
+    expect(container.textContent).not.toContain("The other side said yes.");
+  });
+
   it("draws no green card while the deal is open again", () => {
     const card = story("en").flatMap((e) => (e.type === "check.card" && e.data.card.check === 9 ? [e.data.card] : []))[0];
     const { container } = render(<BothYes card={card} agreed={{ ...sample("agreed.changed-agreed"), state: "draft" }} lang="en" />);
