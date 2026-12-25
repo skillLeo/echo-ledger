@@ -149,22 +149,23 @@ class CallEngines extends Page
             }
         }
         $rows = $switchedOn = [];
+        app(SettingsRepository::class)->flush();
         foreach ($this->shown['rows'] as $id => $before) {
             $typed = (array) ($state['rows'][self::key($id)] ?? []);
             // A switch that cannot be used is not in the state. What the browser sent for it is looked at all the same, so
             // that it is refused with its reason.
-            $on = (bool) ($typed['on'] ?? $this->data['rows'][self::key($id)]['on'] ?? $before['on']);
-            $seconds = (int) ($typed['seconds'] ?? $before['seconds']);
-            if ($on === $before['on'] && $seconds === $before['seconds']) {
+            $now = [
+                'on' => (bool) ($typed['on'] ?? $this->data['rows'][self::key($id)]['on'] ?? $before['on']),
+                'seconds' => (int) ($typed['seconds'] ?? $before['seconds']),
+            ];
+            // Only what was changed here, over the row as it is saved now: somebody else may have changed the rest since.
+            $saved = self::saved($id, $engines);
+            $row = array_replace($saved, array_diff_assoc($now, $before));
+            if ($row === $saved) {
                 continue;
             }
-            // What was not changed here is written as it is now, not as this page showed it.
-            $now = (array) $engines->row($id);
-            $rows[$id] = [
-                'on' => $on === $before['on'] ? $now['on'] : $on,
-                'timeout_ms' => $seconds === $before['seconds'] ? ($now['timeout_ms'] ?? $seconds * 1000) : $seconds * 1000,
-            ];
-            if ($on && ! $before['on']) {
+            $rows[$id] = $row;
+            if ($row['on'] && ! $saved['on']) {
                 $switchedOn[] = $id;
             }
         }
@@ -188,8 +189,8 @@ class CallEngines extends Page
             $log[] = self::COMPANIES[$company].($day === null ? ': training is not confirmed as off any more' : ": training off since {$day}");
         }
         foreach ($rows as $id => $row) {
-            $engines->set($id, $row['on'], $row['timeout_ms'], $by);
-            $log[] = ($engines->row($id)['model'] ?? $id).($row['on'] ? ' on, ' : ' off, ').intdiv($row['timeout_ms'], 1000).' s';
+            $engines->set($id, $row['on'], $row['seconds'] * 1000, $by);
+            $log[] = ($engines->row($id)['model'] ?? $id).' '.($row['on'] ? 'on' : 'off').", {$row['seconds']} s";
         }
         if ($log !== []) {
             app(AuditLog::class)->record('settings_changed', $by, null, 'Engines for calls: '.implode(' · ', $log));
@@ -384,12 +385,20 @@ class CallEngines extends Page
         return 'Changed by '.(User::query()->whereKey($row['by'] ?? 0)->value('name') ?? 'somebody who is gone').' on '.$at->format('j M Y, g:i A');
     }
 
+    /** @return array{on: bool, seconds: int} the row [$id] as it is saved now, with the usual time limit where it has none */
+    private static function saved(string $id, Engines $engines): array
+    {
+        $row = (array) $engines->row($id);
+
+        return ['on' => $row['on'], 'seconds' => intdiv($row['timeout_ms'] ?? (Engines::USUAL_SECONDS[$row['kind']] ?? Engines::MIN_SECONDS) * 1000, 1000)];
+    }
+
     private function fillForm(Engines $engines): void
     {
         $this->shown = ['rows' => [], 'since' => []];
         foreach ($engines->ids() as $id) {
             $row = (array) $engines->row($id);
-            $this->shown['rows'][$id] = ['on' => $row['on'], 'seconds' => intdiv($row['timeout_ms'] ?? (Engines::USUAL_SECONDS[$row['kind']] ?? Engines::MIN_SECONDS) * 1000, 1000)];
+            $this->shown['rows'][$id] = self::saved($id, $engines);
             if ($engines->asksOptOut((string) $row['company'])) {
                 $this->shown['since'][(string) $row['company']] = $engines->trainingOff((string) $row['company']);
             }

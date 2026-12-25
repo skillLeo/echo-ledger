@@ -300,6 +300,31 @@ it('never brings back from an old page what somebody switched off in the meantim
         ->and(app(Engines::class)->row('pretend-judge'))->toMatchArray(['on' => false, 'timeout_ms' => 7000]);
 });
 
+it('writes only the fields changed on an old page over the row as it is saved now', function (array $meanwhile, array $here, array $row, string $log) {
+    openEngines();
+    $this->signInAsAdmin();
+
+    $old = ($this->openPage)();
+    app(Engines::class)->set('pretend-ear', ...$meanwhile);
+    $old->fillForm(['rows' => ['pretend-ear' => $here]])->call('save')->assertHasNoFormErrors()->assertNotified('Saved')->assertSet('data.rows.pretend-ear.on', false);
+
+    expect(app(Engines::class)->row('pretend-ear'))->toMatchArray($row)->and(AuditEvent::query()->where('event', 'settings_changed')->sole()->summary)->toBe($log);
+})->with([
+    'switched off there, other seconds here' => [[false, 4000, 0], ['seconds' => 6], ['on' => false, 'timeout_ms' => 6000], 'Engines for calls: pretend-ear-1 off, 6 s'],
+    'other seconds there, switched off here' => [[true, 7000, 0], ['on' => false], ['on' => false, 'timeout_ms' => 7000], 'Engines for calls: pretend-ear-1 off, 7 s'],
+]);
+
+it('writes nothing when somebody else already made the same change', function () {
+    openEngines();
+    $this->signInAsAdmin();
+
+    $old = ($this->openPage)();
+    app(Engines::class)->set('pretend-ear', false, 4000, 0);
+    $old->fillForm(['rows' => ['pretend-ear' => ['on' => false]]])->call('save')->assertHasNoFormErrors()->assertNotified('Nothing to save');
+
+    expect(app(Engines::class)->row('pretend-ear'))->toMatchArray(['on' => false, 'by' => 0])->and(AuditEvent::query()->where('event', 'settings_changed')->count())->toBe(0);
+});
+
 it('keeps the day from which training is off, and shuts the company\'s engines when it is taken back', function () {
     openEngines();
     $engines = app(Engines::class);

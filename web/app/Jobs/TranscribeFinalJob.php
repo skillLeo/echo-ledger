@@ -27,6 +27,7 @@ use App\Services\Workspaces\PlanLimits;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
 use App\Stt\Data\SubmitResult;
+use App\Stt\Drivers\AzureMaiDriver;
 use App\Stt\Drivers\GroqWhisperDriver;
 use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\Exceptions\ProviderJobFailed;
@@ -37,6 +38,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use League\Flysystem\FilesystemException;
 use Throwable;
@@ -137,6 +139,8 @@ final class TranscribeFinalJob implements ShouldQueue
         $driver = $stt->driver($provider);
         if ($key !== null && $driver instanceof GroqWhisperDriver) {
             $driver = $driver->withKey($key);
+        } elseif ($driver instanceof AzureMaiDriver) {
+            $driver = $driver->forRun($transcript); // a model chosen in Compare engines decides which files it needs
         }
         $temps = [];
         try {
@@ -217,18 +221,38 @@ final class TranscribeFinalJob implements ShouldQueue
         }
 
         match ($result->state) {
-            'submitted' => $transcript->update([
-                'status' => TranscriptStatus::Submitted,
-                'provider_job_id' => $result->jobId,
-                'provider_transcript_id' => $result->transcriptId,
-                // A new job whose copy is not deleted yet: an earlier attempt's time would hide it from stt:reconcile.
-                'provider_deleted_at' => null,
-                'submitted_at' => now(),
-            ]),
+            'submitted' => $this->submitted($transcript, $result),
             'completed' => $this->completed($transcript, $result, $store),
             'awaiting_device' => $transcript->update(['status' => TranscriptStatus::AwaitingDevice, 'submitted_at' => now()]),
             default => throw new \LogicException("Unknown submit state {$result->state}."),
         };
+    }
+
+    /**
+     * The company took the job. Its callback can be here before its answer is: the transcript is finished by then, or
+     * another engine has it, and it stays as it is. The job's copy is queued for deletion when no transcript names it.
+     */
+    private function submitted(Transcript $transcript, SubmitResult $result): void
+    {
+        DB::transaction(function () use ($transcript, $result): void {
+            $run = $this->running($transcript);
+            if ($run !== null) {
+                $run->update([
+                    'status' => TranscriptStatus::Submitted,
+                    'provider_job_id' => $result->jobId,
+                    'provider_transcript_id' => $result->transcriptId,
+                    // A new job whose copy is not deleted yet: an earlier attempt's time would hide it from stt:reconcile.
+                    'provider_deleted_at' => null,
+                    'submitted_at' => now(),
+                ]);
+
+                return;
+            }
+            $provider = $transcript->providerKey();
+            if ($provider !== null && ($result->jobId ?? '') !== '' && Transcript::query()->whereKey($transcript->id)->value('provider_job_id') !== $result->jobId) {
+                app(ProviderCopyEraser::class)->schedule($provider, $result->jobId, $result->transcriptId);
+            }
+        });
     }
 
     /**
@@ -242,9 +266,10 @@ final class TranscribeFinalJob implements ShouldQueue
             'provider_transcript_id' => $result->transcriptId,
             'submitted_at' => now(),
         ]), $result->result ?? throw new \LogicException('Completed result without transcript.'));
-        $stored = $transcript->refresh();
-        // A forced re-run (wrong language) has already scheduled the copy's deletion and cleared the job.
-        if ($stored->status === TranscriptStatus::Completed && $stored->provider_transcript_id !== null && $stored->provider_job_id !== null
+        // A forced re-run (wrong language) has already scheduled the copy's deletion and cleared the job, and so has a result
+        // that came too late (TranscriptStore); a run that was stopped meanwhile has no row any more.
+        $stored = Transcript::query()->find($transcript->id);
+        if ($stored instanceof Transcript && $stored->status === TranscriptStatus::Completed && $stored->provider_transcript_id !== null && $stored->provider_job_id !== null
             && app(ProviderCopyEraser::class)->erase($stored)) {
             $stored->update(['provider_deleted_at' => now()]);
         }
@@ -258,6 +283,32 @@ final class TranscribeFinalJob implements ShouldQueue
     {
         try {
             return $this->sent($driver, $request, $transcript);
+        } catch (Throwable $e) {
+            // The company may have taken the job all the same, and its callback finished the transcript meanwhile (or made
+            // it run again): then what our start was told says nothing about it any more.
+            DB::transaction(function () use ($e, $transcript, $store): void {
+                if ($this->running($transcript) !== null) {
+                    $this->notSent($e, $transcript, $store);
+                }
+            });
+        }
+
+        return null;
+    }
+
+    /** This job's own run of [$transcript] as it is stored, locked; null once it is finished, or another run has it. */
+    private function running(Transcript $transcript): ?Transcript
+    {
+        $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
+
+        return $now?->status === TranscriptStatus::Processing && $now->provider === $transcript->provider && $now->runNumber() === $transcript->runNumber() ? $now : null;
+    }
+
+    /** The start did not work: the transcript waits for its engine, or fails and the next engine takes it. */
+    private function notSent(Throwable $error, Transcript $transcript, TranscriptStore $store): void
+    {
+        try {
+            throw $error;
         } catch (ProviderBusy $e) {
             // The engine's limits have no room now (since v1.5, Groq): not a failure, the same engine goes on later where
             // it stopped. An Urdu or Auto recording whose wait is over goes to the next engine, as after a rate limit.
@@ -274,7 +325,7 @@ final class TranscribeFinalJob implements ShouldQueue
             if ((bool) (($transcript->meta ?? [])['own_key'] ?? false) && in_array($e->response->status(), [401, 403], true)) {
                 $store->fail($transcript, TranscriptErrorCode::OwnKeyRejected->message().' '.TranscriptErrorCode::rejectedMessage(self::providerReason($e)), TranscriptErrorCode::OwnKeyRejected);
 
-                return null;
+                return;
             }
             $store->fail($transcript, TranscriptErrorCode::rejectedMessage(self::providerReason($e)), TranscriptErrorCode::ProviderRejected, $e->response);
         } catch (ConnectionException) {
@@ -283,8 +334,6 @@ final class TranscribeFinalJob implements ShouldQueue
             report($e);
             $store->failWith($transcript, TranscriptErrorCode::Interrupted);
         }
-
-        return null;
     }
 
     /** The provider call itself; what the engine answered before a failure is counted (BW-122), whatever the failure is. */

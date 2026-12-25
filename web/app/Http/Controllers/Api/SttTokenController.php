@@ -28,6 +28,7 @@ use App\Services\Usage\SttGrants;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingRequest;
+use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
@@ -139,7 +140,8 @@ final class SttTokenController extends Controller
         }
 
         $channels = $useCase === SttUseCase::Dictation ? ['me'] : array_values(array_unique($data['channels'] ?? ['me', 'client']));
-        if ($useCase === SttUseCase::LiveCaptions && $settings->captionChannels() === 'client_only') {
+        // "Client only" halves a call's cost. A note on the microphone has no client's side, so it keeps the side it asked for.
+        if ($useCase === SttUseCase::LiveCaptions && $settings->captionChannels() === 'client_only' && in_array('client', $channels, true)) {
             $channels = ['client'];
         }
 
@@ -372,10 +374,14 @@ final class SttTokenController extends Controller
 
             return new ApiError(503, 'provider_not_configured', $useCase === SttUseCase::Dictation ? self::DICTATION_NOT_SET_UP : self::NOT_SET_UP);
         }
-        if ($e instanceof RequestException || $e instanceof ConnectionException) {
+        if ($e instanceof RequestException || $e instanceof ConnectionException || $e instanceof NoTemporaryKey) {
             report($e);
 
-            return new ApiError(502, 'provider_error', $e instanceof RequestException ? 'The speech provider rejected the token request.' : 'The speech provider could not be reached.');
+            return new ApiError(502, 'provider_error', match (true) {
+                $e instanceof RequestException => 'The speech provider rejected the token request.',
+                $e instanceof ConnectionException => 'The speech provider could not be reached.',
+                default => 'The speech provider did not answer as expected.',
+            });
         }
 
         return $e;

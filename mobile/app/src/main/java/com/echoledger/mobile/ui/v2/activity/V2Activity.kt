@@ -1024,9 +1024,10 @@ private fun WaitingCall(
     Column {
         EchoListRow(
             title = title,
-            // A Delete lost when EchoLedger closed says so (2.0.5): the call is back to choose again.
+            // A Delete lost when EchoLedger closed says so (2.0.5): the call is back to choose again. One EchoLedger was
+            // closed in says that too.
             meta = listOfNotNull(
-                stringResource(com.echoledger.mobile.calls.CallChoice.chooseAgainWords(rec) ?: R.string.v2_home_waiting_decision),
+                stringResource(com.echoledger.mobile.ui.v2.live.waitingWords(androidx.compose.ui.platform.LocalContext.current, rec)),
                 project
             ).joinToString(" · "),
             metaEnd = { Text(formatClock(rec.durationMs + 500), style = EchoV2.type.mono, color = c.textSecondary) },

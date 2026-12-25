@@ -492,12 +492,11 @@ describe('the page', function () {
         }
     });
 
-    it('counts the upload calls and the sends of a network together: an IPv6 address by its /64', function () {
-        $key = fn (string $limiter, string $ip): string => RateLimiter::limiter($limiter)(Request::create('/', 'POST', server: ['REMOTE_ADDR' => $ip]))->key;
-        foreach (['request-upload', 'request-send'] as $limiter) {
-            expect($key($limiter, '2001:db8:5:6::1'))->toBe($key($limiter, '2001:db8:5:6:ffff::9'))
-                ->not->toBe($key($limiter, '2001:db8:5:7::1'))
-                ->and($key($limiter, '203.0.113.7'))->not->toBe($key($limiter, '203.0.113.8'));
-        }
+    it('counts the upload calls of a network together: an IPv6 address by its /64', function () {
+        // The sends' own limits, by the same networks: RequestSubmissionsTest.
+        $key = fn (string $ip): string => RateLimiter::limiter('request-upload')(Request::create('/', 'POST', server: ['REMOTE_ADDR' => $ip]))->key;
+        expect($key('2001:db8:5:6::1'))->toBe($key('2001:db8:5:6:ffff::9'))
+            ->not->toBe($key('2001:db8:5:7::1'))
+            ->and($key('203.0.113.7'))->not->toBe($key('203.0.113.8'));
     });
 });

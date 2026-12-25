@@ -164,6 +164,7 @@
     <string name="v2_rec_retry">Retry</string>
     <string name="v2_rec_retrying">Retrying…</string>
     <string name="v2_rec_check_key">Check your key</string>
+    <string name="v2_rec_saved_after_close">This recording was saved after the app closed.</string>
     <string name="v2_rec_empty">The transcript is empty: no speech was detected.</string>
     <!-- Improve a transcript (RTX-01): the banner, its sheet and the versions. -->
     <string name="v2_rec_quick">This is a quick transcript. Make a better one?</string>

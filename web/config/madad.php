@@ -118,8 +118,15 @@ return [
             'fr' => 'French', 'gu' => 'Gujarati', 'he' => 'Hebrew', 'hi' => 'Hindi', 'id' => 'Indonesian', 'it' => 'Italian', 'ja' => 'Japanese', 'ko' => 'Korean',
             'ml' => 'Malayalam', 'mr' => 'Marathi', 'ms' => 'Malay', 'ne' => 'Nepali', 'nl' => 'Dutch', 'pa' => 'Punjabi', 'pl' => 'Polish', 'pt' => 'Portuguese',
             'ru' => 'Russian', 'sw' => 'Swahili', 'ta' => 'Tamil', 'te' => 'Telugu', 'tr' => 'Turkish', 'uk' => 'Ukrainian', 'vi' => 'Vietnamese', 'zh' => 'Chinese',
+            // One the relay knows and this list does not: its numbers and its money still count.
+            'other' => 'Other languages',
         ],
-        'jobs' => ['ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation'],
+        // `checks` asks whether an advice is proven, `answers` is What to say and the short answers, `missed` the button "What
+        // did I miss?". These three have no facts that are right or wrong.
+        'jobs' => [
+            'ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation',
+            'checks' => 'Is it proven', 'answers' => 'What to say', 'missed' => 'What did I miss?',
+        ],
         // The ids of services/madad-engines, the live ear and the translators; `provider` is the usage ledger's name for the
         // company that is paid.
         'engines' => [
@@ -157,12 +164,81 @@ return [
     'MM-06c' => [
     ],
 
+    // Which check is often wrong (App\Services\Madad\CheckSwitches): the only words the relay may send about the cards.
+    'MM-07a' => [
+        // The cards by their number (docs/MADAD_CONTRACT.md, 6.1).
+        'checks' => [
+            1 => 'The price changed', 2 => 'Changed in the same call', 3 => 'Extra work that was never agreed', 4 => 'That day is a day off',
+            5 => 'A promise that was not kept', 6 => 'Your own rule is about to break', 7 => 'Not sure I heard this',
+            8 => 'Words the other side may not know', 9 => 'Both said yes',
+        ],
+        // What keeps a check quiet, with the names of services/madad-checks. A new rule gets its line here before the relay
+        // sends it: a part with a word that is not here is refused whole, its money too.
+        'rules' => [
+            'not_the_whole_value' => 'only a part of the value', 'not_now' => 'not about now', 'word_of_another_topic' => 'a word of another topic',
+            'not' => '"not" before it', 'number_of_an_unknown_kind' => 'a number of an unknown kind', 'range' => 'a range', 'roughly' => 'said roughly',
+            'two_meanings' => 'two meanings', 'year' => 'a year', 'beside_a_phone_number' => 'beside a phone number',
+            'part_or_change' => 'a part or a change of a price', 'several_values' => 'several values in one line',
+            'day_not_meant' => 'a day named in passing', 'day_off_only_for_banks' => 'a day off for banks only',
+            'day_off_said_by_themselves' => 'they said the day off themselves', 'day_off_is_on_a_card' => 'the day off is on a card already',
+            'word_told_before' => 'a word explained before',
+        ],
+        // It goes off for new people when the exact 95% range says that more than this share of its cards were wrong …
+        'most_wrong_percent' => 5,
+        // … in this week and the ones before it, and "wrong" came from this many different calls. A person counts once a week
+        // for a check, so there must be fewer weeks than calls: then nobody switches a check off alone.
+        'weeks' => 4,
+        'calls_wrong' => 5,
+        // Of one part of a call at most this many "wrong" count for a check: one angry person cannot fill the table.
+        'wrong_in_a_part' => 3,
+    ],
+
     // The card, the link and the client's page.
     'MM-13a' => [
     ],
 
+    // What a call may ask a model for (App\Services\Madad\AiSteps). Nothing is switched on here: that is Admin › AI in calls.
+    'MM-14b' => [
+        // The models of each kind, the second only when the first has no answer that can be used, and the numbers its row
+        // begins with: about three times what the made-up hour of `php artisan echoledger:call-costs` takes. A kind that
+        // is not here cannot be switched on.
+        'asks' => [
+            'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
+            'first_look' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1200, 'most_asks' => 1000, 'most_cents' => 15],
+            'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130],
+            'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 200],
+            'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
+            'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 20000, 'most_asks' => 3, 'most_cents' => 30],
+            'missed' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1500, 'most_asks' => 20, 'most_cents' => 5],
+            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 180000, 'most_asks' => 3, 'most_cents' => 65],
+            // One small question for each model whose cache is kept.
+            'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 30],
+        ],
+    ],
+
     // Teach Madad: add, check, try.
     'MM-15' => [
+    ],
+
+    // "Your rules" of a file.
+    'MM-15a' => [
+        // As many as the call pack takes (docs/MADAD_PACK.md, 1).
+        'rules' => 50,
+        'letters' => 500,
+        // Read back, add, change and delete together, from one app, a minute.
+        'a_minute' => 60,
+        // Words that say for sure what a typed rule means; the person still sees it before saving. `alone` says it by
+        // itself, `with_not` only beside a "not" ("not below"). Arabic and Urdu: needs_native_check (25 Dec 2026).
+        'op_words' => [
+            'at_least' => [
+                'alone' => ['at least', 'minimum', 'على الأقل', 'كحد أدنى', 'بحد أدنى', 'الحد الأدنى', 'أقل شي', 'کم از کم', 'کم سے کم', 'kam az kam', 'kam se kam'],
+                'with_not' => ['below', 'under', 'less than', 'lower than', 'أقل من', 'أنزل عن', 'ننزل عن', 'ينزل عن', 'تحت', 'سے کم', 'سے نیچے', 'se kam', 'se neeche', 'se niche'],
+            ],
+            'at_most' => [
+                'alone' => ['at most', 'maximum', 'max', 'على الأكثر', 'كحد أقصى', 'بحد أقصى', 'الحد الأقصى', 'أكثر شي', 'زیادہ سے زیادہ', 'zyada se zyada', 'ziada se ziada'],
+                'with_not' => ['above', 'over', 'more than', 'higher than', 'أكثر من', 'أزيد عن', 'نزيد عن', 'يزيد عن', 'فوق', 'سے زیادہ', 'سے اوپر', 'se zyada', 'se ziada', 'se upar', 'se oopar'],
+            ],
+        ],
     ],
 
     // Change the file in the call.
