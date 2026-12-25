@@ -121,7 +121,12 @@ fun RecordingNotice(theirLanguage: String?, modifier: Modifier = Modifier) {
             Copied.NONE -> null
         }
         if (said != null) {
-            Text(said, style = EchoV2.type.caption, color = c.textSecondary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(
+                said,
+                style = EchoV2.type.caption,
+                color = c.textSecondary,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }

@@ -103,12 +103,26 @@ class RecordingNoticeTest {
         val urdu = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale("ur")) })
         val label = urdu.getString(R.string.md_notice_label)
         assertNotEquals(context.getString(R.string.md_notice_label), label)
-        for (id in listOf(R.string.md_notice_language, R.string.md_notice_copy, R.string.md_notice_copied, R.string.md_notice_copy_failed)) {
+        val shown =
+            listOf(
+                R.string.md_notice_language,
+                R.string.md_notice_copy,
+                R.string.md_notice_copied,
+                R.string.md_notice_copy_failed,
+            )
+        for (id in shown) {
             assertNotEquals(context.getString(id), urdu.getString(id))
         }
         // The same Urdu as the computer's for the same English.
         val computer = java.io.File("../../desktop/src/v2/madad/noticeText.ts").readText()
-        for (id in listOf(R.string.md_notice_label, R.string.md_notice_language, R.string.md_notice_copied, R.string.md_notice_copy_failed)) {
+        val shared =
+            listOf(
+                R.string.md_notice_label,
+                R.string.md_notice_language,
+                R.string.md_notice_copied,
+                R.string.md_notice_copy_failed,
+            )
+        for (id in shared) {
             assert(computer.contains("\"${context.getString(id)}\": \"${urdu.getString(id)}\"")) { context.getString(id) }
         }
         compose.setContent { EchoV2Theme(darkTheme = false, language = EchoLanguage.Urdu) { RecordingNotice(theirLanguage = "en") } }
