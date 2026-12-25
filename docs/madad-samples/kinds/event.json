@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-72",
+      "side": "them",
+      "n": 72,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "ur",
+      "ears": 2,
+      "heard": {"text": "عید کے بعد شروع کریں گے۔"},
+      "shown": {"text": "عید کے بعد شروع کریں گے۔", "from": "ear1"},
+      "translation": {"lang": "en", "text": "We will start after Eid.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-72/f1",
+          "kind": "event",
+          "value": "eid",
+          "unit": "after",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [0, 10],
+          "in_shown": [0, 10],
+          "in_translation": [14, 23],
+          "sound": [40400, 40900],
+          "readings": [{"value": "eid", "unit": "after", "text": "عید کے بعد", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

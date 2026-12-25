@@ -1,0 +1,31 @@
+{
+  "v": 1,
+  "seq": 1420,
+  "type": "call.snapshot",
+  "call": "c_7f3k",
+  "at_ms": 315300,
+  "data": {
+    "part": 2,
+    "last": true,
+    "older": 12,
+    "lines": [
+      {
+        "id": "them-187",
+        "side": "them",
+        "n": 187,
+        "rev": 3,
+        "state": "clear",
+        "start_ms": 301000,
+        "end_ms": 302200,
+        "lang": "en",
+        "ears": 2,
+        "echo": true,
+        "sound": "quiet",
+        "heard": {"text": "One moment."},
+        "shown": {"text": "One moment.", "from": "ear1"},
+        "translation": {"lang": "ar", "text": "لحظة.", "state": "settled"},
+        "facts": []
+      }
+    ]
+  }
+}
