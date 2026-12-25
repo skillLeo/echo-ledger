@@ -13,7 +13,7 @@
         <div class="v2-ps-row">
             <div class="v2-ps-text">
                 <span class="v2-ps-label">{{ __('Name') }}</span>
-                <span class="v2-ps-value" dir="auto"><bdi>{{ $client->name }}</bdi></span>
+                <span class="v2-ps-value" dir="auto">{{ $client->name }}</span>
             </div>
             @unless ($readOnly)
                 <button type="button" class="v2-ps-btn" wire:click="mountAction('renameProject')" data-settings-rename>{{ __('Rename') }}</button>

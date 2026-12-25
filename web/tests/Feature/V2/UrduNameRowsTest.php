@@ -1,0 +1,58 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\LabelList;
+use App\Services\InterfaceFlags;
+use Filament\Facades\Filament;
+use Illuminate\Support\Carbon;
+use Symfony\Component\Finder\Finder;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+/*
+ * Names in a right-to-left console sit beside their icon or dot. A name held as <span dir="auto"><bdi>…</bdi></span> did not:
+ * dir="auto" skips a bdi, finds no letters and goes left to right, so in Urdu the name sat at the far end of its row. A name
+ * takes its own direction on its span instead (dir="auto", the name as its text), and right to left keeps the right edge.
+ */
+function rtlConsoleCss(): string
+{
+    return (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path('css/v2/console.css'))));
+}
+
+it('has no view that gives dir="auto" to an element holding only a bdi', function () {
+    $found = [];
+    foreach (Finder::create()->files()->in(resource_path('views'))->name('*.blade.php') as $file) {
+        if (preg_match_all('~<[a-z]+[^>]*\sdir="auto"[^>]*>\s*<bdi>~', $file->getContents(), $m) > 0) {
+            $found[] = $file->getRelativePathname().': '.implode(' | ', $m[0]);
+        }
+    }
+
+    expect($found)->toBe([]);
+});
+
+it('keeps a name at the right edge in right to left, so it sits beside its icon or dot', function () {
+    expect(rtlConsoleCss())->toContain("html[dir='rtl'] :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, "
+        .".v2-ap-tile-description, .v2-po-rec-title, .v2-ps-value)[dir='auto'] { text-align: right; }");
+});
+
+it('gives a sidebar label its own direction in Urdu, the name as the span\'s text', function () {
+    Carbon::setTestNow(Carbon::parse('2026-12-25 10:00:00', 'UTC'));
+    Fx::fakeRecordingsDisk();
+    $owner = Fx::user(['name' => 'Bilal Qureshi']);
+    $owner->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    $call = Fx::session($owner, Fx::device($owner), ['title' => 'Payment terms', 'started_at' => now()->subHour()]);
+    $call->labels()->create(['label' => 'کلائنٹس']);
+    LabelList::query()->create(['workspace_id' => (int) $owner->current_workspace_id, 'user_id' => $owner->id, 'label_key' => 'کلائنٹس',
+        'name' => 'کلائنٹس', 'color' => '#e15f56', 'position' => 0]);
+    Filament::setCurrentPanel('app');
+    foreach (InterfaceFlags::UI_V2 as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    $this->actingAs($owner->fresh(), 'web');
+    app()->setLocale('ur');
+
+    $html = (string) $this->get('/app/sessions')->assertOk()->getContent();
+
+    expect($html)->toContain('dir="rtl"')->toContain('<span class="v2-sb-label" dir="auto">کلائنٹس</span>')
+        ->not->toContain('dir="auto"><bdi>');
+});

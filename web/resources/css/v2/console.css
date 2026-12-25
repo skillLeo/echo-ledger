@@ -404,6 +404,14 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
     white-space: nowrap;
 }
 
+/* Right to left: a name, or a tile's description, takes its own direction (dir="auto") and keeps the row's right edge beside
+   its icon or dot, and a long English name's "…" falls at the end of its own words. Not a bdi inside it: dir="auto" skips a
+   bdi, finds no letters and goes left to right, which put an Urdu name at the far end. */
+html[dir='rtl'] :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, .v2-ap-tile-description, .v2-po-rec-title,
+    .v2-ps-value)[dir='auto'] {
+    text-align: right;
+}
+
 .v2-sb-subcount,
 .v2-sb-count {
     color: var(--el-role-text-secondary);
