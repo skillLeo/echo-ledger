@@ -704,6 +704,36 @@
       "ar": "نراجع الاتفاق",
       "ur": "بات دہرائی جا رہی ہے"
     },
+    "card.dayChanged": {
+      "en": "Careful: the day changed",
+      "ar": "انتبه: الموعد تغيّر",
+      "ur": "دھیان دیں: دن بدل گیا",
+      "note": "Check 1 when a day was agreed (picture 28). ur from the design; en and ar are new"
+    },
+    "card.dealChanged": {
+      "en": "Careful: the deal changed",
+      "ar": "انتبه: الاتفاق تغيّر",
+      "ur": "دھیان دیں: بات بدل گئی ہے",
+      "note": "New text, not in the design: check 1 when neither a price nor a day was agreed"
+    },
+    "card.yourRule": {
+      "en": "This is against your rule",
+      "ar": "هذا يخالف تعليمتك",
+      "ur": "یہ آپ کی ہدایت کے خلاف ہے",
+      "note": "Check 6. en and ar from the design (Client-file); ur is new"
+    },
+    "card.extraWork": {
+      "en": "This was never agreed",
+      "ar": "هذا لم يُتفق عليه",
+      "ur": "اس پر بات طے نہیں ہوئی",
+      "note": "New text, not in the design: check 3, extra work that was never agreed"
+    },
+    "card.promise": {
+      "en": "A promise is still open",
+      "ar": "ما زال هناك وعد مفتوح",
+      "ur": "ایک وعدہ ابھی باقی ہے",
+      "note": "New text, not in the design: check 5, an old promise that is not kept or was moved"
+    },
     "card.agreed": {
       "en": "Agreed. Both said yes",
       "ar": "اتفقنا. وافق الطرفان",
@@ -742,6 +772,12 @@
       "ar": "قد تكون الترجمة خاطئة. الأصل: {value}",
       "ur": "ترجمہ غلط ہو سکتا ہے۔ اصل: {value}",
       "note": "New text, not in the design: the translation still says another value after its second try (plan 10 section 6, rule 4)"
+    },
+    "line.translationUnsure": {
+      "en": "Translation may be wrong",
+      "ar": "قد تكون الترجمة خاطئة",
+      "ur": "ترجمہ غلط ہو سکتا ہے",
+      "note": "The first sentence of line.translationDoubt, for a long line that has no single value to name"
     },
     "line.clear": {
       "en": "Clear",
