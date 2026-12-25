@@ -138,7 +138,7 @@ fn not_heard(text: String) -> Reading {
 
 /// Ear 2 is no help: the line stays as ear 1 gave it.
 fn one_ear(job: &SecondEar, line: &HeardLine, names: &NameList, answered: Answer) -> Settled {
-    let (shown, own) = finished(line, names);
+    let (shown, own, _) = finished(line, names);
     let known = !job.facts.is_empty() || own.is_empty();
     let mut facts = if known { job.facts.clone() } else { own };
     if answered == Answer::None {

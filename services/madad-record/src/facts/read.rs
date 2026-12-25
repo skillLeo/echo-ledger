@@ -85,13 +85,29 @@ pub(super) fn overlap(a: Span, b: Span) -> bool {
     a.0 < b.1 && b.0 < a.1
 }
 
+/// All that one look at a text gives.
+pub(super) struct Look {
+    pub pieces: Vec<Piece>,
+    /// See [`soft_facts`].
+    pub soft: Vec<Span>,
+    /// See [`spellings`].
+    pub spellings: Vec<(Span, String)>,
+}
+
 /// All facts of the text, in its order.
 pub(super) fn read(text: &Text, names: &NameList) -> Vec<Piece> {
-    let mut found: Vec<Piece> = key_facts::read(text.raw, Some(text.lang)).into_iter().filter_map(Piece::of_core).collect();
+    look(text, names).pieces
+}
+
+pub(super) fn look(text: &Text, names: &NameList) -> Look {
+    let shared = key_facts::read(text.raw, Some(text.lang));
+    let soft_facts = soft_of(&shared);
+    let mut found: Vec<Piece> = shared.into_iter().filter_map(Piece::of_core).collect();
     if let Some(answer) = answer(text) {
         put(&mut found, answer);
     }
-    for name in names_in(text, names) {
+    let (names, spellings) = names_in(text, names);
+    for name in names {
         put(&mut found, name);
     }
     found.sort_by_key(|p| p.at);
@@ -99,7 +115,16 @@ pub(super) fn read(text: &Text, names: &NameList) -> Vec<Piece> {
     said_twice(text, &mut found);
     ranges(text, &mut found);
     soft(text, &mut found);
-    found
+    Look { pieces: found, soft: soft_facts, spellings }
+}
+
+/// Where the shared rules find a fact that they never miss when it is gone: the "a" of "a week".
+pub(super) fn soft_facts(text: &Text) -> Vec<Span> {
+    soft_of(&key_facts::read(text.raw, Some(text.lang)))
+}
+
+fn soft_of(facts: &[Core]) -> Vec<Span> {
+    facts.iter().filter(|f| f.soft).map(|f| (f.start as usize, f.end as usize)).collect()
 }
 
 /// Where the facts of a text that is not finished stand: the same places, without what the end of the line decides.
@@ -262,8 +287,9 @@ fn condition(text: &Text, yes: usize, from: usize) -> Option<((usize, usize), bo
 // ---------------------------------------------------------------- names
 
 /// The names of the list. A name with the same sound has its id and the value the list writes; one that is only near keeps
-/// the words that were heard; one that could be two names of the list has no value, so nobody uses it by mistake.
-fn names_in(text: &Text, names: &NameList) -> Vec<Piece> {
+/// the words that were heard; one that could be two names of the list has no value, so nobody uses it by mistake. And the
+/// [`spellings`] of the text, from the same search.
+fn names_in(text: &Text, names: &NameList) -> (Vec<Piece>, Vec<(Span, String)>) {
     let mut out: Vec<(&'static str, Piece)> = Vec::new();
     let mut add = |line: &str, only_same: bool| {
         let found = names.search(line, text.lang);
@@ -288,12 +314,13 @@ fn names_in(text: &Text, names: &NameList) -> Vec<Piece> {
             }
             out.push((f.how, piece));
         }
+        written
     };
-    add(text.raw, false);
+    let spellings = add(text.raw, false);
     if let Some(loose) = without_joined_letters(text) {
         add(&loose, true);
     }
-    out.into_iter().map(|(_, p)| p).collect()
+    (out.into_iter().map(|(_, p)| p).collect(), spellings)
 }
 
 /// The text with a space for each letter that is written in one piece with the next word (لخالد, وخالد) and for the English

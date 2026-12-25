@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use madad_core::data::{number_words, strings};
+use madad_core::key_facts::arabic_prefixes;
 use madad_core::text::{Token, fold, tokens};
 use serde_json::Value;
 
@@ -27,9 +28,22 @@ impl<T: Clone> Phrases<T> {
 
     /// The longest phrase that starts at word `k`, and how many words it takes.
     pub fn at(&self, words: &[Token], k: usize) -> Option<(T, usize)> {
-        let rows = self.0.get(&words.get(k)?.word)?;
-        let fits = |phrase: &[String]| phrase.iter().enumerate().all(|(n, w)| words.get(k + n).is_some_and(|t| t.word == *w));
+        self.starting(&words.get(k)?.word, words, k)
+    }
+
+    /// The same with another form of word `k`.
+    fn starting(&self, first: &str, words: &[Token], k: usize) -> Option<(T, usize)> {
+        let rows = self.0.get(first)?;
+        let fits = |phrase: &[String]| phrase.iter().enumerate().skip(1).all(|(n, w)| words.get(k + n).is_some_and(|t| t.word == *w));
         rows.iter().find(|(phrase, _)| fits(phrase)).map(|(phrase, value)| (value.clone(), phrase.len()))
+    }
+
+    /// Whether one of them stands anywhere, also with an 's or behind a letter that Arabic writes in one piece with it: وأكثر.
+    pub fn is_in(&self, words: &[Token]) -> bool {
+        words.iter().enumerate().any(|(k, word)| {
+            let is_one = |first: &str| self.starting(first, words, k).is_some();
+            is_one(&word.word) || word.word.strip_suffix("'s").is_some_and(is_one) || arabic_prefixes(&word.word).iter().any(|(_, rest)| is_one(rest))
+        })
     }
 
     /// The longest phrase that ends just before word `k`.
@@ -75,6 +89,9 @@ pub(super) struct Words {
     pub back_after: Phrases<()>,
     /// Words for money, percent and time as they stand beside a number.
     pub units: Phrases<()>,
+    /// "At least", "more than", and "before", "after": all that a translation can turn round, of every language.
+    pub limits: Phrases<()>,
+    pub deadlines: Phrases<()>,
 }
 
 pub(super) struct Lists {
@@ -152,7 +169,12 @@ fn words(own: &Value, lang: &'static str) -> Words {
     for table in ["currency", "duration"] {
         beside.extend(rows(&units[table]).flat_map(|(_, words)| strings(words)));
     }
+    let meaning = &shared["meaning"];
+    let limits = meaning["limits"]["groups"].as_array().into_iter().flatten().flat_map(|group| strings(&group["words"]));
+    let deadlines = meaning["turned"]["pairs"].as_array().into_iter().flatten().filter_map(Value::as_array).flatten().flat_map(strings);
     Words {
+        limits: phrases(limits.collect()),
+        deadlines: phrases(deadlines.collect()),
         soft_before: of("soft_before"),
         soft_after: of("soft_after"),
         to: of("to"),
