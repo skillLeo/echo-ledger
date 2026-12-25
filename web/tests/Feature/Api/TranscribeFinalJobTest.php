@@ -20,7 +20,9 @@ use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\SttManager;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -60,6 +62,30 @@ function sentBody(string $method, string $path): array
     return [];
 }
 
+/**
+ * Answers each `POST /v2/transcript` with the next of $answers (one more than given is an error of the test), and counts
+ * the uploads in $uploads.
+ *
+ * @param  list<mixed>  $answers
+ * @return ArrayObject<int, array<string, mixed>> the bodies sent, in order
+ */
+function assemblyAiStarts(array $answers, int &$uploads): ArrayObject
+{
+    $bodies = new ArrayObject;
+    Http::fake(function (HttpRequest $request) use ($answers, $bodies, &$uploads) {
+        if (parse_url($request->url(), PHP_URL_PATH) === '/v2/upload') {
+            $uploads++;
+
+            return Http::response(['upload_url' => 'https://cdn.assemblyai.com/upload/abc'], 200);
+        }
+        $bodies->append($request->data());
+
+        return $answers[count($bodies) - 1] ?? throw new LogicException('More starts than expected.');
+    });
+
+    return $bodies;
+}
+
 describe('AssemblyAI submission', function () {
     it('uploads the decrypted audio and submits a multichannel job for a stereo recording', function () {
         $log = [];
@@ -84,6 +110,25 @@ describe('AssemblyAI submission', function () {
             ->and($body['language_detection'])->toBeTrue()
             ->and($body)->not->toHaveKey('language_code');
     });
+
+    it('asks for no filler words in every language and on every model, also one that keeps them by default', function (?string $language, ?array $models, array $sent) {
+        $this->fakeAssemblyAi();
+        if ($models !== null) {
+            app(SettingsRepository::class)->set('assemblyai.async_models', $models);
+        }
+
+        runFinalJob(pendingFinal($this->makeReadySession($this->device, $this->audio), language: $language));
+
+        $body = sentBody('POST', '/v2/transcript');
+        expect($body['speech_models'])->toBe($sent)
+            ->and($body)->toHaveKey('disfluencies')
+            ->and($body['disfluencies'])->toBeFalse();
+    })->with([
+        'Auto' => [null, null, ['universal-3-5-pro', 'universal-2']],
+        'English' => ['en', null, ['universal-3-5-pro', 'universal-2']],
+        'Urdu' => ['ur', null, ['universal-2']],
+        'a model that keeps them by default' => [null, ['assemblyai-stt-3-7', 'universal-2'], ['assemblyai-stt-3-7', 'universal-2']],
+    ]);
 
     it('uploads exactly the plaintext that was recorded', function () {
         $uploaded = null;
@@ -173,7 +218,7 @@ describe('AssemblyAI submission', function () {
         $client = Client::factory()->create(['user_id' => $this->device->user_id]);
         $terms = ['Acme Holdings', 'acme holdings', '  Farah   Khan ', 'X<b>Y', str_repeat('x', 60), 'one two three four five six seven'];
         foreach (range(1, 120) as $i) {
-            $terms[] = "Term {$i}";
+            $terms[] = 'Term '.chr(97 + intdiv($i, 26)).chr(97 + $i % 26);
         }
         foreach ($terms as $term) {
             ClientKeyterm::query()->firstOrCreate(['client_id' => $client->id, 'term' => mb_substr($term, 0, 100)]);
@@ -372,6 +417,97 @@ describe('provider errors and retries', function () {
             ->and($transcript->error_code)->toBe('provider_rejected')
             ->and($transcript->provider_job_id)->toBeNull();
     });
+
+    it('asks once more without the filler words field when AssemblyAI may have refused it, and changes nothing else', function (string $refusal, string $answer, ?string $language, array $models) {
+        Log::spy();
+        $uploads = 0;
+        $bodies = assemblyAiStarts([
+            Http::response(['error' => $refusal], 400),
+            Http::response(['id' => 'job_2', 'status' => 'queued'], 200),
+        ], $uploads);
+        $transcript = pendingFinal($this->makeReadySession($this->device, $this->audio), language: $language);
+
+        runFinalJob($transcript);
+
+        $transcript->refresh();
+        expect($transcript->status)->toBe(TranscriptStatus::Submitted)
+            ->and($transcript->provider_job_id)->toBe('job_2')
+            ->and($transcript->attempts)->toBe(1)
+            ->and($transcript->error)->toBeNull()->and($transcript->error_code)->toBeNull()
+            ->and($uploads)->toBe(1)
+            ->and($bodies)->toHaveCount(2)
+            ->and($bodies[0]['disfluencies'])->toBeFalse()
+            ->and($bodies[0]['speech_models'])->toBe($models)
+            ->and($bodies[1])->toBe(Arr::except($bodies[0], 'disfluencies'));
+        // The note is about the field and the models: no recording, no address of its audio, none of AssemblyAI's words.
+        Log::shouldHaveReceived('warning')->once();
+        Log::shouldHaveReceived('warning')->with('AssemblyAI refused a transcript sent with a field it may not take: asked for again without it',
+            ['field' => 'disfluencies', 'answer' => $answer, 'speech_models' => $models]);
+    })->with([
+        'names the field' => ['`disfluencies` is not supported by the selected speech model.', 'named'],
+        'names the field and another one' => ['`disfluencies` is not available with these `speech_models`.', 'named'],
+        'general text' => ['Error processing request, json data invalid', 'general'],
+        'no text' => ['', 'general'],
+    ])->with([
+        'Auto' => [null, ['universal-3-5-pro', 'universal-2']],
+        'English' => ['en', ['universal-3-5-pro', 'universal-2']],
+        'Urdu' => ['ur', ['universal-2']],
+    ]);
+
+    it('sends one request, as before, when the start of a transcript is refused for another reason', function (int $status, string $error) {
+        Log::spy();
+        $uploads = 0;
+        $bodies = assemblyAiStarts([Http::response(['error' => $error], $status)], $uploads);
+        $transcript = pendingFinal($this->makeReadySession($this->device, $this->audio), language: 'en');
+
+        runFinalJob($transcript);
+
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)
+            ->and($transcript->error_code)->toBe('provider_rejected')
+            ->and($transcript->error)->toContain($error)
+            ->and($transcript->provider_job_id)->toBeNull()
+            ->and($bodies)->toHaveCount(1);
+        Log::shouldNotHaveReceived('warning');
+    })->with([
+        'another field' => [400, '`punctuate` must be a Boolean'],
+        'no credit, as a 400' => [400, 'Your current account balance is negative. Please top up to continue using the API.'],
+        'no credit' => [402, 'Insufficient funds'],
+        'a wrong key, as a 400' => [400, 'Invalid API key'],
+        'an account that is not allowed, as a 400' => [400, 'Your account is not authorized to use this feature.'],
+        'a wrong key' => [401, 'Authentication error, API token missing/invalid'],
+        'too many requests' => [429, 'Too many requests'],
+        'a fault of theirs that names the field' => [500, 'disfluencies: internal error'],
+    ]);
+
+    it('stops after the second request and keeps its answer when that one is refused too', function (string $first, string $answer) {
+        Log::spy();
+        $uploads = 0;
+        $bodies = assemblyAiStarts([
+            Http::response(['error' => $first], 400),
+            Http::response(['error' => 'Invalid `keyterms_prompt`: Falcon Trading LLC'], 400),
+        ], $uploads);
+        $client = Client::factory()->create(['user_id' => $this->device->user_id]);
+        ClientKeyterm::query()->create(['client_id' => $client->id, 'term' => 'Falcon Trading LLC']);
+        $transcript = pendingFinal($this->makeReadySession($this->device, $this->audio, ['client_id' => $client->id]), language: 'en');
+
+        runFinalJob($transcript);
+
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)
+            ->and($transcript->error_code)->toBe('provider_rejected')
+            ->and($transcript->error)->toContain('Invalid `keyterms_prompt`')->not->toContain($first)
+            ->and($uploads)->toBe(1)
+            ->and($bodies)->toHaveCount(2)
+            ->and($bodies[1])->toHaveKey('keyterms_prompt')->not->toHaveKey('disfluencies');
+        $note = ['field' => 'disfluencies', 'answer' => $answer, 'speech_models' => ['universal-3-5-pro', 'universal-2']];
+        Log::shouldHaveReceived('warning')->twice();
+        Log::shouldHaveReceived('warning')->with('AssemblyAI refused a transcript sent with a field it may not take: asked for again without it', $note)->once();
+        // The second refusal: its status and which of our fields it names, not its words (here a customer's own term).
+        Log::shouldHaveReceived('warning')->with('AssemblyAI refused the transcript again, now without the field the first try carried',
+            [...$note, 'status' => 400, 'names' => ['keyterms_prompt']])->once();
+    })->with([
+        'named, then refused' => ['`disfluencies` is not supported by the selected speech model.', 'named'],
+        'general, then refused' => ['Error processing request, json data invalid', 'general'],
+    ]);
 
     it('never resubmits a refused transcript on its own, because the first submit may already be billed', function () {
         $uploads = 0;

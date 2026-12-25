@@ -1,0 +1,121 @@
+{
+  "about": "The website deal, written by hand from the pictures 01 and 05 to 12 of the design. seen_at is the second the picture shows; from and until are the seconds of the call. Three values stand for the other side speaking English, Arabic and Urdu. In lines each text stands once in each language: one side says it, the other side reads it.",
+  "cards": [
+    {
+      "picture": "01", "seen_at": 256, "check": 1, "level": "amber", "title_key": "check.price_changed",
+      "from": {"en": 254.77, "ar": 254.26, "ur": 254.85}, "until": {"en": 293.01, "ar": 292.42, "ur": 293.39}, "gone": "answered",
+      "topic": "Website",
+      "vars": {"agreed": {"kind": "amount", "value": 5000, "unit": "SAR"}, "agreed_for": ["Website"], "now": {"kind": "amount", "value": 4000, "unit": "SAR"}, "now_for": ["Website", "Mobile app"]},
+      "proof": [
+        {"kind": "call", "recording_id": "r_1dec", "said_by": "them", "at": "2026-12-01T15:12:00+03:00", "start_ms": 872000, "quote": {"en": "Five thousand for the website is fine.", "ar": "خمسة آلاف للموقع، تمام.", "ur": "ویب سائٹ کے لیے پانچ ہزار ٹھیک ہیں۔"}},
+        {"kind": "document", "name": "Quotation-v2.pdf", "page": 2, "quote": {"en": "Mobile app: separate price.", "ar": "التطبيق: سعر منفصل.", "ur": "موبائل ایپ: الگ قیمت۔"}}
+      ]
+    },
+    {
+      "picture": "05", "seen_at": 296, "check": 7, "level": "red", "title_key": "check.not_sure",
+      "from": {"en": 295.61, "ar": 295.03, "ur": 295.99}, "until": {"en": 324.33, "ar": 324.69, "ur": 324.65}, "gone": "answered",
+      "proof": []
+    },
+    {
+      "picture": "06", "seen_at": 327, "check": 4, "level": "amber", "title_key": "check.day_off",
+      "from": {"en": 324.47, "ar": 324.83, "ur": 324.79}, "until": {"en": 367.12, "ar": 367.32, "ur": 367.19}, "gone": "answered",
+      "topic": "Go live",
+      "vars": {
+        "date": "2027-01-15", "country": "SA", "reason": "weekend", "better": "2027-01-14",
+        "days": [{"date": "2027-01-11", "off": false}, {"date": "2027-01-12", "off": false}, {"date": "2027-01-13", "off": false}, {"date": "2027-01-14", "off": false}, {"date": "2027-01-15", "off": true}, {"date": "2027-01-16", "off": true}, {"date": "2027-01-17", "off": true}]
+      },
+      "proof": [{"kind": "calendar", "country": "SA", "date": "2027-01-15"}]
+    },
+    {
+      "picture": "07", "seen_at": 369, "check": 8, "level": "teal", "title_key": "check.other_words",
+      "from": {"en": 367.32, "ar": 367.52, "ur": 367.39}, "until": {"en": 397.32, "ar": 397.52, "ur": 397.39}, "gone": "expired",
+      "vars": {"said": {"en": "بعد المغرب", "ar": "مغرب کے بعد", "ur": "after Maghrib"}, "clock": {"me": {"city": "Riyadh", "time": "17:10"}, "them": {"city": "London", "time": "14:10"}}},
+      "proof": [{"kind": "this_call", "said_by": "me", "start_ms": {"en": 364056, "ar": 364289, "ur": 364187}, "quote": {"en": "ونتكلم اليوم مرة ثانية بعد المغرب.", "ar": "آج مغرب کے بعد دوبارہ بات کرتے ہیں۔", "ur": "Let’s talk again today after Maghrib."}}]
+    },
+    {
+      "picture": "09", "seen_at": 526, "check": 2, "level": "amber", "title_key": "check.changed_in_call",
+      "from": {"en": 523.44, "ar": 523.29, "ur": 523.69}, "until": {"en": 546.35, "ar": 546.67, "ur": 547.09}, "gone": "answered",
+      "topic": "First payment",
+      "vars": {"before": {"kind": "percent", "value": 50}, "now": {"kind": "percent", "value": 30}},
+      "proof": [{"kind": "this_call", "said_by": "them", "start_ms": 320000, "quote": {"en": "Fifty.", "ar": "خمسون، 50%.", "ur": "پچاس، 50%۔"}}]
+    },
+    {
+      "picture": "10", "seen_at": 576, "check": 9, "level": "green", "title_key": "check.both_yes",
+      "from": {"en": 572.93, "ar": 572.9, "ur": 573.3}, "until": 592, "gone": "call_ended",
+      "proof": [
+        {"kind": "this_call", "said_by": "them", "start_ms": 571000, "quote": {"en": "Yes, that’s right.", "ar": "نعم، هذا صحيح.", "ur": "جی ہاں، بالکل ٹھیک ہے۔"}},
+        {"kind": "this_call", "said_by": "me", "start_ms": 552000, "quote": {
+          "en": "خلّني أراجع الاتفاق: الموقع 5,000 ريال، 50% مقدمًا، والإطلاق الخميس 14 يناير.",
+          "ar": "میں دہرا دوں: ویب سائٹ 5,000 ریال، 50% پہلے، جمعرات 14 جنوری کو لائیو۔",
+          "ur": "Let me read it back: website 5,000 riyals, 50% first, live on Thursday 14 January."}}
+      ]
+    }
+  ],
+  "red": [
+    {"picture": "05", "side": "them", "kind": "percent", "readings": [15, 50], "from": {"en": 293.0, "ar": 292.42, "ur": 293.38}, "ask": {"en": 295.42, "ar": 294.83, "ur": 295.8}, "until": {"en": 324.35, "ar": 324.7, "ur": 324.66}, "end": "clear", "value": 50},
+    {"side": "them", "kind": "percent", "readings": {"en": [50, 15], "ar": [50, 15], "ur": [50, 25]}, "from": {"en": 545.13, "ar": 545.45, "ur": 545.87}, "until": {"en": 546.34, "ar": 546.66, "ur": 547.08}, "end": "clear", "value": 50},
+    {"side": "them", "kind": "time", "readings": {"en": [{"min": 300}, {"min": 540}], "ar": [{"min": 420}, {"min": 540}], "ur": [{"min": 120}, {"min": 540}]}, "from": {"en": 585.68, "ar": 586.12, "ur": 586.25}, "until": {"en": 587.64, "ar": 588.08, "ur": 588.21}, "end": "clear", "value": {"min": 540}},
+    {"side": "them", "kind": "word", "from": {"en": 587.89, "ar": 588.33, "ur": 588.46}, "end": "unsure"}
+  ],
+  "sentences": [
+    {"picture": "01", "seen_at": 256, "purpose": "reply", "from": {"en": 255.97, "ar": 255.46, "ur": 256.05}, "text": {"en": "We agreed 5,000 riyals for the website on 1 December. The app has its own price. Shall I send it today?", "ar": "اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. التطبيق له سعر منفصل. هل أرسله لك اليوم؟", "ur": "یکم دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ ایپ کی قیمت الگ ہے۔ کیا میں آج بھیج دوں؟"}},
+    {"picture": "05", "seen_at": 296, "purpose": "reply", "from": {"en": 296.11, "ar": 295.53, "ur": 296.49}, "text": {"en": "Just to be sure: fifteen, one-five, or fifty, five-zero?", "ar": "للتأكد فقط: خمسة عشر أم خمسون؟", "ur": "صرف تصدیق کے لیے: پندرہ یا پچاس؟"}},
+    {"picture": "06", "seen_at": 327, "purpose": "reply", "from": {"en": 325.57, "ar": 325.93, "ur": 325.89}, "text": {"en": "Thursday 14 January is better for us. Is that okay for you?", "ar": "الخميس 14 يناير أنسب لنا. هل يناسبك؟", "ur": "ہمارے لیے جمعرات 14 جنوری بہتر ہے۔ کیا آپ کے لیے ٹھیک ہے؟"}},
+    {"picture": "08", "seen_at": 441, "purpose": "answer", "from": {"en": 440.7, "ar": 441.42, "ur": 440.64}, "text": {"en": "In Saudi Arabia VAT is 15%. For a customer outside the Gulf it can be 0%. I will confirm in writing.", "ar": "الضريبة في السعودية 15%، وقد تكون 0% لعميل خارج الخليج. سأؤكد لك كتابيًا.", "ur": "سعودی عرب میں VAT 15% ہے۔ خلیج سے باہر کے گاہک کے لیے 0% ہو سکتا ہے۔ میں لکھ کر تصدیق کر دوں گا۔"}, "source": {"host": "zatca.gov.sa", "place": {"en": "Article 33", "ar": "المادة 33", "ur": "آرٹیکل 33"}}},
+    {"picture": "09", "seen_at": 526, "purpose": "reply", "from": {"en": 524.74, "ar": 524.59, "ur": 524.99}, "text": {"en": "Earlier in this call you said fifty percent first. Shall we keep fifty?", "ar": "قلت قبل قليل إن الدفعة الأولى 50%. هل نبقيها 50%؟", "ur": "آپ نے اسی کال میں پہلے 50% کہا تھا۔ کیا 50% ہی رکھیں؟"}},
+    {"purpose": "read_back", "from": 549.4, "text": {"en": "Let me read it back: website 5,000 riyals, 50% first, live on Thursday 14 January. The app is separate. Is that right?", "ar": "خلّني أراجع الاتفاق: الموقع 5,000 ريال، 50% مقدمًا، والإطلاق الخميس 14 يناير. والتطبيق منفصل. صحيح؟", "ur": "میں دہرا دوں: ویب سائٹ 5,000 ریال، 50% پہلے، جمعرات 14 جنوری کو لائیو۔ ایپ الگ ہے۔ ٹھیک ہے؟"}},
+    {"picture": "10", "seen_at": 576, "purpose": "reply", "from": {"en": 574.03, "ar": 574.01, "ur": 574.41}, "text": {"en": "Thank you, James. I will send this to you on WhatsApp.", "ar": "شكرًا يا جيمس. سأرسل لك هذا على واتساب.", "ur": "شکریہ جیمز۔ میں یہ آپ کو واٹس ایپ پر بھیج دوں گا۔"}}
+  ],
+  "deal": {
+    "states": [["draft", 2.06], ["reading_back", 549.06], ["waiting_them", {"en": 560.01, "ar": 559.04, "ur": 559.97}], ["agreed", {"en": 572.77, "ar": 572.75, "ur": 573.15}]],
+    "agreed_at": "11:09",
+    "items": {
+      "Website": {"value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "version": 2},
+      "First payment": {"value": {"kind": "percent", "value": 50}, "version": 1},
+      "Go live": {"value": {"kind": "date", "value": {"day": 14, "month": 1, "year": 2027}}, "version": 1},
+      "Mobile app": {"value": {"kind": "text"}, "version": 1}
+    }
+  },
+  "lines": [
+    {"at": 12, "side": "them", "text": {"en": "Good morning Khalid. How are you?", "ar": "صباح الخير يا خالد. كيف حالك؟", "ur": "صبح بخیر خالد۔ آپ کیسے ہیں؟"}},
+    {"at": 20, "side": "me", "text": {"en": "I’m well, thank God. Let’s go over the project.", "ar": "بخير ولله الحمد. خلّنا نراجع المشروع.", "ur": "الحمدللہ ٹھیک ہوں۔ چلیں پروجیکٹ دیکھ لیتے ہیں۔"}},
+    {"at": 31, "side": "them", "text": {"en": "Okay.", "ar": "تمام.", "ur": "ٹھیک ہے۔"}},
+    {"at": 65, "side": "me", "text": {"en": "The design is ready. This is the first page.", "ar": "التصميم جاهز. هذه الصفحة الأولى.", "ur": "ڈیزائن تیار ہے۔ یہ پہلا صفحہ ہے۔"}},
+    {"at": 82, "side": "them", "text": {"en": "It looks very good. My team likes it.", "ar": "يبدو رائعًا. وقد أعجب فريقي.", "ur": "بہت اچھا لگ رہا ہے۔ میری ٹیم کو بھی پسند آیا۔"}},
+    {"at": 160, "side": "me", "text": {"en": "We will add the new photos this week.", "ar": "سنضيف الصور الجديدة هذا الأسبوع.", "ur": "ہم نئی تصویریں اسی ہفتے لگا دیں گے۔"}},
+    {"at": 178, "side": "them", "text": {"en": "Perfect. Then let’s talk about the money.", "ar": "ممتاز. لنتحدث إذن عن المبلغ.", "ur": "بہترین۔ تو اب پیسوں کی بات کر لیتے ہیں۔"}},
+    {"at": 250, "side": "them", "text": {"en": "So it’s four thousand for everything, the website and the app, right?", "ar": "إذن 4,000 ريال لكل شيء، الموقع والتطبيق، صحيح؟", "ur": "تو سب کچھ 4,000 ریال میں، ویب سائٹ اور ایپ دونوں، ٹھیک ہے نا؟"}},
+    {"at": 271, "side": "me", "text": {"en": "On 1 December we agreed 5,000 riyals for the website. The app has its own price.", "ar": "اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. التطبيق له سعر منفصل.", "ur": "یکم دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ ایپ کی قیمت الگ ہے۔"}},
+    {"at": 288, "side": "them", "text": {"en": "Ah yes, you’re right. Five thousand. I can pay fifty percent first.", "ar": "نعم، معك حق. 5,000. أستطيع دفع 50% أولًا.", "ur": "جی ہاں، آپ ٹھیک کہہ رہے ہیں۔ 5,000۔ میں پہلے 50% دے سکتا ہوں۔"}},
+    {"at": 306, "side": "me", "text": {"en": "Just to be sure: fifteen, one-five, or fifty, five-zero?", "ar": "للتأكد فقط: خمسة عشر أم خمسون؟", "ur": "صرف تصدیق کے لیے: پندرہ یا پچاس؟"}},
+    {"at": 320, "side": "them", "text": {"en": "Fifty. Five-zero. Can it be live on Friday the fifteenth?", "ar": "خمسون، 50%. هل يمكن إطلاقه يوم الجمعة 15 يناير؟", "ur": "پچاس، 50%۔ کیا یہ جمعہ 15 جنوری کو لائیو ہو سکتی ہے؟"}},
+    {"at": 362, "side": "me", "text": {"en": "Thursday 14 January is better for us. Let’s talk again today after Maghrib.", "ar": "الخميس 14 يناير أنسب لنا. ونتكلم اليوم مرة ثانية بعد المغرب.", "ur": "ہمارے لیے جمعرات 14 جنوری بہتر ہے۔ آج مغرب کے بعد دوبارہ بات کرتے ہیں۔"}, "translated": {"en": "Thursday 14 January is better for us. Let’s talk again today after 5:10 PM in Riyadh, 2:10 PM in London.", "ar": "الخميس 14 يناير أنسب لنا. ونتكلم اليوم مرة ثانية بعد 5:10 م بتوقيت الرياض، 2:10 م بتوقيت لندن.", "ur": "ہمارے لیے جمعرات 14 جنوری بہتر ہے۔ آج ریاض میں 5:10 PM کے بعد، لندن میں 2:10 PM کے بعد دوبارہ بات کرتے ہیں۔"}},
+    {"at": 435, "side": "them", "text": {"en": "Sounds good. One question: do I pay Saudi VAT on this?", "ar": "ممتاز. سؤال واحد: هل أدفع ضريبة القيمة المضافة السعودية؟", "ur": "بہت اچھا۔ ایک سوال: کیا مجھے سعودی VAT دینا ہوگا؟"}},
+    {"at": 454, "side": "me", "text": {"en": "In Saudi Arabia VAT is 15%. For a customer outside the Gulf it can be 0%. I will confirm in writing.", "ar": "الضريبة في السعودية 15%، وقد تكون 0% لعميل خارج الخليج. سأؤكد لك كتابيًا.", "ur": "سعودی عرب میں VAT 15% ہے۔ خلیج سے باہر کے گاہک کے لیے 0% ہو سکتا ہے۔ میں لکھ کر تصدیق کر دوں گا۔"}},
+    {"at": 520, "side": "them", "text": {"en": "Great. So I’ll send thirty percent today.", "ar": "رائع. إذن سأرسل 30% اليوم.", "ur": "زبردست۔ تو میں آج 30% بھیج دیتا ہوں۔"}},
+    {"at": 532, "side": "me", "text": {"en": "Earlier in this call you said fifty percent first. Shall we keep fifty?", "ar": "قلت قبل قليل إن الدفعة الأولى 50%. هل نبقيها 50%؟", "ur": "آپ نے اسی کال میں پہلے 50% کہا تھا۔ کیا 50% ہی رکھیں؟"}},
+    {"at": 543, "side": "them", "text": {"en": "Sorry, yes. Fifty.", "ar": "عفوًا، نعم. 50%.", "ur": "معاف کیجیے، جی ہاں۔ 50%۔"}},
+    {"at": 552, "side": "me", "text": {"en": "Let me read it back: website 5,000 riyals, 50% first, live on Thursday 14 January. The app is separate. Is that right?", "ar": "خلّني أراجع الاتفاق: الموقع 5,000 ريال، 50% مقدمًا، والإطلاق الخميس 14 يناير. والتطبيق منفصل. صحيح؟", "ur": "میں دہرا دوں: ویب سائٹ 5,000 ریال، 50% پہلے، جمعرات 14 جنوری کو لائیو۔ ایپ الگ ہے۔ ٹھیک ہے؟"}},
+    {"at": 571, "side": "them", "text": {"en": "Yes, that’s right.", "ar": "نعم، هذا صحيح.", "ur": "جی ہاں، بالکل ٹھیک ہے۔"}},
+    {"at": 577.4, "side": "me", "text": {"en": "Thank you, James. I will send this to you on WhatsApp.", "ar": "شكرًا يا جيمس. سأرسل لك هذا على واتساب.", "ur": "شکریہ جیمز۔ میں یہ آپ کو واٹس ایپ پر بھیج دوں گا۔"}},
+    {"at": 582, "side": "them", "text": {"en": "Great. At nine I’ll show it to my partner here.", "ar": "رائع. في الساعة التاسعة سأعرضه على شريكي هنا.", "ur": "زبردست۔ نو بجے میں اسے یہاں اپنے ساتھی کو دکھاؤں گا۔"}, "note": "no picture shows this line"}
+  ],
+  "facts": [
+    {"at": 12, "side": "them", "facts": [["name", {"en": "Khalid", "ar": "خالد", "ur": "خالد"}]]},
+    {"at": 31, "side": "them", "facts": [["yesno", "yes"]]},
+    {"at": 250, "side": "them", "facts": [["amount", 4000]]},
+    {"at": 271, "side": "me", "facts": [["amount", 5000], ["date", {"day": 1, "month": 12}]]},
+    {"at": 288, "side": "them", "facts": [["yesno", "yes"], ["amount", 5000], ["percent", 50]]},
+    {"at": 306, "side": "me", "facts": [["number", 15], ["number", 50]]},
+    {"at": 320, "side": "them", "facts": [["percent", 50], ["weekday", "friday"], ["date", {"en": {"day": 15}, "ar": {"day": 15, "month": 1}, "ur": {"day": 15, "month": 1}}]]},
+    {"at": 362, "side": "me", "facts": [["weekday", "thursday"], ["date", {"day": 14, "month": 1}], ["day", "today"], ["prayer", "maghrib"]]},
+    {"at": 454, "side": "me", "facts": [["percent", 15], ["percent", 0]]},
+    {"at": 520, "side": "them", "facts": [["percent", 30], ["day", "today"]]},
+    {"at": 532, "side": "me", "facts": [["percent", 50], ["percent", 50]]},
+    {"at": 543, "side": "them", "facts": [["yesno", "yes"], ["percent", 50]]},
+    {"at": 552, "side": "me", "facts": [["amount", 5000], ["percent", 50], ["weekday", "thursday"], ["date", {"day": 14, "month": 1}]]},
+    {"at": 571, "side": "them", "facts": [["yesno", "yes"]]},
+    {"at": 577.4, "side": "me", "facts": [["name", {"en": "جيمس", "ar": "جیمز", "ur": "James"}]]},
+    {"at": 582, "side": "them", "facts": [["time", {"min": 540}]]}
+  ]
+}

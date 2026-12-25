@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Cards } from './cards.mjs';
 import { checkRecord, checkStep } from './line.mjs';
 import { checker } from './schema.mjs';
-import { LINE_TYPES } from './state.mjs';
+import { later, LINE_TYPES } from './state.mjs';
 
 const SCHEMA = JSON.parse(readFileSync(new URL('../../docs/madad-contract.schema.json', import.meta.url), 'utf8'));
 const [asHeader, asEnvelope, asRow] = ['header', 'envelope', 'row'].map((name) => checker(SCHEMA, `#/$defs/${name}`));
@@ -26,7 +26,7 @@ export const RULES = {
   'unknown-field': 'the contract does not name this field; readers ignore it, only --strict refuses it',
   // the call
   seq: 'seq starts at 1 and grows by exactly 1 (3)',
-  'call-id': 'every message has the id of the same call (3)',
+  'call-id': 'every message has the name of the same record (3)',
   clock: 'at_ms never goes down, stands still in a pause and after the recording, and only then a row may wait (2, 10)',
   'call-state': 'a call starts with call.state, goes on in order and ends with the state ended (3, 6.4)',
   wall: 'wall is the time of day at at_ms (6.4)',
@@ -38,7 +38,7 @@ export const RULES = {
   'one-moving': 'a side has at most one moving line (6)',
   pace: 'at most 10 line.words a second for each side (6)',
   ends: 'every line that began ends, at the latest 2 s after a break; nothing stays open when the call ends (5, 6)',
-  limit: 'settled 1.5 s after the end, held 6.0 s, checking 6.0 s, a new translation 3.0 s, each at most (4.2, 5)',
+  limit: 'settled 1.5 s after the end, held 6.0 s, checking 6.0 s, a new translation 3.0 s, one that never comes 6.0 s after the end, each at most (4.2, 5)',
   times: 'start_ms and end_ms never change and are not in the future; the sound of a fact is inside its line (4)',
   length: 'a line has at most 2,000 units and 18 seconds (6)',
   echo: 'only a line of fewer than 3 words can be an echo (4.1)',
@@ -53,24 +53,29 @@ export const RULES = {
   covers: 'a place covers exactly the words that say the fact (4.3)',
   'fact-list': 'facts are numbered in the order they were found, stand in the order of the text and never go away (4.3)',
   readings: 'the value of a fact is one of its readings; no reading stands twice, changes or goes away (4.3)',
-  ears: 'ears counts the engines that heard the value; a not, a yes and a name need two (4.3, 5)',
+  ears: 'ears counts the different engines that heard the value: those of the line, and each other one that listened again; a not, a yes and a name need two (4.3, 5)',
   tries: 'tries counts up one by one, and starts again only when our user asks (4.3)',
   partners: 'the two ends of a range become clear together, an amount not before its per (4.3)',
   'fact-state': 'a fact goes only the ways of section 5, and only with the message about it',
+  doubt: 'when two ears hear two values, fact.checking comes first: such a fact is never clear in silence (5, 6)',
+  question: 'an open question holds both readings, in shown.text and in the translation (5)',
   'late-doubt': 'later than 6.0 s after the line an ear opens no doubt any more (5)',
   answer: 'a question is answered by the side that said it, with one of the readings, and both ears hear it (5)',
+  command: 'what our user wanted heard again names his command in every message of that round, and nothing else about a fact does (7)',
   // cards, sentences and the deal
   'one-card': 'one card at a time: check.gone comes before the next check.card (6.1)',
-  say: 'a sentence never changes; another one has another id (6.2)',
+  say: 'a sentence never changes, and another one has another id; after it has left the strip only an answer that is not right any more is taken back (6.2)',
+  missed: '"What did I miss?" has points from lines that ended in the last 60 s, the oldest first, and why names the newest (6.2)',
   used: 'only a settled line and a clear fact is used, and nothing of a line with an open not or yes (2)',
   proof: 'a proof from this call says what the line says (6.1)',
-  withdrawn: 'a card, a sentence and an agreed point go before the fact or line they stand on changes (6)',
+  card: 'what a card says fits the fact it comes from, the deal of its topic and the day that was said (6.1)',
+  withdrawn: 'a card, a sentence, an earlier answer and an agreed point go before the fact or line they stand on changes (6)',
   private: 'nothing from a rule of our user stands in a sentence; a saved call has the whole private card (6.1)',
-  file: 'cards, sentences and the deal belong to the file of the last call.state (6.1, 6.4)',
-  agreed: 'a yes counts only inside a read back, for exactly the values that were read (6.3)',
+  file: 'cards, sentences, earlier answers and the deal belong to the file of the last call.state (6.1, 6.4)',
+  agreed: 'a yes counts only inside a read back, for exactly the values that were read; theirs needs two ears, or our user while ear 2 is off (6.3)',
 };
 
-const LIMIT = { settled: 1500, held: 6000, checking: 6000, translation: 3000, ends: 2000, doubt: 6000, wall: 1000 };
+const LIMIT = { settled: 1500, held: 6000, checking: 6000, translation: 3000, untranslated: 6000, ends: 2000, doubt: 6000, wall: 1000 };
 const LARGEST = 64 * 1024;
 const WORDS_A_SECOND = 10;
 /** What a message with a line needs to have come before it, and what the line is after it. The others come after line.settled. */
@@ -79,7 +84,7 @@ const LATER = [['settled'], 'settled'];
 /** Fields that are no secret, so a mistake may show their value. */
 const OPEN = new Set(
   ('v seq type call at_ms wait_ms id side n rev state start_ms end_ms lang ears ms from stable conf kind tries by reason check level title_key purpose card_id line_id ' +
-    'fact_id contract captions checks part last older version madad_call duration_ms invented echo tries sound in_heard in_shown in_translation wall agreed_at since_ms').split(' '),
+    'fact_id command_id contract captions checks part last older version madad_call duration_ms invented echo tries sound in_heard in_shown in_translation wall agreed_at since_ms').split(' '),
 );
 
 /** Checks the bytes of a saved call: { name, messages, errors, notes }. */
@@ -114,12 +119,15 @@ class Check {
   newest = { me: 0, them: 0, both: 0 };
   /** What has to happen soon: name → { until, rule, text }. */
   limits = new Map();
+  /** The facts that are heard again: fact id → the command of our user, undefined when the ears began it, null when nobody knows. */
+  rounds = new Map();
   /** When something could not be read, the step from the record before it says nothing. */
   unread = 0;
   words = { me: [], them: [], both: [] };
   /** For the notes: how long things took, in ms. */
   took = { settled: [], translation: [], checking: [], card: [], sentence: [], green: [] };
   since = new Map();
+  said = new Map();
 
   constructor(strict) {
     this.strict = strict;
@@ -177,7 +185,7 @@ class Check {
     this.call ??= call;
     if (call !== this.call) this.refuse('call-id', `call ${call} in a file of ${this.call}`);
     this.tick(message.at_ms, wait_ms);
-    if (errors.length > 0) this.unread = seq;
+    if (errors.length > 0) this.lose(message);
     else this.take(message);
     return undefined;
   }
@@ -192,6 +200,16 @@ class Check {
   skip() {
     this.seq += 1;
     this.unread = this.seq;
+  }
+
+  /** A message that breaks the schema: the same, and nothing is expected any more of the line or the card in it. */
+  lose({ seq, type, data }) {
+    this.unread = seq;
+    this.cards.lose(type, data);
+    const id = data?.line?.id;
+    if (!this.lines.has(id)) return;
+    this.lines.set(id, { ...this.lines.get(id), lost: true });
+    for (const name of [...this.limits.keys()]) if (name.startsWith(`${id} `) || name.startsWith(`${id}/`)) this.limits.delete(name);
   }
 
   /** The two clocks: at_ms is the recording, `now` the steady clock that runs on in a pause. The limits are for `now`. */
@@ -242,6 +260,8 @@ class Check {
       if (Math.abs(off) > LIMIT.wall) this.refuse('wall', `wall is ${Math.abs(off)} ms too ${off > 0 ? 'late' : 'early'} for this at_ms`);
     }
     [this.wall, this.wallAt] = [Date.parse(data.wall), this.now];
+    this.cards.sides = data.sides;
+    this.cards.checks = data.checks;
     this.cards.changeFile(data.file_id);
     this.state = data;
     if (data.captions !== 'on' || ['paused', 'after'].includes(data.state)) {
@@ -272,17 +292,19 @@ class Check {
     for (const name of ['start_ms', 'end_ms']) if (line[name] > this.at_ms) this.refuse('times', `${id}: ${name} ${line[name]} is in the future, at_ms is ${this.at_ms}`);
 
     const refuse = (rule, text) => this.refuse(rule, text);
-    checkRecord(line, refuse);
     const before = blind ? undefined : entry.line;
+    const unseen = unseenEars(type, data, entry, blind);
+    checkRecord(line, refuse, unseen);
     if (!blind) checkStep({ type, data, before, final: entry.final, highest: entry.highest }, refuse);
     if (before && phase === 'settled') this.cards.before(before, changedFacts(before, line), line);
+    if (type.startsWith('fact.')) this.names(type, data, before);
     if (type === 'fact.checking') this.lateDoubt(data, before);
     if (type === 'fact.clear' && data.by === 'answer') this.answered(data);
     if (type === 'line.words') this.pace(side);
     this.time(type, line, before, entry);
 
     const highest = Math.max(entry.highest, ...line.facts.map((fact) => Number(fact.id.split('/f')[1])));
-    this.lines.set(id, { line, phase, highest, seq: this.seq, final: type === 'line.final' ? line : entry.final });
+    this.lines.set(id, { line, phase, highest, unseen, seq: this.seq, final: type === 'line.final' ? line : entry.final });
     this.newest[side] = Math.max(this.newest[side], n);
   }
 
@@ -291,6 +313,19 @@ class Check {
     if (n <= this.newest[side]) this.refuse('line-id', `${id} is new, and ${side} had line ${this.newest[side]} already`);
     const open = this.lines.get(`${side}-${this.newest[side]}`);
     if (open?.phase === 'words') this.refuse('one-moving', `${id} starts while ${open.line.id} is still moving`);
+  }
+
+  /** From the first fact.checking of a round to the message that ends it, all of them name the command that began it, or none does. */
+  names(type, { line, fact_id, by, command_id }, before) {
+    const [old, now] = [before, line].map((record) => record?.facts.find((fact) => fact.id === fact_id));
+    const begins = type === 'fact.checking' && before && (old?.state !== 'checking' || (by === 'user' && now?.tries <= old.tries));
+    if (begins) this.rounds.set(fact_id, by === 'user' ? command_id : undefined);
+    else if (!before) this.rounds.set(fact_id, null);
+    const command = this.rounds.get(fact_id);
+    if (command !== null && command_id !== command) {
+      this.refuse('command', `${fact_id}: this ${type} names ${command_id ?? 'no command'}, and ${command ?? 'no command'} began the round`);
+    }
+    for (const { id, state } of line.facts) if (state !== 'checking') this.rounds.delete(id);
   }
 
   lateDoubt({ line, fact_id, by }, before) {
@@ -319,7 +354,10 @@ class Check {
     const end = line.end_ms === undefined ? undefined : this.passed(line.end_ms);
     if (type === 'line.words') return;
     this.limits.delete(`${id} ends`);
-    if (type === 'line.final') this.must(`${id} settled`, LIMIT.settled, 'limit', `${id} is not settled 1.5 s after its end`, end);
+    if (type === 'line.final') {
+      this.must(`${id} settled`, LIMIT.settled, 'limit', `${id} is not settled 1.5 s after its end`, end);
+      if (translation?.state === 'moving') this.must(`${id} translation`, LIMIT.untranslated, 'limit', `${id}: 6.0 s after its end nobody says whether it has a translation`, end);
+    }
     if (type === 'line.settled') {
       this.limits.delete(`${id} settled`);
       this.took.settled.push(this.now - end);
@@ -336,7 +374,7 @@ class Check {
       this.limits.delete(`${id} translation`);
       if (before?.translation?.state === 'moving' && ['line.final', 'line.settled', 'line.translation'].includes(type)) {
         const most = entry.final && line.shown.text !== entry.final.shown.text ? 3000 : 2000;
-        this.took.translation.push(this.now - end - most);
+        if (translation.text) this.took.translation.push(this.now - end - most);
       }
     } else if (translation?.text && before && type.startsWith('fact.') && line.shown.text !== before.shown.text) {
       this.must(`${id} translation`, LIMIT.translation, 'limit', `${id}: the translation is not settled 3.0 s after its fact changed`);
@@ -362,19 +400,22 @@ class Check {
       if (card.check === 9) this.took.green.push(late);
       else if (card.check !== 7) this.took.card.push(late);
     }
-    this.cards.open(card);
+    this.cards.open(card, later(this.state.wall, this.now - this.wallAt));
   }
 
   takeSentence(sentence) {
-    const start = this.since.get(sentence.why.fact_id);
-    if (sentence.purpose === 'reply' && start !== undefined) this.took.sentence.push(this.now - Math.max(start, this.goneAt ?? 0));
-    this.cards.say(sentence);
+    const { purpose, why: { fact_id } } = sentence;
+    const start = this.since.get(fact_id);
+    // Only the first sentence for a fact is late or in time. Another one comes when our user wants it.
+    if (purpose === 'reply' && start !== undefined && this.said.get(fact_id) !== start) this.took.sentence.push(this.now - Math.max(start, this.goneAt ?? 0));
+    this.said.set(fact_id, start);
+    this.cards.say(sentence, this.at_ms);
   }
 
   /** call.state ended: nothing is open any more. */
   close() {
-    for (const { line, phase } of this.lines.values()) {
-      if (phase === 'gone') continue;
+    for (const { line, phase, lost } of this.lines.values()) {
+      if (phase === 'gone' || lost) continue;
       if (phase !== 'settled') this.refuse('ends', `${line.id} is not settled when the call ends`);
       for (const { id, state } of phase === 'settled' ? line.facts : []) if (['held', 'checking'].includes(state)) this.refuse('ends', `${id} is ${state} when the call ends`);
       if (phase === 'settled' && line.translation?.state === 'moving') this.refuse('ends', `${line.id}: the translation is still moving when the call ends`);
@@ -434,6 +475,20 @@ const changedFacts = (before, line) =>
     const now = line.facts.find((fact) => fact.id === old.id);
     return !now || ['state', 'kind', 'value', 'unit', 'per'].some((field) => !isDeepStrictEqual(old[field], now[field]));
   });
+
+/**
+ * fact id → how many more engines can have heard it than the ones of its line and its `tries`. The tries start at 1 again
+ * when our user wants it heard once more, and a fact that is still held can have its quiet check, which nobody sees. When a
+ * message about the line could not be read (`blind`), nobody knows.
+ */
+function unseenEars(type, { line, fact_id, by }, { line: before, unseen = new Map() }, blind) {
+  if (blind) return new Map(line.facts.map(({ id }) => [id, Infinity]));
+  const [old, now] = [before, line].map((record) => record?.facts.find(({ id }) => id === fact_id));
+  if (!old || !now) return unseen;
+  const again = type === 'fact.checking' && by === 'user' && now.tries <= old.tries;
+  const quiet = type === 'fact.clear' && by === 'listen_again' && old.state === 'held';
+  return again || quiet ? new Map(unseen).set(fact_id, (unseen.get(fact_id) ?? 0) + (again ? old.tries : 1)) : unseen;
+}
 
 /** A value for a mistake: as it is when the field is no secret, otherwise only what kind of value it is. */
 function plain(path, value) {

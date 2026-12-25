@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Clients\RelationManagers;
 
+use App\Filament\Support\HintLine;
 use App\Stt\LanguageChoice;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -31,7 +32,8 @@ class ContactsRelationManager extends RelationManager
     {
         return $schema->components([
             TextInput::make('name')->required()->maxLength(120)
-                ->helperText('As it shows on calls: the WhatsApp name or the name in your phone.'),
+                ->live(onBlur: true)
+                ->helperText(fn (?string $state): string => HintLine::for($state) ?? 'As it shows on calls: the WhatsApp name or the name in your phone.'),
             TextInput::make('phone')->tel()->maxLength(40)->helperText('Any format: +92 300 1234567 and 0300-1234567 match.'),
             TextInput::make('email')->email()->maxLength(190)->helperText('Matches calendar invitations.'),
             Select::make('language')->label('Language')->options(LanguageChoice::selectOptions())->placeholder("The project's language")
