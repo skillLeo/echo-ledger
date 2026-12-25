@@ -211,7 +211,8 @@ impl Checks {
                 return None;
             }
             self.counts.lines += u32::from(seen.is_spoken());
-            return Some(self.known.add(seen));
+            let at = self.known.add(seen);
+            return self.make_room(at, out);
         };
         let old = &self.known.lines[at];
         if line.rev <= old.line.rev {
@@ -240,7 +241,17 @@ impl Checks {
         }
         seen.cards = old.cards;
         *old = seen;
-        Some(at)
+        self.make_room(at, out)
+    }
+
+    /// A call has room for so many lines, then the oldest are forgotten. The answer: where line `at` stands now.
+    fn make_room(&mut self, at: usize, out: &mut Vec<Out>) -> Option<usize> {
+        let gone = self.known.forget_oldest();
+        if !gone.is_empty() {
+            // Nothing that happens to such a line could take its card back any more.
+            self.close(Reason::LineGone, None, |open| open.stands_on.iter().any(|id| gone.contains(id)), out);
+        }
+        at.checked_sub(gone.len())
     }
 
     /// Asks for the first look when the line needs it: once for the same words, and already before the second ear has answered.

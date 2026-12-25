@@ -96,6 +96,9 @@ function oldNamesIn(file: string, code: string): string[] {
   return found;
 }
 
+/** Not the place's name: the plural of the label "Project", on its chip over the list of People & projects. It stays. */
+const LABELS: Readonly<Record<string, readonly string[]>> = { "v2/people/words.ts": ["Projects"] };
+
 describe("no screen writes the old name itself", () => {
   it("every text in the app's source asks placeNames.ts", () => {
     const files = (readdirSync(src, { recursive: true }) as string[]).map((f) => f.split("\\").join("/"))
@@ -107,7 +110,7 @@ describe("no screen writes the old name itself", () => {
       const texts = OLD_NAME.test(code) ? oldNamesIn(file, code) : [];
       if (texts.length > 0) found[file] = texts;
     }
-    expect(found).toEqual({});
+    expect(found).toEqual(LABELS);
   });
 
   it("the menus' commands say it in one label only, Go › Projects, and that one asks placeNames.ts", async () => {

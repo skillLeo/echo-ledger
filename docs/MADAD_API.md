@@ -1147,6 +1147,57 @@ needs the `updated_at` the screen had (`422` without it), so a change made on an
 
 `App\Services\Madad\Rules` is the only way to the rules; the website's tab uses the class itself.
 
+## MM-15b
+
+"Try a sentence": what Madad would show in a call if the other side said this. The relay decides it with the checks of a call;
+this server only sends it the pack of the project ([MADAD_PACK.md](MADAD_PACK.md)) and the words. Nothing of it is kept: no
+word is in a table, a log or an error, on either side.
+
+### `POST /api/madad/projects/{project}/try`
+
+`{"text": "The website is 4,000 riyals."}`, at most 300 letters, in any language. The project is the caller's own. The flag is
+`md_people`, the right `sessions:write`, as it costs money.
+
+```json
+{"answer": "card", "card": {"id": "card-them-1-1", "check": 1, "level": "amber", "title_key": "check.agreed_differently", "vars": {…}, "proof": […]}}
+```
+
+| `answer` | `card` | What it means |
+|---|---|---|
+| `card` | the card of a call, as the relay sends it in a call ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)) | This is what the call would show first. A card whose `proof` names a rule says something private |
+| `quiet` | `null` | It was looked at, and the call would show nothing |
+| `not_checked` | `null` | Nobody could look at it just now. It is not "nothing": say so |
+
+| Answer | When |
+|---|---|
+| `402 budget_exhausted` | The month's AI money is used up (`reason`: `ai_paused`) |
+| `403 turned_off` | The checks are switched off for this person |
+| `403 feature_not_in_plan` | The plan has no checks |
+| `404` | Not the caller's own project, or the flag is off |
+| `422 validation_failed` | No sentence, or more than 300 letters |
+| `429 rate_limited` | More than 20 tries in an hour or 100 in a day, on all devices of the person together. `in` says which (`an_hour`, `a_day`), `most` how many there are, `Retry-After` the seconds |
+| `503 relay_unavailable` | The relay does not answer, takes no calls now, or is an older one |
+
+A try that was refused by the relay counts too. What it cost is in the usage ledger as `sentence_tries`, in the month of the
+person and outside the money of their calls (`call_checks`).
+
+### `POST /v1/madad/try` on the relay
+
+Only for this server: `X-Assist-Timestamp` and `X-Assist-Signature` as on every internal address
+([API_ASSIST.md](API_ASSIST.md)), over this path. At most 288 KiB.
+
+```json
+{"text": "The website is 4,000 riyals.", "pack": {…}, "wall": "2026-12-25T18:40:00+03:00",
+ "me": {"lang": "en", "tz": "Asia/Riyadh", "country": "SA"},
+ "them": {"lang": "en", "tz": "Europe/London", "country": "GB", "city": "london"}}
+```
+
+`200 {"answer": "card", "card": {…}, "micro_usd": 412}`; `micro_usd` in millionths of a US dollar. A model is asked at most
+twice, for at most 3 cents each time. The language is taken from the words. `401` for a signature that does not fit, `404` while calls are off, `413`, `422 unreadable`, and
+`503 relay_busy` while 8 others are tried or 32 requests are still being read: calls come first.
+nginx in front of the relay needs a place for this address (services/assist-relay/DEPLOY.md); without it every try is
+`relay_unavailable`.
+
 ## MM-16
 
 No address yet.

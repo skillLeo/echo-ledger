@@ -1,0 +1,347 @@
+//! "Agreed in the call" from end to end: the app with its real record sends lines and sound, the relay hears them a second time,
+//! the checks say what a price is for, a yes after the reading makes the deal, and the server gets it. The engines, the model and
+//! the server only pretend. The rules of a yes, and apps that lie, have their own tests beside the code. All words are invented.
+
+mod common;
+mod stage;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use assist_relay::checks::look::{CostLine, Costs, MODEL};
+use assist_relay::checks::run::Kit;
+use assist_relay::config::Secret;
+use assist_relay::hearing::Calls;
+use assist_relay::hearing::ticket::CallClaims;
+use assist_relay::internal::InternalApi;
+use axum::extract::State as Of;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use common::SECRET;
+use madad_sound::Side;
+use serde_json::{Value, json};
+use stage::{App, CALL, Relay, claims, relay_made, says};
+use tokio::time::Instant;
+
+const OFFER: &str = "The website is 5,000 riyals.";
+const YES: &str = "Yes, that works.";
+const RIGHTS: &[&str] = &["ear2", "checks", "agreed"];
+/// Everything that was said is with the relay, and its answer is back.
+const A_MOMENT: u64 = 1_500;
+
+// ---- the model and the server
+
+#[derive(Default)]
+struct Server {
+    saved: Mutex<Vec<Value>>,
+    /// So many times it fails first.
+    faults: AtomicUsize,
+    /// Every try, also those that failed.
+    tries: AtomicUsize,
+}
+
+impl Server {
+    fn saved(&self) -> Vec<Value> {
+        self.saved.lock().unwrap().clone()
+    }
+}
+
+/// Whether one was left. Two at the same moment never take the same one.
+fn one_less(left: &AtomicUsize) -> bool {
+    let mut now = left.load(Ordering::SeqCst);
+    while now > 0 {
+        match left.compare_exchange(now, now - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(other) => now = other,
+        }
+    }
+    false
+}
+
+async fn save(Of(server): Of<Arc<Server>>, body: String) -> Response {
+    server.tries.fetch_add(1, Ordering::SeqCst);
+    if one_less(&server.faults) {
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    let body = serde_json::from_str(&body).expect("JSON");
+    server.saved.lock().unwrap().push(body);
+    json!({"saved": true, "agreement": "01J", "version": 1})
+        .to_string()
+        .into_response()
+}
+
+/// The file of an invented supplier. Nothing is agreed in it.
+async fn pack() -> String {
+    json!({"pack": "1.0", "version": 1, "workspace_id": "ws-1", "user_id": "user-1", "file_id": "p_1", "kind": "supplier",
+           "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"}, "names": [], "private": {"rules": []},
+           "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website"]}}]})
+    .to_string()
+}
+
+/// It says of every number that it is the whole price of the website.
+async fn model() -> String {
+    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "covers": []}],
+                      "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
+    let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
+    json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": look.to_string()}],
+           "stop_reason": "end_turn", "usage": usage})
+    .to_string()
+}
+
+#[derive(Debug)]
+struct NoBills;
+
+impl Costs for NoBills {
+    fn wrote(&self, _: &CostLine) {}
+}
+
+/// The relay between them.
+async fn world() -> (Relay, Arc<Server>) {
+    let server = Arc::new(Server::default());
+    let router = axum::Router::new()
+        .route("/v1/messages", post(model))
+        .route("/api/internal/madad/calls/pack", post(pack))
+        .route("/api/internal/madad/calls/agreement", post(save))
+        .with_state(server.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    let relay = relay_made(
+        |_| {},
+        |config, ears| {
+            let kit = Arc::new(Kit::at(&base, config.clone(), Arc::new(NoBills)));
+            kit.take_key(Some(Secret::new("made-up-key")));
+            let rows = json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
+                              "asks": {"first_look": {"models": [MODEL], "timeout_ms": 1_200, "most_asks": 1_000, "most_cents": 15}}});
+            kit.take_rows(&serde_json::from_value(rows).unwrap());
+            let api = Arc::new(InternalApi::new(&base, vec![Secret::new(SECRET)]).unwrap());
+            let calls = Calls::with_checks(config, "echoledger", ears, kit);
+            calls.fetch_packs(api.clone());
+            calls.save_agreements(api);
+            calls
+        },
+    );
+    relay.keys(&["azure_mai"]);
+    (relay, server)
+}
+
+/// A ticket for this call, with the file of the supplier open.
+fn with_file(n: u64, file_id: &str, file_v: u64) -> CallClaims {
+    CallClaims {
+        n,
+        file_id: Some(file_id.into()),
+        file_v: Some(file_v),
+        ..claims(RIGHTS, CALL, "user-1")
+    }
+}
+
+// ---- the call
+
+/// The newest message of this kind that the windows have.
+fn newest<'a>(app: &'a App, kind: &str) -> Option<&'a Value> {
+    let mut seen = app.seen.iter().rev().map(|(_, message)| message);
+    seen.find(|message| message["type"] == kind)
+        .map(|message| &message["data"])
+}
+
+/// The deal on the screen: the app shows it only when its own record finds every proof.
+fn state(app: &App) -> String {
+    let state = newest(app, "agreed.changed").and_then(|deal| deal["state"].as_str());
+    state.unwrap_or("none").to_owned()
+}
+
+/// Both ears hear the same.
+async fn say(relay: &Relay, app: &mut App, side: Side, text: &'static str) {
+    relay.stage.does("mai-2.5", says(300, text));
+    app.line_of(side, text, "en", "").await;
+    app.pass(A_MOMENT).await;
+}
+
+/// The other side says a price, our user reads it back, and the other side says yes.
+async fn agree(relay: &Relay) -> App {
+    let mut app = App::with(relay, CALL, with_file(1, "p_1", 1)).await;
+    app.pass(300).await;
+    say(relay, &mut app, Side::Them, OFFER).await;
+    assert_eq!(state(&app), "draft");
+    app.command("agreed.read_back", json!({})).await;
+    app.pass(100).await;
+    assert_eq!(state(&app), "reading_back");
+    say(relay, &mut app, Side::Me, OFFER).await;
+    assert_eq!(state(&app), "waiting_them");
+    say(relay, &mut app, Side::Them, YES).await;
+    assert_eq!(state(&app), "agreed");
+    app
+}
+
+/// The clock goes on at once, and the call goes on with it. In steps: an app that answers nothing for a minute has gone away.
+async fn later(app: &mut App, ms: u64) {
+    let mut left = ms;
+    while left > 0 {
+        let step = left.min(10_000);
+        left -= step;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_millis(step)).await;
+        tokio::time::resume();
+        app.pass(50).await;
+    }
+}
+
+/// The server has this many messages about the deal, soon.
+async fn has_saved(server: &Server, count: usize) -> Vec<Value> {
+    let until = Instant::now() + Duration::from_secs(8);
+    while server.saved().len() < count && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let saved = server.saved();
+    assert_eq!(saved.len(), count, "{saved:#?}");
+    saved
+}
+
+fn item_id(app: &App) -> Value {
+    newest(app, "agreed.changed").unwrap()["items"][0]["id"].clone()
+}
+
+#[tokio::test]
+async fn a_yes_from_real_sound_is_on_the_screen_and_with_the_server_once() {
+    let (relay, server) = world().await;
+    // The first answer gets lost: the same message goes again.
+    server.faults.store(1, Ordering::SeqCst);
+    let mut app = agree(&relay).await;
+    let card = newest(&app, "check.card").expect("a card");
+    assert_eq!(card["card"]["check"], 9);
+    assert_eq!(
+        server.saved(),
+        Vec::<Value>::new(),
+        "they may still take it back"
+    );
+
+    later(&mut app, 10_000).await;
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!(server.tries.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        (&saved["call"], &saved["file_v"]),
+        (&json!(CALL), &json!(1))
+    );
+    assert_eq!(saved["langs"], json!(["ar", "en"]));
+    let deal = newest(&app, "agreed.changed").unwrap();
+    assert_eq!(saved["agreed_at"], deal["agreed_at"]);
+    let item = &saved["items"][0];
+    assert_eq!(saved["items"].as_array().unwrap().len(), 1);
+    assert_eq!(item["topic"]["id"], "t-website");
+    assert_eq!(
+        item["words"],
+        json!({"en": "5,000 SAR", "ar": "5,000 ريال", "ur": "5,000 ریال"})
+    );
+    assert_eq!(
+        item["deal"]["value"],
+        json!({"kind": "amount", "value": 5_000, "unit": "SAR"})
+    );
+    let proof = item["deal"]["proof"].as_array().unwrap();
+    let whose: Vec<&Value> = proof.iter().map(|proof| &proof["said_by"]).collect();
+    assert_eq!(whose, ["them", "me", "them"]);
+    assert_eq!(proof[2]["quote"], YES);
+
+    // Nothing new, nothing more to tell.
+    later(&mut app, 60_000).await;
+    assert_eq!(server.saved().len(), 1);
+}
+
+#[tokio::test]
+async fn a_yes_that_is_taken_back_at_once_never_reaches_the_server() {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    say(&relay, &mut app, Side::Them, "No wait, that is too much.").await;
+    assert_ne!(state(&app), "agreed");
+    later(&mut app, 60_000).await;
+    app.pass(300).await;
+    assert_eq!(server.tries.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn the_end_of_the_call_sends_it_at_once() {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    // As the app says it: everything as before, with the same file, and the recording is over.
+    let mut over = newest(&app, "call.state").expect("a state").clone();
+    assert_eq!(over["file_id"], "p_1");
+    over["state"] = json!("ended");
+    let over =
+        json!({"type": "call.state", "call": app.record, "at_ms": app.at_ms(), "data": over});
+    app.send(&over).await;
+    let ended = Instant::now();
+    has_saved(&server, 1).await;
+    assert!(ended.elapsed() < Duration::from_secs(3));
+}
+
+/// The server is away while our user takes the point out and opens the file of another person right after. What was agreed
+/// before must not stay at the first one.
+#[tokio::test]
+async fn what_is_taken_back_is_told_also_when_another_file_follows() {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    later(&mut app, 10_000).await;
+    has_saved(&server, 1).await;
+
+    server.faults.store(1, Ordering::SeqCst);
+    let id = item_id(&app);
+    app.command("agreed.remove", json!({"item_id": id})).await;
+    app.renew(&with_file(2, "p_2", 2)).await;
+    app.pass(200).await;
+    let taken_back = has_saved(&server, 2).await.remove(1);
+    assert_eq!(
+        (&taken_back["items"], &taken_back["file_v"]),
+        (&json!([]), &json!(1))
+    );
+    let (said, over) = (&server.saved()[0]["agreed_at"], &taken_back["agreed_at"]);
+    assert!(said.as_str() < over.as_str(), "{said} {over}");
+}
+
+/// The right is taken away while the yes still waits, or while the server cannot take it: then it does not leave any more.
+#[tokio::test]
+async fn an_agreement_that_waits_does_not_outlive_the_right() {
+    let without = CallClaims {
+        rights: Some(vec!["ear2".into(), "checks".into()]),
+        ..with_file(2, "p_1", 1)
+    };
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    app.renew(&without).await;
+    app.pass(200).await;
+    assert_eq!(state(&app), "none");
+    later(&mut app, 60_000).await;
+    assert_eq!(server.tries.load(Ordering::SeqCst), 0);
+
+    let (relay, server) = world().await;
+    server.faults.store(1, Ordering::SeqCst);
+    let mut app = agree(&relay).await;
+    later(&mut app, 10_000).await;
+    let until = Instant::now() + Duration::from_secs(5);
+    while server.tries.load(Ordering::SeqCst) == 0 && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    app.renew(&without).await;
+    later(&mut app, 60_000).await;
+    assert_eq!(server.tries.load(Ordering::SeqCst), 1);
+    assert_eq!(server.saved(), Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn a_ticket_without_the_right_has_no_deal() {
+    let (relay, server) = world().await;
+    let ticket = CallClaims {
+        rights: Some(vec!["ear2".into(), "checks".into()]),
+        ..with_file(1, "p_1", 1)
+    };
+    let mut app = App::with(&relay, CALL, ticket).await;
+    app.pass(300).await;
+    say(&relay, &mut app, Side::Them, OFFER).await;
+    app.command("agreed.read_back", json!({})).await;
+    say(&relay, &mut app, Side::Me, OFFER).await;
+    say(&relay, &mut app, Side::Them, YES).await;
+    assert_eq!(state(&app), "none");
+    later(&mut app, 60_000).await;
+    assert_eq!(server.tries.load(Ordering::SeqCst), 0);
+}

@@ -75,17 +75,20 @@ fn enough_rows_in_three_languages() {
     }
 }
 
-/// They come back to a value that is good: the card has its answer. Our own better offer does not answer theirs.
+/// They come back to a value that is good: the card has its answer. Our own better offer does not answer theirs. The file has a deal
+/// for the website, so the same line has a card for that too, and it goes with their yes to our offer.
 #[test]
 fn its_card_goes_when_they_come_back_to_a_good_value() {
     let mut checks = open(&file(&[rule("r_website")]), None);
     let mut say = |at: usize, line: Value| hear(&mut checks, at, &line).expect("a line of a row");
     let gone = |out: &[Value]| out.iter().filter_map(|out| out.get("gone")).cloned().collect::<Vec<_>>();
     let first = say(0, json!(["them", "The website for 4,000 riyals.", "offer website"]));
-    let id = first.iter().find_map(|out| out.get("card")).expect("a card")["item"]["id"].clone();
+    let cards: Vec<&Value> = first.iter().filter_map(|out| out.get("card")).map(|card| &card["item"]).collect();
+    assert_eq!(cards.iter().map(|card| &card["check"]).collect::<Vec<_>>(), [&json!(1), &json!(6)]);
+    let answered: Vec<Value> = cards.iter().map(|card| json!({"id": card["id"], "reason": "answered"})).collect();
     assert!(gone(&say(1, json!(["me", "The website for 4,800 riyals.", "offer website"]))).is_empty());
     assert!(gone(&say(2, json!(["them", "The app for 6,000 riyals.", "offer app"]))).is_empty(), "another topic");
-    assert_eq!(gone(&say(3, json!(["them", "Okay, 4,800 riyals for the website.", "accept website"]))), [json!({"id": id, "reason": "answered"})]);
+    assert_eq!(gone(&say(3, json!(["them", "Okay, 4,800 riyals for the website.", "accept website"]))), answered);
 }
 
 /// A rule that nobody can ever compare with anything is not used: it would only look as if it watched.
