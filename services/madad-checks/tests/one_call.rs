@@ -181,6 +181,53 @@ fn a_discount_is_a_topic_of_its_own() {
     assert!(say(&mut open(), &line("them-1", 0, "The discount: 900 riyals upfront."), answer("offer", &[("f1", "discount")])).is_empty());
 }
 
+/// "The website is agreed. The tax is 30 percent.": a model that points at the website makes no price of it. A percent stands only
+/// for what is a share itself: a payment, a discount, a tax.
+#[test]
+fn a_percent_is_never_a_price() {
+    let mut file = pack();
+    let topics = file["topics"].as_array_mut().expect("topics");
+    topics.push(json!({"id": "discount", "kind": "price", "names": {"en": "Discount", "ar": "الخصم", "ur": "رعایت"}, "words": {"en": ["discount"], "ar": ["خصم"], "ur": ["رعایت"]}}));
+    topics.push(json!({"id": "vat", "kind": "other", "names": {"en": "VAT", "ar": "الضريبة", "ur": "ٹیکس"}, "words": {"en": ["vat"], "ar": ["الضريبة"], "ur": ["ٹیکس"]}}));
+    topics.push(json!({"id": "delivery", "kind": "date", "names": {"en": "Delivery"}, "words": {"en": ["delivery"]}}));
+    let open = || {
+        let mut checks = Checks::new();
+        state(&mut checks, &call(Some("p_test")), 0);
+        give_pack(&mut checks, &file);
+        checks
+    };
+    for (text, topic) in [
+        ("The website is agreed. The tax is 30 percent.", "t-website"),
+        ("The website is 30 percent.", "t-website"),
+        ("الموقع متفق عليه. النسبة 30%.", "t-website"),
+        ("ویب سائٹ طے ہے۔ یہ 30 فیصد ہے۔", "t-website"),
+        ("The app is 30 percent.", "t-app"),
+        ("The delivery is 30 percent.", "delivery"),
+    ] {
+        for side in ["me-1", "them-1"] {
+            let mut checks = open();
+            assert!(say(&mut checks, &line(side, 0, text), answer("statement", &[("f1", topic)])).is_empty(), "{side} {text}");
+            assert_eq!(checks.counts().quiet.get("percent_of_a_price"), Some(&1), "{side} {text}");
+        }
+    }
+    // A topic of this call that is a price.
+    let mut look = answer("offer", &[("f1", "n1")]);
+    look["new_topics"] = json!([{"key": "n1", "kind": "price", "names": {"en": "logo"}}]);
+    assert!(say(&mut open(), &line("them-1", 0, "The logo is 30 percent."), look).is_empty());
+    for (text, topic) in [
+        ("The first payment is 30 percent.", "t-first-payment"),
+        ("The discount is 30 percent.", "discount"),
+        ("الخصم 30%.", "discount"),
+        ("رعایت 30 فیصد ہے۔", "discount"),
+        ("The VAT is 30 percent.", "vat"),
+        ("الضريبة 30%.", "vat"),
+    ] {
+        let said = say(&mut open(), &line("them-1", 0, text), answer("offer", &[("f1", topic)]));
+        assert_eq!(said.len(), 1, "{text}");
+        assert_eq!((&said[0]["said"]["topic"]["id"], &said[0]["said"]["value"]), (&json!(topic), &percent(30)), "{text}");
+    }
+}
+
 /// "Fifty." alone is no price and no percentage. After "How much is the first payment? 30 percent?" it is one.
 #[test]
 fn a_bare_number_means_what_was_named_before_it() {

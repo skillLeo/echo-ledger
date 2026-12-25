@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use madad_core::text::tokens;
 use madad_record::record::{Fact, Side, Topic as Label, Worth};
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +70,8 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
             Some("word_of_another_topic")
         } else if denied.contains(&pointed.fact) {
             Some("not")
+        } else if fact.kind == "percent" && !is_a_share(known, at, topic) {
+            Some("percent_of_a_price")
         } else {
             is_unclear(fact).or_else(|| is_no_price(seen, &named, fact, topic))
         };
@@ -80,6 +83,15 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
     }
     only_one_each(known, at, &mut numbers, &mut kept_back);
     (numbers, kept_back)
+}
+
+/// Whether a percent can be the value of this topic: a payment, something both sides gave a percent to, or what its own name calls a
+/// part, a change or a tax. Beside everything else it is only said in the same line ("the website is agreed, the tax is 30
+/// percent"), whatever a model makes of it.
+fn is_a_share(known: &Known, at: usize, topic: &Topic) -> bool {
+    let is_called = |(lang, name): (&String, &String)| [List::Part, List::Change, List::Tax].into_iter().any(|list| !words::find(list, &tokens(name, lang), lang).is_empty());
+    let has_percent = || topic.kind != TopicKind::Price && known.deal(topic, at).is_some_and(|deal| deal.value.kind == "percent");
+    topic.kind == TopicKind::Payment || has_percent() || topic.names_as_written.iter().any(is_called)
 }
 
 fn is_unclear(fact: &Fact) -> Option<&'static str> {
