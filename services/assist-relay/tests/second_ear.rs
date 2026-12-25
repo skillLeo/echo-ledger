@@ -220,6 +220,8 @@ struct App {
     /// What came from the relay for a line that nobody can hear.
     no_clip: Vec<String>,
     line_ended: Instant,
+    /// Whether the relay wants sound at all: it says so first of all, and with every ticket.
+    wants_sound: bool,
 }
 
 impl App {
@@ -265,7 +267,12 @@ impl App {
             seen: Vec::new(),
             no_clip: Vec::new(),
             line_ended: started,
+            wants_sound: false,
         };
+        let ready = app.socket.next().await.unwrap().unwrap();
+        let ready: Value = serde_json::from_str(ready.to_text().unwrap()).unwrap();
+        assert_eq!(ready["type"], "ready");
+        app.wants_sound = ready["sound"] == true;
         app.give(out).await;
         app
     }
@@ -343,9 +350,7 @@ impl App {
             match timeout_at(wake, self.socket.next()).await {
                 Ok(Some(Ok(Message::Text(text)))) => {
                     let message: Value = serde_json::from_str(text.as_str()).unwrap();
-                    if message["type"] != "ready" {
-                        self.on_result(&message).await;
-                    }
+                    self.on_result(&message).await;
                 }
                 Ok(Some(Ok(_))) => {}
                 Ok(other) => panic!("the connection ended: {other:?}"),
@@ -364,12 +369,14 @@ impl App {
 
     /// The other side says `text` for two seconds, and the live engine ends the line. `unsure`: a word it is not sure of.
     async fn line(&mut self, text: &str, lang: &str, unsure: &str) {
-        let start_ms = self.at_ms().next_multiple_of(100);
-        for n in 0..25 {
-            let from_ms = start_ms + n * 100;
-            self.piece(Side::Them, from_ms, voice()).await;
+        // Nobody speaks in the first half second of a call.
+        let before = if self.at_ms() == 0 { 5 } else { 0 };
+        let from = self.at_ms().next_multiple_of(100);
+        for n in 0..before + 25 {
+            self.piece(Side::Them, from + n * 100, voice()).await;
             self.pass(100).await;
         }
+        let start_ms = from + before * 100;
         let end_ms = start_ms + 2_000;
         let words: Vec<Value> = text
             .split_whitespace()
@@ -383,8 +390,14 @@ impl App {
         .await;
     }
 
-    /// 100 ms of sound.
+    /// 100 ms of sound, when the relay wants any.
     async fn piece(&mut self, side: Side, from_ms: u64, packets: &[Vec<u8>]) {
+        if self.wants_sound {
+            self.piece_all_the_same(side, from_ms, packets).await;
+        }
+    }
+
+    async fn piece_all_the_same(&mut self, side: Side, from_ms: u64, packets: &[Vec<u8>]) {
         let packets: Vec<Packet> = packets
             .iter()
             .map(|bytes| Packet::new(Format::Opus, bytes).unwrap())
@@ -713,6 +726,23 @@ async fn without_the_right_no_engine_hears_anything_and_the_captions_are_the_sam
     let mut without = App::new(&relay, &["checks"]).await;
     without.line(FIFTEEN, "en", "").await;
     without.pass(8_000).await;
+    assert_eq!(relay.stage.who(), Vec::<&str>::new());
+
+    // An app that sends sound all the same hears once that it may not, and not with every piece.
+    for n in 0..50 {
+        without
+            .piece_all_the_same(Side::Them, 20_000 + n * 100, voice())
+            .await;
+        sleep(Duration::from_millis(100)).await;
+    }
+    let mut told = Vec::new();
+    let until = Instant::now() + Duration::from_secs(5);
+    while let Ok(Some(Ok(message))) = timeout_at(until, without.socket.next()).await {
+        if let Message::Text(text) = message {
+            told.push(serde_json::from_str::<Value>(text.as_str()).unwrap()["code"].clone());
+        }
+    }
+    assert_eq!(told, ["not_allowed"]);
     assert_eq!(relay.stage.who(), Vec::<&str>::new());
 
     // The same call with a relay that has no engine: every message to the windows is the same.

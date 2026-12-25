@@ -1139,7 +1139,8 @@ Every text frame is a message of the contract with `call`; at most 64 KiB. A typ
   likeliest first, each as it is written in every alphabet. The engines listen for them. Sent after `ready`, and again
   when they change; the newest list counts, at most 500. A call without names is usual.
 - `fact.checking` with `by: "ears"`: two ears heard two things. No part of this relay listens again yet, so a `result` of
-  `fact` comes at once and the question stays open.
+  `fact` comes at once and the question stays open. The same goes for a word that `line.settled` holds back with more
+  than one reading: it comes back as `unsure`, at most 8 words of a line.
 - `ticket` `{"token": "…"}`: a newer ticket, before the old one ends. A right it does not name any more stops at once.
 
 ```json
@@ -1182,7 +1183,8 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
   That right does not come back with the same ticket.
 - `error` `{"code", "message"}`: `bad_message`, `other_call` (it names another call, whether there is one or not),
-  `bad_sound`, `not_allowed`, `ticket_refused`. At most one a second, never with anything of what was sent.
+  `bad_sound`, `not_allowed` (sound although `sound` is false: once for a ticket), `ticket_refused`. At most one a second,
+  never with anything of what was sent.
 
 ### Limits of a call
 
