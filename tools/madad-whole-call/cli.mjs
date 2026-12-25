@@ -1,5 +1,6 @@
 // A whole captioned call on this machine, from two sides of sound to the messages of the call window. The server, the relay
 // and the app's core are the real ones; what only pretends stands under every table (PRETENDS, below).
+// and the app's core are the real ones; what not played stands under every table (NOT_PLAYED, below).
 
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,10 +13,16 @@ import { build, Machine } from './machine.mjs';
 
 const PRETENDS = [
   'Soniox, Groq and Microsoft: tools/madad-pretend-engines answers for them, and the sound is tones',
-  'that all is done at Groq that our side still has to do there, with a paid plan (tools/madad-whole-call/server/start.php), and that its driver knows that plan (tools/madad-whole-call/relay/src/main.rs)',
+  'that all is done at Groq that our side still has to do there, with a paid plan (tools/madad-whole-call/server/start.php)',
   'the key an engine sends: the relay gets one from the server, but its test door sends a made-up one of its own',
   'the app asking for its two live streams, and telling the names of the call: its own code needs a window',
   'a window: a file takes its messages',
+];
+
+/** Parts of a call that this one never comes to: "ok" above says nothing about them. */
+const NOT_PLAYED = [
+  'the checks against a person\'s file, and what both sides agreed: the server of this call has no checking model open, so its ticket gives no right to them',
+  'a page of the website that follows the call',
 ];
 
 /** So many calls play side by side: each of them is quiet for most of its time. */
