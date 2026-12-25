@@ -330,6 +330,54 @@ export const LONG_SUBMISSION: RequestSubmission = {
 };
 export const CUT_SUBMISSION: RequestSubmission = { ...LONG_SUBMISSION, message_html: null, message_text: `${longText.slice(0, 1000).trimEnd()}…`, message_cut: true };
 
+/** `&widetable=1`: Bilal's message has a table of six columns with ordinary words, then one of a year's months, too wide
+ * for the card in the narrowest window ("ur": the words in Urdu, the months marked right to left as a sender may). */
+const TABLE: Record<"en" | "ur", { before: string; rows: string[][]; between: string; months: string[][]; after: string }> = {
+  en: {
+    before: "Hi Ayesha, this is where each design stands today.",
+    rows: [
+      ["Design", "Fabric", "Confirmed quantity", "Delivery", "Responsible", "Remarks"],
+      ["Spring garden", "Cotton lawn", "12,000 metres", "Thursday, 21 March", "Bilal Qureshi", "Printing starts after your approval"],
+      ["Blue stripes", "Cambric", "8,500 metres", "Saturday, 23 March", "Hina Siddiqui", "Waiting for the second colour sample"],
+      ["Winter leaves", "Khaddar", "6,000 metres", "Wednesday, 27 March", "Bilal Qureshi", "Dyeing finished, checking tomorrow"],
+    ],
+    between: "And the metres we can weave each month:",
+    months: [
+      ["Fabric", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+      ["Cotton lawn", "9,000", "12,000", "14,000", "14,000", "10,000", "8,000", "6,000", "6,500", "7,000", "5,000", "4,000", "6,000"],
+      ["Khaddar", "7,000", "4,000", "2,000", "1,000", "1,000", "2,500", "5,000", "8,000", "11,000", "13,000", "13,500", "10,000"],
+    ],
+    after: "Please tell me if any of the dates is a problem.",
+  },
+  ur: {
+    before: "السلام علیکم عائشہ، آج ہر ڈیزائن کی صورتحال یہ ہے۔",
+    rows: [
+      ["ڈیزائن", "کپڑا", "تصدیق شدہ مقدار", "ترسیل", "ذمہ دار", "تفصیل"],
+      ["بہار کا باغ", "کاٹن لان", "12,000 میٹر", "جمعرات، 21 مارچ", "بلال قریشی", "آپ کی منظوری کے بعد چھپائی شروع ہوگی"],
+      ["نیلی دھاریاں", "کیمبرک", "8,500 میٹر", "ہفتہ، 23 مارچ", "حنا صدیقی", "رنگ کے دوسرے نمونے کا انتظار ہے"],
+      ["سردیوں کے پتے", "کھدر", "6,000 میٹر", "بدھ، 27 مارچ", "بلال قریشی", "رنگائی مکمل، کل جانچ ہوگی"],
+    ],
+    between: "اور ہر مہینے ہم اتنے میٹر بُن سکتے ہیں:",
+    months: [
+      ["کپڑا", "جنوری", "فروری", "مارچ", "اپریل", "مئی", "جون", "جولائی", "اگست", "ستمبر", "اکتوبر", "نومبر", "دسمبر"],
+      ["کاٹن لان", "9,000", "12,000", "14,000", "14,000", "10,000", "8,000", "6,000", "6,500", "7,000", "5,000", "4,000", "6,000"],
+      ["کھدر", "7,000", "4,000", "2,000", "1,000", "1,000", "2,500", "5,000", "8,000", "11,000", "13,000", "13,500", "10,000"],
+    ],
+    after: "اگر کسی تاریخ میں مسئلہ ہو تو بتا دیں۔",
+  },
+};
+export function tableSubmission(lang: "en" | "ur"): RequestSubmission {
+  const { before, rows, between, months, after } = TABLE[lang];
+  const row = (cells: string[], tag: "th" | "td") => `<tr>${cells.map((cell) => `<${tag}>${cell}</${tag}>`).join("")}</tr>`;
+  const table = ([head, ...body]: string[][], dir = "") => `<table${dir}><thead>${row(head, "th")}</thead><tbody>${body.map((cells) => row(cells, "td")).join("")}</tbody></table>`;
+  const plain = (all: string[][]) => all.map((cells) => cells.join(" "));
+  return {
+    ...SUBMISSIONS[0],
+    message_html: `<p>${before}</p>${table(rows)}<p>${between}</p>${table(months, lang === "ur" ? ' dir="rtl"' : "")}<p>${after}</p>`,
+    message_text: [before, ...plain(rows), between, ...plain(months), after].join("\n"),
+  };
+}
+
 /** Settings → Account (v1.5). */
 export const ACCOUNT = {
   name: "Ayesha Khan",

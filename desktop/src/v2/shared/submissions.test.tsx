@@ -3,6 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { answerConfirm } from "../../test/confirm";
 import { answerConfirmForTests } from "../../lib/confirm";
@@ -80,6 +83,14 @@ describe("a submission's card", () => {
     fireEvent.click(within(card()).getByRole("link", { name: "Terms" }));
     await act(flushAsync);
     expect(callsOf("message_link_open")).toEqual([{ url: "https://example.com/terms" }]);
+  });
+
+  it("a wide table in the message scrolls inside the card, and its cells break between words only (measured by scripts/requestMessages.mjs)", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    const rule = (selector: string) => css.split("\n").find((line) => line.startsWith(`${selector} {`)) ?? "";
+    expect(rule(".el-message :where(table)")).toContain("display: block; max-inline-size: 100%; overflow-x: auto;");
+    expect(rule(".el-message :where(th, td)")).toContain("overflow-wrap: break-word;");
+    expect(rule(".el-message")).toContain("overflow-wrap: anywhere;");
   });
 
   it("lists voice notes and recordings (they open as recordings) apart from screenshots and files", async () => {
