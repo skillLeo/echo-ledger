@@ -28,8 +28,9 @@ const URDU_LETTERS = /[ٹڈڑںھہےگپچژکی]/;
 const RTL_WORDS = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]+(?:[\s\u200C\u200D]+[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]+)*/g;
 const guess = (text: string) => (URDU_LETTERS.test(text) ? "ur" : RTL_LETTERS.test(text) ? "ar" : "en");
 
-/** "one-five" is read aloud as one: it stays on one line. A longer chain may break, or it would leave the card. */
-const JOINED = /[\p{L}\p{N}]+(?:[-\u2010\u2013][\p{L}\p{N}]+)+/gu;
+/** "one-five" is read aloud as one: it stays on one line. A longer chain may break, or it would leave the card. A number is whole
+ *  or not there at all: "5,000", "$5k" or "15%" cut in the middle is another number, and so is "+2" without its sign. */
+const JOINED = /[\p{L}\p{N}]+(?:[-\u2010\u2013][\p{L}\p{N}]+)+|[+\u2212]?[$€£]?\p{N}+(?:[.,:٫٬]\p{N}+)*(?:[%٪]|\p{L}+)?/gu;
 const LONGEST_JOINED = 24;
 function together(text: string, from = 0): ReactNode[] {
   const out: ReactNode[] = [];
@@ -60,7 +61,7 @@ export function Said({ text, lang, digits = "latin", own = false, as: Tag = "spa
   return (
     <Tag className={className} {...props} data-face={face} lang={lang || undefined}>
       {before}
-      {props.dir === "ltr" ? latinRow(shown, own) : bidiRuns(shown, true).map((run, i) => (run.isolate ? <bdi key={i}>{together(run.text)}</bdi> : run.text))}
+      {props.dir === "ltr" ? latinRow(shown, own) : bidiRuns(shown, true).map((run, i) => (run.isolate ? <bdi key={i}>{together(run.text)}</bdi> : together(run.text)))}
       {after}
     </Tag>
   );
