@@ -198,6 +198,11 @@ impl What {
 }
 
 impl Finding {
+    /// Only our user sees it, on his own screen.
+    pub fn is_private(&self) -> bool {
+        matches!(self.what, What::YourRule { .. })
+    }
+
     /// The lines of this call it stands on: the one it comes from, and those of its proof.
     pub fn stands_on(&self, seen: &Seen) -> Vec<String> {
         let mut lines = vec![seen.line.id.clone()];
@@ -227,7 +232,7 @@ impl Finding {
                 topic: self.topic.clone(),
                 vars: Some(self.what.vars()),
                 proof: self.what.proof(),
-                private: matches!(self.what, What::YourRule { .. }),
+                private: self.is_private(),
                 file_id: known.file_id().map(str::to_string),
                 why: Some(Why { line_id: seen.line.id.clone(), fact_id: self.fact_id.clone() }),
                 since_ms: None,

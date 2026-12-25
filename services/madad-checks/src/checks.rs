@@ -135,9 +135,11 @@ impl Checks {
         let mut out = Vec::new();
         let is_newer = self.known.pack.as_ref().is_none_or(|old| old.version() < pack.version());
         if pick == self.pick && self.known.file_id() == Some(pack.file_id()) && is_newer {
+            let has_same_rules = self.known.pack.as_ref().is_some_and(|old| old.rules == pack.rules);
             self.known.pack = Some(pack);
-            // An open card stands on a deal and its proof. They may be other ones now.
-            for open in &self.cards {
+            // An open card stands on a deal and its proof. They may be other ones now. A private one stands on its rule alone, and
+            // a line that is checked again because of it would tell of it.
+            for open in self.cards.iter().filter(|open| !(has_same_rules && open.finding.is_private())) {
                 self.known.check_again(&open.line_id);
             }
             self.go_on(&mut out);
@@ -365,17 +367,26 @@ impl Checks {
             }
             let seen = &self.known.lines[at];
             let id = match self.quiet.speaks(&self.known, seen, &finding) {
-                Ok(instead_of) => instead_of.unwrap_or_else(|| format!("card-{line_id}-{}", seen.cards + 1)),
+                Ok(Some(instead_of)) => instead_of,
+                Ok(None) if finding.is_private() => format!("card-{line_id}-own-{}", seen.private_cards + 1),
+                Ok(None) => format!("card-{line_id}-{}", seen.cards + 1),
                 Err(rule) => {
-                    self.counts.kept_quiet(rule);
+                    // The counts go into the log of the server: no private card is in them.
+                    if !finding.is_private() {
+                        self.counts.kept_quiet(rule);
+                    }
                     continue;
                 }
             };
             let Some(card) = finding.card(&id, seen, &self.known) else { continue };
             let is_new = self.cards.iter().all(|open| open.id != id);
             self.cards.retain(|open| open.id != id);
-            self.counts.cards += u32::from(is_new);
-            self.known.lines[at].cards += u32::from(is_new);
+            if finding.is_private() {
+                self.known.lines[at].private_cards += u32::from(is_new);
+            } else {
+                self.counts.cards += u32::from(is_new);
+                self.known.lines[at].cards += u32::from(is_new);
+            }
             self.quiet.given(&id, &finding);
             let stands_on = card.made_from.iter().map(|from| from.line_id.clone()).collect();
             self.cards.push(Open { id, line_id: line_id.clone(), finding, stands_on });

@@ -52,6 +52,21 @@ fn a_promise_that_was_not_kept_gets_its_card_and_nothing_else_does() {
     assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A card says that somebody broke their word. The plain name of the thing in an everyday line says nothing like it.
+#[test]
+fn everyday_words_about_it_say_nothing_about_a_promise() {
+    let table = table();
+    let (everyday, mut loud) = (&table["everyday"], Vec::new());
+    for line in everyday["lines"].as_array().expect("lines") {
+        match all(&table["file"], everyday["wall"].as_str(), &json!([[line[1], line[2], line[3]]])) {
+            Err(why) => loud.push(format!("{line}: {why}")),
+            Ok(heard) if !heard.cards(5).is_empty() => loud.push(format!("{line}: {}", json!(heard.cards(5)))),
+            Ok(_) => {}
+        }
+    }
+    assert!(loud.is_empty(), "{} are wrong\n{}", loud.len(), loud.join("\n"));
+}
+
 #[test]
 fn enough_rows_in_three_languages() {
     let rows = the_rows();
@@ -84,9 +99,11 @@ fn once_in_a_call_and_its_card_goes_when_it_was_kept() {
     // The same again, and a new day: the card was there.
     assert!(say(1, json!(["me", "Please, when will you pay for the logo?"])).is_empty());
     assert!(say(2, json!(["them", "I'll pay for the logo next week."])).iter().all(|out| out.get("card").is_none()));
-    let paid = say(3, json!(["them", "Sorry, I have already paid for the logo."]));
+    // Asked about because of its number.
+    assert!(say(3, json!(["them", "I'll pay the 900 riyals for the logo next week.", "promise logo-payment"])).iter().all(|out| out.get("card").is_none()));
+    let paid = say(4, json!(["them", "Sorry, I have already paid for the logo."]));
     assert_eq!(paid, [json!({"gone": {"id": id, "reason": "answered"}})]);
-    assert!(say(4, json!(["me", "When will you pay for the logo?"])).is_empty(), "it was kept");
+    assert!(say(5, json!(["me", "When will you pay for the logo?"])).is_empty(), "it was kept");
     assert_eq!(checks.counts().cards, 1);
 }
 

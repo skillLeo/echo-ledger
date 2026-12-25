@@ -41,6 +41,12 @@ pub(crate) struct Counted<'a> {
 
 /// The numbers of line `at` that count by the rules of section 3, and the rules that kept the others back.
 pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'static str>) {
+    counted_beside(known, at, &|_| None)
+}
+
+/// The same with the words that say on which side of a number the value lies: "more than", "at most". Such a number is no price,
+/// but a limit, and for the caller neither these words nor a "not" keep it back.
+pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usize) -> Option<Range<usize>>) -> (Vec<Counted<'a>>, Vec<&'static str>) {
     let seen = &known.lines[at];
     let Some(answer) = seen.answer() else { return Default::default() };
     let mut kept_back = Vec::new();
@@ -67,10 +73,10 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
             Some("not_now")
         } else if is_other_topic {
             Some("word_of_another_topic")
-        } else if denied.contains(&pointed.fact) {
+        } else if denied.contains(&pointed.fact) && side(pointed.fact).is_none() {
             Some("not")
         } else {
-            is_unclear(fact).or_else(|| is_no_price(seen, &named, fact, topic))
+            is_unclear(fact).or_else(|| is_no_price(seen, &named, fact, topic, side(pointed.fact)))
         };
         let value = if rule.is_none() { stands_for(known, at, pointed.fact, topic) } else { None };
         match value {
@@ -95,11 +101,12 @@ fn is_unclear(fact: &Fact) -> Option<&'static str> {
 }
 
 /// A part, a change, a year or a number beside a phone number is no price.
-fn is_no_price(seen: &Seen, named: &[Named], fact: &Fact, topic: &Topic) -> Option<&'static str> {
+fn is_no_price(seen: &Seen, named: &[Named], fact: &Fact, topic: &Topic, side: Option<Range<usize>>) -> Option<&'static str> {
     let is_bare = fact.kind == "number";
     // "A discount of 900" changes no price when the discount is the topic: then the word is only its name.
     let is_its_name = |at: &Range<usize>| named.iter().any(|named| named.topic.id == topic.id && named.words.start < at.end && at.start < named.words.end);
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at));
+    let is_its_side = |at: &Range<usize>| side.as_ref().is_some_and(|side| side.start < at.end && at.start < side.end);
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at) && !is_its_side(at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     if is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0 {
         Some("year")

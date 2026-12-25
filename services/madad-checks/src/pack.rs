@@ -213,7 +213,7 @@ impl Pack {
             topics.push(topic);
         }
         let promises = usable(&pack["promises"], Promise::read, &mut left_out);
-        let rules = usable(&pack["private"]["rules"], Rule::read, &mut left_out);
+        let rules = usable(&pack["private"]["rules"], |entry| Rule::read(entry, &topics), &mut left_out);
         Ok(Pack {
             version: pack["version"].as_u64().unwrap_or_default(),
             file_id: text(&pack, "file_id").ok_or(NoPack::NoFile)?,
