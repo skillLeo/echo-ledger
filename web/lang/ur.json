@@ -3796,5 +3796,9 @@
     "Writing the summary. This updates by itself.": "خلاصہ لکھا جا رہا ہے۔ یہ خود اپ ڈیٹ ہو جائے گا۔",
     "Change icon": "آئیکن بدلیں",
     "List brought back": "فہرست واپس لائی",
-    "Labels: suggested labels, the label editor with icons and more colours, at most 100 labels, and Undo after a delete": "لیبلز: تجویز کردہ لیبل، آئیکن اور مزید رنگوں والا لیبل ایڈیٹر، زیادہ سے زیادہ 100 لیبل، اور حذف کرنے کے بعد واپس کریں"
+    "Labels: suggested labels, the label editor with icons and more colours, at most 100 labels, and Undo after a delete": "لیبلز: تجویز کردہ لیبل، آئیکن اور مزید رنگوں والا لیبل ایڈیٹر، زیادہ سے زیادہ 100 لیبل، اور حذف کرنے کے بعد واپس کریں",
+    "Icon": "آئیکن",
+    "No icon": "کوئی آئیکن نہیں",
+    "Search icons": "آئیکن تلاش کریں",
+    "No icon matches": "کوئی آئیکن نہیں ملا"
 }
