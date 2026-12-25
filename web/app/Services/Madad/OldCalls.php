@@ -1,0 +1,301 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad;
+
+use App\Enums\SessionStatus;
+use App\Exceptions\ApiError;
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\Transcript;
+use App\Models\User;
+use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Lines;
+use App\Services\Madad\Reading\CallReader;
+use App\Services\Madad\Reading\FactModel;
+use App\Services\Madad\Reading\ReadForFacts;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
+
+/**
+ * Old calls as a source of a file (docs/MADAD_API.md, MM-15c): what reading them costs, the yes to that very sum, how far it
+ * is, and which voice of a recording is the person's. The app's addresses and the page of the website ask the same here.
+ *
+ * Nothing is read and nothing is paid without a yes to a sum. A recording whose two voices nobody can tell apart is asked
+ * about while it still waits, so that it is read and paid once.
+ *
+ * @phpstan-type Price array{calls: int, minutes: int, usd: float}
+ * @phpstan-type Said array{text: string, language: string|null, at_ms: int}
+ * @phpstan-type Question array{recording_id: string, name: string, at: string, usd: float, voices: list<array{voice: string, lines: list<Said>}>}
+ * @phpstan-type Shown array{price: Price, offer: Price|null, credits_left_usd: float, left_out: int, done: int, waiting: int, failed: list<array{why: string, calls: int}>, waits_for: string|null, questions: list<Question>, off: array{code: string, message: string}|null}
+ */
+final readonly class OldCalls
+{
+    /** Why a call could not be read, in one of three words an app has a sentence for. */
+    private const WHY = ['refused' => 'refused', 'words' => 'refused'];
+
+    /** What a person tells two voices apart by: two lines of each, not "yes" or "hello". */
+    private const LINES = 2;
+
+    private const WORDS = 4;
+
+    private const LETTERS = 140;
+
+    private function __construct(private Client $file, private User $person, private ProjectFacts $door, private ReadForFacts $reading, private ClientWorkspace $workspace) {}
+
+    /** Those of [$file], for its own person only: the caller has checked who asks. */
+    public static function of(Client $file, User $person): self
+    {
+        return new self($file, $person, ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id), app(ReadForFacts::class), app(ClientWorkspace::class));
+    }
+
+    /** @return Shown */
+    public function shown(): array
+    {
+        $done = $waiting = 0;
+        $failed = [];
+        $waitsFor = null;
+        foreach ($this->door->howFar() as ['state' => $state, 'reason' => $reason, 'calls' => $calls]) {
+            // Corrected words are looked at again by code: the call was read. Without a day it was never asked for.
+            if (in_array($state, ['waiting', 'reading'], true) && $reason !== 'edited') {
+                $waiting += $calls;
+                $waitsFor = ['money' => 'credits', 'key' => 'ai'][$reason] ?? $waitsFor;
+            } elseif ($state === 'failed' && $reason !== 'stopped') {
+                $why = self::WHY[$reason] ?? 'try_again';
+                $failed[$why] = ($failed[$why] ?? 0) + $calls;
+            } elseif ($state !== 'failed' && $reason !== 'date') {
+                $done += $calls;
+            }
+        }
+        $refusal = $this->refusal();
+        $unread = array_column($this->door->unreadCalls(), 'ms');
+        $left = $this->left();
+
+        return [
+            'price' => ReadForFacts::priceFor($unread),
+            'offer' => $refusal !== null || $this->asksAlready() ? null : self::offer($unread, $left),
+            'credits_left_usd' => $left,
+            'left_out' => $this->leftOut(),
+            'done' => $done,
+            'waiting' => $waiting,
+            'failed' => array_map(static fn (string $why, int $calls): array => ['why' => $why, 'calls' => $calls], array_keys($failed), array_values($failed)),
+            'waits_for' => $waitsFor,
+            'questions' => $this->questions(),
+            'off' => $refusal === null ? null : ['code' => $refusal->apiCode(), 'message' => $refusal->said()],
+        ];
+    }
+
+    /**
+     * The yes: the [$calls] newest ones for [$usd], as the person saw them. When they cost more by now nothing is read.
+     *
+     * @throws ApiError 409 price_changed with the new `offer`, or why nothing can be read now
+     */
+    public function read(int $calls, float $usd): void
+    {
+        $refusal = $this->refusal();
+        if ($refusal !== null) {
+            throw $refusal;
+        }
+        // Two devices at the same moment: the second one waits here until it sees what the first one asked for.
+        try {
+            Cache::lock('madad-old-calls:'.$this->file->id, 30)->block((int) config('madad.MM-15c.wait_seconds'), fn () => $this->readNow($calls, $usd));
+        } catch (LockTimeoutException) {
+            throw new ApiError(409, 'busy', 'These calls are being prepared. Try again in a moment.');
+        }
+    }
+
+    private function readNow(int $calls, float $usd): void
+    {
+        $unread = array_column($this->door->unreadCalls(), 'ms');
+        // Another device was first: its calls wait already, or the last of them is read now. A second yes adds nothing.
+        if ($this->asksAlready() || ($unread === [] && $this->shown()['waiting'] > 0)) {
+            return;
+        }
+        $offer = self::offer($unread, $this->left());
+        if ($offer === null || $calls > $offer['calls'] || $this->reading->readOld($this->file, $this->person, $usd, $calls) === null) {
+            throw $this->priceChanged($offer);
+        }
+    }
+
+    /** Old calls wait that somebody said yes to. A call that ended just now waits too, and nobody was asked about it. */
+    private function asksAlready(): bool
+    {
+        return array_any($this->door->howFar(), static fn (array $row): bool => $row['state'] === 'waiting' && $row['reason'] === 'asked');
+    }
+
+    /** Those that wait do so no more. What was read stays, and the one that is read now is finished. */
+    public function stop(): void
+    {
+        $this->door->stopWaiting();
+    }
+
+    /**
+     * "Which one is you?": the label of a voice, or null for "Not sure". A call that was read already is read once more with
+     * the answer, for the [$usd] the person saw beside the question; one that still waits costs nothing more.
+     *
+     * @throws ApiError
+     */
+    public function answer(CaptureSession $recording, ?string $voice, float $usd): void
+    {
+        $words = $recording->finalTranscript()->first();
+        if ($words === null || $words->capture_session_id !== $recording->id) {
+            throw self::nothingToAsk();
+        }
+        $state = fn (): ?string => $this->door->sourceStates()['transcripts'][$words->id] ?? null;
+        if (! in_array($state(), ['waiting', 'reading', 'read'], true) || ! in_array($voice, [null, ...CallReader::voices($words->segments ?? [])], true)) {
+            throw self::nothingToAsk();
+        }
+        if ($voice === null) {
+            $this->door->cannotSay($recording->id, $words->id);
+
+            return;
+        }
+        // The same answer again: it was lost on the way, or another device gave it. And one that still waits costs nothing.
+        if ($this->door->mySpeaker($recording->id, $words->id) === $voice || $this->reading->iAm($recording, $voice, again: false)) {
+            return;
+        }
+        if ($state() !== 'reading') {
+            $refusal = $this->refusal();
+            if ($refusal !== null) {
+                throw $refusal;
+            }
+            if (self::again($recording) > $usd) {
+                throw $this->priceChanged(null);
+            }
+            if ($this->reading->iAm($recording, $voice)) {
+                return;
+            }
+        }
+        throw new ApiError(409, 'being_read', 'This call is being read right now. Answer again when it is done.');
+    }
+
+    /** Why no call of this file can be read now, or null. The words are for the person. */
+    private function refusal(): ?ApiError
+    {
+        try {
+            $this->workspace->assertCanWriteNotes((int) $this->file->workspace_id);
+        } catch (ApiError $e) {
+            return $e;
+        }
+        if (! app()->bound(FactModel::class)) {
+            return new ApiError(409, 'ai_unavailable', ClientWorkspace::NOT_SET_UP);
+        }
+
+        return $this->file->ai_notes ? null : new ApiError(409, 'ai_notes_off', 'AI notes are off for this project. Turn them on to read its calls.');
+    }
+
+    /**
+     * The newest calls one yes can be for: as many as the month's credits pay, and never more than a list somebody can see
+     * the end of. Null when not even one fits, or none is left.
+     *
+     * @param  list<int>  $unread  how long each unread call is, the newest first
+     * @return Price|null
+     */
+    private static function offer(array $unread, float $left): ?array
+    {
+        for ($calls = min(count($unread), (int) config('madad.MM-15c.most_calls')); $calls > 0; $calls--) {
+            $price = ReadForFacts::priceFor(array_slice($unread, 0, $calls));
+            if ($price['usd'] <= $left) {
+                return $price;
+            }
+        }
+
+        return null;
+    }
+
+    /** Recordings that were uploaded or sent: nobody knows their day, and without it no price has its place. */
+    private function leftOut(): int
+    {
+        return CaptureSession::acrossPeople()->where(['client_id' => $this->file->id, 'workspace_id' => $this->file->workspace_id, 'user_id' => $this->file->user_id])
+            ->where('status', SessionStatus::Completed)->whereNotNull('origin')->count();
+    }
+
+    /** What is left of the month's AI credits, never more than there is: rounded down to the cent. */
+    private function left(): float
+    {
+        ['spent_usd' => $spent, 'budget_usd' => $budget] = $this->workspace->budget((int) $this->file->workspace_id);
+
+        return max(0.0, floor(round(($budget - $spent) * 100, 4)) / 100);
+    }
+
+    /** @param  Price|null  $offer */
+    private function priceChanged(?array $offer): ApiError
+    {
+        return new ApiError(409, 'price_changed', 'The price changed, so nothing was read. Look at the new one first.', ['offer' => $offer]);
+    }
+
+    private static function nothingToAsk(): ApiError
+    {
+        return new ApiError(422, 'no_such_voice', 'This recording has no such voice. Open the page again.');
+    }
+
+    /** What it costs to read [$recording] once more. */
+    private static function again(CaptureSession $recording): float
+    {
+        return ReadForFacts::priceFor([(int) $recording->duration_ms])['usd'];
+    }
+
+    /**
+     * First those that wait, because an answer now saves a second reading; then those that were read without knowing.
+     *
+     * @return list<Question>
+     */
+    private function questions(): array
+    {
+        $read = $this->door->askWho();
+        $most = (int) config('madad.MM-15c.questions');
+        $questions = [];
+        foreach ([...$this->door->askedNext(10), ...$read] as $id) {
+            $question = count($questions) < $most ? $this->question($id, wasRead: in_array($id, $read, true)) : null;
+            if ($question !== null) {
+                $questions[] = $question;
+            }
+        }
+
+        return $questions;
+    }
+
+    /** @return Question|null */
+    private function question(string $recordingId, bool $wasRead): ?array
+    {
+        $recording = CaptureSession::acrossPeople()->whereKey($recordingId)
+            ->where(['client_id' => $this->file->id, 'workspace_id' => $this->file->workspace_id, 'user_id' => $this->file->user_id])->first();
+        $words = $recording?->finalTranscript()->first();
+        if ($recording === null || $words === null || ! self::hasTwo($words)) {
+            return null;
+        }
+        $lines = array_filter(Lines::ofCall($words->segments ?? []), static fn (Line $line): bool => $line->clear);
+
+        return ['recording_id' => $recording->id, 'name' => $recording->displayTitle(), 'at' => $recording->started_at->toIso8601String(), 'usd' => $wasRead ? self::again($recording) : 0.0,
+            'voices' => array_map(static fn (string $voice): array => ['voice' => $voice, 'lines' => self::said($lines, $voice)], CallReader::voices($words->segments ?? []))];
+    }
+
+    /** Whether there is something to ask. Kept for a day without a word of the call: the page looks every few seconds. */
+    private static function hasTwo(Transcript $words): bool
+    {
+        return Cache::remember('madad-two-voices:'.$words->id.':'.$words->updated_at?->getTimestamp(), now()->addDay(), static fn (): bool => CallReader::voices($words->segments ?? []) !== []);
+    }
+
+    /**
+     * The first lines of [$voice] that say something, in the order they were said.
+     *
+     * @param  array<int, Line>  $lines
+     * @return list<Said>
+     */
+    private static function said(array $lines, string $voice): array
+    {
+        $words = static fn (Line $line): int => count(preg_split('/\s+/u', trim($line->text)) ?: []);
+        $own = array_values(array_filter($lines, static fn (Line $line): bool => $line->speaker === $voice));
+        $long = array_slice(array_values(array_filter($own, static fn (Line $line): bool => $words($line) >= self::WORDS)), 0, self::LINES);
+        if (count($long) < self::LINES) {
+            usort($own, static fn (Line $a, Line $b): int => $words($b) <=> $words($a));
+            $long = array_slice($own, 0, self::LINES);
+            usort($long, static fn (Line $a, Line $b): int => $a->index <=> $b->index);
+        }
+
+        return array_map(static fn (Line $line): array => ['text' => Str::limit(trim($line->text), self::LETTERS, '…'), 'language' => $line->language ?? $line->lang(), 'at_ms' => (int) $line->startMs], $long);
+    }
+}

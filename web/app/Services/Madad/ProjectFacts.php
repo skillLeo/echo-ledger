@@ -102,6 +102,9 @@ final class ProjectFacts
     /** A source of which nothing was read yet. */
     private const UNREAD = ['text_hash' => null, 'tries' => 0, 'kept' => 0, 'dropped' => null, 'read_at' => null];
 
+    /** In place of a label: the person was asked which voice is theirs and cannot say. For everybody else it is not known. */
+    private const NOT_SURE = '';
+
     private ?string $zone = null;
 
     private function __construct(
@@ -1089,25 +1092,77 @@ final class ProjectFacts
     }
 
     /**
-     * The person says which of the two voices of a recording is theirs. It is read once more, now with who said what.
+     * The person says which of the two voices of a recording is theirs. A call that still waits is read with the answer, for
+     * nothing more. One that was read is read anew, and paid anew: only when they know that ([$again]).
      *
-     * @return bool false when nothing of this call was read, or when they said the same before
+     * @return bool false when nothing changed: it is known already, or being read right now, or read and not [$again]
      */
-    public function iAm(string $recordingId, string $transcriptId, string $label): bool
+    public function iAm(string $recordingId, string $transcriptId, string $label, bool $again = true): bool
     {
         $links = ['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId];
 
-        return $this->saving(function () use ($links, $label): bool {
+        return $this->saving(function () use ($links, $label, $again): bool {
             $row = $this->rows(ClientFactSource::class)->where($links)->lockForUpdate()->first();
+            // While it is read the answer would come too late for a question that is paid already.
+            if ($row === null || $row->my_speaker === $label || $row->state === 'reading') {
+                return false;
+            }
+            if ($row->state === 'waiting' && $row->reason !== 'edited') {
+                return $row->fill(['my_speaker' => $label])->touch();
+            }
 
-            return $row !== null && $row->my_speaker !== $label && $row->fill([...self::UNREAD, 'state' => 'waiting', 'reason' => 'who', 'my_speaker' => $label])->touch();
+            return $again && $row->fill([...self::UNREAD, 'state' => 'waiting', 'reason' => 'who', 'my_speaker' => $label])->touch();
         }, $links);
+    }
+
+    /** The person cannot say which of the two voices is theirs, and is not asked again: nobody said yes in this call then. */
+    public function cannotSay(string $recordingId, string $transcriptId): bool
+    {
+        $links = ['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId];
+
+        return $this->saving(fn (): bool => $this->rows(ClientFactSource::class)->where($links)->whereNull('my_speaker')->update(['my_speaker' => self::NOT_SURE]) > 0, $links);
+    }
+
+    /**
+     * The person wants no more old calls read. The one that is read now is finished, for it is paid; those that only wait do
+     * so no more. A call that ended just now, corrected words and an answered question are not what they stopped.
+     *
+     * @return int how many do not wait any more
+     */
+    public function stopWaiting(): int
+    {
+        return $this->saving(fn (): int => $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where('state', 'waiting')
+            ->whereNotIn('reason', ['edited', 'who'])->update(['state' => 'failed', 'reason' => 'stopped']));
+    }
+
+    /**
+     * How many calls and voice notes of this file are how far, by their state and the fixed word beside it.
+     *
+     * @return list<array{state: string, reason: string|null, calls: int}>
+     */
+    public function howFar(): array
+    {
+        return array_values($this->rows(ClientFactSource::class)->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))
+            ->toBase()->groupBy('state', 'reason')->orderBy('state')->orderBy('reason')->selectRaw('state, reason, count(*) as calls')->get()
+            ->map(static fn (object $row): array => ['state' => (string) $row->state, 'reason' => $row->reason === null ? null : (string) $row->reason, 'calls' => (int) $row->calls])->all());
+    }
+
+    /** @return list<string> the recordings the person asked for that are read next and nobody said whose voice is whose, newest first */
+    public function askedNext(int $most): array
+    {
+        return array_values(array_map(strval(...), $this->rows(ClientFactSource::class)->where(['state' => 'waiting', 'reason' => 'asked'])->whereNull('my_speaker')
+            ->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))->orderByDesc('happened_at')->orderByDesc('id')->limit($most)->pluck('capture_session_id')->all()));
     }
 
     /** The label that is the person in a recording with one channel, once they said it. */
     public function mySpeaker(string $recordingId, string $transcriptId): ?string
     {
-        return $this->rows(ClientFactSource::class)->where(['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId])->first()?->my_speaker;
+        return self::known($this->rows(ClientFactSource::class)->where(['capture_session_id' => $recordingId, 'transcript_id' => $transcriptId])->first()?->my_speaker);
+    }
+
+    private static function known(?string $label): ?string
+    {
+        return $label === self::NOT_SURE ? null : $label;
     }
 
     /** @return list<string> the recordings that were read without knowing which of their two voices is the person, newest first */
@@ -1178,7 +1233,7 @@ final class ProjectFacts
             $this->rows(ClientFactSource::class, everyFile: true)->where($which)->where('client_id', '!=', $this->projectId)->delete();
             $row->touch();
 
-            return ['id' => $row->id, 'text_hash' => $with['text_hash'], 'try' => $row->tries, 'my_speaker' => $row->my_speaker, 'links' => $links];
+            return ['id' => $row->id, 'text_hash' => $with['text_hash'], 'try' => $row->tries, 'my_speaker' => self::known($row->my_speaker), 'links' => $links];
         }, $links);
     }
 

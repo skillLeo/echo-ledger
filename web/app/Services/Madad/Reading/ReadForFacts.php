@@ -142,33 +142,43 @@ final class ReadForFacts
     }
 
     /**
-     * What it costs to read the calls of a file that nobody read: asked before anything is paid.
+     * What it costs to read the calls of a file that nobody read, or only its [$newest] ones: asked before anything is paid.
      *
      * @return array{calls: int, minutes: int, usd: float}
      */
-    public function priceOf(Client $file): array
+    public function priceOf(Client $file, ?int $newest = null): array
     {
-        $calls = $this->door($file)->unreadCalls();
-        $minutes = (int) ceil(array_sum(array_column($calls, 'ms')) / 60_000);
-
-        return ['calls' => count($calls), 'minutes' => $minutes, 'usd' => $calls === [] ? 0.0 : max(0.01, ceil(round($minutes / 60 * self::USD_AN_HOUR * 100, 6)) / 100)];
+        return self::priceFor(array_column(array_slice($this->door($file)->unreadCalls(), 0, $newest), 'ms'));
     }
 
     /**
-     * The person asks for the old calls of their file, for the sum they saw: the newest first, one after the other.
+     * @param  list<int>  $ms  how long each call is
+     * @return array{calls: int, minutes: int, usd: float}
+     */
+    public static function priceFor(array $ms): array
+    {
+        $minutes = (int) ceil(array_sum($ms) / 60_000);
+
+        return ['calls' => count($ms), 'minutes' => $minutes, 'usd' => $ms === [] ? 0.0 : max(0.01, ceil(round($minutes / 60 * self::USD_AN_HOUR * 100, 6)) / 100)];
+    }
+
+    /**
+     * The person asks for the old calls of their file, or its [$newest] ones, for the sum they saw: the newest first, one
+     * after the other.
      *
      * @return int|null how many wait now; null when it costs more by now than [$seenUsd]: show the new sum
      */
-    public function readOld(Client $file, User $person, float $seenUsd): ?int
+    public function readOld(Client $file, User $person, float $seenUsd, ?int $newest = null): ?int
     {
         if ((int) $file->user_id !== (int) $person->id || ! $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, (int) $file->workspace_id) || ! $this->mayAsk($file, $person)) {
             return 0;
         }
-        if ($this->priceOf($file)['usd'] > $seenUsd) {
+        $door = $this->door($file);
+        $calls = array_slice($door->unreadCalls(), 0, $newest);
+        if (self::priceFor(array_column($calls, 'ms'))['usd'] > $seenUsd) {
             return null;
         }
-        $door = $this->door($file);
-        $waiting = count(array_filter($door->unreadCalls(), static function (array $call) use ($door): bool {
+        $waiting = count(array_filter($calls, static function (array $call) use ($door): bool {
             unset($call['ms']);
 
             return $door->waits($call, reason: 'asked', again: true);
@@ -180,12 +190,15 @@ final class ReadForFacts
         return $waiting;
     }
 
-    /** The person says which of the two voices of a recording is theirs. False: there is nothing to say about this one. */
-    public function iAm(CaptureSession $session, string $label): bool
+    /**
+     * The person says which of the two voices of a recording is theirs. False: there is nothing to say about this one, or it
+     * was read already and would be read, and paid, once [$again].
+     */
+    public function iAm(CaptureSession $session, string $label, bool $again = true): bool
     {
         $file = $this->workspace->projectOf($session);
         $transcript = $session->finalTranscript()->first();
-        if ($file === null || $transcript === null || ! in_array($label, CallReader::voices($transcript->segments ?? []), true) || ! $this->door($file)->iAm($session->id, $transcript->id, $label)) {
+        if ($file === null || $transcript === null || ! in_array($label, CallReader::voices($transcript->segments ?? []), true) || ! $this->door($file)->iAm($session->id, $transcript->id, $label, $again)) {
             return false;
         }
         self::start($file);

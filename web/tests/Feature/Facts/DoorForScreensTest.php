@@ -706,13 +706,15 @@ it('locks before it reads in everything it saves, from the top down', function (
         'wordsChanged' => fn () => $door->wordsChanged($w['session']->id, $w['transcript']->id),
         'lookedAgain' => fn () => $door->lookedAgain($w['session']->id, $w['transcript']->id, [], ['text_hash' => 'x', 'reason' => null], fn (): bool => true),
         'iAm' => fn () => $door->iAm($w['session']->id, $w['transcript']->id, 'A'),
+        'cannotSay' => fn () => $door->cannotSay($w['session']->id, $w['transcript']->id),
+        'stopWaiting' => fn () => $door->stopWaiting(),
         'forgetCall' => fn () => $door->forgetCall($w['session']->id),
         'takeToRead' => fn () => $door->takeToRead(Arr::only($call, ['source_type', 'capture_session_id', 'transcript_id']), ['text_hash' => 'x', 'reader' => 'x', 'prompt' => 'x']),
         'wasRead' => fn () => $door->wasRead(['id' => 'x', 'text_hash' => 'x', 'try' => 1, 'my_speaker' => null, 'links' => Arr::only($call, ['capture_session_id', 'transcript_id'])], 'read'),
     ];
     // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other.
     $reads = ['topics', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall',
-        'nextToRead', 'whereCallsWait', 'unreadCalls', 'toLookAt', 'mySpeaker', 'askWho'];
+        'nextToRead', 'whereCallsWait', 'unreadCalls', 'toLookAt', 'mySpeaker', 'askWho', 'howFar', 'askedNext'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
 
@@ -730,8 +732,8 @@ it('locks before it reads in everything it saves, from the top down', function (
             }
             expect($locks)->toBe([
                 'workspaces lock in share mode', 'users lock in share mode',
-                ...(in_array($name, ['addFact', 'takeToRead', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'iAm'], true) ? ['transcripts lock in share mode'] : []),
-                ...(in_array($name, ['addFact', 'takeToRead', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'iAm', 'forgetCall', 'addAgreement'], true) ? ['capture_sessions lock in share mode'] : []),
+                ...(in_array($name, ['addFact', 'takeToRead', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'iAm', 'cannotSay'], true) ? ['transcripts lock in share mode'] : []),
+                ...(in_array($name, ['addFact', 'takeToRead', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'iAm', 'cannotSay', 'forgetCall', 'addAgreement'], true) ? ['capture_sessions lock in share mode'] : []),
                 'clients for update',
             ], $name);
         }
