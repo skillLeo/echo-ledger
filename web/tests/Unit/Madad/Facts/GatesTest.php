@@ -404,6 +404,10 @@ it('has every word of its lists in four writings, and finds each of them in a li
         'single ur', 'single ur-Latn', 'with_thing_behind en', 'when_thing_behind en', 'when_thing_behind ar', 'in_thing ur',
         'in_thing ur-Latn', 'in_thing_behind en', 'in_thing_behind ar', 'for_thing_behind en', 'for_thing_behind ar', 'spent_on en',
         'spent_on ar',
+        // Behind the thing in Urdu, and written otherwise in Arabic: "الطلب الملغى".
+        'cancel_as_name ur', 'cancel_as_name ur-Latn', 'cancel_is_done ur', 'cancel_is_done ur-Latn', 'cancel_attribute ar',
+        'before_a_name ar', 'before_a_name ur', 'before_a_name ur-Latn', 'how_to ar', 'how_to ur', 'how_to ur-Latn',
+        'is_now ar', 'is_now ur', 'is_now ur-Latn',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });
