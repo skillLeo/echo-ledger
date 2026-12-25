@@ -32,10 +32,40 @@ pub(crate) enum List {
     Tags,
     /// An order to a machine. No name of a topic holds one.
     Orders,
+    /// "was", "last year", كان: it tells how things were.
+    Past,
+    /// "we did", سوينا, چکا: it is done.
+    HasDone,
+    /// "forgot", "was supposed to", نسيت: it is still to do.
+    LeftUndone,
+    /// "maybe", "I think", يمكن: nobody stands by it.
+    Maybe,
+    /// "VAT", ضريبة, ٹیکس
+    Tax,
+    /// "how much", هل, کیا: a question.
+    Asks,
+    /// "can you", "when", تقدر: a question only where a sentence begins.
+    AsksFirst,
 }
 
 impl List {
-    pub const ALL: [List; 8] = [List::Included, List::ForFree, List::Part, List::Change, List::Sends, List::No, List::Tags, List::Orders];
+    pub const ALL: [List; 15] = [
+        List::Included,
+        List::ForFree,
+        List::Part,
+        List::Change,
+        List::Sends,
+        List::No,
+        List::Tags,
+        List::Orders,
+        List::Past,
+        List::HasDone,
+        List::LeftUndone,
+        List::Maybe,
+        List::Tax,
+        List::Asks,
+        List::AsksFirst,
+    ];
 
     fn key(self) -> &'static str {
         match self {
@@ -47,6 +77,13 @@ impl List {
             List::No => "no",
             List::Tags => "tags",
             List::Orders => "orders",
+            List::Past => "past",
+            List::HasDone => "has_done",
+            List::LeftUndone => "left_undone",
+            List::Maybe => "maybe",
+            List::Tax => "tax",
+            List::Asks => "asks",
+            List::AsksFirst => "asks_first",
         }
     }
 }

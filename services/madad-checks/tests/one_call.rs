@@ -35,11 +35,34 @@ fn question(checks: &Checks, id: &LookId) -> (Value, Value) {
 #[test]
 fn small_talk_asks_nothing() {
     let mut checks = open_call();
-    for (i, text) in ["Good morning, how are you?", "The website looks great.", "كيف حالك اليوم؟", "سب ٹھیک ہے", "Included."].into_iter().enumerate() {
+    let lines = ["Good morning.", "The website looks great.", "سب ٹھیک ہے", "Included.", "Hello?", "You know?", "Right? Right?", "تمام؟"];
+    for (i, text) in lines.into_iter().enumerate() {
         let (step, out) = checks.line(&line(&format!("them-{i}"), 1_000 * i as u64, text));
         assert!(step == Step::Quiet && out.is_empty(), "{text}");
     }
-    assert_eq!((checks.counts().lines, checks.counts().looks), (5, 0));
+    assert_eq!((checks.counts().lines, checks.counts().looks), (8, 0));
+}
+
+/// No number and no word of a topic, but its answer may stand in the file.
+#[test]
+fn a_question_of_the_other_side_is_asked() {
+    for text in [
+        "How do we do the payment?",
+        "Good. And the payment, you know how?",
+        "When do we start",
+        "كيف ندفع لكم",
+        "طيب، نبدأ الشغل بعد التوقيع؟",
+        "کام شروع ہو گیا ہے؟",
+        "کب شروع کریں گے",
+        "kab shuru karenge hum log",
+    ] {
+        assert!(open_call().line(&line("them-1", 0, text)).0 != Step::Quiet, "{text}");
+        assert!(open_call().line(&line("me-1", 0, text)).0 == Step::Quiet, "our own question: {text}");
+    }
+    // A mere question puts nothing inside a price, whatever a model makes of it.
+    let mut look = answer("question", &[]);
+    look["includes"] = json!(["t-first-payment"]);
+    assert!(say(&mut open_call(), &line("them-1", 0, "How do we do the payment?"), look).is_empty());
 }
 
 #[test]
@@ -119,6 +142,43 @@ fn one_price_for_two_topics_and_something_for_free() {
     let mut asks = said("them-2", None, "t-app", included);
     asks["said"]["asked"] = json!(true);
     assert_eq!(say(&mut checks, &line("them-2", 3_000, "Can the app be included?"), look), [asks]);
+}
+
+/// Our user's own rule is "No discount over 700". With a topic of that name "discount" is only a name, and its number counts. For
+/// every other topic it is still the word for a change.
+#[test]
+fn a_discount_is_a_topic_of_its_own() {
+    let mut file = pack();
+    let names = json!({"en": "Discount", "ar": "الخصم", "ur": "رعایت"});
+    let words = json!({"en": ["discount", "less"], "ar": ["خصم"], "ur": ["رعایت", "ڈسکاؤنٹ"], "ur-Latn": ["discount"]});
+    file["topics"].as_array_mut().expect("topics").push(json!({"id": "discount", "kind": "price", "names": names, "words": words}));
+    file["private"] = json!({"rules": [{"id": "r_discount", "topic": "discount", "kind": "price", "op": "at_most", "value": riyals(700), "text": "No discount over 700"}]});
+    let open = || {
+        let mut checks = Checks::new();
+        state(&mut checks, &call(Some("p_test")), 0);
+        give_pack(&mut checks, &file);
+        checks
+    };
+    for text in [
+        "We want a discount of 900 riyals.",
+        "Make it 900 riyals less.",
+        "نبغى خصم 900 ريال.",
+        "نبغى الخصم 900 ريال.",
+        "ہمیں 900 ریال کی رعایت چاہیے۔",
+        "ہمیں 900 ریال کا ڈسکاؤنٹ چاہیے۔",
+        "Humein 900 riyal ka discount chahiye.",
+    ] {
+        let said = say(&mut open(), &line("them-1", 0, text), answer("offer", &[("f1", "discount")]));
+        assert_eq!(said.len(), 1, "{text}");
+        assert_eq!((&said[0]["said"]["topic"]["id"], &said[0]["said"]["value"]), (&json!("discount"), &riyals(900)), "{text}");
+    }
+    for text in ["The website with a discount of 900 riyals.", "الموقع مع خصم 900 ريال.", "ویب سائٹ پر 900 ریال کی رعایت۔", "The website for 900 riyals less."] {
+        let mut checks = open();
+        assert!(say(&mut checks, &line("them-1", 0, text), answer("offer", &[("f1", "t-website")])).is_empty(), "{text}");
+        assert_eq!(checks.counts().quiet.get("part_or_change"), Some(&1), "{text}");
+    }
+    // A part of a discount is still a part.
+    assert!(say(&mut open(), &line("them-1", 0, "The discount: 900 riyals upfront."), answer("offer", &[("f1", "discount")])).is_empty());
 }
 
 /// "Fifty." alone is no price and no percentage. After "How much is the first payment? 30 percent?" it is one.

@@ -1,9 +1,11 @@
 //! Which number counts (docs/MADAD_CHECKS.md, section 3), and what a side said for a topic with it.
 
+use std::ops::Range;
+
 use madad_record::record::{Fact, Side, Topic as Label, Worth};
 use serde::{Deserialize, Serialize};
 
-use crate::known::Known;
+use crate::known::{Known, Named};
 use crate::line::Seen;
 use crate::look::{Act, Answer, Is, Use};
 use crate::pack::{Topic, TopicKind};
@@ -68,7 +70,7 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
         } else if denied.contains(&pointed.fact) {
             Some("not")
         } else {
-            is_unclear(fact).or_else(|| is_no_price(seen, fact, topic))
+            is_unclear(fact).or_else(|| is_no_price(seen, &named, fact, topic))
         };
         let value = if rule.is_none() { stands_for(known, at, pointed.fact, topic) } else { None };
         match value {
@@ -93,14 +95,17 @@ fn is_unclear(fact: &Fact) -> Option<&'static str> {
 }
 
 /// A part, a change, a year or a number beside a phone number is no price.
-fn is_no_price(seen: &Seen, fact: &Fact, topic: &Topic) -> Option<&'static str> {
+fn is_no_price(seen: &Seen, named: &[Named], fact: &Fact, topic: &Topic) -> Option<&'static str> {
     let is_bare = fact.kind == "number";
+    // "A discount of 900" changes no price when the discount is the topic: then the word is only its name.
+    let is_its_name = |at: &Range<usize>| named.iter().any(|named| named.topic.id == topic.id && named.words.start < at.end && at.start < named.words.end);
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     if is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0 {
         Some("year")
     } else if is_bare && seen.line.facts.iter().any(|fact| fact.kind == "code") {
         Some("beside_a_phone_number")
-    } else if topic.kind == TopicKind::Price && [List::Part, List::Change, List::Sends].into_iter().any(|list| seen.holds(list)) {
+    } else if topic.kind == TopicKind::Price && [List::Part, List::Change, List::Sends].into_iter().any(holds) {
         Some("part_or_change")
     } else {
         None
@@ -128,12 +133,11 @@ fn only_one_each(known: &Known, at: usize, numbers: &mut Vec<Counted>, kept_back
 fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -> Option<Worth> {
     let seen = &known.lines[at];
     let money = known.pack.as_ref().map(|pack| &pack.money);
-    let code = |unit: &String| money.and_then(|money| money.get(unit)).unwrap_or(unit).clone();
     let place = &seen.places[fact];
     let fact = &seen.line.facts[fact];
     let said = Worth { kind: fact.kind.clone(), value: fact.value.clone(), unit: fact.unit.clone(), per: fact.per.clone(), names: None };
     if fact.kind == "amount" {
-        return Some(Worth { unit: said.unit.as_ref().map(code), ..said });
+        return Some(Worth { unit: said.unit.as_deref().map(|unit| known.money(unit).to_string()), ..said });
     }
     if fact.kind != "number" {
         return value::of(&said).is_some().then_some(said);
@@ -141,7 +145,7 @@ fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -> Option<Wo
     let number = value::number(&said)?;
     // "Four thousand a month": beside a bare number the "per" is a fact of its own.
     let per = seen.sentence_of(place.start).and_then(|sentence| {
-        let is_here = |(fact, at): &(&Fact, &std::ops::Range<usize>)| fact.kind == "per" && sentence.words.contains(&at.start);
+        let is_here = |(fact, at): &(&Fact, &Range<usize>)| fact.kind == "per" && sentence.words.contains(&at.start);
         seen.line.facts.iter().zip(&seen.places).find(is_here).and_then(|(fact, _)| fact.value.as_ref()?.as_str().map(str::to_string))
     });
     let Some(like) = known.deal(topic, at).map(|deal| &deal.value).or_else(|| known.said_before(topic, at)) else {
@@ -165,7 +169,7 @@ pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
     let seen = &known.lines[at];
     let Some(answer) = seen.answer() else { return Vec::new() };
     let is_question = answer.act == Act::Question;
-    let say = |topic: &Topic, fact: Option<usize>, value: Worth, words: &std::ops::Range<usize>| Said {
+    let say = |topic: &Topic, fact: Option<usize>, value: Worth, words: &Range<usize>| Said {
         line_id: seen.line.id.clone(),
         fact_id: fact.map(|fact| seen.line.facts[fact].id.clone()),
         side: seen.line.side,
@@ -178,7 +182,7 @@ pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
     // What else the number pays for, and what the line puts inside the price or gives for free, is included.
     let named = known.named(seen);
     let covered = numbers.iter().flat_map(|number| number.covers.iter().map(|topic| (*topic, Some(number.fact))));
-    let included = included_by(answer, known).into_iter().map(|topic| (topic, None));
+    let included = included_by(known, seen, answer).into_iter().map(|topic| (topic, None));
     for (topic, fact) in covered.chain(included) {
         if all.iter().any(|said| said.topic.id == topic.id) {
             continue;
@@ -190,15 +194,23 @@ pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
     all
 }
 
-fn included_by<'a>(answer: &Answer, known: &'a Known) -> Vec<&'a Topic> {
-    if answer.when != Use::Now {
+/// What the line puts inside a price. A mere question puts nothing there, whatever the first look makes of it.
+fn included_by<'a>(known: &'a Known, seen: &Seen, answer: &Answer) -> Vec<&'a Topic> {
+    if answer.when != Use::Now || !may_say(known, seen) {
         return Vec::new();
     }
     answer.includes.iter().filter_map(|id| known.topic(id)).collect()
 }
 
-/// Whether a line needs the first look (section 2). Most lines stop here.
+/// Whether a line needs the first look (section 2). Most lines stop here. A question of the other side needs it also when it says
+/// nothing for a topic: its answer may stand in the file.
 pub(crate) fn matters(known: &Known, seen: &Seen) -> bool {
+    may_say(known, seen) || (seen.line.side == Side::Them && seen.holds_a_question())
+}
+
+/// Whether a line can say something for a topic: with a number, with a topic beside "included" or "for free", or with their word
+/// for something that is not in the price.
+fn may_say(known: &Known, seen: &Seen) -> bool {
     if seen.numbers().next().is_some() {
         return true;
     }
