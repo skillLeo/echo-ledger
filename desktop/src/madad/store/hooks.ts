@@ -1,6 +1,7 @@
 // The line store in React. A component that uses useLine(id) draws again only when that line changed; one that uses
 // useLineIds() only when a line of that list came or left.
 import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
+import type { CallState } from "./events";
 import type { CallView, LineStore, ListName, StoredLine } from "./lineStore";
 
 const StoreContext = createContext<LineStore | null>(null);
@@ -22,6 +23,24 @@ export function useLine(id: string): StoredLine | undefined {
 export function useLineIds(list: ListName = "all"): readonly string[] {
   const { subscribe, ids } = useLineStore().lists[list];
   return useSyncExternalStore(subscribe, ids);
+}
+
+/** Somebody of this side is speaking: their newest line still moves. Draws again only when that begins or ends. */
+export function useTalking(side: "me" | "them"): boolean {
+  const store = useLineStore();
+  const ids = useLineIds(side);
+  const newest = ids[ids.length - 1] ?? "";
+  const subscribe = useCallback((run: () => void) => store.subscribeLine(newest, run), [store, newest]);
+  return useSyncExternalStore(subscribe, () => {
+    const line = store.line(newest);
+    return line?.record.state === "moving" && !line.gone;
+  });
+}
+
+/** Who talks in which language, whether captions and checks run. Draws again only when one of them changed. */
+export function useCallState(): CallState | undefined {
+  const store = useLineStore();
+  return useSyncExternalStore(store.subscribeCall, () => store.call().state);
 }
 
 /** The call around the lines: its state, the open card, the sentence to say and the deal. */

@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.2.1
+# Madad contract · one line, one record · version 1.3.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.3.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.4.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -179,7 +179,7 @@ The same line while the person still speaks:
 | Field | Rule |
 |---|---|
 | `id` | `"<line id>/f<k>"`, k from 1 in the order they were found. Stable |
-| `kind`, `value`, `unit?` | the table below. Only what was said, never a guess. While the fact is not clear: the best reading so far |
+| `kind`, `value`, `unit?` | the table below. Only what was said, never a guess. While the fact is not clear: the value whose words stand in the text. Where they do not, as with a lost "not", `missing` names the text |
 | `per?` | on an amount, only when it was said: `hour`, `day`, `week`, `month`, `year`, `piece`. Missing means "not said" |
 | `range?` | `{"with": "<fact id>", "end": "low"}` or `"high"`: "4 to 5 thousand" is one range, not two prices |
 | `soft?` | `true`: said as "about", "around", "a week or so" |
@@ -208,7 +208,7 @@ The same line while the person still speaks:
 | `month` | 1 to 12 | | before the end of December |
 | `per` | `"hour"` … `"year"`, `"piece"` | | every month |
 | `prayer` | `"fajr"`, `"dhuhr"`, `"asr"`, `"maghrib"`, `"isha"` | `after`, `before` | after Maghrib |
-| `event` | `"ramadan"`, `"eid"`, `"national day"` | `after`, `before` | after Eid |
+| `event` | `"ramadan"`, `"eid"`, `"national day"`; `"q1"`, `"q2"`, `"q3"`, `"q4"`: a quarter of the year | `after`, `before` | after Eid, in the third quarter |
 | `code` | text | | 0551234567 |
 | `not` | `"not"` | | we can't |
 | `name` | text | | Khalid |
@@ -339,7 +339,7 @@ becomes `ask`, or `unsure` for a `word`; `held` becomes `not_checked`; an open c
 | 1 | `check.price_changed`, or `check.deal_changed` when `agreed` is not an amount | amber | `agreed`, `now`, `agreed_for?` and `now_for?` (lists of topics), `difference?` only when both are for the same topics |
 | 2 | `check.changed_in_call` | amber | `before`, `now` |
 | 3 | `check.extra_work` | amber | `part` (topic), `own_price?` (missing: not included in the deal) |
-| 4 | `check.day_off` | amber | `date` (`"2027-01-15"`), `country`, `reason` (`weekend`, `holiday`), `holiday?` (names), `better?` (date), `days?` (7 times `{"date", "off"}`) |
+| 4 | `check.day_off` | amber | `date` (`"2027-01-15"`), `country`, `reason` (`weekend`, `holiday`), `holiday?` (names), `expected?` (`true`: this holiday is not certain yet), `better?` (date), `days?` (7 times `{"date", "off"}`) |
 | 5 | `check.promise` | amber | `by` (`me`, `them`), `what` (names), `due` (date), `new_due?`, `times?` |
 | 6 | `check.your_rule` | amber | `op` (`at_least`, `at_most`, `never`), `limit?` (missing for `never`), `now` |
 | 7 | `check.not_sure` | red | none: the readings stand in the fact |
@@ -359,14 +359,22 @@ becomes `ask`, or `unsure` for a `word`; `held` becomes `not_checked`; an open c
 | `rule` | `rule_id`, `text` |
 | `calendar` | `country`, `date`, `names?`, `source` |
 | `web` | `url`, `title`, `place?`, `quote`, `checked_at` |
-| `user` | `text`, `at` |
+| `user` | `text`, `at`, `said_by?` (`me`, `them`) |
 
+- **A yes by hand:** `said_by` says whose yes our user tells us about, `me` after `agreed.i_said_it`, `them` after `agreed.they_said_yes`. A reader
+  writes "You read it aloud" or "You heard the yes" in its own language. Such a proof has no `quote`. Its `text` says the same in English, for readers
+  that do not know `said_by`; nobody shows it as words of the other side.
 - **`"private": true`** must stand on every card of check 6 and on every card with a `rule` proof. A window that is being shared, a page or card for the
-  client and an export never hold a private card. The `text`, `meaning` and `note` of a sentence never hold anything from a rule. On the way to a web page a private card keeps `id`, `check`, `level`, `title_key` and
+  client and an export never hold a private card. The `text`, `meaning`, `note` and `points` of a sentence never hold anything from a rule. On the way to a web page a private card keeps `id`, `check`, `level`, `title_key` and
   `private`; its `vars` and `proof` are taken out.
 - **`file_id?`** on a card, a sentence and the deal: the person or project whose file was used; missing means no file was used. The recording app
   drops every `check.card`, `say.text` and `agreed.changed` whose `file_id` is not the one of the last `call.state`.
 - **`why`** always has `line_id`. `fact_id` is missing when the whole line is the reason.
+- **Not certain yet:** `expected` stands on the card for Eid and every other holiday that follows the moon or is not announced.
+- **The week on the card:** `days` is the week of `date`, Monday to Sunday everywhere. A day is `off` when one of the two sides does not work on it: with
+  London and Riyadh that is Friday, Saturday, Sunday and the holidays of both. `better` is a day that is good for both.
+- **Another day of this week:** after `card.day` the same card comes again, with the same `id` and `better` = that day, and then a new sentence for it.
+  When that day is off, or is none of the seven in `days`, nothing happens.
 - **One card at a time.** The recording app decides the order and sends `check.gone` for the old one before the `check.card` of the next. The fact in
   `why` wears the colour of the open card.
 
@@ -381,8 +389,13 @@ becomes `ask`, or `unsure` for a `word`; `held` becomes `not_checked`; an open c
 
 - A sentence comes **whole and already checked by code**. It never changes on the screen, because our user may be reading it aloud. Another
   sentence has another `id` and takes its place.
-- `purpose`: `reply`, `read_back`, `answer`. `sources?`: proof entries of an answer (`web`, `document`, `call`).
+- `purpose`: `reply`, `read_back`, `answer`, `missed`. `sources?`: proof entries of an answer (`web`, `document`, `call`).
 - `note?`: `{"lang", "text"}`, a short hint only for our user ("James agrees. You can go on."). At least one of `text` and `note` is there.
+- **What did I miss?** After `say.missed` comes one `say.text` with the purpose `missed`. Instead of `text` and `note` it has `points`: one to three
+  `{"line_id", "text"}`, the oldest first, in `lang`, the language our user reads. Who spoke and the minute come from the line. A point whose line is not
+  settled, or ended more than 60 seconds ago, is dropped, and without a point nothing comes. `why` names the line of the newest point. When a clear
+  fact of one of these lines is doubted, its words change, or the line goes, the sentence goes first. When no sentence comes within 5 seconds, the window
+  says in its own words that there is nothing to tell from the last minute.
 - The sentence does not leave with its card. It stays until the next one, `say.gone` or the end of the call.
 
 ### 6.3 The deal of this call
@@ -409,20 +422,29 @@ becomes `ask`, or `unsure` for a `word`; `held` becomes `not_checked`; an open c
 - **Our user's yes** (`yes_me`) is the reading itself: `agreed.i_said_it`, or a line of `me` during `reading_back` that says all these values.
 - **Their yes** (`yes_them`) is their next line that starts after our user's last line has ended, during `waiting_them`. It needs a `yesno` fact that is
   `clear` with `ears` of 2 or more, on a line without `echo` and not of side `both`. "Yes, but", "inshallah" and a new number are not a yes.
+- **While ear 2 is off** (`checks` is `paused` or `off`) nobody can check their yes. Then, and only during `waiting_them`, our user may say it:
+  `agreed.they_said_yes`. The deal becomes `agreed`, and in its `proof` a `user` entry with `said_by: "them"` stands where the line with their yes
+  would be, never beside a yes that two ears heard. The `why` of the green card is then the line with the value. While `checks` is `on`, or in another
+  state, nothing happens.
+- **`agreed.stop`** ends a read back or the waiting for the yes: `state` goes back to `draft`, the points that were read back are `proposed` again, and
+  nothing is agreed.
+- **`waiting_me`** is kept for a read back by the other side. In 1.3.0 no writer sends it. A reader shows "Your yes is missing".
 - Quotes are taken from `shown.text`: only the sentence with the clear fact, never an open question.
 
 ### 6.4 The state of the call
 
 ```json
-{"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:02:10+03:00", "level": "needed",
- "sides": {"me": {"lang": "ar", "tz": "Asia/Riyadh", "country": "SA"},
-           "them": {"lang": "en", "name": "James", "tz": "Europe/London", "country": "GB"}},
+{"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:02:10+03:00", "level": "needed",
+ "sides": {"me": {"lang": "ar", "tz": "Asia/Riyadh", "country": "SA", "city": "riyadh"},
+           "them": {"lang": "en", "name": "James", "tz": "Europe/London", "country": "GB", "city": "london"}},
  "file_id": "p_james", "pack": {"state": "ready", "read": 7, "of": 7}, "app": "Zoom"}
 ```
 
 - Each `call.state` carries everything that is known and replaces the one before.
 - `state`: `before` (nobody speaks yet), `live`, `paused`, `after` (the recording ended, the agreement and the last results still come), `ended` (the last
-  message). `captions`: `on`, `reconnecting`, `off`. `checks`: `on`, `paused`, `off`.
+  message). `captions`: `on`, `reconnecting`, `off`. `checks`: `on`, `paused` (the relay or ear 2 cannot be reached), `off` (our user switched them off).
+- `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough
+  for a prayer time: the sun sets at 17:05 in Lahore and at 17:49 in Karachi. For the other side they are missing until our user has set them once.
 - `wall` is the time of day at this message's `at_ms`. It comes at the start and with every pause and resume. Count the time of day from the last one.
 - `level`: `captions`, `needed`, `every_line`. `pack?`: how much of the person's file is read (`none`, `reading`, `ready`). Without a `ready` pack no reader says
   "Nothing to fix".
@@ -442,13 +464,17 @@ A window sends a command to the recording app. There is no answer of its own: wh
 | Command | `data` | The user |
 |---|---|---|
 | `fact.pick` | `line_id`, `fact_id`, `reading` (its place in `readings`, from 0) | taps the right reading |
-| `line.listen_again` | `line_id`, `at?` (place in `shown.text`) | wants a line or a word heard again |
+| `line.listen_again` | `line_id`, `at?` (a place `[from, to)` in `shown.text`) | wants a line or a word heard again |
 | `card.not_important`, `card.wrong`, `card.close` | `card_id` | answers a card |
+| `card.day` | `card_id`, `date` | takes another day of the week on a card of check 4 |
 | `say.another`, `say.close` | `id` | wants another sentence, or none |
 | `say.ask` | `text` | asks something |
+| `say.missed` | none | wants the last 60 seconds in at most three points |
 | `level.set` | `level` | changes how often help comes |
 | `file.pick` | `file_id` or `null` | picks another person, or no file |
 | `agreed.read_back`, `agreed.i_said_it` | none | starts the read back, has read it aloud |
+| `agreed.they_said_yes` | none | heard their yes, while ear 2 is off |
+| `agreed.stop` | none | ends the read back or the waiting; nothing is agreed |
 | `agreed.send_card` | none | opens the card for the client. The user sends it, nothing goes out by itself |
 | `agreed.remove` | `item_id` | takes a point out |
 
@@ -464,13 +490,14 @@ A reader that opens late, loses a message or reconnects asks the recording app (
 The answer is **a replay** (every message from there on) when the app still has them, about the last 2 minutes, otherwise **a snapshot**:
 
 ```json
-{"part": 1, "last": true, "older": 0, "call": {"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on",
+{"part": 1, "last": true, "older": 0, "call": {"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on",
  "wall": "2026-12-25T11:02:10+03:00", "level": "needed", "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}},
  "agreed": {"state": "none", "items": []}, "lines": []}
 ```
 
 - The snapshot comes in parts of at most 64 KiB, directly one after another. Each part is a `call.snapshot` whose `seq` is the number of the newest message
-  that is already in it; a snapshot takes no number of its own. The next message has `seq` + 1.
+  that is already in it; a snapshot takes no number of its own. The next message has `seq` + 1. All parts of one snapshot carry the same `seq` and the
+  same `at_ms`, and `wall` in `call` is the time of day at this `at_ms`.
 - Part 1 holds `call`, `agreed`, the open card (`card?`), the sentence (`say?`), the lines these three point to, and the newest lines. The other parts hold older `lines`. Newest line first. A reader
   can paint after part 1. The part with `"last": true` says in `older` how many lines were left out.
 - A snapshot replaces everything the reader had. Old lines stay on the screen until the last part is there; then lines that were in no part go, when
@@ -486,6 +513,9 @@ The answer is **a replay** (every message from there on) when the app still has 
 | windows (computer, phone, web) | commands | everything |
 | tests and measurements | test calls through the player | everything, compared with a golden file |
 
+The recording app also gives the relay work to do, such as hearing a line again, as `{"type": "job", …}`. A job is no message of this contract: it has no
+`seq`, no reader gets it, and its form stands in `services/assist-relay/PROTOCOL.md`.
+
 A real call keeps the last record of each line with the recording, under the same access, keeping and deleting rules as its transcript.
 
 ## 10. Test calls and the player
@@ -493,7 +523,7 @@ A real call keeps the last record of each line with the recording, under the sam
 A test call is a text file with one message in each row (JSON Lines), in the order of `seq`. The first row is a header, not a message:
 
 ```json
-{"madad_call": "1.1.0", "name": "story-en", "title": "A price that changed", "duration_ms": 610000,
+{"madad_call": "1.3.0", "name": "story-en", "title": "A price that changed", "duration_ms": 610000,
  "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "invented": true}
 ```
 
@@ -515,6 +545,16 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.3.0 | 2026-12-25 | `agreed.they_said_yes`, and `said_by` on a proof of the kind `user`: while ear 2 is off nobody but our user can say that the other side said yes |
+| 1.3.0 | 2026-12-25 | `agreed.stop`: a read back could be started and not ended |
+| 1.3.0 | 2026-12-25 | `waiting_me`: the text did not say that nobody sends it yet |
+| 1.3.0 | 2026-12-25 | `expected` on a day off: Eid is certain only on the evening before |
+| 1.3.0 | 2026-12-25 | `city` of both sides: in one time zone the sun does not set at the same time |
+| 1.3.0 | 2026-12-25 | `card.day`: our user chooses from the week on the card. The text did not say on which day this week starts, nor that a day is off when only one side is closed |
+| 1.3.0 | 2026-12-25 | `say.missed`, and `points` in a sentence with the purpose `missed`: each point opens its line |
+| 1.3.0 | 2026-12-25 | Jobs for the relay are named: they look like messages and are none |
+| 1.3.0 | 2026-12-25 | `event` knows the four quarters of a year: people say when that way ("we deliver in Q3") |
+| 1.3.0 | 2026-12-25 | Said exactly, no new field: the value of a fact that is not clear is the one that stands in the text; `at` of `line.listen_again` is a place; all parts of a snapshot carry the same `seq`, and `wall` belongs to its `at_ms`; what the window says when nothing was missed |
 | 1.2.1 | 2026-12-25 | The schema refuses what section 6 already forbade: a settled line with a fact that has two readings and is `clear`. `checking` may end as `not_checked` when the fact has only one reading: Listen again heard nothing new |
 | 1.2.0 | 2026-12-25 | A reading may say its own `kind`: two engines can hear a time and a price for the same words, and a tap must find the right one |
 | 1.1.0 | 2026-12-25 | Before any reader existed: every message carries the whole line; one part gives the numbers; `line.settled`, `line.gone`, `say.gone`, `not_checked`; kinds of the shared tables; a lost "not"; a wrong translation; values only as they were said; deal and offer apart; private cards; proof that opens; commands; snapshots in parts |

@@ -1,7 +1,7 @@
 // One caption sentence as the window paints it: two rows and, under them, at most one small note. It paints what it
 // is given (the core's states) and decides nothing; the styles are in captions.css. memo: a line redraws only when its
 // own words change, never because another line did.
-import { Fragment, memo, type ReactNode, type Ref } from "react";
+import { Fragment, memo, type ComponentProps, type ReactNode } from "react";
 import { bidiRuns, langProps, localDigits, rowPieces } from "./bidi";
 import { word, type WindowLang } from "./words";
 
@@ -181,15 +181,21 @@ function BigRow({ row, local }: { row: Row; local?: boolean }) {
   );
 }
 
-export const CaptionLine = memo(function CaptionLine({ line, ref }: { line: PaintedLine; ref?: Ref<HTMLDivElement> }) {
+interface CaptionLineProps extends Pick<ComponentProps<"div">, "ref" | "onPointerEnter" | "onPointerLeave"> {
+  line: PaintedLine;
+  /** Who said it, above the small row: where the sides do not stand apart. */
+  who?: ReactNode;
+}
+
+export const CaptionLine = memo(function CaptionLine({ line, who, ...onTheLine }: CaptionLineProps) {
   const cls = `mdw-line mdw-line--${line.side}${line.old ? " mdw-line--old" : ""}`;
   const smallFirst = line.side === "them" || line.smallFirst;
   const small = <SmallRow line={line} />;
   const big = <BigRow row={line.big} local={line.localDigits} />;
   return (
-    <div ref={ref} className={cls} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
-      {smallFirst ? small : big}
-      {smallFirst ? big : small}
+    <div {...onTheLine} className={cls} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
+      {who ? <div className="mdw-top">{who}{small}</div> : smallFirst ? small : big}
+      {who || smallFirst ? big : small}
       {line.note && !line.gone && <NoteLine note={line.note} lang={line.uiLang} local={line.localDigits} />}
     </div>
   );
