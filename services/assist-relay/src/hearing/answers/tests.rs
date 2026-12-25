@@ -273,6 +273,55 @@ fn what_was_recorded_before_comes_with_the_answer() {
     }
 }
 
+/// The file has a price that both agreed on. Our own word since ends it, and a word that nobody knows the side of may be ours;
+/// what only the other side names leaves it as it is.
+#[test]
+fn a_word_of_our_own_side_ends_the_price_of_the_file() {
+    let paper = json!({"kind": "document", "file_id": "f_q2", "name": "Contract.pdf", "page": 1, "quote": "Website: 5,000 SAR.", "quote_lang": "en"});
+    let deal = json!({"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "at": "2026-12-20T15:12:00+03:00", "proof": [paper]});
+    let topic =
+        json!({"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}});
+    let mut in_file = topic.clone();
+    in_file["kind"] = json!("price");
+    in_file["words"] = json!({"en": ["website"]});
+    in_file["deal"] = deal;
+    let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_james", "kind": "client", "topics": [in_file], "names": [], "private": {"rules": []}});
+    let value = json!({"kind": "amount", "value": 5_500, "unit": "SAR"});
+    for (side, is_still_told) in [("them", true), ("me", false), ("both", false)] {
+        for is_in_the_deal in [false, true] {
+            let mut talk = Talk::new();
+            talk.answers.pack(&pack.to_string());
+            talk.asks("What did we agree for the website?");
+            assert!(note(&talk.answer()).contains("5,000"));
+
+            let heard = serde_json::from_value(json!(side)).unwrap();
+            talk.hears_a_line("x-1", heard, "The website is 5,500 riyals.");
+            if is_in_the_deal {
+                let proof = json!({"kind": "this_call", "line_id": "x-1", "start_ms": talk.ms - 2_000, "end_ms": talk.ms, "said_by": side,
+                    "quote": "The website is 5,500 riyals.", "quote_lang": "en"});
+                let offer =
+                    json!({"value": value, "by": side, "state": "proposed", "proof": [proof]});
+                let item = json!({"id": "ag-1", "version": 1, "topic": topic, "offer": offer});
+                let now = json!({"state": "draft", "file_id": "p_james", "items": [item]});
+                talk.answers.deal(&serde_json::from_value(now).unwrap());
+            } else {
+                let said = json!({"line_id": "x-1", "side": side, "topic": topic, "value": value, "act": "offer"});
+                let said: Said = serde_json::from_value(said).unwrap();
+                talk.answers.news(&[News::Said(said)]);
+            }
+            talk.hears();
+            talk.asks("What did we agree for the website?");
+            let say = talk.answer();
+            assert_eq!(
+                note(&say).contains("5,000"),
+                is_still_told,
+                "{side}, in the deal: {is_in_the_deal}: {}",
+                note(&say)
+            );
+        }
+    }
+}
+
 /// The hosting stands in a paper of the file, the website was priced in this call. The app holds an answer against its line and
 /// value only when `why` names both, and here it goes as well when the line says something else.
 #[test]

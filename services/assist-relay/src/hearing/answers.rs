@@ -256,10 +256,11 @@ impl CallAnswers {
                     let Some(heard) = self.lines.get(&said.line_id).filter(|_| self.allowed) else {
                         continue;
                     };
+                    // One microphone heard everybody: then nobody knows whose word it is, and it can be ours.
                     let by = match said.side {
-                        Side::Me => By::Me,
-                        Side::Them => By::Them,
-                        _ => continue,
+                        Side::Me => Some(by_word(By::Me)),
+                        Side::Them => Some(by_word(By::Them)),
+                        _ => None,
                     };
                     let proof = Proof::ThisCall {
                         line_id: said.line_id.clone(),
@@ -270,7 +271,7 @@ impl CallAnswers {
                         quote: heard.text.clone(),
                         quote_lang: heard.lang.clone(),
                     };
-                    let one = json!({"side": by_word(by), "topic": said.topic, "value": said.value, "asked": said.asked, "act": said.act, "proof": [proof]});
+                    let one = json!({"line_id": said.line_id, "side": by, "topic": said.topic, "value": said.value, "asked": said.asked, "act": said.act, "proof": [proof]});
                     // Without room for it the call goes on, and an answer does not know it.
                     let Ok(held) = Hold::of(&self.held, cost(one.to_string().len())) else {
                         continue;
@@ -298,27 +299,19 @@ impl CallAnswers {
         self.known.includes = inside.map(|said| said.topic.id.clone()).collect();
     }
 
-    /// The deal of this call as it is now.
+    /// The deal of this call as it is now. Its points come as they stand, also with what the file has and with what a side offers
+    /// now: that is never told from here, but it can end an older price.
     pub fn deal(&mut self, deal: &Agreed) {
-        let items = deal.items.iter().filter(|item| {
-            // What was agreed before the call stands in the file, with its day.
-            let deal = item.deal.as_ref();
-            deal.is_some_and(|deal| {
-                let mut proof = deal.proof.iter();
-                proof.any(|proof| matches!(proof, Proof::ThisCall { .. }))
-            })
-        });
-        let items: Vec<&AgreedItem> = items.collect();
-        let proofs = items.iter().filter_map(|item| item.deal.as_ref());
-        let lines = proofs
+        let deals = deal.items.iter().filter_map(|item| item.deal.as_ref());
+        let lines = deals
             .flat_map(|deal| &deal.proof)
             .filter_map(|proof| match proof {
                 Proof::ThisCall { line_id, .. } => Some(line_id.clone()),
                 _ => None,
             });
         self.agreed_in = lines.collect();
-        let read = |item| serde_json::from_value::<Item>(json!(item)).ok();
-        self.known.agreed = items.into_iter().filter_map(read).collect();
+        let read = |item: &AgreedItem| serde_json::from_value::<Item>(json!(item)).ok();
+        self.known.agreed = deal.items.iter().filter_map(read).collect();
     }
 
     /// A message of the app, word for word, sent at `at_ms` of the recording.
