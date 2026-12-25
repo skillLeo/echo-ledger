@@ -4,6 +4,7 @@
 // LB5/LB6), or none for its initials. Every word is the window's language; the project's name and description are its own.
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, errorMessage, type ClientFolder } from "../../lib/ipc";
+import { placeText } from "../../lib/placeNames";
 import { t, useLanguage } from "../../i18n";
 import { Banner, Button, Card, Icons, TextField } from "../components";
 import { ProjectIcon } from "./ProjectIcon";
@@ -143,7 +144,7 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
         <section className="el-group" aria-labelledby="el-pv2-settings-archive">
           <h2 className="el-caption el-body-strong el-group__title" id="el-pv2-settings-archive">{archived ? t("Unarchive") : t("Archive")}</h2>
           <Card className="el-form">
-            <p className="el-secondary">{archived ? t("It goes back to Projects with its folders.") : t("It leaves Projects with its folders, and nothing in it changes. Its recordings stay in the Library.")}</p>
+            <p className="el-secondary">{archived ? placeText("restores") : placeText("archives")}</p>
             <span><Button onClick={onArchive}>{archived ? t("Unarchive") : t("Archive")}</Button></span>
           </Card>
         </section>

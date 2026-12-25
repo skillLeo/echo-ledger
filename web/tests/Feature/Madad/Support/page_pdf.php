@@ -111,3 +111,38 @@ function popplerSaying(string ...$pages): PopplerTool
         }
     };
 }
+
+/** A PopplerTool that finds this text on one page, and these pieces (lines of `pdftohtml -xml`) with it. */
+function popplerWithPieces(string $text, string $pieces): PopplerTool
+{
+    return new class($text, $pieces) extends PopplerTool
+    {
+        public function __construct(private readonly string $text, private readonly string $pieces) {}
+
+        public function version(): ?string
+        {
+            return '26.12.0';
+        }
+
+        public function text(string $path, bool $rows, float $seconds): array
+        {
+            return ['state' => self::OK, 'pages' => [$this->text]];
+        }
+
+        public function seen(string $path, float $seconds): ?array
+        {
+            return [1 => [0.0, 0.0, 918.0, 1188.0]];
+        }
+
+        public function pieces(string $path, bool $invisible, float $seconds): ?string
+        {
+            return "<?xml version=\"1.0\"?>\n<pdf2xml producer=\"poppler\">\n<page number=\"1\" position=\"absolute\" top=\"0\" left=\"0\" height=\"1188\" width=\"918\">\n"
+                .$this->pieces."\n</page>\n</pdf2xml>\n";
+        }
+
+        public function greys(string $path, int $first, int $last, int $edge, float $seconds): ?string
+        {
+            return "P5\n40 50\n255\n".str_repeat("\x00\xFF", 1000);
+        }
+    };
+}

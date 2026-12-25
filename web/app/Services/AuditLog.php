@@ -168,6 +168,8 @@ final class AuditLog
         'storage_addon_expired' => 'Storage add-on ended',
         // The daily retention run (recordings:retention), dry or real: counts and the first ids, never content.
         'retention_run' => 'Retention run',
+        // Since launch: a restored backup, in which what was deleted since was deleted again (echoledger:after-restore).
+        'restored_backup_opened' => 'Restored backup brought up to date',
     ];
 
     /** Events whose summary names a recording or a project (its title): staff read the event's name instead. */

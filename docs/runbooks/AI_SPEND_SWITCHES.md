@@ -37,6 +37,9 @@ needs a deploy or a restart.
 not as a plan setting: it applies to everyone on the server. Turning a feature off is instant; turning it back on asks
 **Confirm it's you**, as raising a spend limit does.
 
+Every other switch and limit on this page asks **Confirm it's you** both ways, so have your authenticator app at hand. One
+code is enough for all of them for 10 minutes.
+
 ## What is never stopped by these switches
 
 - **Recording and uploads.** They cost storage, not AI. Storage has its own limits per plan.

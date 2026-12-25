@@ -143,6 +143,33 @@ it('never brings back from an old page what somebody switched off in the meantim
     expect(($this->row)('sentence')['on'])->toBeFalse()->and(($this->row)('first_look')['on'])->toBeTrue();
 });
 
+it('writes only the fields changed on an old page over the row as it is saved now', function (array $meanwhile, array $here, array $row, string $log) {
+    openEngines();
+    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
+    $this->signInAsAdmin();
+
+    $old = ($this->openPage)();
+    app(AiSteps::class)->set('sentence', ...$meanwhile);
+    $old->fillForm(['asks' => ['sentence' => $here]])->call('save')->assertHasNoFormErrors()->assertNotified('Saved')->assertSet('data.asks.sentence.on', false);
+
+    expect(($this->row)('sentence'))->toMatchArray($row)->and(AuditEvent::query()->where('event', 'settings_changed')->sole()->summary)->toBe($log);
+})->with([
+    'switched off there, other seconds here' => [[false, 1500, 75, 130, 0], ['seconds' => 2], ['on' => false, 'timeout_ms' => 2000, 'most_asks' => 75, 'most_cents' => 130], 'AI in calls: What to say off, 2 s, 75 questions, 130 cents'],
+    'other numbers there, switched off here' => [[true, 3000, 60, 100, 0], ['on' => false], ['on' => false, 'timeout_ms' => 3000, 'most_asks' => 60, 'most_cents' => 100], 'AI in calls: What to say off, 3 s, 60 questions, 100 cents'],
+]);
+
+it('writes nothing when somebody else already made the same change', function () {
+    openEngines();
+    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
+    $this->signInAsAdmin();
+
+    $old = ($this->openPage)();
+    app(AiSteps::class)->set('sentence', false, 1500, 75, 130, 0);
+    $old->fillForm(['asks' => ['sentence' => ['on' => false]]])->call('save')->assertHasNoFormErrors()->assertNotified('Nothing to save');
+
+    expect(($this->row)('sentence'))->toMatchArray(['on' => false, 'by' => 0])->and(AuditEvent::query()->where('event', 'settings_changed')->count())->toBe(0);
+});
+
 it('asks for the proof before anything changes', function () {
     openEngines();
     app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);

@@ -54,7 +54,7 @@ trait SendsToWhatsApp
                 'view' => WhatsAppMessage::readyView($session, $view),
             ], $user->name);
         } catch (ApiError $e) {
-            return ['error' => $e->getMessage()];
+            return ['error' => $e->said()];
         }
 
         return ['url' => WhatsAppMessage::url(WhatsAppMessage::linkMessage($session->outsideTitle(), $link))['url'], 'link' => $link];

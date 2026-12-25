@@ -125,6 +125,18 @@ it('asks nothing of a kind that nobody knows, that listens, or for which no mode
     expect(($this->given)())->toBe([])->and($this->steps->missing($id))->not->toBe([])->and($this->steps->ask($id, 0, 0.0, 0.0))->toBeNull();
 })->with(['something else' => 'something_else', 'the judge' => 'judge', 'no model yet' => 'second_look']);
 
+it('asks no model whose money the server would refuse to book', function (): void {
+    $paid = config('madad.MA-13a.engines');
+    $models = config('madad.MA-14a.models');
+    $asked = array_merge(...array_column(config('madad.MM-14b.asks'), 'models'));
+
+    // Those a kind asks today, and every other one an admin can open.
+    expect($asked)->not->toBe([])->and(array_values(array_diff($asked, array_keys($models))))->toBe([]);
+    foreach ($models as $model => $facts) {
+        expect($paid[$model]['provider'] ?? null)->toBe($facts['company'], "{$model} is not in the list of what is paid");
+    }
+});
+
 it('is off without its place in the settings of the server', function (mixed $all): void {
     switchAsk('first_look', true);
     config(['madad.MM-14b.asks' => $all]);

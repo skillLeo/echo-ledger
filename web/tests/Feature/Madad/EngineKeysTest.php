@@ -8,6 +8,7 @@ use App\Services\Madad\EngineKeyCheck;
 use App\Services\Madad\EngineKeys;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
@@ -105,7 +106,10 @@ it('answers the relay, keeps no copy on the way, and gives an empty object while
 
 it('stores a key encrypted and takes it away with its place', function () {
     saveCallKey('munsit');
-    expect(DB::table('credentials')->where('provider', 'madad_munsit')->pluck('value')->implode(' '))->not->toContain('marker')->not->toContain('ae');
+    $stored = DB::table('credentials')->where('provider', 'madad_munsit')->pluck('value');
+    // Each is a sealed text of its own (a plain one cannot be opened), and what it holds is the key and its place.
+    expect($stored->implode(' '))->not->toContain('marker')
+        ->and($stored->map(fn (string $value): string => Crypt::decryptString($value))->all())->toEqualCanonicalizing([callKey('munsit'), 'ae']);
 
     app(EngineKeys::class)->takeAway('munsit');
     expect(DB::table('credentials')->where('provider', 'madad_munsit')->count())->toBe(0)->and(app(EngineKeys::class)->key('munsit'))->toBeNull();

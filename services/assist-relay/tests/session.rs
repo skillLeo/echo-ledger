@@ -361,13 +361,15 @@ async fn a_model_that_never_answers_ends_in_a_retryable_error_after_the_fallback
 /// Prices that make the ladder easy to follow: no input cost, and estimates as long as the mocked answers.
 fn ladder_config() -> RelayConfig {
     let mut config = RelayConfig::built_in();
-    for (id, output) in [("claude-haiku-5-5", 5.0), ("claude-sonnet-5-5", 100.0), ("claude-opus-5-5", 200.0), ("openai/gpt-oss-120b", 6.0)] {
-        let model = config.models.get_mut(id).unwrap();
+    // Every model of the list, also those that are there only for their price: a Go deeper is held at the dearest of them.
+    for model in config.models.values_mut() {
         model.price.input = 0.0;
         model.price.cache_read = 0.0;
         model.price.cache_write = 0.0;
-        model.price.output = output;
         model.long_context = None;
+    }
+    for (id, output) in [("claude-haiku-5-5", 5.0), ("claude-sonnet-5-5", 100.0), ("claude-opus-5-5", 200.0), ("openai/gpt-oss-120b", 6.0)] {
+        config.models.get_mut(id).unwrap().price.output = output;
     }
     config.budget.expected_output_tokens = 32;
     // Short longest answers: a mode's worst case (the answer's two models and its Go deeper, the longest answers)
