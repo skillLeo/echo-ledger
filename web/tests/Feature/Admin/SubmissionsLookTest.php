@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Models\RequestSubmission;
 use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestLinks;
+use App\Services\Sharing\RequestMessage;
 use App\Services\Sharing\RequestSubmissionNotices;
 use Filament\Facades\Filament;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -61,11 +62,21 @@ it('marks the card a notice opened, also when the bell opens the page in place',
         ->toContain('.el-submission-list > .el-submission { scroll-margin-top: calc(56px + var(--space-4)); }');
 });
 
-it('keeps the dot of a list and its words on one line on an Urdu page', function () {
-    // A dot "inside" stands in the item's first line, and the editor's items begin with a paragraph: a block starts below it.
+it('stands the dots and numbers of a list before its own words, on an English and on an Urdu page', function () {
     $css = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
-    expect($css)->toContain("html[dir='rtl'] .el-message[dir='auto'] :is(ul, ol) { list-style-position: inside; }")
-        ->toContain("html[dir='rtl'] .el-message[dir='auto'] li > p:first-child { display: inline; }");
+    // The cleaner marks a list that reads right to left; one without the mark reads from the left, whatever is around it.
+    expect($css)->toContain(".el-message :is(ul, ol, table):not([dir='rtl']) { direction: ltr; }")
+        ->and((new RequestMessage)->clean('<p>Hello</p><ul><li><p>قیمت 5,000 ریال</p></li></ul><ul><li><p>Price</p></li></ul>'))
+        ->toBe('<p>Hello</p><ul dir="rtl"><li dir="rtl"><p dir="rtl">قیمت 5,000 ریال</p></li></ul><ul><li><p>Price</p></li></ul>');
+    // An Urdu page isolates each item's words. A dot inside the item then has no letter beside it that says where the line
+    // begins, and stands behind them: it stays in the list's own space.
+    $rules = array_filter(explode("\n", $css), fn (string $line): bool => str_contains($line, '.el-message') && preg_match('/list-style-position|display: inline;/', $line) === 1);
+    expect($rules)->toBe([]);
+});
+
+it('reads a message that begins in English from the left on an Urdu page', function () {
+    expect((string) file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toContain("html[dir='rtl'] .el-message[dir='auto']:dir(ltr) > :is(p, h2, h3),\nhtml[dir='rtl'] .el-message[dir='auto']:dir(ltr) > blockquote:not([dir='rtl']) > p { text-align: left; }");
 });
 
 it('stands the words of an English table at the left of their cells on an Urdu page', function () {
