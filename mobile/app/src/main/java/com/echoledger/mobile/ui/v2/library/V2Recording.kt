@@ -551,17 +551,19 @@ private fun V2RecordingPage(
             namingAll = names.isNotEmpty()
             saving = names.isNotEmpty()
             failed = false
-            if (names.isNotEmpty()) scope.launch {
-                val now = vm.renameSpeakers(item.id, names, keep)
-                saving = false
-                if (now != null) {
-                    namingAll = false
-                    page.takeNames(now)
-                    say(res.getString(R.string.v2_rec_speakers_saved))
-                } else {
-                    failed = true
-                    // Closed while it was saving: the sheet can't say it any more.
-                    if (!namingAll) say(res.getString(R.string.v2_rec_speakers_failed))
+            if (names.isNotEmpty()) {
+                scope.launch {
+                    val now = vm.renameSpeakers(item.id, names, keep)
+                    saving = false
+                    if (now != null) {
+                        namingAll = false
+                        page.takeNames(now)
+                        say(res.getString(R.string.v2_rec_speakers_saved))
+                    } else {
+                        failed = true
+                        // Closed while it was saving: the sheet can't say it any more.
+                        if (!namingAll) say(res.getString(R.string.v2_rec_speakers_failed))
+                    }
                 }
             }
         }, onDismiss = { namingAll = false })
