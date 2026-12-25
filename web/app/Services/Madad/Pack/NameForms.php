@@ -33,7 +33,7 @@ final readonly class NameForms
 
     private const TOPIC = 'name-';
 
-    /** How many names one question holds. The rest comes with the next one. */
+    /** How many names one question holds. The rest comes with the next one, right behind it. */
     private const AT_ONCE = 40;
 
     public function __construct(private NameWriter $writer, private AiSteps $steps, private BudgetGuard $budget) {}
@@ -73,12 +73,24 @@ final readonly class NameForms
     /** Has that done behind the page, at most once in ten minutes: a company that is down is not asked again and again. */
     public static function wanted(Client $file): void
     {
-        if (self::todo($file) !== ['new' => [], 'gone' => []] && Cache::add("madad-names:{$file->id}", true, now()->addMinutes(10))) {
+        if (self::todo($file) !== ['new' => [], 'gone' => []] && Cache::add(self::waits($file), true, now()->addMinutes(10))) {
             MakeNameFormsJob::dispatch($file->id);
         }
     }
 
-    /** Asks for the names of [$file] that are new and keeps what is right. Returns how many it asked for. */
+    /** Every night: the forms of names that were deleted go, also in a project nobody opens any more. Asks nobody. */
+    public static function forgetGone(): void
+    {
+        foreach (ProjectFacts::withNameForms() as $id) {
+            $file = Client::query()->withoutGlobalScopes()->find($id);
+            if ($file !== null) {
+                // One project that cannot be read keeps no other one waiting.
+                rescue(static fn () => self::door($file)->dropNameForms(self::todo($file)['gone']));
+            }
+        }
+    }
+
+    /** Asks for the names of [$file] that are new and keeps what is right. Returns how many it now knows more about. */
     public function make(Client $file): int
     {
         ['new' => $new, 'gone' => $gone] = self::todo($file);
@@ -92,6 +104,12 @@ final readonly class NameForms
         }
         $answer = PaidCall::forProject($file, null, fn (): array => $this->writer->write($names, (int) $may['timeout_ms']));
         $this->bill($file, $answer['input_tokens'], $answer['output_tokens']);
+        if ($answer['names'] === []) {
+            // It refused, or its answer cannot be read: nobody was told anything about these names. Asked again tomorrow.
+            Cache::put(self::waits($file), true, now()->addDay());
+
+            return 0;
+        }
         foreach (array_keys($new) as $n => $id) {
             [$language, $typed] = $new[$id];
             // Without any form too: a name is asked about once.
@@ -99,6 +117,12 @@ final readonly class NameForms
         }
 
         return count($names);
+    }
+
+    /** While this is there, nobody is asked about the names of [$file]. */
+    private static function waits(Client $file): string
+    {
+        return "madad-names:{$file->id}";
     }
 
     /**

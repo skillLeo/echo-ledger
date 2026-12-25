@@ -8,6 +8,7 @@ use App\Models\DeviceReport;
 use App\Services\Deletions\DeletionCopies;
 use App\Services\Madad\CallNumbers;
 use App\Services\Madad\CheckSwitches;
+use App\Services\Madad\Pack\NameForms;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -140,6 +141,8 @@ Schedule::call(static fn () => app(CheckSwitches::class)->look())->daily()->name
 // Who called a check wrong is forgotten each night, as soon as nothing needs it: when the week is over (a hash), and a day after
 // the call's last ticket (its own row).
 Schedule::call(static fn () => CallNumbers::forgetMarks())->daily()->name('madad-forget-check-marks')->withoutOverlapping(30);
+// A name that was deleted is not kept in other letters either (NameForms).
+Schedule::call(static fn () => NameForms::forgetGone())->dailyAt('03:50')->name('madad-forget-old-names')->withoutOverlapping(60);
 
 // Since v1.5, the connector: Passport's used and expired tokens and codes, and apps that registered but never connected.
 Schedule::command('passport:purge --hours=168')->daily();

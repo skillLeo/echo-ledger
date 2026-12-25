@@ -21,17 +21,74 @@ final class SameName
         'ف' => 'f', 'ڤ' => 'v', 'ق' => 'q', 'ک' => 'k', 'ك' => 'k', 'گ' => 'g', 'ل' => 'l', 'م' => 'm', 'ن' => 'n', 'ں' => 'n',
     ];
 
-    /** Their vowels: a, i, o are long ones, "A" is the "a" that ends "ليلى", "?" may be any vowel or none, "." is an h. */
+    /** Their vowels: a, i, o are long ones, "A" is the "a" that ends "ليلى", "?" any vowel or none, "." an h, "," one that ends a word or that Urdu writes for a breath. */
     private const VOWELS = [
         'ا' => 'a', 'آ' => 'a', 'و' => 'o', 'ي' => 'i', 'ی' => 'i', 'ے' => 'i', 'ى' => 'A', 'أ' => '?', 'إ' => '?', 'ؤ' => '?', 'ئ' => '?', 'ع' => '?',
-        'ح' => '.', 'ه' => '.', 'ہ' => '.', 'ھ' => '.', 'ة' => '.', 'ۃ' => '.',
+        'ح' => '.', 'ه' => '.', 'ہ' => '.', 'ھ' => ',', 'ة' => ',', 'ۃ' => ',',
     ];
 
     /** What the Latin letters may stand for, the longer ones first. */
     private const LATIN = [
-        'tch' => 'C', 'kh' => 'xk', 'gh' => 'Gg', 'sh' => 'S', 'ch' => 'CkSx', 'th' => 'TtzdZ', 'ph' => 'f', 'dh' => 'zdZ', 'zh' => 'jz', 'ck' => 'kq',
+        'tch' => 'C', 'kh' => 'xk', 'gh' => 'Gg', 'sh' => 'S', 'ch' => 'CkSx', 'th' => 'TtzdZ', 'ph' => 'f', 'dh' => 'zdZ', 'zh' => 'zj', 'ck' => 'kq',
         'b' => 'b', 'p' => 'pb', 't' => 't', 's' => 'szT', 'c' => 'kqs', 'k' => 'kqx', 'q' => 'qkg', 'g' => 'gjGkq', 'j' => 'jz', 'z' => 'zZs', 'd' => 'dZz',
         'f' => 'f', 'v' => 'fvb', 'r' => 'r', 'l' => 'l', 'm' => 'm', 'n' => 'n',
+    ];
+
+    /** Those of them that may hold an h: "Fathi" is "فتحي", "Azhar" is "أزهر", "Chaudhry" is "چوہدری". */
+    private const WITH_H = ['TtzdZ', 'zdZ', 'zj'];
+
+    /**
+     * Names with the same consonants that belong to different people, written as `never_the_same` of names.json is: each
+     * string is one name in its spellings. Latin letters leave open which vowel is long, so "Omar" could be "عمار".
+     */
+    private const NEAR = [
+        ['Omar Umar Omer Umer عمر', 'Ammar Amar عمار', 'Amir Ameer أمير', 'Aamir Aamer Amer عامر', 'Umair Omair Umayr عمير', 'Amr عمرو', 'Amira Ameera أميرة', 'Amara عمارة'],
+        ['Alaa Ala علاء', 'Alia Aliaa Alya علياء', 'Ola علا', 'Eli Elie إيلي', 'Ali Aly علي', 'Ayla Aila آيلا'],
+        ['Karim Kareem Kerim كريم', 'Karam كرم', 'Akram أكرم', 'Ikram Ikraam إكرام'],
+        ['Rana رنا رانا', 'Rina Reena رينا', 'Rayana Rayyana ريانة'],
+        ['Asad Assad أسد', 'Asaad Assaad أسعد', 'Saad سعد', 'Saeed Said سعيد', 'Saud Saoud سعود', 'Suad Souad سعاد', 'Saeeda Saida سعيدة', 'Sada صدى'],
+        ['Muaz Moaz Muadh معاذ', 'Moiz Muizz Moeez Muiz معز'],
+        ['Nada ندى', 'Nida Nidaa نداء', 'Naeda نائدة'],
+        ['Sara Sarah سارة سارا', 'Saira سائرة', 'Samira Sameera سميرة', 'Samara سمارة'],
+        ['Hala هالة هلا', 'Hela Heila هيلة', 'Halla حلا'],
+        ['Dana Daana دانة دانا', 'Dina Deena دينا', 'Dania Daniya دانية دانيا', 'Diana ديانا', 'Dunya Donia دنيا'],
+        ['Lina Leena لينا لينة', 'Lana لانا', 'Layana ليانة'],
+        ['Lama لمى', 'Lima ليما', 'Alma ألما', 'Ilma علما'],
+        ['Hana Hanaa هناء هنا', 'Hina Heena حنا'],
+        ['Amal Amel أمل', 'Amaal آمال'],
+        ['Iman Eman Imaan إيمان', 'Ayman Aymen أيمن', 'Yaman يمان', 'Amin Ameen أمين', 'Aman أمان'],
+        ['Kamal Kamaal كمال', 'Kamil Kamel كامل', 'Kumail Kumayl كميل'],
+        ['Jaber جابر', 'Jabbar جبار', 'Jabr جبر', 'Jubair Jubayr جبير'],
+        ['Nabila Nabeela نبيلة', 'Nubla نبلة'],
+        ['Adla عدلة', 'Adila Aadila عادلة', 'Adeela عديلة'],
+        ['Salman Salmaan سلمان', 'Sulaiman Suleiman Sulayman Soliman سليمان'],
+        ['Aslam أسلم', 'Islam Eslam إسلام'],
+        ['Zaid Zayd زيد', 'Ziad Ziyad زياد', 'Zayed زايد'],
+        ['Fahd Fahad فهد', 'Fahid Fuhaid فهيد'],
+        ['Fahim Faheem فهيم', 'Fahham فهام'],
+        ['Anas أنس', 'Anis Anees أنيس'],
+        ['Hadia Hadiya هادية', 'Hedaya هداية', 'Hadiyya هدية'],
+        ['Safa Safaa صفاء صفا', 'Safwa صفوة', 'Safi صافي', 'Saifi سيفي', 'Safiyy صفي'],
+        ['Asif آصف', 'Yusuf Yousuf Youssef Yousef يوسف'],
+        ['Munira Muneera منيرة', 'Manara منارة', 'Mona Muna منى', 'Mina Meena مينا'],
+        ['Nour Noor Nur نور', 'Nawar نوار', 'Noura Nora Nura نورة نورا', 'Naira Nayera نائرة'],
+        ['Marwa مروة', 'Mira Meera ميرا'],
+        ['Maram مرام', 'Mariam Maryam Miriam مريم'],
+        ['Reem Rim ريم', 'Rayyam ريام', 'Ram رام', 'Rama راما', 'Rima Reema ريما'],
+        ['Basem Basim Bassem باسم', 'Bassam بسام', 'Basma بسمة', 'Basima Basema باسمة'],
+        ['Qasim Qasem Kassem قاسم', 'Qassam قسام', 'Qaseem قسيم'],
+        ['Kubra كبرى', 'Kabira كبيرة'],
+        ['Samia Samiya سامية', 'Sumaya Sumayya Somaya سمية', 'Sama Samaa سما سماء', 'Samah سماح', 'Sima Seema سيما'],
+        ['Usama Osama أسامة', 'Asma Asmaa أسماء'],
+        ['Yasir Yaser ياسر', 'Yasar يسار', 'Yaseer يسير', 'Yusra يسرى', 'Yasira ياسرة'],
+        ['Arif Aref عارف', 'Areef عريف'],
+        ['Latif Lateef لطيف', 'Lutf لطف'],
+        ['Sharif Shareef شريف', 'Sharaf شرف'],
+        ['Hakim Hakeem حكيم', 'Hakam حكم', 'Hakem حاكم', 'Hakima Hakeema حكيمة', 'Hikma Hikmah حكمة'],
+        ['Saleh Salih صالح', 'Salah صلاح', 'Sahla سهلة', 'Saliha Saleha صالحة'],
+        ['Jawad Jawwad جواد', 'Joud Jood جود'],
+        ['Zahra Zahraa زهراء زهرة', 'Zahira زاهرة ظهيرة', 'Zuhra Zohra زهرة', 'Zara زارا'],
+        ['Hamda حمدة', 'Hamida Hameeda حميدة'],
     ];
 
     /** Whether [$latin], in Latin letters, and [$arabic], in Arabic or Urdu ones, are one name. */
@@ -55,7 +112,7 @@ final class SameName
         return false;
     }
 
-    /** Whether one row of `never_the_same` has a word of [$one] in one of its names and a word of [$other] only in another. */
+    /** Whether one row of `never_the_same` or NEAR has a word of [$one] in one of its names and a word of [$other] only in another. */
     public static function keptApart(string $one, string $other): bool
     {
         /** @var list<array<string, list<int>>>|null $rows each row: its spellings, with the numbers of the names they belong to */
@@ -69,7 +126,7 @@ final class SameName
             }
 
             return $row;
-        }, (array) json_decode((string) file_get_contents(resource_path('madad/data/names.json')), true, 512, JSON_THROW_ON_ERROR)['never_the_same']);
+        }, [...json_decode((string) file_get_contents(resource_path('madad/data/names.json')), true, 512, JSON_THROW_ON_ERROR)['never_the_same'], ...self::NEAR]);
         [$ones, $others] = [array_flip(self::words($one)), array_flip(self::words($other))];
         foreach ($rows as $row) {
             [$here, $there] = [array_intersect_key($row, $ones), array_intersect_key($row, $others)];
@@ -102,6 +159,8 @@ final class SameName
             }
         };
         $rest = str_replace(["\u{06CC}\u{0670}", "\u{0649}\u{0670}", 'تش'], ['ى', 'ى', 'چ'], mb_strtolower($name));
+        // The h that ends a word is hardly heard, in "Fatimah Ali" and in "فاطمہ علی"; at the end of a name it may be: "Taha" is "طه".
+        $rest = (string) preg_replace(['/(?<=[ae])h(?=[\s-]+\p{L})/u', '/[هہ](?=[\s-]+\p{L})/u', '/[هہ]$/u'], ['', 'ة', 'هة'], $rest);
         while ($rest !== '') {
             $letter = mb_substr($rest, 0, 1);
             $long = 1;
@@ -139,7 +198,7 @@ final class SameName
         foreach (array_slice($latin, 1) as $n => [$letters, $vowels]) {
             [$letter, $written] = $arabic[$n + 1];
             $next = $latin[$n + 2] ?? null;
-            if (! str_contains($letters, $letter) || ! self::vowels($vowels, $written, $next === null, ($next[1] ?? '') !== '')) {
+            if (! str_contains($letters, $letter) || ! self::vowels($vowels, $written, $next === null, ($next[1] ?? '') !== '', array_intersect([$letters, $next[0] ?? ''], self::WITH_H) !== [])) {
                 return false;
             }
         }
@@ -163,8 +222,9 @@ final class SameName
      *
      * @param  bool  $ends  nothing comes behind them
      * @param  bool  $open  a vowel comes behind the next consonant: English says the "a" of "James" and "Blake" as "ay"
+     * @param  bool  $withH  the consonant before or behind them may hold an h
      */
-    private static function vowels(string $latin, string $written, bool $ends, bool $open): bool
+    private static function vowels(string $latin, string $written, bool $ends, bool $open, bool $withH = false): bool
     {
         $has = static fn (string $any): bool => strpbrk($latin, $any) !== false;
         foreach (str_split($written) as $letter) {
@@ -182,8 +242,18 @@ final class SameName
         if ($ends && ($latin === '' ? ! in_array($written, ['', '?'], true) : $written === '' && ! in_array($latin, ['e', '.'], true))) {
             return false;
         }
+        // The "ة" of a woman's name is heard: "Aliya" is "عالية" and "Ali" is not. All of "Rania" is written: "رنا" is Rana, "هادي" not Hadia.
+        if ($ends && ((preg_match('/[.,]$/', $written) === 1 && ! $has('a') && ! str_contains('e.', substr($latin, -1)))
+            || (preg_match('/[iy]a\.?$/', $latin) === 1 && preg_match('/[i?][aA.,?]+$/', $written) !== 1))) {
+            return false;
+        }
+        // An h before a vowel, or in the middle of the written name, is in both: "Zahid" is not "زيد", "Zaid" not "زاهد", "Saliha" not "صالح".
+        $h = str_contains($written, '.');
+        if ((preg_match('/\.[aeiouy]/', $latin) === 1 && (! $h || ($ends && str_ends_with($written, '.')))) || ($h && ! $ends && ! $withH && ! $has('.'))) {
+            return false;
+        }
 
         // Two vowels together are a long one, and that is always written.
-        return preg_match('/aa|ee|oo|ii|uu|ai|ay|ei|ey|ie|ou|au|aw/', $latin) !== 1 || trim($written, '.') !== '';
+        return preg_match('/aa|ee|oo|ii|uu|ai|ay|ei|ey|ie|ou|au|aw/', $latin) !== 1 || trim($written, '.,') !== '';
     }
 }

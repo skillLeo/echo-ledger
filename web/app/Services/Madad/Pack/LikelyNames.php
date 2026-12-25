@@ -60,15 +60,18 @@ final class LikelyNames
      */
     public static function heard(array $names, array $more, ?string $speaks, string $into, int $chars): array
     {
-        $first = $others = [];
+        $first = $others = $known = [];
         foreach ($names as $name) {
             $words = PackNames::words($name);
+            // The vocabulary brings the same people once more, as they were typed: "Khalid" beside "خالد".
+            $known += array_flip(array_map(mb_strtolower(...), array_values($words)));
             $own = $words[$speaks ?? ''] ?? PackNames::typed($name);
             $first[] = ['source' => $own, 'target' => $words[$into] ?? $own];
             foreach ($speaks === null ? $words : [] as $word) {
                 $others[] = ['source' => $word, 'target' => $words[$into] ?? $word];
             }
         }
+        $more = array_filter($more, static fn (string $word): bool => ! isset($known[mb_strtolower($word)]));
         $told = [];
         foreach ([...$first, ...array_map(static fn (string $word): array => ['source' => $word, 'target' => $word], $more), ...$others] as $term) {
             $key = mb_strtolower($term['source']);
@@ -82,6 +85,22 @@ final class LikelyNames
         }
 
         return array_values($told);
+    }
+
+    /**
+     * [$words], the vocabulary today's captions know, without what the person noted behind the name of a contact of [$file],
+     * and without addresses.
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    public static function besides(?Client $file, array $words): array
+    {
+        $contacts = $file?->contacts()->orderBy('id')->pluck('name')->all() ?? [];
+        // "Omar 0500000000" is no name for `all`, and "Omar" is one here.
+        $words = [...KeytermPolicy::forEngines(array_map(PackNames::withoutNote(...), $contacts)), ...array_diff($words, KeytermPolicy::forEngines($contacts))];
+
+        return array_values(array_filter($words, static fn (string $word): bool => ! PackNames::isAddress($word)));
     }
 
     /** No engine takes a longer one, and none may be told a number (KeytermPolicy). */

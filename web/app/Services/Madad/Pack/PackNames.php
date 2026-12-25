@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Pack;
 
+use App\Enums\SourceApp;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Titles\GenericTitles;
+use App\Stt\KeytermPolicy;
 
 /**
  * The people, companies and products of one project, for the engines that write down a call. Never a name with a number
@@ -34,6 +36,12 @@ final class PackNames
     /** Who spoke in so many of the last calls stands before the others. */
     private const LAST_CALLS = 3;
 
+    /** Where a name of these comes from the title of a window or of a calendar entry, it is that of the meeting ("Weekly sync"). */
+    private const TITLES = ['window_title', 'calendar'];
+
+    /** But the window of a chat carries the name of the person. */
+    private const CHATS = [SourceApp::WhatsApp, SourceApp::WhatsAppBusiness, SourceApp::WhatsAppWeb];
+
     /**
      * @param  list<array{id: string, names: array<string, string>, ...}>  $people  topics of the kind person, with their names
      * @param  array<string, array<string, string>>  $forms  names in the other alphabets, by NameForms::idOf
@@ -42,8 +50,8 @@ final class PackNames
      */
     public static function of(Client $file, array $people, array $forms = [], array $promised = []): array
     {
-        $contacts = array_map(static fn ($contact): ?array => self::name("n-c{$contact->id}", 'person', $contact->name, $contact->language), $file->contacts()->orderBy('id')->get()->all());
-        $parts = preg_split('/\s+[·|–—-]\s+|[,،]\s*/u', $file->name) ?: [];
+        $contacts = array_map(static fn ($contact): ?array => self::name("n-c{$contact->id}", 'person', self::withoutNote($contact->name), $contact->language), $file->contacts()->orderBy('id')->get()->all());
+        $parts = self::titleNames($file->name);
         $names = [
             ...array_slice($contacts, 0, self::FIRST_CONTACTS),
             // "James · Harbor Foods": the person, then the company.
@@ -124,8 +132,11 @@ final class PackNames
     private static function spoke(Client $file): array
     {
         $calls = CaptureSession::acrossPeople()->where(['client_id' => $file->id, 'workspace_id' => $file->workspace_id, 'user_id' => $file->user_id])
-            ->latest('started_at')->limit(self::LAST_CALLS)->get(['id', 'caller_name', 'speaker_names']);
-        $names = $calls->flatMap(static fn (CaptureSession $call): array => [$call->caller_name, ...array_values($call->speaker_names ?? [])])->all();
+            ->latest('started_at')->limit(self::LAST_CALLS)->get(['id', 'caller_name', 'caller_source', 'source_app', 'speaker_names']);
+        $names = $calls->flatMap(static fn (CaptureSession $call): array => [
+            in_array($call->caller_source, self::TITLES, true) && ! ($call->caller_source === 'window_title' && in_array($call->source_app, self::CHATS, true)) ? null : $call->caller_name,
+            ...array_values($call->speaker_names ?? []),
+        ])->all();
 
         return array_values(array_filter($names, static fn (mixed $name): bool => is_string($name) && ! GenericTitles::namesNobody(trim($name))));
     }
@@ -139,10 +150,32 @@ final class PackNames
         return array_map(static fn (int $n, mixed $name): ?array => self::name($id.$n, 'person', $name), array_keys($names), $names);
     }
 
+    /**
+     * The names in the title of a project: "James · Harbor Foods" is the person and the company. What stands behind them, or
+     * behind a comma or a dash without being written as a name, is what the person noted for themselves ("pays late").
+     *
+     * @return list<string>
+     */
+    private static function titleNames(string $title): array
+    {
+        $parts = preg_split('/(\s+[·|–—-]\s+|[,،]\s*)/u', $title, 3, PREG_SPLIT_DELIM_CAPTURE) ?: [''];
+        $second = self::withoutNote($parts[2] ?? '');
+        // Arabic letters have no capitals: only the sign the apps put between the two tells a company from a note there.
+        $isName = preg_match('/[·|]/u', $parts[1] ?? '') === 1 || preg_match('/^\p{Lu}[\p{L}\p{M}\'’.-]*(?:\s+(?:&|and|of|the|al|el|bin|\p{Lu}[\p{L}\p{M}\'’.-]*))*$/u', $second) === 1;
+
+        return array_values(array_filter([self::withoutNote($parts[0]), $isName ? $second : ''], static fn (string $part): bool => $part !== ''));
+    }
+
+    /** A name without what somebody wrote behind it: "Bilal, owes us money", "Khalid - do not trust him", "Noura (sister)". */
+    public static function withoutNote(string $name): string
+    {
+        return trim((preg_split('/\s+[·|–—-]\s+|[,،;؛:(\[{<]/u', trim($name), 2) ?: [''])[0]);
+    }
+
     /** @return Name|null */
     private static function name(string $id, string $kind, mixed $text, ?string $language = null): ?array
     {
-        $text = is_string($text) ? trim($text) : '';
+        $text = is_string($text) ? (KeytermPolicy::sanitize([$text])[0] ?? '') : '';
         if ($text === '' || ! self::isSafe($text)) {
             return null;
         }
@@ -172,9 +205,16 @@ final class PackNames
         return ' '.trim((string) preg_replace('/[^\p{L}\p{M}]+/u', ' ', Text::fold($text, KeyFacts::guessLang($text)))).' ';
     }
 
+    /** Of a person or of a page: nobody says it in a call, and it tells an engine who somebody is. */
+    public static function isAddress(string $text): bool
+    {
+        return preg_match('~@|://|\bwww\.~i', $text) === 1;
+    }
+
+    /** No number, and no address. */
     public static function isSafe(string $name): bool
     {
-        return preg_match('/\p{N}/u', $name) !== 1
+        return preg_match('/\p{N}/u', $name) !== 1 && ! self::isAddress($name)
             && array_filter(KeyFacts::read($name), static fn ($fact): bool => in_array($fact->kind, self::NUMBERS, true)) === [];
     }
 }

@@ -194,6 +194,16 @@ final class ProjectFacts
     }
 
     /**
+     * The projects that keep names in other alphabets, for the night that drops those of deleted names. Ids only.
+     *
+     * @return list<string>
+     */
+    public static function withNameForms(): array
+    {
+        return ClientTopic::query()->withoutGlobalScopes()->where('kind', 'person')->where('slug', 'like', 'name-%')->distinct()->orderBy('client_id')->pluck('client_id')->all();
+    }
+
+    /**
      * Those of names this project no longer has go: a name that was deleted is not kept in other letters.
      *
      * @param  list<string>  $ids

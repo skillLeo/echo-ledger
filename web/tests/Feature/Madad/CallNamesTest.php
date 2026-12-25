@@ -19,6 +19,8 @@ use App\Services\Madad\Pack\NameWriter;
 use App\Services\Madad\Pack\PackNames;
 use App\Services\Madad\Pack\SameName;
 use App\Services\Madad\ProjectFacts;
+use App\Stt\SttManager;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -44,7 +46,7 @@ final class PretendNameWriter extends NameWriter
     public array $asked = [];
 
     /** @param  array<string, array<string, string>>  $knows  by the name as it was typed */
-    public function __construct(public array $knows = [], public bool $breaks = false) {}
+    public function __construct(public array $knows = [], public bool $breaks = false, public bool $silent = false) {}
 
     public function write(array $names, int $timeoutMs): array
     {
@@ -53,7 +55,7 @@ final class PretendNameWriter extends NameWriter
             throw new RuntimeException('the company is down');
         }
 
-        return ['names' => array_filter(array_map(fn (string $name): array => $this->knows[$name] ?? [], $names)), 'input_tokens' => 1000, 'output_tokens' => 2000];
+        return ['names' => $this->silent ? [] : array_map(fn (string $name): array => $this->knows[$name] ?? [], $names), 'input_tokens' => 1000, 'output_tokens' => 2000];
     }
 }
 
@@ -116,13 +118,17 @@ describe('one name in three alphabets', function (): void {
     })->with([
         ['Khalid', 'خالد'], ['Khaled', 'خالد'], ['Ayesha', 'عائشہ'], ['Aisha', 'عائشة'], ['Tariq', 'طارق'], ['Adnan', 'عدنان'], ['Fahad', 'فہد'], ['Layla', 'ليلى'], ['Muhammad', 'محمد'],
         ['Abdul Rahman', 'عبدالرحمن'], ['Abdurrahman', 'عبد الرحمن'], ['Khalid Al Mansoori', 'خالد المنصوري'], ['Mansoori', 'المنصوري'], ['James', 'جيمس'], ['David', 'ڈیوڈ'], ['David', 'ديفيد'],
-        ['Harbor Foods', 'هاربور فودز'], ['Blue Lantern', 'بلو لانترن'], ['Charles', 'تشارلز'], ['Alex', 'أليكس'], ['Hussain', 'حسین'],
+        ['Omar', 'عمر'], ['Ammar', 'عمار'], ['Karim', 'كريم'], ['Aliya', 'عالیہ'], ['Rania', 'رانية'], ['Taha', 'طه'], ['Fatimah Ali', 'فاطمہ علی'], ['Abdullah Khan', 'عبد اللہ خان'], ['Fathi', 'فتحي'], ['Azhar', 'أزهر'],
+        ['Chaudhry', 'چوہدری'], ['Farah', 'فرح'], ['Nooh', 'نوح'], ['Zahid', 'زاہد'], ['Harbor Foods', 'هاربور فودز'], ['Blue Lantern', 'بلو لانترن'], ['Charles', 'تشارلز'], ['Alex', 'أليكس'], ['Hussain', 'حسین'],
     ]);
 
     it('takes no other name for it', function (string $latin, string $arabic): void {
         expect(SameName::is($latin, $arabic))->toBeFalse();
     })->with([
         ['Hassan', 'حسين'], ['Hussain', 'حسن'], ['Khalid', 'خالدة'], ['Khalid', 'خليل'], ['Salem', 'سليم'], ['Saleem', 'سالم'], ['Rashid', 'رشيد'], ['Ahmed', 'حمد'], ['Hamad', 'أحمد'], ['Noura', 'نور'],
+        // Letters alone would take these for one: which vowel is long stands only in the Arabic or Urdu name.
+        ['Omar', 'عمار'], ['Umar', 'عمار'], ['Ammar', 'عمر'], ['Amir', 'عمیر'], ['Amir', 'عمر'], ['Karim', 'كرم'], ['Asad', 'اسعد'], ['Muaz', 'معز'], ['Salman', 'سليمان'], ['Yasir', 'يسير'],
+        ['Ali', 'عالية'], ['Aly', 'عالیہ'], ['Rania', 'رنا'], ['Hadia', 'هادي'], ['Saliha', 'صالح'], ['Zahid', 'زيد'], ['Zaid', 'زاهد'], ['Talha', 'تالا'],
         ['Tariq', 'تاريخ'], ['Aisha', 'عيسى'], ['Blue Lantern', 'المصباح الأزرق'], ['Khalid', 'Khalid'], ['خالد', 'خالد'], ['Khalid', ''], ['', 'خالد'],
     ]);
 
@@ -252,6 +258,48 @@ describe('the other alphabets', function (): void {
         Queue::assertPushed(MakeNameFormsJob::class, 1);
     });
 
+    it('keeps no number the model wrote beside a name', function (): void {
+        expect(NameForms::right('en', 'Khalid', ['ar' => 'خالد ٥٠٠٠', 'ur' => 'خالد 5000']))->toBe([])
+            ->and(NameForms::right('en', 'Khalid', ['ar' => 'خالد', 'ur' => 'خالد']))->toBe(['ar' => 'خالد', 'ur' => 'خالد']);
+    });
+
+    it('forgets them at night in a project nobody opens any more', function (): void {
+        $writer = namesWriter(['Khalid' => ['ar' => 'خالد', 'ur' => 'خالد']]);
+        [$file, $other] = [namesFile(['Khalid', 'Bilal']), namesFile(['Khalid'])];
+        app(NameForms::class)->make($file);
+        app(NameForms::class)->make($other);
+        $file->contacts()->where('name', 'Khalid')->delete();
+        $writer->asked = [];
+
+        $night = collect(app(Schedule::class)->events())->sole(static fn ($event): bool => $event->description === 'madad-forget-old-names');
+        $night->run(app());
+        expect(array_keys(namesDoor($file)->nameForms()))->toEqualCanonicalizing([NameForms::idOf('Bilal'), NameForms::idOf('Harbour Works')])
+            ->and(namesDoor($other)->nameForms())->toHaveCount(2)->and($writer->asked)->toBe([]);
+    });
+
+    it('takes a refused or broken answer for none, and asks again the next day', function (): void {
+        $writer = namesWriter();
+        $file = namesFile(['Khalid']);
+        $writer->silent = true;
+
+        expect(app(NameForms::class)->make($file))->toBe(0)->and(namesDoor($file)->nameForms())->toBe([])
+            ->and(UsageLedgerEntry::query()->withoutGlobalScopes()->where('use_case', 'name_forms')->count())->toBe(1);
+        Queue::fake();
+        NameForms::wanted($file);
+        Queue::assertNothingPushed();
+        $this->travel(25)->hours();
+        NameForms::wanted($file);
+        Queue::assertPushed(MakeNameFormsJob::class, 1);
+    });
+
+    it('asks for all the names of a big project, forty at a time', function (): void {
+        $writer = namesWriter();
+        $file = namesFile(namesMany(90));
+        MakeNameFormsJob::dispatchSync($file->id);
+
+        expect(array_map(count(...), $writer->asked))->toBe([40, 40, 11])->and(array_unique(array_merge(...$writer->asked)))->toHaveCount(91);
+    });
+
     it('asks again later when the company was down', function (): void {
         $writer = namesWriter(breaks: true);
         $file = namesFile(['Khalid']);
@@ -280,6 +328,41 @@ describe('which names, and in which order', function (): void {
         expect(array_slice(namesOrder($file), 0, 8))->toBe(['Imran', 'James', 'Harbour Works', 'Bilal', 'Faisal', 'Zainab', 'Kamran Shah', 'Nadia']);
     });
 
+    it('takes no title of a meeting for a person, and nobody from the call of somebody else', function (): void {
+        $file = namesFile();
+        $called = static fn (string $day, array $what) => packCall($file, "2026-12-{$day} 10:00:00")->forceFill($what)->save();
+        $called('05', ['caller_name' => 'Dismissal talk about Omar', 'caller_source' => 'window_title', 'source_app' => 'microsoft_teams', 'speaker_names' => ['1' => 'Faisal']]);
+        $called('06', ['caller_name' => 'Push Noura below her price', 'caller_source' => 'calendar', 'source_app' => 'whatsapp']);
+        // The window of a chat carries the name of the person.
+        $called('07', ['caller_name' => 'Zainab', 'caller_source' => 'window_title', 'source_app' => 'whatsapp']);
+        expect(namesOrder($file))->toBe(['Harbour Works', 'Zainab', 'Faisal']);
+
+        $called('08', ['caller_name' => 'Bilal', 'caller_source' => 'contacts', 'source_app' => 'phone_call']);
+        $called('09', ['caller_name' => 'Stranger', 'caller_source' => 'contacts', 'source_app' => 'phone_call', 'user_id' => User::factory()->create()->id]);
+        expect(namesOrder($file))->toBe(['Harbour Works', 'Bilal', 'Zainab']);
+    });
+
+    it('leaves out what the person noted beside a name', function (string $title, array $names): void {
+        expect(namesOrder(namesFile(name: $title)))->toBe($names);
+    })->with([
+        ['James · Harbour Foods - pays late, push him hard', ['James', 'Harbour Foods']],
+        ['Harbour Foods - pays late', ['Harbour Foods']],
+        ['James - Harbour Foods', ['James', 'Harbour Foods']],
+        ['James, House of Falcons', ['James', 'House of Falcons']],
+        ['خالد · مطاعم النور', ['خالد', 'مطاعم النور']],
+        ['خالد - يتأخر في الدفع', ['خالد']],
+        ['Harbour Foods (difficult)', ['Harbour Foods']],
+    ]);
+
+    it('tells no note and no address of a contact', function (): void {
+        $file = namesFile(['Bilal, owes us money', 'Khalid - do not trust him', 'Noura <sister>', 'omar.khan@example.com', "Hamza\n Tariq", 'Zainab 0500000000'], ['noura@example.com', 'Falcon', 'www.example.com']);
+        expect(namesOrder($file))->toBe(['Bilal', 'Khalid', 'Noura', 'Hamza Tariq', 'Harbour Works', 'Falcon']);
+
+        // And not beside them either, where the vocabulary brings the contacts once more.
+        $words = LikelyNames::besides($file, app(SttManager::class)->keytermsFor($file));
+        expect(array_column(LikelyNames::heard(LikelyNames::all($file), $words, 'en', 'ar', 9000), 'source'))->toBe(['Bilal', 'Khalid', 'Noura', 'Hamza Tariq', 'Harbour Works', 'Falcon', 'Zainab']);
+    });
+
     it('says one name once, with all its letters', function (): void {
         $file = namesFile(['Khalid', 'خالد', 'KHALID']);
         packTopic($file, 'khalid', 'person', ['en' => 'Khalid', 'ar' => 'خالد']);
@@ -300,11 +383,14 @@ describe('which names, and in which order', function (): void {
         $told = static fn (?string $speaks, string $into, int $chars = 9000): array => array_map(static fn (array $term): string => "{$term['source']} > {$term['target']}",
             LikelyNames::heard($names, ['Falcon', 'james'], $speaks, $into, $chars));
 
-        expect($told('ar', 'ur'))->toBe(['جيمس > جیمز', 'Blue Dunes > Blue Dunes', 'Falcon > Falcon', 'james > james'])
+        // "james" is in the vocabulary too: he was told in the letters of this side already.
+        expect($told('ar', 'ur'))->toBe(['جيمس > جیمز', 'Blue Dunes > Blue Dunes', 'Falcon > Falcon'])
             ->and($told('en', 'ar'))->toBe(['James > جيمس', 'Blue Dunes > Blue Dunes', 'Falcon > Falcon'])
             // Nobody knows yet what is spoken: as it was typed, the other letters last.
             ->and($told(null, 'ur'))->toBe(['James > جیمز', 'Blue Dunes > Blue Dunes', 'Falcon > Falcon', 'جيمس > جیمز', 'جیمز > جیمز'])
-            ->and($told('en', 'ar', 14))->toBe(['James > جيمس']);
+            ->and($told('en', 'ar', 14))->toBe(['James > جيمس'])
+            // An engine that waits for a number hears it.
+            ->and(array_column(LikelyNames::heard([], ['$ave', 'Falcon', '50 percent'], 'en', 'ar', 9000), 'source'))->toBe(['Falcon']);
     });
 });
 
@@ -338,11 +424,15 @@ describe('what leaves for an engine', function (): void {
     });
 
     it('is never more than a hundred names in one request, the likeliest of them', function (): void {
-        [$me, $client] = ($this->context)($this->device, ($this->file)('Markerone', 260));
+        [$me, $client, $answer] = ($this->context)($this->device, ($this->file)('Markerone', 260));
 
         expect($me['terms'])->toHaveCount(100)->and($client['terms'])->toHaveCount(100)
             ->and(array_slice($me['terms'], 0, 2))->toBe(['Markerone', 'Markerone Works'])
-            ->and(array_column($me['translation_terms'], 'source'))->toBe($me['terms']);
+            ->and(array_column($me['translation_terms'], 'source'))->toBe($me['terms'])
+            // The answer says that not all of them went.
+            ->and(json_decode($answer, true)['names_cut'])->toBeTrue();
+        [, , $answer] = ($this->context)($this->device, ($this->file)('Markertwo'));
+        expect($answer)->not->toContain('names_cut');
     });
 
     it('is never a name of another project', function (): void {

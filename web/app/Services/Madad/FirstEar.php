@@ -118,7 +118,7 @@ final class FirstEar
         $longest = $this->longest($device, count($sides), (bool) ($asked['reports_all'] ?? false));
         // The names of this project, the likeliest first; then the words today's captions know, and the vocabulary of everybody.
         $names = $file === null ? [] : LikelyNames::all($file);
-        $words = $this->stt->keytermsFor($file);
+        $words = LikelyNames::besides($file, $this->stt->keytermsFor($file));
         $places = array_flip($this->takeRoom($device, $call->id, $sides, $longest));
         try {
             $grant = $this->stt->driver(SttProviderKey::Soniox)->streamingGrant(new StreamingRequest(
@@ -157,6 +157,8 @@ final class FirstEar
             'grants' => array_map(static fn (array $one): array => self::translated($one, $asked['sides'][$one['channel']], $names, $words), $grant->grants),
             'grant_id' => $kept->id,
             'translate' => 'on',
+            // An engine takes only so many: the others of this project are heard as they come.
+            ...(count($names) > LikelyNames::MOST ? ['names_cut' => true] : []),
         ];
     }
 
