@@ -3,11 +3,13 @@
 #                                       cc/maria-<name>    the whole Web suite on MariaDB, both modes
 #                                       cc/desk-<name>     the desktop app: its types, its core, its three modes
 #                                       cc/rust-<name>     the relay and the Madad crates
+#                                       cc/files-<name>    only the test files of web/ that the commit's message names, a line
+#                                                          "test: tests/…Test.php" for each: on SQLite and on MariaDB
 #                                       cc/<any other>     all of it
 # Any commit that has this folder; delete the branch afterwards.
 #
 # No command of a test stands here. Every job is one of .github/workflows, done by .circleci/run-job.py, so a change there is
-# a change here; desktop/src/circleci.test.ts holds the two together (every part of every mode has its job).
+# a change here; tools/circleci.test.mjs holds the two together (every part of every mode has its job).
 # No secrets: the project has none, nothing is deployed, and a pull request from a fork has no branch of this name.
 version: 2.1
 
@@ -88,7 +90,7 @@ workflows:
       and:
         - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
         - not:
-            matches: { pattern: '^cc/(maria|desk|rust)-.*', value: << pipeline.git.branch >> }
+            matches: { pattern: '^cc/(maria|desk|rust|files)-.*', value: << pipeline.git.branch >> }
     jobs:
       - github-job:
           name: web-ships-1
@@ -115,12 +117,27 @@ workflows:
           workflow: web
           job: money
 
+  files:
+    when:
+      matches: { pattern: '^cc/files-.*', value: << pipeline.git.branch >> }
+    jobs:
+      - github-job:
+          name: files
+          workflow: web
+          job: tests
+          more: --matrix '{"label":"as it ships","flags_on":""}' --asked
+      - github-job:
+          name: files-maria
+          workflow: web-mariadb
+          job: tests
+          more: --pick mode=as-it-ships --pick part=1 --env PARTS=1 --asked
+
   maria:
     when:
       and:
         - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
         - not:
-            matches: { pattern: '^cc/(web|desk|rust)-.*', value: << pipeline.git.branch >> }
+            matches: { pattern: '^cc/(web|desk|rust|files)-.*', value: << pipeline.git.branch >> }
     jobs:
       - github-job:
           name: maria-as-it-ships-1
@@ -176,7 +193,7 @@ workflows:
       and:
         - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
         - not:
-            matches: { pattern: '^cc/(web|maria|rust)-.*', value: << pipeline.git.branch >> }
+            matches: { pattern: '^cc/(web|maria|rust|files)-.*', value: << pipeline.git.branch >> }
     jobs:
       - github-job:
           name: desk-types
@@ -244,7 +261,7 @@ workflows:
       and:
         - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
         - not:
-            matches: { pattern: '^cc/(web|maria|desk)-.*', value: << pipeline.git.branch >> }
+            matches: { pattern: '^cc/(web|maria|desk|files)-.*', value: << pipeline.git.branch >> }
     jobs:
       - github-job:
           name: relay
