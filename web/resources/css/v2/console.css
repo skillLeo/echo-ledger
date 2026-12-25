@@ -404,6 +404,14 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
     white-space: nowrap;
 }
 
+/* Right to left: a name, or a tile's description, takes its own direction (dir="auto") and keeps the row's right edge beside
+   its icon or dot, and a long English name's "…" falls at the end of its own words. Not a bdi inside it: dir="auto" skips a
+   bdi, finds no letters and goes left to right, which put an Urdu name at the far end. */
+html[dir='rtl'] :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, .v2-ap-tile-description, .v2-po-rec-title,
+    .v2-ps-value)[dir='auto'] {
+    text-align: right;
+}
+
 .v2-sb-subcount,
 .v2-sb-count {
     color: var(--el-role-text-secondary);
@@ -3448,6 +3456,54 @@ button.v2-pp-name:hover {
     background-color: var(--el-role-state-hover);
 }
 
+/* Under the name, as the desktop's header: the project's own line, then its counts in the caption size. */
+.fi-header-subheading:has(.v2-pp-line) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-2);
+}
+
+/* The Recordings tab's search, sort and folders' switch on one row, as the apps' (the field's own width is the whole row). */
+.v2-pp-page select#project-sort {
+    inline-size: auto;
+}
+
+.v2-pp-page .el-include-folders {
+    white-space: nowrap;
+}
+
+/* projects_v2: an empty state in a project's tabs (no rules yet, no recordings yet) on the Urdu lines, so its words never
+   run into each other. */
+html[lang='ur'] .v2-pp-page .el-empty-title {
+    font-size: var(--el-text-urdu-title-s-size);
+    line-height: var(--el-text-urdu-title-s-line);
+}
+
+html[lang='ur'] .v2-pp-page .el-empty-text {
+    font-size: var(--el-text-urdu-body-size);
+    line-height: var(--el-text-urdu-body-line);
+}
+
+.v2-pp-desc {
+    color: var(--el-role-text-primary);
+    overflow-wrap: anywhere;
+}
+
+.v2-pp-line {
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+html[lang='ur'] .v2-pp-desc {
+    font-size: var(--el-text-urdu-body-size);
+    line-height: var(--el-text-urdu-body-line);
+}
+
+html[lang='ur'] .v2-pp-line {
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 button.v2-pp-name:focus-visible,
 .v2-po-step-link:focus-visible,
 .v2-po-all:focus-visible,
@@ -3513,6 +3569,40 @@ button.v2-pp-name:focus-visible,
 .v2-po-what {
     margin: 0;
     color: var(--el-role-text-primary);
+}
+
+/* A summary line's day and its call, after it in the caption size; wrapped, they start where the line's words do. */
+.v2-po-lines > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--el-space-8);
+}
+
+.v2-po-line-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+}
+
+.v2-po-at {
+    color: var(--el-role-accent-text);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-po-at:hover {
+    text-decoration: underline;
+}
+
+.v2-po-at:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-width);
+}
+
+html[lang='ur'] .v2-po-at {
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
 }
 
 .v2-po-lines {
@@ -3621,6 +3711,43 @@ button.v2-pp-name:focus-visible,
 .v2-po-ask-btn:hover,
 .v2-ps-btn:hover {
     background-color: var(--el-role-state-hover);
+}
+
+.v2-ps-btn--primary {
+    border-color: var(--el-role-accent-default);
+    background-color: var(--el-role-accent-default);
+    color: var(--el-role-text-on-accent);
+}
+
+.v2-ps-btn--primary:hover {
+    background-color: var(--el-role-accent-hover);
+}
+
+/* Settings' form, as the desktop's: the look, then the name and the line, each with its label above it, one Save. */
+.v2-ps-form {
+    gap: var(--el-space-16);
+}
+
+.v2-ps-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-4);
+}
+
+.v2-ps-error {
+    color: var(--el-role-danger-default);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+html[lang='ur'] .v2-ps-error {
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
+}
+
+.v2-ps-actions {
+    display: flex;
+    justify-content: flex-end;
 }
 
 .v2-ps-btn--danger {

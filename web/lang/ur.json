@@ -1563,7 +1563,7 @@
     "Restore original": "اصل واپس لائیں",
     "Original from the engine": "انجن کا اصل متن",
     "Find and replace or vocabulary": "ڈھونڈیں اور بدلیں یا الفاظ کی فہرست",
-    "Original restored": "اصل واپس لایا گیا",
+    "Original restored": "اصل متن واپس لایا گیا",
     "by :name": ":name کی طرف سے",
     "This transcript has not been edited. Edits, find and replace and vocabulary corrections appear here, and the original can always be restored.": "اس ٹرانسکرپٹ میں کوئی ترمیم نہیں کی گئی۔ ترامیم، “ڈھونڈیں اور بدلیں” اور الفاظ کی فہرست والی درستیاں یہاں نظر آتی ہیں، اور اصل کو ہمیشہ واپس لایا جا سکتا ہے۔",
     "The original transcript is back": "اصل ٹرانسکرپٹ واپس آ گیا",
@@ -3792,5 +3792,7 @@
     "Reset sidebar to default": "سائیڈ بار ڈیفالٹ پر واپس لائیں",
     "The order of the sidebar's items, and which are shown.": "سائیڈ بار کے آئٹمز کی ترتیب، اور کون سے دکھائے جاتے ہیں۔",
     "What is this project?": "یہ پروجیکٹ کیا ہے؟",
-    "One line, if you like.": "چاہیں تو ایک سطر۔"
+    "One line, if you like.": "چاہیں تو ایک سطر۔",
+    "Writing the summary. This updates by itself.": "خلاصہ لکھا جا رہا ہے۔ یہ خود اپ ڈیٹ ہو جائے گا۔",
+    "Change icon": "آئیکن بدلیں"
 }
