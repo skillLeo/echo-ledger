@@ -2658,6 +2658,12 @@
       "ar": "اكتب هل هو مشمول أم لا.",
       "ur": "لکھیں کہ یہ شامل ہے یا نہیں۔",
       "note": "New text, not in the design"
+    },
+    "side.headsetWhy": {
+      "en": "It plays only in a headset, so the other side does not hear it.",
+      "ar": "يُشغَّل الصوت في سماعة الرأس فقط، حتى لا يسمعه الطرف الآخر.",
+      "ur": "آواز صرف ہیڈسیٹ میں چلتی ہے، تاکہ دوسری طرف والے اسے نہ سنیں۔",
+      "note": "New text, not in the design: under side.isHeadset, why it asks"
     }
   }
 }
