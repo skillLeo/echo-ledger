@@ -32,11 +32,17 @@ out what you do not need:
 2. the workspace
 3. the person (`users`)
 4. a token the person was given: a practice's speech grants, then a streaming grant
-5. the transcript, then its recording's session; a call (`assist_sessions`)
-6. everything that hangs on it: files, suggestions, a project's memory
+5. the transcript, then its recording's session; a call (`assist_sessions`); a project's file that is only quoted
+6. the project (`clients`)
+7. everything that hangs on these: files, suggestions, a project's memory and facts
 
 A row with a foreign key counts too: writing into `usage_ledger` or `assist_usage` takes a short lock on its person and
-its workspace. So whoever writes there while holding a token locks the person before the token.
+its workspace. So whoever writes there while holding a token locks the person before the token. Moving a recording to
+another project locks the recording and then, through the key, the project: never take a project before its recordings.
+
+Deleting a project is the one place that reaches files and facts after the project's row (the database deletes them with
+it). It holds the workspace first. So hold the workspace too (`sharedLock()` is enough) where you lock a file or a fact
+before its project.
 
 Several rows of one kind are locked in one query. Where two places still take them one after the other, pass
 `attempts: 3` to `DB::transaction()`: the one that loses runs again.
