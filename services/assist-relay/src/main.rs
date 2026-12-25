@@ -87,12 +87,15 @@ async fn run(settings: Settings) -> ExitCode {
         issuer: settings.token_issuer.clone(),
     });
     // For captioned calls the server also gives the keys of their tickets, and those of the companies that hear a line
-    // again. Nothing is asked while calls are switched off. It gets what each call counted and cost.
-    let server = || settings.server_url.as_ref().and_then(|url| InternalApi::new(url, settings.secrets.clone()).ok());
-    if let (Some(for_tickets), Some(for_engines), Some(for_numbers)) = (server(), server(), server()) {
-        state.calls.fetch_keys(for_tickets);
-        state.calls.fetch_engine_keys(for_engines);
-        state.calls.send_numbers(for_numbers);
+    // again, and it says which of their engines are open and which call must stop. Nothing is asked while calls are
+    // switched off. It gets what each call counted and cost.
+    if let Some(Ok(api)) = settings.server_url.as_ref().map(|url| InternalApi::new(url, settings.secrets.clone())) {
+        let api = Arc::new(api);
+        state.calls.fetch_keys(api.clone());
+        state.calls.fetch_engine_rows(api.clone());
+        state.calls.fetch_engine_keys(api.clone());
+        state.calls.ask_who_must_stop(api.clone());
+        state.calls.send_numbers(api);
     }
     let listener = match tokio::net::TcpListener::bind(settings.bind).await {
         Ok(listener) => listener,

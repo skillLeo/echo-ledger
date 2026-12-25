@@ -17,9 +17,9 @@ use super::ears::Ears;
 use super::limits::Meter;
 use super::money::Money;
 use super::ring::{self, Cutter};
-use super::ticket::{CallClaims, CallVerifier};
+use super::ticket::{CallClaims, CallVerifier, Right};
 use super::wire::Wire;
-use crate::auth::{AuthError, LEEWAY_SECS};
+use crate::auth::{AuthError, LEEWAY_SECS, MAX_TTL_SECS};
 use crate::config::{CallsConfig, RelayConfig, Shared};
 use crate::internal::InternalApi;
 use crate::session::close;
@@ -41,6 +41,14 @@ const CONNECT_EVERY: Duration = Duration::from_secs(1);
 /// So many seconds after its last ticket the relay still knows what a call spent. The server can give out a newer ticket for
 /// it, and that one brings no second amount.
 const MONEY_LASTS: i64 = 24 * 3600;
+
+/// What the server can take away beside the rights: all that a call knows from the person's file.
+const FILE: &str = "file";
+/// Calls the server took something from, whether they run here or not: as long as a ticket from before may still come (it
+/// may be signed, and end, a leeway later than this relay's clock says), and never more of them than this. The server
+/// names only calls it was asked about.
+const MARKED_FOR: i64 = MAX_TTL_SECS + 2 * LEEWAY_SECS;
+const MAX_MARKED: usize = 10_000;
 
 /// Why a call does not start here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,10 +122,8 @@ impl Refused {
 /// back until then. One that spent money stays a day longer.
 #[derive(Debug)]
 struct Known {
-    /// Its newest ticket, without the rights the server took away since. An older one does not count any more.
+    /// Its newest ticket. An older one does not count any more.
     claims: CallClaims,
-    /// The server stopped it, for this ticket and all before it.
-    stopped: bool,
     /// When it opened its last connection.
     connected: Instant,
     /// The sound that was heard again for it, in milliseconds.
@@ -138,23 +144,10 @@ struct Running {
 }
 
 impl Known {
-    /// Whether this ticket still counts, and with what it allows now.
-    fn admit(&self, claims: &CallClaims) -> Result<CallClaims, Refused> {
-        self.claims.admits(claims).map_err(Refused::Ticket)?;
-        if claims.n > self.claims.n {
-            Ok(claims.clone())
-        } else if self.stopped {
-            Err(Refused::Stopped)
-        } else {
-            Ok(self.claims.clone())
-        }
-    }
-
-    /// From now on this ticket counts, which [`Known::admit`] let in. A newer one says anew what the call may do.
+    /// From now on this ticket counts, which [`List::admit`] let in. A newer one says anew what the call may cost.
     fn take(&mut self, claims: &CallClaims) {
         if claims.n > self.claims.n {
             self.claims = claims.clone();
-            self.stopped = false;
             self.money.ticket(claims.cents, claims.iat);
         }
     }
@@ -166,7 +159,112 @@ impl Known {
     }
 }
 
-type List = HashMap<String, Known>;
+/// The tickets of a call that the server means when it takes something away. A ticket it signs later was given out by a
+/// server that knew, so it counts as it is.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Until {
+    /// Every ticket up to this number.
+    pub n: u64,
+    /// Every ticket that was signed up to this second since 1970, whatever its number: the app may have fetched more of
+    /// them before, and show them now.
+    pub signed: i64,
+}
+
+impl Until {
+    /// The server has just said it, when it was asked about ticket `n`. Its clock may be a little ahead of this one.
+    pub fn now(n: u64) -> Self {
+        Until {
+            n,
+            signed: unix_now() + LEEWAY_SECS,
+        }
+    }
+
+    fn takes(self, claims: &CallClaims) -> bool {
+        claims.n <= self.n || claims.iat <= self.signed
+    }
+
+    /// An older order takes nothing back. Gives what counted before.
+    fn raise(&mut self, order: Until) -> Until {
+        let before = *self;
+        self.n = before.n.max(order.n);
+        self.signed = before.signed.max(order.signed);
+        before
+    }
+}
+
+/// What the server took from a call, and from which of its tickets.
+#[derive(Debug, Default, Clone)]
+struct Taken {
+    call: Until,
+    file: Until,
+    rights: [Until; Right::ALL.len()],
+    /// After this, in seconds since 1970, no ticket from before can come any more.
+    until: i64,
+}
+
+impl Taken {
+    /// What is left of this ticket.
+    fn left_of(&self, mut claims: CallClaims) -> Result<CallClaims, Refused> {
+        if self.call.takes(&claims) {
+            return Err(Refused::Stopped);
+        }
+        for (right, until) in Right::ALL.into_iter().zip(self.rights) {
+            if until.takes(&claims)
+                && let Some(names) = &mut claims.rights
+            {
+                names.retain(|name| name != right.as_str());
+            }
+        }
+        if claims.allowed().is_empty() {
+            Err(Refused::Stopped)
+        } else {
+            Ok(claims)
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct List {
+    known: HashMap<String, Known>,
+    taken: HashMap<String, Taken>,
+}
+
+impl List {
+    /// What this ticket allows now, if it still counts.
+    fn admit(&self, claims: &CallClaims) -> Result<CallClaims, Refused> {
+        if let Some(call) = self.known.get(&claims.sid) {
+            call.claims.admits(claims).map_err(Refused::Ticket)?;
+        }
+        match self.taken.get(&claims.sid) {
+            Some(taken) => taken.left_of(claims.clone()),
+            None => Ok(claims.clone()),
+        }
+    }
+
+    /// The marks of a call, new ones when it has none.
+    fn mark(&mut self, id: &str) -> &mut Taken {
+        if !self.taken.contains_key(id) && self.taken.len() >= MAX_MARKED {
+            let next = self.taken.iter().min_by_key(|(_, taken)| taken.until);
+            if let Some(id) = next.map(|(id, _)| id.clone()) {
+                self.taken.remove(&id);
+            }
+        }
+        let taken = self.taken.entry(id.to_owned()).or_default();
+        taken.until = unix_now() + MARKED_FOR;
+        taken
+    }
+
+    /// Forgets the calls no ticket can bring back any more, and a day later what one of them spent.
+    fn tidy(&mut self) {
+        let now = unix_now();
+        self.known.retain(|_, call| {
+            let spent = call.money.used() > 0;
+            let lasts = LEEWAY_SECS + if spent { MONEY_LASTS } else { 0 };
+            call.running.is_some() || call.claims.exp.saturating_add(lasts) >= now
+        });
+        self.taken.retain(|_, taken| taken.until >= now);
+    }
+}
 
 /// The calls that run on this relay.
 #[derive(Debug)]
@@ -180,7 +278,7 @@ pub struct Calls {
     pub(super) held: Arc<Meter>,
     pub(super) cuts: Arc<Semaphore>,
     pub(super) cutter: Cutter,
-    known: Mutex<List>,
+    list: Mutex<List>,
     numbers: AtomicU64,
     /// What all calls may use to listen again.
     purse: Purse,
@@ -218,7 +316,7 @@ impl Calls {
             held: Meter::for_all(limits.all_calls_bytes),
             cuts: Arc::new(Semaphore::new(limits.cuts_at_once)),
             cutter,
-            known: Mutex::default(),
+            list: Mutex::default(),
             numbers: AtomicU64::new(1),
             purse,
             server: OnceLock::new(),
@@ -247,7 +345,8 @@ impl Calls {
 
     /// How many calls run.
     pub fn len(&self) -> usize {
-        self.known()
+        self.list()
+            .known
             .values()
             .filter(|known| known.running.is_some())
             .count()
@@ -257,9 +356,9 @@ impl Calls {
         self.len() == 0
     }
 
-    fn known(&self) -> MutexGuard<'_, List> {
+    fn list(&self) -> MutexGuard<'_, List> {
         // A panic while holding the lock leaves plain data behind; carry on with it.
-        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+        self.list.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What the server does not know yet of each call, or only of those that are over.
@@ -273,96 +372,124 @@ impl Calls {
             let (number, body) = call.money.part(id, now, is_over)?;
             Some((call.money.clone(), number, body))
         };
-        self.known().iter().filter_map(part).collect()
+        self.list().known.iter().filter_map(part).collect()
     }
 
-    /// Checks a ticket before the connection is opened.
+    /// What a ticket comes to when its request opens no connection: it is checked, and takes nothing.
+    pub fn check(&self, ticket: &str) -> Result<CallClaims, Refused> {
+        let claims = self.read(ticket)?;
+        Self::place(&self.list(), &claims, &self.config().calls).map(|(left, _)| left)
+    }
+
+    /// Checks a ticket before its connection is opened. That is the one connection this call opens in this second.
     pub fn admit(&self, ticket: &str) -> Result<CallClaims, Refused> {
-        if self.tickets.count() == 0 {
-            self.keys_wanted.notify_one();
-            return Err(Refused::NoKeys);
-        }
-        let claims = self.check(ticket)?;
-        let mut known = self.known();
-        let (claims, _) = Self::place(&known, &claims, &self.config().calls)?;
+        let claims = self.read(ticket)?;
+        let mut list = self.list();
+        let (left, _) = Self::place(&list, &claims, &self.config().calls)?;
         let now = Instant::now();
-        if let Some(call) = known.get_mut(&claims.sid) {
+        if let Some(call) = list.known.get_mut(&claims.sid) {
             if now.saturating_duration_since(call.connected) < CONNECT_EVERY {
                 return Err(Refused::TooSoon);
             }
             call.connected = now;
-            return Ok(claims);
+            return Ok(left);
         }
-        // Those whose last ticket is over go: only a newer one can bring them back.
-        let over = unix_now() - LEEWAY_SECS;
-        known.retain(|_, call| {
-            let spent = if call.money.used() > 0 {
-                MONEY_LASTS
-            } else {
-                0
-            };
-            call.running.is_some() || call.claims.exp >= over - spent
-        });
+        list.tidy();
         let new = Known {
             claims: claims.clone(),
-            stopped: false,
             connected: now,
             clips_ms: Arc::default(),
             tries: self.purse.for_call(&claims.sub, &self.config().again),
             money: Money::of(claims.cents.unwrap_or(0)),
             running: None,
         };
-        known.insert(claims.sid.clone(), new);
-        Ok(claims)
+        list.known.insert(claims.sid, new);
+        Ok(left)
     }
 
     /// Checks a newer ticket that came over the connection of the call `current`.
     pub(super) fn renew(&self, ticket: &str, current: &CallClaims) -> Result<CallClaims, Refused> {
-        let claims = self.check(ticket)?;
+        let claims = self.read(ticket)?;
         current.admits(&claims).map_err(Refused::Ticket)?;
-        let mut known = self.known();
-        let Some(call) = known.get_mut(&claims.sid) else {
-            return Ok(claims);
-        };
-        let claims = call.admit(&claims)?;
-        call.take(&claims);
-        Ok(claims)
+        let mut list = self.list();
+        let left = list.admit(&claims)?;
+        if let Some(call) = list.known.get_mut(&claims.sid) {
+            call.take(&claims);
+        }
+        Ok(left)
     }
 
-    /// The server says that this call must stop: its sound goes now, the app is told, and no ticket up to number `n` opens it
-    /// again. A newer ticket that came meanwhile was given out after the server knew.
-    pub fn stop(&self, id: &str, n: u64) {
-        if let Some(call) = self
-            .known()
-            .get_mut(id)
-            .filter(|call| call.claims.n <= n && !call.stopped)
+    /// The server says that this call must stop: its sound goes now, the app is told, and none of these tickets opens it
+    /// again, or opens it at all when the call is not known here yet.
+    pub fn stop(&self, id: &str, tickets: Until) {
+        let mut list = self.list();
+        let before = list.mark(id).call.raise(tickets);
+        if let Some(call) = list.known.get(id)
+            && !before.takes(&call.claims)
+            && tickets.takes(&call.claims)
         {
-            call.stopped = true;
             call.tell(Control::Stop);
         }
     }
 
-    /// The server took one right away, from all tickets of this call up to number `n`. A name that stands for nothing here
-    /// changes nothing. A call with no right left stops.
-    pub fn take_right(&self, id: &str, n: u64, right: &str) {
-        let mut known = self.known();
-        let Some(call) = known.get_mut(id).filter(|call| call.claims.n <= n) else {
+    /// The server took one right away from these tickets of this call, or the person's file (`file`). A name that stands for
+    /// nothing here changes nothing. A call with no right left stops.
+    pub fn take_right(&self, id: &str, tickets: Until, right: &str) {
+        let at = Right::ALL.iter().position(|known| known.as_str() == right);
+        if at.is_none() && right != FILE {
+            return;
+        }
+        let mut list = self.list();
+        let taken = list.mark(id);
+        let before = match at {
+            Some(at) => taken.rights[at].raise(tickets),
+            None => taken.file.raise(tickets),
+        };
+        let taken = taken.clone();
+        // The server says the same again and again. Once is enough.
+        let Some(call) = list
+            .known
+            .get(id)
+            .filter(|call| !before.takes(&call.claims) && tickets.takes(&call.claims))
+        else {
             return;
         };
-        let before = call.claims.allowed();
-        if let Some(names) = &mut call.claims.rights {
-            names.retain(|name| name != right);
+        let Some(at) = at else {
+            return call.tell(Control::NoFile);
+        };
+        if !call.claims.allows(Right::ALL[at]) {
+            return;
         }
-        let left = call.claims.allowed();
-        if left.is_empty() {
-            drop(known);
-            self.stop(id, n);
-        } else if left != before {
-            call.tell(Control::Rights(Box::new(call.claims.clone())));
+        match taken.left_of(call.claims.clone()) {
+            Ok(left) => call.tell(Control::Rights(Box::new(left))),
+            Err(_) => call.tell(Control::Stop),
         }
     }
 
-    fn check(&self, ticket: &str) -> Result<CallClaims, Refused> {
+    /// Whether a call may have the person's file with this ticket. A part that brings a file into a call asks first.
+    pub fn may_have_file(&self, claims: &CallClaims) -> bool {
+        let list = self.list();
+        let taken = list.taken.get(&claims.sid);
+        taken.is_none_or(|taken| !taken.file.takes(claims))
+    }
+
+    /// The calls that run, each with the number of its newest ticket.
+    pub(super) fn running(&self) -> Vec<(String, u64)> {
+        let list = self.list();
+        let running = list.known.iter().filter(|(id, call)| {
+            let stopped = list.taken.get(*id).map(|taken| taken.call);
+            call.running.is_some() && !stopped.is_some_and(|until| until.takes(&call.claims))
+        });
+        running
+            .map(|(id, call)| (id.clone(), call.claims.n))
+            .collect()
+    }
+
+    fn read(&self, ticket: &str) -> Result<CallClaims, Refused> {
+        if self.tickets.count() == 0 {
+            self.keys_wanted.notify_one();
+            return Err(Refused::NoKeys);
+        }
         let claims = self.tickets.verify(ticket, unix_now()).map_err(|error| {
             if error == AuthError::UnknownKey {
                 self.keys_wanted.notify_one();
@@ -378,7 +505,7 @@ impl Calls {
 
     /// Asks the server for the public keys, now and every 10 minutes, for as long as the switch is on. What the server
     /// cannot say changes nothing: the relay goes on with the keys it has. Keys in the relay's own settings stay.
-    pub fn fetch_keys(self: &Arc<Self>, server: InternalApi) {
+    pub fn fetch_keys(self: &Arc<Self>, server: Arc<InternalApi>) {
         if !self.config().calls.keys.is_empty() {
             return;
         }
@@ -431,20 +558,18 @@ impl Calls {
     /// What the ticket allows now, if it counts and there is a place for its call. `Some`: a waiting call of the same person
     /// that goes for it.
     fn place(
-        known: &List,
+        list: &List,
         claims: &CallClaims,
         limits: &CallsConfig,
     ) -> Result<(CallClaims, Option<String>), Refused> {
-        let claims = match known.get(&claims.sid) {
-            Some(call) => {
-                let claims = call.admit(claims)?;
-                if call.running.is_some() {
-                    return Ok((claims, None));
-                }
-                claims
-            }
-            None => claims.clone(),
-        };
+        let left = list.admit(claims)?;
+        let known = &list.known;
+        if known
+            .get(&claims.sid)
+            .is_some_and(|call| call.running.is_some())
+        {
+            return Ok((left, None));
+        }
         let running = || {
             known
                 .iter()
@@ -456,36 +581,36 @@ impl Calls {
                 .filter_map(|(id, _, running)| Some((running.waits_since?, id)))
                 .min();
             return waiting
-                .map(|(_, id)| (claims, Some(id.clone())))
+                .map(|(_, id)| (left, Some(id.clone())))
                 .ok_or(Refused::TooManyCalls);
         }
         if running().count() >= limits.max_calls {
             return Err(Refused::Busy);
         }
-        Ok((claims, None))
+        Ok((left, None))
     }
 
     /// Gives an open connection to its call, and starts the call when it does not run. The ticket is one that [`Calls::admit`]
     /// let in; what may have changed since then is checked again.
     pub fn connect(self: &Arc<Self>, claims: CallClaims, wire: Wire) {
-        let mut known = self.known();
-        let placed = Self::place(&known, &claims, &self.config().calls).and_then(|placed| {
-            let there = self.enabled() && known.contains_key(&claims.sid);
+        let mut list = self.list();
+        let placed = Self::place(&list, &claims, &self.config().calls).and_then(|placed| {
+            let there = self.enabled() && list.known.contains_key(&claims.sid);
             there.then_some(placed).ok_or(Refused::Busy)
         });
         let (claims, leaves) = match placed {
             Ok(placed) => placed,
             Err(refused) => {
-                drop(known);
+                drop(list);
                 tracing::warn!(target: "assist_relay::telemetry", event = "call_refused", reason = refused.reason());
                 return wire.close(refused.close_code(), refused.code());
             }
         };
-        if let Some(waiting) = leaves.and_then(|id| known.get_mut(&id)?.running.take()) {
+        if let Some(waiting) = leaves.and_then(|id| list.known.get_mut(&id)?.running.take()) {
             let _ = waiting.control.send(Control::End);
         }
         let id = claims.sid.clone();
-        let Some(call) = known.get_mut(&id) else {
+        let Some(call) = list.known.get_mut(&id) else {
             return;
         };
         call.take(&claims);
@@ -510,7 +635,7 @@ impl Calls {
         });
         let (clips_ms, tries) = (call.clips_ms.clone(), call.tries.clone());
         let money = call.money.clone();
-        drop(known);
+        drop(list);
         let place = Place {
             calls: self.clone(),
             id,
@@ -524,7 +649,7 @@ impl Calls {
 
     /// Asks every call to close its connection (1012) and end.
     pub fn shutdown(&self) {
-        for call in self.known().values() {
+        for call in self.list().known.values() {
             call.tell(Control::Shutdown);
         }
     }
@@ -547,13 +672,13 @@ pub(super) struct Place {
 impl Place {
     /// The app of this call left at `since`, or is back.
     pub fn waits(&self, since: Option<Instant>) {
-        if let Some(running) = self.running(&mut self.calls.known()) {
+        if let Some(running) = self.running(&mut self.calls.list()) {
             running.waits_since = since;
         }
     }
 
-    fn running<'l>(&self, known: &'l mut List) -> Option<&'l mut Running> {
-        let running = known.get_mut(&self.id)?.running.as_mut()?;
+    fn running<'l>(&self, list: &'l mut List) -> Option<&'l mut Running> {
+        let running = list.known.get_mut(&self.id)?.running.as_mut()?;
         (running.number == self.number).then_some(running)
     }
 
@@ -569,9 +694,9 @@ impl Place {
     }
 
     fn free(&self) {
-        let mut known = self.calls.known();
-        if self.running(&mut known).is_some()
-            && let Some(call) = known.get_mut(&self.id)
+        let mut list = self.calls.list();
+        if self.running(&mut list).is_some()
+            && let Some(call) = list.known.get_mut(&self.id)
         {
             call.running = None;
             self.calls.ended.notify_one();
@@ -648,11 +773,11 @@ mod tests {
 
         let say = |kind: &str, data: Value| {
             let message =
-                json!({"v": 1, "seq": 1, "type": kind, "call": "c-1", "at_ms": 0, "data": data});
+                json!({"v": 1, "seq": 1, "type": kind, "call": "c_1", "at_ms": 0, "data": data});
             frame(0x81, message.to_string().as_bytes())
         };
         let line = |id: &str, start_ms: u64| {
-            let message = json!({"type": "job", "do": "second_ear", "call": "c-1", "at_ms": 0,
+            let message = json!({"type": "job", "do": "second_ear", "call": "c_1", "at_ms": 0,
                 "data": {"line_id": id, "side": "them", "start_ms": start_ms, "end_ms": start_ms + 500, "heard": "words"}});
             frame(0x81, message.to_string().as_bytes())
         };
@@ -684,8 +809,8 @@ mod tests {
             assert!(read > 0, "the call ended: {said}");
             said.push_str(&String::from_utf8_lossy(&bytes[..read]));
         }
-        let broken = json!({"type": "result", "call": "c-1", "line_id": "them-1", "text": "words", "of": "ear2", "data": {"no_clip": "busy"}});
-        let heard = json!({"type": "result", "call": "c-1", "line_id": "them-2", "text": "words", "of": "ear2", "data": {"from_ms": 1_200}});
+        let broken = json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": "words", "of": "ear2", "data": {"no_clip": "busy"}});
+        let heard = json!({"type": "result", "call": "c_1", "line_id": "them-2", "text": "words", "of": "ear2", "data": {"from_ms": 1_200}});
         let read = |wanted: &Value| {
             said.split('\u{fffd}')
                 .filter_map(|part| part.find('{').map(|at| &part[at..]))
@@ -723,12 +848,12 @@ mod tests {
         let say = |message: Value| frame(0x81, message.to_string().as_bytes());
         let state = |state: &str| {
             say(
-                json!({"type": "call.state", "call": "c-1", "at_ms": 0, "data": {"state": state, "checks": "on"}}),
+                json!({"type": "call.state", "call": "c_1", "at_ms": 0, "data": {"state": state, "checks": "on"}}),
             )
         };
         let mut sent = state("live");
         for n in 0..20 {
-            sent.extend(say(json!({"type": "job", "do": "second_ear", "call": "c-1", "at_ms": 0,
+            sent.extend(say(json!({"type": "job", "do": "second_ear", "call": "c_1", "at_ms": 0,
                 "data": {"line_id": format!("them-{n}"), "side": "them", "start_ms": 0, "end_ms": 500, "heard": "words"}})));
         }
         app.write_all(&sent).await.unwrap();
@@ -769,17 +894,17 @@ mod tests {
         };
         for (id, spends) in [("c-1", 500_000), ("c-2", 0), ("c-3", 1)] {
             calls.admit(&ticket(id, 1)).unwrap();
-            drop(calls.known()[id].money.hold(row, spends));
+            drop(calls.list().known[id].money.hold(row, spends));
         }
         let ended = |id: &str, hours: i64| {
             let over = unix_now() - hours * 3600;
-            calls.known().get_mut(id).unwrap().claims.exp = over;
+            calls.list().known.get_mut(id).unwrap().claims.exp = over;
         };
         ended("c-1", 23);
         ended("c-2", 23);
         ended("c-3", 25);
         calls.admit(&ticket("c-4", 1)).unwrap();
-        let mut left: Vec<String> = calls.known().keys().cloned().collect();
+        let mut left: Vec<String> = calls.list().known.keys().cloned().collect();
         left.sort_unstable();
         assert_eq!(left, ["c-1", "c-4"], "nothing is kept for ever");
 
@@ -787,9 +912,28 @@ mod tests {
         let claims = calls.admit(&ticket("c-1", 2)).unwrap();
         let (_app, far) = tokio::io::duplex(1024);
         calls.connect(claims, Wire::new(Box::new(far)));
-        let money = calls.known()["c-1"].money.clone();
+        let money = calls.list().known["c-1"].money.clone();
         assert_eq!(money.used(), 500_000);
         let more = money.hold(row, 1);
         assert!(more.is_none(), "the same amount for the same call");
+    }
+
+    #[test]
+    fn marks_go_with_the_last_ticket_they_are_for_and_are_never_more_than_their_ceiling() {
+        let mut list = List::default();
+        for n in 0..=MAX_MARKED {
+            list.mark(&format!("c-{n}")).call = Until { n: 1, signed: 0 };
+            // The later the mark, the longer it is needed.
+            let until = unix_now() + i64::try_from(n).unwrap();
+            list.taken.get_mut(&format!("c-{n}")).unwrap().until = until;
+        }
+        assert_eq!(list.taken.len(), MAX_MARKED);
+        assert!(!list.taken.contains_key("c-0") && list.taken.contains_key("c-1"));
+        for taken in list.taken.values_mut() {
+            taken.until = unix_now() - 1;
+        }
+        list.mark("c-new").call = Until { n: 1, signed: 0 };
+        list.tidy();
+        assert_eq!(list.taken.keys().collect::<Vec<_>>(), ["c-new"]);
     }
 }

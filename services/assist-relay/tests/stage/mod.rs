@@ -327,9 +327,12 @@ impl Relay {
 pub const EAR2: &[&str] = &["ear2"];
 pub const AGAIN: &[&str] = &["ear2", "again"];
 pub const CALL: &str = "c-1";
+/// The name the app gives the record of that call: another thing than the call of the ticket.
+pub const RECORD: &str = "c_1";
 
 pub struct App {
-    pub call: &'static str,
+    /// The record of this call, as the app names it.
+    pub record: String,
     pub keeper: Keeper,
     pub socket: WebSocketStream<DuplexStream>,
     pub started: Instant,
@@ -342,6 +345,8 @@ pub struct App {
     /// The jobs the keeper gave beside those for a second ear.
     pub jobs: Vec<&'static str>,
     pub line_ended: Instant,
+    /// Whether the relay wants sound at all: it says so first of all, and with every ticket.
+    wants_sound: bool,
 }
 
 /// What the first ticket of a call says, with all the money a call can have.
@@ -398,8 +403,9 @@ impl App {
             rec_ms: 0,
         };
         let state = serde_json::from_value(state).unwrap();
+        let record = call.replacen("c-", "c_", 1);
         let (keeper, out) = Keeper::new(
-            call,
+            &record,
             first,
             state,
             Settings {
@@ -408,7 +414,7 @@ impl App {
         );
         let started = Instant::now();
         let mut app = App {
-            call,
+            record,
             keeper,
             socket: WebSocketStream::from_raw_socket(near, Role::Client, None).await,
             started,
@@ -417,7 +423,12 @@ impl App {
             told: Vec::new(),
             jobs: Vec::new(),
             line_ended: started,
+            wants_sound: false,
         };
+        let ready = app.socket.next().await.unwrap().unwrap();
+        let ready: Value = serde_json::from_str(ready.to_text().unwrap()).unwrap();
+        assert_eq!(ready["type"], "ready");
+        app.wants_sound = ready["sound"] == true;
         app.give(out).await;
         app
     }
@@ -449,7 +460,7 @@ impl App {
                     self.seen.push((after, message));
                 }
                 Out::Do(Job::SecondEar(job)) => {
-                    let mut message = json!({"type": "job", "call": self.call, "at_ms": self.at_ms(), "do": "second_ear", "data": job});
+                    let mut message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": "second_ear", "data": job});
                     message["data"]["ear1"] = json!("soniox-rt-v6");
                     self.send(&message).await;
                 }
@@ -469,7 +480,7 @@ impl App {
 
     async fn job(&mut self, name: &'static str, data: &Value) {
         self.jobs.push(name);
-        let message = json!({"type": "job", "call": self.call, "at_ms": self.at_ms(), "do": name, "data": data});
+        let message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": name, "data": data});
         self.send(&message).await;
     }
 
@@ -487,7 +498,7 @@ impl App {
         let id = format!("k-{}", self.at_ms());
         self.put(
             "command",
-            json!({"command": command, "command_id": id, "call": self.call, "data": data}),
+            json!({"command": command, "command_id": id, "call": self.record, "data": data}),
         )
         .await;
     }
@@ -537,7 +548,9 @@ impl App {
             match timeout_at(wake, self.socket.next()).await {
                 Ok(Some(Ok(Message::Text(text)))) => {
                     let message: Value = serde_json::from_str(text.as_str()).unwrap();
-                    if message["type"] != "ready" && message["type"] != "ticket" {
+                    if message["type"] == "ticket" {
+                        self.wants_sound = message["sound"] == true;
+                    } else {
                         self.on_result(&message).await;
                     }
                 }
@@ -568,12 +581,14 @@ impl App {
 
     /// The other side says `text` for two seconds, and the live engine ends the line. `unsure`: a word it is not sure of.
     pub async fn line(&mut self, text: &str, lang: &str, unsure: &str) {
-        let start_ms = self.at_ms().next_multiple_of(100);
-        for n in 0..25 {
-            let from_ms = start_ms + n * 100;
-            self.piece(Side::Them, from_ms, voice()).await;
+        // Nobody speaks in the first half second of a call.
+        let before = if self.at_ms() == 0 { 5 } else { 0 };
+        let from = self.at_ms().next_multiple_of(100);
+        for n in 0..before + 25 {
+            self.piece(Side::Them, from + n * 100, voice()).await;
             self.pass(100).await;
         }
+        let start_ms = from + before * 100;
         let end_ms = start_ms + 2_000;
         let words: Vec<Value> = text
             .split_whitespace()
@@ -587,8 +602,14 @@ impl App {
         .await;
     }
 
-    /// 100 ms of sound.
+    /// 100 ms of sound, when the relay wants any.
     pub async fn piece(&mut self, side: Side, from_ms: u64, packets: &[Vec<u8>]) {
+        if self.wants_sound {
+            self.piece_all_the_same(side, from_ms, packets).await;
+        }
+    }
+
+    async fn piece_all_the_same(&mut self, side: Side, from_ms: u64, packets: &[Vec<u8>]) {
         let packets: Vec<Packet> = packets
             .iter()
             .map(|bytes| Packet::new(Format::Opus, bytes).unwrap())
@@ -598,6 +619,23 @@ impl App {
             .send(Message::Binary(piece.into()))
             .await
             .expect("sent");
+    }
+
+    /// Five seconds of sound that the relay did not ask for, and every code it answers with.
+    pub async fn sound_all_the_same(&mut self, from_ms: u64) -> Vec<Value> {
+        for n in 0..50 {
+            self.piece_all_the_same(Side::Them, from_ms + n * 100, voice())
+                .await;
+            sleep(Duration::from_millis(100)).await;
+        }
+        let mut told = Vec::new();
+        let until = Instant::now() + Duration::from_secs(5);
+        while let Ok(Some(Ok(message))) = timeout_at(until, self.socket.next()).await {
+            if let Message::Text(text) = message {
+                told.push(serde_json::from_str::<Value>(text.as_str()).unwrap()["code"].clone());
+            }
+        }
+        told
     }
 
     /// The states the last line's only fact went through after `line.final`, each with its time after the end of the line.

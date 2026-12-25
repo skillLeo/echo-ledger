@@ -202,7 +202,10 @@ async fn connect_call(State(state): State<AppState>, request: Request) -> Respon
     if !state.calls.enabled() {
         return not_found().await;
     }
-    let claims = match state.calls.admit(bearer(request.headers()).unwrap_or_default()) {
+    let ticket = bearer(request.headers()).unwrap_or_default();
+    // A request that opens no connection does not take the one its call may open in this second.
+    let opens = hearing::is_upgrade(request.method(), request.headers());
+    let claims = match if opens { state.calls.admit(ticket) } else { state.calls.check(ticket) } {
         Ok(claims) => claims,
         Err(refused) => {
             let status = match refused {
@@ -215,7 +218,7 @@ async fn connect_call(State(state): State<AppState>, request: Request) -> Respon
             return http_error(status, refused.code(), refused.message());
         }
     };
-    if !hearing::is_upgrade(request.method(), request.headers()) {
+    if !opens {
         return http_error(StatusCode::BAD_REQUEST, "websocket_required", "Connect with a WebSocket.");
     }
     hearing::upgrade(request, move |wire| state.calls.connect(claims, wire))

@@ -22,7 +22,8 @@ use madad_record::input::{HeardWord, Name};
 use madad_record::output::SecondEar;
 use madad_record::record;
 use madad_sound::{Clip, Side};
-use serde_json::{Value, json};
+use serde_json::json;
+use serde_json::value::RawValue;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep};
@@ -31,10 +32,11 @@ use super::again::{AgainConfig, Listeners};
 use super::calls::Calls;
 use super::compare;
 use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
-use super::limits::Hold;
+use super::limits::{Hold, Meter};
 use super::lines::{Answer, Word};
 use super::money::Money;
 use super::numbers::{live, row_of};
+use super::room::Rows;
 use super::row::Question;
 use crate::internal::InternalApi;
 use crate::session::SessionDeps;
@@ -65,8 +67,8 @@ pub struct Ask<C = Clip> {
     /// The words of the live engine, and each of them with its place.
     pub text: String,
     pub words: Vec<Word>,
-    /// The facts in them with their ids, as the app wrote them (docs/MADAD_CONTRACT.md, "Facts").
-    pub facts: Vec<Value>,
+    /// The facts in them with their ids, each as the app wrote it (docs/MADAD_CONTRACT.md, "Facts"), at most 32.
+    pub facts: Vec<Box<RawValue>>,
     /// The names of the call: an engine listens for them, and a line's words are compared with them.
     pub names: Arc<Names>,
     /// What pays for hearing it.
@@ -208,6 +210,10 @@ impl Names {
         }
     }
 
+    pub(super) fn none(meter: &Arc<Meter>) -> Self {
+        Names::new(Vec::new(), Hold::none(meter))
+    }
+
     pub(super) fn list(&self) -> &NameList {
         &self.list
     }
@@ -251,6 +257,14 @@ pub trait Ears: Send + Sync + std::fmt::Debug {
 
     /// The companies' keys as the server has them now ([`Calls::fetch_engine_keys`]).
     fn take_keys(&self, _: Given) {}
+
+    /// The engines the server opens, and their room ([`Calls::fetch_engine_rows`]).
+    fn take_rows(&self, _: Rows) {}
+
+    /// Whether there is any engine now, for whatever language.
+    fn anybody(&self) -> bool {
+        true
+    }
 }
 
 /// The engines of this relay.
@@ -341,6 +355,14 @@ impl Ears for SecondEars {
     fn take_keys(&self, given: Given) {
         self.engines.take(given);
     }
+
+    fn take_rows(&self, rows: Rows) {
+        self.engines.take_rows(rows);
+    }
+
+    fn anybody(&self) -> bool {
+        !self.engines.row().is_empty()
+    }
 }
 
 impl<C> Ask<C> {
@@ -398,8 +420,10 @@ fn answers(
         ..
     } = ask;
     // A fact this relay cannot read is one it cannot answer for: the line then stays with one ear.
-    let facts: Result<Vec<record::Fact>, _> =
-        facts.into_iter().map(serde_json::from_value).collect();
+    let facts: Result<Vec<record::Fact>, _> = facts
+        .iter()
+        .map(|fact| serde_json::from_str(fact.get()))
+        .collect();
     let Ok(facts) = facts else {
         return Box::pin(stream::once(ready(no_ear())));
     };
@@ -469,7 +493,7 @@ fn heard_word(word: Word) -> HeardWord {
 impl Calls {
     /// Asks the server for the companies' keys, now and every minute, for as long as calls are switched on. While they are
     /// off, no key is kept.
-    pub fn fetch_engine_keys(self: &Arc<Self>, server: InternalApi) {
+    pub fn fetch_engine_keys(self: &Arc<Self>, server: Arc<InternalApi>) {
         let calls = Arc::clone(self);
         tokio::spawn(async move {
             let mut known = Instant::now();

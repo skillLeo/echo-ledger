@@ -400,8 +400,8 @@ impl Takes for InternalApi {
 impl Calls {
     /// Sends the numbers of all calls to the server every minute, and those of a call that ends at once. Also while calls are
     /// switched off: what was spent before is still to be booked.
-    pub fn send_numbers(self: &Arc<Self>, server: InternalApi) {
-        let (calls, server) = (Arc::clone(self), Arc::new(server));
+    pub fn send_numbers(self: &Arc<Self>, server: Arc<InternalApi>) {
+        let calls = Arc::clone(self);
         let _ = self.server.set(Arc::clone(&server));
         tokio::spawn(async move {
             loop {

@@ -149,13 +149,14 @@ patience_ms = 900
 [ears.engines.scribe-v3]
 patience_ms = 900
 # ElevenLabs learns from what it hears until the account says no. It hears nothing before somebody has checked that switch
-# in our account and writes true here.
+# in our account: with a server the console says so, and this line counts only without one.
 opted_out = false
 [ears.engines.groq-whisper]
 patience_ms = 900
 
 # A judge: an AI that hears the clip and says which of two readings was spoken. Google learns from what it gets until billing
-# is on for the project of the key: like ElevenLabs it hears nothing before somebody has checked that and writes true here.
+# is on for the project of the key: like ElevenLabs it hears nothing before somebody has checked that, and has said so in the
+# console (without a server: here).
 [ears.engines."gemini-3.8-flash"]
 opted_out = false
 

@@ -27,6 +27,7 @@ use tokio::sync::{Semaphore, mpsc};
 use crate::config::{Catalog, RelayConfig, Secret, Shared};
 use crate::domain::{Mode, ProviderKind};
 use crate::hearing::keys::Given;
+use crate::hearing::room::Rows;
 use crate::hearing::ticket::PublicKey;
 use crate::protocol::{Latency, SuggestionKind, UsageReport};
 use crate::time::unix_now;
@@ -44,6 +45,7 @@ pub const SUMMARY_PATH: &str = "/api/internal/assist/summary";
 pub const UNCHARGED_PATH: &str = "/api/internal/assist/uncharged";
 pub const CALL_KEYS_PATH: &str = "/api/internal/madad/call-keys";
 pub const ENGINE_KEYS_PATH: &str = "/api/internal/madad/engine-keys";
+pub const ENGINE_ROWS_PATH: &str = "/api/internal/madad/engines";
 
 const REFRESH_EVERY: Duration = Duration::from_secs(600);
 const RETRY_FIRST_FETCH: Duration = Duration::from_secs(30);
@@ -244,8 +246,19 @@ impl InternalApi {
         serde_json::from_slice(&body).map_err(|_| InternalError::Body)
     }
 
+    /// The engines that are open now, and their room at each company.
+    pub async fn engine_rows(&self) -> Result<Rows, InternalError> {
+        let body = self.send(reqwest::Method::GET, ENGINE_ROWS_PATH, Vec::new()).await?;
+        serde_json::from_slice(&body).map_err(|_| InternalError::Body)
+    }
+
     pub async fn post(&self, path: &str, body: Vec<u8>) -> Result<(), InternalError> {
-        self.send(reqwest::Method::POST, path, body).await.map(|_| ())
+        self.ask(path, body).await.map(|_| ())
+    }
+
+    /// Posts `body` and gives the answer back.
+    pub async fn ask(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, InternalError> {
+        self.send(reqwest::Method::POST, path, body).await
     }
 }
 

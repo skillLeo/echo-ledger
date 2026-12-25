@@ -112,7 +112,7 @@ fn spent(relay: &Relay) -> u64 {
 
 /// The app says that the recording has ended, and the relay lets go of the call.
 async fn end(app: &mut App) {
-    let state = json!({"type": "call.state", "call": app.call, "at_ms": app.at_ms(), "data": {"state": "ended", "checks": "on"}});
+    let state = json!({"type": "call.state", "call": app.record, "at_ms": app.at_ms(), "data": {"state": "ended", "checks": "on"}});
     app.send(&state).await;
     sleep(Duration::from_secs(1)).await;
 }
@@ -379,7 +379,7 @@ async fn a_part_the_server_never_takes_is_not_sent_for_ever() {
 // ---- When ----
 
 /// The server itself, behind a real connection: it reads only what is signed.
-async fn listens(parts: Arc<Mutex<Vec<Value>>>) -> InternalApi {
+async fn listens(parts: Arc<Mutex<Vec<Value>>>) -> Arc<InternalApi> {
     let answer = move |headers: HeaderMap, body: Bytes| async move {
         let header = |name: &str| {
             let value = headers.get(name).and_then(|value| value.to_str().ok());
@@ -409,7 +409,8 @@ async fn listens(parts: Arc<Mutex<Vec<Value>>>) -> InternalApi {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await });
-    InternalApi::new(&format!("http://{addr}"), vec![Secret::new(SECRET)]).unwrap()
+    let server = InternalApi::new(&format!("http://{addr}"), vec![Secret::new(SECRET)]);
+    Arc::new(server.unwrap())
 }
 
 /// Lets `long` go by on the test's clock, and gives a request that starts then the time it really needs.

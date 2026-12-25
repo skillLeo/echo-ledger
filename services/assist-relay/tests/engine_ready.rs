@@ -46,7 +46,7 @@ struct Server {
 }
 
 impl Server {
-    async fn start(&self) -> InternalApi {
+    async fn start(&self) -> Arc<InternalApi> {
         let server = self.clone();
         let answer = move |headers: HeaderMap| async move {
             let header = |name: &str| {
@@ -78,7 +78,8 @@ impl Server {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await });
-        InternalApi::new(&format!("http://{addr}"), vec![Secret::new(SECRET)]).unwrap()
+        let api = InternalApi::new(&format!("http://{addr}"), vec![Secret::new(SECRET)]);
+        Arc::new(api.unwrap())
     }
 
     fn says(&self, answer: Option<Value>) {

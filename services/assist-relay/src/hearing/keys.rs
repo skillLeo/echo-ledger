@@ -4,6 +4,9 @@
 //! The server names a company only when its key may be used for calls. So an engine is there exactly as long as the
 //! server names its company: a missing answer changes nothing, a company missing in an answer is out at once. Keys stay in
 //! memory and go into a header; nothing here can print one.
+//!
+//! Beside the keys the server says which engines are switched on, and with which settings ([`super::room`]). From its first
+//! word on, an engine needs both; which one is asked first, and how long the next one waits, stays with relay.toml.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -17,6 +20,7 @@ use serde::Deserialize;
 use super::again::{AgainConfig, Listeners};
 use super::money::Money;
 use super::numbers::row_of;
+use super::room::{InRoom, Open, Rooms, Rows};
 use super::row::{LONGEST_PATIENCE, Rests, Row, Seat};
 
 /// The server's name for each company, and the one the engines have.
@@ -56,7 +60,7 @@ pub struct EngineConfig {
     /// How long it may take before the next engine is asked too: the time in which it answers 95 of 100 clips.
     pub patience_ms: Option<u64>,
     /// Our account at this company does not teach its models, and somebody has checked that. Without it an engine whose
-    /// company learns from what it hears unless told otherwise stays closed.
+    /// company learns from what it hears unless told otherwise stays closed. Where the server opens the engines, it says this.
     pub opted_out: bool,
 }
 
@@ -130,14 +134,42 @@ pub struct Engines {
     make: Box<Make>,
     make_judge: Box<MakeJudge>,
     rests: Arc<Rests>,
-    keys: Mutex<BTreeMap<String, CompanyKey>>,
+    rooms: Arc<Rooms>,
+    said: Mutex<Said>,
     now: RwLock<Arc<Now>>,
+}
+
+/// What the server said last.
+#[derive(Default)]
+struct Said {
+    keys: BTreeMap<String, CompanyKey>,
+    /// The engines and judges it opens. `None`: no server says so here, and relay.toml counts alone.
+    open: Option<BTreeMap<String, Open>>,
 }
 
 #[derive(Debug)]
 struct Now {
     row: Arc<Row>,
+    engines: Vec<Arc<dyn ClipEngine>>,
     judges: Vec<Arc<dyn Judge>>,
+}
+
+impl Now {
+    /// Those that have no place any more are switched off: a line that is being heard goes on without them.
+    fn switch_off_all_but(&self, now: &Now) {
+        for engine in &self.engines {
+            let id = engine.info().id;
+            if !now.engines.iter().any(|other| other.info().id == id) {
+                engine.set_enabled(false);
+            }
+        }
+        for judge in &self.judges {
+            let id = judge.info().id;
+            if !now.judges.iter().any(|other| other.info().id == id) {
+                judge.set_enabled(false);
+            }
+        }
+    }
 }
 
 impl fmt::Debug for Engines {
@@ -167,15 +199,20 @@ impl Engines {
     ) -> Self {
         let rests = Arc::<Rests>::default();
         let row = Arc::new(Row::new(Vec::new(), HashMap::new(), Arc::clone(&rests)));
-        let judges = Vec::new();
+        let now = Now {
+            row,
+            engines: Vec::new(),
+            judges: Vec::new(),
+        };
         Engines {
             config,
             again,
             make,
             make_judge,
             rests,
-            keys: Mutex::default(),
-            now: RwLock::new(Arc::new(Now { row, judges })),
+            rooms: Arc::default(),
+            said: Mutex::default(),
+            now: RwLock::new(Arc::new(now)),
         }
     }
 
@@ -205,43 +242,83 @@ impl Engines {
         })
     }
 
-    /// The keys the server gave just now. A line that is being heard is heard to its end with the engines it began with.
+    /// The keys the server gave just now. A line that is being heard is heard to its end with the engines it began with, as
+    /// long as they are there.
     pub fn take(&self, given: Given) {
-        let mut keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
-        if *keys == given.keys {
+        let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        if said.keys == given.keys {
             return;
         }
         for (company, key) in &given.keys {
-            if keys.get(company) != Some(key)
+            if said.keys.get(company) != Some(key)
                 && let Some(vendor) = vendor(company)
             {
                 self.rests.new_key(vendor);
             }
         }
+        said.keys = given.keys;
+        self.make_again(&said);
+    }
+
+    /// The engines and judges that are open just now, and no others, with the room at their companies.
+    pub fn take_rows(&self, rows: Rows) {
+        let Rows {
+            mut engines,
+            companies,
+        } = rows;
+        let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut roomy = Vec::new();
+        for (company, share) in companies {
+            if let Some(vendor) = vendor(&company) {
+                self.rooms.told(vendor, share);
+                roomy.push(vendor);
+            }
+        }
+        // Without a word on the room at its company, nobody knows what an engine may take from our customers.
+        engines.retain(|id, open| {
+            open.enabled && registry::info(id).is_some_and(|info| roomy.contains(&info.vendor))
+        });
+        if said.open.as_ref() != Some(&engines) {
+            said.open = Some(engines);
+            self.make_again(&said);
+        }
+    }
+
+    fn make_again(&self, said: &Said) {
         let seats: Vec<Seat> = self
             .ids()
             .into_iter()
-            .filter_map(|id| self.seat(id, &given.keys))
+            .filter_map(|id| self.seat(id, said))
             .collect();
         let judges: Vec<Arc<dyn Judge>> = self
             .again
             .judges
             .iter()
-            .filter_map(|id| self.made(id, &given.keys, &self.make_judge))
+            .filter_map(|id| self.made(id, said, &self.make_judge))
+            .map(|judge| Arc::new(InRoom::new(judge, &self.rooms)) as _)
             .collect();
         tracing::info!(
             event = "ears_changed",
-            companies = given.keys.len(),
+            companies = said.keys.len(),
             engines = seats.len(),
             judges = judges.len()
         );
+        let engines = seats.iter().map(|seat| Arc::clone(&seat.engine)).collect();
         let row = Arc::new(Row::new(
             seats,
             self.config.row.clone(),
             Arc::clone(&self.rests),
         ));
-        *self.now.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(Now { row, judges });
-        *keys = given.keys;
+        let now = Arc::new(Now {
+            row,
+            engines,
+            judges,
+        });
+        let before = std::mem::replace(
+            &mut *self.now.write().unwrap_or_else(PoisonError::into_inner),
+            Arc::clone(&now),
+        );
+        before.switch_off_all_but(&now);
     }
 
     /// Every engine that stands in a row, once.
@@ -258,39 +335,60 @@ impl Engines {
         ids
     }
 
-    fn seat(&self, id: &str, keys: &BTreeMap<String, CompanyKey>) -> Option<Seat> {
+    fn seat(&self, id: &str, said: &Said) -> Option<Seat> {
         let patience = self
             .config
             .engines
             .get(id)
             .and_then(|own| own.patience_ms)
             .map_or(LONGEST_PATIENCE, Duration::from_millis);
-        self.made(id, keys, &self.make)
-            .map(|engine| Seat { engine, patience })
+        let engine = self.made(id, said, &self.make)?;
+        Some(Seat {
+            engine: Arc::new(InRoom::new(engine, &self.rooms)),
+            patience,
+        })
     }
 
-    /// The engine or judge with this id, when its company has given a key.
+    /// The engine or judge with this id, when there is a key for its company and it is open.
     fn made<T>(
         &self,
         id: &str,
-        keys: &BTreeMap<String, CompanyKey>,
+        said: &Said,
         make: &dyn Fn(&str, &Key, &Settings) -> Result<T, SetupError>,
     ) -> Option<T> {
         let info = registry::info(id)?;
         let (company, _) = COMPANIES
             .iter()
             .find(|(_, vendor)| *vendor == info.vendor)?;
-        let given = keys.get(*company)?;
-        let own = self.config.engines.get(id).cloned().unwrap_or_default();
+        let given = said.keys.get(*company)?;
+        let set = match &said.open {
+            None => {
+                let own = self.config.engines.get(id).cloned().unwrap_or_default();
+                Settings {
+                    model: own.model,
+                    opted_out: own.opted_out,
+                    ..Settings::default()
+                }
+            }
+            Some(open) => {
+                let open = open.get(id)?.clone();
+                Settings {
+                    model: Some(open.model),
+                    region: open.region,
+                    timeout_ms: Some(open.timeout_ms),
+                    opted_out: open.opted_out,
+                    relays: Some(open.relays),
+                    ..Settings::default()
+                }
+            }
+        };
         let settings = Settings {
             enabled: true,
-            model: own.model,
-            region: given.region.clone(),
+            region: set.region.or_else(|| given.region.clone()),
             // Real calls, unless this relay hears none: an engine whose company keeps or learns from a clip in a way nobody
-            // has settled yet then hears nothing, whatever else relay.toml says.
+            // has settled yet then hears nothing, whatever else relay.toml or the server says.
             sound: self.config.sound,
-            opted_out: own.opted_out,
-            ..Settings::default()
+            ..set
         };
         match make(id, &Key::new(&given.key), &settings) {
             Ok(made) => Some(made),
