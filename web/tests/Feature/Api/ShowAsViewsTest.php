@@ -495,7 +495,7 @@ it('keeps the first answers, marked to check, when the second request fails, and
     app()->instance(TranscriptConverter::class, $fake);
     $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => 'ur', 'status' => 'completed']);
     // Three parts of two lines: each second line fills its part.
-    $long = trim(str_repeat('آپ کیسے ہیں ', (int) (TranscriptViews::CHUNK_CHARS / 12) - 5));
+    $long = trim(str_repeat('آپ کیسے ہیں ', intdiv(TranscriptViews::CHUNK_CHARS, 12) - 3));
     $segments = [];
     foreach (range(0, 5) as $n) {
         $segments[] = ['channel' => 2, 'speaker' => 'Client', 'start_ms' => $n * 1000, 'end_ms' => $n * 1000 + 900, 'text' => $n % 2 === 0 ? 'قیمت پندرہ ہزار روپے ہے' : $long];

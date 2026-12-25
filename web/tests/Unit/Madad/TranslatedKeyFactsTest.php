@@ -90,8 +90,11 @@ it('reads a line in Latin letters of an Urdu call as Roman Urdu, and as English 
         ->and(TranscriptViews::failures('بجٹ fifteen thousand روپے ہے', ['english' => 'The budget is 50,000 rupees'], ['english'], 'ur'))->toBe(['english']);
 });
 
-it('does not check the numbers of a transliteration (its words are checked by sound) or of a language it does not read', function () {
-    expect(TranscriptViews::factDoubts('قیمت پندرہ ہزار روپے ہے', 'qeemat pachas hazar rupay hai', 'roman', 'ur'))->toBe([])
+it('finds a wrong number in Roman Urdu, and checks no language it does not read', function () {
+    $doubts = TranscriptViews::factDoubts('قیمت پندرہ ہزار روپے ہے', 'qeemat pachas hazar rupay hai', 'roman', 'ur');
+    expect($doubts)->toHaveCount(1)
+        ->and([$doubts[0]->kind, $doubts[0]->first?->value, $doubts[0]->second?->value])->toEqual(['amount', 15000, 50000])
+        ->and(TranscriptViews::factDoubts('قیمت پندرہ ہزار روپے ہے', 'qeemat pandrah hazar rupay hai', 'roman', 'ur'))->toBe([])
         ->and(TranscriptViews::factDoubts('Le prix est 15 000 euros', 'The price is 50,000 euros', 'english', 'fr'))->toBe([])
         ->and(TranscriptViews::factDoubts('قیمت پندرہ ہزار روپے ہے', '', 'english', 'ur'))->toBe([])
         // A line without numbers has nothing to check.
