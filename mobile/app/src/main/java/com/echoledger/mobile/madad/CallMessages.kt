@@ -193,8 +193,8 @@ data class CallCard(
     /** A card of an unknown check, or under a title that is not its own, is not shown. */
     val known: Boolean get() = titleKey in TITLES[check].orEmpty()
 
-    private companion object {
-        val TITLES = mapOf(
+    companion object {
+        private val TITLES = mapOf(
             1 to setOf("check.price_changed", "check.deal_changed"),
             2 to setOf("check.changed_in_call"),
             3 to setOf("check.extra_work"),
