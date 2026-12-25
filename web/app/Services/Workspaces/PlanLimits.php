@@ -263,6 +263,15 @@ final class PlanLimits
         return intdiv(max(0, $bytes) * 1000, $bytesPerSecond);
     }
 
+    /**
+     * How long [$recording] counts when an engine gets its file as it is (a driver without ffmpeg): what the device
+     * declared, at least what its size plays (shortestMs), at most a day.
+     */
+    public static function fileMs(?Recording $recording): int
+    {
+        return $recording === null ? 0 : min(self::LONGEST_RECORDING_MS, max((int) $recording->duration_ms, self::shortestMs($recording)));
+    }
+
     /** `403 budget_exceeded`: the code devices already handle for the monthly limit, so older builds behave. */
     public function assertMinutes(int $workspaceId, ?int $userId = null): void
     {
