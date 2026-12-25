@@ -89,6 +89,9 @@
                                     @if ($tile['context'])
                                         <span class="v2-ap-tile-meta" data-project-context>{{ $tile['context'] }}</span>
                                     @endif
+                                    @if ($tile['description'] ?? null)
+                                        <span class="v2-ap-tile-description" dir="auto" data-project-description><bdi>{{ $tile['description'] }}</bdi></span>
+                                    @endif
                                     <span class="v2-ap-tile-meta" data-project-line>{{ $tile['line'] }}</span>
                                 </span>
                             </a>

@@ -60,7 +60,7 @@ final class AllProjectsV2
             ? self::sharedTiles($shared, $query)
             : self::tiles($query === ''
                 ? $topOf($tab === 'archived')
-                : $projects->filter(fn (Client $p): bool => ($p->archived_at !== null) === ($tab === 'archived') && self::matches($query, $p->name)),
+                : $projects->filter(fn (Client $p): bool => ($p->archived_at !== null) === ($tab === 'archived') && self::matches($query, $p->name, $p->description)),
                 $byId, $children, $sort, $query !== '');
 
         return ['none' => $projects->isEmpty(), 'tab' => $tab, 'counts' => $counts, 'sharing' => $sharing, 'tiles' => $tiles];
@@ -152,7 +152,8 @@ final class AllProjectsV2
             }
 
             return ['id' => (string) $p->id, 'name' => $p->name, 'url' => ClientResource::getUrl('view', ['record' => $p->id]),
-                'looks' => ProjectLooks::of($p), 'line' => self::line($t['count'], $t['files'], $t['last']), 'pinned' => (bool) $p->pinned,
+                'looks' => ProjectLooks::of($p), 'description' => filled($p->description) ? (string) $p->description : null,
+                'line' => self::line($t['count'], $t['files'], $t['last']), 'pinned' => (bool) $p->pinned,
                 'archived' => $p->archived_at !== null, 'context' => $searching && $path !== [] ? __('In :name', ['name' => implode(' › ', $path)]) : null];
         })->all();
     }
@@ -180,7 +181,8 @@ final class AllProjectsV2
                 $from = filled($i->sender?->name) ? __('From :name', ['name' => $i->sender->name]) : __('Shared with me');
 
                 return ['id' => 'shared-'.$i->id, 'name' => $i->client->name, 'url' => SharedWithMe::getUrl(),
-                    'looks' => ProjectLooks::of($i->client), 'line' => $i->saved_at !== null ? $from.' · '.__('Saved') : $from,
+                    'looks' => ProjectLooks::of($i->client), 'description' => filled($i->note) ? (string) $i->note : null,
+                    'line' => $i->saved_at !== null ? $from.' · '.__('Saved') : $from,
                     'pinned' => false, 'archived' => false, 'context' => null, 'shared' => true];
             })->values()->all();
     }

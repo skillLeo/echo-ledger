@@ -125,6 +125,18 @@ it('searches every level and says where a folder sits; Archived has its own proj
         ->toMatch('~data-v2-object-archived="1"~');
 });
 
+it('shows a project\'s line on what it is under its name, and finds a project by it', function () {
+    $this->acme->forceFill(['description' => 'An online shop for spare parts'])->save();
+    $html = ($this->page)('/app/clients');
+
+    // As the apps' card: under the name, its own words in their own direction; a project with none has no line.
+    expect($html)->toMatch('~data-project-tile="'.$this->acme->id.'".*?<span class="v2-ap-tile-description" dir="auto" data-project-description><bdi>An online shop for spare parts</bdi></span>\s*<span class="v2-ap-tile-meta" data-project-line>~s')
+        ->and(substr_count($html, 'data-project-description'))->toBe(1);
+
+    $found = allProjectsRead(Livewire::actingAs($this->owner)->test(ListClients::class)->set('find', 'spare')->html());
+    expect(allProjectsNames($found))->toBe(['Acme Holdings']);
+});
+
 it('lists the projects teammates sent in Shared with me', function () {
     $teammate = Fx::user(['name' => 'Sara Khan']);
     $sent = Fx::client($teammate, 'Harbour Freight');
@@ -134,6 +146,8 @@ it('lists the projects teammates sent in Shared with me', function () {
 
     expect(allProjectsNames($html))->toBe(['Harbour Freight'])
         ->and($html)->toContain('data-project-line>From Sara Khan</span>')
+        // Its note, where the person's own projects show their line on what they are (the apps' card).
+        ->toContain('data-project-description><bdi>For the audit</bdi></span>')
         // Not the person's own: no project menu on it.
         ->not->toContain('data-project-more="shared-')
         ->toMatch('~data-projects-tab="shared">Shared with me<span class="el-tab-count" aria-label=", 1">1</span>~');
