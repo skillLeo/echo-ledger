@@ -24,6 +24,10 @@ pub enum Why {
     Closed,
     /// Its page failed too often (`crash::FAILURES`).
     Failed,
+    /// The person does not want it for this call (`CallWindowOpens`) and has not opened it: the bar reads as for a closed one,
+    /// and the captions have their own window, as without this one.
+    #[serde(rename = "closed")]
+    NotWanted,
 }
 
 /// What is on the screen.
@@ -73,7 +77,7 @@ impl Call {
         match event {
             // A call starts: its window, whatever was left from the one before.
             Event::Recording(now) if recording == Recording::Off && now != Recording::Off => Self { recording: now, shows: Shows::Window },
-            Event::Quietly(now) if recording == Recording::Off && now != Recording::Off => Self { recording: now, shows: Shows::Bar(Why::Closed) },
+            Event::Quietly(now) if recording == Recording::Off && now != Recording::Off => Self { recording: now, shows: Shows::Bar(Why::NotWanted) },
             Event::Quietly(now) => self.after(Event::Recording(now)),
             // It ended: there is nothing left for the bar to say. An open window stays, for what comes after the call.
             Event::Recording(Recording::Off) => Self { recording: Recording::Off, shows: if shows == Shows::Window { shows } else { Shows::Nothing } },
@@ -203,7 +207,7 @@ mod tests {
         // With and without the question before it, which had the window open.
         for before in [&[][..], &[Event::Open], &[START, END]] {
             let call = play(before).after(quiet);
-            assert_eq!((call.recording, call.bar()), (Recording::On, Some(BarNews { paused: false, why: Why::Closed })), "{before:?}");
+            assert_eq!((call.recording, call.bar()), (Recording::On, Some(BarNews { paused: false, why: Why::NotWanted })), "{before:?}");
             assert!(!comes_in_front(play(before), quiet, call), "{before:?}");
         }
         // It is told every second: the window the person opened stays open, and the bar of one they closed stays.
@@ -211,7 +215,10 @@ mod tests {
         assert_eq!(opened.shows, Shows::Window);
         assert_eq!(opened.after(quiet).after(Event::Quietly(Recording::Paused)).shows, Shows::Window);
         assert_eq!(opened.after(Event::Close).after(quiet).shows, Shows::Bar(Why::Closed));
-        assert_eq!(play(&[quiet, Event::Quietly(Recording::Paused)]).bar(), Some(BarNews { paused: true, why: Why::Closed }));
+        assert_eq!(play(&[quiet, Event::Quietly(Recording::Paused)]).bar(), Some(BarNews { paused: true, why: Why::NotWanted }));
+        // The page of the bar knows two reasons, and this one is no third.
+        let told = |why| serde_json::to_string(&BarNews { paused: false, why }).unwrap();
+        assert_eq!(told(Why::NotWanted), told(Why::Closed));
         // The call ends as every other one does.
         assert_eq!(play(&[quiet, Event::Quietly(Recording::Off)]), Call::default());
         assert_eq!(opened.after(Event::Quietly(Recording::Off)).shows, Shows::Window);
