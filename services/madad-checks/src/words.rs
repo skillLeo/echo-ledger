@@ -46,10 +46,16 @@ pub(crate) enum List {
     Asks,
     /// "can you", "when", تقدر: a question only where a sentence begins.
     AsksFirst,
+    /// "agreed", "you said", اتفقنا, طے: they tell what was agreed.
+    Agreed,
+    /// "last year", "for example", "my cousin", عميل ثاني: another deal, no deal at all, or somebody else's.
+    Elsewhere,
+    /// "not included", غير شامل, شامل نہیں
+    NotIncluded,
 }
 
 impl List {
-    pub const ALL: [List; 15] = [
+    pub const ALL: [List; 18] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -65,6 +71,9 @@ impl List {
         List::Tax,
         List::Asks,
         List::AsksFirst,
+        List::Agreed,
+        List::Elsewhere,
+        List::NotIncluded,
     ];
 
     fn key(self) -> &'static str {
@@ -84,6 +93,9 @@ impl List {
             List::Tax => "tax",
             List::Asks => "asks",
             List::AsksFirst => "asks_first",
+            List::Agreed => "agreed",
+            List::Elsewhere => "elsewhere",
+            List::NotIncluded => "not_included",
         }
     }
 }

@@ -31,6 +31,8 @@ pub(crate) struct Seen {
     pub said: Vec<Said>,
     /// The rules that kept something of it back.
     pub kept_quiet: Vec<&'static str>,
+    /// The rules of section 8 that kept a card of it back, each once.
+    pub held_back: Vec<&'static str>,
     /// How many cards it had, for their ids.
     pub cards: u32,
 }
@@ -79,6 +81,7 @@ impl Seen {
             is_checked: false,
             said: Vec::new(),
             kept_quiet: Vec::new(),
+            held_back: Vec::new(),
             cards: 0,
         }
     }
@@ -88,11 +91,28 @@ impl Seen {
         matches!(self.line.side, Side::Me | Side::Them) && !self.line.echo && !matches!(self.line.state, State::Moving | State::Unknown)
     }
 
-    /// It may be used: everything in it that matters is clear.
+    /// It may be used: every "not" and every "yes" in it is clear, and of its values at least one. Beside a value in doubt another
+    /// one may still count: which one, says `said::counted`.
     pub fn counts(&self) -> bool {
-        let mut facts = self.line.facts.iter().filter(|fact| !is_word(fact)).peekable();
-        let is_settled = facts.peek().is_some() || !matches!(self.line.state, State::Held | State::NotChecked);
-        self.is_spoken() && is_settled && facts.all(|fact| fact.state == State::Clear)
+        let is_clear = |fact: &&Fact| fact.state == State::Clear;
+        let is_turn = |fact: &&Fact| matches!(fact.kind.as_str(), "not" | "yesno");
+        let facts = || self.line.facts.iter().filter(|fact| !is_word(fact));
+        let mut values = facts().filter(|fact| !is_turn(fact)).peekable();
+        let is_settled = facts().next().is_some() || !matches!(self.line.state, State::Held | State::NotChecked);
+        self.is_spoken() && is_settled && facts().filter(is_turn).all(|fact| is_clear(&fact)) && (values.peek().is_none() || values.any(|fact| is_clear(&fact)))
+    }
+
+    /// Nothing in it is in doubt, but for words and names.
+    pub fn is_all_clear(&self) -> bool {
+        self.line.facts.iter().all(|fact| is_word(fact) || fact.state == State::Clear)
+    }
+
+    /// Beside fact `at`, a value of this kind, stands one in doubt that could be another value for the same topic: then nobody knows
+    /// which of the two counts. An amount beside a percent in doubt is fine.
+    pub fn has_a_rival(&self, at: usize, kind: &str) -> bool {
+        let is_day = |kind: &str| matches!(kind, "date" | "month" | "weekday" | "day" | "event");
+        let could_be = |fact: &Fact| matches!(fact.kind.as_str(), "number" | "time" | "per") || fact.kind == kind || (is_day(&fact.kind) && is_day(kind)) || !fact.two_meanings.is_empty();
+        self.line.facts.iter().enumerate().any(|(i, fact)| i != at && fact.state != State::Clear && !is_word(fact) && could_be(fact))
     }
 
     /// The first look may be asked already: nothing in it is in doubt, although the second ear may not have answered yet.
@@ -207,7 +227,8 @@ impl Seen {
     }
 
     /// The sentence with these words, word for word, as a proof from this call. A line has times only for its facts, so the times
-    /// reach from the fact before the sentence to the fact behind it: they play a little more at most, never less.
+    /// reach from the fact before the sentence to the fact behind it: they play a little more at most, never less. When a fact is the
+    /// first or the last word itself, its own time is exact.
     pub fn quote(&self, fact: Option<usize>) -> Option<Proof> {
         let line = &self.line;
         let end = line.end_ms.filter(|end| *end > line.start_ms)?;
@@ -227,6 +248,12 @@ impl Seen {
                 start_ms = start_ms.max(ends);
             } else if place.start >= words.end {
                 end_ms = end_ms.min(starts);
+            }
+            if place.start == words.start && !place.is_empty() {
+                start_ms = start_ms.max(starts);
+            }
+            if place.end == words.end && !place.is_empty() {
+                end_ms = end_ms.min(ends);
             }
         }
         if start_ms >= end_ms || end_ms > end {

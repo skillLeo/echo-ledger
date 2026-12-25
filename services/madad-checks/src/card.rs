@@ -21,6 +21,11 @@ impl Proofs {
         (!open.is_empty()).then_some(Proofs(open))
     }
 
+    /// The line of this call that the first of them quotes.
+    pub fn first_line(&self) -> Option<&str> {
+        self.0.iter().find_map(|proof| if let Proof::ThisCall { line_id, .. } = proof { Some(line_id.as_str()) } else { None })
+    }
+
     pub fn and(mut self, more: &Proofs) -> Self {
         self.0.extend(more.0.iter().cloned());
         self
@@ -198,6 +203,22 @@ impl What {
 }
 
 impl Finding {
+    /// The facts of this call it stands on.
+    pub fn facts(&self) -> Vec<String> {
+        let of_proof = |proof: &Proof| if let Proof::ThisCall { fact_id, .. } = proof { fact_id.clone() } else { None };
+        self.fact_id.iter().cloned().chain(self.what.proof().iter().flatten().filter_map(of_proof)).collect()
+    }
+
+    /// Whether it is about this topic, alone or together with others.
+    pub fn is_about(&self, topic: &str) -> bool {
+        let others: &[Topic] = match &self.what {
+            What::Deal { agreed_for, .. } => agreed_for,
+            What::Extra { part, .. } => std::slice::from_ref(part),
+            _ => &[],
+        };
+        self.topic.iter().chain(others).any(|known| known.id == topic)
+    }
+
     /// The lines of this call it stands on: the one it comes from, and those of its proof.
     pub fn stands_on(&self, seen: &Seen) -> Vec<String> {
         let mut lines = vec![seen.line.id.clone()];
