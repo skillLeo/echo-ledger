@@ -105,6 +105,7 @@ impl Again {
     pub async fn listen(&self, place: &Place, call: &InCall<'_>, tell: &mut (dyn FnMut(Checking) + Send)) -> Done {
         let mut round = Round::new(self, place, call);
         let done = match call.limit.enter() {
+            Ok(_pass) if place.is_too_long() => round.not_checked(Why::TooLong),
             Ok(_pass) => round.run(tell).await,
             Err(why) => round.not_checked(why),
         };

@@ -265,7 +265,8 @@ impl Clips for Sound {
         /// Clips of 0 to 9 seconds, made once.
         static SILENCE: LazyLock<Vec<Clip>> = LazyLock::new(|| (0..90).map(|n| Clip::new(vec![0; n * 1_600])).collect());
         self.asked.lock().unwrap().push((side, from_ms, to_ms));
-        let clip = usize::try_from((to_ms - from_ms) / 100).ok().and_then(|n| SILENCE.get(n)).cloned();
+        let tenths = usize::try_from((to_ms - from_ms) / 100).unwrap();
+        let clip = Some(SILENCE.get(tenths).cloned().unwrap_or_else(|| Clip::new(vec![0; tenths * 1_600])));
         Box::pin(std::future::ready(clip.filter(|_| !self.gone)))
     }
 }
@@ -1163,6 +1164,20 @@ fn a_stop_ends_the_loops_that_run_and_starts_no_new_one() {
 }
 
 #[test]
+fn a_line_that_is_longer_than_a_clip_may_be_is_not_checked() {
+    let run = |end_ms: i64| {
+        let bench = Bench::new().engine("mai-2.5", [(400, words(NINE))]).engine("gpt-transcribe", [(500, words(NINE))]);
+        let (done, told) = bench.listen(&Place { end_ms, ..place("en", SEVEN, NINE) });
+        let clips: Vec<u64> = bench.asked("mai-2.5").iter().map(|asked| asked.clip_ms).collect();
+        (done.news.state, done.news.why, clips, bench.limit.micro_usd() > 0, told.is_empty())
+    };
+    // The line begins at 20,000, and the longer clip has 1,800 ms more on both sides.
+    assert_eq!(run(46_400), (State::Clear, None, vec![30_000], true, false));
+    assert_eq!(run(46_401), (State::NotChecked, Some(Why::TooLong), vec![], false, true));
+    assert_eq!(run(i64::MAX), (State::NotChecked, Some(Why::TooLong), vec![], false, true));
+}
+
+#[test]
 fn when_the_sound_is_gone_nothing_leaves_and_the_question_is_there() {
     let mut bench = Bench::new().engine("mai-2.5", [(400, words(NINE))]).judge("gemini-3.8-flash", [(500, words("9,000"))]);
     bench.sound.gone = true;
@@ -1288,24 +1303,36 @@ fn no_log_no_count_and_no_debug_text_holds_a_word() {
     // With one listener only, `tracing` asks the thread that logs first, and that may be another test's: then it is
     // silent for all. A second listener keeps it from that.
     let _second = tracing::Dispatch::new(logs::Logs::default());
+    // Two readings and a third one, as whole lines; what the judge hears; the name of a company.
+    let lines = [
+        ("en", SEVEN, NINE, "The price is 7,500 riyals for the whole order", ["9,000", "8,000"], "Falcon Trading"),
+        ("ar", "السعر هو سبعة آلاف ريال لكل الطلب", "السعر هو تسعة آلاف ريال لكل الطلب", "السعر هو خمسة آلاف ريال لكل الطلب", ["تسعة", "ستة"], "شركة الصقر"),
+        ("ur", "قیمت سات ہزار روپے ہے پورے آرڈر کی", "قیمت نو ہزار روپے ہے پورے آرڈر کی", "قیمت پانچ ہزار روپے ہے پورے آرڈر کی", ["نو", "چھ"], "فالکن ٹریڈنگ"),
+    ];
     let mut seen = String::new();
     tracing::subscriber::with_default(logs.clone(), || {
-        let third = "The price is 7,500 riyals for the whole order";
-        for (says, other, judge) in [(words(NINE), NINE, "9,000"), (words(third), third, "8,000"), (Says::Never, NINE, "")] {
-            let mut bench = Bench::new()
-                .engine("mai-2.5", [(400, says)])
-                .engine("gpt-transcribe", [(300, words(other))])
-                .judge("gemini-3.8-flash", [(500, words(judge))]);
-            bench.names = vec!["Falcon Trading".into()];
-            let place = Place { sounds_alike: true, ..place("en", SEVEN, NINE) };
-            let (done, told) = bench.listen(&place);
-            seen += &format!("{place:?} {:?} {done:?} {told:?} {:?}", bench.call(), bench.again());
-            seen += &serde_json::to_string(&done.counts).unwrap();
+        for (lang, seven, nine, third, [right, other], name) in lines {
+            let mut ends = Vec::new();
+            for (says, second, judge) in [(words(nine), nine, right), (words(third), third, other), (Says::Never, nine, "")] {
+                let mut bench = Bench::new()
+                    .engine("mai-2.5", [(400, says)])
+                    .engine("gpt-transcribe", [(300, words(second))])
+                    .judge("gemini-3.8-flash", [(500, words(judge))]);
+                bench.names = vec![name.into()];
+                let place = Place { sounds_alike: true, ..place(lang, seven, nine) };
+                let (done, told) = bench.listen(&place);
+                seen += &format!("{place:?} {:?} {done:?} {told:?} {:?}", bench.call(), bench.again());
+                seen += &serde_json::to_string(&done.counts).unwrap();
+                ends.push(done.news.state);
+            }
+            assert_eq!(ends, [State::Clear, State::Ask, State::Ask], "{lang}");
         }
     });
     let logs = logs.text();
     assert!(logs.contains("listened_again") && logs.contains("Clear") && logs.contains("Ask"), "{logs}");
-    for word in ["7,000", "9,000", "8,000", "7,500", "7000", "9000", "8000", "7500", "riyal", "price", "whole", "order", "Falcon", "them-1"] {
+    // No letter of Arabic or Urdu, written out or as its number.
+    assert!(logs.is_ascii() && seen.is_ascii() && !logs.contains("\\u{") && !seen.contains("\\u{"), "{logs}\n{seen}");
+    for word in ["7,000", "9,000", "8,000", "7,500", "7000", "9000", "8000", "7500", "5000", "riyal", "price", "whole", "order", "Falcon", "them-1"] {
         assert!(!logs.contains(word) && !seen.contains(word), "{word:?} in {logs}\n{seen}");
     }
 }
