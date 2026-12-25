@@ -485,7 +485,7 @@ export default function MainApp() {
     hiding: privacyNow.hiding, windowsHidden: privacyNow.windowsHidden, hideAllShortcut: privacyNow.hideAllShortcut,
     screensOn: !!status?.recording && !!status.screensOn, captureScreenShortcut: privacyNow.captureScreenShortcut,
     // The Call menu's assistant items follow what it is doing (V23-01), with its name as ca_names says.
-    ...assistantMenuState(status?.assistant), captionsWindowShown: !!status?.captionsLive, assistantNames: ui.flags.ca_names,
+    ...assistantMenuState(status?.assistant), captionsWindowShown: !!status?.captionsLive, assistantNames: ui.flags.ca_names, peopleNames: ui.flags.md_people,
     ...shareMenuState(status?.shareWindows),
   } });
   // Every menu made from the catalogue (⌘K, right-click menus) says the assistant's name as the flag does.

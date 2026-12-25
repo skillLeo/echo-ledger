@@ -11,6 +11,7 @@ import ts from "typescript";
 import { PLACE_LINES, peopleNames, placeEnglish, placeText, setPeopleNames, type PlaceLineId } from "./placeNames";
 import ur from "../i18n/ur.json";
 import actions from "../v2/actions/actions.json";
+import { ACTIONS, actionLabel, type Platform } from "../v2/actions/registry";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../i18n";
 import { flushAsync, resetTauriMock, respond } from "../test/tauri";
 import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../test/fixtures";
@@ -95,15 +96,8 @@ function oldNamesIn(file: string, code: string): string[] {
   return found;
 }
 
-/**
- * The screens that still write the old name themselves: other work holds these files today. The list is exact, so a
- * file changed to ask placeNames.ts leaves it, and nothing new can join it. It must be empty before `md_people` opens.
- */
-const WAITING: Readonly<Record<string, readonly string[]>> = {
-};
-
 describe("no screen writes the old name itself", () => {
-  it("every text in the app's source asks placeNames.ts, except the files that wait", () => {
+  it("every text in the app's source asks placeNames.ts", () => {
     const files = (readdirSync(src, { recursive: true }) as string[]).map((f) => f.split("\\").join("/"))
       .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.startsWith("test/") && !f.startsWith("v2/gallery/") && f !== "lib/placeNames.ts");
     expect(files.length).toBeGreaterThan(200);
@@ -113,16 +107,27 @@ describe("no screen writes the old name itself", () => {
       const texts = OLD_NAME.test(code) ? oldNamesIn(file, code) : [];
       if (texts.length > 0) found[file] = texts;
     }
-    expect(found).toEqual(WAITING);
+    expect(found).toEqual({});
   });
 
-  it("the menus' commands say it in one label only, Go › Projects, which waits too", () => {
+  it("the menus' commands say it in one label only, Go › Projects, and that one asks placeNames.ts", async () => {
+    // The list itself keeps today's word: the phone and the console hold the same file, byte for byte.
     const labels: string[] = [];
     JSON.stringify(actions, (_key, value: unknown) => {
       if (typeof value === "string" && OLD_NAME.test(value)) labels.push(value);
       return value;
     });
     expect(labels).toEqual(["Projects"]);
+    const said = (platform: Platform) => ACTIONS.map((a) => actionLabel(a.id, { platform }));
+    expect(said("macos").filter((label) => OLD_NAME.test(label))).toEqual(["Projects"]);
+    setPeopleNames(true);
+    for (const platform of ["macos", "windows"] as const) expect(said(platform).filter((label) => OLD_NAME.test(label.replace("People & Projects", "")))).toEqual([]);
+    expect(actionLabel("go.projects", { platform: "macos" })).toBe("People & Projects");
+    expect(actionLabel("go.projects", { platform: "windows" })).toBe("People & projects");
+    await setLanguage("ur", { root: false });
+    expect(actionLabel("go.projects", { platform: "macos" })).toBe("لوگ اور پروجیکٹ");
+    // A window still in English asks for English.
+    expect(actionLabel("go.projects", { platform: "macos", lang: "en" })).toBe("People & Projects");
   });
 
   it("no error of the core says it", () => {
