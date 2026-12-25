@@ -8,12 +8,12 @@ const letterOf = (name: string) => name.trim().match(/^\P{M}\p{M}*/u)?.[0].toLoc
 
 /** The name to write above a line and the letter in its round picture. When one microphone hears everybody nobody knows
  *  who it was, so there is no name. */
-export function nameOf(line: LineRecord | undefined, call: CallState | undefined, lang: WindowLang): { name?: string; letter?: string } {
+export function nameOf(line: LineRecord | undefined, call: CallState | undefined, lang: WindowLang, myName?: string): { name?: string; letter?: string } {
   if (!line) return {};
   const { side, speaker } = line;
   if (side === "both") return { letter: speaker?.replace(/^s/, "") };
   const name = call?.sides[side]?.name;
-  return side === "me" ? { name: word("L.you", lang), letter: letterOf(name || word("L.you", lang)) } : { name, letter: name && letterOf(name) };
+  return side === "me" ? { name: word("L.you", lang), letter: letterOf(myName || name || word("L.you", lang)) } : { name, letter: name && letterOf(name) };
 }
 
 /** Without a letter: the outline of a person. */
