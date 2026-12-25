@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -15,8 +18,13 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.ui.design.Avatar
 import com.echoledger.mobile.ui.design.RecordingRow
+import com.echoledger.mobile.ui.v2.theme.EchoLanguage
+import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.workspace.ProjectTile
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -90,5 +98,28 @@ class LargeTextRowsTest {
         val circle = with(compose.density) { 28.dp.toPx() }
         assertTrue("initials broke into ${text.lineCount} lines in a $circle px circle", text.lineCount == 1)
         assertTrue("initials ${text.width} x ${text.height} px in a $circle px circle", text.height <= circle)
+    }
+
+    @Test
+    fun `at 200 % text a project's letters stay whole inside their tile, in Urdu too`() {
+        var name by mutableStateOf("Maryam Wasim")
+        show(2f) {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.Urdu) { ProjectTile(ClientDto("p1", name), size = 44.dp) }
+        }
+        val tile = with(compose.density) { 44.dp.toPx() }
+        for ((full, letters) in listOf("Maryam Wasim" to "MW", "علی رضا" to "عر")) {
+            name = full
+            val node = compose.onNodeWithText(letters, useUnmergedTree = true)
+            val layout = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val text = layout.first()
+            val wide = text.getLineRight(0) - text.getLineLeft(0)
+            assertTrue("$letters is $wide px wide in a $tile px tile", wide <= tile)
+            // The room of a tall line may stand over the tile's edge, but it is all there and in the middle.
+            val high = text.multiParagraph.height
+            assertTrue("$letters is cut: $high px in ${text.size.height}", high <= text.size.height + 1)
+            val middle = node.fetchSemanticsNode().let { it.positionInRoot.y + it.size.height / 2f }
+            assertEquals("$letters stands in the middle", tile / 2, middle, 1f)
+        }
     }
 }
