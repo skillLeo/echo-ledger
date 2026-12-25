@@ -188,6 +188,8 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
         // Without its number the job's webhook could never be matched to this transcript.
         $job = (string) ($data['request_id'] ?? '');
         if ($job === '') {
+            $this->deleteCopy(self::copyId($response, $data), $request->transcript->id, running: true);
+
             throw new ProviderJobFailed('ElevenLabs took the recording without giving a job number.');
         }
 
@@ -257,19 +259,25 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
         return preg_match('/"transcription_id"\s*:\s*"([\w-]+)"/', $response->body(), $m) === 1 ? $m[1] : '';
     }
 
-    /** Deletes a transcript Scribe keeps and we do not need; stt:reconcile tries again when that fails. */
-    private function deleteCopy(string $id, ?string $transcriptId = null): void
+    /**
+     * Deletes a transcript Scribe keeps and we do not need; stt:reconcile tries again when that fails. While its job is
+     * still [$running] the copy is not there yet and a 404 would not mean that it is gone: stt:reconcile deletes it.
+     */
+    private function deleteCopy(string $id, ?string $transcriptId = null, bool $running = false): void
     {
         if ($id === '') {
             Log::warning('ElevenLabs gave no id for the transcript it keeps, so its copy cannot be deleted', ['transcript' => $transcriptId]);
 
             return;
         }
-        try {
-            $deleted = $this->http()->connectTimeout(5)->timeout(10)->delete('/v1/speech-to-text/transcripts/'.rawurlencode($id));
-            $gone = $deleted->successful() || $deleted->status() === 404;
-        } catch (Throwable) {
-            $gone = false;
+        $gone = false;
+        if (! $running) {
+            try {
+                $deleted = $this->http()->connectTimeout(5)->timeout(10)->delete('/v1/speech-to-text/transcripts/'.rawurlencode($id));
+                $gone = $deleted->successful() || $deleted->status() === 404;
+            } catch (Throwable) {
+                // Not confirmed: queued below.
+            }
         }
         if (! $gone) {
             app(ProviderCopyEraser::class)->schedule(SttProviderKey::ElevenLabs, $id, $id);
