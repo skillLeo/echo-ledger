@@ -331,7 +331,7 @@ final class GoogleController extends Controller
         return match ($e->apiCode()) {
             'sign_up_limit' => [__('Too many new accounts today'), $e->said()],
             'email_not_allowed' => [__('This address cannot sign up here'), $e->said()],
-            'sign_up_closed' => [__('No account uses this address'), __('Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.')],
+            'sign_up_closed' => [__('No account uses this address'), __('Sign-up is by invitation only. Ask a workspace owner to invite you.')],
             'link_closed' => [__('This invite link is no longer open'), $e->said()],
             'invitation_closed' => [__('This invitation is no longer valid'), $e->said()],
             default => [__('This team is full'), $e->said()],
