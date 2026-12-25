@@ -1,5 +1,6 @@
 """Tests with pretend judges and pretend translators: nobody is asked, the same answer every time.
-    MADAD_STARTER=... python3 -m unittest test_translations   (from this folder)"""
+    MADAD_STARTER=... python3 -m unittest test_translations   (from this folder)
+Without MADAD_STARTER the tests of the key-fact reader are skipped and say so; the others get a pretend reader that never finds a mistake."""
 import json
 import re
 import tempfile
@@ -9,6 +10,14 @@ from pathlib import Path
 
 import facts
 import translations as t
+
+try:
+    facts.reader()
+    READER = True
+except SystemExit:
+    READER = False
+    facts.check = lambda said, translation, to: {"facts": len(said), "wrong": [], "added": []}
+needs_the_rules = unittest.skipUnless(READER, "needs the rule files (MADAD_STARTER)")
 
 TRUTH = {t.pair(r): r["truth"] for r in t.test_rows()}
 
@@ -242,13 +251,20 @@ class TheTranslators(Job):
         rows = [r for r in lines(("number",), "-") if r["facts"][0][0] == "amount"]
         r = self.ask("j", rows, lambda r: "wrong")
         self.assertEqual({(g["right"]["of 100"], g["way"]) for g in r["ways"]}, {(0.0, w) for w in t.WAYS})
-        self.assertTrue(all(x["check"]["wrong"] for x in r["rows"]))                    # the reader sees it without any judge
 
+    @needs_the_rules
+    def test_the_reader_sees_every_changed_price_without_a_judge(self):
+        rows = [r for r in lines(("number",), "-") if r["facts"][0][0] == "amount"]
+        self.assertGreaterEqual(len(rows), 12)
+        self.assertEqual([r["translation"] for r in rows if not facts.check(r["facts"], r["translation"], r["to"])["wrong"]], [])
+
+    @needs_the_rules
     def test_one_that_loses_every_not_is_caught_in_every_line(self):
         rows = [r for r in lines(("not",), "-") if not re.search("without|بدون|بغیر", r["translation"], re.I)]
         self.assertGreaterEqual(len(rows), 48)
         self.assertEqual([r["translation"] for r in rows if ["not", "not", None] not in facts.check(r["facts"], r["translation"], r["to"])["wrong"]], [])
 
+    @needs_the_rules
     def test_what_the_reader_counts(self):
         ask = lambda said, text, to="en": {k: v for k, v in facts.check(said, text, to).items() if k != "facts"}
         clean = {"wrong": [], "added": []}
