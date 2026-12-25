@@ -9,8 +9,11 @@ name: Web
 
 on:
   push:
-    # Branch pushes run only when the web, a file outside web/ its tests read, or this file changed.
-    branches: ['**']
+    # The two whole suites hold GitHub's machines for a long time, so a push to a working branch does not start them:
+    # finished branches are joined on v1.1 as one ci/ branch and tested there together, and a single branch is tested by
+    # hand (gh workflow run web.yml --ref <branch>). '*/main' is the main branch of a separate line of work.
+    # Pushes run only when the web, a file outside web/ its tests read, or this file changed.
+    branches: [v1.1, main, '*/main', 'ci/**']
     paths:
       - 'web/**'
       - 'services/assist-relay/**'

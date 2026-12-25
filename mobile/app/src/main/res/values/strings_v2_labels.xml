@@ -26,4 +26,13 @@
     </plurals>
     <string name="v2_lb_search">Find or create a label</string>
     <string name="v2_lb_create_named">Create label “%1$s”</string>
+    <string name="v2_set_page_labels">Labels</string>
+    <string name="v2_lb_restore">Restore default labels</string>
+    <string name="v2_lb_restore_note">Restore default labels adds Urgent, Pending, In progress, Follow up and Done where you don\'t have them. Labels you already have stay as they are.</string>
+    <string name="v2_lb_restore_none">You already have every suggested label.</string>
+    <plurals name="v2_lb_restore_added">
+        <item quantity="one">%1$d suggested label added</item>
+        <item quantity="other">%1$d suggested labels added</item>
+    </plurals>
+    <string name="v2_lb_adding">Adding…</string>
 </resources>
