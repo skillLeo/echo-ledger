@@ -64,7 +64,7 @@ function projectsSection(string $panel, string $key): array
     if (preg_match('~data-projects-section="'.$key.'".*?</section>~s', $panel, $m) !== 1) {
         return [];
     }
-    preg_match_all('~<li class="v2-pv2-item" style="--el-tree-depth: 0"[^>]*>.*?<span class="v2-pv2-name"><bdi>(.*?)</bdi>~s', $m[0], $names);
+    preg_match_all('~<li class="v2-pv2-item" style="--el-tree-depth: 0"[^>]*>.*?<span class="v2-pv2-name" dir="auto">(.*?)</span>~s', $m[0], $names);
 
     return array_map(fn (string $n): string => html_entity_decode($n), $names[1]);
 }

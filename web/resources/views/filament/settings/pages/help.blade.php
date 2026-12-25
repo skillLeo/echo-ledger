@@ -7,7 +7,7 @@
                 @svg(...\App\Filament\Support\RtlIcons::of('heroicon-o-chevron-right', ['class' => 'el-set-chevron', 'aria-hidden' => 'true']))
             </summary>
             <div style="padding:0 16px 16px">
-                <p class="el-set-sub" style="font-size:14px;line-height:20px">{{ __($article['answer']) }}</p>
+                <p class="el-set-sub" style="font-size:14px;line-height:{{ app()->isLocale('ur') ? 28 : 20 }}px">{{ __($article['answer']) }}</p>
                 @if ($article['target'])
                     <a href="{{ $article['target']['url'] }}" class="el-btn el-btn-outline" style="margin-top:12px">{{ __('Open :label', ['label' => __($article['target']['title'])]) }}</a>
                 @endif

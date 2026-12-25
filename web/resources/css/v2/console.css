@@ -80,11 +80,14 @@ html[lang='ur'] .v2-row-meta {
     padding-block: var(--el-space-2);
 }
 
-/* the classic pages' text sizes, with Nastaliq's room above and below; a field's error, helper text and hint are in the
-   14 px size too but carry Filament's own classes, so .text-sm doesn't reach them (a two-line error's lines touched) */
+/* the classic pages' text sizes, with Nastaliq's room above and below; a field's error, helper text and hint, and what a
+   window, a page's header, a table or a choice says about itself, are in the 14 px size too but carry Filament's own
+   classes, so .text-sm doesn't reach them (their second line touched the first, BW-71 and BW-139) */
 html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-description, .fi-wi-stats-overview-stat-description,
     .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose, .fi-fo-field-wrp-error-message,
-    .fi-fo-field-wrp-helper-text, .fi-fo-field-wrp-hint) {
+    .fi-fo-field-wrp-helper-text, .fi-fo-field-wrp-hint, .fi-modal-description, .fi-sc-text, .fi-header-subheading,
+    .fi-ta-header-description, .fi-ta-text-description, .fi-ta-empty-state-description, .fi-empty-state-description,
+    .fi-callout-description, .fi-fo-radio-label-description, .fi-fo-checkbox-list-option-description) {
     line-height: var(--el-text-urdu-body-line);
 }
 
@@ -97,7 +100,8 @@ html[dir='rtl'] .fi-body .filepond--root :is(.filepond--file-status-main, .filep
 
 /* Notes and hints in the caption sizes wrap in Urdu: the Urdu caption's line keeps Nastaliq's lines from touching, and
    the settings panel's note (two lines, the rest hidden) from cutting its letters off. */
-html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-line, .el-drop-hint, .el-sugg-row) {
+html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-line, .el-drop-hint, .el-sugg-row, .el-row-meta-wraps, .el-empty,
+    .el-browser-perm, .v2-hub-choice-line) {
     line-height: var(--el-text-urdu-caption-line);
 }
 
@@ -135,6 +139,16 @@ html[lang='ur'] .el-auth-btn > span {
 
 html[lang='ur'] .fi-badge {
     overflow: visible;
+}
+
+/* The console's own fields cut what is typed in them at their line too: the Urdu line keeps the top strokes (BW-147, with
+   the fields in theme.css). The Library's search is as tall as its chips: its padding gives the taller line back. */
+html[lang='ur'] :is(.v2-ap-search-input, .v2-po-ask-input, .el-player .el-find input) {
+    line-height: var(--el-text-urdu-body-line);
+}
+
+html[lang='ur'] .v2-lib-shell .v2-library .fi-ta-search-field .fi-input {
+    padding-block: calc(var(--el-space-2) / 2);
 }
 
 /* A place's name in the rail stands right under its icon: room for its tall letters between the two, taken in part from
@@ -447,14 +461,14 @@ html[lang='ur'] .el-tb-workspace-name {
    its icon or dot, and a long English name's "…" falls at the end of its own words. Not a bdi inside it: dir="auto" skips a
    bdi, finds no letters and goes left to right, which put an Urdu name at the far end. */
 html[dir='rtl'] :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, .v2-ap-tile-description, .v2-po-rec-title,
-    .v2-ps-value)[dir='auto'] {
+    .v2-ps-value, .v2-pv2-name, .v2-pv2-rec-title)[dir='auto'] {
     text-align: right;
 }
 
 /* And the mirror (BW-93): left to right, an Urdu name or description takes right to left from dir="auto", whose start is the
    right, so on an English page it sat at the far end of its box, away from its icon, mark or dot; it keeps the left edge. */
 html:not([dir='rtl']) :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, .v2-ap-tile-description, .v2-po-rec-title,
-    .v2-ps-value)[dir='auto'] {
+    .v2-ps-value, .v2-pv2-name, .v2-pv2-rec-title)[dir='auto'] {
     text-align: left;
 }
 
