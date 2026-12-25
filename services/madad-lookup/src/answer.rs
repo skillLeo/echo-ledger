@@ -323,8 +323,10 @@ impl About<'_> {
         self.right_country(text)?;
 
         // An exemption, the past, a plan: another case, whatever the number is.
+        // "until" is one only outside opening hours, where it stands between two times.
+        let between_times = |h: &Hit<Sign>| kind == Kind::Time && text.signs.iter().any(|o| o.what == Sign::AnotherCaseNotForTime && o.from == h.from);
         let another = |h: &Hit<Sign>| match h.what {
-            Sign::AnotherCase => !text.in_date(h),
+            Sign::AnotherCase => !text.in_date(h) && !between_times(h),
             Sign::AnotherCaseNotForTime => kind != Kind::Time,
             _ => false,
         };

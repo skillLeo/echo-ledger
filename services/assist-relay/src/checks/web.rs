@@ -8,18 +8,18 @@ use std::future::{Future, ready};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use madad_lookup::{Company, LIMIT, Outcome, Search, Settings, Spent, Why, look_up};
+use madad_lookup::{Company, LIMIT, Outcome, Search, Settings, Sites, Spent, Why, look_once};
 use tokio::time::Instant;
 
-use super::used::{Asker, Kind, Question, Sent, WhyNot};
+use super::used::{Asker, Kind, Leave, Question, Sent, WhyNot};
 use crate::config::{Secret, Shared};
 use crate::provider::Usage;
 
 /// One of the models of the server's row for [`Kind::Answer`].
 pub const MODEL: &str = "claude-opus-5-5";
-/// It asks twice at most (the official sites, then all), and searches once each time.
-const TRIES: u32 = 2;
-/// For one try: the pages that a search brings are read by the model, and paid like every word of a question. Not measured yet;
+/// Each request searches once.
+const SEARCHES: u32 = 1;
+/// For one request: the pages that a search brings are read by the model, and paid like every word of a question. Not measured yet;
 /// a real try with a key says it.
 const MOST_READ: u32 = 25_000;
 
@@ -71,31 +71,48 @@ impl Web {
         Some(company)
     }
 
-    /// Sends the search. Dropped, it is stopped, and paid at its highest price: nobody saw the end of it.
+    /// Sends the search: to the official sites, and once more to all of them when those say nothing. Each request has its own
+    /// money, so of one that nobody saw the end of only that one is paid at its highest price. Dropped, it is stopped.
     pub fn ask(&self, asker: &Asker, search: Search) -> Looks {
         let never = |why| -> Looks { Box::pin(ready(Err(why))) };
         let Some(company) = self.company() else { return never(WhyNot::NoKey) };
         let settings = Settings { model: MODEL.to_owned(), ..Settings::default() };
-        let tokens = |read: u32, written: u32| Usage { input_tokens: TRIES * read, output_tokens: TRIES * written, ..Usage::default() };
+        // The server may want it faster than we do, and never slower.
+        let limit = asker.door().time(Kind::Answer, MODEL).map_or(LIMIT, |time| time.min(LIMIT));
         let question = Question {
             kind: Kind::Answer,
             model: MODEL,
             // The search is written in English, whoever asks.
             language: "en",
-            most: tokens(MOST_READ, settings.max_tokens),
-            until: Instant::now() + LIMIT,
+            most: Usage { input_tokens: MOST_READ, output_tokens: settings.max_tokens, ..Usage::default() },
+            until: Instant::now() + limit,
         };
-        let leave = match asker.open_with(question, TRIES) {
+        let leave = match asker.open_with(question, SEARCHES) {
             Ok(leave) => leave,
             Err(why) => return never(why),
         };
+        let asker = asker.clone();
         Box::pin(async move {
-            let sent = leave.sent();
-            let outcome = look_up(&*company, &search, &settings).await;
-            pay(sent, &outcome);
-            Ok(outcome)
+            let first = once(leave, &company, &search, &settings, Sites::Official).await;
+            if !first.goes_on(question.until) {
+                return Ok(first);
+            }
+            // Without money for it the first answer stands: the official sites say nothing.
+            match asker.open_with(question, SEARCHES) {
+                Ok(leave) => Ok(once(leave, &company, &search, &settings, Sites::Any).await),
+                Err(_) => Ok(first),
+            }
         })
     }
+}
+
+/// One request, paid as soon as it has ended.
+async fn once(leave: Leave, company: &Company, search: &Search, settings: &Settings, sites: Sites) -> Outcome {
+    let until = leave.until();
+    let sent = leave.sent();
+    let outcome = look_once(company, search, settings, sites, until).await;
+    pay(sent, &outcome);
+    outcome
 }
 
 fn pay(mut sent: Sent, outcome: &Outcome) {
@@ -110,7 +127,7 @@ fn pay(mut sent: Sent, outcome: &Outcome) {
         // It was asked and it answered. That nothing of it may be shown is no fault of the company.
         Ok(_) | Err(Why::Search(_) | Why::Nothing | Why::NoValue | Why::TwoValues | Why::NotFinished) => None,
     };
-    // Nobody knows what one of the tries has used: then all of it is paid at its highest price, with every search.
+    // Nobody knows what it has used: then it is paid at its highest price, with its search.
     let used = (unknown == 0).then(|| {
         let count = |tokens: u64| u32::try_from(tokens).unwrap_or(u32::MAX);
         sent.searched(count(searches));
@@ -119,6 +136,8 @@ fn pay(mut sent: Sent, outcome: &Outcome) {
             cached_input_tokens: count(cache_read_tokens),
             cache_write_tokens: count(cache_write_tokens),
             output_tokens: count(output_tokens),
+            // Nothing of it is kept for an hour.
+            ..Usage::default()
         }
     });
     match why {

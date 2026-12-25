@@ -427,6 +427,25 @@ fn a_new_question_another_file_and_the_end_stop_a_search() {
     assert_eq!(talk.hears(), [], "none of them has an answer");
 }
 
+/// The window waits for an answer: it comes at once, and not when the search would have ended.
+#[test]
+fn a_search_that_loses_its_right_says_so_at_once() {
+    let mut talk = Talk::new();
+    talk.asks(VAT);
+    talk.answers.allow(true, false);
+    assert!(note(&talk.answer()).starts_with("I am not sure"));
+    assert_eq!(talk.page.stopped.load(Ordering::SeqCst), 1);
+    talk.answers.allow(true, false);
+    assert_eq!(talk.hears(), [], "once");
+
+    // Without the checks nothing is said about anything any more.
+    talk.answers.allow(true, true);
+    talk.asks(VAT);
+    talk.answers.allow(false, false);
+    assert_eq!(talk.page.stopped.load(Ordering::SeqCst), 2);
+    assert!(talk.hears().iter().all(|(kind, _)| *kind == "say_gone"));
+}
+
 /// The same words with a rule and without one: nobody can find out by asking.
 #[test]
 fn a_question_about_a_limit_tells_nothing() {

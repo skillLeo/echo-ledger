@@ -19,6 +19,6 @@ mod request;
 pub use answer::{Bound, Found, SearchError, Value, Why};
 pub use company::{Company, Door, NoConnection, Reply};
 pub use data::{Kind, Names};
-pub use lookup::{LIMIT, Outcome, Spent, look_up};
+pub use lookup::{LIMIT, Outcome, Spent, look_once, look_up};
 pub use question::{Date, NoSearch, Search};
-pub use request::Settings;
+pub use request::{Settings, Sites};

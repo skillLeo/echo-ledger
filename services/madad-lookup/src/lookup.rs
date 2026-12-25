@@ -51,16 +51,31 @@ pub struct Outcome {
     pub spent: Spent,
 }
 
+impl Outcome {
+    /// Whether a second try has a point, on any site: the official ones said nothing, and there is time for it before [`end`].
+    /// An error is never tried again.
+    pub fn goes_on(&self, end: Instant) -> bool {
+        matches!(self.answer, Err(Why::Nothing | Why::NoValue)) && end.saturating_duration_since(Instant::now()) >= SECOND_TRY
+    }
+}
+
+/// One request to the web, and what it used. Whoever pays for each one by itself asks with this, first on
+/// [`Sites::Official`], and on [`Sites::Any`] while [`Outcome::goes_on`].
+pub async fn look_once(door: &impl Door, search: &Search, settings: &Settings, sites: Sites, end: Instant) -> Outcome {
+    let mut spent = Spent::default();
+    let answer = ask(door, search, settings, sites, end, &mut spent).await;
+    Outcome { answer, spent }
+}
+
 /// Asks the web. First only the official sites of the country; when those say nothing and there is time, once more
 /// without that limit. An error is never tried again, and nothing goes on after the answer.
 pub async fn look_up(door: &impl Door, search: &Search, settings: &Settings) -> Outcome {
     let end = Instant::now() + LIMIT;
-    let mut spent = Spent::default();
-    let mut answer = ask(door, search, settings, Sites::Official, end, &mut spent).await;
-    if matches!(answer, Err(Why::Nothing | Why::NoValue)) && end.saturating_duration_since(Instant::now()) >= SECOND_TRY {
-        answer = ask(door, search, settings, Sites::Any, end, &mut spent).await;
+    let mut outcome = look_once(door, search, settings, Sites::Official, end).await;
+    if outcome.goes_on(end) {
+        outcome.answer = ask(door, search, settings, Sites::Any, end, &mut outcome.spent).await;
     }
-    Outcome { answer, spent }
+    outcome
 }
 
 async fn ask(door: &impl Door, search: &Search, settings: &Settings, sites: Sites, end: Instant, spent: &mut Spent) -> Result<Found, Why> {

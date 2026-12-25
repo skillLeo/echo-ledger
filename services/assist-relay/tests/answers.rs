@@ -110,6 +110,10 @@ async fn company(Of(company): Of<Arc<Company>>, body: String) -> String {
     }
     let search = body["messages"][0]["content"].as_str().unwrap().to_owned();
     company.searches.lock().unwrap().push(body);
+    if search.contains("Kuwait") {
+        // Longer than anybody waits.
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
     let page = PAGES
         .iter()
         .find(|(words, ..)| words.split(' ').all(|word| search.contains(word)));
@@ -140,6 +144,11 @@ async fn pack() -> String {
 }
 
 async fn world() -> (Relay, Arc<Company>) {
+    world_with(6_000, 90).await
+}
+
+/// `cents`: what the server allows for the web in one call, and `timeout_ms` for one question.
+async fn world_with(timeout_ms: u32, cents: u32) -> (Relay, Arc<Company>) {
     let to = Arc::new(Company::default());
     let router = axum::Router::new()
         .route("/v1/messages", post(company))
@@ -153,9 +162,9 @@ async fn world() -> (Relay, Arc<Company>) {
         |config, ears| {
             let kit = Arc::new(Kit::at(&base, config.clone(), to.clone()));
             kit.take_key(Some(Secret::new("made-up-key")));
-            let row = |model: &str, cents: u32| json!({"models": [model], "timeout_ms": 6_000, "most_asks": 100, "most_cents": cents});
+            let row = |model: &str, cents: u32| json!({"models": [model], "timeout_ms": timeout_ms, "most_asks": 100, "most_cents": cents});
             let rows = json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
-                              "asks": {"first_look": row(MODEL, 15), "answer": row(WEB_MODEL, 90)}});
+                              "asks": {"first_look": row(MODEL, 15), "answer": row(WEB_MODEL, cents)}});
             kit.take_rows(&serde_json::from_value(rows).unwrap());
             let calls = Calls::with_checks(config, "echoledger", ears, kit);
             calls.fetch_packs(Arc::new(
@@ -385,14 +394,8 @@ async fn ten_questions_to_the_web() {
 
     // The call has paid for each of them: the tokens, and a cent for each search.
     let lines = company.lines.lock().unwrap().clone();
-    assert_eq!(lines.len(), 9, "{lines:#?}");
-    assert_eq!(
-        lines
-            .iter()
-            .map(|line| line.searches as usize)
-            .sum::<usize>(),
-        company.searches()
-    );
+    assert_eq!(lines.len(), company.searches(), "{lines:#?}");
+    assert!(lines.iter().all(|line| line.searches == 1), "{lines:#?}");
     assert!(
         lines
             .iter()
@@ -445,6 +448,54 @@ async fn with_another_file_the_answers_of_the_first_one_go() {
     assert_eq!(gone, Some(&json!({"id": id, "reason": "file_changed"})));
     let (note, sources) = ask(&mut app, "What did we agree for the website?").await;
     assert!(note.contains(NOT_SURE) && sources.is_empty(), "{note}");
+}
+
+/// With the money the server gives a call today, 45 of its 50 cents: a search nobody saw the end of is paid at its highest price,
+/// and the web is still there for the next question.
+#[tokio::test]
+async fn a_late_search_and_one_that_was_stopped_leave_money_for_the_next() {
+    let (relay, company) = world_with(1_000, 45).await;
+    let ticket = CallClaims {
+        cents: Some(50),
+        ..claims(RIGHTS, CALL, "user-1")
+    };
+    let mut app = began(&relay, ticket).await;
+    let asked = tokio::time::Instant::now();
+    let (note, _) = ask(&mut app, "What is the VAT in Kuwait?").await;
+    assert!(note.contains(NOT_SURE), "{note}");
+    assert!(
+        asked.elapsed() < Duration::from_secs(3),
+        "the server's limit is one second"
+    );
+    let text = json!({"text": "What is the VAT in Kuwait?"});
+    app.command("say.ask", text).await;
+    app.pass(300).await;
+    let rows: &[Row] = &[("What is the VAT in Saudi Arabia?", "15%", WEB)];
+    all_of(&mut app, rows).await;
+
+    let lines = company.lines.lock().unwrap().clone();
+    let web = lines.iter().filter(|line| line.kind == "answer");
+    let paid: Vec<_> = web
+        .map(|line| (line.how, line.searches, line.micro_usd))
+        .collect();
+    // 25,000 words of pages, 1,500 written and one search: 14 cents.
+    let unseen = ("estimated", 1, 140_000);
+    assert_eq!(paid[..2], [unseen, unseen], "{lines:#?}");
+    assert_eq!((paid.len(), paid[2].0), (3, "measured"), "{lines:#?}");
+}
+
+/// The official sites say nothing: the second request is paid for itself, and a page nobody can read costs no third one.
+#[tokio::test]
+async fn the_second_request_has_a_line_of_its_own() {
+    let (relay, company) = world_with(6_000, 45).await;
+    let mut app = in_call(&relay, RIGHTS).await;
+    let rows: &[Row] = &[("What is the VAT in Oman?", NOT_SURE, &[])];
+    all_of(&mut app, rows).await;
+    assert_eq!(company.searches(), 2);
+    let lines = company.lines.lock().unwrap().clone();
+    let web = lines.iter().filter(|line| line.kind == "answer");
+    let paid: Vec<_> = web.map(|line| (line.how, line.searches)).collect();
+    assert_eq!(paid, [("measured", 1), ("measured", 1)]);
 }
 
 /// A search may take six seconds. The call goes on with everything else meanwhile, and money that is gone is no reason to be silent.

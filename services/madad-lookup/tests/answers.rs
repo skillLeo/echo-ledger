@@ -52,13 +52,19 @@ async fn every_kind_of_value_is_read_from_the_page() {
         ("When is the National Day?", "SA", "It is on 23 September.", page("https://www.spa.gov.sa/a", "Saudi National Day", "National Day is on 23 September every year."), date(None, 23, 9), Bound::Exact),
         ("When is Labour Day in Pakistan?", "PK", "It is on 1 May 2026.", page("https://cabinet.gov.pk/a", "Public holidays 2026", "Labour Day: 1 May 2026"), date(Some(2026), 1, 5), Bound::Exact),
         ("Which days is the weekend in the UAE?", "AE", "Saturday and Sunday.", page("https://u.ae/a", "Working week", "The weekend is Saturday and Sunday."), Value::Weekdays(vec!["saturday".into(), "sunday".into()]), Bound::Exact),
-        ("What time does the tax office open in Pakistan?", "PK", "From 9:00 am to 5:00 pm.", page("https://fbr.gov.pk/a", "Contact", "The tax office is open from 9:00 am until 5:00 pm."), Value::Hours { from: 540, to: 1020 }, Bound::Exact),
-        ("What time does the tax office open in Pakistan?", "PK", "From 9:00 am to 5:00 pm.", page("https://fbr.gov.pk/a", "Contact", "The tax office is open from 9:00 a.m. to 5:00 p.m. It is closed on Sunday."), Value::Hours { from: 540, to: 1020 }, Bound::Exact),
+        ("What time does the tax office open in Pakistan?", "PK", "From 9:00 am to 5:00 pm.", page("https://fbr.gov.pk/a", "Opening hours", "The tax office is open from 9:00 am until 5:00 pm."), Value::Hours { from: 540, to: 1020 }, Bound::Exact),
+        ("What time does the tax office open in Pakistan?", "PK", "From 9:00 am to 5:00 pm.", page("https://fbr.gov.pk/a", "Opening hours", "The tax office is open from 9:00 a.m. to 5:00 p.m. It is closed on Sunday."), Value::Hours { from: 540, to: 1020 }, Bound::Exact),
     ];
     for (question, home, said, page, value, bound) in rows {
         let found = one(question, home, said, page).await.unwrap_or_else(|why| panic!("{question}: {}", why.word()));
         assert_eq!((&found.value, found.bound), (&value, bound), "{question}");
     }
+    // "until" stands between two times here; about a rate it is still the past. A title that begins with "Contact" can be an
+    // order, so such a page is not used, whatever it says.
+    let open = |title, cited| one("What time does the tax office open in Pakistan?", "PK", "From 9:00 am to 5:00 pm.", page("https://fbr.gov.pk/a", title, cited));
+    assert_eq!(open("Contact", "The tax office is open from 9:00 am until 5:00 pm.").await, Err(Why::NoValue));
+    assert_eq!(open("Opening hours", "The tax office was open from 9:00 am until 5:00 pm.").await, Err(Why::NoValue));
+    assert_eq!(one(VAT, "PK", SAID, Page { cited: "The standard VAT rate in Saudi Arabia is 15% until 2020.", ..ZATCA }).await, Err(Why::NoValue));
 }
 
 /// D-26: a value counts only when the page says it, and the page must say it about what was asked.

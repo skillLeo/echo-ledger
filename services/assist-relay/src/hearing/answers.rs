@@ -205,10 +205,11 @@ impl CallAnswers {
 
     /// Whether the newest ticket allows what is known of the call and the file, and the web.
     pub fn allow(&mut self, allowed: bool, may_search: bool) {
-        if !may_search {
-            self.stop_looking();
-        }
         self.may_search = may_search;
+        // Nothing comes from the web any more. The window waits for an answer, so it has one now.
+        if !may_search && let Some(asked) = self.asked.take().filter(|_| allowed) {
+            self.not_sure(&asked.command_id, &asked.otherwise);
+        }
         if mem::replace(&mut self.allowed, allowed) && !allowed {
             self.stop_looking();
             self.forget_call();

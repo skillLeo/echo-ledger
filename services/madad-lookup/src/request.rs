@@ -35,7 +35,7 @@ impl Default for Settings {
 
 /// Where a try may look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Sites {
+pub enum Sites {
     /// Only the official sites of the country.
     Official,
     Any,

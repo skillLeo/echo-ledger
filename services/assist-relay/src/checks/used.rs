@@ -501,6 +501,11 @@ impl Leave {
         self.question.kind
     }
 
+    /// Nobody waits for an answer after this.
+    pub fn until(&self) -> Instant {
+        self.question.until
+    }
+
     /// It leaves now.
     pub fn sent(mut self) -> Sent {
         let paid = self.paid.take().map(|paid| Paid { held: paid.held.sent(), ..paid });
