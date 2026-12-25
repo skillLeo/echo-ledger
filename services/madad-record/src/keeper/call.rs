@@ -144,7 +144,7 @@ impl Keeper {
             }
             "line.listen_again" => {
                 let place = command.data.get("at").and_then(|at| serde_json::from_value(at.clone()).ok());
-                self.listen_again(&text("line_id"), place);
+                self.listen_again(&text("line_id"), place, &command.command_id);
                 false
             }
             "card.not_important" => self.answer_card(&text("card_id"), Reason::NotImportant),

@@ -5,7 +5,8 @@
 //!   another. When the server says no, it is over.
 //! - Nothing goes out before the relay's `ready`. Then a message for each 100 ms of a side, the oldest sound first.
 //! - The same connection carries text both ways ([`Talk`]). Sound and text take turns, so neither waits for more than one
-//!   message of the other.
+//!   message of the other. Of the whole call for a web page one part is on its way at a time ([`Next::Part`]): the next one
+//!   goes when the relay has read it, so a slow line never fills with parts while sound waits behind them.
 //! - While the relay is away or too slow, the last 5 seconds of each side wait and the oldest go. The person is told once
 //!   ([`SoundEvent::Paused`]), and once more when the checks caught up ([`SoundEvent::Back`]). It comes back by itself for
 //!   as long as the call runs.
@@ -181,7 +182,7 @@ pub fn spawn(tickets: Tickets, talk: Arc<dyn Talk>, policy: Policy, on_event: On
     let counts = Arc::new(Mutex::new(Counts::default()));
     let lines = [Line::new(Side::Me, policy.format), Line::new(Side::Them, policy.format)];
     let last = [Instant::now(); 2];
-    let task = Task { grant: None, tickets, talk, policy, pieces: waiting, stop: stopped, on_event, counts: counts.clone(), lines, last, paused: false, ready: false, text_went: false };
+    let task = Task { grant: None, tickets, talk, policy, pieces: waiting, stop: stopped, on_event, counts: counts.clone(), lines, last, paused: false, ready: false, text_went: false, pings: 0, part: None };
     tokio::spawn(task.run());
     Sender { pieces, stop, counts }
 }
@@ -205,6 +206,10 @@ struct Task {
     ready: bool,
     /// The last message was a text: sound goes next.
     text_went: bool,
+    /// The number of the last ping. The relay's answer to one says that it has read everything before it.
+    pings: u64,
+    /// The ping behind the part of the whole call that is on its way ([`Next::Part`]).
+    part: Option<u64>,
 }
 
 /// How a connection ended.
@@ -372,6 +377,8 @@ impl Task {
         let due = if sound == Sound::Goes { self.due(all || text == Next::AfterSound) } else { None };
         match (text, due) {
             (Next::Nothing, None) => None,
+            // The one before it is not read yet, or the call is over and its pages with it.
+            (Next::Part, None) if all || self.part.is_some() => None,
             (Next::Text, Some(_)) if !self.text_went => Some(None),
             (_, None) => Some(None),
             (_, due) => Some(due),
@@ -381,6 +388,9 @@ impl Task {
     /// The message of the turn, which [`Self::turn`] gave.
     fn message(&mut self, turn: Option<usize>, all: bool) -> Option<Message> {
         self.text_went = turn.is_none();
+        if turn.is_none() && self.talk.next() == Next::Part {
+            self.part = Some(self.pings + 1);
+        }
         match turn {
             Some(side) => self.of_side(side, all || self.talk.next() == Next::AfterSound),
             None => self.talk.take().map(|text| Message::Text(text.into())),
@@ -402,6 +412,7 @@ impl Task {
     /// One connection. Its writing has a task of its own: a relay that reads slowly holds up that one, while this one
     /// goes on taking in sound and throws away what gets too old.
     async fn serve(&mut self, socket: Socket) -> Served {
+        self.part = None;
         let (sink, mut stream) = socket.split();
         let (out, messages) = mpsc::channel(1);
         let writer = tokio::spawn(write(sink, messages));
@@ -453,6 +464,10 @@ impl Task {
                             }
                         }
                         Some(Ok(Message::Close(frame))) => return Served::Lost { code: frame.map(|f| f.code.into()) },
+                        Some(Ok(Message::Pong(answer))) => {
+                            let read = <[u8; 8]>::try_from(&answer[..]).map_or(0, u64::from_be_bytes);
+                            self.part = self.part.filter(|ping| *ping > read);
+                        }
                         Some(Ok(_)) => {}
                         Some(Err(_)) | None => return LOST,
                     }
@@ -480,9 +495,12 @@ impl Task {
                     let Ok(slot) = slot else { return LOST };
                     if ping_due {
                         ping_due = false;
-                        slot.send(Message::Ping(Vec::new().into()));
+                        self.pings += 1;
+                        slot.send(Message::Ping(self.pings.to_be_bytes().to_vec().into()));
                     } else if let Some(message) = turn.and_then(|turn| self.message(turn, false)) {
                         slot.send(message);
+                        // Its answer says that the part before it was read.
+                        ping_due = self.part.is_some_and(|ping| ping > self.pings);
                     }
                 }
                 () = talk.news().notified() => {}
