@@ -83,7 +83,9 @@ pub enum Relay {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Words {
     pub side: Side,
-    /// Where the line's first word begins in the recording. The first message of the line fixes it.
+    /// Where the line's first word begins in the recording, the same in every message of the line. Ear 1 does lose an `end`
+    /// after a reconnect: a later `start_ms` while a line of this side is open ends that line first, with the words it has, and
+    /// begins a new one.
     pub start_ms: u64,
     /// The words ear 1 will not change any more (`madad_core::caption_line::whole_words`).
     pub fixed: Vec<String>,
@@ -111,7 +113,7 @@ pub struct Live {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct End {
     pub side: Side,
-    /// Used only when no `Words` came before.
+    /// The one of its `Words`. When none came before, or only those of another line, this is a new line.
     pub start_ms: u64,
     pub end_ms: u64,
     /// All words of the line exactly as ear 1 finished them. It becomes `heard.text` and never changes.

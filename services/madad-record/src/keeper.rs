@@ -8,6 +8,8 @@ mod line;
 mod places;
 mod row;
 mod speaking;
+#[cfg(test)]
+mod testing;
 mod translate;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -15,6 +17,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use madad_core::names::{NameIn, NameList};
 use serde::Serialize;
 
+use crate::facts;
 use crate::input::{Input, Relay};
 use crate::json;
 use crate::output::{Job, Message, Out};
@@ -77,6 +80,8 @@ pub struct Keeper {
     /// What the app wants of the checks. The readers see `paused` while the relay is away.
     checks: Checks,
     relay: Relay,
+    /// `facts::certain` for the first answer of a model, `facts::believable` for the last one.
+    trusts: [translate::Trusts; 2],
     commands: HashSet<String>,
 
     lines: Vec<Entry>,
@@ -109,6 +114,8 @@ struct Entry {
     rounds: Vec<(String, u32)>,
     /// Open questions, with the words that stood in their place.
     asked: Vec<doubts::Asked>,
+    /// Facts whose value our user tapped, or the one who said it said again.
+    picked: Vec<String>,
     /// Facts that are clear by themselves and wait for another one.
     waiting: Vec<doubts::Waiting>,
     /// The translation without the open questions in it, while there is one.
@@ -195,6 +202,7 @@ impl Keeper {
             wall_at: now.steady_ms,
             state,
             relay: Relay::On,
+            trusts: [facts::certain, facts::believable],
             commands: HashSet::new(),
             lines: Vec::new(),
             by_id: HashMap::new(),
@@ -286,6 +294,12 @@ impl Keeper {
         speaking.chain(open).chain(self.help.due(self.now.steady_ms)).min()
     }
 
+    /// For the tests: answers other than those of `facts::certain` and `facts::believable`.
+    #[doc(hidden)]
+    pub fn trust_with(&mut self, certain: translate::Trusts, believable: translate::Trusts) {
+        self.trusts = [certain, believable];
+    }
+
     /// Counts for the log and the measurements: never a word, a name or a value.
     pub fn counts(&self) -> Counts {
         Counts { messages: self.seq, ..self.counts.clone() }
@@ -334,17 +348,19 @@ impl Keeper {
 
     /// Reads both clocks.
     fn clock(&mut self, now: Now) {
-        /// Both clocks are read at different moments, so a small difference between them means nothing.
-        const PAUSE: u64 = 250;
+        /// Both clocks are read at different moments, so a small gap that nobody told us about means nothing.
+        const GAP: u64 = 250;
         let before = self.now;
         self.now = Now { steady_ms: now.steady_ms.max(before.steady_ms), rec_ms: now.rec_ms.max(before.rec_ms) };
         self.at_ms = self.at_ms.max(self.now.rec_ms);
         let ahead = self.now.steady_ms.saturating_sub(self.now.rec_ms);
-        if ahead > self.ahead + PAUSE {
+        let is_told = !matches!(self.state.state, Moment::Before | Moment::Live);
+        if ahead > self.ahead + if is_told { 0 } else { GAP } {
             let waited = ahead - self.ahead;
-            match self.pauses.last_mut().filter(|(at, _)| *at == before.rec_ms) {
+            // Nobody calls while the computer sleeps, so the recording stood where it is now, not where it was last seen.
+            match self.pauses.last_mut().filter(|(at, _)| *at == self.now.rec_ms) {
                 Some((_, ms)) => *ms += waited,
-                None => self.pauses.push((before.rec_ms, waited)),
+                None => self.pauses.push((self.now.rec_ms, waited)),
             }
             if self.pauses.len() > 64 {
                 self.pauses.remove(0);
@@ -448,4 +464,109 @@ pub struct Counts {
     pub late: u64,
     pub other_file: u64,
     pub unreadable: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::testing::{Call, START};
+
+    /// How long after the end of the first line it was settled. `ended`: the steady clock at its end.
+    fn settled_after(call: &Call, times: &[u64], ended: u64) -> u64 {
+        let k = call.sent.iter().position(|message| message["type"] == "line.settled").expect("a settled line");
+        times[k] - ended
+    }
+
+    /// The steady time of every message, since the start.
+    fn play(call: &mut Call, moves: &[(u64, Option<u64>, &str, Value)]) -> Vec<u64> {
+        let mut times = vec![0; call.sent.len()];
+        for (at, stands, name, data) in moves {
+            while let Some(due) = call.keeper.next_ms().filter(|due| *due <= START + at) {
+                call.until(due - START);
+                times.resize(call.sent.len(), due - START);
+            }
+            call.stands = *stands;
+            call.put(*at, name, data.clone());
+            times.resize(call.sent.len(), *at);
+        }
+        times
+    }
+
+    fn words(text: &str) -> Value {
+        json!({"side": "them", "start_ms": 1_000, "fixed": text.split(' ').collect::<Vec<_>>(), "lang": "en"})
+    }
+
+    #[test]
+    fn in_a_pause_the_time_counts_from_its_first_moment() {
+        for state in ["paused", "after"] {
+            // The line begins before the pause, or its first words come only in it.
+            for first in [1_600, 1_720] {
+                let mut call = Call::new();
+                let mut moves = vec![(1_700, None, "call", json!({"state": state})), (2_900, Some(1_700), "words", words("One two"))];
+                moves.insert(usize::from(first > 1_700), (first, (first > 1_700).then_some(1_700), "words", words("One")));
+                moves.push((9_000, Some(1_700), "words", words("One two")));
+                let times = play(&mut call, &moves);
+                let after = settled_after(&call, &times, 1_700);
+                assert!(after <= 1_500, "{state}, first words at {first}: settled {after} ms after its end");
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_that_ended_before_the_computer_slept_ended_before_it() {
+        const SLEEP: u64 = 54_000;
+        let price = json!([{"id": "them-1/f1", "kind": "percent", "value": 15, "state": "checking", "in_heard": [10, 25], "in_shown": [10, 25], "ears": 1,
+            "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 1}]}]);
+        let text = "I can pay fifteen percent first.";
+        let settled = || {
+            let shown = json!({"text": text, "from": "ear1"});
+            json!({"line_id": "them-1", "made_from": text, "shown": shown, "ears": 2, "ear2": {"ms": 900, "agrees": false}, "facts": price})
+        };
+        let end = || json!({"side": "them", "start_ms": 1_000, "end_ms": 2_000, "text": text, "lang": "en"});
+        // It wakes up at 2,000 of the recording. What comes first: the time, the end of the line, more words of somebody, or ear 2.
+        for first in ["tick", "end", "words", "settled"] {
+            let mut call = Call::new();
+            let slept = |at: u64| (at + SLEEP, Some(at));
+            call.put(1_700, "words", words("I can pay"));
+            if first == "settled" {
+                call.stands = Some(2_000);
+                call.put(2_000, "end", end());
+            }
+            call.stands = Some(2_000);
+            match first {
+                "tick" => {
+                    let now = super::Now { steady_ms: START + 2_000 + SLEEP, rec_ms: 2_000 };
+                    assert!(call.keeper.tick(now).is_empty());
+                }
+                "words" => {
+                    let mine = json!({"side": "me", "start_ms": 2_050, "fixed": ["Yes"], "lang": "en"});
+                    let (at, stands) = slept(2_300);
+                    call.stands = stands;
+                    call.put(at, "words", mine);
+                }
+                _ => {}
+            }
+            let (at, stands) = slept(2_400);
+            call.stands = stands;
+            if first != "settled" {
+                call.put(at, "end", end());
+            }
+            let (at, stands) = slept(2_600);
+            call.stands = stands;
+            call.put(at, "settled", settled());
+            assert_eq!(call.newest("line.settled")["line"]["id"], "them-1");
+            assert!(!call.kinds(0).contains(&"fact.checking"), "{first} first: no ear opens a doubt {SLEEP} ms after the end of a line");
+        }
+    }
+
+    #[test]
+    fn a_small_gap_between_the_clocks_is_no_pause() {
+        let mut call = Call::new();
+        call.put(1_700, "words", words("One"));
+        call.stands = Some(1_800);
+        call.put(2_000, "end", json!({"side": "them", "start_ms": 1_000, "end_ms": 1_750, "text": "One", "lang": "en"}));
+        assert!(call.keeper.pauses.is_empty());
+        assert_eq!(call.keeper.passed(1_750), START + 1_950);
+    }
 }

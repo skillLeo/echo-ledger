@@ -1,6 +1,8 @@
 //! The translation of a line. Only the text comes from outside. Here every fact is compared with it before it is settled,
 //! it is asked for once more when something is missing, and what still does not fit is marked (contract, section 4.2).
 
+use madad_core::names::NameList;
+
 use super::doubts::{Asked, Change};
 use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, ends_word, fits, overlap, put, tidy, units};
@@ -14,6 +16,9 @@ use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoub
 const MOST_UNITS: usize = 4000;
 /// A model that has not answered after this time will not do it any more.
 const ANSWER_MS: u64 = 6000;
+
+/// Asks about a model's answer: the line, ear 1's own translation of it, the answer, from and to which language, the names.
+pub type Trusts = fn(&str, Option<&str>, &str, &str, &str, &NameList) -> bool;
 
 /// What is known about a settled translation.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -39,11 +44,19 @@ pub struct Translating {
     /// The words that a first try left out or changed: the next request names them, and it is the last one.
     keep: Vec<String>,
     is_last: bool,
-    /// The first try, with the number of its mistakes.
-    first: Option<(String, usize)>,
+    first: Option<First>,
     /// When it has to be settled with what is there.
     until: Option<u64>,
     pub pending: Option<Pending>,
+}
+
+/// The first try, with the number of its mistakes. When nobody can say that it is right, it is shown only if there is no
+/// second one and it can be believed.
+#[derive(Clone)]
+struct First {
+    text: String,
+    mistakes: usize,
+    is_certain: bool,
 }
 
 /// Facts that are clear and wait for the translation of their new words, so that a reader never sees the one without the
@@ -313,31 +326,32 @@ impl Keeper {
         let from = self.lang_of(line);
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return true };
         let live = translating.live.clone();
-        let is_believed = by == Translator::Ear1 || facts::believable(&plain.shown.text, live.as_deref(), text, &from, &before.lang, &self.names);
+        let is_last = translating.is_last;
+        let is_worth_another = self.relay == Relay::On && !is_last;
+        // The first answer has to be sure, or a second engine is asked. The last one only has to be possible.
+        let trusts = |k: usize| self.trusts[k](&plain.shown.text, live.as_deref(), text, &from, &before.lang, &self.names);
+        let is_certain = by == Translator::Ear1 || (!is_last && trusts(0));
+        let is_believed = is_certain || (!is_worth_another && trusts(1));
         let fit = self.compare(&plain, text, &before.lang);
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return true };
         let mut trust = if is_believed { Trust::Replaceable } else { Trust::Doubted };
         let (text, fit) = if is_believed && fit.doubts.is_empty() {
             trust = Trust::Right;
             (text.to_string(), fit)
-        } else if self.relay == Relay::On && !translating.is_last {
+        } else if is_worth_another {
             if is_believed {
                 translating.miss(text, &fit);
             } else {
-                translating.first.get_or_insert((live.unwrap_or_default(), usize::MAX));
+                translating.first.get_or_insert(First { text: text.to_string(), mistakes: usize::MAX, is_certain: false });
             }
             return false;
         } else if !is_believed {
-            // Nobody knows whether the model says the truth, so ear 1's own translation stays, marked as a whole.
-            let text = live.unwrap_or_else(|| before.text.clone());
-            let mut fit = self.compare(&plain, &text, &before.lang);
-            fit.doubts.push(TranslationDoubt { at: [0, units(&text)], fact_id: None });
-            (text, fit)
+            self.doubted(&plain, live, &before)
         } else {
             match translating.first.take() {
-                Some((first, mistakes)) if mistakes < fit.doubts.len() => {
-                    let fit = self.compare(&plain, &first, &before.lang);
-                    (first, fit)
+                Some(first) if first.mistakes < fit.doubts.len() => {
+                    let fit = self.compare(&plain, &first.text, &before.lang);
+                    (first.text, fit)
                 }
                 _ => (text.to_string(), fit),
             }
@@ -346,6 +360,14 @@ impl Keeper {
         entry.plain = Self::write_translation(line, asked, &text, fit, TranslationState::Settled, true);
         entry.trust = trust;
         true
+    }
+
+    /// Nobody knows whether the model says the truth, so ear 1's own translation stays, marked as a whole.
+    fn doubted(&self, plain: &Line, live: Option<String>, before: &Translation) -> (String, Fit) {
+        let text = live.unwrap_or_else(|| before.text.clone());
+        let mut fit = self.compare(plain, &text, &before.lang);
+        fit.doubts.push(TranslationDoubt { at: [0, units(&text)], fact_id: None });
+        (text, fit)
     }
 
     /// A finished translation came.
@@ -430,9 +452,21 @@ impl Keeper {
         let entry = &self.lines[i];
         let Some(translation) = entry.line.translation.as_ref().filter(|translation| translation.state == TranslationState::Moving) else { return };
         let Some(work) = entry.work.as_deref().filter(|_| entry.phase == Phase::Settled) else { return };
-        let lang = translation.lang.clone();
-        let first = work.translating.first.as_ref().map(|(first, _)| first.clone()).filter(|first| !first.is_empty());
-        let text = first.unwrap_or_else(|| entry.plain_translation().to_string());
+        let before = translation.clone();
+        let (first, live) = (work.translating.first.clone(), work.translating.live.clone());
+        let plain = Entry::plain_line(&entry.line, &entry.asked);
+        // No second engine answered, so the first answer has to do, if anybody can believe it.
+        let is_believed = |first: &First| {
+            first.is_certain || self.trusts[1](&plain.shown.text, live.as_deref(), &first.text, &self.lang_of(&plain), &before.lang, &self.names)
+        };
+        let is_doubted = first.as_ref().is_some_and(|first| !is_believed(first));
+        let (text, fit) = if is_doubted {
+            self.doubted(&plain, live, &before)
+        } else {
+            let text = first.map_or_else(|| entry.plain_translation().to_string(), |first| first.text);
+            let fit = self.compare(&plain, &text, &before.lang);
+            (text, fit)
+        };
         let latest = work.ended_at + limit::HELD;
         if text.is_empty() && !for_good && latest > self.now.steady_ms {
             // There is nothing to show yet. A late translation is better than none, so this one may still come.
@@ -443,10 +477,9 @@ impl Keeper {
         }
         let mut line = entry.line.clone();
         let asked = entry.asked.clone();
-        let fit = self.compare(&Entry::plain_line(&line, &asked), &text, &lang);
         let entry = &mut self.lines[i];
         entry.plain = Self::write_translation(&mut line, &asked, &text, fit, TranslationState::Settled, false);
-        entry.trust = Trust::Replaceable;
+        entry.trust = if is_doubted { Trust::Doubted } else { Trust::Replaceable };
         self.send_line(i, "line.translation", line, About::default());
     }
 
@@ -535,8 +568,104 @@ impl Translating {
     /// Remembers a try that does not fit everywhere.
     fn miss(&mut self, text: &str, fit: &Fit) {
         self.keep.clone_from(&fit.keep);
-        if self.first.as_ref().is_none_or(|(_, mistakes)| fit.doubts.len() < *mistakes) {
-            self.first = Some((text.to_string(), fit.doubts.len()));
+        if self.first.as_ref().is_none_or(|first| fit.doubts.len() < first.mistakes) {
+            self.first = Some(First { text: text.to_string(), mistakes: fit.doubts.len(), is_certain: true });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use madad_core::names::NameList;
+    use serde_json::json;
+
+    use crate::keeper::testing::Call;
+    use crate::output::Job;
+
+    const TEXT: &str = "Good morning, let us begin.";
+    const LIVE: &str = "صباح الخير";
+    const FIRST: &str = "صباح الخير، لنبدأ.";
+    const SECOND: &str = "صباح النور، هيا نبدأ.";
+
+    fn yes(_: &str, _: Option<&str>, _: &str, _: &str, _: &str, _: &NameList) -> bool {
+        true
+    }
+
+    fn no(_: &str, _: Option<&str>, _: &str, _: &str, _: &str, _: &NameList) -> bool {
+        false
+    }
+
+    /// A settled line with ear 1's own live translation, and the first answer of a model. `is_away`: before it comes, the
+    /// relay goes.
+    fn first_answer(certain: bool, believable: bool, is_away: bool) -> Call {
+        let mut call = Call::new();
+        let of = |answer: bool| if answer { yes } else { no };
+        call.keeper.trust_with(of(certain), of(believable));
+        let live = json!({"fixed": LIVE.split(' ').collect::<Vec<_>>()});
+        call.put(1_500, "words", json!({"side": "them", "start_ms": 1_000, "fixed": ["Good"], "lang": "en", "translation": live}));
+        call.line(1_000, TEXT, json!([]));
+        assert_eq!(call.newest("line.settled")["line"]["translation"]["state"], "moving");
+        if is_away {
+            call.put(2_950, "relay", json!("away"));
+        }
+        answer(&mut call, 3_000, FIRST);
+        call
+    }
+
+    fn answer(call: &mut Call, at: u64, text: &str) {
+        call.put(at, "translation", json!({"line_id": "them-1", "made_from": TEXT, "text": text}));
+    }
+
+    /// The settled translation: its text, and whether all of it is marked.
+    fn shown(call: &Call) -> (String, bool) {
+        let translation = &call.newest("line.translation")["line"]["translation"];
+        assert_eq!(translation["state"], "settled");
+        let text = translation["text"].as_str().expect("a text").to_string();
+        let whole = json!([{"at": [0, text.encode_utf16().count()]}]);
+        (text, translation.get("doubt") == Some(&whole))
+    }
+
+    fn asked(call: &Call) -> usize {
+        call.jobs.iter().filter(|job| matches!(job, Job::Translate(_))).count()
+    }
+
+    #[test]
+    fn a_first_answer_that_is_certain_is_shown_at_once() {
+        let call = first_answer(true, false, false);
+        assert_eq!((shown(&call), asked(&call)), ((FIRST.to_string(), false), 0));
+    }
+
+    #[test]
+    fn otherwise_a_second_engine_is_asked_and_its_answer_only_has_to_be_possible() {
+        for (believable, wanted) in [(true, (SECOND, false)), (false, (LIVE, true))] {
+            let mut call = first_answer(false, believable, false);
+            assert_eq!(asked(&call), 1);
+            assert!(!call.kinds(0).contains(&"line.translation"), "nothing is shown yet");
+            answer(&mut call, 3_100, SECOND);
+            assert_eq!(shown(&call), (wanted.0.to_string(), wanted.1));
+        }
+    }
+
+    #[test]
+    fn without_a_second_engine_the_first_answer_only_has_to_be_possible() {
+        for (believable, wanted) in [(true, (FIRST, false)), (false, (LIVE, true))] {
+            // Nobody is there to ask.
+            let call = first_answer(false, believable, true);
+            assert_eq!((shown(&call), asked(&call)), ((wanted.0.to_string(), wanted.1), 0));
+            // Or the second one says nothing until the time is over, or the call.
+            let mut call = first_answer(false, believable, false);
+            call.until(4_100);
+            assert_eq!(shown(&call), (wanted.0.to_string(), wanted.1));
+            let mut call = first_answer(false, believable, false);
+            call.put(3_050, "call", json!({"state": "ended"}));
+            assert_eq!(shown(&call), (wanted.0.to_string(), wanted.1));
+        }
+    }
+
+    #[test]
+    fn what_the_engine_that_hears_wrote_is_not_asked_about() {
+        let mut call = first_answer(false, false, false);
+        call.put(3_100, "translation", json!({"line_id": "them-1", "made_from": TEXT, "text": SECOND, "by": "ear1"}));
+        assert_eq!(shown(&call), (SECOND.to_string(), false));
     }
 }

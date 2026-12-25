@@ -1,7 +1,7 @@
 //! The facts of a line after `line.final`: what ear 2 heard, in time or late, listening again, open questions, and their
 //! answers (contract, section 5).
 
-use super::line::{is_changed, is_used, may_be_clear, mend, note_missing, partners, put_words, reading_of, standing, with_partners, with_reading};
+use super::line::{as_it_stands, is_changed, is_used, may_be_clear, mend, note_missing, partners, put_words, reading_of, standing, with_partners, with_reading};
 use super::places::{at, fits, overlap, tidy, units, word_places};
 use super::row::MOST_UNITS;
 use super::speaking::{name_facts, named};
@@ -19,8 +19,8 @@ const ANSWER_MS: u64 = 60_000;
 pub struct Open {
     id: String,
     pub until: u64,
-    /// What the fact was before, and how many readings it had: when our user asked for it and nobody heard anything, it is
-    /// that again.
+    /// What the fact was before, and how many readings it had: when our user asked for it and nobody heard anything else, it
+    /// is that again. `held` as soon as somebody did.
     before: State,
     readings: usize,
 }
@@ -255,7 +255,7 @@ impl Keeper {
             })
             .collect();
         name_facts(&mut found, &ids);
-        let own = found
+        let own: Vec<State> = found
             .iter()
             .map(|fact| match fact.state {
                 State::Clear if fact.readings.len() == 1 => State::Clear,
@@ -263,10 +263,13 @@ impl Keeper {
                 _ => State::Held,
             })
             .collect();
-        for fact in &mut found {
-            fact.tries = Some(0);
-        }
         line.shown = Shown { stable: None, corrected: false, ..settled.shown.clone() };
+        for (fact, own) in found.iter_mut().zip(&own) {
+            fact.tries = Some(0);
+            if *own != State::Clear {
+                *fact = as_it_stands(fact.clone(), standing(&line, fact));
+            }
+        }
         line.ears = settled.ears.max(if settled.ear2.is_some() { 2 } else { 1 });
         line.ear2.clone_from(&settled.ear2);
         line.facts = found;
@@ -352,6 +355,11 @@ impl Keeper {
                 let by = if news.by == By::User { By::User } else { By::Ears };
                 self.doubt(i, &old, Change::new(fact, State::Checking, by));
             }
+            (State::Checking, State::Clear) if entry.picked.contains(&old.id) && reading_of(&fact) != self.standing(i, &old.id) => {
+                // Somebody has chosen already, so another value is a question again and never changes it silently.
+                self.record_readings(i, &old, fact);
+                self.give_up(i, &old.id);
+            }
             (State::Held | State::Checking, State::Clear) if fact.state == State::Clear => {
                 fact.tries = old.tries;
                 // Only our user and the one who said it can close a question, so nobody else can say that they did.
@@ -393,6 +401,7 @@ impl Keeper {
             self.counts.late += 1;
             return;
         }
+        change.fact = self.in_doubt(i, change.fact);
         let (tried, now) = (old.tries.unwrap_or(0), change.fact.tries.unwrap_or(0));
         change.fact.tries = Some(match old.state {
             State::Checking => now.clamp(tried, tried + 1),
@@ -406,6 +415,18 @@ impl Keeper {
         }
         self.forget_pending(i, &old.id);
         self.put(i, &change, None);
+    }
+
+    /// News about a fact in doubt as its record may hold them, with the value that stands in the text. The doubt remembers
+    /// when somebody heard another one.
+    fn in_doubt(&mut self, i: usize, fact: Fact) -> Fact {
+        let stands = self.standing(i, &fact.id);
+        if reading_of(&fact) != stands
+            && let Some(doubt) = self.lines[i].work.as_mut().and_then(|work| work.doubts.iter_mut().find(|doubt| doubt.id == fact.id))
+        {
+            doubt.before = State::Held;
+        }
+        as_it_stands(fact, stands)
     }
 
     /// Something only a later ear heard, for example a "not". It comes into the record as a doubt.
@@ -427,6 +448,8 @@ impl Keeper {
             self.counts.unreadable += 1;
             return;
         }
+        let stands = standing(line, &Fact { state: State::Checking, ..fact.clone() });
+        fact = as_it_stands(fact, stands);
         fact.range = None;
         fact.id = format!("{}/f{}", line.id, entry.highest + 1);
         fact.tries = Some(fact.tries.unwrap_or(0).max(1));
@@ -446,6 +469,7 @@ impl Keeper {
 
     /// Readings that came with the end of a doubt.
     fn record_readings(&mut self, i: usize, old: &Fact, fact: Fact) {
+        let fact = self.in_doubt(i, fact);
         if fact.readings != old.readings {
             self.put(i, &Change::new(Fact { tries: old.tries, ..fact }, State::Checking, By::Ears), None);
         }
@@ -816,6 +840,9 @@ impl Keeper {
             self.lines[i].next_round(id);
             self.hand_out(Job::StopListening { line_id, fact_id: id.to_string(), round });
         }
+        if !self.lines[i].picked.iter().any(|one| one == id) {
+            self.lines[i].picked.push(id.to_string());
+        }
         self.change(i, Change { words, ..Change::new(Fact { question: None, ..picked }, State::Clear, by) });
     }
 
@@ -838,6 +865,7 @@ impl Keeper {
             match word.and_then(|place| self.word_at(i, place)) {
                 Some(fact) => {
                     self.put_new(i, Change::new(fact.clone(), State::Checking, By::User));
+                    self.lines[i].next_round(&fact.id);
                     self.hear_again(i, &fact.id);
                 }
                 None => self.counts.unreadable += 1,
@@ -977,4 +1005,109 @@ fn without_signs(text: &str, place: Place) -> Option<Place> {
     let from = place[0] + units(&words[..words.len() - words.trim_start_matches(is_sign).len()]);
     let place = [from, from + units(inner)];
     fits(text, place).then_some(place)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use crate::keeper::testing::Call;
+    use crate::output::Job;
+
+    const TEXT: &str = "I can pay fifteen percent first.";
+
+    /// 15 or 50 percent, with the number of ears for each.
+    fn percent(value: u64, state: &str, ears: [u64; 2]) -> Value {
+        json!({"id": "them-1/f1", "kind": "percent", "value": value, "state": state, "ears": ears[usize::from(value == 50)], "tries": 1,
+            "in_heard": [10, 25], "in_shown": [10, 25], "sound": [1_300, 1_600], "readings": [{"value": 15, "text": "fifteen percent", "ears": ears[0]},
+            {"value": 50, "text": "fifty percent", "ears": ears[1]}]})
+    }
+
+    fn news(call: &mut Call, at: u64, round: u64, fact: Value) {
+        call.put(at, "fact", json!({"line_id": "them-1", "made_from": TEXT, "round": round, "by": "listen_again", "fact": fact}));
+    }
+
+    fn command(call: &mut Call, at: u64, command: &str, data: Value) {
+        call.put(at, "command", json!({"command": command, "command_id": format!("k-{at}"), "call": "c_1", "data": data}));
+    }
+
+    /// The two ears heard 15 and 50. `by_tap`: our user taps 15, otherwise a third ear says it. Then he asks to hear it again.
+    fn asked_again(by_tap: bool) -> Call {
+        let mut call = Call::new();
+        call.line(1_000, TEXT, json!([percent(15, "checking", [1, 1])]));
+        if by_tap {
+            command(&mut call, 4_000, "fact.pick", json!({"line_id": "them-1", "fact_id": "them-1/f1", "reading": 0}));
+        } else {
+            news(&mut call, 4_000, 1, percent(15, "clear", [2, 1]));
+        }
+        assert_eq!(call.newest("fact.clear")["line"]["facts"][0]["value"], 15);
+        command(&mut call, 5_000, "line.listen_again", json!({"line_id": "them-1", "at": [10, 25]}));
+        assert_eq!(call.newest("fact.checking")["by"], "user");
+        call
+    }
+
+    fn round(call: &Call) -> u64 {
+        let rounds = call.jobs.iter().filter_map(|job| if let Job::ListenAgain(job) = job { Some(u64::from(job.round)) } else { None });
+        rounds.last().expect("a job to listen again")
+    }
+
+    /// The words, the value and the state of the fact now.
+    fn now(call: &Call) -> (String, u64, String) {
+        let line = &call.sent.last().expect("a message")["data"]["line"];
+        let fact = &line["facts"][0];
+        (line["shown"]["text"].as_str().unwrap().into(), fact["value"].as_u64().unwrap(), fact["state"].as_str().unwrap().into())
+    }
+
+    #[test]
+    fn while_a_fact_is_in_doubt_its_value_is_the_one_that_stands_in_the_text() {
+        let mut call = Call::new();
+        call.line(1_000, TEXT, json!([percent(50, "checking", [1, 2])]));
+        news(&mut call, 3_000, 1, percent(50, "checking", [1, 3]));
+        assert_eq!(now(&call), (TEXT.into(), 15, "checking".into()));
+        for message in &call.sent {
+            for fact in message["data"]["line"]["facts"].as_array().into_iter().flatten().filter(|fact| fact["state"] == "checking") {
+                assert_eq!((&fact["value"], &fact["ears"]), (&json!(15), &json!(1)), "seq {}", message["seq"]);
+            }
+        }
+        news(&mut call, 3_500, 1, percent(50, "clear", [1, 3]));
+        call.until(5_100);
+        assert_eq!(now(&call), ("I can pay fifty percent first.".into(), 50, "clear".into()));
+    }
+
+    #[test]
+    fn what_our_user_tapped_never_changes_silently() {
+        for state in ["ask", "clear"] {
+            let mut call = asked_again(true);
+            let round = round(&call);
+            news(&mut call, 7_000, round, percent(50, state, [1, 3]));
+            call.until(20_000);
+            assert_eq!(call.newest("fact.ask")["line"]["shown"]["text"], "I can pay 15% or 50%? first.", "{state}");
+            let clear = call.kinds(0).iter().filter(|kind| **kind == "fact.clear").count();
+            assert_eq!((clear, call.newest("fact.clear")["line"]["facts"][0]["value"].as_u64()), (1, Some(15)), "{state}");
+        }
+    }
+
+    #[test]
+    fn what_the_ears_said_before_may_change_and_stays_when_nobody_hears_more() {
+        let mut call = asked_again(false);
+        let round = round(&call);
+        news(&mut call, 7_000, round, percent(50, "clear", [2, 3]));
+        call.until(8_600);
+        assert_eq!(now(&call), ("I can pay fifty percent first.".into(), 50, "clear".into()));
+        for by_tap in [true, false] {
+            let mut call = asked_again(by_tap);
+            call.until(20_000);
+            assert_eq!(now(&call), (TEXT.into(), 15, "clear".into()));
+        }
+    }
+
+    #[test]
+    fn every_round_our_user_asks_for_has_a_higher_number() {
+        assert_eq!(round(&asked_again(false)), 2);
+        // A word that was no fact before.
+        let mut call = Call::new();
+        call.line(1_000, TEXT, json!([]));
+        command(&mut call, 4_000, "line.listen_again", json!({"line_id": "them-1", "at": [2, 5]}));
+        assert_eq!(round(&call), 2);
+    }
 }

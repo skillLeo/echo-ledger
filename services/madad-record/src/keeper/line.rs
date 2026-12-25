@@ -64,7 +64,14 @@ pub fn reading_of(fact: &Fact) -> Option<usize> {
 pub fn standing(line: &Line, fact: &Fact) -> Option<usize> {
     let words = at(&line.shown.text, fact.in_shown)?;
     let by_words = fact.readings.iter().position(|reading| is_same_words(words, &reading.text));
-    by_words.or(if line.shown.from == Ear::Ear1 && fact.state != State::Clear { Some(0) } else { reading_of(fact) })
+    let is_ear1s = line.shown.from == Ear::Ear1 && !line.shown.corrected && fact.state != State::Clear;
+    by_words.or(if is_ear1s { Some(0) } else { reading_of(fact) })
+}
+
+/// A fact that is not clear has the value whose words stand in the text (`k` of its readings): a value changes only together
+/// with them. Where nothing stands, because one ear lost a "not", it keeps the "not".
+pub fn as_it_stands(fact: Fact, k: Option<usize>) -> Fact {
+    k.and_then(|k| with_reading(&fact, k)).filter(is_said).unwrap_or(fact)
 }
 
 /// Arabic writes "and", "with", "for" and "the" in one piece with the next word.

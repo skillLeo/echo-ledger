@@ -19,6 +19,9 @@ const BETWEEN_MS: u64 = 105;
 pub struct Speaking {
     side: Side,
     start_ms: u64,
+    /// The `start_ms` ear 1 gives it, and where the recording was when its last words came.
+    from: u64,
+    heard_ms: u64,
     /// Its place in `lines`, from its first message on.
     line: Option<usize>,
     words: Row,
@@ -74,6 +77,9 @@ impl Keeper {
     /// More of the line that is being spoken.
     pub(super) fn words(&mut self, words: Words) {
         let side = place_of(words.side);
+        if !self.make_room(side, words.start_ms) {
+            return;
+        }
         let now = self.now.steady_ms;
         let mut speaking = match self.speaking[side].take() {
             Some(speaking) => speaking,
@@ -88,6 +94,7 @@ impl Keeper {
             return;
         }
         speaking.said = fixed.iter().chain(&moving).cloned().collect();
+        speaking.heard_ms = self.at_ms;
         speaking.words.take(&fixed, &moving, now);
         if let Some(live) = words.translation {
             let count = clean(live.fixed.clone(), 0).len();
@@ -101,12 +108,28 @@ impl Keeper {
         self.speaking[side] = Some(speaking);
     }
 
-    fn start(&self, side: Side, start_ms: u64) -> Speaking {
-        let goes_on = self.cut[place_of(side)].as_ref().filter(|cut| start_ms < cut.end_ms);
-        let start_ms = goes_on.map_or(start_ms, |cut| cut.end_ms).min(self.at_ms);
+    /// Ear 1 does lose the `end` of a line when it comes back after a break. So a later `start_ms` is a new line, and the old
+    /// one ends first, with the words it has. `false`: it is an earlier one, and that line is over.
+    fn make_room(&mut self, side: usize, start_ms: u64) -> bool {
+        let Some((from, heard_ms)) = self.speaking[side].as_ref().map(|speaking| (speaking.from, speaking.heard_ms)) else { return true };
+        if start_ms < from {
+            self.counts.late += 1;
+        }
+        if let Some(old) = self.speaking[side].take_if(|_| start_ms > from) {
+            self.end_here(old, heard_ms.min(start_ms));
+        }
+        start_ms >= from
+    }
+
+    fn start(&self, side: Side, from: u64) -> Speaking {
+        let goes_on = self.cut[place_of(side)].as_ref().filter(|cut| from < cut.end_ms);
+        // While the recording stands still, a line begins just before that place: it cannot end after it.
+        let start_ms = goes_on.map_or(from, |cut| cut.end_ms).min(self.at_ms.saturating_sub(1));
         Speaking {
             side,
             start_ms,
+            from,
+            heard_ms: self.at_ms,
             line: None,
             words: Row::default(),
             live: Row::default(),
@@ -127,7 +150,8 @@ impl Keeper {
     }
 
     fn ends(&self, for_sure: bool) -> Ends {
-        Ends { at: self.now.steady_ms + limit::CUT, end_ms: self.at_ms, for_sure }
+        // In a pause the time counts from its beginning, also for words that come a moment later.
+        Ends { at: self.passed(self.at_ms) + limit::CUT, end_ms: self.at_ms, for_sure }
     }
 
     /// Ear 1 lost its connection on this side.
@@ -233,6 +257,7 @@ impl Keeper {
             sounds: Vec::new(),
             rounds: Vec::new(),
             asked: Vec::new(),
+            picked: Vec::new(),
             waiting: Vec::new(),
             plain: None,
             trust: Trust::default(),
@@ -262,6 +287,9 @@ impl Keeper {
     /// The line is finished.
     pub(super) fn end(&mut self, mut end: End) {
         let side = place_of(end.side);
+        if !self.make_room(side, end.start_ms) {
+            return;
+        }
         let speaking = self.speaking[side].take().unwrap_or_else(|| self.start(end.side, end.start_ms));
         let all: Vec<&str> = end.text.split_whitespace().collect();
         if end.words.len() == all.len() {
@@ -316,7 +344,6 @@ impl Keeper {
             self.counts.not_stable += 1;
         }
         let end_ms = end.end_ms.min(self.at_ms).max(line.start_ms + 1);
-        self.at_ms = self.at_ms.max(end_ms);
         line.end_ms = Some(end_ms);
         line.lang = end.lang.filter(|lang| is_lang(lang)).or(speaking.lang);
         line.dialect = end.dialect.or(speaking.dialect);
@@ -416,7 +443,7 @@ impl Keeper {
         entry.phase = Phase::Gone;
         entry.work = None;
         entry.sounds = Vec::new();
-        (entry.asked, entry.waiting, entry.rounds, entry.plain) = (Vec::new(), Vec::new(), Vec::new(), None);
+        (entry.asked, entry.picked, entry.waiting, entry.rounds, entry.plain) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), None);
         entry.line.facts = Vec::new();
         entry.line.shown.text = String::new();
         entry.line.heard = None;
@@ -510,4 +537,62 @@ fn sounds_of(text: &str, words: &[HeardWord], start: u64, end: u64) -> Vec<(u32,
 /// A share between 0 and 1 with three digits behind the point.
 fn short(conf: f64) -> f64 {
     if conf.is_finite() { (conf.clamp(0.0, 1.0) * 1000.0).round() / 1000.0 } else { 0.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use crate::keeper::testing::Call;
+
+    fn words(call: &mut Call, at: u64, start: u64, fixed: &str) {
+        let fixed: Vec<&str> = fixed.split(' ').collect();
+        call.put(at, "words", json!({"side": "them", "start_ms": start, "fixed": fixed, "lang": "en"}));
+    }
+
+    fn stop(call: &mut Call, at: u64, state: &str) {
+        call.put(at, "call", json!({"state": state}));
+        call.stands = Some(at);
+    }
+
+    /// Type, `at_ms`, and of its line the id, the words, the start and the end.
+    fn lines(call: &Call, kind: &str) -> Vec<(u64, String, String, u64, u64)> {
+        let row = |message: &Value| {
+            let line = &message["data"]["line"];
+            let text = |value: &Value| value.as_str().expect("a text").to_string();
+            let number = |value: &Value| value.as_u64().expect("a number");
+            (number(&message["at_ms"]), text(&line["id"]), text(&line["shown"]["text"]), number(&line["start_ms"]), number(&line["end_ms"]))
+        };
+        call.sent.iter().filter(|message| message["type"] == kind).map(row).collect()
+    }
+
+    #[test]
+    fn a_line_that_comes_while_the_recording_stands_ends_where_it_stands() {
+        for state in ["paused", "after"] {
+            let mut call = Call::new();
+            words(&mut call, 1_800, 1_000, "One");
+            stop(&mut call, 2_000, state);
+            // The line has ended here, and ear 1 still brings the rest of it.
+            words(&mut call, 3_500, 1_000, "One two");
+            call.until(6_000);
+            let wanted = [(2_000, "them-1".into(), "One".into(), 1_000, 2_000), (2_000, "them-2".into(), "two".into(), 1_999, 2_000)];
+            assert_eq!(lines(&call, "line.final"), wanted, "{state}");
+        }
+    }
+
+    #[test]
+    fn a_later_start_ends_the_open_line_first() {
+        let mut call = Call::new();
+        words(&mut call, 1_800, 1_000, "The first line");
+        call.put(3_000, "end", json!({"side": "them", "start_ms": 2_200, "end_ms": 2_900, "text": "The second one", "lang": "en"}));
+        words(&mut call, 4_000, 3_500, "And a third");
+        // Something of a line that is over.
+        words(&mut call, 4_100, 2_200, "The second one again");
+        call.put(4_200, "end", json!({"side": "them", "start_ms": 1_000, "end_ms": 2_000, "text": "The first line", "lang": "en"}));
+        words(&mut call, 5_000, 4_800, "And a fourth");
+        let texts: Vec<(String, u64, u64)> = lines(&call, "line.final").into_iter().map(|(_, _, text, start, end)| (text, start, end)).collect();
+        let wanted = [("The first line", 1_000, 1_800), ("The second one", 2_200, 2_900), ("And a third", 3_500, 4_000)];
+        assert_eq!(texts, wanted.map(|(text, start, end)| (text.to_string(), start, end)));
+        assert_eq!(call.keeper.counts().late, 2);
+    }
 }

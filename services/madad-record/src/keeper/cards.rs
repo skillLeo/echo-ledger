@@ -45,6 +45,7 @@ struct WaitingCard {
     is_back: bool,
 }
 
+#[derive(PartialEq)]
 enum Secret {
     Number(f64),
     Words(String),
@@ -186,6 +187,28 @@ fn place_of_quote(text: &str, quote: &str) -> Option<[usize; 2]> {
     Some([from, from + units(quote)])
 }
 
+fn is_rule(proof: &Proof) -> bool {
+    matches!(proof, Proof::Rule { .. })
+}
+
+/// The deal is for both sides, so nothing in it stands on one of our user's own rules. What has no other proof is not taken.
+fn without_rules(deal: &mut Agreed) {
+    let has_none_left = |proof: &mut Vec<Proof>| {
+        let count = proof.len();
+        proof.retain(|proof| !is_rule(proof));
+        proof.is_empty() && count > 0
+    };
+    let mut is_less = false;
+    deal.items.retain_mut(|item| {
+        let goes = item.deal.take_if(|deal| has_none_left(&mut deal.proof)).is_some() | item.offer.take_if(|offer| has_none_left(&mut offer.proof)).is_some();
+        is_less |= goes;
+        !goes || item.deal.is_some() || item.offer.is_some()
+    });
+    if is_less && deal.state == AgreedState::Agreed {
+        (deal.state, deal.agreed_at) = (AgreedState::Draft, None);
+    }
+}
+
 impl Keeper {
     // ---- what may be used
 
@@ -267,12 +290,12 @@ impl Keeper {
 
     fn offer_card(&mut self, mut card: Card) {
         let now = self.now.steady_ms;
+        self.remember_secrets(&card);
         card.since_ms = None;
         if let Some(open) = self.help.card.as_mut().filter(|open| open.card.id == card.id) {
             card.since_ms = open.card.since_ms;
             if card != open.card {
                 open.card = card.clone();
-                self.remember_secrets(&card);
                 self.send("check.card", &CardIn { card: &card });
             }
             return;
@@ -342,7 +365,6 @@ impl Keeper {
             self.send("check.gone", &CardGone { card_id: &open.card.id, reason: Reason::Replaced });
         }
         card.since_ms = Some(self.at_ms);
-        self.remember_secrets(&card);
         self.send("check.card", &CardIn { card: &card });
         let help = &mut self.help;
         if !is_back {
@@ -351,8 +373,11 @@ impl Keeper {
         help.shown.insert(card.id.clone());
         let say = help.says.iter().position(|say| say.card_id.as_ref() == Some(&card.id)).map(|k| help.says.remove(k));
         help.card = Some(OpenCard { card, since: now });
-        if let Some(say) = say {
-            self.show_say(say);
+        // More of our user's rules may be known now than when the sentence came.
+        match say {
+            Some(say) if self.tells_secret(&say) => self.counts.old_text += 1,
+            Some(say) => self.show_say(say),
+            None => {}
         }
     }
 
@@ -388,7 +413,9 @@ impl Keeper {
         }
         let ground = Ground::from(&say.why);
         let has_words = say.text.is_some() || say.note.is_some();
-        let is_right = has_words && say.text.is_some() == say.lang.is_some() && self.used(ground, say.purpose == Purpose::Reply).is_some();
+        // A sentence may stand on a page, a document or a call, never on one of our user's own rules (section 6.2).
+        let is_right =
+            has_words && say.text.is_some() == say.lang.is_some() && self.used(ground, say.purpose == Purpose::Reply).is_some() && !say.sources.iter().any(is_rule);
         if !is_right || !say.sources.iter().all(|proof| self.is_proof(proof)) || !self.is_about(&made_from, &[ground]) || self.help.said.contains(&say.id) || self.tells_secret(&say) {
             self.counts.old_text += 1;
             return;
@@ -428,16 +455,27 @@ impl Keeper {
         is_there
     }
 
+    /// The limit of a rule, its text and every number in the text. An open sentence that holds one of them goes at once.
     fn remember_secrets(&mut self, card: &Card) {
         if !card.private {
             return;
         }
         let limit = card.vars.as_ref().and_then(|vars| vars.get("limit")).and_then(|limit| limit.get("value")).and_then(Value::as_f64);
-        self.help.secrets.extend(limit.map(Secret::Number));
+        let mut found: Vec<Secret> = limit.map(Secret::Number).into_iter().collect();
         for proof in card.proof.iter().flatten() {
             if let Proof::Rule { text, .. } = proof {
-                self.help.secrets.push(Secret::Words(text.clone()));
+                // Nobody says in which language our user wrote it.
+                found.extend(["en", "ar", "ur"].into_iter().flat_map(|lang| said_numbers(text, Some(lang))).map(Secret::Number));
+                found.extend((!text.trim().is_empty()).then(|| Secret::Words(text.trim().to_string())));
             }
+        }
+        for secret in found {
+            if !self.help.secrets.contains(&secret) {
+                self.help.secrets.push(secret);
+            }
+        }
+        if let Some(id) = self.help.sentence().filter(|say| self.tells_secret(say)).map(|say| say.id.clone()) {
+            self.close_say(&id, Reason::Expired);
         }
     }
 
@@ -460,10 +498,11 @@ impl Keeper {
     // ---- the deal
 
     pub(super) fn agreed(&mut self, from: FromChecks<Agreed>) {
-        let FromChecks { made_from, item: deal } = from;
+        let FromChecks { made_from, item: mut deal } = from;
         if !self.is_of_this_file(deal.file_id.as_ref()) {
             return;
         }
+        without_rules(&mut deal);
         let proofs = || deal.items.iter().flat_map(|item| item.deal.iter().flat_map(|deal| &deal.proof).chain(item.offer.iter().flat_map(|offer| &offer.proof)));
         let grounds: Vec<Ground> = proofs().filter_map(in_this_call).collect();
         if !proofs().all(|proof| self.is_proof(proof)) || !self.is_about(&made_from, &grounds) {
@@ -585,5 +624,133 @@ impl Keeper {
         if let Some(id) = self.help.sentence().filter(|say| all || say.purpose == Purpose::Reply).map(|say| say.id.clone()) {
             self.close_say(&id, reason);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use crate::keeper::testing::Call;
+
+    const RULE: &str = "Never below 4,300 riyals.";
+
+    /// A call in which the other side said two prices, both clear.
+    fn call() -> Call {
+        let mut call = Call::new();
+        for (n, start, text, value, spoken) in [(1, 1_000, "It is 5,000 riyals.", 5_000, "5,000 riyals"), (2, 3_000, "Now it is 4,000 riyals.", 4_000, "4,000 riyals")] {
+            let from = text.find(spoken).expect("the price");
+            let place = json!([from, from + spoken.len()]);
+            let reading = json!({"value": value, "unit": "SAR", "text": spoken, "ears": 2});
+            let fact = json!({"id": format!("them-{n}/f1"), "kind": "amount", "value": value, "unit": "SAR", "state": "clear", "ears": 2, "tries": 0,
+                "in_heard": place, "in_shown": place, "sound": [start, start + 900], "readings": [reading]});
+            call.line(start, text, json!([fact]));
+        }
+        assert_eq!(call.newest("line.settled")["line"]["facts"][0]["state"], "clear");
+        call
+    }
+
+    fn quote(n: u64, start: u64, text: &str) -> Value {
+        json!({"kind": "this_call", "line_id": format!("them-{n}"), "start_ms": start, "end_ms": start + 900, "said_by": "them", "quote": text, "quote_lang": "en"})
+    }
+
+    fn rule() -> Value {
+        json!({"kind": "rule", "rule_id": "u-1", "text": RULE})
+    }
+
+    /// A card about a changed price: it never waits.
+    fn price(call: &mut Call, at: u64) {
+        let vars = json!({"agreed": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "now": {"kind": "amount", "value": 4_000, "unit": "SAR"}});
+        let card = json!({"id": "card-1", "check": 1, "level": "amber", "title_key": "check.price_changed", "vars": vars,
+            "proof": [quote(1, 1_000, "It is 5,000 riyals.")], "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+        call.put(at, "card", json!({"made_from": [], "item": card}));
+    }
+
+    /// A card about our user's lowest price: it waits while the other one is open. `limit`: as a number, not only in the text.
+    fn private(call: &mut Call, at: u64, limit: bool) {
+        let mut vars = json!({"op": "at_least", "now": {"kind": "amount", "value": 4_000, "unit": "SAR"}});
+        if limit {
+            vars["limit"] = json!({"kind": "amount", "value": 4_300, "unit": "SAR"});
+        }
+        let card = json!({"id": "card-2", "check": 6, "level": "amber", "title_key": "check.your_rule", "vars": vars, "proof": [rule()],
+            "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+        call.put(at, "card", json!({"made_from": [], "item": card}));
+    }
+
+    fn say(call: &mut Call, at: u64, id: &str, more: Value) {
+        let mut say = json!({"id": id, "purpose": "reply", "lang": "en", "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+        say.as_object_mut().expect("an object").extend(more.as_object().expect("an object").clone());
+        call.put(at, "say", json!({"made_from": [], "item": say}));
+    }
+
+    #[test]
+    fn a_sentence_that_waits_with_its_card_never_tells_the_rule() {
+        for limit in [true, false] {
+            let mut call = call();
+            price(&mut call, 6_000);
+            private(&mut call, 6_100, limit);
+            say(&mut call, 6_200, "say-1", json!({"text": "I cannot go below 4,300 riyals.", "card_id": "card-2"}));
+            call.until(40_000);
+            assert_eq!(call.newest("check.card")["card"]["id"], "card-2", "the private card came at last");
+            assert!(!call.kinds(0).contains(&"say.text"), "limit {limit}");
+            assert_eq!(call.keeper.counts().old_text, 1);
+        }
+    }
+
+    #[test]
+    fn a_number_from_the_rule_may_be_said_when_it_was_said_in_the_call() {
+        let mut call = call();
+        private(&mut call, 6_000, true);
+        say(&mut call, 6_200, "say-1", json!({"text": "You said 4,000 riyals.", "card_id": "card-2"}));
+        assert_eq!(call.newest("say.text")["id"], "say-1");
+    }
+
+    #[test]
+    fn an_open_sentence_goes_when_it_turns_out_to_tell_a_rule() {
+        let mut call = call();
+        say(&mut call, 6_000, "say-1", json!({"text": "Can we do 4,300 riyals?"}));
+        assert_eq!(call.newest("say.text")["id"], "say-1");
+        price(&mut call, 6_100);
+        let before = call.sent.len();
+        private(&mut call, 6_200, false);
+        assert_eq!(call.kinds(before), ["say.gone"]);
+        assert_eq!(*call.newest("say.gone"), json!({"id": "say-1", "reason": "expired"}));
+    }
+
+    #[test]
+    fn a_waiting_sentence_goes_when_another_card_brings_the_rule() {
+        let mut call = call();
+        price(&mut call, 6_000);
+        let card = json!({"id": "card-3", "check": 3, "level": "amber", "title_key": "check.extra_work", "proof": [quote(1, 1_000, "It is 5,000 riyals.")],
+            "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+        call.put(6_050, "card", json!({"made_from": [], "item": card}));
+        say(&mut call, 6_100, "say-1", json!({"text": "Can we do 4,300 riyals?", "card_id": "card-3"}));
+        private(&mut call, 6_200, false);
+        call.until(60_000);
+        assert!(!call.kinds(0).contains(&"say.text"));
+    }
+
+    #[test]
+    fn no_sentence_and_no_deal_stands_on_a_rule() {
+        let mut call = call();
+        say(&mut call, 6_000, "say-1", json!({"text": "That is too low.", "sources": [rule()]}));
+        assert!(!call.kinds(0).contains(&"say.text"));
+
+        let value = json!({"kind": "amount", "value": 4_000, "unit": "SAR"});
+        let offer = |proof: Value| json!({"value": value, "by": "them", "state": "proposed", "proof": proof});
+        let topic = |k: u64| json!({"id": format!("t-{k}"), "names": {"en": "Point", "ar": "نقطة", "ur": "نکتہ"}});
+        let items = json!([
+            {"id": "ag-1", "version": 1, "topic": topic(1), "offer": offer(json!([rule(), quote(2, 3_000, "Now it is 4,000 riyals.")]))},
+            {"id": "ag-2", "version": 1, "topic": topic(2), "offer": offer(json!([rule()]))},
+            {"id": "ag-3", "version": 1, "topic": topic(3), "deal": {"value": value, "proof": [rule()]}, "offer": offer(json!([quote(2, 3_000, "Now it is 4,000 riyals.")]))},
+            {"id": "ag-4", "version": 0, "topic": topic(4)},
+        ]);
+        call.put(6_100, "agreed", json!({"made_from": [], "item": {"state": "draft", "items": items}}));
+        let deal = call.newest("agreed.changed");
+        let ids: Vec<&str> = deal["items"].as_array().expect("items").iter().filter_map(|item| item["id"].as_str()).collect();
+        assert_eq!(ids, ["ag-1", "ag-3", "ag-4"], "a point with nothing but a rule behind it is not taken");
+        assert!(deal["items"][1].get("deal").is_none());
+        let all = call.sent.iter().map(Value::to_string).chain(call.web.iter().cloned());
+        assert!(all.into_iter().all(|message| !message.contains(RULE)));
     }
 }
