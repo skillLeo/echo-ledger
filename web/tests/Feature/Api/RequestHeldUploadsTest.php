@@ -119,6 +119,16 @@ it('keeps sound on its upload: no recording until the send is sent', function ()
         ->and(CaptureSession::acrossPeople()->count())->toBe(0)->and(Recording::query()->count())->toBe(0);
 });
 
+it('takes a sound file and a picture whose bytes happen to hold the mark of a disk\'s boot sector', function () {
+    $webp = 'RIFF'.pack('V', 3992).'WEBPVP8 '.str_repeat("\x9D", 3984);
+    foreach (['Ali.wav' => heldWav(), 'screen.webp' => $webp] as $name => $bytes) {
+        heldSend($this, substr_replace($bytes, "\x55\xAA", 510, 2), $name)->assertOk()->assertJsonPath('status', 'ready');
+    }
+
+    expect(RequestUpload::query()->orderBy('id')->pluck('kind')->sort()->values()->all())->toBe(['file', 'recording'])
+        ->and(RequestUpload::query()->where('kind', 'file')->sole()->mime)->toBe('image/webp');
+});
+
 it('reads a voice note\'s length itself and keeps it within the link\'s minutes and 5 seconds', function () {
     heldFfmpeg('size=N/A time=00:02:04.50 bitrate=N/A speed=900x', $calls = new ArrayObject);
     heldSend($this, heldWav(), 'note.wav', ['part' => 'voice_note'])->assertOk();
