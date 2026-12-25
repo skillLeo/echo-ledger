@@ -52,7 +52,7 @@ class CreateClient extends CreateRecord
             return $place();
         } catch (ApiError $e) {
             // In the console's language (the API's own words stay English).
-            throw ValidationException::withMessages([$e->apiCode() === 'validation_failed' ? 'data.name' : 'data.parent_id' => __($e->getMessage())]);
+            throw ValidationException::withMessages([$e->apiCode() === 'validation_failed' ? 'data.name' : 'data.parent_id' => $e->said()]);
         }
     }
 

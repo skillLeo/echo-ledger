@@ -70,6 +70,25 @@ it('offers the changed words of an edit as a rule for the client, and nothing fo
     $this->patchJson("/api/transcripts/{$other->id}", ['edits' => [['index' => 0, 'text' => 'Laravel']]])->assertOk()->assertJsonPath('learn', []);
 });
 
+it('never offers a corrected number, date or time as a rule, and refuses one an installed app still sends', function () {
+    foreach ([['The price is 4,000 dirhams.', 'The price is 5,000 dirhams.'], ['Come at 3', 'Come at 4'], ['Come at 3 pm', 'Come at 3 am'], ['We met on Friday', 'We met on Monday'],
+        ['چار ہزار درہم', 'پانچ ہزار درہم'], ['دفع أربعة آلاف', 'دفع خمسة آلاف'], ['a deposit of four rooms', 'a deposit of for rooms']] as [$before, $after]) {
+        expect(TranscriptEditor::learnable([0 => $before], [0 => $after]))->toBe([]);
+    }
+    // The number of a name may stay, and a name beside one is still learned.
+    expect(TranscriptEditor::learnable([0 => 'the covid 19 test'], [0 => 'the COVID-19 test']))->toBe([['from' => 'covid 19', 'to' => 'COVID-19']])
+        ->and(TranscriptEditor::learnable([0 => 'Akmi pays 4,000'], [0 => 'Acme pays 4,000']))->toBe([['from' => 'Akmi', 'to' => 'Acme']]);
+
+    $this->client->update(['replacements' => [['from' => '7 eleven', 'to' => '7-Eleven'], ['from' => 'ten', 'to' => '10']]]);
+    foreach ([['4,000', '5,000'], ['چار', 'پانچ'], ['May', 'March']] as [$from, $to]) {
+        $this->postJson('/api/vocabulary/replacements', ['from' => $from, 'to' => $to, 'client_id' => $this->client->id])->assertUnprocessable()
+            ->assertJsonPath('code', 'number_rule')->assertJsonPath('message', 'A number, a date or a time is right in that line only, so it cannot be a rule.');
+    }
+    // Rules the project already has stay, whatever they are about, also when another one is added.
+    $this->postJson('/api/vocabulary/replacements', ['from' => 'akmi', 'to' => 'Acme', 'client_id' => $this->client->id])->assertCreated();
+    expect(array_column($this->client->fresh()->replacements, 'to'))->toBe(['Acme', '7-Eleven', '10']);
+});
+
 it('names the far side of a call after the person who called, but not after a meeting title', function () {
     $session = CaptureSession::factory()->create(['user_id' => $this->device->user_id, 'device_id' => $this->device->id]);
     app(CallerMatcher::class)->apply($session, ['name' => 'Omar Khan', 'source' => 'whatsapp_notification']);

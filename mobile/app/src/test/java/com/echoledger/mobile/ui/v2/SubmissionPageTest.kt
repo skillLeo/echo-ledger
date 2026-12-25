@@ -38,10 +38,10 @@ import org.robolectric.Shadows.shadowOf
  * recording, a part to Trash with Undo, Move, Delete and Share as ZIP; a page that could not load says so with Retry.
  */
 class SubmissionPageTest : ScreenTest() {
-    private fun submission(removed: String? = null) = """{"data":{"id":"sub1","request_link_id":"r1",
+    private fun submission(removed: String? = null, message: Boolean = true) = """{"data":{"id":"sub1","request_link_id":"r1",
         "request_link_title":"Send me your files","client_id":null,
         "sender":{"name":"Ahmed","email":"ahmed@example.com"},
-        "message_html":"<p>Here are the <strong>invoices</strong>.</p>","message_text":"Here are the invoices.",
+        ${if (message) MESSAGE else NO_MESSAGE},
         "message_chars":22,"counts":{"voice_notes":1,"recordings":0,"screenshots":0,"files":1},
         "parts":[{"id":"p0","kind":"message","name":"Message from Ahmed.txt"},
           {"id":"p1","kind":"voice_note","name":"Voice note 1","size_bytes":81234,"session_id":"s9"},
@@ -51,11 +51,11 @@ class SubmissionPageTest : ScreenTest() {
     private val opened = mutableListOf<String>()
     private var backs = 0
 
-    private fun open(loads: Boolean = true) {
+    private fun open(loads: Boolean = true, message: Boolean = true) {
         runBlocking { app.pairLocally(server) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         if (loads) {
-            server.on("GET", "/api/request-submissions/sub1", FakeServer.json(200, submission()))
+            server.on("GET", "/api/request-submissions/sub1", FakeServer.json(200, submission(message = message)))
         } else {
             server.on("GET", "/api/request-submissions/sub1", FakeServer.json(500, """{"message":"Server error"}"""))
         }
@@ -112,6 +112,16 @@ class SubmissionPageTest : ScreenTest() {
         pumpUntil("the toast") { has("Message copied") }
         val clip = app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
         assertEquals("Here are the invoices.", clip)
+    }
+
+    /** Only files were sent, or the message is gone: the server sends null for both texts. */
+    @Test
+    fun aSendWithoutAMessageShowsItsPartsAndNothingToCopy() {
+        open(message = false)
+        assertTrue(has("Ahmed"))
+        assertTrue(has("No message"))
+        assertTrue(has("Voice note 1"))
+        assertFalse(has("Copy message"))
     }
 
     @Test
@@ -181,5 +191,11 @@ class SubmissionPageTest : ScreenTest() {
         server.on("GET", "/api/request-submissions/sub1", FakeServer.json(200, submission()))
         tap("Retry")
         pumpUntil("loaded") { has("receipt.pdf") }
+    }
+
+    private companion object {
+        const val MESSAGE =
+            """"message_html":"<p>Here are the <strong>invoices</strong>.</p>","message_text":"Here are the invoices.""""
+        const val NO_MESSAGE = """"message_html":null,"message_text":null"""
     }
 }

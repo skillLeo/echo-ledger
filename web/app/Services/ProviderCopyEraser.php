@@ -9,6 +9,7 @@ use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\ProviderDeletion;
 use App\Models\Transcript;
+use App\Services\Deletions\Silence;
 use App\Stt\Exceptions\SttException;
 use App\Stt\SttManager;
 use Illuminate\Database\Eloquent\Collection;
@@ -59,6 +60,12 @@ final class ProviderCopyEraser
         if ($provider === null || $jobId === null || $jobId === '') {
             return true;
         }
+        if (Silence::on()) {
+            // A restored copy is being brought up to date: the provider is asked once the site is open again.
+            $this->schedule($provider, $jobId, $transcript->provider_transcript_id);
+
+            return false;
+        }
 
         try {
             $this->stt->driver($provider)->deleteRemote($transcript);
@@ -80,10 +87,21 @@ final class ProviderCopyEraser
         if (! $this->erase($transcript)) {
             return false;
         }
-        Transcript::query()->whereKey($transcript->getKey())->where('provider', $transcript->provider)->where('provider_job_id', $transcript->provider_job_id)
-            ->update(['provider_deleted_at' => now()]);
+        $this->mark($transcript);
 
         return true;
+    }
+
+    /** The company said that the job failed and named no copy: there is none to ask for. */
+    public function nothingKept(Transcript $transcript): void
+    {
+        $this->mark($transcript);
+    }
+
+    private function mark(Transcript $transcript): void
+    {
+        Transcript::query()->whereKey($transcript->getKey())->where('provider', $transcript->provider)->where('provider_job_id', $transcript->provider_job_id)
+            ->update(['provider_deleted_at' => now()]);
     }
 
     /**

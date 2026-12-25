@@ -57,7 +57,7 @@
                 <p class="el-caption" role="status" style="margin-top: var(--space-2)">{{ __('Making the brief. This updates by itself.') }}</p>
             @else
                 @if ($brief->status === 'failed')
-                    <div class="el-banner el-banner-danger" style="margin-bottom: var(--space-3)">@svg('heroicon-o-exclamation-circle', ['aria-hidden' => 'true'])<span class="el-banner-body">{{ $brief->errorForPeople() ?? __('The brief could not be made.') }}</span></div>
+                    <div class="el-banner el-banner-danger" style="margin-bottom: var(--space-3)">@svg('heroicon-o-exclamation-circle', ['aria-hidden' => 'true'])<span class="el-banner-body">{{ \App\Support\ProviderText::said($brief->error) ?? __('The brief could not be made.') }}</span></div>
                 @endif
                 @if ($briefEmpty)
                     <p class="el-muted" style="font-size: 14px">{{ __('No brief yet. Add documents or instructions on Files, or it is written from the call notes.') }}</p>
@@ -143,7 +143,7 @@
                     @if ($note->status === 'pending')
                         <span class="el-status el-status-brand el-status-spin">@svg('heroicon-o-arrow-path', ['aria-hidden' => 'true']) {{ __('Writing the notes') }}</span>
                     @elseif ($note->status !== 'ready')
-                        <p class="el-caption">{{ $note->errorForPeople() ?? __('No notes for this call.') }}</p>
+                        <p class="el-caption">{{ \App\Support\ProviderText::said($note->error) ?? __('No notes for this call.') }}</p>
                     @else
                         <div class="el-notes">
                             @foreach ($note->toApi()['sections'] as $section)

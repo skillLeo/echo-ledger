@@ -19,6 +19,7 @@ use App\Models\Workspace;
 use App\Services\Accounts\AccountDeletion;
 use App\Services\Accounts\AccountSessions;
 use App\Services\AuditLog;
+use App\Services\Deletions\RestoredAccounts;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Trials;
 use App\Services\Entitlements\UpgradeRequests;
@@ -42,6 +43,7 @@ final class Customers
         private readonly Entitlements $entitlements,
         private readonly SettingsRepository $settings,
         private readonly AuditLog $audit,
+        private readonly RestoredAccounts $restored,
     ) {}
 
     /** The workspace a person's plan is read from: the one they own (their personal one first), else their current one. */
@@ -207,13 +209,23 @@ final class Customers
         return UpgradeRequests::staffWarning($this->homeWorkspaceId($user));
     }
 
-    public function suspend(User $user, bool $on, ?string $reason, User $staff): void
+    /**
+     * Suspends the account, or lifts that. Returns null, or why it stays closed: one that came back from a backup with an
+     * old email address or two-step sign-in is not opened here (RestoredAccounts).
+     */
+    public function suspend(User $user, bool $on, ?string $reason, User $staff): ?string
     {
         if ($user->is_super_admin) {
-            return;
+            return null;
         }
-        $user->forceFill(['suspended_at' => $on ? ($user->suspended_at ?? now()) : null, 'suspended_reason' => $on && filled($reason) ? Str::limit(trim((string) $reason), 500, '') : null])->save();
+        $reason = filled($reason) ? Str::limit(trim((string) $reason), 500, '') : null;
+        if ($this->restored->isClosed($user) && (! $on || $reason === $user->suspended_reason)) {
+            return RestoredAccounts::notice($user);
+        }
+        $this->restored->suspend($user, $on ? ($this->restored->suspendedSince($user) ?? now()) : null, $reason);
         $this->audit->record($on ? 'account_suspended' : 'account_unsuspended', $staff->id, $user, ($on ? 'Suspended ' : 'Suspension lifted for ').Str::limit($user->email, 120, ''));
+
+        return null;
     }
 
     public function addNote(User $user, User $staff, string $body): AdminNote

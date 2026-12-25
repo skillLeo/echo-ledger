@@ -372,7 +372,7 @@ final class EmailChange
             // The model marks a new password as one the owner knows; this one nobody knows, whatever the account had.
             $fresh->forceFill(['has_password' => false])->saveQuietly();
             $fresh->markEmailAsVerified();
-            Passkey::query()->where('user_id', $fresh->id)->delete();
+            Passkey::query()->where('user_id', $fresh->id)->get()->each(static fn (Passkey $passkey) => $passkey->delete());
 
             return [$fresh, $window, $was];
         });

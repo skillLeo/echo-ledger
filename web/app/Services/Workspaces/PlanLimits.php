@@ -287,6 +287,15 @@ final class PlanLimits
         return intdiv(max(0, $bytes) * 1000, $bytesPerSecond);
     }
 
+    /**
+     * How long [$recording] counts when an engine gets its file as it is (a driver without ffmpeg): what the device
+     * declared, at least what its size plays (shortestMs), at most a day.
+     */
+    public static function fileMs(?Recording $recording): int
+    {
+        return $recording === null ? 0 : min(self::LONGEST_RECORDING_MS, max((int) $recording->duration_ms, self::shortestMs($recording)));
+    }
+
     /** `403 budget_exceeded`: the code devices already handle for the monthly limit, so older builds behave. */
     public function assertMinutes(int $workspaceId, ?int $userId = null): void
     {
@@ -313,16 +322,22 @@ final class PlanLimits
     {
         $limit = $this->limit($workspaceId, 'devices', $userId);
         if ($limit !== null && $this->devicesUsed($workspaceId, $userId) >= $limit) {
-            throw new ApiError(403, 'device_limit_reached', $userId !== null ? self::devicesMessage((int) $limit) : self::DEVICES_MESSAGE, ['limit' => 'devices']);
+            throw new ApiError(403, 'device_limit_reached', $userId !== null ? self::devicesSentence((int) $limit) : self::DEVICES_MESSAGE, ['limit' => 'devices'], values: ['count' => (int) $limit]);
         }
     }
 
-    /** "Your plan signs in 2 devices": what the apps and the console say at the device limit (since v1.6). */
+    /** "Your plan signs in 2 devices": what the apps say at the device limit (since v1.6), in English. */
     public static function devicesMessage(int $limit): string
+    {
+        return ApiError::fill(self::devicesSentence($limit), ['count' => $limit]);
+    }
+
+    /** The same with the number as `:count`, as its Urdu is found. */
+    private static function devicesSentence(int $limit): string
     {
         return $limit === 1
             ? 'Your plan signs in 1 device. Sign out the other one (Account → Devices), or upgrade.'
-            : "Your plan signs in {$limit} devices. Sign one out (Account → Devices), or upgrade.";
+            : 'Your plan signs in :count devices. Sign one out (Account → Devices), or upgrade.';
     }
 
     /** Recordings a day (since v1.6): one more new recording of the person. Old apps get storage_limit_reached. */
@@ -340,7 +355,7 @@ final class PlanLimits
     {
         $limit = $this->limit($workspaceId, 'max_file_minutes', $userId);
         if ($limit !== null && $durationMs !== null && $durationMs > (int) $limit * 60000) {
-            throw new ApiError(403, 'storage_limit_reached', "This recording is longer than your plan allows ({$limit} minutes). It stays on your device; upgrade to send it.", ['limit' => 'max_file_minutes']);
+            throw new ApiError(403, 'storage_limit_reached', 'This recording is longer than your plan allows (:minutes minutes). It stays on your device; upgrade to send it.', ['limit' => 'max_file_minutes'], values: ['minutes' => (int) $limit]);
         }
     }
 

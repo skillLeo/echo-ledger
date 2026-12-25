@@ -9,6 +9,7 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\Notice as Notification;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientFile;
 use App\Models\SentItem;
 use App\Models\ShareLink;
 use App\Models\User;
@@ -106,7 +107,7 @@ final class SharingActions
                         'view' => is_string($data['view'] ?? null) ? $data['view'] : null,
                     ], self::author());
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -139,7 +140,7 @@ final class SharingActions
                 try {
                     $sent = app(Teammates::class)->send($user, $target(), array_values((array) $data['to']), $data['note'] ?? null);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -203,7 +204,7 @@ final class SharingActions
                         return $record;
                     });
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
                     $action->halt();
 
                     return;
@@ -241,7 +242,7 @@ final class SharingActions
                         return $record;
                     });
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
                     $action->halt();
 
                     return;
@@ -250,6 +251,13 @@ final class SharingActions
                 Notification::make()->title($parent === null ? __('Moved to the top level') : __('Moved into “:name”', ['name' => e($parent->name)]))
                     ->url($parent === null ? ClientResource::getUrl('index') : ClientResource::getUrl('view', ['record' => $parent]))->success()->send();
             });
+    }
+
+    /** What a delete dialog of [$project] adds while a file in it came with a request message; else nothing. */
+    public static function sentStays(?Client $project): string
+    {
+        return $project !== null && ClientFile::query()->where('client_id', $project->id)->whereNotNull('request_submission_id')->exists()
+            ? ' '.__('What came with request messages stays in Submissions.') : '';
     }
 
     /** Delete a project: its recordings go to the Inbox, its subfolders up a level. Owners only. */
@@ -262,9 +270,9 @@ final class SharingActions
             ->requiresConfirmation()
             ->modalHeading(fn (Client $record): string => __('Delete “:name”?', ['name' => $record->name]))
             // Since the new Library nothing is called the Inbox (docs/PLAN_NAV_3_LEVELS.md section 0): the recordings keep no project.
-            ->modalDescription(ConsoleV2::library()
+            ->modalDescription(fn (Client $record): string => (ConsoleV2::library()
                 ? __('Its recordings are not deleted: they stay in All recordings, with no project. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.')
-                : __('Its recordings are not deleted: they go to the Inbox. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.'))
+                : __('Its recordings are not deleted: they go to the Inbox. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.')).self::sentStays($record))
             ->modalSubmitActionLabel(__('Delete project'))
             ->visible(fn (Client $record): bool => ($user = auth()->user()) instanceof User && app(ProjectTree::class)->canDelete($user, $record))
             ->action(function (Client $record) use ($after): void {
@@ -272,7 +280,7 @@ final class SharingActions
                 try {
                     $moved = app(ProjectTree::class)->delete($record, $user instanceof User ? $user : null);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }

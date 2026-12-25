@@ -6,8 +6,7 @@ namespace App\Filament\Concerns;
 
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Support\ConsoleV2;
-use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\Refusal;
 use App\Models\CaptureSession;
 use App\Services\LibraryOrganiser;
 use App\Services\Views\TranscriptViews;
@@ -55,7 +54,7 @@ trait LibraryRowActions
         try {
             app(TranscriptViews::class)->request($final);
         } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }

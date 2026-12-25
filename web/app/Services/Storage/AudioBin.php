@@ -7,6 +7,7 @@ namespace App\Services\Storage;
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
 use App\Models\Recording;
+use App\Services\Deletions\DeletionList;
 use App\Services\ProviderCopyEraser;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -80,6 +81,7 @@ final class AudioBin
             return;
         }
         $session->recordings()->get()->each(fn (Recording $r) => $r->delete());
+        DeletionList::note('audio', $session);
     }
 
     /** The hourly run: audio whose Trash hours are over is erased. Returns how many recordings. */

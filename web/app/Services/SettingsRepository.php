@@ -10,11 +10,13 @@ use App\Models\Device;
 use App\Models\Setting;
 use App\Models\User;
 use App\Rules\CertificatePin;
+use App\Services\Deletions\RestoredCopy;
+use App\Services\Usage\GeminiPrices;
 use App\Stt\Drivers\GeminiDriver;
 use App\Stt\GroqPacer;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageRouter;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -186,14 +188,17 @@ final class SettingsRepository
             // real-time price.
             'soniox' => ['live_captions' => 0.12, 'dictation' => 0.12, 'final_transcript' => 0.10, 'voice_note' => 0.10, 'game_translate' => 0.18, 'watch_translate' => 0.18],
             'groq' => ['final_transcript' => 0.111, 'voice_note' => 0.111],
-            // Since v1.5: the audio input of Gemini 3.1 Pro (32 tokens a second at US$2 per million); the answer's
-            // tokens come on top and are not in this price.
+            // Since v1.5: the audio input of Gemini 3.1 Pro. While this is not changed, each Gemini model is counted at
+            // Google's own price for its tokens and the day (App\Services\Usage\GeminiPrices).
             'gemini' => ['final_transcript' => 0.23, 'voice_note' => 0.23],
         ],
     ];
 
     /** @var array<string, mixed>|null */
     private ?array $cache = null;
+
+    /** Whether the database is a restored backup whose deletions wait to be applied; read with the settings. */
+    private bool $restored = false;
 
     public function get(string $key, mixed $default = null): mixed
     {
@@ -210,8 +215,10 @@ final class SettingsRepository
         }
 
         $stored = [];
+        $this->restored = false;
         try {
-            if (Schema::hasTable('settings')) {
+            [$settings, $this->restored] = self::tables();
+            if ($settings) {
                 $stored = Setting::query()->pluck('value', 'key')->all();
             }
         } catch (Throwable) {
@@ -219,6 +226,31 @@ final class SettingsRepository
         }
 
         return $this->cache = array_merge(self::DEFAULTS, $stored);
+    }
+
+    /**
+     * Whether this database came out of a backup and its deletions were not applied yet (Deletions\RestoredCopy): the
+     * site is closed then (Deletions\ClosedAfterRestore). Every request asks before anything else, so the answer comes
+     * with the settings and costs no query of its own.
+     */
+    public function restoredCopy(): bool
+    {
+        $this->all();
+
+        return $this->restored;
+    }
+
+    /** @return array{0: bool, 1: bool} whether the settings' table and the mark of a restored copy are there, in one query */
+    private static function tables(): array
+    {
+        $database = DB::connection();
+        $named = $database->getDriverName() === 'sqlite' ? "sqlite_master where type = 'table' and name = ?"
+            : 'information_schema.tables where table_schema = database() and table_name = ?';
+        $prefix = $database->getTablePrefix();
+        $found = $database->selectOne("select (select count(*) from {$named}) as settings, (select count(*) from {$named}) as restored",
+            [$prefix.(new Setting)->getTable(), $prefix.RestoredCopy::TABLE]);
+
+        return [(int) $found->settings > 0, (int) $found->restored > 0];
     }
 
     public function set(string $key, mixed $value): void
@@ -421,10 +453,33 @@ final class SettingsRepository
     }
 
     /**
-     * US$ per audio hour per channel for a provider and use case, from the console price table. A stored value that
-     * is not a number, or is negative, falls back to the default; a pair the default table does not list costs 0.
+     * US$ per audio hour per channel for a provider and use case: the price table's (enteredPrice), and for Gemini, while
+     * its price there is the default, what an hour costs today on the model in use (GeminiPrices).
      */
     public function priceFor(SttProviderKey $provider, SttUseCase $useCase): float
+    {
+        $entered = $this->enteredPrice($provider, $useCase);
+
+        return $provider === SttProviderKey::Gemini && GeminiPrices::follows($entered)
+            ? GeminiPrices::hour(GeminiDriver::modelOr($this->get('gemini.model', GeminiDriver::DEFAULT_MODEL)))
+            : $entered;
+    }
+
+    /**
+     * The price that puts the engines for a clip in order, the cheapest first: the price table's. Not priceFor(), by which
+     * Gemini costs more than ElevenLabs: ElevenLabs may train on what it hears until that is switched off in its account,
+     * and nothing here says that it is. Until then it hears no more clips than it did.
+     */
+    public function orderPrice(SttProviderKey $provider, SttUseCase $useCase): float
+    {
+        return $this->enteredPrice($provider, $useCase);
+    }
+
+    /**
+     * US$ per audio hour per channel as the console price table holds it. A stored value that is not a number, or is
+     * negative, falls back to the default; a pair the default table does not list costs 0.
+     */
+    public function enteredPrice(SttProviderKey $provider, SttUseCase $useCase): float
     {
         $stored = $this->get('budget.prices');
         $value = is_array($stored) && is_array($stored[$provider->value] ?? null) ? ($stored[$provider->value][$useCase->value] ?? null) : null;

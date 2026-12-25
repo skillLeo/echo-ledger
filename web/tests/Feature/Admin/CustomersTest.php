@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Admin\Pages\Plans;
 use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Admin\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
@@ -16,6 +17,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AuditLog;
+use App\Services\Deletions\RestoredAccounts;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Staff\Customers;
 use Filament\Actions\Testing\TestAction;
@@ -197,6 +199,25 @@ it('runs the support actions: confirmation email, two-step reset, sign out every
     foreach (['verification_resent', 'mfa_reset_by_staff', 'signed_out_by_staff', 'account_deletion_by_staff'] as $event) {
         expect(AuditEvent::query()->where('event', $event)->where('subject_id', (string) $ana->id)->exists())->toBeTrue($event);
     }
+});
+
+it('does not open an account that a restored backup left closed, from any of its three places, and says who does', function () {
+    staffOnAdmin();
+    $ana = Fx::user();
+    app(RestoredAccounts::class)->close($ana, RestoredAccounts::EMAIL, now()->getTimestamp());
+    $says = 'echoledger:confirm-account '.$ana->id;
+
+    Livewire::test(ViewCustomer::class, ['record' => $ana->id])->mountAction('suspend')->assertMountedActionModalSee($says)->callMountedAction()->assertNotified('This account stays closed');
+    Livewire::test(ListCustomers::class)->callTableBulkAction('restore', [$ana])->assertNotified("Account number {$ana->id} stays closed")
+        ->callTableBulkAction('restore', [$ana])->assertNotNotified('Restored')
+        ->callTableBulkAction('restore', [$ana, Fx::user(['suspended_at' => now()])])->assertNotified('Restored');
+    Livewire::test(Plans::class)->callTableAction('suspend', data: ['user_id' => $ana->id, 'suspended' => false])->assertNotified('This account stays closed');
+    expect($ana->fresh()->isSuspended())->toBeTrue()->and($ana->fresh()->suspended_reason)->toContain($says);
+
+    // A reason of their own to keep it suspended is kept for when it is confirmed.
+    Livewire::test(Plans::class)->callTableAction('suspend', data: ['user_id' => $ana->id, 'suspended' => true, 'reason' => 'chargeback']);
+    expect($ana->fresh()->suspended_reason)->toStartWith('Suspended by staff (chargeback). ')->toContain($says)
+        ->and(app(RestoredAccounts::class)->suspendedSince($ana->fresh()))->not->toBeNull();
 });
 
 it('never suspends, resets or deletes staff from a customer page', function () {

@@ -11,6 +11,7 @@ use App\Models\LabelList;
 use App\Models\LabelListUndo;
 use App\Models\User;
 use App\Services\AuditLog;
+use App\Services\Deletions\DeletionList;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
 use App\Services\LibraryOrganiser;
@@ -326,9 +327,9 @@ final class LabelLists
                 foreach ($carriers as $l) {
                     $spelt[(string) $l->label][] = (string) $l->capture_session_id;
                 }
-                LabelListUndo::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('label_key', $list->label_key)->delete();
-                LabelListUndo::query()->create(['workspace_id' => $workspaceId, 'user_id' => $userId, 'label_key' => $list->label_key, 'name' => $list->name,
-                    'color' => $list->color, 'icon' => $list->icon, 'position' => $list->position, 'labels' => $spelt, 'restore_until' => $until]);
+                LabelListUndo::query()->where(fn ($q) => $q->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('label_key', $list->label_key))->orWhere('id', $list->id)->delete();
+                (new LabelListUndo)->forceFill(['id' => $list->id, 'created_at' => $list->created_at, 'workspace_id' => $workspaceId, 'user_id' => $userId, 'label_key' => $list->label_key,
+                    'name' => $list->name, 'color' => $list->color, 'icon' => $list->icon, 'position' => $list->position, 'labels' => $spelt, 'restore_until' => $until])->save();
             }
             $list->delete();
             // The row keeps no gaps.
@@ -378,8 +379,12 @@ final class LabelLists
                 }
                 $position = min($undo->position, $have->count());
                 LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('position', '>=', $position)->increment('position');
-                $list = LabelList::query()->create(['workspace_id' => $workspaceId, 'user_id' => $userId, 'label_key' => $undo->label_key, 'name' => $undo->name,
+                // The same list again, by its number and the time it was made: a restored backup keeps it too.
+                $same = LabelList::query()->whereKey($undo->id)->exists() ? [] : ['id' => $undo->id, 'created_at' => $undo->created_at];
+                $list = (new LabelList)->forceFill([...$same, 'workspace_id' => $workspaceId, 'user_id' => $userId, 'label_key' => $undo->label_key, 'name' => $undo->name,
                     'color' => $undo->color, 'icon' => $undo->icon, 'position' => $position]);
+                $list->save();
+                DeletionList::note('label_list', $list, back: true);
                 $changed = $this->relabel($workspaceId, $userId, $undo->label_key, $undo->labels);
                 $undo->delete();
                 $this->renumber($workspaceId, $userId);
@@ -614,10 +619,10 @@ final class LabelLists
             if ($max === self::MAX_NAME_V2) {
                 throw self::tooLong('name');
             }
-            throw new ApiError(422, 'validation_failed', 'The name is at most '.$max.' characters.', ['errors' => ['name' => ['The name is at most '.$max.' characters.']]]);
+            throw new ApiError(422, 'validation_failed', 'The name is at most :max characters.', ['errors' => ['name' => ['The name is at most '.$max.' characters.']]], values: ['max' => $max]);
         }
         if (self::reserved(self::key($raw))) {
-            throw new ApiError(422, 'name_reserved', "{$raw} is one of the fixed lists. Choose another name.", ['errors' => ['name' => ["{$raw} is one of the fixed lists."]]]);
+            throw new ApiError(422, 'name_reserved', ':name is one of the fixed lists. Choose another name.', ['errors' => ['name' => ["{$raw} is one of the fixed lists."]]], values: ['name' => $raw]);
         }
         $other = LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('label_key', self::key($raw))
             ->when($self !== null, fn ($q) => $q->whereKeyNot($self->id))->first();
@@ -630,21 +635,19 @@ final class LabelLists
 
     private static function exists(string $name): ApiError
     {
-        return new ApiError(409, 'list_exists', "You already have a list called {$name}.", ['name' => $name]);
+        return new ApiError(409, 'list_exists', 'You already have a list called :name.', ['name' => $name], values: ['name' => $name]);
     }
 
     /** Since 2.0.0-ce, while labels_v2 is on: the 101st list. */
     private static function full(): ApiError
     {
-        return new ApiError(409, 'label_limit_reached', 'You can have at most '.self::MAX_LISTS.' labels.');
+        return new ApiError(409, 'label_limit_reached', 'You can have at most :max labels.', values: ['max' => self::MAX_LISTS]);
     }
 
     /** Since 2.0.0-ce, while labels_v2 is on: a new name or label over 30 characters. */
     private static function tooLong(string $field): ApiError
     {
-        $message = 'Use at most '.self::MAX_NAME_V2.' characters.';
-
-        return new ApiError(422, 'validation_failed', $message, ['errors' => [$field => [$message]]]);
+        return new ApiError(422, 'validation_failed', 'Use at most :max characters.', ['errors' => [$field => ['Use at most '.self::MAX_NAME_V2.' characters.']]], values: ['max' => self::MAX_NAME_V2]);
     }
 
     /** A list's colour: since 2.0.0-ce any "#rrggbb" (a preset or a custom colour), kept in lower case. */

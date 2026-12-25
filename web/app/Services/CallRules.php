@@ -9,6 +9,7 @@ use App\Exceptions\ApiError;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\User;
+use App\Services\Deletions\DeletionList;
 use App\Support\Api\FieldErrors;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -204,6 +205,7 @@ final class CallRules
     {
         $this->changed($user, function (array $settings) use ($user): array {
             CallDeclinedOffer::query()->where('user_id', $user->id)->delete();
+            DeletionList::note('declined_offers', $user);
 
             return [$settings, null];
         });
@@ -269,7 +271,7 @@ final class CallRules
             }
             $new = $rule === null;
             if ($new && CallRule::query()->where('user_id', $user->id)->count() >= self::MAX_RULES) {
-                throw new ApiError(409, 'too_many_rules', 'You have '.self::MAX_RULES.' call rules, the most there can be. Remove one first.');
+                throw new ApiError(409, 'too_many_rules', 'You have :count call rules, the most there can be. Remove one first.', values: ['count' => self::MAX_RULES]);
             }
             $rule ??= new CallRule(['user_id' => $user->id]);
             $rule->fill($fields)->save();
