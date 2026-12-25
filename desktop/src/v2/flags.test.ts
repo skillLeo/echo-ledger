@@ -420,12 +420,15 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
   /** useUiFlags in a view whose recording state is set like MainApp's status: drawn on the next render. */
   function renderRecordingView() {
     let setRecording: (on: boolean) => void = () => undefined;
+    let setScreen: (screen: string) => void = () => undefined;
     const view = renderHook(() => {
       const [recording, set] = useState(false);
+      const [screen, show] = useState("library");
       setRecording = set;
-      return useUiFlags(true, "library", recording);
+      setScreen = show;
+      return useUiFlags(true, screen, recording);
     });
-    return { ...view, setRecording: (on: boolean) => setRecording(on) };
+    return { ...view, setRecording: (on: boolean) => setRecording(on), setScreen: (screen: string) => setScreen(screen) };
   }
 
   it("ui:flags that comes as a recording starts, before that render, waits for the recording's end", async () => {
@@ -447,11 +450,15 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
   });
 
   it("a read that answers as a recording starts, before that render, waits for the recording's end too", async () => {
+    respond("ui_flags", BEFORE_CONFIG);
+    const { result, setRecording, setScreen } = renderRecordingView();
+    await act(flushAsync);
+    // The window has drawn; the next page's read is on its way when the recording starts.
     let answer: (value: unknown) => void = () => undefined;
     respondWith("ui_flags", () => new Promise((done) => { answer = done; }));
-    const { result, setRecording } = renderRecordingView();
+    await act(async () => setScreen("settings"));
     await act(flushAsync);
-    expect(callsOf("ui_flags")).toHaveLength(1);
+    expect(callsOf("ui_flags")).toHaveLength(2);
     await act(async () => {
       setRecording(true);
       answer(V2);
@@ -462,6 +469,22 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
     respond("ui_flags", V2);
     await act(async () => setRecording(false));
     await act(flushAsync);
+    expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+  });
+
+  it("the window's first read that answers as a recording starts is drawn at once: it had drawn nothing to change (BW-104)", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    respondWith("ui_flags", () => new Promise((done) => { answer = done; }));
+    const { result, setRecording } = renderRecordingView();
+    await act(flushAsync);
+    expect(result.current[3]).toBe(true);
+    await act(async () => {
+      setRecording(true);
+      answer(V2);
+      for (let i = 0; i < 25; i++) await Promise.resolve();
+    });
+    await act(flushAsync);
+    expect(result.current[3]).toBe(false);
     expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
   });
 
@@ -642,10 +665,68 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
       expect(failing.result.current[2]).toBeNull();
     });
 
-    it("never waits signed out, while recording, or in the pill and the after-call card (atOnce: false)", async () => {
+    // BW-104: the main window is built each time it opens, so its first read may fall in a call.
+    it("opened in the middle of a recording it reads the flags for its start; then nothing changes until the recording ends", async () => {
+      respond("ui_flags", HEARD_V2);
+      const { result, rerender } = renderHook(({ screen, recording }) => useUiFlags(true, screen, recording), { initialProps: { screen: "library", recording: true } });
+      expect(result.current[3]).toBe(true);
+      await act(flushAsync);
+      expect(result.current[3]).toBe(false);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+      expect(result.current[2]).toBe("library");
+      respond("ui_flags", CLASSIC);
+      await emitEvent("ui:flags", CLASSIC);
+      rerender({ screen: "settings", recording: true });
+      await act(flushAsync);
+      expect(callsOf("ui_flags")).toHaveLength(1);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+      rerender({ screen: "settings", recording: false });
+      await act(flushAsync);
+      expect(result.current[0].classic).toBe(true);
+      expect(result.current[2]).toBe("settings");
+    });
+
+    it("opened in a recording before the core has heard, it waits for the core's ui:flags, FLAGS_WAIT_MS at most", async () => {
+      vi.useFakeTimers();
+      respond("ui_flags", NOT_YET);
+      const answered = renderHook(() => useUiFlags(true, "library", true));
+      await act(flushAsync);
+      expect(answered.result.current[3]).toBe(true);
+      await emitEvent("ui:flags", HEARD_V2);
+      expect(answered.result.current[3]).toBe(false);
+      expect(answered.result.current[0].flags["ui_v2.shell"]).toBe(true);
+      answered.unmount();
+      const late = renderHook(({ recording }) => useUiFlags(true, "library", recording), { initialProps: { recording: true } });
+      await act(flushAsync);
+      await act(async () => void vi.advanceTimersByTime(FLAGS_WAIT_MS));
+      expect(late.result.current[3]).toBe(false);
+      expect(late.result.current[2]).toBe("library");
+      // Drawn as the read had it: a late answer waits for the end of the recording.
+      respond("ui_flags", HEARD_V2);
+      await emitEvent("ui:flags", HEARD_V2);
+      await act(flushAsync);
+      expect(late.result.current[0]).toEqual(ALL_OFF);
+      late.rerender({ recording: false });
+      await act(flushAsync);
+      expect(late.result.current[0].flags["ui_v2.shell"]).toBe(true);
+    });
+
+    it("a recording that starts while the window still waits does not end its wait with everything off", async () => {
+      respond("ui_flags", NOT_YET);
+      const { result, rerender } = renderHook(({ recording }) => useUiFlags(true, "library", recording), { initialProps: { recording: false } });
+      await act(flushAsync);
+      rerender({ recording: true });
+      await act(flushAsync);
+      expect(result.current[3]).toBe(true);
+      await emitEvent("ui:flags", HEARD_V2);
+      expect(result.current[3]).toBe(false);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+    });
+
+    it("never waits signed out, or in the pill and the after-call card (atOnce: false)", async () => {
       respond("ui_flags", NOT_YET);
       expect(renderHook(() => useUiFlags(false, "library", false)).result.current[3]).toBe(false);
-      expect(renderHook(() => useUiFlags(true, "library", true)).result.current[3]).toBe(false);
+      expect(renderHook(() => useUiFlags(false, "library", true)).result.current[3]).toBe(false);
       const pill = renderHook(() => useUiFlags(true, "run-1", false, { atOnce: false }));
       expect(pill.result.current[3]).toBe(false);
       await act(flushAsync);

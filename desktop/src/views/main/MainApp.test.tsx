@@ -188,6 +188,18 @@ describe("MainApp start-up and pairing gate", () => {
       classic.stop();
     });
 
+    // BW-104: closing the main window destroys it, so it is often built while a call is being recorded.
+    it("opened in the middle of a call it draws the new look, never the classic one", async () => {
+      mockBackend({ recording: makeRecording(), trayState: "recording" });
+      respond("ui_flags", HEARD_V2);
+      const classic = watchClassic();
+      render(<MainApp />);
+      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull(), DRAWN);
+      await flushAsync();
+      expect(classic.ever()).toBe(false);
+      classic.stop();
+    });
+
     it("waits FLAGS_WAIT_MS at most (a slow network): then the app as the read had it, and the late ui:flags applies at once", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       mockBackend();
