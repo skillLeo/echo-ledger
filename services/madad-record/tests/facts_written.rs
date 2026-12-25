@@ -213,6 +213,26 @@ fn what_is_heard_again() {
     }
 }
 
+/// A "not" that one ear heard is asked for with the word beside it. Both readings say all the words of their place, because the question
+/// stands there: "not or included?" would have lost the breakfast its "included", and so would whoever taps "not".
+#[test]
+fn a_question_says_every_word_of_its_place() {
+    for (from, one, two, both, screen) in [
+        ("en", "Breakfast is not included today.", "Breakfast is included today.", ["not included", "included"], "Breakfast is not included or included? today."),
+        ("ar", "ما نقدر نسلم اليوم.", "نقدر نسلم اليوم.", ["ما نقدر", "نقدر"], "ما نقدر أو نقدر؟ نسلم اليوم."),
+        ("ur", "ہم کل نہیں بھیج سکتے۔", "ہم کل بھیج سکتے۔", ["نہیں بھیج", "بھیج"], "ہم کل نہیں بھیج یا بھیج؟ سکتے۔"),
+    ] {
+        let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+        call.end(one, from);
+        call.heard(2_900, two);
+        call.until(30_000);
+        let line = call.now();
+        let asked = line["facts"].as_array().expect("facts").iter().find(|fact| fact["state"] == "ask").unwrap_or_else(|| panic!("no question: {line}"));
+        let said: Vec<&str> = asked["readings"].as_array().expect("readings").iter().filter_map(|r| r["text"].as_str()).collect();
+        assert_eq!((said.as_slice(), line["shown"]["text"].as_str()), (both.as_slice(), Some(screen)), "{line}");
+    }
+}
+
 /// Every way in which the shared lists know a word to be written: "(a|b|)" is one of these letters, or none.
 fn spellings(pattern: &str) -> Vec<String> {
     let Some((before, rest)) = pattern.split_once('(') else { return vec![pattern.to_string()] };
