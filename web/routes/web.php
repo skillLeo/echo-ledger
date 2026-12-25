@@ -8,6 +8,7 @@ use App\Http\Controllers\AdminAiExportController;
 use App\Http\Controllers\AdminExportController;
 use App\Http\Controllers\AdminMediaController;
 use App\Http\Controllers\AdminPackController;
+use App\Http\Controllers\AdminSubmissionZipController;
 use App\Http\Controllers\AiExportDownloadController;
 use App\Http\Controllers\AppLinksController;
 use App\Http\Controllers\Auth\DeviceSignInController;
@@ -33,6 +34,7 @@ use App\Http\Controllers\SiteController;
 use App\Http\Controllers\StudentEmailController;
 use App\Http\Controllers\WorkspaceSwitchController;
 use App\Http\Middleware\AccountGate;
+use App\Http\Middleware\AccountLanguage;
 use App\Http\Middleware\ConsoleLanguage;
 use App\Http\Middleware\EnsureConsoleAccess;
 use App\Http\Middleware\EnsureWorkspaceMember;
@@ -157,6 +159,12 @@ Route::get('/admin-export/sessions/{session}/ai/{format}', AdminAiExportControll
     ->middleware($console)
     ->name('admin.sessions.ai-export');
 
+// Download all on a request link's submission (since 2.0.0-cc): its message and originals, for the link's maker while
+// request_messages is on; one ZIP at a time for each person (AdminSubmissionZipController).
+Route::get('/admin-export/submissions/{submission}/zip', AdminSubmissionZipController::class)
+    ->whereUlid('submission')->middleware([...$console, 'throttle:console-export'])
+    ->name('admin.submissions.zip');
+
 // Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session).
 Route::middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, EnsureConsoleAccess::class.':full', AccountGate::class, 'throttle:uploads'])
     ->prefix('/admin-upload/recordings')->name('admin.uploads.')->group(function (): void {
@@ -182,11 +190,12 @@ Route::middleware([AuthenticateSession::class, 'throttle:share'])->group(functio
     Route::get('/p/{token}/{session}/download', [PublicShareController::class, 'projectDownload'])->whereUlid('session')->name('share.project.download');
 });
 
-// Request links (v1.5): a public page where anyone with the link sends files (no account), chunked like Upload.
-Route::get('/r/{token}', [RequestLinkPageController::class, 'show'])->middleware('throttle:share')->name('request.show');
+// Request links (v1.5): a public page where anyone with the link sends files (no account), chunked like Upload. The page
+// reads in the visitor's language (VisitorLanguage), or a signed-in person's own (AccountLanguage), as sign-in does.
+Route::get('/r/{token}', [RequestLinkPageController::class, 'show'])->middleware(['throttle:share', VisitorLanguage::class, AccountLanguage::class])->name('request.show');
 // Since 2.0.0-cc a message page's send token, after the anti-bot check.
 Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.sends');
-// The same 10 an hour per address as a send (they count together); 100 a day per link (RequestSubmissions).
+// The same 10 an hour per network as a send (they count together); 100 a day per link (RequestSubmissions).
 Route::post('/r/{token}/submissions', [RequestLinkPageController::class, 'submit'])
     ->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.submissions');
 Route::middleware('throttle:request-upload')->prefix('/r/{token}/files')->name('request.files.')->group(function (): void {

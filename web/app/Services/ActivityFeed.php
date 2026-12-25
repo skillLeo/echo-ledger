@@ -71,7 +71,10 @@ final class ActivityFeed
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
         self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
-        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND, self::PLAN_TRIAL];
+        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND, self::PLAN_TRIAL, self::REQUEST_RECEIVED];
+
+    /** Since 2.0.0-cc: a message sent with a request link of the person's (RequestSubmissionNotices). */
+    public const REQUEST_RECEIVED = 'request_received';
 
     /** Since PR-H06: the free trial started or ended (Settings › Plan & billing). */
     public const PLAN_TRIAL = 'plan_trial';
@@ -243,6 +246,7 @@ final class ActivityFeed
             foreach ($user instanceof User ? array_chunk($ids, 500) : [] as $chunk) {
                 $user->notifications()->whereIn('data->viewData->missed_recording_id', $chunk)->delete();
             }
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'Missed recordings\' Activity items were not deleted');
         }
@@ -437,18 +441,20 @@ final class ActivityFeed
      * An item made once for [$key] (contract 2.0.0-r's `dedupe_key`, unique per person): while [$user] has one with that
      * key, nothing changes, and two requests at once still make one. Since PR-C02 the Call Assistant budget alert's, one
      * per member of staff, person and month. [$actor]: the person it is about (the console shows their avatar beside
-     * it). True when it was made now.
+     * it). [$extra]: what the kind carries besides (since 2.0.0-cc a request's `request_submission_id`). True when it
+     * was made now.
      *
-     * @param  array{key: string, params: array<string, mixed>}  $title
-     * @param  array{key: string, params: array<string, mixed>}  $body
+     * @param  string|array{key: string, params: array<string, mixed>, count?: int}  $title
+     * @param  string|array{key: string, params: array<string, mixed>}  $body
+     * @param  array<string, int|string>  $extra
      */
-    public function once(User $user, string $kind, string $key, array $title, array $body, string $icon, ?string $url = null, ?User $actor = null): bool
+    public function once(User $user, string $kind, string $key, string|array $title, string|array $body, string $icon, ?string $url = null, ?User $actor = null, array $extra = []): bool
     {
         try {
             if ($user->notifications()->where('dedupe_key', $key)->exists()) {
                 return false;
             }
-            $data = self::make($title, $body, $kind, null, null, $url, $actor !== null ? ['actor_id' => $actor->id] : [])->icon($icon)->toDatabase()->data;
+            $data = self::make($title, $body, $kind, null, null, $url, [...$extra, ...($actor !== null ? ['actor_id' => $actor->id] : [])])->icon($icon)->toDatabase()->data;
             $user->notifications()->create(['id' => (string) Str::uuid(), 'type' => FilamentDatabaseNotification::class, 'data' => $data,
                 'read_at' => null, 'dedupe_key' => $key, 'repeat_count' => 1]);
 
@@ -519,6 +525,7 @@ final class ActivityFeed
                 ->when($user !== null, fn ($q) => $q->where('notifiable_id', $user?->id))
                 ->whereNotIn('notifiable_id', User::query()->where('is_super_admin', true)->select('id'))
                 ->delete();
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'Server problems of a former super admin were not removed');
         }
@@ -627,6 +634,30 @@ final class ActivityFeed
     }
 
     /**
+     * Every item about [$session], whoever has it: its person, the teammates it was sent to, and those it was taken back
+     * from (no row names them any more). So it looks through all items: ask before anything is locked.
+     *
+     * @return list<string> their ids
+     */
+    public function about(CaptureSession $session): array
+    {
+        return array_values(DatabaseNotification::query()->where('dedupe_key', 'like', '%:'.$session->id)->pluck('id')->all());
+    }
+
+    /**
+     * Removes the items [$ids] of [$session] (about()), a recording deleted for good before anything of it was saved, and
+     * what its person got about it since.
+     *
+     * @param  list<string>  $ids
+     */
+    public function forget(CaptureSession $session, array $ids): void
+    {
+        DatabaseNotification::query()->whereKey($ids)->delete();
+        DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->where('notifiable_id', $session->user_id)
+            ->where('dedupe_key', 'like', '%:'.$session->id)->delete();
+    }
+
+    /**
      * A recording back from the undo bin: when one of its uploads is still failed, its upload failure is unresolved and
      * unread again, so it is back in the group and on the badge.
      */
@@ -638,6 +669,7 @@ final class ActivityFeed
             }
             DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->where('notifiable_id', $session->user_id)
                 ->where('dedupe_key', 'upload_failed:'.$session->id)->whereNotNull('resolved_at')->update(['resolved_at' => null, 'read_at' => null]);
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'An upload failure was not brought back');
         }
@@ -845,6 +877,8 @@ final class ActivityFeed
             'repeat_count' => max(1, (int) $n->getAttribute('repeat_count')),
             'group' => $kind === 'upload_failed' ? 'upload_failed' : null,
             'resolved' => $n->getAttribute('resolved_at') !== null,
+            // Since 2.0.0-cc: the request message it is about (request_received), else null.
+            'request_submission_id' => $string('request_submission_id'),
             // Since v1.8 a missed recording also says why, and which one (docs/API.md `POST /api/devices/missed-recordings`).
             ...($kind === 'missed_recording' ? ['reason' => $string('reason'), 'missed_recording_id' => $string('missed_recording_id')] : []),
             // Since STO-B: which storage level the item is about (notice, warning, urgent, full, refused).
