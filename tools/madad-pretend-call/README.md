@@ -22,7 +22,7 @@ contract), or `-` to read one from standard input.
 | Name | What happens in it |
 |---|---|
 | `story-en`, `story-ar`, `story-ur` | Ten minutes about a website, the same story in three languages: a price that changed, a question, a day off, and a deal both sides say yes to |
-| `all-wrong` | Four minutes in which everything goes wrong, one thing after the other. The table below says what |
+| `all-wrong` | Five minutes in which everything goes wrong, one thing after the other. The table below says what |
 | `three-hours` | Three hours of talk, with a pause of ten minutes and a lost connection |
 | `fast-speaker` | Two people who speak very fast, often at the same time, with ten messages a second for each of them |
 
@@ -44,10 +44,14 @@ What happens in `all-wrong`, in this order. `trouble.mjs` is its script; read it
 | Nobody can tell what was said | a question, answered by the other side, by a tap, or never; an ordinary word is only marked |
 | The connection is lost in the middle of a line | `reconnecting`, facts are not checked, the translation waits |
 | A late ear doubts a price that is already used | the card, the sentence and the offer go first, and return with the right price |
+| A day on which the other office is closed | a card; our user takes another day of the week on it, so the same card comes again, and then another sentence |
+| Our user looked away and asks what was said | three points, each with its line; then a late ear doubts one of these lines, and the points go first |
 | The file of the wrong person was open | the card, the sentence and the deal go, then another file is read |
 | A pause while a line is still being finished | its last messages come while the recording stands still (`wait_ms`) |
 | One microphone hears everybody | lines of `both`: a price and a "yes" that nobody may use |
+| The read back is stopped | its points are only proposed again, and nothing is agreed |
 | "Yes, but", and the echo of a "yes" | neither is a yes; then a real one makes the deal |
+| The second ear cannot be asked while they say yes | nobody uses that "yes"; our user says by hand that it was heard, and the deal says so |
 | The recording ends too early | the last results still come, then the call is over |
 
 ## Check a call

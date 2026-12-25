@@ -31,7 +31,7 @@ require_once dirname(__DIR__, 2).'/Assist/Support/assist_helpers.php';
 function packCall(Client $file, string $at, bool $read = true, SourceApp $app = SourceApp::Zoom): CaptureSession
 {
     $call = CaptureSession::factory()->create(['user_id' => $file->user_id, 'workspace_id' => $file->workspace_id, 'client_id' => $file->id,
-        'source_app' => $app, 'started_at' => packTime($at), 'status' => SessionStatus::Completed]);
+        'source_app' => $app, 'started_at' => packTime($at), 'ended_at' => packTime($at)->addMinutes(30), 'status' => SessionStatus::Completed]);
     $call->recordings()->create(['role' => 'primary', 'mime' => 'audio/ogg', 'channels' => 2, 'declared_size_bytes' => 10, 'sha256' => str_repeat('a', 64), 'chunk_size_bytes' => 10,
         'total_chunks' => 1, 'received_chunks' => [0], 'upload_status' => UploadStatus::Ready, 'stored_path' => 'x/'.$call->id]);
     $words = factsTranscript($call);

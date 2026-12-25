@@ -126,6 +126,60 @@ No address yet.
 
 No address yet.
 
+## MM-05
+
+What one person or project (a `clients` row) knows, made ready before a call. Both answers are made new each time from the
+facts whose proof opens now, and are kept nowhere.
+
+### `POST /api/internal/madad/calls/pack`
+
+For the relay, once our user picked a file for a call that runs, and again after a change of it. Flag `md_check`.
+
+Body: `{"call": "<recording id>", "file_id": "<project id>"}`, both needed (else 422).
+
+- `200`: the call pack, as [MADAD_PACK.md](MADAD_PACK.md) says it. It holds the private rules, so it never leaves the relay.
+- `404` with nothing about why: the call is not there, is over or in Trash; the file is not there, or was not made by the
+  person of the call in the workspace of the call; the flag is off for that person.
+
+The person and the workspace are read from the call, never from the body. The file is always named: one that the call was
+filed in, or whose name or number is on the screen, is only a suggestion until our user picks it.
+
+### `GET /api/madad/files/{file}/before`
+
+For the person's own app, on the page before a call. Flag `md_window`, right `library:read`. A file of somebody else, also
+of a teammate in the same workspace, answers `404`.
+
+```json
+{
+  "file": {"id": "01…", "name": "James · Harbor Foods", "kind": "client"},
+  "read": {"done": 4, "of": 5},
+  "last_agreed": {
+    "id": "01…", "topic": {"id": "website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+    "by": "them", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "closed_by": "user",
+    "at": "2026-12-01T15:12:00+03:00", "proof": [{"kind": "call", "…": "…"}]
+  },
+  "open": [
+    {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
+    {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
+    {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"…": "…"}, "at": "…", "proof": ["…"]}
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `file.kind` | `client`, `supplier`, `developer`, `team`, `project`, `interview`, or null |
+| `read` | how many calls, voice notes and documents are read, of all. `done` < `of`: something is still being read, or could not be |
+| `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older |
+| `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered |
+| `by` | `me` or `them`; missing for a document |
+| `value`, `proof` | in the shape of the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md), 4.3 and 6.1). Every entry has a proof |
+| `tax` | `plus` or `included`, only when it was said |
+| `due`, `late` | the last day a promise fits, and whether it is over in the person's own time zone. Without a clear day there is no `due`, and it is never `late` |
+| `times` | how often it was promised |
+
+It shows nothing of a private rule, also not that there is one.
+
 ## MM-06c
 
 No address yet.

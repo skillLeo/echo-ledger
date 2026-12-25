@@ -28,7 +28,7 @@ final readonly class Known
      * @param  array<string, TopicRow>  $topics  by id
      * @param  list<FactRow>  $facts  newest said first
      * @param  array<string, FactRow>  $deals  by topic id
-     * @param  array{done: int, of: int, newest_unread: ?Carbon}  $reading
+     * @param  array{done: int, of: int, unread: array{from: Carbon, to: Carbon}|null}  $reading
      */
     private function __construct(
         public ProjectFacts $door,

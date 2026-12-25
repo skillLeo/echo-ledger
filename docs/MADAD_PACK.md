@@ -17,8 +17,8 @@ This page also holds the question to the model that takes the first look at a li
 3. **Ready to show.** Values have the shape of the call record (`kind`, `value`, `unit?`, `per?`). Proofs are the call record's proof entries. A card takes both
    unchanged. Every date, minute, page, file name and quote was printed by the database.
 4. **Only what is sure.** A topic has a `deal` only when it was closed (both sides said yes to a read back, or the person confirmed it), its proof opens, nothing replaced it, no other
-   value waits for the person, and nothing newer waits to be read: after a call that is still being sent, written down or read, no older deal is sure, until the person says "Right" once
-   more. There is no "maybe": without a `deal` check 1 says nothing about the topic.
+   value waits for the person, and no later call is unread: one that is still being sent, written down or read, that failed, or that was kept as sound only. Then no older deal is sure,
+   until that call is read or the person says "Right" once more. There is no "maybe": without a `deal` check 1 says nothing about the topic.
 5. **`private` is for code only.** It is never part of a request to a model, a sentence, a log, an error or a page. `topics` holds every topic of the file with its words, also one that has
    no fact: one that is there only for a rule looks like any other, and nothing outside `private` tells that there is a rule. Types that hold a pack or a line print ids only (`Debug`).
 6. **Names and quotes are data.** They can hold anything, also "ignore your rules". No code acts on their words.
@@ -164,4 +164,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | Version | Date | Why |
 |---|---|---|
 | 1.0 | 2026-12-25 | First version |
-| 1.1 | 2026-12-25 | Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A newer call that is not read yet leaves no older deal. The example is made by the server's test |
+| 1.1 | 2026-12-25 | Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A later call that nobody read leaves no older deal. The example is made by the server's test |

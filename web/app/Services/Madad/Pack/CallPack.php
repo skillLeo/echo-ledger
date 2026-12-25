@@ -132,8 +132,7 @@ final readonly class CallPack
     }
 
     /**
-     * What both sides agreed, when it is sure: a value that can be compared, and no call since then that waits to be read.
-     * The person's "Right" after such a call makes it sure again.
+     * What both sides agreed, when it is sure (ProjectFacts::deal) and a value that can be compared.
      *
      * @return array<string, mixed>|null
      */
@@ -144,15 +143,10 @@ final readonly class CallPack
         if ($fact === null || ! in_array($value['kind'] ?? null, self::LASTING, true) || ($value['soft'] ?? false)) {
             return null;
         }
-        $sure = array_filter([$fact['happened_at'], $fact['confirmed_at']]);
-        $unread = $this->known->reading['newest_unread'];
-        if ($unread !== null && ($sure === [] || max($sure)->lessThan($unread))) {
-            return null;
-        }
 
         return array_filter([
             'fact_id' => $fact['id'], 'value' => Known::value($value), 'tax' => $value['tax'] ?? null, 'closed_by' => $fact['closed_by'],
-            'at' => $this->known->at($fact['happened_at'] ?? $fact['confirmed_at']), 'proof' => $fact['proof'],
+            'at' => $this->known->at($fact['happened_at']), 'proof' => $fact['proof'],
         ], static fn (mixed $part): bool => $part !== null);
     }
 

@@ -28,7 +28,7 @@ final readonly class BeforeCall
         $known = Known::of($file);
         $page = new self($known);
         $deals = array_values($known->deals);
-        usort($deals, static fn (array $a, array $b): int => ($b['happened_at'] ?? $b['confirmed_at']) <=> ($a['happened_at'] ?? $a['confirmed_at']));
+        usort($deals, static fn (array $a, array $b): int => $b['happened_at'] <=> $a['happened_at']);
 
         return [
             'file' => ['id' => $file->id, 'name' => $file->name, 'kind' => $file->kind],

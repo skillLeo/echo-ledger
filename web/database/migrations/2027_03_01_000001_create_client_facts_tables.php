@@ -14,9 +14,9 @@ use Illuminate\Support\Facades\Schema;
  * - client_topics (+ client_topic_covers): what a file's facts are about (the website price, the first payment).
  * - client_facts: one fact, one row, one proof: the exact words cut by code from our own transcript line or page,
  *   where they stand, who said them and when. The database itself refuses a deal without two sides and without
- *   somebody who closed it: agreed or cancelled needs a call with the other side's yes, or the person's own entry, and
- *   a read back in the call or the person's tap on "Right". A document, a voice note or a web page never makes one. A
- *   yes in a call that nobody read back is `accepted` and waits for the person.
+ *   somebody who closed it: agreed or cancelled needs a call where it is known who spoke, with the other side's yes, or
+ *   the person's own entry, and a read back in the call or the person's tap on "Right". A document, a voice note or a
+ *   web page never makes one. A yes in a call that nobody read back is `accepted` and waits for the person.
  * - client_fact_sources: which calls, voice notes and files were read for facts, and how that went (counts only).
  * - client_rules: the person's own rules ("not below 4,500"), private by default, in their own table so that no
  *   query of facts can ever return one.
@@ -33,7 +33,7 @@ return new class extends Migration
 {
     /** What the other side said yes to in a call is accepted; a deal is that, or the person's own entry, once somebody closed it. */
     private const DEAL_NEEDS_TWO_SIDES = "status in ('said', 'offered')"
-        ." or (source_type = 'call' and answer is not null and (status = 'accepted' or closed_by is not null))"
+        ." or (source_type = 'call' and said_by is not null and answer is not null and (status = 'accepted' or closed_by is not null))"
         ." or (source_type = 'user' and closed_by is not null)";
 
     /**

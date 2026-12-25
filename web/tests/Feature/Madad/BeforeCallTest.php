@@ -94,8 +94,12 @@ it('shows an offer only while it is the newest word on its topic', function (arr
 it('says how much of the file is read, and nothing more of a file nobody read', function () {
     $story = packStory();
     packDoor();
+    // While a later call is not read, nobody can say what was agreed last. What is open stays open.
     packCall($story['file'], '2026-12-20 10:00', read: false);
-    expect(beforeAsk($story)->json('read'))->toBe(['done' => 4, 'of' => 5]);
+    $answer = beforeAsk($story)->assertOk();
+    expect($answer->json('read'))->toBe(['done' => 4, 'of' => 5])
+        ->and($answer->json('last_agreed'))->toBeNull()
+        ->and($answer->json('open'))->toHaveCount(2);
 
     $empty = Client::factory()->create(['user_id' => $story['user']->id, 'name' => 'New Person']);
     beforeAsk($story, $empty->id)->assertOk()->assertExactJson(['file' => ['id' => $empty->id, 'name' => 'New Person', 'kind' => null], 'read' => ['done' => 0, 'of' => 0], 'last_agreed' => null, 'open' => []]);

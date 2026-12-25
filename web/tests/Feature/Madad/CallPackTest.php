@@ -87,7 +87,9 @@ it('has a deal only while nothing speaks against it', function (Closure $change,
     'an unread call of another file' => [fn (array $s) => packCall(Client::factory()->create(['user_id' => $s['user']->id]), '2026-12-20 10:00', read: false), 5000],
     'a yes to another price waits for the person' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand five hundred.', 4500, ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null]), null],
     'somebody only said another price later' => [fn (array $s) => packSaid($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand.', ['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal']]), 5000],
-    'a newer deal took its place' => [fn (array $s) => ProjectFacts::of($s['file']->id, $s['file']->workspace_id, $s['user']->id)->replaceFact($s['facts']['website']->id, packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand eight hundred.', 4800)->id), 4800],
+    'the person said "Right" to a later price' => [fn (array $s) => ProjectFacts::of($s['file']->id, $s['file']->workspace_id, $s['user']->id)
+        ->confirm(packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand eight hundred.', 4800, ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null])->id), 4800],
+    'they called it off later' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'We leave the website.', 0, ['status' => 'cancelled', 'value' => null]), null],
     'it was "about five thousand"' => [fn (array $s) => $s['facts']['website']->update(['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal', 'soft' => true]]), null],
     'it is a day, which means another day by now' => [fn (array $s) => $s['facts']['website']->update(['value' => ['kind' => 'weekday', 'value' => 'thursday']]), null],
     'the person said that it is not important' => [fn (array $s) => $s['facts']['website']->update(['verdict' => 'not_important']), null],
@@ -287,8 +289,11 @@ it('opens a file only for a call that runs, of the same person in the same works
     }
     expect($opened)->toBe(16);
 
-    // A call that is over, and one in Trash.
+    // A call that is over, also one that still waits for the person to keep it, and one in Trash.
     ['session' => $over, 'client' => $file] = $files['A1X'];
+    $over->update(['status' => SessionStatus::Recording]);
+    expect($over->ended_at)->not->toBeNull();
+    packAsk($over->id, $file->id)->assertNotFound();
     foreach ([SessionStatus::Completed, SessionStatus::Processing, SessionStatus::Uploading] as $status) {
         $over->update(['status' => $status]);
         packAsk($over->id, $file->id)->assertNotFound();

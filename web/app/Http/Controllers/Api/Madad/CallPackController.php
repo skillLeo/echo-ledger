@@ -28,7 +28,7 @@ final class CallPackController extends Controller
     public function __invoke(Request $request, InterfaceFlags $flags): JsonResponse
     {
         $asked = $request->validate(['call' => ['required', 'string', 'max:64'], 'file_id' => ['required', 'string', 'max:64']]);
-        $call = CaptureSession::acrossPeople()->whereKey($asked['call'])->where('status', SessionStatus::Recording)->first();
+        $call = CaptureSession::acrossPeople()->whereKey($asked['call'])->where('status', SessionStatus::Recording)->whereNull('ended_at')->first();
         $person = $call === null ? null : User::query()->find($call->user_id);
         if ($call === null || $person === null || ! $flags->active(InterfaceFlags::MD_CHECK, $person, (int) $call->workspace_id)) {
             throw new NotFoundHttpException;
