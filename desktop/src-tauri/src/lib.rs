@@ -23,11 +23,13 @@ pub mod dictation;
 pub mod error;
 pub mod error_reports;
 pub mod files;
+pub mod hearing;
 pub mod help;
 pub mod identity;
 pub mod lifecycle;
 pub mod lock;
 pub mod mac_check;
+pub mod madad;
 mod main_thread;
 pub mod material;
 pub mod native_feel;
@@ -847,6 +849,8 @@ pub fn run() {
             privacy::spawn_call_watch(handle.clone());
             assist::stop::spawn_watch(handle.clone());
             assist::spawn_speech(handle.clone());
+            // The record of the call for the new call window follows its switch from here on (madad).
+            madad::follow_flag(&handle, ui_flags::cached(&app.state::<AppState>()).is_on(madad::FLAG));
             // Newer sharing-bar patterns, when the server has them: in a task of their own, once a day.
             privacy::bars::spawn_refresh(handle.clone());
             detect::web_calls::spawn_refresh(handle.clone());
@@ -928,6 +932,8 @@ pub fn run() {
             commands::translate_start,
             commands::translate_stop,
             commands::translate_toggle_lock,
+            madad::madad_follow,
+            madad::madad_command,
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,
@@ -1361,6 +1367,7 @@ pub fn run() {
         // Quitting: recovery codes copied a moment ago leave the clipboard with the app.
         if let RunEvent::Exit = &event {
             secret_copy::clear_now_on_main_thread(handle);
+            madad::app_ends();
             error_reports::flush();
         }
         if let RunEvent::ExitRequested { code, api, .. } = &event {

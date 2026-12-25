@@ -47,6 +47,8 @@ hound = "3.5.1"
 flacenc = "0.5.1"
 # The upload file as Ogg Opus (STO-E): libopus 1.3.1 translated to Rust, so no C compiler or CMake is needed to build.
 unsafe-libopus = "0.2.0"
+# The sound of a call on its way to the checks (`hearing`): the message the relay reads, written once for both.
+madad-sound = { path = "../../services/madad-sound" }
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 # Screen moments (v1.5) are stored as lossy WebP: libwebp built in by libwebp-sys (no image crate).
@@ -63,6 +65,9 @@ plist = "1.10.3"
 # image crate is already in the tree through Tauri), and two-step sign-in's QR code is drawn from its otpauth link.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "bmp", "tiff"] }
 qrcodegen = "1.8.0"
+
+# The record of a call (docs/MADAD_CONTRACT.md): the shapes the engines' words go into (`stt::heard`).
+madad-record = { path = "../../services/madad-record" }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 # The native open and save dialogs, used from the core only (the webview never picks a path). Not through

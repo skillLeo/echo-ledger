@@ -24,6 +24,15 @@ class SoundPiece internal constructor() {
     var me = true
         private set
 
+    /**
+     * Where it stands in what the capture helper sent, in its own frames: [pipedFrom] is its first, [pipedTo] the one after
+     * its last. The helper tells in these numbers where it had no sound of a side.
+     */
+    var pipedFrom = 0L
+        private set
+    var pipedTo = 0L
+        private set
+
     /** The place in the queue; -1 when it holds nothing. */
     internal var turn = -1L
 
@@ -38,14 +47,18 @@ class SoundPiece internal constructor() {
     /** Whether [frame] is the one that comes next here. */
     internal fun goesOnAt(frame: Long): Boolean = frames > 0 && startFrame + frames == frame
 
-    internal fun begin(frame: Long) {
+    internal fun begin(frame: Long, piped: Long) {
         startFrame = frame
         startMs = frame * 1_000 / Pcm.CAPTURE_RATE
+        pipedFrom = piped
         me = true
     }
 
-    /** Takes from [from] on what still fits of [stereo] (48 kHz, me and them in turn); the frame after the last taken. */
-    internal fun fill(stereo: ShortArray, from: Int, muted: Boolean): Int {
+    /**
+     * Takes from [from] on what still fits of [stereo] (48 kHz, me and them in turn), whose first frame was the helper's
+     * frame [piped]; the frame after the last taken.
+     */
+    internal fun fill(stereo: ShortArray, from: Int, piped: Long, muted: Boolean): Int {
         if (muted) me = false
         val to = minOf(stereo.size / 2, from + PIECE_FRAMES - frames)
         for (at in from until to) {
@@ -59,6 +72,7 @@ class SoundPiece internal constructor() {
             meSum = 0
             themSum = 0
         }
+        pipedTo = piped + to
         if (full && !me) for (sample in 0 until SIDE_SAMPLES) samples.put(sample, 0)
         return to
     }
@@ -137,13 +151,16 @@ class SoundTap(private val keep: Int = KEEP_PIECES) {
     /**
      * The recorder's thread: [stereo] (48 kHz, me and them in turn) was just written to the recording, which now has
      * [recordedFrames]. Its place comes from there and is never counted here, so sound and recording cannot drift apart.
+     * [pipedFrames]: how many frames the capture helper has sent with it since the capture began; more than are recorded
+     * after a call that rang.
      */
-    fun put(stereo: ShortArray, recordedFrames: Long) {
+    fun put(stereo: ShortArray, recordedFrames: Long, pipedFrames: Long = recordedFrames) {
         val now = round.get()
         if (now % 2 == 0L) return
         var piece = pen.getAndSet(null) ?: return
         val frames = stereo.size / 2
         val start = recordedFrames - frames
+        val piped = pipedFrames - frames
         // A call that was held back until its answer arrives in one go, up to 90 seconds: only its end is copied.
         var at = maxOf(0, frames - keep * SoundPiece.PIECE_FRAMES)
         while (at < frames && round.get() == now) {
@@ -151,9 +168,9 @@ class SoundTap(private val keep: Int = KEEP_PIECES) {
                 piece.wipe()
                 at += Math.floorMod(-(start + at), SoundPiece.PIECE_FRAMES.toLong()).toInt()
                 if (at >= frames) break
-                piece.begin(start + at)
+                piece.begin(start + at, piped + at)
             }
-            at = piece.fill(stereo, at, muted)
+            at = piece.fill(stereo, at, piped, muted)
             if (piece.full) piece = lay(piece)
         }
         pen.set(piece)
