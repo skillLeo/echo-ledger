@@ -61,14 +61,14 @@ final class Answers
      * @param  string  $rest  what the same person says in the same breath, in the next lines
      * @param  list<string>  $topicWords  what the source calls the thing it is about
      */
-    public static function isClearYes(string $text, string $rest, string $lang, Value $value, array $topicWords): bool
+    public static function isClearYes(string $text, string $rest, string $lang, Value $value, array $topicWords, bool $mustBeStrong): bool
     {
         $all = trim("{$text} {$rest}");
         if (Nearby::free('never_yes', new Line(ref: '', text: $all, language: $lang)) !== [] || in_array(KeyFacts::answer($all, $lang), ['no', 'not yet'], true) || self::isDenied($all, $lang, $value)) {
             return false;
         }
 
-        return self::isStrong($text, $all, $lang, $value, $topicWords) || self::isWeak($text, $rest, $lang, $value, $topicWords);
+        return self::isStrong($text, $all, $lang, $value, $topicWords) || (! $mustBeStrong && self::isWeak($text, $rest, $lang, $value, $topicWords));
     }
 
     /** @param  list<string>  $topicWords */

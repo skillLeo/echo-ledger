@@ -18,7 +18,7 @@ final class AfterYes
     private const LINES = 3;
 
     /** The words of a question about the deal itself: "so you take it?", "shall we start?". */
-    private const DEAL = ['filler', 'with_yes', 'links', 'tags', 'asks', 'asks_first', 'asks_else', 'asks_agreement', 'seals', 'any', 'thanks', 'ends_offer'];
+    private const DEAL = ['filler', 'with_yes', 'links', 'tags', 'asks', 'asks_first', 'asks_else', 'asks_agreement', 'any', 'thanks', 'ends_offer'];
 
     /**
      * @param  list<Line>  $lines
@@ -37,12 +37,40 @@ final class AfterYes
                     return false;
                 }
                 $isOpen = false;
-            } elseif ($line->side !== null && self::isTakenBack($line, $value) && ! self::isAboutAnother($line, $lines[$i - 1], $value, $topicWords)) {
+            } elseif ($line->side !== null && self::isOpenAgain($line, $lines[$i - 1], $value, $topicWords)) {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /**
+     * The side that said yes takes it back, or has another answer than yes when it is asked about the deal: "so we agree?"
+     * – "on what?".
+     *
+     * @param  list<string>  $topicWords
+     */
+    private static function isOpenAgain(Line $line, Line $before, Value $value, array $topicWords): bool
+    {
+        $isAsked = $before->side !== $line->side && Nearby::asksAnything($before->text, $before->lang());
+        if ($isAsked && self::isAboutDeal($before, $value, $topicWords)) {
+            return Answers::yes($line->text, $line->lang()) === [] || Nearby::asksAnything($line->text, $line->lang()) || self::isTakenBack($line, $value);
+        }
+
+        return self::isTakenBack($line, $value) && ! ($isAsked && self::isMereNo($line, $before));
+    }
+
+    /**
+     * "So you take it?", "shall we go on?": the question names no other thing, nor a time ("when do we start?").
+     *
+     * @param  list<string>  $topicWords
+     */
+    private static function isAboutDeal(Line $question, Value $value, array $topicWords): bool
+    {
+        [$text, $lang] = [$question->text, $question->lang()];
+
+        return ! Words::has('seals', $text, $lang) && Nearby::isOnly(self::DEAL, $text, $lang, [...Answers::again($text, $lang, $value, $topicWords), ...Answers::yes($text, $lang)]);
     }
 
     /** "Per month.", "Plus VAT.", "Sorry, I mean 5,000 riyals.", "Only if you pay today." */
@@ -57,7 +85,10 @@ final class AfterYes
         return Nearby::startsAt('condition', $line, $start) || ($isReplaced && Answers::isOther($line->facts(), $value, [$value->kind, 'amount']));
     }
 
-    /** "Actually no, that is too much.", "I did not say that.": every "not" is taken for one that is meant for the yes. */
+    /**
+     * "Actually no, that is too much.", "but only with the app", "I did not say that.": every "not" is taken for one that is
+     * meant for the yes.
+     */
     private static function isTakenBack(Line $line, Value $value): bool
     {
         foreach (['rejected', 'condition', 'hesitates'] as $list) {
@@ -65,23 +96,31 @@ final class AfterYes
                 return true;
             }
         }
+        $start = Nearby::start($line);
 
-        return Nearby::startsAt('take_back', $line, Nearby::start($line))
-            || Answers::isDenied($line->text, $line->lang(), $value)
-            || (Nearby::free('gives_way', $line) !== [] && Answers::isOther($line->facts(), $value, [$value->kind]));
+        // "بس" is "but" and "well": as the first word it is a "but".
+        $but = array_filter(Nearby::free('but', $line), static fn (array $span): bool => $span[0] <= $start);
+
+        return $but !== [] || Nearby::startsAt('take_back', $line, $start)
+            || Answers::isDenied($line->text, $line->lang(), $value) || self::isOtherPrice($line, $value);
+    }
+
+    /** "Can we make it 4,500?"; "I pay 1,000 now" is a part of it. */
+    private static function isOtherPrice(Line $line, Value $value): bool
+    {
+        $others = array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === $value->kind && ! Nearby::stands('part', new Span($line, $fact->start, $fact->end), 'clause'));
+
+        return Answers::isOther(array_values($others), $value, [$value->kind]);
     }
 
     /**
-     * "Do you need hosting?" – "No, we don't need hosting.": the "no" is for the other thing the question names, and says
-     * no more than that. "So you take it?" – "No." names no other thing: it is about the deal.
-     *
-     * @param  list<string>  $topicWords
+     * "Do you need hosting?" – "No, we don't need hosting.": the "no" is for the other thing that was asked for, and says
+     * no more than that.
      */
-    private static function isAboutAnother(Line $line, Line $question, Value $value, array $topicWords): bool
+    private static function isMereNo(Line $line, Line $question): bool
     {
         $lang = $question->lang();
-        $isElse = $question->side !== $line->side && Nearby::asksAnything($question->text, $lang) && (Words::has('asks_else', $question->text, $lang) || Words::has('any', $question->text, $lang));
-        if (! $isElse || Nearby::isOnly(self::DEAL, $question->text, $lang, [...Answers::again($question->text, $lang, $value, $topicWords), ...Answers::yes($question->text, $lang)])) {
+        if (! Words::has('asks_else', $question->text, $lang) && ! Words::has('any', $question->text, $lang)) {
             return false;
         }
         $asked = array_map(static fn (Token $token): string => $token->word, Text::tokens($question->text, $lang));

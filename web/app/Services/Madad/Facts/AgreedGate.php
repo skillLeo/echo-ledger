@@ -104,8 +104,10 @@ final class AgreedGate
             }
             $rest .= ' '.$next->text;
         }
+        // "I told you, 5,000. Do you hear me?" – "Yes.": it says only that they hear.
+        $isReminder = Words::has('reminds', $lines[$offerAt]->text, $lines[$offerAt]->lang());
         foreach (array_filter([$line->text, $line->second], is_string(...)) as $heard) {
-            if (! Answers::isClearYes($heard, $rest, $line->lang(), $value, $topicWords)) {
+            if (! Answers::isClearYes($heard, $rest, $line->lang(), $value, $topicWords, mustBeStrong: $isReminder)) {
                 return false;
             }
         }
