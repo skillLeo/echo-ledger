@@ -84,6 +84,14 @@ final class Invitations
         return Filament::getPanel('app')->getRegistrationUrl(['invite' => $token]) ?? url('/app/register?invite='.$token);
     }
 
+    /** The open invitation's page, for someone who opened its sign-up link while signed in; null when it is used or over. */
+    public function pageUrl(string $token): ?string
+    {
+        $invitation = $this->find($token);
+
+        return $invitation !== null ? $this->acceptUrl($invitation, $token) : null;
+    }
+
     /** The signed page that asks an account to join; the signature ends with the invitation. */
     private function acceptUrl(WorkspaceInvitation $invitation, string $token): string
     {
