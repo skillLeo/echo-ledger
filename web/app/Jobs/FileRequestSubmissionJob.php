@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Models\RequestSubmission;
 use App\Services\Sharing\RequestSubmissionFiling;
+use Carbon\Carbon;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -26,8 +27,14 @@ final class FileRequestSubmissionJob implements ShouldBeUnique, ShouldQueue
     /** @var list<int> */
     public array $backoff = [60, 600];
 
+    /** When it was queued (unix seconds): a retry leaves alone what changed after (RequestSubmissionFiling::file). */
+    public readonly int $queuedAt;
+
     /** [$only]: that part alone (one put back), so a part its maker moved back to the submission stays there. */
-    public function __construct(public readonly string $submissionId, public readonly ?string $only = null) {}
+    public function __construct(public readonly string $submissionId, public readonly ?string $only = null)
+    {
+        $this->queuedAt = now()->getTimestamp();
+    }
 
     public function uniqueId(): string
     {
@@ -38,7 +45,7 @@ final class FileRequestSubmissionJob implements ShouldBeUnique, ShouldQueue
     {
         $submission = RequestSubmission::acrossPeople()->find($this->submissionId);
         if ($submission instanceof RequestSubmission) {
-            $filing->file($submission, $this->only);
+            $filing->file($submission, $this->only, since: $this->attempts() > 1 ? Carbon::createFromTimestamp($this->queuedAt) : null);
         }
     }
 }

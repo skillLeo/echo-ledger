@@ -140,3 +140,29 @@ it('refuses a project not the maker\'s, an archived one, a part not in the submi
     $whole = moveSubmission($this, $submission, $this->other->id)->assertOk()->json('data');
     expect(partPlaces($whole))->toBe(['message' => $this->other->id, 'voice_note' => $this->other->id, 'file' => null, 'screenshot' => $this->other->id]);
 });
+
+it('leaves parts its maker moved back to the submission there when the queue runs the filing again', function () {
+    $submission = ownerSend($this, file: false);
+    $run = (new FileRequestSubmissionJob($submission->id))->withFakeQueueInteractions();
+    $run->handle(app(RequestSubmissionFiling::class));
+    $doc = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $this->travel(5)->seconds();
+    moveSubmission($this, $submission, null, [$doc->id, 'message'])->assertOk();
+
+    // The queue's retry of that run (as after a part that failed) files only what has not changed since it was queued.
+    $run->job->attempts = 2;
+    $run->handle(app(RequestSubmissionFiling::class));
+    expect($doc->fresh())->client_file_id->toBeNull()->path->not->toBeNull()
+        ->and($submission->fresh()->message_file_id)->toBeNull();
+});
+
+it('files what a run started before a move still holds where the submission is now', function (bool $toNone) {
+    $submission = ownerSend($this, file: false);
+    $started = $submission->fresh();
+    moveSubmission($this, $submission, $toNone ? null : $this->other->id)->assertOk();
+
+    app(RequestSubmissionFiling::class)->file($started);
+    // Moved to none: the voice note is in the Inbox, the rest stays with the submission.
+    expect(partPlaces(ownerApi($this)->getJson("/api/request-submissions/{$submission->id}")->assertOk()->json('data')))
+        ->toBe(allIn($toNone ? null : $this->other->id));
+})->with(['to another project' => false, 'to none' => true]);
