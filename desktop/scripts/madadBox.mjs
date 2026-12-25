@@ -1,5 +1,5 @@
 // The caption box of the call window (flag md_window): pictures of it, and the measures that nothing in it jumps.
-//   node scripts/madadBox.mjs shots <outdir> --call=<saved call> --at=<ms> [--langs=en,ar,ur] [--layouts=split,column,focus]
+//   node scripts/madadBox.mjs shots <outdir> --call=<saved call> --at=<ms>[,…] [--langs=en,ar,ur] [--layouts=split,column,focus]
 //   node scripts/madadBox.mjs calm  [--call=<saved call>[,…]] [--from=<ms>] [--seconds=30] [--speed=1] [--reading]
 //   node scripts/madadBox.mjs long  [--seconds=60]: three hours of made-up talk in that time, with the memory it takes
 // All: [--engines=webkit,chromium] [--themes=dark,light] [--size=1440x534] [--css=<styles to try>] [--name=<end of the
@@ -54,12 +54,12 @@ async function open(browser, engine, query, options) {
 
 async function shots(engine, browser) {
   await mkdir(folder, { recursive: true });
-  const at = Number(arg("at", "0")[0]);
-  for (const call of calls) for (const lang of langsOf(call)) for (const theme of themes) for (const layout of layouts) {
+  const moments = arg("at", "0").map(Number);
+  for (const call of calls) for (const lang of langsOf(call)) for (const theme of themes) for (const layout of layouts) for (const at of moments) {
     const page = await open(browser, engine, `lang=${lang}&theme=${theme}&layout=${layout}`, { reducedMotion: "reduce", colorScheme: theme });
     await page.evaluate((messages) => window.box.push(messages), call.messages.filter((message) => message.at_ms <= at));
     await page.waitForTimeout(700);
-    const file = join(folder, `${call.name}-${lang}-${layout}-${theme}-${engine}${suffix}.png`);
+    const file = join(folder, `${call.name}-${lang}-${layout}-${theme}-${engine}${suffix}${moments.length > 1 ? `-${at}` : ""}.png`);
     await page.screenshot({ path: file });
     console.log(file);
     await page.close();

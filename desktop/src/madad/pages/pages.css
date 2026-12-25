@@ -1,8 +1,8 @@
 /* The pages before and after a call and the choice of the person. Every colour and size is a token (frame.test.ts reads this file too). */
 
 .mdp { --mdp-care: color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); --mdp-good: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); display: flex; flex: 1; min-block-size: 0; }
-.mdp-side { display: flex; flex: 1; flex-direction: column; gap: var(--el-space-8); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-24) var(--el-space-16); overflow: hidden auto; }
-.mdp-side--me { flex: 0 0 calc(var(--el-call-window-split) * 100%); border-inline-end: var(--mdf-line); }
+.mdp-side { display: flex; flex: 1; flex-direction: column; gap: var(--el-space-8); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-24) var(--el-space-16); overflow: hidden auto; background: var(--el-role-bg-call-raised); }
+.mdp-side--me { background: var(--el-role-bg-call); flex: 0 0 calc(var(--el-call-window-split) * 100%); border-inline-end: var(--mdf-line); }
 :where(.mdp, .mdp-pick, .mdp-learned, .mdp-practice) :where(h2, h3, p, ol, ul, dl, dd) { margin: 0; padding: 0; font: inherit; list-style: none; }
 :where(.mdp, .mdp-pick, .mdp-learned) :where(input:not([type="checkbox"])) { appearance: none; inline-size: 100%; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
 :where(.mdp, .mdp-pick, .mdp-learned) :where(input):focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
