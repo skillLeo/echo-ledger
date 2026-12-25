@@ -99,6 +99,25 @@ class ReadOnlyTest {
         assertEquals(Record.GO, stopped.now.record(byItself = true).second)
     }
 
+    @Test
+    fun `an app that Android ended in the middle still does not record the rest of the call by itself`() {
+        val over = ReadOnly.OVER_AFTER_MS
+        for (it in listOf(ReadOnly().choose(Running()).now, reading(), reading().pause().now, reading().end().now)) {
+            assertTrue("${it.state}", it.quiet)
+            val next = ReadOnly.started(it.quiet)
+            assertFalse("nothing is read after a start", next.isOn)
+            assertEquals("${it.state}", next to Record.STAY_QUIET, next.record(byItself = true))
+            assertEquals("a person can", Record.GO, next.record(byItself = false).second)
+            val later = next.callsSeen(true, 0).callsSeen(false, 5_000)
+            assertEquals("the call goes on", Record.STAY_QUIET, later.callsSeen(false, 5_000 + over - 1).record(byItself = true).second)
+            val free = later.callsSeen(false, 5_000 + over)
+            assertEquals("the next call: as always", Record.GO to false, free.record(byItself = true).second to free.quiet)
+        }
+        assertFalse(ReadOnly().quiet)
+        assertEquals(ReadOnly(), ReadOnly.started(quiet = false))
+        assertFalse("the person chose to record", reading().stopAndRecord().now.quiet)
+    }
+
     private enum class Wait { CALL, CAPTIONS, SOUND, END }
 
     /**
@@ -208,6 +227,7 @@ class ReadOnlyTest {
             }
             assertTrue("a call on the server that a crash would leave there: $way", noted.containsAll(server))
             if (!it.isOn) assertTrue("something stayed: $way", captions.isEmpty() && !words)
+            if (it.isOn) assertEquals("killed here: $way", Record.STAY_QUIET, ReadOnly.started(it.quiet).record(byItself = true).second)
             if (it.state != State.OFF && it.state != State.WAITING_FOR_YES) {
                 for (byItself in listOf(true, false)) assertNotEquals("by itself $byItself: $way", Record.GO, it.record(byItself).second)
             }

@@ -46,4 +46,19 @@ class ReadOnlyNoteTest {
         ReadOnlyNote(file).note("c2", here)
         assertEquals(listOf("c2"), ReadOnlyNote(file).mine(here))
     }
+
+    @Test
+    fun `that nothing records by itself is kept on its own, and stays when the server has ended the call`() {
+        val file = folder.root.resolve("read-only.json")
+        val note = ReadOnlyNote(file)
+        assertFalse(note.wasQuiet())
+        assertTrue(note.keepQuiet(true) && note.keepQuiet(true))
+        note.note("c1", here)
+        note.gone("c1")
+        assertTrue("the people may talk on", ReadOnlyNote(file).wasQuiet())
+        assertEquals("it says nothing about the call", listOf(0L), folder.root.listFiles()!!.map { it.length() })
+        assertTrue(note.keepQuiet(false) && note.keepQuiet(false))
+        assertFalse(ReadOnlyNote(file).wasQuiet())
+        assertFalse("not kept, and said so", ReadOnlyNote(folder.root.resolve("no/such/folder")).keepQuiet(true))
+    }
 }

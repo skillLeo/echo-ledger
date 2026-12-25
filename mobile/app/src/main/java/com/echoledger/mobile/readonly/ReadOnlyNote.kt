@@ -15,6 +15,21 @@ import kotlinx.serialization.builtins.ListSerializer
  * ([mine]). One of another pairing waits for that pairing; no other may end it.
  */
 class ReadOnlyNote(private val file: File) {
+    /** There while nothing may record by itself. Empty: that it is there says it all, so it cannot be read wrongly. */
+    private val quiet = File(file.path + ".quiet")
+
+    /**
+     * Keeps [ReadOnly.quiet] for the next start of the app; not the note of the open call, which goes as soon as the server
+     * has ended it, while the people may talk on. False when it could not be kept: then the mode must not begin.
+     */
+    fun keepQuiet(on: Boolean): Boolean = synchronized(LOCK) {
+        runCatching { if (on) quiet.createNewFile() else quiet.delete() }
+        quiet.exists() == on
+    }
+
+    /** What [ReadOnly.started] begins with. */
+    fun wasQuiet(): Boolean = quiet.exists()
+
     @Serializable
     private data class Open(val call: String, val account: UsageAccount? = null)
 

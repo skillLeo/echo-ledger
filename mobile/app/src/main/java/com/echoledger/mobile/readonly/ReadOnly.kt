@@ -129,6 +129,13 @@ data class ReadOnly(
     /** From the choice to the end: notes, Ask, screenshots, checks and the Call Assistant are off, and say so. */
     val isOn: Boolean get() = state != State.OFF
 
+    /**
+     * Whether nothing may record by itself now: from the choice until that call is over. The app keeps this one yes or no
+     * on the phone ([ReadOnlyNote.keepQuiet]) before it carries out an event's steps, and begins with it ([started]): the
+     * call goes on when Android ends the app in the middle of it, and auto-record would find a call nobody records.
+     */
+    val quiet: Boolean get() = isOn || before != null
+
     /** Asked right before the sound opens: it may have ended while the app was on its way there. */
     fun wantsSound(run: Long): Boolean = this.run == run && state == State.OPENING_SOUND
 
@@ -246,5 +253,11 @@ data class ReadOnly(
          * too (muted, another headset). Until then nothing records that call by itself.
          */
         const val OVER_AFTER_MS = 15_000L
+
+        /**
+         * At a start of the app; [quiet]: what the last run left ([ReadOnly.quiet]). Nothing is read any more, and the
+         * rest of that call is still not recorded by itself.
+         */
+        fun started(quiet: Boolean): ReadOnly = ReadOnly(before = if (quiet) Before() else null)
     }
 }
