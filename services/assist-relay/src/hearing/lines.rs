@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use madad_record::input::{By, Name};
-use madad_record::output::ListenAgain;
+use madad_record::output::{ListenAgain, Translate};
 use madad_record::record;
 use madad_sound::Side;
 use serde::{Deserialize, Serialize};
@@ -71,7 +71,9 @@ pub(super) enum Heard {
     ListenAgain(Box<Open>, Option<Box<OldLine>>),
     /// A doubt was closed in the app: nobody listens to this fact any more.
     StopListening { fact_id: String, round: u32 },
-    /// A job for a part this relay does not have yet, or one to listen again that it cannot read.
+    /// The line has no translation, or needs another one.
+    Translate(Box<Translate>),
+    /// A job for a part this relay does not have yet, or one that it cannot read.
     NotHere(NotHere),
     /// A newer ticket for this call.
     Ticket(String),
@@ -89,6 +91,7 @@ impl std::fmt::Debug for Heard {
             Heard::Open(..) => "Open",
             Heard::Names(names) => return std::fmt::Debug::fmt(names, f),
             Heard::SecondEar(_) => "SecondEar",
+            Heard::Translate(_) => "Translate",
             Heard::NotHere(_) => "NotHere",
             Heard::ListenAgain(..) => "ListenAgain",
             Heard::StopListening { .. } => "StopListening",
@@ -463,6 +466,14 @@ fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
                 return Ok(Heard::StopListening { fact_id, round });
             }
         }
+        "translate" => {
+            if message.len() > MAX_JOB {
+                return Err(Unread::BadJob);
+            }
+            if let Ok(sent) = parse::<With<Translate>>(message) {
+                return translate(sent.data);
+            }
+        }
         _ => {}
     }
     let asked = parse::<With<NotHere>>(message)?.data;
@@ -471,6 +482,18 @@ fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
         return Err(Unread::Broken);
     }
     Ok(Heard::NotHere(NotHere { job, ..asked }))
+}
+
+/// The line may be one of a microphone that hears everybody: a translation needs no side.
+fn translate(sent: Translate) -> Result<Heard, Unread> {
+    if sent.text.len() > MAX_LINE_BYTES || sent.keep.len() > MAX_FACTS {
+        return Err(Unread::BadJob);
+    }
+    if sent.line_id.len() > MAX_ID_BYTES || sent.to.is_empty() || !is_name(&sent.to) {
+        return Err(Unread::Broken);
+    }
+    let from = sent.from.filter(|tag| !tag.is_empty() && is_name(tag));
+    Ok(Heard::Translate(Box::new(Translate { from, ..sent })))
 }
 
 /// The line of a job whose sound comes with it. `None`: as for [`line`].
@@ -697,6 +720,29 @@ impl Lines {
             .map(|kept| (&kept.line, &kept.known))
     }
 
+    /// The words of the last lines before this one, of both sides, the oldest first: none when this relay does not know
+    /// the line. `None`: it was taken back.
+    pub(super) fn before(&self, id: &str, most: usize) -> Option<Vec<&str>> {
+        let Some(this) = self.0.iter().find(|kept| kept.line.id == id) else {
+            return Some(Vec::new());
+        };
+        if this.work == Work::Gone {
+            return None;
+        }
+        let is_before = |kept: &&Kept| {
+            kept.work != Work::Gone && kept.line.id != id && kept.line.start_ms < this.line.start_ms
+        };
+        let mut lines: Vec<&Line> = self
+            .0
+            .iter()
+            .filter(is_before)
+            .map(|kept| &kept.line)
+            .collect();
+        lines.sort_by_key(|line| line.start_ms);
+        let last = lines.split_off(lines.len().saturating_sub(most));
+        Some(last.into_iter().map(|line| line.heard.as_str()).collect())
+    }
+
     /// Whose model wrote its words live, as the app says it.
     pub(super) fn ear1(&mut self, id: &str, name: Option<&str>) {
         if let Some(kept) = self.find(id) {
@@ -887,7 +933,7 @@ pub(super) enum Reply<'a> {
         count: usize,
         whole: bool,
     },
-    /// This relay does not do this job yet: the app ends it itself.
+    /// Nothing comes of this job here: the app ends it itself.
     NotHere {
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<&'a str>,
@@ -1241,6 +1287,124 @@ mod tests {
         }
         let without = json!({"type": "job", "call": "c_1", "at_ms": 5});
         assert!(matches!(read_one(&without), Ok(Heard::Other)));
+    }
+
+    fn translation() -> Value {
+        json!({"line_id": "them-2", "text": "نعم، سبعة آلاف", "from": "ar", "to": "en", "keep": ["سبعة"], "again": true})
+    }
+
+    #[test]
+    fn a_line_to_translate_comes_with_its_words_and_both_languages() {
+        let Ok(Heard::Translate(asked)) = job(json!("translate"), translation()) else {
+            panic!("a job")
+        };
+        assert_eq!(
+            (asked.line_id.as_str(), asked.text.as_str(), asked.again),
+            ("them-2", "نعم، سبعة آلاف", true)
+        );
+        assert_eq!(
+            (asked.from.as_deref(), asked.to.as_str()),
+            (Some("ar"), "en")
+        );
+        assert_eq!(asked.keep, ["سبعة"]);
+        // A job says what it is, and never what is in it.
+        assert_eq!(format!("{:?}", Heard::Translate(asked)), "Translate");
+        // A language that is none is as if the app had not said it, and into nothing nobody can translate.
+        let with = |field: &str, value: Value| {
+            let mut data = translation();
+            data[field] = value;
+            job(json!("translate"), data)
+        };
+        for from in [
+            Value::Null,
+            json!(""),
+            json!("seven thousand"),
+            json!("x".repeat(36)),
+        ] {
+            let read = with("from", from.clone());
+            assert!(
+                matches!(&read, Ok(Heard::Translate(asked)) if asked.from.is_none()),
+                "{from}"
+            );
+        }
+        for (field, value) in [
+            ("to", json!("")),
+            ("to", json!("seven thousand")),
+            ("line_id", json!("x".repeat(41))),
+        ] {
+            assert!(matches!(with(field, value), Err(Unread::Broken)), "{field}");
+        }
+        for (field, value) in [
+            ("text", json!("x".repeat(MAX_LINE_BYTES + 1))),
+            ("keep", json!(vec!["a"; MAX_FACTS + 1])),
+            ("keep", json!(["x".repeat(MAX_JOB)])),
+        ] {
+            assert!(matches!(with(field, value), Err(Unread::BadJob)), "{field}");
+        }
+    }
+
+    #[test]
+    fn the_lines_before_one_are_the_last_of_both_sides_that_are_still_there() {
+        let now = Instant::now();
+        let mut lines = Lines::default();
+        let mut keep = |id: &str, start_ms: u64| {
+            let side = if id.starts_with("me") {
+                Side::Me
+            } else {
+                Side::Them
+            };
+            let line = Line {
+                id: id.to_owned(),
+                side,
+                rev: 1,
+                start_ms,
+                end_ms: start_ms + 500,
+                lang: None,
+                heard: format!("words of {id}"),
+            };
+            lines.keep(line, now);
+        };
+        // They end in another order than they began, and one comes after the line that is asked.
+        for (id, start_ms) in [
+            ("them-1", 1_000),
+            ("me-1", 3_000),
+            ("them-2", 2_000),
+            ("me-2", 4_000),
+        ] {
+            keep(id, start_ms);
+        }
+        for (id, start_ms) in [("them-3", 6_000), ("me-3", 5_000), ("them-4", 7_000)] {
+            keep(id, start_ms);
+        }
+        let words = |ids: &[&str]| -> Vec<String> {
+            ids.iter().map(|id| format!("words of {id}")).collect()
+        };
+        let before = |lines: &Lines, id: &str| -> Option<Vec<String>> {
+            Some(
+                lines
+                    .before(id, 4)?
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            )
+        };
+        assert_eq!(
+            before(&lines, "them-3"),
+            Some(words(&["them-2", "me-1", "me-2", "me-3"]))
+        );
+        assert_eq!(before(&lines, "them-1"), Some(Vec::new()));
+        assert_eq!(
+            before(&lines, "them-9"),
+            Some(Vec::new()),
+            "nobody knows where it stands"
+        );
+        // What was taken back is not said to anybody any more.
+        lines.remove("me-2");
+        assert_eq!(
+            before(&lines, "them-3"),
+            Some(words(&["them-1", "them-2", "me-1", "me-3"]))
+        );
+        assert_eq!(before(&lines, "me-2"), None);
     }
 
     #[test]

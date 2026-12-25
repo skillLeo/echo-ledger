@@ -118,6 +118,27 @@ pub struct Share {
     wait_seconds: u64,
 }
 
+impl Share {
+    /// Checks and translations ask the same company, and each counts in a room of its own. A quarter is for the translations.
+    pub(crate) fn for_translations(self) -> Self {
+        self.each(|most| most / 4)
+    }
+
+    /// And the rest for the checks: together they never take more than there is.
+    pub(crate) fn for_checks(self) -> Self {
+        self.each(|most| most - most / 4)
+    }
+
+    fn each(self, part: impl Fn(u32) -> u32) -> Self {
+        Share {
+            at_once: self.at_once.map(&part),
+            a_minute: self.a_minute.map(&part),
+            a_day: self.a_day.map(&part),
+            ..self
+        }
+    }
+}
+
 /// The room at every company. One for the relay, for all calls together.
 #[derive(Debug, Default)]
 pub struct Rooms(Mutex<HashMap<&'static str, Room>>);
@@ -391,6 +412,7 @@ impl Judge for InRoom<dyn Judge> {
 impl Calls {
     fn take_rows(&self, rows: Rows) {
         self.checks.take_rows(&rows);
+        self.translator.take_rows(&rows);
         self.ears.take_rows(rows);
     }
 
@@ -467,6 +489,23 @@ mod tests {
 
     async fn seconds(seconds: u64) {
         tokio::time::advance(Duration::from_secs(seconds)).await;
+    }
+
+    #[test]
+    fn checks_and_translations_together_take_the_whole_share_and_no_more() {
+        for most in (0..=9).chain([1_990]) {
+            let named = json!({"at_once": most, "a_minute": most * 10, "a_day": null, "wait_seconds": 7});
+            let share: Share = serde_json::from_value(named).unwrap();
+            let (checks, translations) = (share.for_checks(), share.for_translations());
+            let sum = |of: fn(&Share) -> Option<u32>| Some(of(&checks)? + of(&translations)?);
+            assert_eq!(sum(|share| share.at_once), share.at_once);
+            assert_eq!(sum(|share| share.a_minute), share.a_minute);
+            assert!(checks.at_once >= translations.at_once);
+            // A company that names no limit has none for either, and both keep away for as long as it says.
+            for part in [checks, translations] {
+                assert_eq!((part.a_day, part.wait_seconds), (None, 7));
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]

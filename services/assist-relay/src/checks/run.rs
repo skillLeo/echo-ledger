@@ -111,7 +111,7 @@ impl Kit {
     pub fn take_rows(&self, rows: &Rows) {
         let share = rows.share(COMPANY);
         if let Some(share) = share {
-            self.rooms.told(COMPANY, share);
+            self.rooms.told(COMPANY, share.for_checks());
         }
         self.asks.set(if share.is_some() { rows.asks.clone() } else { Asks::new() });
     }
@@ -1203,6 +1203,15 @@ mod tests {
         // From now on 7,000 is right.
         they_say(&mut checks, 2, 7_000);
         assert!(checks.next_to_say().is_none());
+    }
+
+    #[test]
+    fn the_translations_have_their_part_of_the_room_and_the_checks_the_rest() {
+        let kit = Kit::new(Arc::new(Shared::new(RelayConfig::built_in())));
+        let rows = json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": 8, "a_day": null, "wait_seconds": 0}}, "asks": {}});
+        kit.take_rows(&serde_json::from_value(rows).expect("rows"));
+        let asked = (0..8).filter(|_| kit.rooms.one(COMPANY).is_ok()).count();
+        assert_eq!(asked, 6, "three quarters of eight");
     }
 
     /// The checks of a call whose sentences have these limits, a way to ask for one, and a sentence of about a cent.
