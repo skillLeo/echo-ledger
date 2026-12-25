@@ -99,6 +99,25 @@ async fn a_place_is_free_again_after_an_answer_and_relays_share_the_places() {
     assert_eq!(ask(&one_of_two, 3).await, (1, 2));
 }
 
+/// Our account has a bigger plan than the one that is built in, and the caller counts.
+#[tokio::test]
+async fn the_built_in_limits_do_not_count_when_the_caller_counts_itself() {
+    static SMALL_PLAN: Info = Info { quota: Quota { at_once: None, a_minute: Some(10), a_day: Some(100) }, ..ROW };
+    let vendor = PretendVendor::start().await;
+    vendor.always(ROUTE, Reply::status(200));
+    let engine = vendor.engine_of(&SMALL_PLAN, KEY, &patient());
+    assert_eq!(ask(&engine, 5).await, (4, 1), "less than half of ten a minute");
+    let counted = vendor.engine_of(&SMALL_PLAN, KEY, &Settings { counted: true, ..patient() });
+    for _ in 0..5 {
+        assert_eq!(ask(&counted, 4).await, (4, 0));
+    }
+    // The vendor's own word still counts.
+    vendor.always(ROUTE, Reply::status(429).with("retry-after", "30"));
+    let sent = vendor.requests().len();
+    assert_eq!((ask(&counted, 1).await, ask(&counted, 1).await), ((0, 1), (0, 1)));
+    assert_eq!(vendor.requests().len(), sent + 1, "the second one is not sent");
+}
+
 #[tokio::test]
 async fn a_call_nobody_waits_for_any_more_still_has_its_place() {
     let vendor = PretendVendor::start().await;
