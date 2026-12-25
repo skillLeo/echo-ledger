@@ -185,6 +185,11 @@ it('says what a project is, with Create your first project only, while there is 
     expect($html)->toContain('data-projects-none')->toContain('data-first-project')->toContain("Keep a client's calls, voice notes and files in one place.")
         ->not->toContain('data-projects-tab=')->not->toContain('data-projects-new')->not->toContain('data-projects-request')
         ->not->toContain("Keep each client's calls, voice notes and files in one place.");
+
+    // On the page, not under a table's header: no table rule above it (nor above a search that finds nothing).
+    expect($html)->toMatch('~<div class="fi-ta-empty-state" role="status" data-projects-none>~')
+        ->and((string) file_get_contents(resource_path('css/v2/console.css')))
+        ->toMatch('~\.v2-ap \.v2-ap-page \.fi-ta-empty-state\[role="status"\] \{\s*border-block-start: 0;\s*\}~');
 });
 
 it('keeps the cards as they were with the flag off', function () {

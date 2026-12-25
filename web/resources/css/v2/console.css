@@ -1433,6 +1433,12 @@ button.v2-hub-choice:hover {
     color: var(--el-role-text-secondary);
 }
 
+/* All projects' empty states stand on the page, not under a table's header: without the table's rule above them (Filament
+   draws one on every empty state outside a content layout), as the apps' empty page. */
+.v2-ap .v2-ap-page .fi-ta-empty-state[role="status"] {
+    border-block-start: 0;
+}
+
 /* All projects with no project yet (PROJECTS_REDESIGN.md 0): what a project is, three points with a tick each, read
    from the start edge as a short list under the heading, then Create your first project. */
 .v2-first-project {
