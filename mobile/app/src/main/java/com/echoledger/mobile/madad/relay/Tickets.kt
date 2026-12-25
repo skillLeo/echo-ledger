@@ -5,6 +5,7 @@ import com.echoledger.mobile.net.NotPairedException
 import java.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonPrimitive
 
 /** What opens the relay for one call, for [lastsMs] from the moment it came. It never shows itself in a log. */
 class CallTicket(val url: String, val token: String, val lastsMs: Long, val pins: List<String>) {
@@ -32,12 +33,16 @@ sealed interface TicketAnswer {
             // Signed out in the middle of the call.
             failure is NotPairedException -> Never
 
+            // What is left of the month is held back for the person's other calls: free again when they are over.
+            failure is ApiException && failure.body?.get("reason") == HELD -> Later
+
             failure is ApiException && failure.status in NO -> Never
 
             else -> Later
         }
 
         private val NO = setOf(402, 403, 404, 409, 422)
+        private val HELD = JsonPrimitive("held")
     }
 }
 
