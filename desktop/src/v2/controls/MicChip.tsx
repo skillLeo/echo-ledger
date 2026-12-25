@@ -15,6 +15,8 @@
 // - On a test or exam page (the assessment group) it offers recording only. After Never for …, it says
 //   "claude.ai won't be asked about again." with Undo for 5 s (the core takes it away; Undo brings the prompt back for
 //   that call), or that it couldn't be saved.
+// - An answer that records says Starting… and stays until the call records (the core takes the prompt away then). When
+//   nothing records, it stays with the reason, its whole time again; the core opens the main window with the same words.
 // Nothing moves under the pointer: an error shows under the buttons, the menu under the card. It speaks the main
 // window's language (Urdu: Nastaliq, right to left), as the whole after-call window does.
 import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
@@ -39,6 +41,9 @@ function useHold(id: string, held: boolean) {
     if (told.current) void api.askHold(id, false).catch(() => undefined);
   }, [id]);
 }
+
+/** The answers that record: the prompt stays until the call does. */
+const RECORDS: AskAnswer[] = ["record", "record_assist", "assist", "always_record"];
 
 /** Whether its window has the keyboard: only then does the focus inside it hold its time. */
 const hasKeyboard = () => typeof document.hasFocus !== "function" || document.hasFocus();
@@ -83,7 +88,9 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
   const busy = useRef(false);
   const menuId = useId();
   const firstItem = useRef<HTMLButtonElement | null>(null);
-  const held = coreHeld || menu || focused;
+  // The answer that records, while its start is tried.
+  const [starting, setStarting] = useState<AskAnswer | null>(null);
+  const held = coreHeld || menu || focused || starting !== null;
   useHold(ask.id, menu || focused);
 
   const answer = useCallback(async (value: AskAnswer) => {
@@ -91,6 +98,7 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
     busy.current = true;
     setError(null);
     setMenu(false);
+    if (RECORDS.includes(value)) setStarting(value);
     try {
       await api.askAnswer(ask.id, value);
       if (value === "never") setNever("kept");
@@ -101,6 +109,9 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
       else setError(errorMessage(e));
     } finally {
       busy.current = false;
+      setStarting(null);
+      // The menu's item that was chosen went with its menu, without a word (no blur): is the focus still in the prompt?
+      setFocused(hasKeyboard() && !!stack.current?.contains(document.activeElement));
     }
   }, [ask.id, onClose]);
 
@@ -113,6 +124,10 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
     }
   };
   const { buttons, menu: items } = chipChoices(ask);
+  // One chosen in the menu shows on Record.
+  const startingOn = starting && (buttons.find((b) => b.answer === starting) ?? buttons.find((b) => b.answer === "record"))?.answer;
+  // The core's sentences come in the window's language or are in its catalogue.
+  const said = error && t(error);
   // Esc: the menu first, then Not now. Enter: the main button.
   useEscape(!never, () => (menu ? setMenu(false) : void answer("ignore")));
   useEnter(() => {
@@ -159,7 +174,7 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
             <p className="el-mic-chip__title" dir={lineDir(line)}>{line}</p>
             {never === "kept" && <Button variant="quiet" size="sm" onClick={() => void undo()}>{t("Undo")}</Button>}
           </div>
-          {error && <p className="el-mic-chip__error" role="alert" dir={lineDir(error)}>{error}</p>}
+          {said && <p className="el-mic-chip__error" role="alert" dir={lineDir(said)}>{said}</p>}
         </section>
       </div>
     );
@@ -178,13 +193,14 @@ export function MicChip({ ask, held: coreHeld, onClose }: { ask: AskPayload; hel
         </div>
         <div className="el-mic-chip__actions">
           {buttons.map((b, i) => (
-            <Button key={b.answer} variant={i === 0 ? "primary" : "quiet"} size="sm" onClick={() => void answer(b.answer)}>{b.label}</Button>
+            <Button key={b.answer} variant={i === 0 ? "primary" : "quiet"} size="sm" loading={startingOn === b.answer} loadingLabel={t("Starting…")} onClick={() => void answer(b.answer)}>{b.label}</Button>
           ))}
           <Button variant="quiet" size="sm" className="el-mic-chip__more" icon={Icons.ChevronDownIcon} aria-label={t("More choices")} title={t("More choices")}
             aria-haspopup="menu" aria-expanded={menu} aria-controls={menu ? menuId : undefined} onClick={() => setMenu((open) => !open)} />
         </div>
-        {error && <p className="el-mic-chip__error" role="alert" dir={lineDir(error)}>{error}</p>}
-        <span className="el-mic-chip__line" aria-hidden="true"><span style={{ animationDuration: `${seconds}s` }} /></span>
+        {said && <p className="el-mic-chip__error" role="alert" dir={lineDir(said)}>{said}</p>}
+        {/* A refused start gives it its whole time again: the line starts over. */}
+        <span className="el-mic-chip__line" aria-hidden="true"><span key={said ? "again" : "first"} style={{ animationDuration: `${seconds}s` }} /></span>
       </section>
       {menu && (
         <div className="el-pill-menu el-mic-chip__menu" id={menuId} role="menu" aria-label={t("More choices")} data-hit onKeyDown={onMenuKey}>

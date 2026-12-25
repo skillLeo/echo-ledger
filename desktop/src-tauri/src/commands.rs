@@ -1633,12 +1633,12 @@ pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStat
     Ok(status(&app))
 }
 
-/// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say.
+/// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say, in a
+/// call too; and what became of it.
 #[tauri::command]
-pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> bool {
+pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> crate::notifications::Shown {
     let settings = app.state::<AppState>().settings();
-    let (title, body) = category.test_text();
-    crate::notifications::show(&app, &settings, category, &title, &body)
+    crate::notifications::show_test(&app, &settings, category)
 }
 
 /// "Notify me when ready" (Phase 1C): the activity poll shows this recording's "Transcript ready" even when

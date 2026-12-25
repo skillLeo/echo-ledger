@@ -12,9 +12,12 @@ import { api, type RectPx, type ResizeEdge } from "./ipc";
 export const HIT_PADDING = 6;
 
 /** The [data-hit] rects in physical px. A resize handle ([data-edge]) is sent as it is, named by its edge: the core
- *  shows a Mac's resize arrows exactly over it (a Mac's floating window never shows the page's own cursor). */
+ *  shows a Mac's resize arrows exactly over it (a Mac's floating window never shows the page's own cursor). Nothing in a
+ *  window that faded out ([data-faded] on its root, the captions' auto-hide) counts: it is still laid out, but nobody
+ *  sees it, so a click there is for the app under it. */
 export function collectRegions(root: ParentNode, dpr: number, pad = 0): RectPx[] {
   return Array.from(root.querySelectorAll<HTMLElement>("[data-hit]"))
+    .filter((el) => !el.closest("[data-faded]"))
     .map((el) => ({ r: el.getBoundingClientRect(), edge: el.dataset.edge as ResizeEdge | undefined }))
     .filter(({ r }) => r.width > 0 && r.height > 0)
     .map(({ r, edge }) => {

@@ -607,6 +607,19 @@ pub fn window_facts<R: Runtime>(window: &WebviewWindow<R>, label: &'static str) 
     rx.recv_timeout(Duration::from_secs(2)).ok()
 }
 
+/// Whether a window's Space is the one in view (on the display it is on): a window can have the focus on another.
+pub fn on_space_in_view<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    let (tx, rx) = mpsc::channel();
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(pointer) = target.ns_window() else { return };
+        // SAFETY: as in `keep_above_everything`.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        let _ = tx.send(ns_window.isOnActiveSpace());
+    });
+    rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
+}
+
 /// Puts a window's top-left at `at` (points, y going down from the primary display's top, as windows are placed) with the
 /// inner `size` (points) in one step (`setFrame:display:`), so it is never drawn at its new size in its old place.
 pub fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, f64)) {

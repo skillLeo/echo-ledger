@@ -48,6 +48,26 @@ describe("collectRegions", () => {
   });
 });
 
+describe("a window that faded out", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("has no hit region left, whatever its parts say, until it is back", () => {
+    const captions = document.createElement("div");
+    const toggle = document.createElement("button");
+    toggle.setAttribute("data-hit", "");
+    toggle.getBoundingClientRect = () => box(10, 10, 20, 20);
+    captions.append(toggle);
+    document.body.append(captions);
+    expect(collectRegions(document, 1)).toEqual([{ x: 10, y: 10, w: 20, h: 20 }]);
+    captions.setAttribute("data-faded", "true");
+    expect(collectRegions(document, 1)).toEqual([]);
+    captions.removeAttribute("data-faded");
+    expect(collectRegions(document, 1)).toHaveLength(1);
+  });
+});
+
 describe("useHitRegions", () => {
   afterEach(() => {
     document.body.innerHTML = "";
