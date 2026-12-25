@@ -204,7 +204,7 @@ tests against the same file.
 | `sub`, `ws`, `sid`, `dev` | The person, the workspace, the recording and the device, as text |
 | `n`, `jti` | The number of this ticket among those of its call, from 1, and its own id |
 | `iat`, `exp` | Seconds, 900 apart |
-| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. What is not named is a no |
+| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. What is not named is a no |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
 | `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |

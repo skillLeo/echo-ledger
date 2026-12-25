@@ -53,8 +53,8 @@ Schedule::command('queue:work transcript-views --queue=transcript-views --stop-w
     ->runInBackground()
     ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
 
-// Madad: finished calls read for facts, one at a time (a question to the model can take 300 s). Only while Madad is open.
-Schedule::command('queue:work madad-reading --queue=madad-reading --stop-when-empty --max-time=55 --tries=1 --timeout=420')
+// Madad: finished calls read for facts, one at a time (a question to the model can take 300 s), the next part of a long one first. Only while Madad is open.
+Schedule::command('queue:work madad-reading --queue=madad-reading-next,madad-reading --stop-when-empty --max-time=55 --tries=1 --timeout=420')
     ->everyMinute()
     ->withoutOverlapping(10)
     ->runInBackground()

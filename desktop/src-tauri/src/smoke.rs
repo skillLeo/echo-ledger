@@ -9,6 +9,7 @@
 //! its setup before anything that records, uploads or polls starts; `tests/app_config.rs` holds it to that.
 
 pub mod stands;
+pub mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -657,7 +658,10 @@ fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked:
     }
     say(&format!("call window: open {} ms after the recording started, it stands for {} s", from.elapsed().as_millis(), long.as_secs()));
     stands::dress(app, asked)?;
-    stands::keep_standing(app, long, &|active| tell_recording(app, active));
+    match asked.words {
+        Some(lines) => words::measure(app, lines, long, asked.slow, &|active| tell_recording(app, active))?,
+        None => stands::keep_standing(app, long, &|active| tell_recording(app, active)),
+    }
     tell_recording(app, false);
     say(&format!("ok: the recording ran through it all, {:.1} s without a gap", tone.end()?.as_secs_f32()));
     Ok(())

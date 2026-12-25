@@ -682,6 +682,7 @@
         "answer: its translation, asked for": {
             "status": 200,
             "answer": {
+                "arabic": "nothing",
                 "available": {
                     "each": [
                         "text"
@@ -736,6 +737,7 @@
         "answer: its translation": {
             "status": 200,
             "answer": {
+                "arabic": "nothing",
                 "available": {
                     "each": [
                         "text"
@@ -4342,6 +4344,7 @@
         "answer: its translation, asked for": {
             "status": 200,
             "answer": {
+                "arabic": "nothing",
                 "available": {
                     "each": [
                         "text"
@@ -4396,6 +4399,7 @@
         "answer: its translation": {
             "status": 200,
             "answer": {
+                "arabic": "nothing",
                 "available": {
                     "each": [
                         "text"
@@ -7309,11 +7313,11 @@
         "a call starts": 31,
         "its captions": 27,
         "it ends": 30,
-        "its sound is here": 84,
+        "its sound is here": 85,
         "the recording": 29,
-        "its text": 6,
+        "its text": 8,
         "its translation, asked for": 57,
-        "its translation": 6,
+        "its translation": 8,
         "its notes, asked for": 68,
         "its notes": 7,
         "the brief, asked for": 34,
@@ -7336,11 +7340,11 @@
         "a call starts": 31,
         "its captions": 27,
         "it ends": 30,
-        "its sound is here": 84,
+        "its sound is here": 85,
         "the recording": 29,
-        "its text": 6,
+        "its text": 8,
         "its translation, asked for": 57,
-        "its translation": 6,
+        "its translation": 8,
         "its notes, asked for": 68,
         "its notes": 7,
         "the brief, asked for": 34,
@@ -14706,6 +14710,8 @@
         "files:sweep-temp": "*/10 * * * *",
         "madad-check-switches": "0 0 * * *",
         "madad-forget-check-marks": "0 0 * * *",
+        "madad-forget-old-names": "50 3 * * *",
+        "madad-read-waiting-calls": "40 2 * * *",
         "model:prune": "0 0 * * *",
         "model:prune --model='App\\Models\\AiFeedback'": "15 4 * * *",
         "model:prune --model='App\\Models\\DeviceReport'": "30 4 * * *",
@@ -14715,6 +14721,7 @@
         "queue:work ai-exports --queue=ai-exports --stop-when-empty --max-time=55 --tries=1 --timeout=900": "* * * * *",
         "queue:work assist-prep --queue=assist-prep --stop-when-empty --max-time=55 --tries=1 --timeout=180": "* * * * *",
         "queue:work assist-reports --queue=assist-reports --stop-when-empty --max-time=55 --tries=1 --timeout=420": "* * * * *",
+        "queue:work madad-reading --queue=madad-reading --stop-when-empty --max-time=55 --tries=1 --timeout=420": "* * * * *",
         "queue:work transcript-views --queue=transcript-views --stop-when-empty --max-time=55 --tries=1 --timeout=1800": "* * * * *",
         "recordings:empty-trash": "0 * * * *",
         "recordings:recover": "*/5 * * * *",
