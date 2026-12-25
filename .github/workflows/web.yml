@@ -3,7 +3,8 @@
 # tests/TestCase.php), as the owner turns them on at launch. A change that only holds with the flags off, or only on,
 # shows here before it merges. Tests that check the flags' own defaults skip in the second run (flagsOnRun() in
 # tests/Pest.php); words that carry the assistant's name follow the flag (oldNameNow()). Both runs use SQLite in memory
-# and the test keys in phpunit.xml: no secrets.
+# and the test keys in phpunit.xml: no secrets. The tests of money and of saves that meet run a third time, on the live
+# site's database, MariaDB 12.3 (web-mariadb.yml runs the whole suite on it, when asked).
 name: Web
 
 on:
@@ -11,9 +12,10 @@ on:
     # The two whole suites hold GitHub's machines for a long time, so a push to a working branch does not start them:
     # finished branches are joined on v1.1 as one ci/ branch and tested there together, and a single branch is tested by
     # hand (gh workflow run web.yml --ref <branch>). '*/main' is the main branch of a separate line of work.
-    # A ci/desk- branch is only for the desktop's tests (desktop-tests.yml): it does not start these, whatever it holds.
+    # A ci/desk- branch is only for the desktop's tests (desktop-tests.yml), a ci/maria- one for this suite on MariaDB
+    # (web-mariadb.yml): neither starts these, whatever it holds.
     # Pushes run only when the web, a file outside web/ its tests read, or this file changed.
-    branches: [v1.1, main, '*/main', 'ci/**', '!ci/desk-**']
+    branches: [v1.1, main, '*/main', 'ci/**', '!ci/desk-**', '!ci/maria-**']
     paths:
       - 'web/**'
       - 'services/assist-relay/**'
@@ -31,6 +33,7 @@ on:
       - 'docs/v2/audit/parity.csv'
       - 'deploy/check-php.sh'
       - 'tools/repo-policy.test.mjs'
+      - '.github/scripts/**'
       - '.github/workflows/web.yml'
   workflow_dispatch:
 
@@ -109,7 +112,9 @@ jobs:
 
       # ffmpeg for the audio tests, qpdf for the PDF exports' (docs/DEPLOY_VPS.md "Software"); Node for the player's.
       - name: Tools the tests use
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg qpdf
+        timeout-minutes: 10
+        working-directory: .
+        run: bash .github/scripts/apt-install.sh ffmpeg qpdf
 
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
@@ -123,7 +128,8 @@ jobs:
           node-version: lts/*
 
       - name: Composer packages
-        run: composer install --no-interaction --no-progress --prefer-dist
+        timeout-minutes: 15
+        run: bash ../.github/scripts/composer-install.sh
 
       - name: Environment
         run: cp .env.example .env && php artisan key:generate
@@ -132,3 +138,75 @@ jobs:
         env:
           TEST_FLAGS_ON: ${{ matrix.flags_on }}
         run: php vendor/bin/pest --parallel --processes=4
+
+  # As it ships, once, whatever the two runs above are. A path that is gone stops the job, so the list never shrinks unseen.
+  money:
+    name: Money and locks (MariaDB 12.3)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: The database server
+        working-directory: .
+        run: bash .github/scripts/mariadb-server.sh echoledger_test
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, exif, fileinfo, gd, intl, mbstring, pdo_mysql, pdo_sqlite, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+
+      - name: Composer packages
+        timeout-minutes: 15
+        run: bash ../.github/scripts/composer-install.sh
+
+      - name: Environment
+        run: cp .env.example .env && php artisan key:generate
+
+      # phpunit.xml with these files in place of its two suites. These DB_ values win over the ones there.
+      - name: Tests
+        timeout-minutes: 10
+        env:
+          # Payments; plans, invoices, promo codes, trials and seats; minutes and grants; storage; a code's last use;
+          # budgets; and two services that lock before they read.
+          PATHS: >-
+            CardPayments Workspaces Usage
+            Storage/StorageAddonsTest.php Storage/StorageLimitsTest.php Storage/StorageCountingTest.php
+            Security/PromoCodeCapTest.php Security/PromoCodeGuessTest.php
+            Api/UsageBudgetTest.php SttCapacityTest.php Assist/AssistBudgetAlertTest.php Assist/AssistBudgetKindsTest.php
+            Api/ListsTest.php Api/RequestSubmissionsTest.php
+          # Two connections meet in these: only they show what two saves at the same moment do. Not every branch has them.
+          MEETING: >-
+            Database/LocksReadTheNewestRowTest.php Database/SavesThatMeetTest.php Database/LibrarySavesThatMeetTest.php
+          DB_CONNECTION: mariadb
+          DB_HOST: 127.0.0.1
+          DB_PORT: '3306'
+          DB_DATABASE: echoledger_test
+          DB_USERNAME: root
+          DB_PASSWORD: ''
+        run: |
+          suite=
+          for path in $PATHS $MEETING; do
+            if [ -d "tests/Feature/$path" ]; then
+              suite+="<directory>tests/Feature/$path</directory>"
+            elif [ -f "tests/Feature/$path" ]; then
+              suite+="<file>tests/Feature/$path</file>"
+            elif [[ " $MEETING " == *" $path "* ]]; then
+              echo "Not in this branch: tests/Feature/$path"
+            else
+              echo "::error::tests/Feature/$path is not there any more: correct the list in .github/workflows/web.yml."
+              exit 1
+            fi
+          done
+          suite="$suite" perl -0pe 's|<testsuites>.*?</testsuites>|<testsuites><testsuite name="Money and locks">$ENV{suite}</testsuite></testsuites>|s' \
+            phpunit.xml > phpunit.part.xml
+          php vendor/bin/pest --configuration=phpunit.part.xml --parallel --processes=4

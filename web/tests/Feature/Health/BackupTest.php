@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Backup\BackupCipher;
 use App\Services\Backup\Backups;
 use App\Services\Backup\DatabaseDumper;
+use App\Services\Deletions\RestoredCopy;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Filesystem\Filesystem;
@@ -119,9 +120,17 @@ describe('the database', function () {
     });
 
     it('dumps MySQL with --single-transaction, the password only in the environment', function () {
-        app()->forgetInstance(DatabaseDumper::class);
+        app()->instance(DatabaseDumper::class, new class extends DatabaseDumper
+        {
+            /** There is no server behind this connection to ask for its time zone. */
+            protected function clock(string $connection): ?string
+            {
+                return '1767207600 1782846000';
+            }
+        });
         config(['database.connections.backup_mysql' => ['driver' => 'mysql', 'host' => 'db.internal', 'port' => 3306, 'database' => 'echoledger',
             'username' => 'el', 'password' => 'a-db-password'], 'echoledger.backup.connection' => 'backup_mysql']);
+        $this->freezeSecond();
         Process::fake(function (PendingProcess $process) {
             $file = collect($process->command)->first(fn (string $a): bool => str_starts_with($a, '--result-file='));
             file_put_contents(substr((string) $file, strlen('--result-file=')), BACKUP_SQL);
@@ -131,8 +140,10 @@ describe('the database', function () {
         $target = $this->backupRoot.'/dump.sql.gz';
         @mkdir($this->backupRoot, 0700, true);
 
+        // Around it stands the mark that keeps a restored site closed (Deletions\RestoredCopy).
+        [$head, $tail] = RestoredCopy::sql(now()->getTimestamp(), '1767207600 1782846000');
         expect(app(DatabaseDumper::class)->dump($target))->toBeGreaterThan(0)
-            ->and(gzdecode((string) file_get_contents($target)))->toBe(BACKUP_SQL)
+            ->and(gzdecode((string) file_get_contents($target)))->toBe($head.BACKUP_SQL.$tail)
             ->and(file_exists($target.'.raw'))->toBeFalse();
         Process::assertRan(fn (PendingProcess $p): bool => in_array('--single-transaction', $p->command, true)
             && in_array('--host=db.internal', $p->command, true) && in_array('--user=el', $p->command, true)

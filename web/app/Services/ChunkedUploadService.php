@@ -14,6 +14,8 @@ use App\Jobs\AssembleRecordingJob;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Recording;
+use App\Models\User;
+use App\Models\Workspace;
 use App\Services\Data\CompleteOutcome;
 use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
@@ -60,6 +62,17 @@ final class ChunkedUploadService
         $step = 256 * 1024;
 
         return max($step, min($max, intdiv($raw, $step) * $step));
+    }
+
+    /**
+     * One start of a recording at a time for the person, until the caller's transaction ends: its first statement, so what it
+     * reads next has every start before it. The workspace's row before the person's (docs/runbooks/DATABASE_LOCKS.md), only
+     * shared: the new recording points at it, and other people's starts go on.
+     */
+    public static function holdStarts(int $workspaceId, int $userId): void
+    {
+        Workspace::query()->whereKey($workspaceId)->sharedLock()->value('id');
+        User::query()->whereKey($userId)->lockForUpdate()->value('id');
     }
 
     /** @param array<string, mixed> $artifact validated artifact (docs/API.md) */
@@ -183,8 +196,18 @@ final class ChunkedUploadService
         $files->finishPart($tmp, $relative);
 
         return DB::transaction(function () use ($recording, $index): Recording {
+            // The recording's row first, as everything else that changes it does; one in Trash is `404`.
+            $session = CaptureSession::acrossPeople()->lockForUpdate()->findOrFail($recording->capture_session_id);
             /** @var Recording $locked */
             $locked = Recording::query()->lockForUpdate()->findOrFail($recording->id);
+            // Sent again and finished by the other request while this one was still storing its part: it stays finished.
+            if (in_array($locked->upload_status, [UploadStatus::Assembling, UploadStatus::Ready], true)) {
+                if ($locked->upload_status === UploadStatus::Ready) {
+                    DB::afterRollBack(fn () => $this->files()->eraseFolder($locked->partsDirectory())); // The part just stored: nobody reads it any more.
+                }
+                throw new ConflictHttpException('Recording upload is already complete.');
+            }
+            $locked->setRelation('captureSession', $session);
             // The first chunk after a failure starts afresh: nothing received earlier is still on disk, and the upload's
             // clock starts again (Needs you's "stuck", since 2.0.0-p).
             $restart = $locked->upload_status === UploadStatus::Failed;
@@ -193,10 +216,10 @@ final class ChunkedUploadService
             sort($received);
             $locked->update(['received_chunks' => $received, 'upload_status' => UploadStatus::Uploading, 'error' => null,
                 ...($restart ? ['upload_started_at' => now()] : [])]);
-            $locked->captureSession->update(['status' => SessionStatus::Uploading]);
+            $session->update(['status' => SessionStatus::Uploading]);
             if ($restart) {
                 // No longer failed: the other devices hear of it with the library's changes.
-                $locked->captureSession->touch();
+                $session->touch();
             }
 
             return $locked;
