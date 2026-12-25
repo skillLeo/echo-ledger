@@ -11,6 +11,8 @@
     // A size is one isolate in Urdu, so the right-to-left line reads "1.2 MB" as written, never "MB 1.2".
     $size = fn (int $bytes): string => \App\Support\Translation\IsolatingTranslator::isRtl(app()->getLocale())
         ? \App\Support\Translation\IsolatingTranslator::isolate(\App\Support\Formats::size($bytes)) : \App\Support\Formats::size($bytes);
+    // Move, Remove, Restore and Delete: the whole console only (the small one reads); Copy message everywhere.
+    $changes = \App\Livewire\Submissions::changesShown();
 @endphp
 <div class="el-submissions">
     @if ($submissions === [])
@@ -36,6 +38,21 @@
                             @if (trim((string) $sender['name']) !== '' && trim((string) $sender['email']) !== '')<span> · {{ $sender['email'] }}</span>@endif
                             @if ($submission['request_link_title'] !== null)<span> · {{ __('Through :link', ['link' => $submission['request_link_title']]) }}</span>@endif
                         </p>
+                        <div class="el-submission-actions" style="display: flex; flex-wrap: wrap; gap: 8px">
+                            @if ($submission['message_html'] !== null)
+                                {{-- Asked of the server on the click, so a long message is not carried twice in the page. --}}
+                                <button type="button" class="el-pill" x-data="{ copied: null }" data-copy-message
+                                    x-on:click="(async () => { const text = $wire.messageText(@js($submission['id'])); try { if (window.ClipboardItem && navigator.clipboard.write) { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]) } else { await navigator.clipboard.writeText(await text) } copied = 'ok' } catch (e) { copied = 'failed' } setTimeout(() => copied = null, 2000) })()">
+                                    <span x-show="copied === null">{{ __('Copy message') }}</span>
+                                    <span x-show="copied === 'ok'" x-cloak role="status">{{ __('Copied') }}</span>
+                                    <span x-show="copied === 'failed'" x-cloak role="status">{{ __('Copy failed') }}</span>
+                                </button>
+                            @endif
+                            @if ($changes)
+                                <button type="button" class="el-pill" wire:click="mountAction('move', { submission: @js($submission['id']) })" aria-label="{{ __('Move the submission from :name', ['name' => $name]) }}">{{ __('Move') }}</button>
+                                <button type="button" class="el-pill" wire:click="mountAction('deleteSubmission', { submission: @js($submission['id']) })" aria-label="{{ __('Delete the submission from :name', ['name' => $name]) }}">{{ __('Delete') }}</button>
+                            @endif
+                        </div>
                     </header>
                     @if ($submission['message_html'] !== null)
                         <div class="el-message" dir="auto">{!! $message($submission['message_html'], $submission['message_text']) !!}</div>
@@ -57,7 +74,7 @@
                                 $open = $part['session_id'] !== null && $part['removed_at'] === null
                                     ? \App\Filament\Resources\CaptureSessions\CaptureSessionResource::getUrl('view', ['record' => $part['session_id']]) : null;
                             @endphp
-                            <li class="el-row-item" wire:key="submission-{{ $submission['id'] }}-part-{{ $part['id'] }}">
+                            <li class="el-row-item" wire:key="submission-{{ $submission['id'] }}-part-{{ $part['id'] }}" @if ($changes) style="display: flex; align-items: center; gap: 4px" @endif>
                                 @if ($open !== null)<a href="{{ $open }}" wire:navigate class="el-row el-row-btn">@else<div class="el-row el-row-btn el-row-static">@endif
                                     <span class="el-tile {{ $tile }}" aria-hidden="true">@svg($icon)</span>
                                     <span class="el-row-main">
@@ -65,6 +82,16 @@
                                         <span class="el-row-sub"><span class="el-row-meta">{{ $kinds[$part['kind']] ?? $kinds['file'] }}@if ($part['kind'] !== 'message') · {{ $size((int) $part['size_bytes']) }}@endif · {{ $where }}</span></span>
                                     </span>
                                 @if ($open !== null)</a>@else</div>@endif
+                                @if ($changes)
+                                    <span class="el-row-actions" style="display: flex; gap: 4px">
+                                        @if ($part['removed_at'] !== null)
+                                            <button type="button" class="el-icon-btn" wire:click="restorePart(@js($submission['id']), @js($part['id']))" aria-label="{{ __('Restore :name', ['name' => $part['name']]) }}" title="{{ __('Restore') }}">@svg('heroicon-o-arrow-uturn-left', ['aria-hidden' => 'true'])</button>
+                                        @else
+                                            <button type="button" class="el-icon-btn" wire:click="mountAction('move', { submission: @js($submission['id']), part: @js($part['id']) })" aria-label="{{ __('Move :name', ['name' => $part['name']]) }}" title="{{ __('Move') }}">@svg('heroicon-o-arrow-right-circle', ['aria-hidden' => 'true'])</button>
+                                            <button type="button" class="el-icon-btn" wire:click="mountAction('removePart', { submission: @js($submission['id']), part: @js($part['id']) })" aria-label="{{ __('Remove :name', ['name' => $part['name']]) }}" title="{{ __('Remove') }}">@svg('heroicon-o-trash', ['aria-hidden' => 'true'])</button>
+                                        @endif
+                                    </span>
+                                @endif
                             </li>
                         @endforeach
                     </ul>
@@ -75,4 +102,5 @@
             <div><button type="button" class="el-pill" wire:click="showMore" wire:loading.attr="disabled" wire:target="showMore">{{ __('Show more') }}</button></div>
         @endif
     @endif
+    <x-filament-actions::modals />
 </div>
