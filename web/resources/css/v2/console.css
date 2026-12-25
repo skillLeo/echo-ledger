@@ -3433,6 +3433,33 @@ button.v2-pp-name:hover {
     background-color: var(--el-role-state-hover);
 }
 
+/* Under the name, as the desktop's header: the project's own line, then its counts in the caption size. */
+.fi-header-subheading:has(.v2-pp-line) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-2);
+}
+
+.v2-pp-desc {
+    color: var(--el-role-text-primary);
+    overflow-wrap: anywhere;
+}
+
+.v2-pp-line {
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+html[lang='ur'] .v2-pp-desc {
+    font-size: var(--el-text-urdu-body-size);
+    line-height: var(--el-text-urdu-body-line);
+}
+
+html[lang='ur'] .v2-pp-line {
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 button.v2-pp-name:focus-visible,
 .v2-po-step-link:focus-visible,
 .v2-po-all:focus-visible,
@@ -3606,6 +3633,43 @@ button.v2-pp-name:focus-visible,
 .v2-po-ask-btn:hover,
 .v2-ps-btn:hover {
     background-color: var(--el-role-state-hover);
+}
+
+.v2-ps-btn--primary {
+    border-color: var(--el-role-accent-default);
+    background-color: var(--el-role-accent-default);
+    color: var(--el-role-text-on-accent);
+}
+
+.v2-ps-btn--primary:hover {
+    background-color: var(--el-role-accent-hover);
+}
+
+/* Settings' form, as the desktop's: the look, then the name and the line, each with its label above it, one Save. */
+.v2-ps-form {
+    gap: var(--el-space-16);
+}
+
+.v2-ps-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-4);
+}
+
+.v2-ps-error {
+    color: var(--el-role-danger-default);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+html[lang='ur'] .v2-ps-error {
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
+}
+
+.v2-ps-actions {
+    display: flex;
+    justify-content: flex-end;
 }
 
 .v2-ps-btn--danger {

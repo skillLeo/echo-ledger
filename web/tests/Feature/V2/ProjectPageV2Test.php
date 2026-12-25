@@ -181,6 +181,49 @@ it('keeps the recordings forever from Settings, with the filing rules there', fu
     expect($this->acme->fresh()->keep_forever)->toBeTrue();
 });
 
+it('shows the project\'s line under its name, then its counts, as the desktop\'s header', function () {
+    expect(($this->page)('/app/clients/'.$this->acme->id))->toContain('<span class="v2-pp-line" data-project-line>7 recordings')
+        ->not->toContain('data-project-description');
+
+    $this->acme->forceFill(['description' => 'Cotton lawn exports to Rotterdam'])->save();
+    expect(($this->page)('/app/clients/'.$this->acme->id))
+        ->toContain('<span class="v2-pp-desc" dir="auto" data-project-description>Cotton lawn exports to Rotterdam</span><span class="v2-pp-line" data-project-line>7 recordings');
+});
+
+it('saves the name, the line and the colour in one change from Settings; an empty name says so; a colour never chosen stays so', function () {
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=settings');
+    expect($html)->toContain('data-settings-form')->toContain('data-project-look')->toContain('wire:model="settingsName"')
+        ->toContain('What is this project?')->toContain('data-settings-save')->not->toContain('data-settings-rename');
+
+    $page = Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->call('setTab', 'settings')
+        ->assertSet('settingsName', 'Acme Holdings')->assertSet('settingsColour', '');
+    // A rename alone: its colour, never chosen, still follows the name.
+    $page->set('settingsName', '  Acme Group ')->call('saveSettings')->assertHasNoErrors()->assertNotified('Saved');
+    expect($this->acme->fresh())->name->toBe('Acme Group')->color_token->toBeNull()->description->toBeNull();
+
+    $page->set('settingsDescription', "Cotton lawn\nexports")->set('settingsColour', 'green')->call('saveSettings')->assertHasNoErrors();
+    expect($this->acme->fresh())->description->toBe('Cotton lawn exports')->color_token->toBe('green');
+
+    $page->set('settingsName', '   ')->call('saveSettings')->assertHasErrors(['settingsName' => 'required']);
+    $page->set('settingsName', 'Fresh start')->call('saveSettings')->assertHasErrors(['settingsName']);
+    $page->set('settingsName', 'Acme Group')->set('settingsColour', 'magenta')->call('saveSettings')->assertHasErrors(['settingsColour']);
+    $page->set('settingsColour', 'green')->set('settingsDescription', str_repeat('a', 141))->call('saveSettings')->assertHasErrors(['settingsDescription']);
+    expect($this->acme->fresh())->name->toBe('Acme Group')->color_token->toBe('green');
+});
+
+it('changes the mark\'s colour from the menu\'s Change icon, one of the six the apps draw', function () {
+    expect(($this->page)('/app/clients/'.$this->acme->id))->toContain('data-project-change-look')->toContain('Change icon');
+
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])
+        ->callAction('changeLook', ['color_token' => 'amber'])->assertHasNoActionErrors()->assertNotified('Saved');
+    expect($this->acme->fresh()->color_token)->toBe('amber');
+
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->call('saveLook', 'not-a-colour');
+    expect($this->acme->fresh()->color_token)->toBe('amber');
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->call('saveLook', null);
+    expect($this->acme->fresh()->color_token)->toBeNull();
+});
+
 it('chooses the project on the Record page that Record here opens, only the person\'s own', function () {
     $html = ($this->page)('/app/upload?record=1&project='.$this->acme->id);
     // The uploader's settings, as @js writes them.

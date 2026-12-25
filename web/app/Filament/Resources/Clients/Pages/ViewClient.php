@@ -26,12 +26,14 @@ use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\ProjectLookField;
 use App\Filament\Support\ProjectMembers;
 use App\Filament\Support\ProjectPageV2;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StopsSharing;
 use App\Jobs\RefreshClientBriefJob;
+use App\Livewire\Shell\Sidebar;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -44,6 +46,7 @@ use App\Models\Screen;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Projects\FilingRules;
+use App\Services\Projects\ProjectLooks as Looks;
 use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
 use App\Services\Titles\TitleSql;
@@ -136,6 +139,13 @@ class ViewClient extends ViewRecord
     /** Recordings: also those of the project's subfolders, at every level (the apps' "Include its folders"). */
     public bool $withFolders = false;
 
+    /** projects_v2 Settings, as the desktop's: the project's name, its line and its colour ('' = the one its name gives). */
+    public string $settingsName = '';
+
+    public string $settingsDescription = '';
+
+    public string $settingsColour = '';
+
     /**
      * The rows the Recordings or Files tab drew last, by that list's shape (tab, search, order, folders): a row that is
      * new since then is drawn with a short highlight. Null before the list is drawn, or after its shape changed.
@@ -188,6 +198,7 @@ class ViewClient extends ViewRecord
         if (! array_key_exists($this->tab, $this->tabs())) {
             $this->tab = 'overview';
         }
+        $this->fillSettings();
     }
 
     public function getTitle(): string
@@ -210,15 +221,19 @@ class ViewClient extends ViewRecord
             : '<button type="button" class="v2-pp-name" wire:click="mountAction(\'renameProject\')" title="'.$words.'" data-project-rename>'.$name.'</button>').'</span>');
     }
 
-    public function getSubheading(): string
+    public function getSubheading(): string|Htmlable
     {
-        // projects_v2: the card's line on All projects, its folders' recordings and files included.
+        // projects_v2, as the desktop's header: the project's line (its description, 2.0.0-cd) when it has one, then the
+        // card's line on All projects, its folders' recordings and files included.
         if (ConsoleV2::projectsV2()) {
             $ids = $this->withDescendants();
             $recordings = CaptureSession::query()->where('workspace_id', $this->client()->workspace_id)->where('user_id', $this->client()->user_id)->whereIn('client_id', $ids);
-
-            return AllProjectsV2::line((clone $recordings)->count(), ClientFile::query()->whereIn('client_id', $ids)->count(),
+            $line = AllProjectsV2::line((clone $recordings)->count(), ClientFile::query()->whereIn('client_id', $ids)->count(),
                 ($last = (clone $recordings)->max('started_at')) !== null ? (string) $last : null);
+            $description = Looks::description($this->client()->description);
+
+            return new HtmlString(($description !== null ? '<span class="v2-pp-desc" dir="auto" data-project-description>'.e($description).'</span>' : '')
+                .'<span class="v2-pp-line" data-project-line>'.e($line).'</span>');
         }
         $count = $this->client()->captureSessions()->count();
         $last = $this->client()->captureSessions()->max('started_at');
@@ -281,6 +296,14 @@ class ViewClient extends ViewRecord
                     ->tooltip(__('The brief, the memory and the latest call notes, to paste into a chat.'))
                     ->alpineClickHandler('(async () => { let ok = true; try { await navigator.clipboard.writeText(await $wire.bundle()) } catch (e) { ok = false } $wire.copiedForAi(ok) })()')
                     ->extraAttributes(['data-project-copy-ai' => true]),
+                // Its mark's colour (the 6 the apps draw); the icons come with the shared icon list, in every app at once.
+                Action::make('changeLook')->label(__('Change icon'))->icon(Heroicon::OutlinedSwatch)
+                    ->modalHeading(__('Change icon'))->modalWidth('md')
+                    ->fillForm(fn (): array => ['color_token' => in_array($this->client()->color_token, Looks::COLOR_TOKENS, true) ? $this->client()->color_token : null])
+                    ->schema([ProjectLookField::make('color_token')->label(__('Colour'))->projectName(fn (): string => (string) $this->client()->name)])
+                    ->modalSubmitActionLabel(__('Save'))
+                    ->action(fn (array $data) => $this->saveLook($data['color_token'] ?? null))
+                    ->visible($open)->extraAttributes(['data-project-change-look' => true]),
                 Action::make('newSubfolder')->label(__('New subfolder'))->icon(Heroicon::OutlinedFolderPlus)
                     ->url(fn (): string => ClientResource::getUrl('create', ['parent' => $this->client()->id]))
                     ->visible(fn (): bool => $this->depth() < Client::MAX_DEPTH && $this->client()->archived_at === null),
@@ -326,6 +349,86 @@ class ViewClient extends ViewRecord
         Notification::make()->title(__('Saved'))->success()->send();
     }
 
+    /** projects_v2 Settings: the form's fields from the project as it is. */
+    private function fillSettings(): void
+    {
+        $client = $this->client();
+        $this->settingsName = (string) $client->name;
+        $this->settingsDescription = (string) $client->description;
+        $this->settingsColour = in_array($client->color_token, Looks::COLOR_TOKENS, true) ? (string) $client->color_token : '';
+        $this->resetValidation(['settingsName', 'settingsDescription', 'settingsColour']);
+    }
+
+    /**
+     * projects_v2 Settings, as the desktop's: the name, the line and the colour in one change. An empty name says so
+     * under it; a name another of the person's projects there has too, the same. A colour never chosen stays unchosen,
+     * so it still follows the name.
+     */
+    public function saveSettings(): void
+    {
+        if (ConsoleAccess::readOnly() || ! ConsoleV2::projectsV2() || $this->client()->archived_at !== null) {
+            return;
+        }
+        $this->validate([
+            'settingsName' => ['required', 'string', 'max:120'],
+            'settingsDescription' => Looks::descriptionRules(),
+            'settingsColour' => ['nullable', 'string', 'in:'.implode(',', Looks::COLOR_TOKENS)],
+        ], [], self::fieldNames(['settingsName' => 'name', 'settingsDescription' => 'description', 'settingsColour' => 'colour']));
+        $name = trim($this->settingsName);
+        $changes = ['name' => $name, 'description' => Looks::description($this->settingsDescription), 'color_token' => $this->settingsColour !== '' ? $this->settingsColour : null];
+        if (! $this->placeProject($changes, 'settingsName')) {
+            return;
+        }
+        $this->fillSettings();
+        Notification::make()->title(__('Saved'))->success()->send();
+    }
+
+    /** projects_v2: the menu's Change icon, its colour alone; null is the one its name gives. */
+    public function saveLook(?string $token): void
+    {
+        if (ConsoleAccess::readOnly() || ! ConsoleV2::projectsV2() || ($token !== null && ! in_array($token, Looks::COLOR_TOKENS, true))) {
+            return;
+        }
+        if ($this->placeProject(['color_token' => $token], null)) {
+            $this->fillSettings();
+            Notification::make()->title(__('Saved'))->success()->send();
+        }
+    }
+
+    /**
+     * Saves changes to the project with the other changes of the workspace's projects waiting, as Rename does
+     * (ProjectTree::place); a name must be free among its siblings. A refusal is said under `$field`, else as a toast.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    private function placeProject(array $changes, ?string $field): bool
+    {
+        $record = $this->client();
+        $tree = app(ProjectTree::class);
+        try {
+            $tree->place($record->workspace_id, function () use ($record, $changes, $tree): Client {
+                $record->refresh();
+                if (isset($changes['name']) && $changes['name'] !== $record->name) {
+                    $tree->assertNameFree($record->workspace_id, $record->parent_id, (string) $changes['name'], $record->id);
+                }
+                $record->update($changes);
+
+                return $record;
+            });
+        } catch (ApiError $e) {
+            if ($field !== null) {
+                $this->addError($field, $e->getMessage());
+            } else {
+                Notification::make()->title($e->getMessage())->danger()->send();
+            }
+
+            return false;
+        }
+        $this->dispatch('refresh-sidebar')->to(Sidebar::class);
+
+        return true;
+    }
+
     public function content(Schema $schema): Schema
     {
         // Since v1.6 (P4.2): the projects in a column beside the project, as in the desktop app. In the new frame the
@@ -346,6 +449,10 @@ class ViewClient extends ViewRecord
     {
         if (array_key_exists($tab, $this->tabs())) {
             $this->tab = $tab;
+        }
+        // Settings shows the project as it is now (a rename from the header, another app's change).
+        if ($tab === 'settings') {
+            $this->fillSettings();
         }
     }
 
