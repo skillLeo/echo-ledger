@@ -80,6 +80,9 @@ final class RecordingFiles
         try {
             $this->cipher()->encryptFile($plainPath, $encrypted, $aad);
             $this->upload($encrypted, $relative);
+            // A delete the bucket refused for an earlier file under this key may still wait for its retry (erase()):
+            // it would take this one. It is forgotten once this one is in.
+            StorageDeletion::query()->where('path', $relative)->delete();
 
             return (int) filesize($encrypted);
         } finally {
@@ -109,6 +112,21 @@ final class RecordingFiles
     public function decryptToStream(string $relative, $out, string $aad): int
     {
         return $this->withLocalCopy($relative, fn (string $path): int => $this->cipher()->decryptToStream($path, $out, $aad));
+    }
+
+    /**
+     * Runs [$read] with a function that decrypts the stored file one frame at a time, each to the sink it is given, as
+     * often as [$read] calls it, all from one local copy (one download from a bucket): a file read once for its check
+     * sum and once more into a ZIP is never whole on the disk or in memory.
+     *
+     * @template T
+     *
+     * @param  callable(callable(callable(string): void): int): T  $read
+     * @return T
+     */
+    public function readDecrypted(string $relative, string $aad, callable $read): mixed
+    {
+        return $this->withLocalCopy($relative, fn (string $path): mixed => $read(fn (callable $sink): int => $this->cipher()->decryptEach($path, $aad, $sink)));
     }
 
     public function decryptToMemory(string $relative, string $aad): SplTempFileObject
@@ -351,6 +369,10 @@ final class RecordingFiles
         $erased = 0;
         StorageDeletion::query()->where('next_attempt_at', '<=', now())->orderBy('next_attempt_at')->limit(self::RETRIES_PER_RUN)->get()
             ->each(function (StorageDeletion $deletion) use (&$erased): void {
+                // Its key written again since this run read the list (encryptInto forgets the delete then): that file stays.
+                if (! StorageDeletion::query()->whereKey($deletion->id)->exists()) {
+                    return;
+                }
                 try {
                     $this->disk()->delete($deletion->path);
                     $deletion->delete();
