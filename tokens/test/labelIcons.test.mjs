@@ -3,7 +3,7 @@
 // right to left.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PIN, PATH_DATA, LABELS, drawingOf, formatLabels } from '../icons/fromTabler.mjs';
@@ -54,6 +54,14 @@ test('names, groups and words are the contract\'s (docs/API.md "Icons and colour
   const contract = contractIcons(api);
   if (!contract) return t.skip('docs/API.md has no "Icons and colours" yet: contract 2.0.0-ce lands with the labels server');
   assert.deepEqual(data.groups.map((g) => ({ name: g.name, icons: g.icons.map(({ name, en, ur }) => ({ name, en, ur })) })), contract);
+});
+
+test('the server\'s copy (web/resources/data/icons.json) has the same groups, names and words, so neither drifts', (t) => {
+  // Like the user guide's copy: only web/ is deployed, so the server keeps its own copy of the list; it holds no drawings.
+  const file = resolve(repo, 'web/resources/data/icons.json');
+  if (!existsSync(file)) return t.skip('web/resources/data/icons.json lands with the labels server (2.0.0-ce)');
+  const words = (groups) => groups.map((g) => ({ name: g.name, icons: g.icons.map(({ name, en, ur }) => ({ name, en, ur })) }));
+  assert.deepEqual(words(JSON.parse(readFileSync(file, 'utf8')).groups), words(data.groups));
 });
 
 test('projects take 30 of them: the core\'s list, in the contract\'s order', () => {
