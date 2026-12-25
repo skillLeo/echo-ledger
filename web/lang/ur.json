@@ -3820,5 +3820,7 @@
     "Show more": "مزید دکھائیں",
     "Parts of the submission from :name": ":name کے موصول پیغام کے حصے",
     "Screenshot": "اسکرین شاٹ",
-    "Being filed": "فائل ہو رہا ہے"
+    "Being filed": "فائل ہو رہا ہے",
+    "A browser": "ایک براؤزر",
+    ":browser on :os": ":os پر :browser"
 }
