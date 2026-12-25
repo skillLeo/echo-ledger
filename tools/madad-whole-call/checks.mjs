@@ -142,8 +142,9 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
   ].filter(Boolean));
   add('no number is white by one ear alone', [...new Set(white)].slice(0, 5), `${pairs.size} lines that sound like another number`);
 
-  const by_two = said.filter(({ line, row }) => row && !one_ear.includes(line.n));
-  add('two ears hear every line', by_two.filter(({ row }) => !(row.line?.ears >= 2)).map(({ line, row }) => `line ${line.n} was heard by ${row.line?.ears ?? 'no'} ear`),
+  // Of our user only what can hurt is heard again: a line with a fact.
+  const by_two = said.filter(({ line, row }) => row && !one_ear.includes(line.n) && (line.side === 'them' || row.line?.facts.length));
+  add('two ears hear every line that counts', by_two.filter(({ row }) => !(row.line?.ears >= 2)).map(({ line, row }) => `line ${line.n} was heard by ${row.line?.ears ?? 'no'} ear`),
     one_ear.length ? `${by_two.length} lines, without ${one_ear.join()}` : `${by_two.length} lines`);
 
   const open = rows.flatMap(({ line }) => (line?.facts ?? []).filter(({ state }) => !['clear', 'ask', 'unsure', 'not_checked'].includes(state)).map(({ id, state }) => `${id} is ${state}`));
