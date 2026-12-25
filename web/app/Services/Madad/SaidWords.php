@@ -243,7 +243,7 @@ final class SaidWords
     }
 
     /**
-     * "11 to 15 January", "January 11-15": the date of the tokens [$from] to before [$to] is one end of more days.
+     * "11 to 15 January", "January 11-15", "January 11, 15 and 20": the date of the tokens [$from] to before [$to] is one end of more days.
      *
      * @param  list<array{0: string, 1: int, 2: int, 3: int}>  $tokens
      * @param  array<int, Fact|null>  $cover
@@ -256,20 +256,24 @@ final class SaidWords
             return $fact?->kind === 'number' && is_numeric($fact->value) && in_array((float) $fact->value, range(1.0, 31.0), true) ? (int) $fact->value : null;
         };
         $joins = static fn (string $word): bool => self::joins($lang, 'to', $word) || self::joins($lang, 'and', $word);
-        $sign = static fn (int $i): bool => isset($tokens[$i], $tokens[$i + 1])
-            && preg_match('/^\s*[-–—&]\s*$/u', mb_substr($text, $tokens[$i][2], $tokens[$i + 1][1] - $tokens[$i][2], 'UTF-8')) === 1;
+        $between = static fn (int $i, string $signs): bool => isset($tokens[$i], $tokens[$i + 1])
+            && preg_match("/^\\s*[{$signs}]\\s*$/u", mb_substr($text, $tokens[$i][2], $tokens[$i + 1][1] - $tokens[$i][2], 'UTF-8')) === 1;
+        $sign = static fn (int $i): bool => $between($i, '-–—&');
+        $comma = static fn (int $i): bool => $between($i, ',،');
         $word = static fn (int $i): bool => ! isset($cover[$i]) && isset($tokens[$i]) && $joins($tokens[$i][0]);
         // Arabic writes the word on to the number: "من 11 ل15 يناير".
         $glued = static fn (int $i): bool => preg_match('/^(\p{L}+)\p{N}/u', $tokens[$i][0] ?? '', $m) === 1 && $joins($m[1]);
 
-        if (($glued($from) || $sign($from - 1)) && $day($from - 1) !== null) {
+        // "11, 15 January" is two days; the 11 of "Room 11, 15 January" is none.
+        $list = $comma($from - 1) && ($from === 1 || $tokens[$from - 1][3] > 0);
+        if (($glued($from) || $sign($from - 1) || $list) && $day($from - 1) !== null) {
             return true;
         }
         if ($word($from - 1) && $day($from - 2) !== null) {
             return true;
         }
         $at = $to + ($word($to) ? 1 : 0);
-        $joined = $at > $to || $sign($to - 1) || $glued($to);
+        $joined = $at > $to || $sign($to - 1) || $comma($to - 1) || $glued($to);
         $last = $joined && ! self::counted($lang, $tokens, $at + 1) ? $day($at) : null;
 
         // "On 11 January to 3 people" and "on January 11 and 15 people come" are one day.

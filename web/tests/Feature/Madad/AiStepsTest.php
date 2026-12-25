@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Models\Credential;
 use App\Models\Setting;
 use App\Services\Madad\AiSteps;
+use App\Services\Madad\CompanyRoom;
 use App\Services\Madad\Costs\CallCosts;
 use App\Services\Madad\EngineKeys;
 use App\Services\Madad\Engines;
@@ -68,9 +70,11 @@ it('begins with numbers that are in range and leave room for the made-up hour', 
         foreach ($this->steps->row($id)['models'] as $model) {
             expect(app(Engines::class)->row($model)['kind'] ?? null)->toBe('model', "{$id} asks {$model}");
         }
+        // Both as the comment in config/madad.php says it.
         $hour = $rows->get(CallCosts::STEPS[$id]);
-        expect((int) $hour?->sum('answers') * 2)->toBeLessThanOrEqual($usual['most_asks'], $id)
-            ->and((int) $hour?->sum('micros') * 2)->toBeLessThanOrEqual($usual['most_cents'] * 10_000, $id);
+        expect((int) $hour?->sum('answers') * 2.9)->toBeLessThanOrEqual($usual['most_asks'], $id)
+            ->and((int) $hour?->sum('micros') * 2.9)->toBeLessThanOrEqual($usual['most_cents'] * 10_000, $id)
+            ->and((int) $hour?->sum('answers') === 0)->toBe(in_array($id, ['short_reply', 'missed', 'keep_warm'], true), $id);
     }
 });
 
@@ -125,6 +129,18 @@ it('asks nothing of a kind that nobody knows, that listens, or for which no mode
     expect(($this->given)())->toBe([])->and($this->steps->missing($id))->not->toBe([])->and($this->steps->ask($id, 0, 0.0, 0.0))->toBeNull();
 })->with(['something else' => 'something_else', 'the judge' => 'judge', 'no model yet' => 'second_look']);
 
+it('asks no model whose money the server would refuse to book', function (): void {
+    $paid = config('madad.MA-13a.engines');
+    $models = config('madad.MA-14a.models');
+    $asked = array_merge(...array_column(config('madad.MM-14b.asks'), 'models'));
+
+    // Those a kind asks today, and every other one an admin can open.
+    expect($asked)->not->toBe([])->and(array_values(array_diff($asked, array_keys($models))))->toBe([]);
+    foreach ($models as $model => $facts) {
+        expect($paid[$model]['provider'] ?? null)->toBe($facts['company'], "{$model} is not in the list of what is paid");
+    }
+});
+
 it('is off without its place in the settings of the server', function (mixed $all): void {
     switchAsk('first_look', true);
     config(['madad.MM-14b.asks' => $all]);
@@ -166,6 +182,46 @@ describe('a question of this server itself', function (): void {
         // Another request saves the switch: this job has its own copy of the settings.
         Setting::query()->where('key', 'madad.ask.before_call')->sole()->update(['value' => ['on' => false, 'timeout_ms' => 2000, 'most_asks' => 10, 'most_cents' => 20]]);
         expect($job->ask('before_call', 1, 1.0, 1.0))->toBeNull();
+    });
+
+    it('is not sent any more when somebody took the company\'s key away while the job runs', function (): void {
+        switchAsk('before_call', true);
+        $job = app(AiSteps::class);
+        expect($job->ask('before_call', 0, 0.0, 1.0))->not->toBeNull();
+
+        // Another request deletes the key: this job has its own copy of the keys.
+        Credential::query()->where('provider', 'madad_anthropic')->sole()->delete();
+        expect($job->ask('before_call', 1, 1.0, 1.0))->toBeNull();
+    });
+
+    it('is not sent while the company told us to wait, and goes to a model of another company', function (): void {
+        switchAsk('after_call', true);
+        app(CompanyRoom::class)->busy('anthropic', 300);
+        expect($this->steps->ask('after_call', 0, 0.0, 1.0))->toBeNull();
+
+        $this->travel(290)->seconds();
+        expect($this->steps->ask('after_call', 0, 0.0, 1.0))->toBeNull();
+        $this->travel(20)->seconds();
+        expect($this->steps->ask('after_call', 0, 0.0, 1.0)['models'])->toBe(['claude-opus-5-5']);
+
+        config(['madad.MA-14a.models.other-model' => ['company' => 'groq'] + config('madad.MA-14a.models.claude-opus-5-5'), 'madad.MM-14b.asks.after_call.models' => ['claude-opus-5-5', 'other-model']]);
+        openEngines();
+        $steps = app(AiSteps::class);
+        expect($steps->ask('after_call', 0, 0.0, 1.0)['models'])->toBe(['claude-opus-5-5', 'other-model']);
+        app(CompanyRoom::class)->busy('anthropic', 300);
+        expect($steps->ask('after_call', 0, 0.0, 1.0)['models'])->toBe(['other-model']);
+    });
+
+    it('trusts the count it is given, so the document says how a job counts first and then asks', function (): void {
+        switchAsk('after_call', true, 120_000, 3, 65);
+        // Two at the same moment, both with the count from before: both may, and that is one too many.
+        expect($this->steps->ask('after_call', 2, 43.0, 21.0))->not->toBeNull()->and($this->steps->ask('after_call', 2, 43.0, 21.0))->not->toBeNull();
+
+        preg_match('/^### What the server asks itself$(.+?)^## /ms', (string) file_get_contents(base_path('../docs/MADAD_API.md')), $part);
+        $places = array_map(fn (string $words): int|false => strpos($part[1], $words), ['**Count first, then ask.**', '`lockForUpdate`', 'Call `AiSteps::ask()`', 'and commit', 'Only then is the model asked']);
+        $inOrder = $places;
+        sort($inOrder);
+        expect($places)->not->toContain(false)->toBe($inOrder);
     });
 
     it('is no question of the relay, and none of the relay\'s is asked here', function (): void {

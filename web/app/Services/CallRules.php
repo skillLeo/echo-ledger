@@ -9,7 +9,9 @@ use App\Exceptions\ApiError;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\User;
+use App\Services\Deletions\DeletionList;
 use App\Support\Api\FieldErrors;
+use App\Support\PhoneNumber;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -174,7 +176,7 @@ final class CallRules
             $offers = CallDeclinedOffer::query()->where('user_id', $user->id)->where('kind', $fields['kind']);
             $old = (clone $offers)->where('match_key', $fields['match_key'])->first();
             if ($old === null && $fields['number'] !== null) {
-                // The same person in another form: the exact number first, else the one with the same last 10 digits.
+                // The same person in another form: the exact number first, else the one with the same number inside its country.
                 $near = (clone $offers)->whereNotNull('number')->get()->filter(fn (CallDeclinedOffer $o): bool => self::sameNumber((string) $o->number, (string) $fields['number']));
                 $old = $near->count() === 1 ? $near->first() : null;
             }
@@ -204,6 +206,7 @@ final class CallRules
     {
         $this->changed($user, function (array $settings) use ($user): array {
             CallDeclinedOffer::query()->where('user_id', $user->id)->delete();
+            DeletionList::note('declined_offers', $user);
 
             return [$settings, null];
         });
@@ -269,7 +272,7 @@ final class CallRules
             }
             $new = $rule === null;
             if ($new && CallRule::query()->where('user_id', $user->id)->count() >= self::MAX_RULES) {
-                throw new ApiError(409, 'too_many_rules', 'You have '.self::MAX_RULES.' call rules, the most there can be. Remove one first.');
+                throw new ApiError(409, 'too_many_rules', 'You have :count call rules, the most there can be. Remove one first.', values: ['count' => self::MAX_RULES]);
             }
             $rule ??= new CallRule(['user_id' => $user->id]);
             $rule->fill($fields)->save();
@@ -384,19 +387,12 @@ final class CallRules
         return preg_match('/^\+?\d{4,20}$/', $clean) === 1 ? $clean : null;
     }
 
-    /** Whether two normalised numbers are the same person's: equal, or the same last 10 digits when one has no country code. */
+    /** Whether two normalised numbers are the same person's: equal, or the same number inside its country when one has no country code. */
     public static function sameNumber(string $a, string $b): bool
     {
-        if ($a === $b) {
-            return true;
-        }
-        if (str_starts_with($a, '+') && str_starts_with($b, '+')) {
-            return false;
-        }
-        $da = ltrim($a, '+');
-        $db = ltrim($b, '+');
+        $other = PhoneNumber::read($b);
 
-        return strlen($da) >= 10 && strlen($db) >= 10 && substr($da, -10) === substr($db, -10);
+        return $a === $b || ($other !== null && PhoneNumber::read($a)?->same($other) === true);
     }
 
     /** @return list<string> every Source a rule can name (all but voice notes and Other) */
@@ -453,9 +449,9 @@ final class CallRules
     }
 
     /**
-     * The one rule for [$number] (the B5 ruling): the exact number first; else the only rule with the same last
-     * 10 digits when one side has no country code. Two or more such rules (the same local number in two countries)
-     * match none, so the call follows the next step rather than a guess.
+     * The one rule for [$number] (the B5 ruling): the exact number first; else the only rule with the same
+     * number inside its country when one side has no country code. Two or more such rules (the same local number in two
+     * countries) match none, so the call follows the next step rather than a guess.
      *
      * @param  Collection<int, CallRule>  $rules
      */

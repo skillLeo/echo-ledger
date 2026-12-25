@@ -21,7 +21,7 @@ it('keeps of an ended call only a code and the day it goes: no person, device or
 
 it('only adds its own tables, and takes only those away again', function () {
     $own = ['unsaved_calls', 'unsaved_call_marks'];
-    $columns = fn (): array => collect(Schema::getTableListing(schemaQualified: false))->diff($own)
+    $columns = fn (): array => collect(Schema::getTableListing(Schema::getCurrentSchemaListing(), schemaQualified: false))->diff($own)
         ->mapWithKeys(fn (string $t): array => [$t => Schema::getColumnListing($t)])->all();
     $before = $columns();
     $migration = require database_path('migrations/2027_02_10_000001_create_unsaved_calls.php');

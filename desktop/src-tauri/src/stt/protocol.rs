@@ -308,6 +308,8 @@ pub struct SonioxLines {
     start_ms: Option<u64>,
     end_ms: Option<u64>,
     shown: String,
+    /// How much of the stream's sound Soniox had heard at its last reply.
+    heard_ms: Option<u64>,
     words: Option<LineWords>,
 }
 
@@ -320,7 +322,7 @@ impl Default for SonioxLines {
 impl SonioxLines {
     /// A stream that keeps the words behind its captions, or one that doesn't.
     pub fn new(keep_words: bool) -> Self {
-        Self { settled: String::new(), start_ms: None, end_ms: None, shown: String::new(), words: keep_words.then(LineWords::default) }
+        Self { settled: String::new(), start_ms: None, end_ms: None, shown: String::new(), heard_ms: None, words: keep_words.then(LineWords::default) }
     }
 
     /// The events of one reply: an error ends the stream with its code ([`soniox_error`]); else each line `<end>` closes
@@ -337,6 +339,8 @@ impl SonioxLines {
         if let Some(code) = reply.get("error_code").and_then(Value::as_i64) {
             return vec![SttEvent::Error(soniox_error(code, reply.get("error_message").and_then(Value::as_str).unwrap_or("")))];
         }
+        self.heard_ms = reply.get("total_audio_proc_ms").and_then(Value::as_u64).or(self.heard_ms);
+        let now = Moment { came: now, heard_ms: self.heard_ms };
         let mut events = Vec::new();
         let mut changing = String::new();
         if let Some(words) = &mut self.words {
@@ -388,7 +392,7 @@ impl SonioxLines {
     }
 
     /// The line so far as its Final (none when it has no words), and the next one starts empty.
-    fn close(&mut self, events: &mut Vec<SttEvent>, now: Instant) {
+    fn close(&mut self, events: &mut Vec<SttEvent>, now: Moment) {
         let text = self.settled.trim().to_string();
         if let Some(line) = self.words.as_mut().and_then(|words| words.close(!text.is_empty(), now)) {
             events.push(SttEvent::Line(Box::new(line)));
@@ -512,12 +516,31 @@ impl Translating {
     }
 }
 
+/// When a reply came, and how much of the stream's sound Soniox had heard by then (it says so in every reply).
+#[derive(Clone, Copy, Debug)]
+struct Moment {
+    came: Instant,
+    heard_ms: Option<u64>,
+}
+
+impl Moment {
+    /// How long ago `earlier` was, by the clock and by the sound, whichever is less. After a connection dropped the clock
+    /// is far ahead of the sound, and while the stream catches up the sound is: neither says that a translation is late.
+    fn since(self, earlier: Self) -> Duration {
+        let came = self.came.saturating_duration_since(earlier.came);
+        match (self.heard_ms, earlier.heard_ms) {
+            (Some(now), Some(then)) => came.min(Duration::from_millis(now.saturating_sub(then))),
+            _ => came,
+        }
+    }
+}
+
 /// A closed line whose translation may still come.
 struct Owed {
     n: u64,
     /// The line's words.
     said: String,
-    closed_at: Instant,
+    closed_at: Moment,
     ours: Translating,
     whole: bool,
     /// What was told of it last.
@@ -526,9 +549,9 @@ struct Owed {
 
 impl Owed {
     /// Whether a translation that comes now, while the next line speaks, is still this line's.
-    fn waits(&self, now: Instant) -> bool {
+    fn waits(&self, now: Moment) -> bool {
         let limit = if self.ours.fixed.is_empty() { TRANSLATION_LATEST } else { TRANSLATION_WAIT };
-        !self.whole && now.saturating_duration_since(self.closed_at) < limit
+        !self.whole && now.since(self.closed_at) < limit
     }
 }
 
@@ -625,7 +648,7 @@ impl LineWords {
     /// A piece of a translation, to the line it translates. Soniox sends it after the words it translates, sometimes only
     /// once the line is closed: until the next line speaks it is the closed line's, and after that the oldest line's that
     /// still waits for some of its own.
-    fn translated(&mut self, token: &Value, text: &str, now: Instant) {
+    fn translated(&mut self, token: &Value, text: &str, now: Moment) {
         self.translates = true;
         let speaks = !(self.fixed.is_empty() && self.moving.is_empty());
         let waiting = self.owed.iter().position(|line| line.waits(now));
@@ -670,7 +693,7 @@ impl LineWords {
 
     /// The line is closed: all of it (none when it never had a word), and the next one starts. What still changed goes:
     /// before a line's end everything of it is settled.
-    fn close(&mut self, captioned: bool, now: Instant) -> Option<HeardLine> {
+    fn close(&mut self, captioned: bool, now: Moment) -> Option<HeardLine> {
         let spoke = !self.told.words.is_empty() || !self.fixed.is_empty();
         self.moving.clear();
         let line = HeardLine { captioned, ..self.line(true) };
@@ -688,11 +711,11 @@ impl LineWords {
     }
 
     /// What this reply changed: more of a closed line's translation, then the line now (its caption `shows`, or not).
-    fn tell(&mut self, events: &mut Vec<SttEvent>, shows: bool, finished: bool, now: Instant) {
+    fn tell(&mut self, events: &mut Vec<SttEvent>, shows: bool, finished: bool, now: Moment) {
         let speaks = !(self.fixed.is_empty() && self.moving.is_empty());
         for line in &mut self.owed {
             // The last reply holds everything there will be.
-            line.whole |= finished || (speaks && now.saturating_duration_since(line.closed_at) >= TRANSLATION_LATEST);
+            line.whole |= finished || (speaks && now.since(line.closed_at) >= TRANSLATION_LATEST);
             let translation = line.ours.so_far(line.whole);
             if translation != line.told {
                 line.told = translation.clone();
@@ -723,4 +746,22 @@ pub fn soniox_code(error: &str) -> Option<i64> {
     let lower = error.to_ascii_lowercase();
     let rest = &lower[lower.find(SONIOX_REFUSED)? + SONIOX_REFUSED.len()..];
     rest[..rest.find(')')?].trim().parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Four minutes without a network are no four minutes that a translation takes, and neither is the sound that is caught
+    /// up with afterwards.
+    #[test]
+    fn a_translation_is_late_only_when_the_clock_and_the_sound_both_say_so() {
+        let start = Instant::now();
+        let at = |clock: u64, heard: Option<u64>| Moment { came: start + Duration::from_secs(clock), heard_ms: heard.map(|heard| heard * 1_000) };
+        let since_ten = |reply: Moment| reply.since(at(10, Some(10))).as_secs();
+        assert_eq!(since_ten(at(14, Some(14))), 4);
+        assert_eq!(since_ten(at(250, Some(12))), 2, "the network was gone");
+        assert_eq!(since_ten(at(11, Some(50))), 1, "the stream catches up");
+        assert_eq!(since_ten(at(14, None)), 4, "Soniox did not say how far it is");
+    }
 }

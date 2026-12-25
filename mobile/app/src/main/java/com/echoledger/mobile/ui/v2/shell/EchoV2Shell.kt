@@ -41,7 +41,9 @@ import com.echoledger.mobile.shortcuts.RecordTileOffer
 import com.echoledger.mobile.shortcuts.RecordTileOfferSheet
 import com.echoledger.mobile.translate.TranslateMode
 import com.echoledger.mobile.ui.ActivityBadge
+import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.v2.activity.ActivityActions
 import com.echoledger.mobile.ui.v2.activity.V2ActivityScreen
 import com.echoledger.mobile.ui.v2.ask.V2AskScreen
@@ -231,7 +233,7 @@ fun EchoV2Shell(
             val toasts = remember { EchoToastState(clock) }
             // The bottom bar's height (0 on a page without it): toasts sit just above it.
             val bar = remember { mutableIntStateOf(0) }
-            CompositionLocalProvider(LocalEchoToasts provides toasts) {
+            CompositionLocalProvider(LocalEchoToasts provides toasts, LocalPeopleNames provides PlaceNames.isNew(flags.flags)) {
                 MessagesToToasts(vm, toasts)
                 CallLinesHost(toasts)
                 Box(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
@@ -273,7 +275,7 @@ fun EchoV2Frame(vm: MainViewModel, darkTheme: Boolean, language: EchoLanguage = 
     ) {
         AppLook.TextSize(settings.textSize) {
             val toasts = remember { EchoToastState(System::currentTimeMillis) }
-            CompositionLocalProvider(LocalEchoToasts provides toasts) {
+            CompositionLocalProvider(LocalEchoToasts provides toasts, LocalPeopleNames provides PlaceNames.isNew(settings.uiFlags)) {
                 MessagesToToasts(vm, toasts)
                 CallLinesHost(toasts)
                 Box(Modifier.fillMaxSize().background(EchoV2.colors.bgCanvas).statusBarsPadding()) {
@@ -1052,10 +1054,11 @@ private fun ShellBody(
                     if (recording) RecordingStrip(onStop = ::recordNow, onOpen = { open(LiveEntry.VoiceNote) })
                     if (recordHint && !recording) RecordHintBubble { recordHint = false }
                     val tabWords = barWords()
+                    val tabLabels = barLabels()
                     val counted = activityNamed
                     EchoBottomBar(
                         destinations = barTabs.map { t ->
-                            barDestination(t, tabWords).let { d ->
+                            barDestination(t, tabLabels, tabWords).let { d ->
                                 if (t == V2Tab.Activity && counted != null) {
                                     d.copy(badge = bell.count, badgeName = counted, badgeFailed = bell.failed)
                                 } else {

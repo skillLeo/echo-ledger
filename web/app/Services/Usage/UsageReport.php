@@ -84,7 +84,7 @@ final class UsageReport
             if (in_array($row->use_case, LiveTranslateBudget::useCases(), true)) {
                 $modes[$row->use_case] = [($modes[$row->use_case][0] ?? 0.0) + $minutes, ($modes[$row->use_case][1] ?? 0.0) + $cost];
             }
-            $kind = $row->source === UsageLedgerEntry::SOURCE_DEVICE ? 'streaming_minutes' : 'final_minutes';
+            $kind = UsageLedgerEntry::isLive((string) $row->source, (string) $row->use_case) ? 'streaming_minutes' : 'final_minutes';
             $providers[$row->provider] ??= ['streaming_minutes' => 0.0, 'final_minutes' => 0.0, 'cost_usd' => 0.0, 'check_usd' => 0.0, 'final_usd' => 0.0, 'audio_ms' => 0, 'sessions' => []];
             $providers[$row->provider][$kind] += $minutes;
             $providers[$row->provider]['cost_usd'] += $cost;

@@ -367,13 +367,13 @@ it('reads the members of every card at once: the same queries for six shared pro
         DB::flushQueryLog();
         DB::enableQueryLog();
         $tiles = AllProjectsV2::data('mine', '', 'activity')['tiles'];
-        $queries = array_column(DB::getQueryLog(), 'query');
+        $queries = array_map(plainSql(...), array_column(DB::getQueryLog(), 'query'));
         DB::disableQueryLog();
 
         return ['queries' => count($queries), 'stacks' => count(array_filter(array_column($tiles, 'members'))),
             // The members' own: the sends and the links of every card, one query each.
-            'sends' => count(preg_grep('~from "sent_items" where .*"from_user_id" = \?~', $queries)),
-            'links' => count(preg_grep('~from "share_links"~', $queries))];
+            'sends' => count(preg_grep('~from sent_items where .*from_user_id = \?~', $queries)),
+            'links' => count(preg_grep('~from share_links~', $queries))];
     };
     // Each counted the second time, so what is read once and kept (the settings, the person's role) is not counted.
     $count();

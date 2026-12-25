@@ -7,7 +7,8 @@
 //!   the words of the second one must be a yes as well. What an ear heard was said at the place it listened to, wherever the
 //!   app puts the line later.
 //! - **The state** of the agreement comes from here and from nowhere else. An app that sends `agreed.changed`, a fact or a
-//!   corrected line changes nothing by that.
+//!   corrected line changes nothing by that. Of `agreed.changed` only the names of the points and their versions are read: a
+//!   relay that was not there from the beginning goes on from them ([`Deals::goes_on`]).
 //! - **While no second ear can hear,** a value stands as the app has it, and both yeses are only possible by our user's own
 //!   hand. The proof then says so. When an ear is there again, only what stands in such an agreement stays.
 //!
@@ -25,17 +26,17 @@ mod tests;
 pub(super) mod words;
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use madad_agreed::{Deals, FilePoint, News, Now, Out, ReadPoint, Said};
+use madad_agreed::{Changed, Deals, FilePoint, KnownPoint, News, Now, Out, ReadPoint, Said};
 use madad_core::names::NameList;
-use madad_record::input::{Away, Command, FactNews, FromChecks};
+use madad_record::input::{Away, Command, FactNews, FromDeal};
 use madad_record::record::{
-    Agreed, AgreedItem, AgreedState, CallState, Checks, Fact, Line, Proof, Shown, Side,
+    Agreed, AgreedItem, AgreedState, CallState, Checks, Fact, Line, Proof, Shown, Side, Topic,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -151,11 +152,13 @@ pub(super) struct CallAgreed {
     tidy_ms: u64,
     /// From here on every line is followed, up to there: a read back runs, or has just ended.
     follows: Option<(u64, Option<u64>)>,
-    /// The versions that the points had in the file.
-    versions: BTreeMap<String, u32>,
     commands: VecDeque<String>,
+    /// The points of the newest `agreed.changed`, until their file is open here.
+    known: Option<Known>,
+    /// What both sides agreed on in this call before this relay was there, by its topics.
+    before: Vec<Topic>,
     /// The deal as the app has it, and the open green card.
-    deal: Option<FromChecks<Agreed>>,
+    deal: Option<FromDeal>,
     card: Option<(String, Value)>,
     /// The checks have not heard of the newest deal.
     is_new: bool,
@@ -203,6 +206,14 @@ struct Gone {
     line_id: String,
 }
 
+/// All that is read of `agreed.changed`: never a value, a state or a yes.
+#[derive(Deserialize)]
+struct Known {
+    #[serde(default)]
+    file_id: Option<String>,
+    items: Vec<KnownPoint>,
+}
+
 impl CallAgreed {
     /// `server`: where an agreement is saved. Without it nothing is. `meter`: that of the call.
     pub fn new(call: String, server: Option<Arc<InternalApi>>, meter: Arc<Meter>) -> Self {
@@ -221,8 +232,9 @@ impl CallAgreed {
             rows: HashMap::new(),
             tidy_ms: KEPT_MS,
             follows: None,
-            versions: BTreeMap::new(),
             commands: VecDeque::new(),
+            known: None,
+            before: Vec::new(),
             deal: None,
             card: None,
             is_new: false,
@@ -272,6 +284,28 @@ impl CallAgreed {
         }
     }
 
+    /// Our user says that this is a call with somebody else, or with nobody they know. So nothing was agreed with the person
+    /// before, and what is saved there already is taken back. It is told before [`Self::file`], and only then: a file that the
+    /// server takes away says nothing about whose call it is.
+    pub fn another_is_picked(&mut self) {
+        // Points from before this relay are with the server in any case.
+        let is_less = !self.before.is_empty();
+        let of_old = self.file.as_ref().map(|(_, number)| *number);
+        let Some(file_v) = of_old.filter(|_| is_less || !self.wanted[0].is_empty()) else {
+            return;
+        };
+        // What still waits is not with the server: then it is told nothing.
+        let nothing = Agreement {
+            file_v,
+            langs: self.langs(),
+            at: self.time(),
+            items: Vec::new(),
+            keeps: Vec::new(),
+            is_less,
+        };
+        self.tell_saver(Order::Now(nothing));
+    }
+
     /// Every step of [`super::file::CallFile::steps`]: whose file is open now, and the number of that choice.
     pub fn file(&mut self, file: Option<(&str, u64)>) {
         if self.file.is_some() {
@@ -279,8 +313,18 @@ impl CallAgreed {
             self.wanted = [Vec::new(), Vec::new()];
         }
         self.file = file.map(|(id, number)| (id.to_owned(), number));
-        self.versions.clear();
+        self.before.clear();
         self.tell_state();
+        self.goes_on();
+    }
+
+    /// The deal of the app is about the file that is open: it is counted on from there.
+    fn goes_on(&mut self) {
+        let Some((file, _)) = &self.file else { return };
+        let is_of_it = |known: &mut Known| known.file_id.as_ref() == Some(file);
+        if let Some(Known { items, .. }) = self.known.take_if(is_of_it) {
+            self.step(|deals, now| deals.goes_on(now, items));
+        }
     }
 
     /// The points that the pack of the open file has.
@@ -296,9 +340,6 @@ impl CallAgreed {
             offer: None,
         };
         let points: Vec<FilePoint> = points.into_iter().map(of_file).collect();
-        for point in &points {
-            self.versions.insert(point.topic.id.clone(), point.version);
-        }
         let pick = self.deals.pick();
         self.step(|deals, now| deals.file(now, pick, points));
     }
@@ -371,7 +412,13 @@ impl CallAgreed {
             "job" if job.as_deref() == Some("command") => serde_json::from_str(data)
                 .map(|command| self.command(&command))
                 .is_ok(),
-            // `agreed.changed` is this part's own word that comes back. It is never read.
+            // This part's own word that comes back, or that of another relay.
+            "agreed.changed" => serde_json::from_str(data)
+                .map(|known| {
+                    self.known = Some(known);
+                    self.goes_on();
+                })
+                .is_ok(),
             kind if kind.starts_with("line.") || kind.starts_with("fact.") => {
                 serde_json::from_str(data)
                     .map(|WithLine { line }| self.line(&line, data.len()))
@@ -471,7 +518,8 @@ impl CallAgreed {
         self.deals = Deals::new();
         self.rows.clear();
         self.follows = None;
-        self.versions.clear();
+        self.known = None;
+        self.before.clear();
         (self.deal, self.card, self.to_read) = (None, None, None);
         self.is_new = false;
         self.wanted = [Vec::new(), Vec::new()];
@@ -496,8 +544,16 @@ impl CallAgreed {
                 file_id: self.file.as_ref().map(|(id, _)| id.clone()),
                 items: Vec::new(),
             };
-            let made_from = Vec::new();
-            self.changed_to(FromChecks { made_from, item });
+            let deal = FromDeal {
+                made_from: Vec::new(),
+                item,
+                keeps: Vec::new(),
+            };
+            self.changed_to(Changed {
+                deal,
+                made_here: Vec::new(),
+                before: Vec::new(),
+            });
         }
         self.tell_state();
     }
@@ -645,7 +701,7 @@ impl CallAgreed {
         let out = step(&mut self.deals, now);
         for out in out {
             match out {
-                Out::Changed(deal) => self.changed_to(deal),
+                Out::Changed(changed) => self.changed_to(changed),
                 Out::Card(card) => {
                     let id = card.item.id.clone();
                     let card = json!(card);
@@ -698,11 +754,16 @@ impl CallAgreed {
         }
     }
 
-    fn changed_to(&mut self, deal: FromChecks<Agreed>) {
+    fn changed_to(&mut self, changed: Changed) {
+        let Changed {
+            deal,
+            made_here,
+            before,
+        } = changed;
         // Only the newest one is of use to anybody.
         self.say.retain(|word| !matches!(word, Word::Deal(_)));
         self.say.push_back(Word::Deal(json!(deal)));
-        self.save(&deal.item);
+        self.save(&deal.item, &made_here, before);
         (self.deal, self.is_new) = (Some(deal), true);
         // What no agreement stands on any more has to be heard again.
         if self.rows.values().any(|row| row.by_hand.is_some()) {
@@ -717,17 +778,25 @@ impl CallAgreed {
 
     /// What is agreed in this call goes to the server when both said yes to all of it. When one of these points does not stand
     /// any more, so does the whole: then the one before it counts again, or nothing.
-    fn save(&mut self, deal: &Agreed) {
+    ///
+    /// `before`: what was agreed in this call and not here. The server has it, and it stays there until our user takes it out.
+    fn save(&mut self, deal: &Agreed, made_here: &[String], before: Vec<Topic>) {
         let Some((_, file_v)) = self.file else { return };
         let is_agreed = deal.state == AgreedState::Agreed;
-        if !is_agreed && self.wanted[0].is_empty() {
+        let is_out = |topic: &Topic| {
+            let is_new =
+                |item: &AgreedItem| item.topic.id == topic.id && made_here.contains(&item.id);
+            !before.contains(topic) && !deal.items.iter().any(is_new)
+        };
+        let is_less = self.before.iter().any(is_out);
+        self.before = before;
+        if !is_agreed && !is_less && self.wanted[0].is_empty() {
             return;
         }
-        let of_file = |item: &AgreedItem| self.versions.get(&item.topic.id).copied().unwrap_or(0);
         let made_here = deal
             .items
             .iter()
-            .filter(|item| item.version > of_file(item));
+            .filter(|item| made_here.contains(&item.id));
         let points: Option<Vec<Value>> = made_here
             .filter(|item| item.deal.is_some())
             .map(point)
@@ -746,11 +815,12 @@ impl CallAgreed {
                 return;
             }
             Some(points) if is_agreed => points.clone(),
-            _ if stand(&self.wanted[0]) => return,
+            _ if stand(&self.wanted[0]) && !is_less => return,
+            _ if stand(&self.wanted[0]) => self.wanted[0].clone(),
             _ if stand(&self.wanted[1]) => self.wanted[1].clone(),
             _ => Vec::new(),
         };
-        if items == self.wanted[0] {
+        if items == self.wanted[0] && !is_less {
             return;
         }
         let at = deal.agreed_at.clone().filter(|_| is_agreed);
@@ -761,6 +831,8 @@ impl CallAgreed {
             langs: self.langs(),
             at,
             items,
+            keeps: self.before.iter().filter_map(topic).collect(),
+            is_less,
         }));
     }
 
@@ -823,8 +895,17 @@ impl CallAgreed {
 /// A point as the server takes it. `None`: its value has no words for a card.
 fn point(item: &AgreedItem) -> Option<Value> {
     let deal = item.deal.as_ref()?;
+    Some(json!({
+        "topic": topic(&item.topic)?,
+        "words": words::words(&deal.value)?,
+        "deal": deal,
+    }))
+}
+
+/// A topic as the server takes it, with a name in every language.
+fn topic(topic: &Topic) -> Option<Value> {
     // A point that came up in the call may have its name in one language only.
-    let names = &item.topic.names;
+    let names = &topic.names;
     let any = [&names.en, &names.ar, &names.ur]
         .into_iter()
         .find(|name| !name.trim().is_empty())?;
@@ -836,11 +917,7 @@ fn point(item: &AgreedItem) -> Option<Value> {
         }
     };
     let names = json!({"en": or_any(&names.en), "ar": or_any(&names.ar), "ur": or_any(&names.ur)});
-    Some(json!({
-        "topic": {"id": item.topic.id, "names": names},
-        "words": words::words(&deal.value)?,
-        "deal": deal,
-    }))
+    Some(json!({"id": topic.id, "names": names}))
 }
 
 /// The same point with the same value. Where it stands may have changed.

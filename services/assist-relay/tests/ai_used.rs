@@ -18,9 +18,9 @@ const MODEL: &str = "claude-haiku-5-5";
 const ALL: [Kind; 6] = [Kind::FirstLook, Kind::KeepWarm, Kind::Sentence, Kind::ShortReply, Kind::Answer, Kind::Missed];
 const IN_TIME: Duration = Duration::from_millis(1_200);
 /// A file of 8,000 words is written into the cache, and the answer is as long as it may be.
-const MOST: Usage = Usage { input_tokens: 0, cached_input_tokens: 0, cache_write_tokens: 12_000, output_tokens: 300 };
+const MOST: Usage = Usage { input_tokens: 0, cached_input_tokens: 0, cache_write_tokens: 12_000, cache_write_hour_tokens: 0, output_tokens: 300 };
 /// What the company says about a question whose file it still had.
-const USED: Usage = Usage { input_tokens: 350, cached_input_tokens: 8_700, cache_write_tokens: 0, output_tokens: 90 };
+const USED: Usage = Usage { input_tokens: 350, cached_input_tokens: 8_700, cache_write_tokens: 0, cache_write_hour_tokens: 0, output_tokens: 90 };
 
 #[derive(Debug, Default)]
 struct Purse(Mutex<Vec<CostLine>>);

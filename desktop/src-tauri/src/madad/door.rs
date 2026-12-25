@@ -4,11 +4,11 @@
 //! everything is dropped and nothing else happens.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use madad_record::input::{Command, Input, Relay};
+use madad_record::input::{Command, Relay};
 use madad_record::output::Message;
 
 use super::recorded::{Recorded, Time};
@@ -16,12 +16,8 @@ use super::recorded::{Recorded, Time};
 /// So many things wait before words are dropped: more than a minute of two people who talk at the same time.
 pub const MOST_WAITING: usize = 2_000;
 
-/// What ear 1 heard: `input` for the record of the recording `recording` (its client_ref). The shape of `stt::heard::Told`.
-#[derive(Clone)]
-pub struct Told {
-    pub recording: Arc<str>,
-    pub input: Input,
-}
+/// What ear 1 heard, for the record of the recording it is of.
+pub use crate::stt::heard::Told;
 
 /// A window that follows the call.
 pub trait Reader: Send {
@@ -36,8 +32,12 @@ pub enum FromRelay {
     Is(Relay),
     /// A result, as `madad_record::input` has it: `{"in": "settled", "data": {...}}`.
     Result(String),
+    /// A web page that follows the call wants all of it as it is now ([`super::relay::Link::whole`]).
+    Whole,
 }
 
+// Words are the largest and by far the most: a box for each would only be more work.
+#[allow(clippy::large_enum_variant)]
 pub enum Order {
     Heard(Told),
     /// The call the app records at this moment; `None`: it records no call.
@@ -62,6 +62,7 @@ pub enum Order {
 struct Counts {
     waiting: AtomicUsize,
     dropped: AtomicU64,
+    is_shut: AtomicBool,
 }
 
 /// Puts things into the queue. Every copy leads to the same worker.
@@ -78,6 +79,7 @@ pub struct Orders {
 }
 
 /// What the worker finds when it looks for the next thing.
+#[allow(clippy::large_enum_variant)]
 pub enum Next {
     Order(Order),
     /// The time is up.
@@ -104,6 +106,9 @@ pub fn queue() -> (Door, Orders) {
 impl Door {
     /// `false`: the worker is gone.
     pub fn put(&self, order: Order) -> bool {
+        if self.counts.is_shut.load(Ordering::Relaxed) {
+            return false;
+        }
         let many = matches!(order, Order::Heard(_))
             && self.counts.waiting.load(Ordering::Relaxed) >= MOST_WAITING;
         if many {
@@ -120,6 +125,13 @@ impl Door {
 }
 
 impl Orders {
+    /// What shuts the door when the worker can't take anything any more. In a release build a thread that broke still
+    /// holds its end of the queue, and everything would wait there for ever.
+    pub fn shutter(&self) -> impl FnOnce() + Send + 'static {
+        let counts = self.counts.clone();
+        move || counts.is_shut.store(true, Ordering::Relaxed)
+    }
+
     /// The next thing, waited for as long as `wait` says; without it, until something comes.
     pub fn next(&self, wait: Option<Duration>) -> Next {
         let next = match wait {

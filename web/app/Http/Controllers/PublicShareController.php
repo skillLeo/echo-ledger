@@ -197,7 +197,7 @@ final class PublicShareController extends Controller
         if (! $this->shares->passwordMatches($link, $password)) {
             $this->shares->log($link, 'wrong_password', $request);
 
-            return response()->view('share.password', ['action' => url($base), 'error' => 'That password is not right.', 'project' => $kind === 'project'], 422, self::HEADERS);
+            return response()->view('share.password', ['action' => url($base), 'error' => __('That password is not right.'), 'project' => $kind === 'project'], 422, self::HEADERS);
         }
         RateLimiter::decrement($wrong, 3600);
         $request->session()->put('share_unlocked.'.$link->id, true);
@@ -236,16 +236,21 @@ final class PublicShareController extends Controller
         $primary = $session->recordings()->where('role', 'primary')->first();
         $hasAudio = $primary !== null && $primary->isReady();
 
+        // Since Madad: a link to the Arabic view (once made) reads in Arabic: Naskh, its lines right to left.
+        $arabicView = $transcript instanceof Transcript && $link->view === 'arabic' && app(TranscriptViews::class)->textsFor($transcript, 'arabic') !== null;
+
         return response()->view('share.show', [
             'session' => $session,
             'lines' => $transcript instanceof Transcript ? $this->exporter->lines($transcript, $session, $link->view) : [],
             // Urdu and Arabic lines get their own letter forms (not while a Latin-letter view is shown).
-            'languageCode' => $transcript instanceof Transcript && $link->view === null ? LanguageChoice::normalize($transcript->language) : null,
+            'languageCode' => $arabicView ? 'ar' : ($transcript instanceof Transcript && $link->view === null ? LanguageChoice::normalize($transcript->language) : null),
+            'rtlLines' => $arabicView,
             // The letters of the original's words beside a translated line to check ("Check amount", CheckMarks).
             'spokenCode' => $transcript instanceof Transcript ? LanguageChoice::normalize($transcript->language) : null,
-            // Show as: say which view the reader sees (only when it is ready; otherwise the original words show).
+            // Show as: say which view the reader sees (only when it is ready; otherwise the original words show), in the
+            // page's language.
             'viewLabel' => $transcript instanceof Transcript && $link->view !== null && app(TranscriptViews::class)->textsFor($transcript, $link->view) !== null
-                ? TranscriptViews::VIEWS[$link->view] ?? null : null,
+                && isset(TranscriptViews::VIEWS[$link->view]) ? __(TranscriptViews::VIEWS[$link->view]) : null,
             'transcribing' => ! $transcript instanceof Transcript,
             'audioUrl' => $link->include_audio && $hasAudio ? url($base.'/audio') : null,
             'downloadUrl' => $link->allow_download && ($hasAudio || $transcript instanceof Transcript) ? url($base.'/download') : null,

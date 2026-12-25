@@ -10,7 +10,7 @@
 #               BACKUP_ENCRYPTION_KEY=base64:...        needed for a .enc backup
 #               APP_KEY=base64:...                      optional: checks it opens the stored API keys
 #               ECHOLEDGER_RECORDINGS_KEY=...           optional: checks it opens the sampled recordings
-#   --files   optional: a copy of the backup bucket's folder (the one holding recordings/ and removed/)
+#   --files   optional: a copy of the backup bucket's folder (the one holding recordings/, removed/ and deletions/)
 #   --sample  how many stored recordings to check in --files (default 20)
 #   --report  also write the result (numbers and times only) to this file
 #   --keep    leave the throwaway database running at the end
@@ -18,7 +18,8 @@
 # What it does: opens the backup with the app's own command, imports it into a throwaway MariaDB on a private socket
 # (no network), proves artisan reads that copy, then checks it: the tables are there, how new the newest row is, the
 # APP_KEY opens a stored API key, and a sample of recordings is in the file copy and opens with the recordings key
-# (decrypted in memory only: nothing opened is written to disk). It times each step: that is the restore time.
+# (decrypted in memory only: nothing opened is written to disk). With --files it also counts what was deleted since the
+# backup and is in the copy again (nothing is deleted here). It times each step: that is the restore time.
 #
 # Safety: every database setting is set here and none comes from the checkout's .env; it refuses a checkout with a
 # cached config; the keys are passed only in the environment of the commands that need them, never printed or put on
@@ -127,7 +128,8 @@ export APP_ENV=restore-test APP_DEBUG=false APP_URL=https://restore-test.invalid
   DB_CONNECTION=mariadb DB_URL='' DB_HOST=localhost DB_PORT=3306 DB_SOCKET="$sock" DB_DATABASE="$db" DB_USERNAME=restore \
   DB_PASSWORD="$password" MYSQL_ATTR_SSL_CA='' DB_CHARSET=utf8mb4 DB_COLLATION=utf8mb4_unicode_ci \
   CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync MAIL_MAILER=array LOG_CHANNEL=null \
-  BACKUP_S3_BUCKET='' BACKUP_DISK='' ERROR_ALERT_WEBHOOK_URL='' ERROR_ALERT_EMAIL='' HEALTHCHECK_PING_URL=''
+  BACKUP_S3_BUCKET='' BACKUP_DISK='' ERROR_ALERT_WEBHOOK_URL='' ERROR_ALERT_EMAIL='' HEALTHCHECK_PING_URL='' \
+  ECHOLEDGER_DELETIONS_PATH="$work/deletions"
 throwaway_app_key="base64:$(openssl rand -base64 32)"
 # artisan with the keys it needs for one call only. Values set here win over the checkout's .env.
 art() {
@@ -282,7 +284,8 @@ val() { awk -v k="$1" '$1 == k { $1 = ""; sub(/^ /, ""); print; exit }' "$work/c
 [ "$(val migrations)" -gt 0 ] || fail "no migrations table rows: this is not an EchoLedger database"
 [ "$(val users)" -gt 0 ] || fail "no users in the backup"
 note "rows: $(val users) users, $(val recordings) recordings, $(val transcripts) transcripts, $(val migrations) migrations"
-note "pending migrations for this checkout: $(art artisan migrate:status 2>/dev/null | grep -c Pending || true) (0 when the checkout is the server's commit)"
+pending=$(art artisan migrate:status 2>/dev/null | grep -c Pending || true)
+note "pending migrations for this checkout: $pending (0 when the checkout is the server's commit)"
 note "newest row in the backup: $(val newest_row)"
 taken=$(basename "$backup" | sed -nE 's/^db-([0-9]{8}-[0-9]{6}).*/\1/p')
 if [ -n "$taken" ]; then
@@ -306,6 +309,25 @@ if [ -n "$files" ]; then
   fi
 else
   note "recordings: not checked (no --files)"
+fi
+
+# A backup of the app carries a mark (App\Services\Deletions\RestoredCopy): after a real restore the site stays closed until
+# what was deleted since was deleted there too (docs/runbooks/BACKUP_RESTORE.md "After a restore"). Here it is only counted.
+if [ "$(as_restore -N -B "$db" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'restored_copy'")" = 0 ]; then
+  note "deleted since the backup: this backup carries no mark, so a site restored from it is open at once (--no-mark in the runbook)"
+elif [ "$pending" != 0 ]; then
+  note "deleted since the backup: not counted, this checkout is newer than the backup"
+elif [ -z "$files" ] || [ ! -d "$files/deletions" ]; then
+  note "deleted since the backup: not counted (no --files with deletions/)"
+else
+  copy=$(cd "$files" && pwd)
+  # The command looks for the stored files where a server has them.
+  mkdir -p "$work/storage/app/private" "$work/storage/framework/views" "$work/storage/logs"
+  ln -s "$copy/recordings" "$work/storage/app/private/recordings"
+  use_backup_key="$backup_key" LARAVEL_STORAGE_PATH="$work/storage" art artisan echoledger:after-restore --list "$copy/deletions" >"$work/deletions.txt" 2>&1 \
+    || fail "a site restored from this backup would not open: $(grep -vE '^ *$|^  |^This copy was made|^The newest day|^Deleted, ended|^Nothing that was' "$work/deletions.txt" | tr '\n' ' ' | cut -c1-600)"
+  counted=$(sed -nE 's/^  ([^:]+: [0-9]+).*/\1/p' "$work/deletions.txt" | paste -sd, - | sed 's/,/, /g')
+  note "deleted since the backup, and in it again until the list is applied: ${counted:-nothing}"
 fi
 note "checks in $(( $(now) - t )) s; whole restore test $(( $(now) - started )) s"
 result="PASSED"

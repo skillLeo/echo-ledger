@@ -14,7 +14,7 @@ reconciler and the 30-day retention cleanup.
   on a FAIL; the script is in the repository's `deploy/` folder, not in `web/`, so copy it to the server and run it in
   the app folder). `php artisan echoledger:health` and `php artisan about` say the same for one CLI PHP.
 - MySQL 8 / MariaDB 10.6+ (or SQLite for single-user installs).
-- HTTPS on a public domain (providers deliver webhooks to `APP_URL`; devices pin its certificate). Passkeys are tied
+- HTTPS on a public domain (providers deliver webhooks to `APP_URL`; the apps connect to it). Passkeys are tied
   to the host of `APP_URL`: changing the domain later means adding passkeys again (passwords keep working).
 - Recommended PHP limits: `post_max_size >= 8M` (chunks are ≤ 5 MiB raw bodies), `upload_max_filesize >= 4M`
   (since v1.5 a screen moment is a multipart upload of up to 3 MB), `memory_limit >= 256M` (playback decrypts in
@@ -146,7 +146,7 @@ A newer qpdf later: steps 2 to 4 with its version. `ASSIST_QPDF_BINARY` stays as
 - **Scheduler:** `assist:relay-check` every 5 minutes (in the same `schedule:run` cron as the rest). Each run asks
   `https://<relay host>/healthz` once (3 s at most, no retry, public addresses only), so the server must be able to
   reach the relay over HTTPS, as Live Assist itself already needs.
-- **Check after:** Admin → Usage → Live Assist shows "Relay" with a state, and within 5 minutes a first check; "Check the
+- **Check after:** Admin → Usage → Call Assistant stats shows "Relay" with a state, and within 5 minutes a first check; "Check the
   relay now" adds one at once. No content is shown or stored: states, times and numbers only.
 
 ## Cron (the only background process)
@@ -174,9 +174,16 @@ The scheduler (`routes/console.php`) runs:
   --timeout=1800` every minute (`withoutOverlapping(35)`). Its connection (`config/queue.php` `transcript-views`) uses
   the same driver as `QUEUE_CONNECTION` with `retry_after` 1860, longer than a job can take, so no second worker takes
   one over. Nothing else to set up on shared hosting; on a VPS add its supervisor program (docs/DEPLOY_VPS.md).
+- while Madad is open (`MADAD_OPEN`), finished calls read for facts on their own queue, one at a time (a question to the
+  model can take 5 minutes): `queue:work madad-reading --queue=madad-reading --stop-when-empty --max-time=55 --tries=1
+  --timeout=420` every minute (`withoutOverlapping(10)`). Its connection (`config/queue.php` `madad-reading`) uses the same
+  driver as `QUEUE_CONNECTION` with `retry_after` 480, longer than a job can take, so no question is paid twice. Nothing
+  else to set up on shared hosting; on a VPS add its supervisor program (docs/DEPLOY_VPS.md). Once a night (02:40) it also
+  looks for calls that still wait
 - `stt:reconcile` every 5 minutes (recovers missed webhooks, retries provider-side deletes)
 - since B4, `assist:relay-check` every 5 minutes (`withoutOverlapping(5)`): one health check of the Live Assist relay
-  (3 s, no retry, public addresses only), kept 7 days for Admin → Usage → Live Assist; nothing when no relay is set
+  (3 s, no retry, public addresses only), kept 7 days for Admin → Usage → Call Assistant stats; nothing when no relay is
+  set
 - since W-INC-1124, `echoledger:health --report` every 5 minutes (`withoutOverlapping(5)`): the PHP extensions above
   and a round trip through the recordings cipher. A failure writes one critical line to the log, puts a banner on the
   admin dashboard for super admins (which also checks the web PHP on each visit) until a check passes, and emails
@@ -192,6 +199,9 @@ The scheduler (`routes/console.php`) runs:
   (`ERROR_ALERT_WEBHOOK_URL`, `ERROR_ALERT_EMAIL`; nothing is sent while neither is set): at once when what fails
   changes, once a day while the same checks fail, and "passes again" once they all pass. The log gets the failing
   checks' names only.
+- since launch (2.3), `echoledger:send-deletions` every minute, only when something was deleted since the last run
+  (`withoutOverlapping(10)`): sends the list of deletions to the backup bucket ("The list of deletions" below). A run
+  that fails is tried again every minute, and goes to the error alerts from the tenth minute on.
 - `recordings:retention` daily at 03:00 Asia/Karachi (since STO-A: recordings past their retention go to Trash, their
   audio only unless the person chose Everything; people are told 3 days before). It is a dry run until an admin turns
   off Admin › Settings › Storage › Retention dry run: until then it only logs counts and ids and warns nobody, so the
@@ -206,6 +216,18 @@ The scheduler (`routes/console.php`) runs:
 Check what the daily clean-up would delete without deleting: `php artisan model:prune --pretend`. Deleted recordings can
 be restored from the console's Recently deleted page for 7 days (Trash's hours, Admin › Settings › Storage).
 `--timeout` is enforced only when `pcntl` exists; every provider HTTP call also has its own timeout.
+
+## The list of deletions (since launch, 2.3)
+What is deleted, ended or taken back is also written to a file a day in `storage/app/private/deletions/` (the kind, an
+internal number and a time, never a name) and sent to the backup bucket within a minute, so a restored backup can be
+brought up to date before it opens (docs/runbooks/BACKUP_RESTORE.md, "After a restore"). No migration and no new setting;
+`ECHOLEDGER_DELETIONS_DAYS` (60) and `ECHOLEDGER_DELETIONS_PATH` are there if you need them. `storage/` is never part of
+a release, so a deploy leaves the list alone.
+- **Right after the deploy that brings it:** `php artisan echoledger:backup`. A site restored from a backup made before
+  that one does not close by itself ("A copy without a mark" in the runbook).
+- **Check after:** the folder has a file named by today's date (UTC), and `php artisan echoledger:send-deletions` says
+  "Nothing new to send".
+- **Rollback:** nothing to undo. An older release adds nothing to the list while it runs.
 
 ## Invitation addresses in the logs (since v1.8 P6.3)
 An invite link (`/join/<token>`), an email invitation (`/invitations/<token>?…`) and the sign-up page opened with one
@@ -312,13 +334,16 @@ People add `https://YOUR_DOMAIN/mcp` in Claude or ChatGPT and read their recordi
   The last one answers `401` with a `WWW-Authenticate` header naming `/.well-known/oauth-protected-resource/mcp`.
 
 ## Certificate pins for the device apps
-Devices pin the server's public key (SPKI SHA-256), current + backup:
+Optional. While this list is empty the apps check the server's certificate as every HTTPS client does; with entries they
+accept only the listed public keys (SPKI SHA-256), current + backup. The Call Assistant relay has its own list, and that
+one is needed (services/assist-relay/DEPLOY.md). A key's pin:
 ```
 openssl s_client -connect ledger.example.com:443 -servername ledger.example.com </dev/null 2>/dev/null \
   | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
 ```
-Enter each as `sha256/<base64>` in Settings → Device security. Let's Encrypt renewals keep the pin only with
-`--reuse-key`; always keep a pre-generated backup key's pin in the list so rotation never locks devices out.
+Enter each as `sha256/<base64>` in Admin → Settings → Privacy & security → Certificate pins. Let's Encrypt renewals keep
+the pin only with `--reuse-key`; always keep a pre-generated backup key's pin in the list so rotation never locks devices
+out. Before you empty a list that had entries, or move behind Cloudflare: docs/runbooks/CLOUDFLARE.md, "Read first".
 
 ## Android App Links (since v1.5)
 The phone app opens this server's `/s/`, `/p/` and `/r/` links itself when the server answers
@@ -334,15 +359,19 @@ Check: `curl -s https://<server>/.well-known/assetlinks.json` returns JSON namin
 `curl -s https://<server>/.well-known/security.txt` returns text starting `Contact: mailto:`.
 
 ## Updating
-1. Upload the new code.
+1. While the site is up, upload the new code beside the live one, with its `public/build`, and `vendor/` if composer.lock
+   changed. Then `php artisan down`, wait until `pgrep -u "$(id -u)" -f "artisan queue:work"` prints nothing, and swap the
+   new code in. `.env`, `public/.htaccess` and `storage/` stay.
 2. Count its migrations before any of them runs. The first line lists them, the second prints how many there are: write
    that number down, going back needs it.
    ```
    php artisan migrate:status --pending
    php artisan migrate:status | grep -c Pending
    ```
-3. `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`. The count is 0 after it.
-4. `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<console host>` in the app folder (both PHPs; the
+3. `php artisan migrate --force && php artisan optimize:clear && php artisan optimize && php artisan up`. The count is 0
+   after it. If a migration fails, the site stays down: see "Going back" below.
+4. Wait 2 minutes, then `php artisan echoledger:preflight` until it ends with "Ready".
+5. `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<console host>` in the app folder (both PHPs; the
    script is in the repository's `deploy/`, copied to the server with the release; see Requirements).
 
 **Going back:** while the new code is still there, undo exactly the number you wrote down, with

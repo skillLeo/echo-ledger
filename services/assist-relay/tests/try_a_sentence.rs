@@ -123,7 +123,8 @@ async fn it_stays_quiet_where_a_call_would_and_asks_nobody_when_there_is_nothing
     assert_eq!((&agreed["answer"], agreed.get("card")), (&json!("quiet"), None));
     assert_eq!(door.world.model.times(), 1);
 
-    let small_talk = door.tries("Good morning, how was your weekend?", &pack("p_james", 5_000)).await;
+    // Without a number, a topic or a question there is nothing to ask. (A question of theirs may have its answer in the file.)
+    let small_talk = door.tries("Good morning, it is nice to hear you.", &pack("p_james", 5_000)).await;
     assert_eq!(small_talk, json!({"answer": "quiet", "micro_usd": 0}));
     assert_eq!(door.world.model.times(), 1);
 }
@@ -142,11 +143,15 @@ async fn a_rule_of_our_user_says_so_and_nothing_of_the_try_stays() {
 #[tokio::test]
 async fn without_an_answer_of_the_model_it_never_says_that_there_is_nothing() {
     let door = Door::of(World::simple().await).await;
-    let ask = asks("The website is 6000 riyals.", &pack("p_james", 5_000));
+    // Only the model can say what this price is for.
+    let ask = asks("It is 6000 riyals now.", &pack("p_james", 5_000));
     door.world.model.takes_ms.store(4_000, Ordering::SeqCst);
     let slow = door.ask(&ask).await.expect("an answer");
     assert_eq!((&slow["answer"], door.world.model.times()), (&json!("not_checked"), 2), "it asks a second time, and then says so");
     assert!(slow["micro_usd"].as_u64() > Some(0), "both have to be paid: {slow}");
+    // Where the words themselves say it, the rules of a call decide without the model, and one question is enough.
+    let plain = door.tries("The website is 6000 riyals.", &pack("p_james", 5_000)).await;
+    assert_eq!((&plain["answer"], door.world.model.times()), (&json!("card"), 3), "{plain}");
 
     // What it says does not fit the question.
     let door = Door::of(World::with(|_| total_of("t-of-nobody")).await).await;

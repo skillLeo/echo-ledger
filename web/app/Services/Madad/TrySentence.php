@@ -52,6 +52,7 @@ final class TrySentence
 
     public function __construct(
         private readonly CallRights $rights,
+        private readonly CallSwitch $calls,
         private readonly RelayHealth $relay,
         private readonly RelaySecret $secret,
         private readonly SettingsRepository $settings,
@@ -78,6 +79,7 @@ final class TrySentence
         if (! in_array('checks', $this->rights->switchedOn($user, $workspaceId), true)) {
             throw new ApiError(403, 'turned_off', 'Checks are turned off for now.', ['feature' => 'call_checks']);
         }
+        $this->calls->check();
         if ($this->rights->inPlan(['checks'], $user, $workspaceId) === []) {
             throw Entitlements::locked((string) config('madad.MA-04d.rights.checks.feature'));
         }

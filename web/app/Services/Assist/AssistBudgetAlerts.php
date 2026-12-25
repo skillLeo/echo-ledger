@@ -101,8 +101,11 @@ final class AssistBudgetAlerts
         $title = ActivityFeed::line('Call Assistant at :percent% of a monthly budget', ['percent' => self::PERCENT]);
         $body = ActivityFeed::line($practice ? ':name (:email) used :spent of :budget on Practice this month.' : ':name (:email) used :spent of :budget on live calls this month.', $params);
         $url = ViewCustomer::getUrl(['record' => $person], panel: 'admin', isAbsolute: false);
-        User::query()->where(fn ($q) => $q->where('is_super_admin', true)->orWhereNotNull('staff_role_id'))->get()
-            ->filter(fn (User $staff): bool => StaffAccess::can('usage.view', $staff))
-            ->each(fn (User $staff) => $this->feed->once($staff, self::KIND, self::KIND.':'.$person->id.':'.$month, $title, $body, 'heroicon-o-chart-bar', $url, $person));
+        // Not each(): it would stop at the first who has the item already.
+        foreach (User::query()->where(fn ($q) => $q->where('is_super_admin', true)->orWhereNotNull('staff_role_id'))->get() as $staff) {
+            if (StaffAccess::can('usage.view', $staff)) {
+                $this->feed->once($staff, self::KIND, self::KIND.':'.$person->id.':'.$month, $title, $body, 'heroicon-o-chart-bar', $url, $person);
+            }
+        }
     }
 }
