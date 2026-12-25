@@ -5,7 +5,7 @@ declare(strict_types=1);
 /*
 | Makes the database of a pretend call: one person on the Pro plan with a paired computer, a project with its names, every
 | switch a translated and checked call needs, and the keys. Reads a JSON object on standard input ({"relay_secret", "project",
-| "names", "file"}) and prints one: what the app knows after it was paired. With a "file" the checks are open too, and the
+| "names", "ears", "file"}) and prints one: what the app knows after it was paired. With a "file" the checks are open too, and the
 | project knows what an earlier call agreed on. All of it is invented.
 */
 
@@ -65,7 +65,10 @@ $companies = app(EngineKeys::class);
 $companies->saveKey('groq', 'pretend-groq-key-for-calls', null);
 $companies->saveKey('azure_mai', 'pretend-azure-key-for-calls', null);
 $companies->savePlace('azure_mai', 'westeurope', null);
-app(Engines::class)->set('groq-whisper', true, 4_000, $user->id);
+$companies->saveKey('openai', 'pretend-openai-key-for-calls', null);
+foreach ($asked['ears'] as $engine) {
+    app(Engines::class)->set($engine, true, 4_000, $user->id);
+}
 app(CallSwitch::class)->set(true, $user->id);
 app(SettingsRepository::class)->set('relay.url', RELAY_HOST);
 app(RelaySecret::class)->rotate($asked['relay_secret']);

@@ -123,9 +123,33 @@ function cardsOf({ call, times: { messages, said }, file }) {
   return { faults: [...strange, ...faults], good: `${came.length} card, at ${seconds(first?.at_ms)} s, from the earlier call, and gone when they said the agreed price` };
 }
 
+/**
+ * How the doubt of a line has to end: `changed` and `clear` are red for a while and then white, with the number the other
+ * engines heard or with the first one; `ask` stays red with both readings; `not_checked` was never red, as no other engine
+ * could be asked. The words follow the number, also the translated ones.
+ */
+function endOf({ line: { n, ends }, row }) {
+  const facts = row?.line?.facts ?? [];
+  const [fact] = facts;
+  if (facts.length !== 1) return [`line ${n} has ${facts.length} numbers`];
+  const state = { changed: 'clear', clear: 'clear' }[ends.as] ?? ends.as;
+  const reds = { changed: 'true,false', clear: 'true,false', ask: 'true', not_checked: '' }[ends.as];
+  const { shown, translation } = row.line;
+  return [
+    fact.state !== state && `line ${n} ends as ${fact.state} and not as ${state}`,
+    row.reds.map(({ on }) => on).join() !== reds && `line ${n} was red: ${JSON.stringify(row.reds)}`,
+    ends.value !== undefined && fact.value !== ends.value && `line ${n} says ${JSON.stringify(fact.value)} and not ${ends.value}`,
+    ends.readings && fact.readings.map(({ value }) => value).join() !== ends.readings.join() && `line ${n} has the readings ${JSON.stringify(fact.readings.map(({ value }) => value))}`,
+    // A question may stand in the caption itself; every other line changes its words only with its number.
+    ends.as !== 'ask' && (shown.text !== row.final.shown.text) !== (ends.as === 'changed') && `line ${n} shows ${JSON.stringify(shown.text)}`,
+    ends.not && [shown.text, translation?.text].some((text) => text?.includes(ends.not)) && `line ${n} still says ${ends.not}: ${JSON.stringify([shown.text, translation?.text])}`,
+  ].filter(Boolean);
+}
+
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, report, server, requests, holding, file, folder, secrets, fault = {} }) {
-  const { ends_as = {}, one_ear = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], happens = [], starts = 1 } = fault;
+  const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], happens = [], starts = 1 } = fault;
+  const one_ear = [...by_one, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
   const times = timesOf(call, bytes);
@@ -153,11 +177,15 @@ export function checksOf({ call, bytes, report, server, requests, holding, file,
   ].filter(Boolean));
   add('every line comes in time', late, `first words within ${seconds(Math.max(...said.map(({ line, row }) => row?.words_at - line.start_ms)))} s, settled within ${seconds(Math.max(...said.map(({ row }) => row?.settled_at - row?.final_at)))} s`);
 
-  const theirs = said.filter(({ line }) => line.translated && !line.red && !ends_as[line.n]);
+  const theirs = said.filter(({ line }) => line.translated && !line.red && !line.ends && !ends_as[line.n]);
   add('their lines are translated', theirs.filter(({ line, row }) => row?.line?.translation?.text !== line.translated || row.line.translation.state !== 'settled')
     .map(({ line, row }) => `line ${line.n}: ${JSON.stringify(row?.line?.translation)}`), `${theirs.length} lines`);
 
+  const doubts = said.filter(({ line }) => line.ends);
+  if (doubts.length) add('every doubt ends in its own way', doubts.flatMap(endOf), doubts.map(({ line, row }) => `line ${line.n} ${line.ends.as} after ${seconds((row?.reds.at(-1)?.at ?? NaN) - row?.final_at)} s`).join());
+
   const reds = said.flatMap(({ line, row }) => {
+    if (line.ends) return [];
     const changes = row?.reds ?? [];
     if (ends_as[line.n]) {
       const states = (row?.line?.facts ?? []).map(({ state }) => state);
@@ -178,7 +206,7 @@ export function checksOf({ call, bytes, report, server, requests, holding, file,
   const pairs = new Map(said.filter(({ line, row }) => row && line.needs_two).map(({ line, row }) => [row.id, line]));
   const white = whiteFacts(times, pairs).flatMap(({ line, fact, at_ms }) => [
     fact.ears < 2 && !isAnswered(times, fact, said.find((one) => one.line.n === line.red?.closed_by)?.row?.id, at_ms) && `line ${line.n} says ${fact.value} in white at ${seconds(at_ms)} s, and only one ear heard it`,
-    line.red && fact.value !== line.red.value && `line ${line.n} says the wrong ${fact.value} in white at ${seconds(at_ms)} s`,
+    fact.value !== (line.red ?? line.ends)?.value && (line.red ?? line.ends) && `line ${line.n} says the wrong ${fact.value} in white at ${seconds(at_ms)} s`,
   ].filter(Boolean));
   add('no number is white by one ear alone', [...new Set(white)].slice(0, 5), `${pairs.size} lines that sound like another number`);
 
@@ -197,10 +225,10 @@ export function checksOf({ call, bytes, report, server, requests, holding, file,
   const open = rows.flatMap(({ line }) => (line?.facts ?? []).filter(({ state }) => !['clear', 'ask', 'unsure', 'not_checked'].includes(state)).map(({ id, state }) => `${id} is ${state}`));
   add('no fact is left without its mark', open, `${rows.flatMap(({ line }) => line?.facts ?? []).length} facts`);
 
-  const clips = requests.filter(({ engine }) => engine === 'groq-whisper').map(({ clip }) => ({ ...clip, line: lineOf(call, clip.loudest) }));
+  const clips = requests.filter(({ engine }) => call.ears.includes(engine)).map(({ clip }) => ({ ...clip, line: lineOf(call, clip.loudest) }));
   // Of a line that began while the live engine was away only the rest is there, and one that was open then ends later.
   const least = (line) => may_be_late.includes(line.n) ? 0 : line.ms;
-  const most = (line) => line.ms + (line.again ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS) + (were_open.includes(line.n) ? 1_000 : 0);
+  const most = (line) => line.ms + (line.again || line.ends ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS) + (were_open.includes(line.n) ? 1_000 : 0);
   const strange = clips.filter(({ line, ms }) => !line || ms < least(line) || ms > most(line)).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
   const unheard = ['me', 'them'].filter((side) => !clips.some(({ line }) => line?.side === side)).map((side) => `no clip of ${side} was heard again`);
   const muted = clips.filter(({ line }) => line?.side === 'me' && mutes.some(({ from_ms, until_ms }) => from_ms < line.end_ms && line.start_ms < until_ms)).map(({ line }) => `line ${line.n} was heard again while our user was muted`);
@@ -246,7 +274,7 @@ export function checksOf({ call, bytes, report, server, requests, holding, file,
   const left = filesIn(join(folder, 'relay'));
   add('the relay leaves nothing on the disk', left.map((path) => path.slice(folder.length + 1)), 'its folder is empty');
 
-  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule.text].filter(Boolean);
+  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again, ...Object.values(line.hears ?? {}).flat()]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule.text].filter(Boolean);
   const logs = [...filesIn(join(folder, 'logs')), ...filesIn(join(folder, 'server/logs'))].map((path) => ({ path: path.slice(folder.length + 1), text: readFileSync(path, 'utf8') }));
   const found = logs.flatMap(({ path, text }) => [
     ...words.filter((word) => text.includes(word)).map((word) => `${path} has the words ${JSON.stringify(word)}`),

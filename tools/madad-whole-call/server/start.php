@@ -34,6 +34,18 @@ return (static function (): Application {
         // As if all that is still to do at these companies were done, with a paid plan at each: what is done today stands in
         // config/madad.php, and with it no engine is open or only a few lines a minute are heard again.
         config(['madad.MA-14a.to_do' => [], 'madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
+        // OpenAI hears a line again in the calls that show every end of a doubt, as if our privacy page named it: one company
+        // alone cannot outvote the live engine. Only this copy of the list says so.
+        $engines = storage_path('engines.jsonl');
+        if (! is_file($engines)) {
+            $rows = array_map(static function (string $line): string {
+                $row = json_decode($line, true, 64, JSON_THROW_ON_ERROR);
+
+                return json_encode($row['id'] === 'gpt-transcribe' ? ['privacy' => ['on_our_page' => true] + $row['privacy']] + $row : $row, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            }, array_filter(explode("\n", (string) file_get_contents(config('madad.MA-14a.engines')))));
+            file_put_contents($engines, implode("\n", $rows)."\n", LOCK_EX);
+        }
+        config(['madad.MA-14a.engines' => $engines, 'madad.MA-04d.engines_not_allowed' => array_values(array_diff(config('madad.MA-04d.engines_not_allowed'), ['openai']))]);
         RelayHealth::$resolveUsing = static fn (): array => ['93.184.215.14']; // it asks only a relay with a public address
         Http::globalRequestMiddleware(static function (RequestInterface $request): RequestInterface {
             $uri = $request->getUri();

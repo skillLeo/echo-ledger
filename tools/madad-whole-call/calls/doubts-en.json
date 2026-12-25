@@ -1,0 +1,44 @@
+{
+  "title": "Every end of a doubt: they speak Urdu, our user reads English",
+  "sides": {
+    "me": {
+      "speaks": "en",
+      "reads": "en"
+    },
+    "them": {
+      "speaks": "ur",
+      "reads": "ur",
+      "name": "Bilal"
+    }
+  },
+  "project": "Harbour Works website",
+  "names": [
+    {
+      "id": "n-harbour",
+      "kind": "company",
+      "forms": [
+        "Harbour Works"
+      ]
+    }
+  ],
+  "ears": [
+    "gpt-transcribe",
+    "groq-whisper"
+  ],
+  "ears_away_from": 9,
+  "starts_ms": 1500,
+  "pause_ms": 1600,
+  "ends_ms": 9000,
+  "lines": [
+    {"side": "them", "ms": 2400, "text": "السلام علیکم، کیا ہم پیشکش دیکھ لیں؟", "translated": "Hello, can we go through the offer?"},
+    {"side": "me", "ms": 2100, "text": "Yes, I have twenty minutes."},
+    {"side": "them", "ms": 2200, "text": "ویب سائٹ چار ہزار ریال کی ہے۔", "translated": "The website is 4,000 riyals.", "hears": {"gpt-transcribe": "ویب سائٹ چھ ہزار ریال کی ہے۔", "groq-whisper": "ویب سائٹ چھ ہزار ریال کی ہے۔"}, "needs_two": true, "ends": {"as": "changed", "value": 6000, "not": "4,000"}},
+    {"side": "me", "ms": 2700, "text": "Good, I will write that down for my partner."},
+    {"side": "them", "ms": 2300, "text": "ایپ تیرہ ہزار ریال کی ہے۔", "translated": "The app is 13,000 riyals.", "hears": {"gpt-transcribe": ["ایپ تیس ہزار ریال کی ہے۔", "ایپ تیرہ ہزار ریال کی ہے۔"], "groq-whisper": "ایپ تیرہ ہزار ریال کی ہے۔"}, "needs_two": true, "ends": {"as": "clear", "value": 13000}},
+    {"side": "me", "ms": 2600, "text": "Fine, and what about the first payment?"},
+    {"side": "them", "ms": 2000, "text": "میں پہلے پندرہ فیصد دے سکتا ہوں۔", "translated": "I can pay 15% first.", "hears": {"gpt-transcribe": "میں پہلے پچاس فیصد دے سکتا ہوں۔", "groq-whisper": "میں پہلے پچاس فیصد دے سکتا ہوں۔"}, "needs_two": true, "ends": {"as": "ask", "readings": [15, 50]}},
+    {"side": "me", "ms": 2500, "text": "I will come back to that in a moment."},
+    {"side": "them", "ms": 1900, "text": "ہم سترہ دن میں دیتے ہیں۔", "translated": "We deliver in 17 days.", "needs_two": true, "ends": {"as": "not_checked", "value": 17}},
+    {"side": "me", "ms": 1800, "text": "All right, thank you."}
+  ]
+}

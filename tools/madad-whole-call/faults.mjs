@@ -16,6 +16,10 @@ const FROM_THE_START = 0;
 const SECOND_EAR = 'groq-whisper';
 const EVERY_LINE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
+/** From the line `ears_away_from` on no company hears a line of the call again. */
+export const earsAway = ({ ears, ears_away_from, lines, pause_ms }) => (ears_away_from
+  ? [[lines[ears_away_from - 1].start_ms - pause_ms / 2, ({ companies }) => ears.forEach((engine) => companies.fail(engine, 'down'))]] : []);
+
 export const FAULTS = {
   none: { says: 'nothing goes wrong' },
   'ear2-slow': {
