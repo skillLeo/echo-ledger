@@ -1,0 +1,23 @@
+{
+  "about": "Words for checks 4 and 8 (src/days.rs). They are compared as whole words after the shared folding; an English word also counts in a line of another language. No word is written into the code.",
+  "needs_native_check": ["ar", "ur", "ur-Latn"],
+  "day_is_off": {
+    "about": "The line itself says that the day is off, closed or not good: whoever says so needs no card.",
+    "en": ["day off", "days off", "off day", "off days", "holiday", "holidays", "weekend", "closed", "is off", "are off", "i'm off", "we're off", "not working", "don't work", "doesn't work", "do not work", "does not work", "won't work", "will not work", "not available", "not possible", "impossible"],
+    "ar": ["إجازة", "اجازة", "الإجازة", "عطلة", "العطلة", "نهاية الأسبوع", "ويكند", "مغلق", "مغلقين", "مقفل", "مقفلين", "مسكر", "مسكرين", "ما نداوم", "ما نشتغل", "ما نعمل", "لا نعمل", "ما يداومون", "ما يشتغلون", "ما يناسب", "ما يناسبنا", "ما يناسبني", "ما يصلح", "ما ينفع", "مو مناسب", "غير مناسب"],
+    "ur": ["چھٹی", "چھٹیاں", "تعطیل", "بند", "ویک اینڈ", "کام نہیں", "ممکن نہیں", "نہیں ہو سکتا", "نہیں ہو سکے گا"],
+    "ur-Latn": ["chutti", "chhutti", "chuttiyan", "chuti", "band hai", "band hota", "band hoti", "band rehta", "band rehte", "kaam nahi", "kaam nahin", "mumkin nahi", "mumkin nahin", "nahi ho sakta", "nahin ho sakta"]
+  },
+  "god_willing": {
+    "about": "A yes that names no day. Only from the other side, and only for a reader who may not know the word.",
+    "en": ["inshallah", "insha'allah", "in sha allah", "insha allah", "inshaallah", "god willing"],
+    "ar": ["إن شاء الله", "ان شاء الله", "انشاء الله", "إنشاء الله", "بإذن الله", "باذن الله"],
+    "ur": ["ان شاء اللہ", "انشاء اللہ", "انشااللہ", "اللہ نے چاہا"],
+    "ur-Latn": ["inshallah", "insha allah", "in sha allah", "inshaallah", "allah ne chaha"]
+  },
+  "countries": {
+    "about": "Two capital letters each. `prayer`: people there tell the time by the prayers and know the words. `lakh`: people there count in lakh and crore.",
+    "prayer": ["AE", "AF", "BD", "BH", "DZ", "EG", "ID", "IQ", "IR", "JO", "KW", "LB", "LY", "MA", "MY", "OM", "PK", "PS", "QA", "SA", "SD", "SY", "TN", "TR", "YE"],
+    "lakh": ["BD", "IN", "LK", "NP", "PK"]
+  }
+}
