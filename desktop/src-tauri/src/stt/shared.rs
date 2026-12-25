@@ -1147,7 +1147,7 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
         _ => vec![Channel::Mic, Channel::System],
     };
     let session_id = if state.server_is_v1_1() { Some(crate::actions::ensure_server_session(app, &info).await?) } else { None };
-    let language = state.recording_language(&info.client_ref);
+    let language = state.call_language(&info.client_ref);
     let base_offset_ms = state.capture.elapsed_ms();
     let generation = hooks.generation;
     let senders = state.live.start_shared(app, "live_captions", &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;

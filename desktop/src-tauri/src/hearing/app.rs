@@ -51,7 +51,7 @@ impl Here for App {
     fn translate(&self, recording: Option<&str>) {
         let state = self.0.state::<AppState>();
         let languages = recording.and_then(|recording| {
-            let speaks = state.recording_language(recording);
+            let speaks = state.call_language(recording);
             translated(&languages::reads(recording), speaks.as_deref(), is_picked(&state, recording))
         });
         ears().translate(languages);
@@ -66,24 +66,29 @@ impl Here for App {
     }
 }
 
-/// Whether the language of `recording` was picked for it itself, not once for all of them in the settings.
+/// Whether the language of `recording` was picked for it itself: not once for all of them in the settings, and not heard.
 fn is_picked(state: &AppState, recording: &str) -> bool {
-    state.recording_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|(of, language)| of == recording && language.is_some())
+    state.heard_language(recording).is_none()
+        && state.recording_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|(of, language)| of == recording && language.is_some())
 }
 
 impl Around for App {
     fn pair(&self, recording: &str) -> Option<Pair> {
         let speaks = match made_up_recording() {
             Some(made_up) => (*made_up.recording == *recording).then_some(made_up.speaks)?,
-            None => (*self.recording()? == *recording).then(|| self.0.state::<AppState>().recording_language(recording))?,
+            None => (*self.recording()? == *recording).then(|| self.0.state::<AppState>().call_language(recording))?,
         };
         Some(Pair { reads: languages::reads(recording), speaks })
+    }
+
+    fn is_picked(&self, recording: &str) -> bool {
+        is_picked(&self.0.state::<AppState>(), recording)
     }
 
     fn hears(&self, recording: String, pair: Pair, by: By) -> BoxFuture<'_, Result<Since, String>> {
         Box::pin(async move {
             let state = self.0.state::<AppState>();
-            let is_new = state.recording_language(&recording) != pair.speaks;
+            let is_new = state.call_language(&recording) != pair.speaks;
             let is_picked = by == By::Person && pair.speaks.is_some() && (is_new || is_picked(&state, &recording));
             let languages = translated(&pair.reads, pair.speaks.as_deref(), is_picked);
             let changed = state.live.speaks(&recording, pair.speaks, languages).await?;
@@ -99,13 +104,13 @@ impl Around for App {
         if made_up_recording().is_some() {
             return crate::smoke::stands::speaks_now(pair.speaks.clone());
         }
-        if state.recording_language(recording) != pair.speaks {
+        match (by, &pair.speaks) {
+            (By::Heard { from_ms }, Some(speaks)) => crate::actions::heard_from(&state, recording, speaks, from_ms),
+            (By::Person, speaks) if state.call_language(recording) != *speaks => {
+                crate::actions::speaks_from(&state, recording, speaks.clone(), at_ms.unwrap_or_else(|| state.capture.elapsed_ms()));
+            }
             // A language that stays as it is in the settings for all calls was not picked for this one.
-            let from_ms = match by {
-                By::Person => at_ms.unwrap_or_else(|| state.capture.elapsed_ms()),
-                By::Heard { from_ms } => from_ms,
-            };
-            crate::actions::speaks_from(&state, recording, pair.speaks.clone(), from_ms);
+            _ => {}
         }
         if at_ms.is_none() {
             state.stream.language_changed(&self.0);

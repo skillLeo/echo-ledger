@@ -2,12 +2,13 @@
 //! invented call is played through the real relays, hand-over, seams and ears, with made-up engines behind them. An engine
 //! writes down the words of its own language; of any other it only hears that somebody spoke.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use desktop_lib::audio::types::Channel;
 use desktop_lib::madad::languages::{Around, By, Changes, No, Pair, Since};
 use desktop_lib::madad::recorded::{Recorded, changed};
+use desktop_lib::madad::speaks::Watch;
 use desktop_lib::net::api::EarSide;
 use desktop_lib::stt::caption_event;
 use desktop_lib::stt::captions::Heard;
@@ -32,6 +33,8 @@ const A_WORD: usize = 3;
 const A_PAUSE: usize = 16;
 /// What an engine writes for a word of another language.
 const NOT_MINE: &str = "?";
+/// An engine whose language is only a hint writes down all of them.
+const ANY: &str = "any";
 
 /// What is said in the call, sentence by sentence, and in which language.
 type Script = &'static [(&'static str, &'static str)];
@@ -94,6 +97,10 @@ struct Call {
     most: Mutex<usize>,
     /// Since when each change that was kept is heard.
     since: Mutex<Vec<Option<u64>>>,
+    /// Who said each of them.
+    by: Mutex<Vec<By>>,
+    /// Hears which language they speak. Then each line says its own and how sure the engine was, as the real one's lines do.
+    watch: Arc<OnceLock<Arc<Watch>>>,
 }
 
 impl Call {
@@ -103,9 +110,17 @@ impl Call {
         let recording = ears.start(CALL, false);
         let (door, record) = tokio::sync::mpsc::unbounded_channel();
         // As `madad::pass_on`.
-        let words = door.clone();
+        let (words, watch) = (door.clone(), Arc::new(OnceLock::<Arc<Watch>>::new()));
+        let hears = watch.clone();
         tokio::spawn(async move {
-            while let Some(told) = told.recv().await {
+            while let Some(mut told) = told.recv().await {
+                if let Some(watch) = hears.get() {
+                    if let Input::End(line) = &mut told.input {
+                        line.lang = script.iter().find(|(_, sentence)| *sentence == line.text).map(|(lang, _)| lang.to_string());
+                        line.conf = Some(if line.lang.is_some() { 0.9 } else { 0.2 });
+                    }
+                    watch.hears(&told);
+                }
                 let _ = words.send(told.input);
             }
         });
@@ -113,7 +128,7 @@ impl Call {
         let heard = recording.clone();
         chain.seams.keep_with(Arc::new(move |channel: Channel, words: Words| heard.kept(channel, &words, &Heard::Kept)));
         let recorded = Recorded { recording: CALL.into(), paused: false, elapsed_ms: 0, captions: Captions::On, app: None, reads: "en".into(), speaks: Some("en".into()), with: None };
-        let call = Self { script, ears, recording, chain, runs: Mutex::default(), got: Mutex::default(), door, recorded: Mutex::new(recorded), next: Mutex::default(), most: Mutex::new(0), since: Mutex::default() };
+        let call = Self { script, ears, recording, chain, runs: Mutex::default(), got: Mutex::default(), door, recorded: Mutex::new(recorded), next: Mutex::default(), most: Mutex::new(0), since: Mutex::default(), by: Mutex::default(), watch };
         (Arc::new(call), record)
     }
 
@@ -195,7 +210,7 @@ impl Call {
 }
 
 fn text_of(sentence: &[(usize, u64)], said: &[(&str, &str)], lang: &str) -> String {
-    sentence.iter().map(|(word, _)| if said[*word].0 == lang { said[*word].1 } else { NOT_MINE }).collect::<Vec<_>>().join(" ")
+    sentence.iter().map(|(word, _)| if lang == ANY || said[*word].0 == lang { said[*word].1 } else { NOT_MINE }).collect::<Vec<_>>().join(" ")
 }
 
 struct Opens(Arc<Call>);
@@ -231,6 +246,10 @@ impl Around for App {
         (recording == CALL).then(|| Pair { reads: recorded.reads.clone(), speaks: recorded.speaks.clone() })
     }
 
+    fn is_picked(&self, _: &str) -> bool {
+        lock(&self.0.by).last() == Some(&By::Person)
+    }
+
     fn hears(&self, _: String, _: Pair, _: By) -> BoxFuture<'_, Result<Since, String>> {
         Box::pin(async move {
             let call = self.0.clone();
@@ -244,8 +263,9 @@ impl Around for App {
     }
 
     /// As the state of the recording goes to the record.
-    fn keeps(&self, _: &str, pair: &Pair, _: By, at_ms: Option<u64>) {
+    fn keeps(&self, _: &str, pair: &Pair, by: By, at_ms: Option<u64>) {
         lock(&self.0.since).push(at_ms);
+        lock(&self.0.by).push(by);
         let mut recorded = lock(&self.0.recorded);
         let before = recorded.state(String::new());
         (recorded.reads, recorded.speaks) = (pair.reads.clone(), pair.speaks.clone());
@@ -380,6 +400,72 @@ async fn a_call_goes_on_in_arabic_with_every_line_of_before_and_the_words_said_m
     assert_eq!(shown.theirs.last(), Some(&("ar".to_string(), 2)), "the call is in Arabic before its first Arabic line, and after its last English one");
     assert_eq!(*lock(&call.most), 2, "the old ear heard until the new one did");
     assert!(matches!(lock(&call.since)[..], [Some(_)]), "the change has its moment on the recording's clock");
+}
+
+const THEY_CHANGE: Script = &[
+    ("en", "Good morning everybody."),
+    ("en", "The site will be ready in March."),
+    ("ar", "نبدأ يوم الاثنين."),
+    ("ar", "السعر خمسة آلاف ريال."),
+    ("ar", "ننتظر الصور منكم."),
+    ("ar", "نرسل العقد يوم الثلاثاء."),
+    ("ar", "نتكلم بعد الظهر."),
+    ("ar", "نوقع بعد أسبوع واحد."),
+    ("ar", "شكرا لكم جميعا اليوم."),
+];
+/// The language it is asked for is only a hint: it writes down what is said.
+const HINTED: Engine = Engine { lang: ANY, begins: Some(Duration::from_millis(60)), last_words: Duration::from_millis(60), breaks: false };
+
+/// Where the lines `at` of the call began.
+fn began(shown: &Shown, at: usize) -> u64 {
+    shown.lines[at]["start_ms"].as_u64().expect("a line has its place")
+}
+
+/// Nobody presses anything: they go on in Arabic, and after three lines the ear is asked for that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_goes_on_in_the_language_that_is_heard_and_no_line_of_it_is_lost() {
+    // English from the settings, and a call of which nobody has said the language.
+    for speaks in [Some("en"), None] {
+        let (call, record) = Call::new(THEY_CHANGE);
+        lock(&call.recorded).speaks = speaks.map(str::to_string);
+        *lock(&call.next) = vec![Ok(HINTED)];
+        let changes = Changes::new(Arc::new(App(call.clone())));
+        assert!(call.watch.set(Watch::new(changes.clone())).is_ok());
+        plays(&call, HINTED, |_| {}).await;
+
+        assert_each_word_once(&call);
+        let shown = Shown::of(record);
+        assert_eq!((shown.texts(), shown.gone), (sentences(THEY_CHANGE), 0), "{speaks:?}: each sentence is a line of its own");
+        assert_eq!(*lock(&call.by), [By::Heard { from_ms: began(&shown, 2) }], "{speaks:?}: one change, since the first Arabic line");
+        assert!(matches!(&shown.theirs[..], [(lang, 5..=7)] if lang == "ar"), "{speaks:?}: {:?}", shown.theirs);
+        assert_eq!(*lock(&call.most), 2);
+        assert_ne!(lock(&call.got).last().map(|(run, _)| *run), Some(0), "the new ear hears the end of the call");
+        assert_eq!(changes.pair(CALL), Some(in_arabic()));
+    }
+}
+
+/// English was picked for the call, so the engine names no other language and only hears badly. First it is asked for the same
+/// one as a hint; then it can say what they speak.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_that_was_set_to_the_wrong_language_finds_the_right_one_by_itself() {
+    let (call, record) = Call::new(THEY_CHANGE);
+    // It was picked.
+    lock(&call.by).push(By::Person);
+    // The last one is asked for first.
+    *lock(&call.next) = vec![Ok(HINTED), Ok(HINTED)];
+    let changes = Changes::new(Arc::new(App(call.clone())));
+    assert!(call.watch.set(Watch::new(changes.clone())).is_ok());
+    plays(&call, FIRST, |_| {}).await;
+
+    assert_each_word_once(&call);
+    let shown = Shown::of(record);
+    assert_eq!((shown.lines.len(), shown.gone), (THEY_CHANGE.len(), 0));
+    let texts = shown.texts();
+    assert_eq!(texts[2], "? ? ?", "a line that was heard badly stays as it was heard");
+    let named = (2..texts.len()).find(|at| !texts[*at].contains(NOT_MINE)).expect("the hinted ear writes Arabic");
+    assert_eq!(texts[named..], sentences(THEY_CHANGE)[named..]);
+    assert_eq!(*lock(&call.by), [By::Person, By::Heard { from_ms: began(&shown, 4) }, By::Heard { from_ms: began(&shown, named) }]);
+    assert_eq!((changes.pair(CALL), *lock(&call.most)), (Some(in_arabic()), 2));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

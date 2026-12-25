@@ -2110,7 +2110,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         levels: state.capture.levels(),
         auto: info.is_some() && state.auto_started.load(std::sync::atomic::Ordering::SeqCst),
         hidden: state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst),
-        language: info.as_ref().and_then(|i| state.recording_language(&i.client_ref)),
+        language: info.as_ref().and_then(|i| state.call_language(&i.client_ref)),
         bluetooth_mic: info.is_some() && state.bluetooth_mic.load(std::sync::atomic::Ordering::SeqCst),
         screens: info.as_ref().and_then(|_| state.screens.pill()),
         screens_auto: info.as_ref().is_none_or(|i| crate::screens::automatic_for(&state.settings().screen_auto_off, &i.source_app)),

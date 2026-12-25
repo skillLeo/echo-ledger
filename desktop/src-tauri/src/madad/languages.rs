@@ -41,10 +41,17 @@ impl Pair {
 pub enum By {
     /// Our user picked them: the engine keeps to them, and they count from where the new ear hears.
     Person,
-    /// They were heard: only a hint for the engine, for nobody has said so, and they count from the first line in them
-    /// (`from_ms`, on the recording's clock). Nobody says this yet: the streams after the first one still take a language of
-    /// the recording for a picked one.
+    /// They were heard (`speaks::Watch`): only a hint for the engine, for nobody has said so, and they count from the first
+    /// line in them (`from_ms`, on the recording's clock).
     Heard { from_ms: u64 },
+}
+
+/// What the ear of a call is asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asked {
+    pub pair: Pair,
+    /// Theirs was picked for this call, so the ear keeps to it.
+    pub is_picked: bool,
 }
 
 /// Why nothing was changed.
@@ -73,6 +80,8 @@ pub struct Since {
 pub trait Around: Send + Sync {
     /// The languages of `recording` now. `None`: it is not the call that is recorded.
     fn pair(&self, recording: &str) -> Option<Pair>;
+    /// Whether our user picked theirs for `recording` itself: not in the settings for all calls, and nobody only heard it.
+    fn is_picked(&self, recording: &str) -> bool;
     /// The captions of `recording` go on in `pair`. Answers once they do and the old ear has said its last words; Err: there
     /// is no new ear, and nothing has changed.
     fn hears(&self, recording: String, pair: Pair, by: By) -> BoxFuture<'_, Result<Since, String>>;
@@ -108,13 +117,37 @@ impl Changes {
         if pair == before {
             return Ok(());
         }
+        self.goes_on(recording, before, pair, by).await
+    }
+
+    /// What the ear of `recording` is asked for now. `None`: it is not the call that is recorded.
+    pub fn asked(&self, recording: &str) -> Option<Asked> {
+        Some(Asked { pair: self.around.pair(recording)?, is_picked: self.around.is_picked(recording) })
+    }
+
+    /// They were heard to speak `speaks` since `from_ms`. The same one as before: the ear shall not keep to it any more.
+    /// `was`: what it was asked for when they were heard. What our user picked since then counts more.
+    pub async fn heard(&self, recording: &str, was: &Asked, speaks: &str, from_ms: u64) -> Result<(), No> {
+        let _one = self.turn.lock().await;
+        let now = self.asked(recording).ok_or(No::NoCall)?;
+        if (&now.pair.speaks, now.is_picked) != (&was.pair.speaks, was.is_picked) {
+            return Ok(());
+        }
+        let pair = Pair { speaks: Some(speaks.to_string()), ..now.pair.clone() };
+        self.goes_on(recording, now.pair, pair, By::Heard { from_ms }).await
+    }
+
+    /// The change itself. Its turn has come.
+    async fn goes_on(&self, recording: &str, before: Pair, pair: Pair, by: By) -> Result<(), No> {
+        let was_picked = self.around.is_picked(recording);
         let since = self.around.hears(recording.to_string(), pair.clone(), by).await.map_err(|why| {
             eprintln!("[echoledger] another language for a call: no new stream ({why}), the one before goes on");
             No::NotOpened
         })?;
         let now = self.around.pair(recording).ok_or(No::NoCall)?;
         // The language chip was pressed meanwhile: the last press counts, and it opens its own stream.
-        if now.speaks != before.speaks && now.speaks != pair.speaks {
+        let is_pressed = now.speaks != before.speaks || self.around.is_picked(recording) != was_picked;
+        if is_pressed && (now.speaks != pair.speaks || by != By::Person) {
             return Ok(());
         }
         self.around.keeps(recording, &pair, by, since.at_ms);
@@ -155,13 +188,15 @@ pub struct InCall {
     me: String,
     them: Option<String>,
     choices: [&'static str; 3],
+    /// Nobody has said what they speak: it was heard (`speaks::Watch`).
+    heard: bool,
 }
 
 /// The languages of the call `call`. Null: it does not run.
 #[tauri::command]
-pub fn madad_languages(call: String) -> Option<InCall> {
+pub fn madad_languages(state: tauri::State<'_, crate::AppState>, call: String) -> Option<InCall> {
     let Pair { reads: me, speaks: them } = super::changes()?.pair(&call)?;
-    Some(InCall { me, them, choices: CHOICES })
+    Some(InCall { me, them, choices: CHOICES, heard: state.heard_language(&call).is_some() })
 }
 
 /// Other languages for it ([`change`]).

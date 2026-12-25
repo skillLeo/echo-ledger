@@ -36,6 +36,7 @@ pub mod piece;
 pub mod recorded;
 pub mod relay;
 pub mod share_card;
+pub mod speaks;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -57,6 +58,7 @@ use call::Calls;
 use desk::Desk;
 use door::{Door, Order, Reader, Told};
 use recorded::{Recorded, Time};
+use speaks::Watch;
 
 /// The switch of the call window: its record is there exactly as long as the window can be.
 pub const FLAG: &str = "md_window";
@@ -123,7 +125,9 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         }
     };
     calls.joined(door.clone());
-    hears(&door);
+    let languages = languages::Changes::new(Arc::new(App(app.clone())));
+    let watch = Watch::new(languages.clone());
+    hears(&door, move |told| watch.hears(told));
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
         // The time comes first, so what is read is never older than it says.
@@ -135,7 +139,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     *runs = Some(Runs {
         door,
         calls,
-        languages: languages::Changes::new(Arc::new(App(app.clone()))),
+        languages,
         listens,
     });
 }
@@ -168,13 +172,14 @@ pub fn sign_in_ends() {
 }
 
 /// From here on ear 1 speaks to the worker behind `door`. It has one listener: a worker from before gets nothing more.
-fn hears(door: &Door) {
-    tauri::async_runtime::spawn(pass_on(ears().listen(), door.clone()));
+fn hears(door: &Door, sees: impl Fn(&Told) + Send + 'static) {
+    tauri::async_runtime::spawn(pass_on(ears().listen(), door.clone(), sees));
 }
 
-/// Ear 1's words go to the worker for as long as both are there.
-pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door) {
+/// Ear 1's words go to the worker for as long as both are there. `sees` them on their way, and holds nothing up.
+pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door, sees: impl Fn(&Told)) {
     while let Some(told) = heard.recv().await {
+        sees(&told);
         if !door.put(Order::Heard(told)) {
             return;
         }
@@ -223,7 +228,7 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
         captions: captions(state.stream.shown(Feature::Captions)),
         app: SourceApp::from_wire(&info.source_app).map(|app| app.label().to_string()),
         reads: languages::reads(&info.client_ref),
-        speaks: state.recording_language(&info.client_ref),
+        speaks: state.call_language(&info.client_ref),
         with,
         recording: info.client_ref.into(),
     }))

@@ -14,6 +14,7 @@ fn pair(reads: &str, speaks: Option<&str>) -> Pair {
 /// An app that records the call `c_1`.
 struct App {
     pair: Mutex<Option<Pair>>,
+    is_picked: Mutex<bool>,
     asked: Mutex<Vec<String>>,
     /// The next ear is not opened, and why.
     refuses: Mutex<Option<&'static str>>,
@@ -23,7 +24,7 @@ struct App {
 
 impl App {
     fn new(of: Pair) -> Self {
-        Self { pair: Mutex::new(Some(of)), asked: Mutex::default(), refuses: Mutex::default(), opens: None }
+        Self { pair: Mutex::new(Some(of)), is_picked: Mutex::new(false), asked: Mutex::default(), refuses: Mutex::default(), opens: None }
     }
 
     fn says(&self, what: String) {
@@ -51,6 +52,10 @@ impl Around for Of {
         self.0.pair.lock().unwrap().clone().filter(|_| recording == "c_1")
     }
 
+    fn is_picked(&self, _: &str) -> bool {
+        *self.0.is_picked.lock().unwrap()
+    }
+
     fn hears(&self, recording: String, pair: Pair, by: By) -> BoxFuture<'_, Result<Since, String>> {
         Box::pin(async move {
             self.0.says(format!("a new ear for {recording}: {}, {}{}", pair.reads, pair.speaks.as_deref().unwrap_or("-"), if by == By::Person { "" } else { " (a hint)" }));
@@ -66,6 +71,7 @@ impl Around for Of {
 
     fn keeps(&self, recording: &str, pair: &Pair, by: By, at_ms: Option<u64>) {
         *self.0.pair.lock().unwrap() = Some(pair.clone());
+        *self.0.is_picked.lock().unwrap() = by == By::Person;
         let who = if let By::Heard { from_ms } = by { format!(" (heard since {from_ms})") } else { String::new() };
         self.0.says(format!("{recording} is in {}, {} from {at_ms:?}{who}", pair.reads, pair.speaks.as_deref().unwrap_or("-")));
     }
@@ -160,6 +166,44 @@ async fn a_call_that_ends_meanwhile_gets_nothing_and_a_later_press_on_the_langua
     assert_eq!(app.asked().last().unwrap(), "the new words go on", "nothing waits for ever");
 }
 
+/// What was heard changes a call that is still as it was then, and nothing our user picked since.
+#[tokio::test]
+async fn what_our_user_picks_counts_more_than_what_was_heard() {
+    let (app, changes) = changes(App::new(pair("en", Some("en"))));
+    let was = changes.asked("c_1").unwrap();
+    assert_eq!(was, Asked { pair: pair("en", Some("en")), is_picked: false });
+    assert_eq!(changes.heard("c_1", &was, "ar", 48_200).await, Ok(()));
+    assert_eq!(app.asked()[..2], ["a new ear for c_1: en, ar (a hint)", "c_1 is in en, ar from Some(61500) (heard since 48200)"]);
+    // Their next lines still tell of the call as it was before that.
+    assert_eq!(changes.heard("c_1", &was, "ur", 50_000).await, Ok(()));
+    assert_eq!(app.asked().len(), 3, "nothing is opened for them");
+    // The language our user picked is heard badly. The ear is asked anew for it, as a hint.
+    assert_eq!(changes.change("c_1", pair("en", Some("ur")), By::Person).await, Ok(()));
+    let was = changes.asked("c_1").unwrap();
+    assert!(was.is_picked);
+    assert_eq!(changes.heard("c_1", &was, "ur", 70_000).await, Ok(()));
+    assert_eq!(app.asked()[6..8], ["a new ear for c_1: en, ur (a hint)", "c_1 is in en, ur from Some(61500) (heard since 70000)"]);
+    assert_eq!(changes.heard("c_2", &was, "ur", 70_000).await, Err(No::NoCall));
+}
+
+#[tokio::test]
+async fn the_language_chip_pressed_while_the_heard_one_is_opened_stays() {
+    // To another language, and to the one that was heard: then it is our user's word, not a hint.
+    for picked in ["ur", "ar"] {
+        let (app, changes) = changes(App { opens: Some(Notify::new()), ..App::new(pair("en", Some("en"))) });
+        let heard = {
+            let changes = changes.clone();
+            tokio::spawn(async move { changes.heard("c_1", &changes.asked("c_1").unwrap(), "ar", 48_200).await })
+        };
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        (*app.pair.lock().unwrap(), *app.is_picked.lock().unwrap()) = (Some(pair("en", Some(picked))), true);
+        app.opens.as_ref().unwrap().notify_one();
+        assert_eq!(heard.await.unwrap(), Ok(()));
+        assert_eq!(app.asked(), ["a new ear for c_1: en, ar (a hint)", "the new words go on"], "{picked}");
+        assert_eq!(changes.asked("c_1"), Some(Asked { pair: pair("en", Some(picked)), is_picked: true }));
+    }
+}
+
 #[test]
 fn what_our_user_reads_is_changed_for_this_call_alone() {
     // The app's own language, whatever it is on this computer.
@@ -194,5 +238,11 @@ fn everything_that_asks_for_the_languages_of_a_call_gets_the_changed_ones() {
     assert_eq!(keeps.matches("translate(").count(), 1, "never twice");
     // What is picked in the window is a wall for the engine, and it is marked where the new ear hears.
     assert!(include_str!("../languages.rs").contains("change(&call, Pair { reads: me, speaks: them }, By::Person)"));
-    assert!(engine.contains("by == By::Person && pair.speaks.is_some()") && keeps.contains("By::Person => at_ms.unwrap_or_else("));
+    assert!(engine.contains("by == By::Person && pair.speaks.is_some()") && keeps.contains("speaks_from(&state, recording, speaks.clone(), at_ms.unwrap_or_else("));
+    // What was heard is only a hint, also for every ear after the first one, and marked where it was heard first.
+    assert!(engine.contains("state.heard_language(recording).is_none()\n        && state.recording_language.lock()") && keeps.contains("(By::Heard { from_ms }, Some(speaks)) => crate::actions::heard_from(&state, recording, speaks, from_ms)"));
+    // The transcript of the file goes by what our user said alone: a heard language is in its marks, and only as "not known".
+    let actions = include_str!("../../actions.rs");
+    assert_eq!(actions.matches("language: state.recording_language(").count(), 2);
+    assert!(!actions.contains("call_language("));
 }

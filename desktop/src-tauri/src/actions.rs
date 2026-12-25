@@ -2460,13 +2460,32 @@ pub async fn set_recording_language(app: &AppHandle, language: Option<String>) -
     Ok(())
 }
 
-/// The recording `client_ref` is in `language` from `at_ms` on.
+/// Our user says that the recording `client_ref` is in `language` from `at_ms` on. That counts more than what was heard.
 pub fn speaks_from(state: &crate::AppState, client_ref: &str, language: Option<String>, at_ms: u64) {
+    let was_heard = state.heard_language.lock().unwrap_or_else(|p| p.into_inner()).take_if(|(of, _)| of == client_ref).is_some();
     let before = state.recording_language(client_ref);
-    if before != language {
+    if was_heard || before != language {
         mark_language(&mut state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner()), client_ref, before, language.clone(), at_ms);
     }
     *state.recording_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), language));
+}
+
+/// They were heard to speak `language` in the recording `client_ref`, since `from_ms`.
+pub fn heard_from(state: &crate::AppState, client_ref: &str, language: &str, from_ms: u64) {
+    let picked = state.recording_language(client_ref);
+    let before = state.heard_language(client_ref);
+    mark_heard(&mut state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner()), client_ref, picked, before.as_deref(), language, from_ms);
+    *state.heard_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), language.to_string()));
+}
+
+/// The mark of a heard language (pure). A mark is an order for the transcript, on both sides of the call. This language is
+/// true of one side, and nobody said it: so from there on nothing is ordered, and the server finds what each side speaks.
+/// Once is enough, and without an order there is none to take back.
+fn mark_heard(marks: &mut Option<(String, Vec<crate::net::models::LanguageMarkDto>)>, client_ref: &str, picked: Option<String>, before: Option<&str>, language: &str, from_ms: u64) {
+    let Some(order) = picked.as_deref() else { return };
+    if order != language && before.is_none_or(|before| before == order) {
+        mark_language(marks, client_ref, picked, None, from_ms);
+    }
 }
 
 /// A timestamped mark (pure): the server cuts the audio here and transcribes each piece in its language. The first change
@@ -4639,6 +4658,27 @@ mod pill_tests {
         // One that begins before a mark takes its place: the marks only go forward.
         super::mark_language(&mut marks, "rec", None, of("ur"), 80_000);
         assert_eq!(marks.unwrap().1, [mark(0, Some("en")), mark(61_500, Some("ar")), mark(80_000, Some("ur"))]);
+    }
+
+    #[test]
+    fn a_heard_language_is_no_order_for_the_transcript_and_ends_the_one_that_was_not_true_any_more() {
+        let mark = |at_ms: u64, language: Option<&str>| crate::net::models::LanguageMarkDto { at_ms, language: language.map(str::to_string) };
+        let of = |language: &str| Some(language.to_string());
+        let mut marks = None;
+        // Nobody ordered a language: there is nothing to end.
+        super::mark_heard(&mut marks, "rec", None, None, "ar", 48_200);
+        assert_eq!(marks, None);
+        // The picked one is heard badly, but no other one was heard yet.
+        super::mark_heard(&mut marks, "rec", of("en"), None, "en", 20_000);
+        assert_eq!(marks, None);
+        // Arabic, since their first line in it. The server finds the language of each side from there on.
+        super::mark_heard(&mut marks, "rec", of("en"), Some("en"), "ar", 48_200);
+        let ends = Some(("rec".to_string(), vec![mark(0, Some("en")), mark(48_200, None)]));
+        assert_eq!(marks, ends);
+        // Then Urdu, and English again: it is ended once.
+        super::mark_heard(&mut marks, "rec", of("en"), Some("ar"), "ur", 90_000);
+        super::mark_heard(&mut marks, "rec", of("en"), Some("ur"), "en", 120_000);
+        assert_eq!(marks, ends);
     }
 
     #[test]
