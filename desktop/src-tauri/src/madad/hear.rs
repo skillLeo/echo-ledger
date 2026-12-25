@@ -26,9 +26,9 @@ use tokio::sync::oneshot;
 use crate::audio::RecordingMode;
 use crate::audio::dsp::Resampler;
 use crate::audio::play::clip::MAX_MS;
-use crate::audio::play::{self, Clip, End, Why};
+use crate::audio::play::{self, Answers, Clip, End, Why};
 use crate::audio::types::TARGET_RATE;
-use crate::error::AppError;
+use crate::error::{AppError, AppResult};
 use crate::madad::apart::{Apart, Broke};
 use crate::{AppState, playback_cache};
 
@@ -404,6 +404,8 @@ pub enum Cannot {
     Off,
     /// Nobody is certain of headphones, or they were taken off.
     Headphones,
+    /// Only the person can say whether this device is a headset, and nothing plays before they did.
+    Ask,
     /// This computer would record what it plays.
     Computer,
     NoSound,
@@ -416,6 +418,7 @@ impl From<Why> for Cannot {
         match why {
             Why::Off => Self::Off,
             Why::NoOutput | Why::Speakers | Why::NotCertain | Why::Changed => Self::Headphones,
+            Why::Ask => Self::Ask,
             Why::WholeSystem | Why::InRecording => Self::Computer,
             Why::NoSound => Self::NoSound,
         }
@@ -452,22 +455,69 @@ pub struct Ready {
     /// None: it can.
     cannot: Option<Cannot>,
     levels: Vec<f32>,
+    /// The device that is asked about ([`Cannot::Ask`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device: Option<String>,
 }
 
 /// Makes a proof ready, without a sound: asked when its card comes. An earlier recording is fetched only where it could be
 /// heard now, so without headphones nothing is loaded.
 #[tauri::command]
 pub async fn madad_hear_ready(app: AppHandle, proof: Proof) -> Ready {
-    match clip_of(&app, &proof).await {
-        Ok((_, clip)) => Ready {
-            cannot: None,
-            levels: levels(&clip),
-        },
-        Err(cannot) => Ready {
-            cannot: Some(cannot),
-            levels: Vec::new(),
-        },
+    let cannot = match clip_of(&app, &proof).await {
+        Ok((_, clip)) => {
+            return Ready {
+                cannot: None,
+                levels: levels(&clip),
+                device: None,
+            };
+        }
+        Err(cannot) => cannot,
+    };
+    let device = match cannot {
+        Cannot::Ask => away(|| play::facts().output).await.ok().flatten(),
+        _ => None,
+    };
+    Ready {
+        cannot: Some(cannot),
+        levels: Vec::new(),
+        device: device.map(|device| device.name),
     }
+}
+
+/// "Is this a headset?" is answered, in the call window or in the settings: kept for this device on this computer. What
+/// plays stops, for it may be this one that is no headset.
+#[tauri::command]
+pub async fn madad_headset(app: AppHandle, device: String, headset: bool) -> AppResult<()> {
+    TURNS.next(play::stop);
+    let dir = app.state::<AppState>().data_dir.clone();
+    let kept = away(move || play::answers::keep(&dir, &device, headset)).await;
+    kept.ok()
+        .and_then(Result::ok)
+        .ok_or_else(|| AppError::msg("This could not be saved. Please try again."))
+}
+
+/// A device that was asked about, for the settings.
+#[derive(Debug, Serialize)]
+pub struct Headset {
+    device: String,
+    headset: bool,
+}
+
+/// Every answer that is kept. Empty where nobody was ever asked.
+#[tauri::command]
+pub async fn madad_headsets(app: AppHandle) -> Vec<Headset> {
+    let answers = answers(&app).await.unwrap_or_default();
+    let all = answers.all().map(|(device, headset)| Headset {
+        device: device.to_owned(),
+        headset,
+    });
+    all.collect()
+}
+
+async fn answers(app: &AppHandle) -> Result<Answers, Cannot> {
+    let dir = app.state::<AppState>().data_dir.clone();
+    away(move || Answers::read(&dir)).await
 }
 
 /// Plays a proof into the headphones. The answer comes when it is over: none when it was heard or stopped, else why it is
@@ -489,7 +539,11 @@ pub async fn madad_hear(window: WebviewWindow, proof: Proof) -> Option<Cannot> {
     let done = move |end| {
         let _ = tell.send(end);
     };
-    if !may() || !TURNS.start(turn, || play::play(clip, done)) {
+    let answers = match answers(&app).await {
+        Ok(answers) => answers,
+        Err(cannot) => return Some(cannot),
+    };
+    if !may() || !TURNS.start(turn, || play::play(clip, answers, done)) {
         return None;
     }
     let mut look = tokio::time::interval(LOOK);
@@ -524,7 +578,10 @@ fn owner_now(app: &AppHandle) -> Option<String> {
 
 async fn clip_of(app: &AppHandle, proof: &Proof) -> Result<(Sound, Clip), Cannot> {
     let sound = proof.sound().ok_or(Cannot::NoSound)?;
-    away(play::could_play).await?.map_err(Cannot::from)?;
+    let answers = answers(app).await?;
+    away(move || play::could_play(answers))
+        .await?
+        .map_err(Cannot::from)?;
     let clip = match &sound {
         Sound::Now { call, side, place } => {
             let dir = folder(app, call).ok_or(Cannot::NoSound)?;

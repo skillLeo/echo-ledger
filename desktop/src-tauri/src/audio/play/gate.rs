@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+use super::answers::Answers;
 use crate::audio::devices::headphones_in_use;
 use crate::audio::platform::{OutputDevice, OutputForm};
 
@@ -30,8 +31,10 @@ pub enum Why {
     NoOutput,
     /// Everyone in the room would hear it, and the microphone too.
     Speakers,
-    /// The output may be headphones, or a speaker with a name of its own: nobody can say.
+    /// It cannot be told where the sound comes out: a device that hands it on, or one output for speakers and headphones.
     NotCertain,
+    /// It may be headphones or a speaker, only the person can say, and they have not said it for this device yet.
+    Ask,
     /// The recording takes all sound of this computer, the proof with it.
     WholeSystem,
     /// The running recording could not leave our own sound out.
@@ -43,10 +46,10 @@ pub enum Why {
 }
 
 /// Who answers for the headphones.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Headphones {
-    /// The system, and only when it is certain ([`certain`]).
-    Certain,
+    /// The system where it is certain ([`certain`]), else the person's own answer for this device.
+    Certain(Answers),
     /// The person who runs the measuring test, on purpose (tests/private_sound.rs). The app never asks this way.
     Vouched,
 }
@@ -61,13 +64,14 @@ fn says_speaker(name: &str) -> bool {
 }
 
 /// Whether the output is headphones beyond doubt: the system says so, or its own name does. `devices::headphones_in_use`
-/// also takes any Bluetooth device it doesn't know, which is right for a hint and wrong here. A speaker's name counts more
-/// than the form: Windows calls the call side of a Bluetooth speaker a headset, and one output for both ("Speakers/
-/// Headphones") plays on into the room when the plug is pulled, without another output to notice.
+/// also takes any Bluetooth device it doesn't know, which is right for a hint and wrong here. With a plug the system only
+/// knows the socket: desk speakers in the headphone jack are "headphones" to it. A speaker's name counts more than the
+/// form: Windows calls the call side of a Bluetooth speaker a headset, and one output for both ("Speakers/Headphones")
+/// plays on into the room when the plug is pulled, without another output to notice.
 pub fn certain(output: &OutputDevice) -> bool {
     match output.form {
         OutputForm::Speakers => false,
-        OutputForm::Headphones => !says_speaker(&output.name),
+        OutputForm::Headphones => output.bluetooth && !says_speaker(&output.name),
         OutputForm::Unknown => {
             let name = output.name.to_lowercase();
             WORN_NAMES.iter().any(|word| name.contains(word)) && !says_speaker(&output.name)
@@ -76,17 +80,22 @@ pub fn certain(output: &OutputDevice) -> bool {
 }
 
 /// `Ok` when a proof may play now, else why it opens as text only.
-pub fn gate(facts: &Facts, headphones: Headphones) -> Result<(), Why> {
+pub fn gate(facts: &Facts, headphones: &Headphones) -> Result<(), Why> {
     if facts.whole_system {
         return Err(Why::WholeSystem);
     }
     let output = facts.output.as_ref().ok_or(Why::NoOutput)?;
-    if headphones == Headphones::Certain {
-        if output.form == OutputForm::Speakers {
+    if let Headphones::Certain(answers) = headphones {
+        let answer = answers.of(&output.name);
+        if output.form == OutputForm::Speakers || answer == Some(false) {
             return Err(Why::Speakers);
         }
-        if facts.combined || !certain(output) {
+        if facts.combined || says_speaker(&output.name) {
             return Err(Why::NotCertain);
+        }
+        // Nobody is asked for a proof that could not play anyway.
+        if facts.left_out && answer.is_none() && !certain(output) {
+            return Err(Why::Ask);
         }
     }
     if facts.left_out { Ok(()) } else { Err(Why::InRecording) }

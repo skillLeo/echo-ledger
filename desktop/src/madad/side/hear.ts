@@ -12,7 +12,7 @@ import { isSpoken, proofId, type SpokenProof } from "./proofs";
 export const ASK_AGAIN_MS = 3000;
 const STEP_MS = 100;
 /** With these, asking again can help. */
-const MAY_CHANGE = new Set<HearCannot>(["headphones", "computer", "later"]);
+const MAY_CHANGE = new Set<HearCannot>(["headphones", "ask", "computer", "later"]);
 
 interface Hearing {
   /** What plays, since when. */
@@ -21,6 +21,8 @@ interface Hearing {
   answer: ({ id: string } & HearReady) | null;
 }
 let hearing: Hearing = { playing: null, answer: null };
+/** The proof somebody wanted to hear while its device is still asked about. */
+let wanted: string | null = null;
 const watchers = new Set<() => void>();
 const now = () => hearing;
 function change(next: Partial<Hearing>) {
@@ -57,7 +59,7 @@ export async function hear(proof: Proof, call: string | undefined, onText: (proo
   if (!ask) return onText(proof);
   const id = idOf(proof, call);
   const mine = (waited = { id });
-  const [said] = await Promise.all([ready(ask), stopped]);
+  let [said] = await Promise.all([ready(ask), stopped]);
   if (mine !== waited) return;
   let { cannot } = said;
   if (!cannot) {
@@ -65,15 +67,38 @@ export async function hear(proof: Proof, call: string | undefined, onText: (proo
     cannot = await api.madadHear(ask).catch(() => "no_sound" as const);
     if (mine !== waited) return;
     change({ playing: null });
+    // Another device since it was made ready: which one is asked about?
+    if (cannot === "ask") {
+      said = await ready(ask);
+      if (mine !== waited) return;
+      ({ cannot } = said);
+    }
   }
   waited = null;
+  if (cannot === "ask") wanted = id;
   if (cannot) {
     change({ answer: { id, ...said, cannot } });
     onText(proof);
   }
 }
 
+/** "Is this a headset?" is answered. What somebody wanted to hear plays now; nothing else does. */
+async function answered(proof: Proof, call: string | undefined, device: string, headset: boolean): Promise<void> {
+  const [ask, id, wants] = [askFor(proof, call), idOf(proof, call), wanted];
+  try {
+    await api.madadHeadset(device, headset);
+  } catch {
+    // It was not kept, so the question stays.
+    return;
+  }
+  if (!ask) return;
+  change({ answer: null });
+  if (headset && wants === id && wanted === id) return hear(proof, call);
+  change({ answer: { id, ...(await ready(ask)) } });
+}
+
 export async function stopHearing(): Promise<void> {
+  wanted = null;
   if (!waited) return;
   waited = null;
   change({ playing: null });
@@ -83,7 +108,7 @@ export async function stopHearing(): Promise<void> {
 /** What was closed is not heard any longer, and nothing of a call goes on into the next one or after its window. */
 export function useStopWith(proof: Proof | null, call: string | undefined): void {
   const id = proof && idOf(proof, call);
-  useEffect(() => () => { if (id && waited?.id === id) void stopHearing(); }, [id]);
+  useEffect(() => () => { if (id && (waited?.id === id || wanted === id)) void stopHearing(); }, [id]);
   useEffect(() => () => void stopHearing(), [call]);
 }
 
@@ -123,11 +148,14 @@ export function useSound(proof: Proof | null, call: string | undefined): ProofSo
   if (!proof || !id) return null;
   const said = answer?.id === id ? answer : null;
   if (said?.cannot === "off") return null;
+  // A device that nobody can name is not asked about: then headphones are what is missing.
+  const asks = said?.cannot === "ask" && said.device ? said.device : null;
   return {
     onPlay: () => void hear(proof, call),
     onStop: () => void stopHearing(),
     playing: plays ? Math.max(0, at - playing.since) : null,
-    cannot: !said || said.cannot === "later" ? "coming" : said.cannot,
+    cannot: !said || said.cannot === "later" ? "coming" : said.cannot === "ask" ? "headphones" : said.cannot,
+    ask: asks === null ? null : { device: asks, onAnswer: (headset) => void answered(proof, call, asks, headset) },
     levels: said?.levels.length ? said.levels : undefined,
   };
 }

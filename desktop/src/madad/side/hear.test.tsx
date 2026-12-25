@@ -233,6 +233,80 @@ describe("one at a time", () => {
   });
 });
 
+describe("a device that only the person can name", () => {
+  const ASKS = { cannot: "ask", levels: [], device: "External Headphones" };
+  const answers = () => callsOf("madad_headset");
+  /** The core once the person has said it. */
+  const kept = (headset: boolean) => respondWith("madad_headset", () => { respond("madad_hear_ready", headset ? READY : { cannot: "headphones", levels: [] }); return undefined; });
+  beforeEach(() => respond("madad_hear_ready", ASKS));
+
+  it("is asked about where the sound would be, and nothing plays before the answer", async () => {
+    const { result } = opened(old(1));
+    await press(old(1));
+    expect(result.current).toMatchObject({ playing: null, ask: { device: "External Headphones" } });
+    act(() => { vi.advanceTimersByTime(10 * ASK_AGAIN_MS); });
+    await act(flushAsync);
+    expect([...callsOf("madad_hear"), ...answers()]).toEqual([]);
+  });
+
+  it("a headset: what was pressed plays at once, and the question is gone", async () => {
+    kept(true);
+    respondWith("madad_hear", () => new Promise(() => {}));
+    const { result } = opened(old(1));
+    await press(old(1));
+    await act(async () => { result.current!.ask!.onAnswer(true); await flushAsync(); });
+    expect(answers()).toEqual([{ device: "External Headphones", headset: true }]);
+    expect(callsOf("madad_hear")).toHaveLength(1);
+    expect(result.current).toMatchObject({ cannot: null, ask: null });
+    expect(result.current?.playing).not.toBeNull();
+  });
+
+  it("a headset, but nobody pressed Hear it: it can be heard now, and does not start by itself", async () => {
+    kept(true);
+    const { result } = opened(old(1));
+    await act(flushAsync);
+    // Another proof was wanted before this one was opened.
+    await press(old(2));
+    await act(async () => { result.current!.ask!.onAnswer(true); await flushAsync(); });
+    expect(result.current).toMatchObject({ cannot: null, ask: null, playing: null });
+    expect(callsOf("madad_hear")).toEqual([]);
+  });
+
+  it("speakers: it is read, and nothing plays", async () => {
+    kept(false);
+    const { result } = opened(old(1));
+    await press(old(1));
+    await act(async () => { result.current!.ask!.onAnswer(false); await flushAsync(); });
+    expect(answers()).toEqual([{ device: "External Headphones", headset: false }]);
+    expect(result.current).toMatchObject({ cannot: "headphones", ask: null, playing: null });
+    expect(callsOf("madad_hear")).toEqual([]);
+  });
+
+  it("an answer that was not kept leaves the question, and one for a proof that was closed plays nothing", async () => {
+    fail("madad_headset", "disk full");
+    const { result } = opened(old(1));
+    await press(old(1));
+    await act(async () => { result.current!.ask!.onAnswer(true); await flushAsync(); });
+    expect(result.current?.ask?.device).toBe("External Headphones");
+
+    const saving = later<undefined>();
+    respondWith("madad_headset", () => saving.promise);
+    act(() => result.current!.ask!.onAnswer(true));
+    await act(async () => { await stopHearing(); respond("madad_hear_ready", READY); await saving.end(undefined); });
+    expect(callsOf("madad_hear")).toEqual([]);
+  });
+
+  it("another device in the middle: the new one is asked about by its own name", async () => {
+    respond("madad_hear_ready", READY);
+    respondWith("madad_hear", () => { respond("madad_hear_ready", ASKS); return "ask"; });
+    const { result } = opened(old(1));
+    const onText = vi.fn();
+    await press(old(1), onText);
+    expect(onText).toHaveBeenCalledExactlyOnceWith(old(1));
+    expect(result.current).toMatchObject({ playing: null, ask: { device: "External Headphones" } });
+  });
+});
+
 describe("hear it again", () => {
   const record = {
     id: "them-142", side: "them", n: 142, rev: 3, state: "ask", start_ms: 31_000, end_ms: 34_000, lang: "en", ears: 2,
