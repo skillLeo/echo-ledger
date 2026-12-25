@@ -113,7 +113,7 @@
         "cut-by-the-page-around": () => { $("root").insertAdjacentHTML("beforeend", `<div role="complementary" aria-label="${T.back}" style="position: fixed; inset: auto 0 0; height: 12px; overflow: hidden"><p class="mdx-quiet">${T.back}</p></div>`); },
         "proof-is-a-date": () => { $("box").innerHTML = "<span>آج کی کال</span>"; $("box").dataset.face = "ar"; },
         "closes-when-left": () => { $("more").click(); over().insertAdjacentHTML("beforeend", `<button type="button">${T.again}</button>`); over().lastElementChild.focus(); addEventListener("focusin", (e) => { if (over() && !over().contains(e.target)) { over().remove(); $("more").setAttribute("aria-expanded", "false"); } }); },
-        "card-shows-it": () => { const row = $("play").parentElement; $("play").style.outline = "none"; row.style.border = "1px solid transparent"; $("play").addEventListener("focus", () => { row.style.borderColor = "#3fb8af"; }); $("play").addEventListener("blur", () => { row.style.borderColor = "transparent"; }); },
+        "card-shows-it": () => { const row = $("play").parentElement; const own = $("play"); for (let i = 0; i < 3; i++) { const box = document.createElement("div"); own.replaceWith(box); box.append(own); } $("play").style.outline = "none"; row.style.border = "1px solid transparent"; $("play").addEventListener("focus", () => { row.style.borderColor = "#3fb8af"; }); $("play").addEventListener("blur", () => { row.style.borderColor = "transparent"; }); },
         "busy": () => { $("back").setAttribute("aria-busy", "true"); $("back").style.opacity = ".35"; },
         "said-or-own": () => { $("line").className = "mdx-line"; $("line").dataset.face = "ar"; },
       };

@@ -7,7 +7,7 @@ const stops = () => {
   // How the boxes around a stop look without the keyboard: a card may show for its button where the keyboard is.
   const still = document.head.appendChild(document.createElement("style"));
   still.textContent = "*, ::before, ::after { transition: none !important; }";
-  window.madadBoxes = (el) => { const all = []; for (let at = el; at && all.length < 4; at = at.parentElement) { const own = getComputedStyle(at); all.push([own.outline, own.borderColor, own.boxShadow, own.backgroundColor].join()); } return all; };
+  window.madadBoxes = (el) => { const all = []; for (let at = el; at && all.length < 7; at = at.parentElement) { const own = getComputedStyle(at); all.push([own.outline, own.borderColor, own.boxShadow, own.backgroundColor].join()); } return all; };
   const group = (el) => (el.type === "radio" ? [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)] : [el]);
   return [...document.querySelectorAll("button, input, select, textarea, a[href], summary, [tabindex], [role=button]")]
     .filter((el) => !el.disabled && !el.closest("[inert]") && el.checkVisibility({ visibilityProperty: true }))
