@@ -46,8 +46,11 @@ export function titleOf(card: AnyCard, lang: WindowLang, name?: string): string 
   return key && word(key, lang);
 }
 
+/** Signs nobody sees that turn the direction of what follows. In a name or a quote from outside they could end its own
+ *  place and turn round what we wrote behind it: "minute 8:41", a price. */
+const TURNS = /[\u202A-\u202E\u2066-\u2069]/g;
 /** Words that come from outside (a name, a quote) keep their own direction inside the sentence. */
-const own = (text: string) => `\u2068${text}\u2069`;
+const own = (text: string) => `\u2068${text.replace(TURNS, "")}\u2069`;
 const named = (names: Names | undefined, lang: WindowLang) => (names?.[lang] ? own(names[lang]) : undefined);
 
 export function topicsText(topics: readonly Topic[] | undefined, lang: WindowLang): string | undefined {
@@ -190,7 +193,7 @@ export interface ProofText {
   place?: string;
 }
 
-const quoted = (text: string) => `“${text}”`;
+const quoted = (text: string) => `“${text.replace(TURNS, "")}”`;
 /** What stands before the place, and the place. */
 const from = (before: (string | undefined)[], place: string | undefined) => {
   const source = before.filter(Boolean).join(" · ");

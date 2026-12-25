@@ -1,3 +1,5 @@
+import { Drawn } from "../frame/icons";
+
 // The cards' own icons, drawn from the design's paths like the frame's: outline, one stroke, the text's colour.
 const PATHS = {
   warn: "M12 9v4.5M12 17h.01M10.3 4 2.3 18a2 2 0 0 0 1.7 3h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0Z",
@@ -17,7 +19,5 @@ const PATHS = {
 export type CardIconName = keyof typeof PATHS;
 
 export const CardIcon = ({ name }: { name: CardIconName }) => (
-  <svg className="mdc-icon" data-icon={name} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    <path d={PATHS[name]} />
-  </svg>
+  <Drawn d={PATHS[name]} name={name} className="mdc-icon" />
 );

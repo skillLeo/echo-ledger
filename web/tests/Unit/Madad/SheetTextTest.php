@@ -129,7 +129,7 @@ it('does not call white letters hidden where a table or a rule of the sheet may 
 it('does not confirm what Excel works out again when it opens the file, or shows as formulas', function (string $view, string $book) {
     $file = SheetText::read(workbookFile(pricesSheet('<row r="1"><c r="A1"><f>1000</f><v>5000</v></c>'.cellXml('B1', 7).'</row>', $view), '', [], $book));
     expect($file->cell('Prices!A1')->confirms(5000))->toBeFalse()->and($file->cell('Prices!B1')->confirms(7))->toBeTrue();
-})->with([['', '<calcPr fullCalcOnLoad="1"/>'], ['<sheetViews><sheetView showFormulas="1"/></sheetViews>', '']]);
+})->with([['', '<calcPr fullCalcOnLoad="1"/>'], ['<sheetViews><sheetView showFormulas="1"/></sheetViews>', ''], ['<sheetViews><sheetView showFormulas="1"/><sheetView workbookViewId="1"/></sheetViews>', '']]);
 
 it('does not confirm a number whose cell has white letters among the others', function () {
     $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 0, 0, 's').'</row>'), '', ['<r><t>5000</t></r><r><rPr><color rgb="FFFFFFFF"/></rPr><t> or 1000</t></r>']));
@@ -245,6 +245,11 @@ it('answers a file it can not read in words', function (string $bytes, string $s
     'two cells in one place' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000).cellXml('A1', 1000).'</row>')), PopplerTool::BROKEN],
     'a cell in another row' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A2', 5000).'</row>')), PopplerTool::BROKEN],
     'rows out of order' => [fn () => workbookFile(pricesSheet('<row r="2"/><row r="1"/>')), PopplerTool::BROKEN],
+    'rows hidden after they were read' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000).'</row><row r="2">'.cellXml('A2', 1000).'</row>', '', '<sheetFormatPr zeroHeight="1" defaultRowHeight="15"/>')), PopplerTool::BROKEN],
+    'formulas shown after the rows' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000).'</row><row r="2">'.cellXml('A2', 1000).'</row>', '', '<sheetViews><sheetView showFormulas="1"/></sheetViews>')), PopplerTool::BROKEN],
+    'columns after the rows' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000).'</row><row r="2">'.cellXml('A2', 1000).'</row>', '', '<cols><col min="1" max="1" width="12" hidden="1"/></cols>')), PopplerTool::BROKEN],
+    'sizes after the columns' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000).'</row><row r="2">'.cellXml('A2', 1000).'</row>', '<cols><col min="1" max="1"/></cols><sheetFormatPr defaultColWidth="0" defaultRowHeight="15"/>', '')), PopplerTool::BROKEN],
+    'sizes told twice' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000).'</row><row r="2">'.cellXml('A2', 1000).'</row>', '<sheetFormatPr defaultRowHeight="0"/><sheetFormatPr defaultRowHeight="15"/>', '')), PopplerTool::BROKEN],
     'a column Excel does not have' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('XFE1', 1).'</row>')), PopplerTool::BROKEN],
     'words that are not there' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 9, 0, 's').'</row>')), PopplerTool::BROKEN],
     'a document type' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/styles.xml' => '<!DOCTYPE a [<!ENTITY b "5000">]><styleSheet '.SHEET_XMLNS.'/>']), PopplerTool::BROKEN],
@@ -333,6 +338,12 @@ it('takes nothing for sure that a sheet says in two ways', function (string $bef
     'a cell in an addition' => ['', '<extLst><ext xmlns:n="urn:new"><n:more><c r="B1"><f>1</f></c></n:more></ext></extLst>', false],
     'a cell beside the look of a newer rule' => ['', '<extLst><ext xmlns:n="urn:new"><n:more><n:dxf><font/></n:dxf><c r="B1"/></n:more></ext></extLst>', false],
     'a button, as many files have' => ['<controls><control shapeId="1" r:id="x"/></controls>', '', true],
+    'an element that only calls itself the look of a rule' => ['', '<extLst><ext xmlns:n="urn:new"><n:dxf><font><color rgb="FFFFFFFF"/></font></n:dxf></ext></extLst>', false],
+    'more than a look in the look of a newer rule' => ['', '<extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dxf><cols><col min="2" max="2" hidden="1"/></cols></x14:dxf></ext></extLst>', false],
+    'the look of a newer rule where none belongs' => ['', '<x14:dxf xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><font/></x14:dxf>', false],
+    'an unknown element that counts by what stands in it' => ['', '<extLst xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:n="urn:new" mc:Ignorable="n" mc:ProcessContent="n:*"><ext/></extLst>', false],
+    'the same, said inside an addition' => ['', '<extLst><ext xmlns:n="urn:new"><n:more><n:in xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:ProcessContent="n:*"/></n:more></ext></extLst>', false],
+    'newer looks as the styles of a book have them' => ['', '<extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dxfs count="1"><dxf><fill><patternFill><fgColor rgb="FFFF0000"/></patternFill></fill></dxf></x14:dxfs></ext></extLst>', true],
     'a newer rule with its own font' => ['', '<extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:cfRule><x14:dxf><font><color rgb="FFFFFFFF"/></font></x14:dxf></x14:cfRule></ext></extLst>', true],
 ]);
 

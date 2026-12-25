@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { CallEvent, CheckCard, LineRecord } from "../store/events";
 import type { Clock } from "../store/lineStore";
 import { fastCall, snapshotParts } from "../store/testCall";
-import { cutCard, follow, WAIT_MS, type Follower } from "./follow";
+import { follow, WAIT_MS, type Follower } from "./follow";
 import { readMessage, type CallListener, type CallSource } from "./source";
+import { cutCard, withoutRules } from "./withoutRules";
 
 /** Time that goes on only when it is told to. */
 function handClock() {
@@ -230,7 +231,14 @@ describe("the time of the call", () => {
   });
 });
 
+/** As the web page follows (CallPage.tsx). */
+const asPage = () => {
+  hand = handSource();
+  follower = follow(withoutRules(hand.source), time.clock);
+};
+
 describe("what a web page may know of a card", () => {
+  beforeEach(asPage);
   const RULE = "never below 40,000";
   const card = { id: "card-1", check: 6, level: "care", title_key: "check.your_rule", vars: { rule: RULE }, proof: [{ kind: "rule", text: RULE }], why: { line_id: "me-1" } } as unknown as CheckCard;
   const other = { ...card, check: 1, title_key: "check.money", proof: [] } as unknown as CheckCard;
@@ -255,6 +263,7 @@ describe("what a web page may know of a card", () => {
 });
 
 describe("a rule in other places", () => {
+  beforeEach(asPage);
   const RULE = "never below 40,000";
   const rule = { kind: "rule", rule_id: "r1", text: RULE };
   const heard = { kind: "this_call", line_id: "me-1", fact_id: "f" };
@@ -275,7 +284,17 @@ describe("a rule in other places", () => {
   it("keeps an agreed point without its rule", () => {
     give([CALL[0], message(2, "agreed.changed", agreed)]);
     expect(known().agreed?.items[0].deal?.proof).toEqual([heard]);
-    expect(known().agreed?.items[0].offer?.proof).toEqual([]);
+    // Only a rule stood behind the offer, so its value is the rule's own number: it goes with it.
+    expect(known().agreed?.items[0].offer).toBeUndefined();
+  });
+
+  it("keeps no point at all when only a rule stood behind it, and touches no other", () => {
+    const point = (id: string, deal: unknown) => ({ id, version: 1, topic: "price", deal });
+    const value = { kind: "money", amount: "40000" };
+    const own = point("own", { value, proof: [rule] });
+    const others = [point("heard", { value, proof: [heard] }), point("by-hand", { value, proof: [] }), { id: "empty", version: 1, topic: "price" }];
+    give([CALL[0], message(2, "agreed.changed", { state: "draft", items: [own, ...others] })]);
+    expect(known().agreed).toEqual({ state: "draft", items: others });
   });
 
   it("cuts both from the whole call too", () => {
@@ -284,6 +303,14 @@ describe("a rule in other places", () => {
     expect(known().say).toBeUndefined();
     expect(known().agreed?.items).toHaveLength(1);
     expect(JSON.stringify(known())).not.toContain(RULE);
+  });
+});
+
+describe("the call window itself", () => {
+  it("follows without that: the person sees their own rules there", () => {
+    const card = { id: "card-1", check: 6, level: "red", title_key: "check.your_rule", vars: { op: "at_least" }, proof: [{ kind: "rule", rule_id: "r", text: "never below 40,000" }], why: { line_id: "me-1" } };
+    give([CALL[0], { ...CALL[0], seq: 2, type: "check.card", data: { card } } as unknown as CallEvent]);
+    expect(follower.store().call().card).toEqual(card);
   });
 });
 

@@ -32,6 +32,17 @@ it("draws every state in every language, with no word and no place in it missing
 });
 
 describe("before the call", () => {
+  it("makes the practice call a quiet button while a question comes first, and leaves the room to it where there is little", () => {
+    const strip = (as: "cards" | "row" | "stack", asks?: boolean) => {
+      const { container, unmount } = render(<BeforeStrip lang="en" as={as} onPractice={() => {}} asks={asks} />);
+      const seen = [container.querySelectorAll(".mdf-hold").length, container.querySelector(".mdp-act")!.className.split("--")[1], container.querySelectorAll("p").length];
+      unmount();
+      return seen;
+    };
+    expect([strip("cards"), strip("stack"), strip("row")]).toEqual([[2, "main", 1], [2, "main", 1], [1, "main", 0]]);
+    expect([strip("cards", true), strip("stack", true), strip("row", true)]).toEqual([[2, "outlined", 1], [0, "outlined", 0], [0, "outlined", 0]]);
+  });
+
   it("says ready only while every check is good", () => {
     const says = (props: Partial<BeforeProps>) => {
       const { container, unmount } = beforePage(props);

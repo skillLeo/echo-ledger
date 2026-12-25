@@ -15,7 +15,8 @@ And what stands there though nobody said it:
 
 The facts that were said are known: we chose them, or a person wrote them down. The reader only finds what stands on the screen. It judges here
 and is judged itself, so its mistakes must not count for or against the caption: when it reads the shown words wrong and the same words of the
-true sentence wrong in the same way, the caption is right and the reader is not. Such a fact is right, but "not understood"."""
+true sentence wrong in the same way, the caption is right and the reader is not. Such a fact is right, but "not understood". So is an English one
+that stands there in Arabic or Urdu letters in a spelling the reader does not know: a person who reads "ڈیسمبر 19" knows the day."""
 from __future__ import annotations
 
 import math
@@ -23,6 +24,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import product
 
 from common import key_facts
 from key_facts import DATA, Fact, tokens
@@ -96,6 +98,58 @@ def other_letters(said: str, shown: str) -> bool:
     if not re.search("[a-z]", said) or re.search("[a-z0-9]", shown) or not re.search("[\u0600-\u06ff]", shown):
         return False
     return any(x == y and len(x) > 1 for x in sound_of(said) for y in sound_of(shown))
+
+
+def frames(word: str) -> set[tuple]:
+    """The consonants of a word, and whether it starts and ends with a vowel: fifty and ففٹی are the same, fit, فٹ and ففٹین are not. Stricter
+    than sound_of, because here a wrong yes would hide a wrong price. "th" (0) is written تھ, ث or ت and never ٹ: منتھ is a month, منٹ a minute."""
+    if word.isascii():
+        w = re.sub("igh", "i", re.sub("^hour", "our", re.sub("^wednes", "wens", re.sub(r"(.)\1+", r"\1", word))))
+        for x, y in [("th", "0"), *SPELL]:
+            w = w.replace(x, y)
+        start = None if word[0] == "y" else word[0] in "aeiou"
+        return {(start, re.sub("[^a-z0]|[aeiouyw]", "", w.replace("v", v)), bool(re.search("(y|ee|[oaiw])$", word)) or not v and word.endswith("ve")) for v in ("", "f")}
+    signs = [("0",) if c == "ث" else ("t", "0") if c in "تط" else (SOUNDS.get(c, ""),) for c in word.replace("تھ", "ث")]
+    return {(None if word[0] == "ي" else word[0] in "اع", "".join(x), word[-1] in "ايےو") for x in product(*signs)}
+
+
+# Words too short for that: their consonants alone would fit too much. Written out by hand, as people and engines write them.
+SHORT = {w: {letters(x) for x in ways.split()} for w, ways in {
+    "one": "ون", "two": "ٹو", "three": "تھری ثري تري", "four": "فور", "five": "فائیو فایو فايف فايڤ", "six": "سکس سيكس", "seven": "سیون سيفن سفن", "eight": "ایٹ إيت", "nine": "نائن ناين", "ten": "ٹین",
+    "eleven": "الیون إليفن", "twelve": "ٹویلو تويلف", "eighteen": "ایٹین إيتين", "eighty": "ایٹی إيتي", "the": "دی دا ذا ذي", "of": "آف أوف"}.items()}
+
+
+def table_words(x) -> set[str]:
+    """All single words of a table, evened out."""
+    if isinstance(x, str):
+        return {letters(x)} if " " not in x else set()
+    return set().union(*map(table_words, [*x, *x.values()] if isinstance(x, dict) else x)) if isinstance(x, (dict, list)) else set()
+
+
+KNOWN = set().union(*(table_words(DATA[k]) for k in ("numbers", "units", "when")))          # words the reader knows: تین is three and never "ten", منٹ is a minute and never a month
+ENGLISH_MONTHS = "january february march april may june july august september october november december".split()
+MONTH_NAMES = {letters(w): ENGLISH_MONTHS[int(key) - 1] for key, names in DATA["when"]["month"].items() for w in names if not w.isascii() and " " not in w}
+NUMBERS = {w for t in ("value", "hundred", "scale") for w in DATA["numbers"]["en"][t] if w.isascii() and w.isalpha()}
+
+
+@lru_cache(maxsize=50_000)
+def spelled(word: str, shown: str) -> bool:
+    """Is it this English word in Arabic or Urdu letters? A plural may stand there without its s, hundred and thousand without their d or with a t."""
+    if word in SHORT:
+        return shown in SHORT[word]
+    if shown in KNOWN or not re.fullmatch("[\u0600-\u06ff]+", shown):
+        return False
+    ways = [(word, 3 if word in NUMBERS else 2)] + [(word[:-1], 3)] * (word[-1] == "s") + [(word[:-1], 3), (word[:-1] + "t", 3)] * (word in NUMBERS and word[-1] == "d")
+    return any(len(x) >= least and x == y and e == f and (a is None or b is None or a == b) for w, least in ways for a, x, e in frames(w) for b, y, f in frames(shown))
+
+
+LOANS = {letters(w) for lang in ("ar", "ur") for t in ("english", "english_beside") for w in DATA["numbers"].get(lang, {}).get(t, ())}
+
+
+@lru_cache(maxsize=50_000)
+def english_number(shown: str) -> bool:
+    """An English number word in Arabic or Urdu letters: ففٹی, سيفنتي."""
+    return shown in LOANS or any(spelled(w, shown) for w in NUMBERS)
 
 
 @lru_cache(maxsize=50_000)
@@ -218,6 +272,25 @@ def with_helpers(facts: list[tuple[Fact, int, int]], W: tuple[Word, ...]) -> lis
     return out
 
 
+@lru_cache(maxsize=50_000)
+def back(said: tuple[str, ...], shown: tuple[str, ...], lang: str) -> tuple[Fact, ...]:
+    """What a person reads who sees the English words of a fact in Arabic or Urdu letters: "ڈیسمبر 19" is December 19, and "سیون ہنڈر ڈالر"
+    is another price than six hundred dollars. Words that sound like none of them stay as they are."""
+    out, x, found = [], 0, False
+    while x < len(shown):
+        for k in (2, 1):                         # سیٹر ڈے is one word: Saturday
+            word = MONTH_NAMES.get(letters(shown[x])) if k == 1 else None
+            word = word or next((w for w in (*said, *sorted(NUMBERS)) if x + k <= len(shown) and spelled(w, letters("".join(shown[x:x + k])))), None)
+            if word:
+                break
+        found |= bool(word)
+        out.append(word or shown[x])
+        x += k if word else 1
+    text = " ".join(out)
+    facts = [got[0] for read in readers() if len(got := read(text, lang)) == 1] if found else []
+    return tuple(sorted(facts, key=lambda g: (g.start, -g.end)))
+
+
 WORD, RIGHT, PAIR = 10**9, 10**6, 10**3          # first as few wrong words as possible, then as many right facts, then a wrong price for a price
 
 
@@ -245,6 +318,7 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
     content = lambda facts, a, b: [sorted((g.kind, str(g.value), str(g.unit)) for g, x, y in group if x < b and a < y) for group in facts]
     alike = lambda t, h: T[t].word == H[h].word or (x := number_of(T[t].word, lang)) is not None and x == number_of(H[h].word, lang)
     glue = lambda W, a, b: "".join(w.word for w in W[a:b])
+    shown = tuple(heard[w.start:w.end] for w in H)
 
     best: list[list] = [[None] * (m + 1) for _ in range(n + 1)]
     best[0][0] = (0, None)
@@ -298,6 +372,9 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
                         go(end, j + 1, c + WORD, (i, j, "fact", ("lost", None)))
                 continue
             size = end - i
+            english = tuple(w.word for w in T[i:end] if w.word.isascii() and w.word.isalpha()) if lang != "en" else ()
+            if f.kind == "date" and lang != "en":                     # "نو اکٹوبر" and "جنوری 25", also when the day was said in Urdu
+                english += tuple(m for m in ENGLISH_MONTHS if m not in english)
             for k in range(0, min(m - j, size + 5) + 1):
                 e = j + k
                 exact = [g for g, a, b in by_start.get(j, ()) if b == e] if k else []
@@ -306,6 +383,8 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
                     go(end, e, c - RIGHT, (i, j, "fact", ("right", full)))
                 elif k and glue(T, i, end) == glue(H, j, e) and (f.kind not in COUNT or content(on_truth, i, end) == content(on_heard, j, e)):
                     go(end, e, c - RIGHT, (i, j, "fact", ("right", None)))
+                elif english and 0 < k <= size + 1 and (g := next((g for g in back(english, shown[j:e], lang) if same(f, g) == "full" and g.start == 0), None)):
+                    go(end, e, c - RIGHT, (i, j, "fact", ("right", g)))
                 elif part := next((g for g in exact if same(f, g) == "part"), None):
                     unit = UNITS.get(f.unit or f.kind, ())
                     if e < m and H[e].word in unit:                   # the unit stands beside it, only the reader did not take them together
@@ -313,6 +392,8 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
                     go(end, e, c + WORD - 3 * PAIR, (i, j, "fact", ("part lost", part)))
                 else:
                     inside = [g for g, a, b in sorted(ways, key=lambda w: w[1] - w[2]) if j <= a and b <= e and not g.soft and g.kind != "not"] if k else []
+                    if english and 0 < k <= size + 1 and not inside:
+                        inside = [g for g in back(english, shown[j:e], lang) if g.kind in COUNT]
                     pair = next((g for g in inside if g.kind == f.kind), None) or next((g for g in inside if (g.kind in COUNT) == (f.kind in COUNT)), None) or (inside[0] if inside else None)
                     near = 0 if pair is None else 2 if pair.kind == f.kind else 1
                     what = "lost" if pair is None else "part lost" if same(f, pair) == "part" else "wrong"          # 15,000 reels: the number is right
@@ -342,6 +423,15 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
             for x, a2, b2 in G:
                 if x.kind in COUNT and not x.soft and (b2 == b or a2 == j) and not set(range(a2, b2)) & (said_words | answers) and not heard[H[min(b2, j) - 1].end:H[max(a2, b)].start].strip(" -"):
                     result, g, b, j = "wrong" if result in ("right", "part lost") else result, g if result == "lost" or result == "wrong" else x, min(a2, b), max(b2, j)
+        if f.kind in COUNT and result in ("right", "part lost"):
+            # "eight dollars" is a piece of "سیکسٹی ایٹ ڈالرز" (68 dollars): the rules read a longer number here, or an English number word that nobody
+            # said touches it, whether the rules know that word or not
+            whole = next(((x, p, q) for x, p, q in on_heard[0] if x.kind in COUNT and not x.soft and p < j and b < q and (p < b or q > j) and not same(f, x)), None)
+            goes_on = lambda k, gap: 0 <= k < m and k not in said_words | answers and (english_number(H[k].word) or number_of(H[k].word, lang) is not None) and not heard[H[gap].end:H[gap + 1].start].strip(" -")
+            if whole:
+                result, g, b, j = "wrong", whole[0], min(b, whole[1]), max(j, whole[2])
+            elif goes_on(b - 1, b - 1) or goes_on(j, j - 1):
+                result, b, j = "wrong", b - goes_on(b - 1, b - 1), j + goes_on(j, j - 1)
         used |= set(range(b, j))
         place = (H[b].start, H[j - 1].end) if j > b else (H[max(0, b - 1)].start, H[min(b, m - 1)].end) if m else None
         red, kind = bool(place and red_at(*place)), f.kind

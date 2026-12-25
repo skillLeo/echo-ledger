@@ -113,6 +113,8 @@ label.mdp-step { cursor: pointer; }
 .mdf[data-strip="row"] .mdp-practice { flex: none; }
 .mdf[data-strip="row"] .mdp-practice .mdp-act { min-block-size: var(--el-space-32); }
 .mdf[data-side] .mdp-practice { flex: none; order: -1; }
+.mdf[data-side] .mdf-strip:has(.mdp-practice[data-alone]) { flex: none; }
+.mdf[data-side] .mdf-strip:has(.mdp-practice[data-alone]) > .mdf-strip-cards { block-size: auto; }
 .mdp-learned { display: flex; flex: 1 0 calc(var(--el-space-64) * 3.5); flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
 .mdp-learned-acts { display: flex; align-items: center; gap: var(--el-space-4); min-block-size: var(--mdf-press); margin-block-start: auto; }
 .mdp-learned-acts > .mdf-holder { flex: 1 1 auto; }
