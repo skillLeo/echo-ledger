@@ -393,9 +393,13 @@ test("nothing of this starts on anybody's own computer", () => {
   assert.ok(keep.includes("CopyFromScreen(call.Location, Point.Empty, call.Size,") && keep.includes(".Save("));
 });
 
+/** The recording's bar stands on top in both apps, whatever else does. */
+const bar = { ...big, width: 420, height: 84 };
+const captionsOfToday = { ...big, width: 460, height: 146 };
+const showing = (...windows) => looks().map((one) => ({ ...one, windows: [{ ...big, onTop: false }, bar, ...windows] }));
 /** One measured run: `took` is the app's own share and its page's, minute by minute; the first minute is the start. */
 const measured = (app, took, more = {}) => ({
-  app, summary: { failures: [] }, startedAt: 0, endedAt: 95_000, seen: looks(),
+  app, summary: { failures: [] }, startedAt: 0, endedAt: 95_000, seen: showing(app === "today" ? captionsOfToday : big),
   minutes: [[90, 90], ...took].map(([own, page], i) => ({ minute: String(i + 1), phase: "recording", app_cpu_pct: String(own), webview_cpu_pct: String(page) })), ...more
 });
 const steady = (own, page) => Array.from({ length: 4 }, () => [own, page]);
@@ -416,11 +420,16 @@ test("processor: what was not measured is not passed", () => {
   const good = steady(12, 8);
   assert.equal(processor(four(good, steady(13, 8), steady(20, 12))).result, "not measured", "the new app's two runs are too far apart");
   assert.equal(processor(four(good, good).slice(0, 3)).result, "not measured", "the new app ran once");
-  assert.equal(processor([measured("today", good, { seen: looks().map((one) => ({ ...one, windows: [{ ...big, onTop: false }] })) }), ...four(good, good).slice(1)]).result, "not measured", "no captions window");
+  assert.match(processor([measured("today", good, { seen: showing() }), ...four(good, good).slice(1)]).words, /^run 1 \(today app\): its captions window was not there 1\d of/, "only the bar");
+  assert.equal(processor([measured("today", good), measured("new", steady(8, 6), { seen: showing() }), ...four(good, steady(8, 6)).slice(2)]).result, "not measured", "the new app shows only its bar, and takes less");
+  assert.equal(processor([measured("today", good), measured("new", good, { seen: showing(captionsOfToday) }), ...four(good, good).slice(2)]).result, "not measured", "the new app shows the window of today");
+  assert.equal(processor([measured("today", steady(12, 8)), measured("new", steady(20, 12)), measured("today", steady(25, 15)), measured("new", steady(20, 13))]).result, "not measured", "a restless machine does not pass either");
   assert.equal(processor([measured("today", good, { summary: null }), ...four(good, good).slice(1)]).result, "not measured");
   assert.equal(processor([measured("today", [[12, 8]]), ...four(good, good).slice(1)]).result, "not measured", "one minute only");
   assert.equal(processor([measured("today", steady(0, 0)), ...four(good, good).slice(1)]).result, "not measured", "nothing was read");
-  assert.match(processor([measured("today", good, { summary: { failures: ["The app stopped."] } }), ...four(good, good).slice(1)]).words, /^run 1 \(today app\): The app stopped\.$/);
+  const stopped = { summary: { failures: ["The app stopped."] } };
+  assert.deepEqual(processor([measured("today", good, stopped), ...four(good, good).slice(1)]), { result: "not measured", words: "run 1 (today app): The app stopped." });
+  assert.deepEqual(processor([measured("today", good), measured("new", good, stopped), ...four(good, good).slice(2)]), { result: "FAILED", words: "run 2 (new app): The app stopped." });
 });
 
 test("the rows of a measurement are read by their names, from both systems", () => {
