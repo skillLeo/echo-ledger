@@ -508,6 +508,20 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
   });
 });
 
+describe("the long random runs go once a night, never on a push (CI-NIGHT)", () => {
+  it("madad-crates.yml: a push runs the crates' own tests, a night only the long one", () => {
+    const crates = read("workflows/madad-crates.yml");
+    expect(crates).toContain("\nenv:\n  NIGHT: ${{ github.event_name == 'schedule' || inputs.night || false }}\n");
+    const cargo = steps(crates).filter((step) => /\bcargo (test|clippy) /.test(step.text));
+    expect(cargo.map((step) => [step.name, step.guard.match(/env\.NIGHT [!=]= 'true'/)?.[0]])).toEqual([
+      ["Tests", "env.NIGHT != 'true'"],
+      ["Clippy", "env.NIGHT != 'true'"],
+      ["Speed", "env.NIGHT != 'true'"],
+      ["Ten thousand random runs", "env.NIGHT == 'true'"],
+    ]);
+  });
+});
+
 describe("the heavy builds run only for v1.1, main, v* tags, pull requests into v1.1 and runs by hand (CI-HEAVY)", () => {
   // A push to every working branch queued for GitHub's scarce macOS runners and mailed the owner each failed run.
   const on = (workflow: string) => workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:"));
