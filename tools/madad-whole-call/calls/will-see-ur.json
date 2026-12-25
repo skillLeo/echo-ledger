@@ -1,0 +1,33 @@
+{
+  "title": "They speak Urdu and only say that they will see",
+  "sides": {
+    "me": { "speaks": "en", "reads": "en" },
+    "them": { "speaks": "ur", "reads": "ur", "name": "James" }
+  },
+  "project": "James · Harbour Works",
+  "names": [
+    { "id": "n-omar", "kind": "person", "forms": ["Omar", "عمر"] },
+    { "id": "n-harbour", "kind": "company", "forms": ["Harbour Works"] }
+  ],
+  "file": {
+    "topics": [
+      { "slug": "website", "kind": "price", "names": { "en": "Website", "ar": "الموقع", "ur": "ویب سائٹ" }, "words": { "en": ["website", "site"], "ar": ["الموقع"], "ur": ["ویب سائٹ"] } },
+      { "slug": "mobile-app", "kind": "price", "names": { "en": "Mobile app", "ar": "التطبيق", "ur": "موبائل ایپ" }, "words": { "en": ["mobile app", "app"], "ar": ["التطبيق"], "ur": ["موبائل ایپ", "ایپ"] } }
+    ],
+    "agreed": { "topic": "website", "value": 5000, "unit": "SAR", "at_ms": 872000, "quote": "Five thousand for the website is fine with us." },
+    "rule": { "topic": "website", "value": 3210, "unit": "SAR", "text": "Never go below 3,210 riyals with James" }
+  },
+  "starts_ms": 1500,
+  "pause_ms": 2600,
+  "ends_ms": 12000,
+  "deal": { "topic": "Mobile app", "value": 3000, "unit": "SAR", "shown": "3,000", "offer": 3, "read": 4, "no_yes": 5 },
+  "lines": [
+    { "side": "them", "ms": 2400, "text": "صبح بخیر عمر، کیا آپ مجھے ٹھیک سن رہے ہیں؟", "translated": "Good morning Omar, can you hear me well?" },
+    { "side": "me", "ms": 2100, "text": "Yes, I can hear you very well." },
+    { "side": "them", "ms": 2520, "text": "موبائل ایپ تین ہزار ریال کی ہے۔", "translated": "The mobile app is 3,000 riyals.",
+      "look": { "act": "offer", "topic": "mobile-app" }, "then": "agreed.read_back" },
+    { "side": "me", "ms": 2700, "text": "So the mobile app is three thousand riyals.", "look": { "act": "statement", "topic": "mobile-app" } },
+    { "side": "them", "ms": 1500, "text": "میں دیکھتا ہوں۔", "translated": "I will see.", "look": { "act": "accept" } },
+    { "side": "me", "ms": 1800, "text": "Thank you, James." }
+  ]
+}

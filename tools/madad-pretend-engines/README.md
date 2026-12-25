@@ -138,7 +138,7 @@ A clip that no row fits gets a 500 that names the clip, so a hole in the table n
 | `engines.copies({ engine })` | `GET /_pretend/copies?engine=scribe-v3` | what the engines keep of us: `{ engine, kind, id, request, deleted }` |
 | `engines.clear()` | `DELETE /_pretend/requests` | forgets the requests and the copies |
 
-A request is `{ n, engine, method, path, headers, parts or body, clips, clip, at_ms, status, fault, hung_up }`. `clips`
+A request is `{ n, engine, method, path, headers, parts or body, clips, clip, at_ms, ended_ms, status, fault, hung_up }`. `clips`
 are all sounds it holds and `clip` is the one the engine heard, or the first: also when the request was refused or went
 to a wrong address, because the sound has left the house all the same. `hung_up` is true when the caller left before the
 whole answer was there. `status` is null when no answer went out. A request that cannot be read at all gets a 500, and
