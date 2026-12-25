@@ -439,7 +439,8 @@ final class TranscriptViews
      * at most [$length] characters. Null while the view is not made, was made before the last edit, or the recording
      * opens in its original words; the row then shows the transcript's own words. LIST-07: each view line i starts
      * with the speaker of the transcript's line i, by the same rule as Transcript::previewOf (nobody when one spoke,
-     * else the name where known, [$names] label => name, else the label).
+     * else the name where known, [$names] label => name, else the label). A line with something to check has its mark
+     * behind it, in the reader's language; where there is no room for the mark, the line is in its original words.
      *
      * @param  array<string, string>  $names
      * @return array{text: string, view: string}|null
@@ -467,20 +468,40 @@ final class TranscriptViews
         ksort($lines, SORT_NUMERIC);
         // Who said each line, from the start of the transcript's own text (what a row loads of it).
         $head = Transcript::speakerLines((string) $transcript->getAttribute('text'), $names);
-        $said = [];
+        $checks = CheckMarks::of($views, $default);
+        $text = '';
         foreach ($lines as $i => $line) {
             $words = is_string($line) ? trim($line) : '';
-            if ($words !== '') {
-                $said[] = Transcript::spokenBy($head['lines'][(int) $i][0] ?? null, $words, $head['speakers'], $names);
+            if ($words === '') {
+                continue;
             }
+            if (mb_strwidth($text) > $length) {
+                break;
+            }
+            [$label, $original] = $head['lines'][(int) $i] ?? [null, ''];
+            $mark = CheckMarks::text($checks[(int) $i] ?? [], say: fn (string $words): string => __($words));
+            $row = fn (string $words): string => ($text === '' ? '' : $text."\n").Transcript::spokenBy($label, $words, $head['speakers'], $names);
+            // With room for the "…" behind it, which would else take the end of the mark.
+            if ($mark !== '' && mb_strwidth($row($words.$mark)) >= $length) {
+                // Its original words may be past the start of the text that a row has: then the row ends before this line.
+                if ($original === '') {
+                    $text .= "\n…";
+                    break;
+                }
+                [$words, $mark] = [$original, ''];
+            }
+            $text = $row($words.$mark);
         }
-        $text = trim(implode("\n", $said));
+        $text = trim($text, " \n…") === '' ? '' : trim($text);
 
         return $text === '' ? null : ['text' => mb_strimwidth($text, 0, $length, '…'), 'view' => $default];
     }
 
     /** How much of each view a console Library row reads for its snippet (characters of the stored JSON). */
     public const ROW_HEAD_CHARS = 1200;
+
+    /** How much of what is to be checked in the views such a row reads: a few dozen numbers. */
+    public const ROW_CHECK_CHARS = 6000;
 
     /**
      * The views' state, when made and the first lines of [$view] from a row's heads (JSON_EXTRACT of the stored meta,
@@ -503,7 +524,12 @@ final class TranscriptViews
             }
         }
 
-        return ['status' => $unquote($transcript->getAttribute('views_status_head')), 'made_at' => $unquote($transcript->getAttribute('views_made_at_head')), $view => $lines];
+        // Cut off, it no longer says which numbers are in doubt: the row then shows the transcript's own words.
+        $check = (string) $transcript->getAttribute('views_check_head');
+        $check = $check === '' ? [] : json_decode($check, true);
+
+        return ['status' => $check === null ? null : $unquote($transcript->getAttribute('views_status_head')),
+            'made_at' => $unquote($transcript->getAttribute('views_made_at_head')), 'check' => $check, $view => $lines];
     }
 
     /**
