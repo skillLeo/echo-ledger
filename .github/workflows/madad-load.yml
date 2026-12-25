@@ -1,11 +1,11 @@
 # The load test of the captioned calls (services/assist-relay/tests/hearing_load.rs) on a machine of its own: 1,000
-# pretend calls for 10 minutes with live answers in the same process. Only a push to a branch named ci/madad-load* starts
-# it. No secrets, and no real engine is called.
+# pretend calls for 10 minutes with live answers in the same process. Only a push to a branch made for it
+# starts it. No secrets, and no real engine is called.
 name: Load of the captioned calls
 
 on:
   push:
-    branches: ['ci/madad-load*']
+    branches: ['ci/madad-load*', 'madad/ci-load*']
 
 permissions:
   contents: read
