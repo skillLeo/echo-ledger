@@ -220,6 +220,8 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     assert_eq!(heard(result("ear2", json!({"ears": 2, "facts": []}))), [json!({"in": "settled", "data": {"line_id": "them-2", "made_from": "It is 15.", "ears": 2, "facts": []}})]);
     let news = json!({"line_id": "them-2", "made_from": "It is 15.", "round": 1, "by": "listen_again", "fact": {}});
     assert_eq!(heard(result("fact", news.clone())), [json!({"in": "fact", "data": news})]);
+    let translated = json!({"line_id": "them-2", "made_from": "It is 15.", "text": "السعر 15."});
+    assert_eq!(heard(result("translation", json!({"text": "السعر 15."}))), [json!({"in": "translation", "data": translated})]);
     // Nothing comes for these: nobody waits any longer.
     for why in ["busy", "no_ear", "gap", "too_old"] {
         assert_eq!(heard(result("ear2", json!({"no_clip": why}))), [json!({"in": "not_heard_again", "data": {"line_id": "them-2", "why": why}})]);
@@ -238,14 +240,14 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     let mut other = result("ear2", json!({"ears": 2, "facts": []}));
     other["call"] = json!("c_2");
     let mixed = result("fact", json!({"line_id": "them-3", "made_from": "It is 15."}));
-    for message in [other, mixed, result("weather", json!({})), json!({"type": "result", "call": "c_1"}), json!({"type": "error", "call": "c_1", "code": "bad_message"}), json!({"type": "later"})] {
+    for message in [other, mixed, result("weather", json!({})), result("translation", json!({"lang": "ar"})), json!({"type": "result", "call": "c_1"}), json!({"type": "error", "call": "c_1", "code": "bad_message"}), json!({"type": "later"})] {
         assert_eq!(heard(message.clone()), [] as [Value; 0], "{message}");
     }
     way.heard("no JSON");
     way.heard(&format!(r#"{{"type":"result","call":"c_1","line_id":"them-2","text":"{}","of":"ear2","data":{{}}}}"#, "x".repeat(70_000)));
     assert_eq!(way.told(), [] as [Value; 0]);
     let counts = way.counts();
-    assert_eq!((counts.results, counts.unheard, counts.unread), (2, 8, 7), "{counts:?}");
+    assert_eq!((counts.results, counts.unheard, counts.unread), (3, 8, 8), "{counts:?}");
 }
 
 /// They name their lines themselves, so the message has none.
