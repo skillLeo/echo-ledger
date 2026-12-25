@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Services\Assist\PracticeSpeech;
 use App\Services\LiveTranslate\LiveTranslateBudget;
+use App\Services\Usage\CaptionTime;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsageSummary;
 use Illuminate\Http\JsonResponse;
@@ -57,6 +58,9 @@ final class UsageController extends Controller
                 [...$data, 'use_case' => SttUseCase::Dictation->value, 'channels' => $practices->dictationChannels($device, (int) $data['channels'])]),
             default => $ledger->recordStreaming($device, $data),
         };
+        if (! $duplicate) {
+            app(CaptionTime::class)->checkReport($entry);
+        }
 
         return response()->json([
             'report' => [

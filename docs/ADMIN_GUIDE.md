@@ -787,6 +787,9 @@ starts, never to one already running.
   added. Off: those sessions count nothing, and turning it on later does not count the ones in between. Whatever this
   says, each open session counts in the server's **Monthly limit (US$)** at the most it could cost until it reports or
   runs out, so sessions that never report cannot pass the limit; nobody is charged for that.
+- **Live captions an app did not report** (always on, nothing to set): when a recording's live lines show clearly more
+  time than its app reported, the difference counts too; Usage shows it as "captions not reported". A report that comes
+  later takes it off again. Many of these from one person or one app version are worth a look: the app reports wrongly.
 - **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
   default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
   views are used up for this workspace. They start again next month; the transcript is here in its own words."
