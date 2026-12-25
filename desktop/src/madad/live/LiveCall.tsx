@@ -31,7 +31,7 @@ const MOMENTS: Record<CallState["state"], Moment> = { before: "before", live: "l
 /** One for as long as the page lives. A window that is closed draws nothing, but its lines go on: opened again it stands at
  *  now, and nothing plays back. */
 let kept: Follower | undefined;
-const theCall = () => (kept ??= follow(coreCall()));
+export const theCall = () => (kept ??= follow(coreCall()));
 
 export function LiveCall({ of: given, children }: { /** Another call than the computer's, in a test. */ of?: Follower; children: (live: LiveView) => ReactNode }) {
   const [follower] = useState(() => given ?? theCall());
