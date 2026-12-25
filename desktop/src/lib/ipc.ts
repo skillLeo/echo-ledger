@@ -2603,6 +2603,8 @@ export interface EventPayloads {
   "call:bar": CallBarNews;
   /** Asked four times a second while the call window shows; a page that does not answer for a second is loaded again. */
   "call:ask": null;
+  /** Whether every finished line of the call can be heard again from now on (`madadHearsOlder`). */
+  "madad:older": boolean;
   /** Something in CallFacts may have changed: read them again. */
   "call:changed": null;
   "app:status": AppStatus;
@@ -2930,6 +2932,8 @@ export const api = {
   translateToggleLock: () => invoke<void>("translate_toggle_lock"),
   /** What the user does in the call window. No answer: what changes comes to `followCall`. */
   madadCommand: (command: CallCommand) => invoke<void>("madad_command", { command }),
+  /** Whether every finished line of this call can be heard again now, not only the last ones. `madad:older` says when that changes. */
+  madadHearsOlder: () => invoke<boolean>("madad_hears_older"),
   /** "Hear it": makes a proof ready without a sound, asked when its card comes. An old recording is fetched now. */
   madadHearReady: (proof: HearProof) => invoke<HearReady>("madad_hear_ready", { proof }),
   /** The core plays it into the headphones. Answers when it is over: null when it was heard or stopped. */

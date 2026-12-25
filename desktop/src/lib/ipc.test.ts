@@ -31,6 +31,7 @@ describe("api wrappers", () => {
     ["hideCaptions", () => api.hideCaptions(), "hide_captions", undefined],
     ["madadCommand", () => api.madadCommand({ v: 1, command: "card.close", command_id: "k-1", call: "c_1", data: { card_id: "card-1" } }), "madad_command",
       { command: { v: 1, command: "card.close", command_id: "k-1", call: "c_1", data: { card_id: "card-1" } } }],
+    ["madadHearsOlder", () => api.madadHearsOlder(), "madad_hears_older", undefined],
     ["madadHearReady", () => api.madadHearReady({ kind: "this_call", call: "c_1", said_by: "them", start_ms: 1, end_ms: 2 }), "madad_hear_ready",
       { proof: { kind: "this_call", call: "c_1", said_by: "them", start_ms: 1, end_ms: 2 } }],
     ["madadHear", () => api.madadHear({ kind: "call", recording_id: "r_1", start_ms: 1, end_ms: 2, playable: true }), "madad_hear",
