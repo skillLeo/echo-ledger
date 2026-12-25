@@ -2,8 +2,8 @@
 //! their door for Kotlin (`relay/RelayTalk.kt`), which holds a lock around it: the record of the call puts in, the
 //! connection takes out.
 //!
-//! What the record has to be told comes back as text, one thing in each line: `is on`, `is away`, `is new`, or `r` and a
-//! result as it is; empty for nothing.
+//! What the record has to be told comes back as text, one thing in each line: `is on`, `is away`, `is new`, `is used_up`, or `r`
+//! and a result as it is; empty for nothing.
 //!
 //! When the rules break, the talk of this call is over: the relay counts as away and gets no more sound, and the call goes
 //! on without it.
@@ -131,6 +131,7 @@ fn told(says: impl IntoIterator<Item = Says>) -> String {
         Says::Is(Relay::On) => Some("is on".to_string()),
         Says::Is(Relay::Away) => Some("is away".to_string()),
         Says::Is(Relay::New) => Some("is new".to_string()),
+        Says::Is(Relay::UsedUp) => Some("is used_up".to_string()),
         Says::Result(json) => Some(format!("r{json}")),
         // A web page asks for the whole call. The phone cannot give it yet: the page has the lines from now on.
         Says::Whole => None,
@@ -200,6 +201,7 @@ mod tests {
         let mut talk = talk();
         open(&mut talk);
         assert_eq!(talk.heard(r#"{"type":"checks","state":"paused"}"#), "is away");
+        assert_eq!(talk.heard(r#"{"type":"checks","state":"paused","code":"no_money"}"#), "is used_up");
         assert_eq!(talk.heard(r#"{"type":"checks","state":"on"}"#), "is on");
         assert_eq!(talk.heard(r#"{"type":"something new"}"#), "");
         let unheard = r#"{"type":"not_here","call":"c_1","do":"second_ear","line_id":"them-2"}"#;

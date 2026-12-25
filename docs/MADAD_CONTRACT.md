@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.8.0
+# Madad contract · one line, one record · version 1.9.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.8.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.9.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -484,6 +484,8 @@ the other times and says in a note when a call misses them, all but the first ro
 - Each `call.state` carries everything that is known and replaces the one before.
 - `state`: `before` (nobody speaks yet), `live`, `paused`, `after` (the recording ended, the agreement and the last results still come), `ended` (the last
   message). `captions`: `on`, `reconnecting`, `off`. `checks`: `on`, `paused` (the relay or ear 2 cannot be reached), `off` (our user switched them off).
+- `checks_why?` stands only beside `paused`: `used_up` means that this call has had as many checks as it may. Captions go on. It ends when `checks` is `on`
+  again. Without it the pause is for a moment, and a window promises nothing else. A window says `used_up` once and calmly, without red and without an offer.
 - `sentences?`: `on`, or `off` while nobody can write a sentence (switched off, no key, this month's money used). Missing means `on`. With `off` a
   window sends no question (`say.ask`), and its button says why. `sentences_why?` stands only beside `off`: `used_up` means that this call has had as
   many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.
@@ -608,6 +610,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.9.0 | 2026-12-25 | `checks_why` in `call.state`: when the checks of a call were used up a window said that they are off right now, as if they came back |
 | 1.8.0 | 2026-12-25 | The earlier value on a card of check 6: one number gave two cards, and the second one said only half of it |
 | 1.7.0 | 2026-12-25 | `looks` in `call.state`, `pack` never says more than the relay has, and what stands in the place of "Nothing to fix". While nobody looked at the lines, or nobody could read the file, a line without a card looked as if it fitted |
 | 1.7.0 | 2026-12-25 | `sentences_why` in `call.state`: when the suggested answers of a call were used up no window could say so, and a question waited for an answer that could not come |

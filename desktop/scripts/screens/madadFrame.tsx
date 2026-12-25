@@ -173,8 +173,12 @@ function WindowBoard() {
   const privacy = pick("privacy", KINDS);
   const opened = useOpenProof(privacy, story?.state.file_id, { first: openedAtFirst });
   const [ask, setAsk] = useState("");
-  // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it.
-  const used = params.get("used") === "1" ? { sentences: "off", sentences_why: "used_up" } as const : {};
+  // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it. Or its checks are, or both.
+  const usedUp = params.get("used");
+  const used = {
+    ...((usedUp === "1" || usedUp === "both") && { sentences: "off", sentences_why: "used_up" } as const),
+    ...((usedUp === "checks" || usedUp === "both") && { checks: "paused", checks_why: "used_up" } as const),
+  };
   // What the checks do not have now, with no card open: the strip says it where "Nothing to fix" would stand.
   const missing = params.has("missing") ? { nobody: { file_id: undefined, pack: undefined }, reading: { pack: { state: "reading" } }, looks: { looks: "off" } }[pick("missing", ["nobody", "reading", "looks"] as const)] as Partial<CallState> : null;
   const call = story && {

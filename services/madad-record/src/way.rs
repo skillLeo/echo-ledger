@@ -360,12 +360,12 @@ impl Way {
         let is_for_us = is_ours || said.call.is_none();
         if said.kind == "ready" {
             // Each connection begins these anew. The relay says there only what is off, and what it has of the file.
-            let all = [
+            let all = vec![
                 sentences(said.sentences.as_deref().unwrap_or("on"), None),
                 looks(said.looks.as_deref().unwrap_or("on")),
                 pack(said.pack.as_deref().unwrap_or("none"), said.file_id),
             ];
-            return all.into_iter().flatten().filter(|_| is_for_us).collect();
+            return if is_for_us { all } else { Vec::new() };
         }
         self.one(said, is_ours, is_for_us).into_iter().collect()
     }
@@ -386,11 +386,15 @@ impl Way {
                     None
                 }
             },
-            ("sentences", Some(state)) if is_for_us => sentences(state, None),
-            ("looks", Some(state)) if is_for_us => looks(state),
-            ("pack", Some(state)) if is_for_us => pack(state, said.file_id.clone()),
+            ("sentences", Some(state)) if is_for_us => Some(sentences(state, None)),
+            ("looks", Some(state)) if is_for_us => Some(looks(state)),
+            ("pack", Some(state)) if is_for_us => Some(pack(state, said.file_id.clone())),
             // The checks were never away: only the money for sentences is used up.
-            ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))).flatten(),
+            ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))),
+            // It speaks of listening again. It comes with the end of an older round, so the checks may be paused by then.
+            ("checks", Some("on")) if said.code.as_deref() == Some("no_more_tries") => None,
+            // The money for the checks of this call is gone, until a ticket brings more.
+            ("checks", Some("paused")) if said.code.as_deref() == Some("no_money") => Some(Says::Is(Relay::UsedUp)),
             // Too much of something: the relay takes nothing of this call for a while, and says when it does again.
             ("checks", Some("paused")) => Some(Says::Is(Relay::Away)),
             ("checks", Some("on")) => Some(Says::Is(Relay::On)),
@@ -541,28 +545,33 @@ impl Way {
     }
 }
 
-/// Whether anybody can write a sentence, as the record takes it. A state of a later relay says nothing.
-fn sentences(state: &str, why: Option<&str>) -> Option<Says> {
+/// Whether anybody can write a sentence, as the record takes it. A state of a later relay counts as "nobody can": a button that
+/// is away for a while is better than one that does nothing.
+fn sentences(state: &str, why: Option<&str>) -> Says {
     let data = match (state, why) {
-        ("on" | "off", None) => json!({"state": state}),
-        ("off", Some(why)) => json!({"state": state, "why": why}),
-        _ => return None,
+        ("on", None) => json!({"state": "on"}),
+        (_, None) => json!({"state": "off"}),
+        (_, Some(why)) => json!({"state": "off", "why": why}),
     };
-    Some(Says::Result(json!({"in": "sentences", "data": data}).to_string()))
+    Says::Result(json!({"in": "sentences", "data": data}).to_string())
 }
 
-/// Whether a model looks at the lines, as the record takes it. A state of a later relay says nothing.
-fn looks(state: &str) -> Option<Says> {
-    matches!(state, "on" | "off").then(|| Says::Result(json!({"in": "looks", "data": {"state": state}}).to_string()))
+/// Whether a model looks at the lines, as the record takes it. A state of a later relay counts as "none does": "nothing to fix"
+/// stands on it.
+fn looks(state: &str) -> Says {
+    let state = if state == "on" { "on" } else { "off" };
+    Says::Result(json!({"in": "looks", "data": {"state": state}}).to_string())
 }
 
-/// What the checks have of the person's file, as the record takes it. A state of a later relay says nothing.
-fn pack(state: &str, file_id: Option<String>) -> Option<Says> {
-    let mut data = json!({"state": matches!(state, "none" | "reading" | "ready").then_some(state)?});
+/// What the checks have of the person's file, as the record takes it. A state of a later relay counts as "not yet", for the
+/// same reason.
+fn pack(state: &str, file_id: Option<String>) -> Says {
+    let state = if matches!(state, "none" | "ready") { state } else { "reading" };
+    let mut data = json!({"state": state});
     if let Some(file_id) = file_id {
         data["file_id"] = file_id.into();
     }
-    Some(Says::Result(json!({"in": "pack", "data": data}).to_string()))
+    Says::Result(json!({"in": "pack", "data": data}).to_string())
 }
 
 enum Read {

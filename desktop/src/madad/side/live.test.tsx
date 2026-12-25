@@ -123,7 +123,7 @@ describe("the side panel in the real window", () => {
     expect(screen.getByRole<HTMLInputElement>("textbox").disabled).toBe(true);
     // Off for another reason: nobody is told that they are used up.
     say("call.state", state({ sentences: "off" }));
-    expect(document.querySelector("form")!.textContent).toBe(word("strip.noChecks", "en"));
+    expect(document.querySelector("form")!.textContent).toBe(word("strip.noAnswers", "en"));
     say("call.state", state({ state: "paused" }));
     expect(document.querySelector("form")!.textContent).toBe(word("window.pausedStrip", "en"));
   });
