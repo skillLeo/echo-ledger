@@ -26,6 +26,8 @@ use stage::{App, CALL, Relay, claims, relay_made, says};
 use tokio::time::Instant;
 
 const OFFER: &str = "The website is 5,000 riyals.";
+const LESS: &str = "The website is 4,500 riyals.";
+const HOSTING: &str = "The hosting is 300 riyals.";
 const YES: &str = "Yes, that works.";
 const RIGHTS: &[&str] = &["ear2", "checks", "agreed"];
 /// Everything that was said is with the relay, and its answer is back.
@@ -69,13 +71,20 @@ async fn save(Of(server): Of<Arc<Server>>, body: String) -> Response {
 async fn pack() -> String {
     json!({"pack": "1.0", "version": 1, "workspace_id": "ws-1", "user_id": "user-1", "file_id": "p_1", "kind": "supplier",
            "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"}, "names": [], "private": {"rules": []},
-           "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website"]}}]})
+           "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website"]}},
+                      {"id": "t-hosting", "kind": "price", "names": {"en": "Hosting", "ar": "الاستضافة", "ur": "ہوسٹنگ"}, "words": {"en": ["hosting"]}}]})
     .to_string()
 }
 
-/// It says of every number that it is the whole price of the website.
-async fn model() -> String {
-    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "covers": []}],
+/// It says of every number that it is a whole price: the 300 that of the hosting, and all others that of the website.
+async fn model(body: String) -> String {
+    // What was said before stands in the question too, and the newest line last.
+    let topic = if body.rfind(HOSTING) > body.rfind("The website is") {
+        "t-hosting"
+    } else {
+        "t-website"
+    };
+    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "covers": []}],
                       "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
     json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": look.to_string()}],
@@ -153,20 +162,48 @@ async fn say(relay: &Relay, app: &mut App, side: Side, text: &'static str) {
     app.pass(A_MOMENT).await;
 }
 
-/// The other side says a price, our user reads it back, and the other side says yes.
+/// A call in which both sides agree on the website.
 async fn agree(relay: &Relay) -> App {
     let mut app = App::with(relay, CALL, with_file(1, "p_1", 1)).await;
     app.pass(300).await;
-    say(relay, &mut app, Side::Them, OFFER).await;
-    assert_eq!(state(&app), "draft");
+    agree_on(relay, &mut app, OFFER).await;
+    app
+}
+
+/// The other side says a price, our user reads it back, and the other side says yes.
+async fn agree_on(relay: &Relay, app: &mut App, offer: &'static str) {
+    say(relay, app, Side::Them, offer).await;
+    assert_eq!(state(app), "draft");
     app.command("agreed.read_back", json!({})).await;
     app.pass(100).await;
-    assert_eq!(state(&app), "reading_back");
-    say(relay, &mut app, Side::Me, OFFER).await;
-    assert_eq!(state(&app), "waiting_them");
-    say(relay, &mut app, Side::Them, YES).await;
-    assert_eq!(state(&app), "agreed");
-    app
+    assert_eq!(state(app), "reading_back");
+    say(relay, app, Side::Me, offer).await;
+    assert_eq!(state(app), "waiting_them");
+    say(relay, app, Side::Them, YES).await;
+    assert_eq!(state(app), "agreed");
+}
+
+/// What the windows show of the deal: each point with its version and the agreed number.
+fn points(app: &App) -> Vec<(String, u64, f64)> {
+    let items = &newest(app, "agreed.changed").expect("a deal")["items"];
+    let point = |item: &Value| {
+        let number = item["deal"]["value"]["value"].as_f64();
+        let id = item["topic"]["id"].as_str().expect("an id");
+        (
+            id.to_owned(),
+            item["version"].as_u64().expect("a version"),
+            number.expect("a deal"),
+        )
+    };
+    items.as_array().expect("items").iter().map(point).collect()
+}
+
+/// The topics of a saved message.
+fn topics(of: &Value) -> Vec<&str> {
+    let items = of.as_array().into_iter().flatten();
+    items
+        .filter_map(|item| item.get("topic").unwrap_or(item)["id"].as_str())
+        .collect()
 }
 
 /// The clock goes on at once, and the call goes on with it. In steps: an app that answers nothing for a minute has gone away.
@@ -251,6 +288,75 @@ async fn a_yes_that_is_taken_back_at_once_never_reaches_the_server() {
     later(&mut app, 60_000).await;
     app.pass(300).await;
     assert_eq!(server.tries.load(Ordering::SeqCst), 0);
+}
+
+/// The version went down again then, and the record of the app takes no lower one: "agreed" stayed on the screen.
+#[tokio::test]
+async fn a_new_yes_counts_after_one_that_was_taken_back() {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    say(&relay, &mut app, Side::Them, "No wait, that is too much.").await;
+    assert_ne!(state(&app), "agreed");
+    agree_on(&relay, &mut app, LESS).await;
+    assert_eq!(points(&app), [("t-website".to_owned(), 2, 4_500.0)]);
+    later(&mut app, 10_000).await;
+    has_saved(&server, 1).await;
+}
+
+/// The relay is another one in the middle of the call. Nothing of it is lost, on the screen and with the server.
+#[tokio::test]
+async fn a_relay_that_begins_in_the_call_goes_on_with_the_deal() {
+    let (first, _) = world().await;
+    let mut app = agree(&first).await;
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    let website = |version, number| ("t-website".to_owned(), version, number);
+    let hosting = ("t-hosting".to_owned(), 1, 300.0);
+    assert_eq!(
+        (state(&app), points(&app)),
+        ("agreed".to_owned(), vec![website(1, 5_000.0)])
+    );
+
+    // Another point: what was agreed before stays, and the server is told that it does.
+    agree_on(&relay, &mut app, HOSTING).await;
+    assert_eq!(points(&app), [website(1, 5_000.0), hosting.clone()]);
+    later(&mut app, 10_000).await;
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!(
+        (topics(&saved["items"]), topics(&saved["keeps"])),
+        (vec!["t-hosting"], vec!["t-website"])
+    );
+    assert!(
+        saved["keeps"][0].get("deal").is_none(),
+        "nobody here heard what it was"
+    );
+
+    // A new price for the first one: the record takes the new yes, as its version is higher.
+    agree_on(&relay, &mut app, LESS).await;
+    assert_eq!(points(&app), [website(2, 4_500.0), hosting.clone()]);
+    later(&mut app, 10_000).await;
+    let saved = has_saved(&server, 2).await.remove(1);
+    assert_eq!(
+        (topics(&saved["items"]).len(), saved.get("keeps")),
+        (2, None)
+    );
+}
+
+/// Our user takes out what was agreed before this relay was there: the server is told, though nothing else is agreed.
+#[tokio::test]
+async fn a_point_from_before_can_be_taken_out() {
+    let (first, _) = world().await;
+    let mut app = agree(&first).await;
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    let id = item_id(&app);
+    app.command("agreed.remove", json!({"item_id": id})).await;
+    app.pass(300).await;
+    assert_eq!(state(&app), "none");
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!((&saved["items"], saved.get("keeps")), (&json!([]), None));
 }
 
 #[tokio::test]

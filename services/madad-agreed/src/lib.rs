@@ -27,8 +27,8 @@ mod words;
 pub use deals::{Deals, Event, next};
 pub use proof::{by_hand, said_by};
 
-use madad_record::input::{Away, FromChecks};
-use madad_record::record::{Agreed, Card, Deal, Offer, Side, Topic, Worth};
+use madad_record::input::{Away, FromChecks, FromDeal};
+use madad_record::record::{Card, Deal, Offer, Side, Topic, Worth};
 use serde::{Deserialize, Serialize};
 
 /// The two clocks at this moment.
@@ -83,6 +83,24 @@ pub struct FilePoint {
     pub offer: Option<Offer>,
 }
 
+/// A point of the deal as the app has it: which one it is, and how often both sides agreed on it.
+#[derive(Clone, Deserialize)]
+pub struct KnownPoint {
+    pub id: String,
+    pub version: u32,
+    pub topic: Topic,
+}
+
+/// The whole deal, for the app and for whoever saves it.
+#[derive(Clone)]
+pub struct Changed {
+    pub deal: FromDeal,
+    /// The ids of the points with an agreement of this call that was made here.
+    pub made_here: Vec<String>,
+    /// What both sides agreed on in this call, and not here ([`Deals::goes_on`]). Nobody knows here what it was.
+    pub before: Vec<Topic>,
+}
+
 /// One frozen point of a read back: all that the sentence to say needs.
 #[derive(Clone)]
 pub struct ReadPoint {
@@ -98,7 +116,7 @@ pub struct ReadPoint {
 )]
 pub enum Out {
     /// The whole deal, each time something in it changed (`agreed.changed`).
-    Changed(FromChecks<Agreed>),
+    Changed(Changed),
     /// The green card, once for each time the state becomes `agreed`.
     Card(FromChecks<Card>),
     /// The green card is not true any more. It leaves before the deal changes.

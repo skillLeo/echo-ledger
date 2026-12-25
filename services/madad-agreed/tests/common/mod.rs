@@ -138,6 +138,10 @@ pub type ReadOut = (Vec<(String, Worth)>, Vec<String>);
 #[derive(Default)]
 pub struct Seen {
     pub deals: Vec<Agreed>,
+    /// Beside the last of them: which points were agreed here, which topics before, and which points the readers keep.
+    pub here: Vec<String>,
+    pub before: Vec<String>,
+    pub keeps: Vec<String>,
     pub cards: Vec<Card>,
     /// The green card that is out.
     pub green: Option<String>,
@@ -150,7 +154,12 @@ impl Seen {
     pub fn take(&mut self, out: Vec<Out>) {
         for one in out {
             match one {
-                Out::Changed(deal) => self.deals.push(deal.item),
+                Out::Changed(changed) => {
+                    self.here = changed.made_here;
+                    self.before = changed.before.into_iter().map(|topic| topic.id).collect();
+                    self.keeps = changed.deal.keeps;
+                    self.deals.push(changed.deal.item);
+                }
                 Out::Card(card) => {
                     assert!(self.green.is_none(), "a second green card while one is out");
                     self.green = Some(card.item.id.clone());

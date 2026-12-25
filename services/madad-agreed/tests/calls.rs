@@ -560,11 +560,11 @@ fn the_version_grows_with_every_agreement() {
     assert!(
         item.version == 2 && call.deal("t-website") == Some(4_000.0) && call.seen.cards.len() == 2
     );
-    // Without the second yes the first agreement stands again.
+    // Without the second yes the first agreement stands again. A reader drops what has a lower version, so it stays.
     call.gone(&id);
     let item = call.item("t-website").expect("the point");
     assert!(
-        item.version == 1
+        item.version == 2
             && call.deal("t-website") == Some(5_000.0)
             && call.offer("t-website") == Some(4_000.0)
     );
