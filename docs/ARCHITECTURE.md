@@ -108,8 +108,10 @@ What the person answers about a fact goes through the same class. "Right" (`conf
 saves what they typed as a fact of their own, of the same moment, in place of the old one, which stays readable. "Not important"
 (`notImportant`) takes a fact out of every list and count, and nothing older comes back. Asked which of two values is right they pick
 one (`choose`), and it stands whichever was said last. A call that is read again never takes the place of what the person typed about
-it: a deal found there waits for them. Everything saved locks the project's row first, so of two presses at the same moment the
-second sees the first; what decides is read with a lock, because a transaction that began earlier still shows a plain read the old rows.
+it: a deal found there waits for them. Everything saved here locks the project's row before it reads, so of two presses at the same
+moment the second sees the first; what decides is read with a lock, because a transaction that began earlier still shows a plain read
+the old rows. The order is the one of all locks: the workspace, the person, the transcript and the recording or file of a new fact, then
+the project.
 
 **Money and housekeeping**
 

@@ -321,13 +321,14 @@ it('sends nothing that was taken back or whose text is another one', function ()
         ->and(DB::table('client_agreements')->whereNotNull('sent_at')->count())->toBe(0);
 });
 
-it('locks the project first in everything it saves', function () {
+it('locks before it reads in everything it saves, from the top down', function () {
     [$w, $door, $topic] = screensWorld();
     $rule = ['kind' => 'price', 'op' => 'never', 'text' => 'x'];
+    $call = ['kind' => 'other', 'status' => 'said', 'quote' => 'x', 'source_type' => 'call', 'made_by' => 'after_call', 'capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id];
     $saves = [
         'saveTopic' => fn () => $door->saveTopic('x', 'price', ['en' => 'x'], 'code'),
         'holdTopic' => fn () => $door->holdTopic($topic, $topic),
-        'addFact' => fn () => $door->addFact(['kind' => 'other', 'status' => 'said', 'quote' => 'x', 'source_type' => 'user', 'made_by' => 'user']),
+        'addFact' => fn () => $door->addFact($call),
         'confirm' => fn () => $door->confirm('x'),
         'fix' => fn () => $door->fix('x', 'x'),
         'notImportant' => fn () => $door->notImportant('x'),
@@ -351,7 +352,12 @@ it('locks the project first in everything it saves', function () {
     try {
         foreach ($saves as $name => $save) {
             $asked = array_column($connection->pretend(fn () => expect($save)->toThrow(LogicException::class)), 'query');
-            expect($asked)->toHaveCount(1, $name)->and($asked[0])->toStartWith('select `id` from `clients` where')->toEndWith('for update');
+            $locks = array_map(fn (string $sql): string => (string) preg_replace('/^select `id` from `(\\w+)` where .* (lock in share mode|for update)$/', '$1 $2', $sql), $asked);
+            expect($locks)->toBe([
+                'workspaces lock in share mode', 'users lock in share mode',
+                ...($name === 'addFact' ? ['transcripts lock in share mode', 'capture_sessions lock in share mode'] : []),
+                'clients for update',
+            ], $name);
         }
     } finally {
         $connection->setQueryGrammar($grammar);

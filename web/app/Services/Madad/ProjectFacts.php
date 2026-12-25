@@ -45,9 +45,9 @@ use LogicException;
  * project; others are refused. The person's rules have their own methods: no list of facts ever holds one.
  *
  * Two calls of a project may be read at the same moment, and a person may press two buttons at once, on two devices. So
- * everything saved here first locks the project's row (saving): one comes after the other, and what decides is read under
- * that lock. When two clash the database asks to start again: a caller that saves in a transaction of its own gives it
- * attempts too (`DB::transaction($save, 3)`).
+ * everything saved here first locks the project's row (saving): one comes after the other, and what decides is read with a
+ * lock too, because a plain read in a transaction that began earlier still shows the old rows. A caller that saves in a
+ * transaction of its own takes what else it locks before it comes here, and gives it attempts (`DB::transaction($save, 3)`).
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, confirmed_at: ?Carbon, asked_at: ?Carbon}
  * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
@@ -232,7 +232,7 @@ final class ProjectFacts
                 $this->settle($new);
 
                 return $new->id;
-            });
+            }, $fact);
         } catch (UniqueConstraintViolationException) {
             return null;
         }
@@ -652,18 +652,24 @@ final class ProjectFacts
     // ---- Inside --------------------------------------------------------------------------------------------------
 
     /**
-     * Everything the person or a call saves here goes through this. It first locks the project's row, so what comes at the
-     * same moment waits, and then sees what was saved. In a caller's transaction that began before that, a plain read would
-     * still show the old rows: what decides is therefore read with a lock too.
+     * Everything the person or a call saves here goes through this. It locks the project's row, so what comes at the same
+     * moment waits, and then sees what was saved. A new row locks what it points to as well (its foreign keys), and only when
+     * it is written: that is taken here before, from the top down as everywhere, or two would wait for each other.
      *
      * @template TResult
      *
      * @param  Closure(): TResult  $save
+     * @param  array<string, mixed>  $fact  a new fact: the words, the recording or the file it is read from
      * @return TResult
      */
-    private function saving(Closure $save): mixed
+    private function saving(Closure $save, array $fact = []): mixed
     {
-        return DB::transaction(function () use ($save): mixed {
+        return DB::transaction(function () use ($save, $fact): mixed {
+            $above = ['workspaces' => $this->workspaceId, 'users' => $this->userId, 'transcripts' => $fact['transcript_id'] ?? null,
+                'capture_sessions' => $fact['capture_session_id'] ?? null, 'client_files' => $fact['client_file_id'] ?? null];
+            foreach (array_filter($above) as $table => $id) {
+                DB::table($table)->where('id', $id)->sharedLock()->value('id');
+            }
             $project = Client::acrossPeople()->whereKey($this->projectId)->where(['workspace_id' => $this->workspaceId, 'user_id' => $this->userId])->lockForUpdate()->first(['id']);
             if ($project === null) {
                 throw new LogicException('This project, workspace and person do not belong together any more.');
