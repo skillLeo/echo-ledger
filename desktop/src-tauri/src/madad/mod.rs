@@ -152,6 +152,7 @@ pub fn sign_in_ends() {
     after::forget();
     filing::forget();
     share_card::forget();
+    crate::overlay::call::sign_in_ends();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();
