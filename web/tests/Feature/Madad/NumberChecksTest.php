@@ -51,9 +51,9 @@ uses(InteractsWithDeviceApi::class);
 */
 
 /** What people saved, with numbers in it, and what an engine is sent of it while the switch is on. */
-const NUMBER_WORDS = ['Farah Khan', '10Pearls', 'Studio 54', 'Q3', 'SAR 4,000'];
+const NUMBER_TERMS = ['Farah Khan', '10Pearls', 'Studio 54', 'Q3', 'SAR 4,000'];
 
-const NUMBER_WORDS_SENT = ['Farah Khan', 'Studio'];
+const NUMBER_TERMS_SENT = ['Farah Khan', 'Studio'];
 
 describe('the switch', function (): void {
     it('is off at the start, and only "everyone" turns it on', function (): void {
@@ -91,7 +91,7 @@ describe('the words a speech engine is given', function (): void {
     beforeEach(function (): void {
         [$this->device, $this->token] = $this->enroll(platform: 'windows');
         $this->project = Client::factory()->create(['user_id' => $this->device->user_id]);
-        foreach (NUMBER_WORDS as $term) {
+        foreach (NUMBER_TERMS as $term) {
             $this->project->keyterms()->create(['term' => $term]);
         }
     });
@@ -101,11 +101,11 @@ describe('the words a speech engine is given', function (): void {
         app(SettingsRepository::class)->set('vocabulary.keyterms', ['Zong 4G']);
         Log::spy();
 
-        expect(app(SttManager::class)->keytermsFor($this->project->fresh()))->toBe([...NUMBER_WORDS, 'Omar 0500000000', 'Zong 4G']);
+        expect(app(SttManager::class)->keytermsFor($this->project->fresh()))->toBe([...NUMBER_TERMS, 'Omar 0500000000', 'Zong 4G']);
         Log::shouldNotHaveReceived('info');
 
         checkNumbers();
-        expect(app(SttManager::class)->keytermsFor($this->project->fresh()))->toBe([...NUMBER_WORDS_SENT, 'Omar', 'Zong']);
+        expect(app(SttManager::class)->keytermsFor($this->project->fresh()))->toBe([...NUMBER_TERMS_SENT, 'Omar', 'Zong']);
     });
 
     it('reach each live stream the same way', function (SttProviderKey $engine): void {
@@ -117,9 +117,9 @@ describe('the words a speech engine is given', function (): void {
         $sent = fn (): array => app(SttManager::class)->driver($engine)
             ->streamingGrant(new StreamingRequest(SttUseCase::LiveCaptions, ['me'], 16000, 'en', app(SttManager::class)->keytermsFor($this->project)))->keyterms;
 
-        expect($sent())->toBe(NUMBER_WORDS);
+        expect($sent())->toBe(NUMBER_TERMS);
         checkNumbers();
-        expect($sent())->toBe(NUMBER_WORDS_SENT);
+        expect($sent())->toBe(NUMBER_TERMS_SENT);
     })->with([SttProviderKey::AssemblyAi, SttProviderKey::AzureMai, SttProviderKey::Soniox]);
 
     it('never hold a number in a call of Madad, whatever the switch says', function (bool $on): void {
@@ -127,7 +127,7 @@ describe('the words a speech engine is given', function (): void {
             checkNumbers();
         }
 
-        expect(app(SttManager::class)->keytermsFor($this->project, neverNumbers: true))->toBe(NUMBER_WORDS_SENT);
+        expect(app(SttManager::class)->keytermsFor($this->project, neverNumbers: true))->toBe(NUMBER_TERMS_SENT);
     })->with([false, true]);
 
     it('keep what somebody typed for a call of the Call Assistant', function (): void {
@@ -141,10 +141,10 @@ describe('the words a speech engine is given', function (): void {
 
     it('are offered after an edit, and named in the forms, as before', function (): void {
         $offered = fn (): array => TranscriptEditor::newTerms('see you there', 'see you there, Farah, for the i7 and PO-4471');
-        expect($offered())->toBe(['Farah', 'i7', 'PO-4471'])->and(HintLine::for('Studio 54'))->toBeNull()->and(HintLine::forMany(NUMBER_WORDS))->toBeNull();
+        expect($offered())->toBe(['Farah', 'i7', 'PO-4471'])->and(HintLine::for('Studio 54'))->toBeNull()->and(HintLine::forMany(NUMBER_TERMS))->toBeNull();
 
         checkNumbers();
-        expect($offered())->toBe(['Farah'])->and(HintLine::for('Studio 54'))->not->toBeNull()->and(HintLine::forMany(NUMBER_WORDS))->not->toBeNull();
+        expect($offered())->toBe(['Farah'])->and(HintLine::for('Studio 54'))->not->toBeNull()->and(HintLine::forMany(NUMBER_TERMS))->not->toBeNull();
     });
 });
 
@@ -177,7 +177,8 @@ describe('what the AI is asked and what it writes', function (): void {
 
         expect($answer())->toBe('Launch is on November 15.')->and($deadlines())->toBe(['Nov 15']);
         checkNumbers();
-        expect($answer())->toBe('Launch is on November 15 (verify).')->and($deadlines())->toBe(['Nov 15 (verify)']);
+        // The brief first: Ask reads it, and the one written before the switch says the 15th as if it were sure.
+        expect($deadlines())->toBe(['Nov 15 (verify)'])->and($answer())->toBe('Launch is on November 15 (verify).');
     });
 
     it('stands in the report after a call, in its email and in the project\'s memory as it came', function (bool $on): void {

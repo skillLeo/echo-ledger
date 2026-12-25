@@ -59,6 +59,23 @@ function sameAsBefore(string $part, array $now, array $all): void
     expect(array_keys($now))->toBe(array_keys($saved[$part]));
 }
 
+/** The same, for how many questions to the database each step took: fewer are welcome, more are not. */
+function notMoreThanBefore(string $part, array $now): void
+{
+    $saved = is_file(NOTHING_CHANGES) ? json_decode((string) file_get_contents(NOTHING_CHANGES), true) : [];
+    if (getenv('NOTHING_CHANGES_TO') !== false) {
+        return;
+    }
+    if (getenv('UPDATE_GOLDEN') === '1') {
+        $saved[$part] = $now;
+        ksort($saved);
+        file_put_contents(NOTHING_CHANGES, json_encode($saved, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n");
+    }
+    foreach ($now as $what => $questions) {
+        expect($questions)->toBeLessThanOrEqual($saved[$part][$what] ?? 0, "{$part}: {$what}");
+    }
+}
+
 beforeEach(function (): void {
     $this->travelTo('2026-11-17 11:42:00');
     Mail::fake();
@@ -69,9 +86,7 @@ beforeEach(function (): void {
 });
 
 it('makes the same call from its start to its notes', function (bool $launched): void {
-    if ($launched) {
-        everythingElseOn();
-    }
+    standsAs($launched);
     $call = oneCallOfToday($this, $this->device, $this->token);
 
     $filled = static fn (array $rows): array => ['rows' => count($rows), 'filled' => array_values(array_unique(array_merge(...array_map(static fn (array $row): array => array_keys(array_filter($row, static fn (mixed $v): bool => $v !== null)), $rows))))];
@@ -81,12 +96,11 @@ it('makes the same call from its start to its notes', function (bool $launched):
         'rows' => array_map($filled, $call['rows']),
         'rows after it is deleted' => array_map($filled, $call['rows after it is deleted']),
     ], $call);
+    notMoreThanBefore($launched ? 'a call after the launch, questions to the database' : 'a call, questions to the database', $call['questions']);
 })->with(['as the server starts' => false, 'as after the launch' => true])->skip(fn (): bool => ! onSqlite(), SAVED_PAGES_ON_SQLITE);
 
 it('answers every address of the apps as before, and no new one', function (bool $launched): void {
-    if ($launched) {
-        everythingElseOn();
-    }
+    standsAs($launched);
     $said = addressesOfToday($this, $this->token);
 
     sameAsBefore($launched ? 'addresses after the launch' : 'addresses',
@@ -96,11 +110,9 @@ it('answers every address of the apps as before, and no new one', function (bool
 it('shows the pages of before, with no new link and none of Madad\'s words', function (string $whose, bool $launched): void {
     config(['mail.default' => 'smtp']);
     Http::fake(['*' => Http::response([], 404)]);
-    if ($launched) {
-        everythingElseOn();
-    }
+    standsAs($launched);
     $project = Fx::client($this->person, 'Studio 54');
-    $call = Fx::session($this->person, $this->device, ['client_id' => $project->id, 'title' => 'The website', 'client_ref' => '00000000-0000-4000-8000-000000000001']);
+    $call = Fx::session($this->person, $this->device, ['client_id' => $project->id, 'title' => 'The website', 'client_ref' => '00000000-0000-4000-8000-000000000001', 'started_at' => now()->subDay()]);
     Fx::transcript($call, 'The price is fifteen thousand rupees.');
     [$panel, $who, $more] = match ($whose) {
         'a customer' => ['app', $this->person->fresh(), ["app/sessions/{$call->id}" => 'app/sessions/{recording}', "app/clients/{$project->id}" => 'app/clients/{project}', "app/clients/{$project->id}/edit" => 'app/clients/{project}/edit']],

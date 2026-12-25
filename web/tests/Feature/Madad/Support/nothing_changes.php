@@ -133,7 +133,7 @@ function plainAnswer(mixed $value): mixed
     if ($value instanceof stdClass) {
         $fields = get_object_vars($value);
 
-        return $fields === [] ? 'an empty object' : array_map(plainAnswer(...), $fields);
+        return $fields === [] ? 'an empty object' : [...array_map(plainAnswer(...), $fields), ...array_fill_keys(array_keys(array_intersect_key($fields, ['disk_free_bytes' => 0])), 'OF THIS COMPUTER')];
     }
     if (is_array($value)) {
         return array_map(plainAnswer(...), $value);
@@ -168,9 +168,14 @@ function shapeOfAnswer(mixed $value): mixed
     };
 }
 
-/** Every flag but Madad's on for everyone. */
-function everythingElseOn(): void
+/** The server as it starts, or as after the launch: every flag but Madad's on for everyone. */
+function standsAs(bool $launched): void
 {
+    if (! $launched) {
+        flagsOnRun() && test()->markTestSkipped(FLAGS_ON_RUN);
+
+        return;
+    }
     foreach (array_diff(InterfaceFlags::all(), MADAD_SWITCHES) as $flag) {
         app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
     }
@@ -245,13 +250,17 @@ function oneCallOfToday(object $test, Device $device, string $token): array
         'rows' => $rows, 'rows after it is deleted' => rowsOfTables()];
 }
 
-/** Every table that has rows, each row without what differs in every run. */
+/** Every table that has rows, each row without what differs in every run: some rows are older than the test's clock. */
 function rowsOfTables(): array
 {
     $rows = [];
     foreach (Schema::getTableListing(schemaQualified: false) as $table) {
         if (! in_array($table, ['migrations', 'cache', 'sqlite_sequence'], true)) {
-            $rows[$table] = array_map(static fn (object $row): mixed => plainAnswer($row), DB::table($table)->get()->all());
+            $rows[$table] = array_map(static function (object $row): array {
+                $fields = array_filter((array) $row, static fn (mixed $v): bool => $v !== null);
+
+                return [...(array) plainAnswer($row), ...array_fill_keys(array_keys(array_intersect_key($fields, ['created_at' => 0, 'updated_at' => 0, 'password' => 0, 'remember_token' => 0])), 'SET')];
+            }, DB::table($table)->get()->all());
         }
     }
     ksort($rows);
