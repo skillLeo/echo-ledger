@@ -94,7 +94,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
         <>
           {which && onWhich ? <Fresh key={which.id}><WhichOne lang={lang} which={which} onWhich={(answer) => answered(() => onWhich(which.id, answer))} /></Fresh>
             : confirm && onConfirm ? <Fresh key={confirm.id}><LearnedCard lang={lang} learned={confirm} onAnswer={(answer) => answered(() => onConfirm(confirm.id, answer))} /></Fresh>
-            : where?.state === "ask" && onWhere && <Fresh key={name}><WhereAsk lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => answered(() => onWhere(answer))} /></Fresh>}
+            : where?.state === "ask" && onWhere && <Fresh key={them.id}><WhereAsk lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => answered(() => onWhere(answer))} /></Fresh>}
           <div className="mdp-two">
             <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={data.lastAgreed ? [data.lastAgreed] : []} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />
             <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={confirm ? data.open.filter((one) => one.id !== confirm.id) : data.open} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />
