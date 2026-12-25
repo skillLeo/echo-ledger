@@ -135,12 +135,18 @@ it('leaves a part to the other request when it comes twice at the same moment', 
 });
 
 it('books nothing when it could not count, so the relay can send the part again', function (): void {
-    Schema::rename('madad_screen_numbers', 'madad_away');
+    // The second table cannot be written.
+    $away = true;
+    DB::connection()->beforeExecuting(function (string $sql) use (&$away): void {
+        if ($away && str_contains($sql, 'madad_screen_numbers')) {
+            throw new RuntimeException('The table is away.');
+        }
+    });
     $part = ['call' => $this->call, 'part' => 1, 'rows' => [numbersRow()], 'screen' => [['language' => 'ur', 'clear' => 1]]];
     sendNumbers($part)->assertStatus(500);
     expect(UsageLedgerEntry::query()->withoutGlobalScopes()->count())->toBe(0)->and(MadadNumber::query()->count())->toBe(0);
 
-    Schema::rename('madad_away', 'madad_screen_numbers');
+    $away = false;
     sendNumbers($part)->assertOk()->assertExactJson(['counted' => true]);
 });
 

@@ -2528,7 +2528,8 @@ it('adds the table of calls with a ticket, and takes only that away again', func
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
     $schema = $db->getSchemaBuilder();
-    $tables = fn (): array => array_column($schema->getTables(), 'name');
+    // Of this database only: MariaDB lists the tables of every one it may see.
+    $tables = fn (): array => array_column($schema->getTables($schema->getCurrentSchemaListing()), 'name');
     $everything = $tables();
     // First what came after it.
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS) - 1]);
@@ -2548,7 +2549,8 @@ it('adds the two tables of weekly numbers, and takes only those away again', fun
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
     $schema = $db->getSchemaBuilder();
-    $tables = fn (): array => array_column($schema->getTables(), 'name');
+    // Of this database only: MariaDB lists the tables of every one it may see.
+    $tables = fn (): array => array_column($schema->getTables($schema->getCurrentSchemaListing()), 'name');
     $everything = $tables();
     // First what came after it, if anything did.
     $later = cycleStepsFrom(CYCLE_MADAD_NUMBERS) - 1;
