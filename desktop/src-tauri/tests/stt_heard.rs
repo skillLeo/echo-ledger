@@ -9,8 +9,10 @@ use std::time::{Duration, Instant};
 use desktop_lib::audio::types::Channel;
 use desktop_lib::stt::captions::{CaptionBuffer, CaptionEvent, FinalTurn, Heard};
 use desktop_lib::stt::echo::PartialShow;
-use desktop_lib::stt::heard::{Became, Ear, Ears, Recording, Told, wanted};
-use desktop_lib::stt::protocol::{SonioxLines, SttEvent, TRANSLATION_WAIT, keep_words};
+use desktop_lib::error::AppError;
+use desktop_lib::net::api::EarSide;
+use desktop_lib::stt::heard::{Became, Ear, Ears, Languages, Recording, Told, ask_again_after, wanted};
+use desktop_lib::stt::protocol::{SonioxLines, SttEvent, TRANSLATION_WAIT, TurnWords, parse_assemblyai, parse_elevenlabs};
 use desktop_lib::stt::seam::{Said, Seams, Words};
 use desktop_lib::stt::{caption_event, shown_events};
 use desktop_lib::ui_flags::UiFlags;
@@ -244,18 +246,10 @@ fn the_caption_windows_get_the_same_bytes_with_the_record_on_and_off() {
 }
 
 #[test]
-fn a_stream_keeps_its_words_only_with_a_flag_on_and_decides_once_as_it_opens() {
+fn the_words_are_wanted_only_with_one_of_the_two_flags_on() {
     let flags = |on: &[&str]| UiFlags { flags: on.iter().map(|name| (name.to_string(), true)).collect(), ..UiFlags::default() };
     assert!(!wanted(&flags(&[])) && !wanted(&flags(&["gt_doubt", "md_check", "live_assist"])));
     assert!(wanted(&flags(&["gt_captions"])) && wanted(&flags(&["md_window"])));
-    let reply = r#"{"tokens": [{"text": "Good", "start_ms": 100, "end_ms": 300, "is_final": true}]}"#;
-    let words = |lines: &mut SonioxLines| lines.take(reply).iter().any(|event| matches!(event, SttEvent::Line(_)));
-    let mut before = SonioxLines::default();
-    keep_words(true);
-    let mut on = SonioxLines::default();
-    keep_words(false);
-    let mut off = SonioxLines::default();
-    assert!(!words(&mut before) && words(&mut on) && !words(&mut off));
 }
 
 // ---- words, times, confidence, language ---------------------------------------------------------------------------
@@ -381,7 +375,7 @@ fn a_late_translation_goes_after_a_second_and_a_half_with_what_has_come_and_agai
     assert!(own(&told).is_empty(), "one sentence of two: the rest may still come");
     assert_eq!(call.ears.tick(call.at(2_499)), Some(call.at(1_000) + TRANSLATION_WAIT));
     assert!(own(&call.told()).is_empty());
-    assert_eq!(call.ears.tick(call.at(2_500)), None);
+    assert_eq!(call.ears.tick(call.at(2_500)), Some(call.at(61_000)), "then nothing until the line is forgotten");
     assert_eq!(own(&call.told()), ["Fine."]);
     call.hear(&mut socket, 2_700, &reply(&[word(" We'll talk tomorrow.", "translation")]));
     assert_eq!(own(&call.told()), ["Fine. We'll talk tomorrow."], "all of it, not only the new words");
@@ -578,6 +572,165 @@ fn one_microphone_that_hears_everybody_speaks_for_both_and_a_new_start_never_use
         numbers.push(end.ear_line);
     }
     assert!(numbers[0] < numbers[1], "{numbers:?}");
+}
+
+// ---- AssemblyAI and ElevenLabs -----------------------------------------------------------------------------------------
+
+/// A stream of AssemblyAI or ElevenLabs through its parser, its words before each caption as `stream` tells them.
+fn play_turns(call: &Call, socket: &Socket, stream: &str, parse: fn(&str) -> Option<SttEvent>) {
+    let mut words = TurnWords::new(call.recording.is_some());
+    for (ms, reply) in replies(stream) {
+        call.ears.tick(call.at(ms));
+        let Some(caption) = parse(&reply) else { continue };
+        if let Some(line) = words.of(&reply, &caption) {
+            call.event(socket, ms, line);
+        }
+        call.event(socket, ms, caption);
+    }
+}
+
+#[test]
+fn every_word_assemblyai_sends_keeps_its_time_and_confidence_also_when_the_text_is_written_anew() {
+    let stream = include_str!("fixtures/heard/assemblyai_words.jsonl");
+    let (mut call, off) = (Call::new(true), Call::new(false));
+    play_turns(&call, &call.socket(Channel::System, 0, 10_000), stream, parse_assemblyai);
+    play_turns(&off, &off.socket(Channel::System, 0, 10_000), stream, parse_assemblyai);
+    assert_eq!(call.windows(), off.windows(), "the caption windows get the same");
+    let told = call.told();
+    let record = Record::of(&told);
+    assert_eq!(record.lines(), [("We can pay 15,000 riyals first.", ""), ("Is Friday fine?", "")]);
+    assert!(record.ends.iter().flat_map(|end| &end.words).all(|w| w.start_ms.is_some() && w.end_ms.is_some() && w.conf.is_some()));
+    let price = &record.ends[0].words[3];
+    assert_eq!((price.start_ms, price.end_ms, price.conf), (Some(11_140), Some(12_080), Some(0.58)), "both words that were one number, as sure as the less sure one");
+    assert_eq!((record.ends[0].start_ms, record.ends[0].end_ms, record.ends[0].lang.as_deref()), (10_400, 13_050, Some("en")));
+    // While it is spoken the words it has settled are told apart from its guess.
+    let growing: Vec<_> = so_far(&told).into_iter().filter(|words| words.ear_line == 1).map(|words| (words.fixed.len(), words.moving.len())).collect();
+    assert_eq!(growing[..3], [(0, 1), (1, 1), (2, 1)]);
+}
+
+#[test]
+fn every_word_elevenlabs_sends_keeps_its_time_and_what_it_does_not_send_stays_out() {
+    let stream = include_str!("fixtures/heard/elevenlabs_words.jsonl");
+    let (mut call, off) = (Call::new(true), Call::new(false));
+    play_turns(&call, &call.socket(Channel::Mic, 0, 0), stream, parse_elevenlabs);
+    play_turns(&off, &off.socket(Channel::Mic, 0, 0), stream, parse_elevenlabs);
+    assert_eq!(call.windows(), off.windows());
+    let told = call.told();
+    let record = Record::of(&told);
+    assert_eq!(record.lines(), [("غداً نرسل العقد.", ""), ("کل تک بھیج دیں گے۔", "")]);
+    assert_eq!(record.ends.iter().map(|end| end.lang.as_deref()).collect::<Vec<_>>(), [Some("ar"), Some("ur")], "two letters, also when it says three");
+    let words = &record.ends[0].words;
+    assert_eq!(words.iter().map(|w| (w.start_ms, w.end_ms)).collect::<Vec<_>>(), [(Some(400), Some(900)), (Some(1_000), Some(1_400)), (Some(1_450), Some(2_100))]);
+    assert!((words[2].conf.unwrap() - 0.4966).abs() < 0.001, "its logarithm as a share of 1");
+    // Before a text is committed it has no words of its own, and all of it may still change.
+    assert!(so_far(&told).iter().all(|words| words.fixed.is_empty() && !words.moving.is_empty()));
+    // Committed without times: the text alone.
+    let mut plain = Call::new(true);
+    let bare = r#"{"at_ms": 900, "reply": {"message_type": "committed_transcript", "text": "All good."}}"#;
+    play_turns(&plain, &plain.socket(Channel::Mic, 0, 0), bare, parse_elevenlabs);
+    let record = Record::of(&plain.told());
+    assert!(record.ends[0].words.len() == 2 && record.ends[0].words.iter().all(|w| (w.start_ms, w.end_ms, w.conf) == (None, None, None)));
+}
+
+#[test]
+fn a_name_that_says_nothing_about_the_speaker_is_left_out() {
+    let speaker = |label: &str| {
+        let mut call = Call::new(true);
+        let message = json!({"type": "Turn", "turn_order": 0, "turn_is_formatted": true, "end_of_turn": true, "transcript": "Good.", "speaker_label": label,
+            "words": [{"text": "Good.", "start": 100, "end": 400, "confidence": 0.9, "word_is_final": true}]});
+        let stream = json!({"at_ms": 500, "reply": message}).to_string();
+        play_turns(&call, &call.socket(Channel::System, 0, 0), &stream, parse_assemblyai);
+        Record::of(&call.told()).ends[0].speaker.clone()
+    };
+    assert_eq!((speaker("B").as_deref(), speaker("UNKNOWN"), speaker("")), (Some("s2"), None, None));
+}
+
+// ---- what stays in memory, and what the streams are asked for with ------------------------------------------------------
+
+#[test]
+fn nothing_of_a_call_stays_in_memory_a_minute_after_its_last_stream_ended() {
+    let call = Call::new(true);
+    let (mut me, mut them) = (call.socket(Channel::Mic, 0, 0), call.socket(Channel::System, 0, 0));
+    call.hear(&mut them, 1_000, r#"{"tokens": [{"text": "Good", "start_ms": 100, "end_ms": 300, "is_final": true}, {"text": "<end>", "is_final": true}]}"#);
+    call.hear(&mut them, 2_000, r#"{"tokens": [{"text": "But", "start_ms": 1100, "end_ms": 1300, "is_final": false}]}"#);
+    call.hear(&mut me, 2_000, r#"{"tokens": [{"text": "Yes", "start_ms": 1100, "end_ms": 1300, "is_final": false}]}"#);
+    assert_eq!(call.ears.lines(), 3);
+    // One side still hears: its line goes on.
+    them.ear.as_ref().unwrap().ended(false);
+    assert_eq!(call.ears.lines(), 3);
+    me.ear.as_ref().unwrap().ended(false);
+    assert_eq!(call.ears.lines(), 1, "what nobody finished is gone at once");
+    // A finished line may still turn out to be an echo of a call that comes back at once; then it goes too.
+    assert_eq!(call.ears.tick(call.at(60_999)), Some(call.at(61_000)));
+    assert_eq!((call.ears.tick(call.at(61_000)), call.ears.lines()), (None, 0));
+}
+
+#[tokio::test]
+async fn the_app_forgets_a_line_by_itself() {
+    let ears = Arc::new(Ears::default());
+    let recording = ears.start("rec", false);
+    let ear = recording.ear(Channel::Mic, 0);
+    let caption = CaptionEvent::Final { speaker: "Me".into(), channel: 1, text: "Hello there.".into(), start_ms: 10, end_ms: 900 };
+    let part = ear.part(Some(&caption), 900).unwrap();
+    // It ended almost a minute ago.
+    ear.became(part, &desktop_lib::stt::seam::Treat::Whole, &Became::default(), false, Instant::now() - Duration::from_millis(59_900));
+    ear.ended(false);
+    assert_eq!(ears.lines(), 1);
+    for _ in 0..500 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        if ears.lines() == 0 {
+            return;
+        }
+    }
+    panic!("it is still there");
+}
+
+#[test]
+fn the_translated_streams_are_asked_for_with_each_side_s_languages_and_not_before_the_server_said() {
+    let side = |language: Option<&str>, chosen: bool, into: &str| EarSide { language: language.map(str::to_string), chosen, into: into.into() };
+    let (ears, now) = (Arc::new(Ears::default()), Instant::now());
+    let both = [Channel::Mic, Channel::System];
+    let call = ears.start("rec", false);
+    assert_eq!(call.translated(&both, now), None, "nobody said what the call is translated into");
+    ears.translate(Some(Languages { me: side(Some("ur"), true, "ar"), them: side(None, false, "ur") }));
+    assert_eq!(call.translated(&both, now), Some(vec![("me", side(Some("ur"), true, "ar")), ("client", side(None, false, "ur"))]));
+    assert_eq!(call.translated(&[Channel::System], now), Some(vec![("client", side(None, false, "ur"))]));
+    // One microphone hears everybody: into what our user reads, and nobody knows who speaks.
+    assert_eq!(ears.start("note", true).translated(&[Channel::Mic], now), Some(vec![("me", side(None, false, "ur"))]));
+
+    let no = |status: u16, retry_after_secs: Option<u64>| AppError::Server { status, message: String::new(), code: None, retry_after_secs };
+    call.not_translated(&no(503, Some(30)), now);
+    assert_eq!(call.translated(&both, now + Duration::from_secs(29)), None);
+    assert!(call.translated(&both, now + Duration::from_secs(30)).is_some());
+    call.not_translated(&no(404, None), now);
+    assert_eq!(call.translated(&both, now + Duration::from_secs(599)), None, "a server that doesn't know it is not asked at every turn");
+    assert_eq!(ask_again_after(&AppError::msg("no answer")), Duration::ZERO, "nobody said no");
+    // Other languages are asked for at once; none turns it off.
+    ears.translate(Some(Languages { me: side(None, false, "en"), them: side(Some("ar"), true, "en") }));
+    assert!(call.translated(&both, now).is_some());
+    ears.translate(None);
+    assert_eq!(call.translated(&both, now), None);
+}
+
+#[tokio::test]
+async fn captions_wait_only_so_long_for_the_translated_streams_and_a_late_answer_is_settled() {
+    use desktop_lib::stt::in_time;
+    let limit = Duration::from_millis(100);
+    let (late, mut came) = tokio::sync::mpsc::unbounded_channel();
+    let told = late.clone();
+    assert_eq!(in_time(async { Ok(1) }, limit, move |n| told.send(n).unwrap()).await.unwrap().unwrap(), 1);
+    let told = late.clone();
+    let refused = in_time(async { Err::<i32, _>(AppError::msg("no")) }, limit, move |n| told.send(n).unwrap()).await;
+    assert!(refused.unwrap().is_err());
+    let begun = Instant::now();
+    let slow = async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        Ok(3)
+    };
+    assert!(in_time(slow, limit, move |n| late.send(n).unwrap()).await.is_none());
+    assert!(begun.elapsed() < Duration::from_millis(350), "captions start without it");
+    let settled = tokio::time::timeout(Duration::from_secs(5), came.recv()).await.unwrap();
+    assert_eq!((settled, came.recv().await), (Some(3), None), "only what came late");
 }
 
 // ---- into the record itself -------------------------------------------------------------------------------------------

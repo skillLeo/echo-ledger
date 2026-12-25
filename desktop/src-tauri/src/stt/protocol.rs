@@ -2,7 +2,6 @@
 //! AssemblyAI v3: docs/research/stt-assemblyai.md R3. ElevenLabs realtime: docs/research/stt-elevenlabs.md R8.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -18,7 +17,7 @@ pub enum SttEvent {
     /// Session ended (after Terminate).
     Terminated,
     Error(String),
-    /// The words behind the captions, only from a stream that keeps them ([`keep_words`]): the line so far or, closed,
+    /// The words behind the captions, only from a stream that keeps them (`stream::SessionOptions::words`): the line so far or, closed,
     /// the whole line. With `captioned` the line's Partial or Final comes right after it; without, only its translation
     /// or its settled words changed, and no caption follows. No window ever gets it.
     Line(Box<HeardLine>),
@@ -87,15 +86,6 @@ impl std::fmt::Debug for HeardLine {
     }
 }
 
-/// Whether streams opened from now on also tell the words behind their captions ([`SttEvent::Line`]).
-static KEEP_WORDS: AtomicBool = AtomicBool::new(false);
-
-/// Streams opened from now on tell the words behind their captions too (`heard`), or, off, exactly what they always
-/// told. A stream decides once, as it opens.
-pub fn keep_words(on: bool) {
-    KEEP_WORDS.store(on, Ordering::SeqCst);
-}
-
 pub fn parse_assemblyai(raw: &str) -> Option<SttEvent> {
     let v: Value = serde_json::from_str(raw).ok()?;
     match v.get("type")?.as_str()? {
@@ -158,6 +148,122 @@ pub fn parse_elevenlabs(raw: &str) -> Option<SttEvent> {
     }
 }
 
+/// The words behind the captions of one AssemblyAI or ElevenLabs stream, told as [`SttEvent::Line`] right before their
+/// caption (`stream`), when the stream keeps its words. These engines say of a turn only what it is now,
+/// so nothing but the turn's number is kept between two messages.
+#[derive(Debug)]
+pub struct TurnWords {
+    keep: bool,
+    closed: u64,
+}
+
+impl TurnWords {
+    pub fn new(keep_words: bool) -> Self {
+        Self { keep: keep_words, closed: 0 }
+    }
+
+    /// The words of `raw`, the message that became `caption` ([`parse_assemblyai`], [`parse_elevenlabs`]). Both name their
+    /// fields alike; AssemblyAI counts in milliseconds and says how sure it is, ElevenLabs counts in seconds and says it
+    /// as a logarithm. None: `caption` is no caption, or this stream doesn't keep its words.
+    pub fn of(&mut self, raw: &str, caption: &SttEvent) -> Option<SttEvent> {
+        let (text, closed) = match caption {
+            _ if !self.keep => return None,
+            SttEvent::Partial { text } if !text.trim().is_empty() => (text, false),
+            SttEvent::Final { text, .. } => (text, true),
+            _ => return None,
+        };
+        let message: Value = serde_json::from_str(raw).ok()?;
+        let seconds = message.get("message_type").is_some();
+        let name = |of: &Value, key: &str| of.get(key).and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_string);
+        let lang = name(&message, "language_code").map(|lang| two_letters(&lang));
+        let turn_speaker = name(&message, "speaker_label");
+        let time = |word: &Value, key: &str| {
+            let at = word.get(key).and_then(Value::as_f64).filter(|at| at.is_finite() && *at >= 0.0)?;
+            Some((if seconds { at * 1_000.0 } else { at }).round() as u64)
+        };
+        let mut words = Vec::new();
+        let mut fixed = 0;
+        for word in message.get("words").and_then(Value::as_array).into_iter().flatten() {
+            let kind = word.get("type").and_then(Value::as_str).unwrap_or("word");
+            let Some(text) = word.get("text").and_then(Value::as_str).map(str::trim).filter(|text| kind == "word" && !text.is_empty()) else { continue };
+            let sure = word.get("confidence").and_then(Value::as_f64).or_else(|| word.get("logprob").and_then(Value::as_f64).map(f64::exp));
+            if fixed == words.len() && word.get("word_is_final").and_then(Value::as_bool).unwrap_or(false) {
+                fixed += 1;
+            }
+            words.push(HeardWord {
+                text: text.to_string(),
+                start_ms: time(word, "start"),
+                end_ms: time(word, "end"),
+                conf: sure.filter(|sure| (0.0..=1.0).contains(sure)),
+                lang: lang.clone(),
+                speaker: name(word, "speaker").or_else(|| name(word, "speaker_id")).or_else(|| turn_speaker.clone()),
+            });
+        }
+        let known = words.len();
+        let words = as_written(text, words, lang.as_deref());
+        // Settled words are counted in the engine's list: they hold only while the text has the same ones.
+        let fixed = if closed { words.len() } else if words.len() == known { fixed } else { 0 };
+        let n = self.closed + 1;
+        self.closed += u64::from(closed);
+        Some(SttEvent::Line(Box::new(HeardLine { n, words, fixed, translation: None, closed, captioned: true })))
+    }
+}
+
+/// A language by its two letters: ElevenLabs may say "eng".
+fn two_letters(lang: &str) -> String {
+    match lang {
+        "eng" => "en",
+        "ara" => "ar",
+        "urd" => "ur",
+        "hin" => "hi",
+        lang => lang,
+    }
+    .to_string()
+}
+
+/// The words of `text`, each with what the engine sent about it. An engine lists the words of its text one by one, but may
+/// write the text anew ("fifteen thousand" as "15,000"): what stands between two words that are the same then has the time
+/// of what stood there, and only the times that are known.
+fn as_written(text: &str, heard: Vec<HeardWord>, lang: Option<&str>) -> Vec<HeardWord> {
+    let same = |a: &str, b: &str| {
+        let bare = |word: &str| word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+        a == b || (!bare(a).is_empty() && bare(a) == bare(b))
+    };
+    let written: Vec<&str> = text.split_whitespace().collect();
+    let as_text = |text: &str, word: &HeardWord| HeardWord { text: text.to_string(), ..word.clone() };
+    if written.len() == heard.len() {
+        return written.iter().zip(&heard).map(|(text, word)| as_text(text, word)).collect();
+    }
+    let mut words = Vec::with_capacity(written.len());
+    let (mut at, mut from) = (0, 0);
+    while at < written.len() {
+        // The next word that is the same in both, not far away.
+        let next = (at..written.len()).flat_map(|w| (from..heard.len()).map(move |h| (w, h))).filter(|(w, h)| w - at + h - from <= 12 && same(written[*w], &heard[*h].text)).min_by_key(|(w, h)| w - at + h - from);
+        let (upto, to) = next.unwrap_or((written.len(), heard.len()));
+        let (here, there) = (&written[at..upto], &heard[from..to]);
+        for (i, text) in here.iter().enumerate() {
+            let sure = there.iter().filter_map(|word| word.conf).min_by(f64::total_cmp);
+            words.push(match (here.len() == there.len(), there.first(), there.last()) {
+                (true, ..) => as_text(text, &there[i]),
+                (false, Some(first), Some(last)) => HeardWord {
+                    text: text.to_string(),
+                    start_ms: if i == 0 { first.start_ms } else { None },
+                    end_ms: if i + 1 == here.len() { last.end_ms } else { None },
+                    conf: sure,
+                    lang: first.lang.clone(),
+                    speaker: first.speaker.clone(),
+                },
+                _ => HeardWord { text: text.to_string(), lang: lang.map(str::to_string), ..HeardWord::default() },
+            });
+        }
+        if upto < written.len() {
+            words.push(as_text(written[upto], &heard[to]));
+        }
+        (at, from) = (upto + 1, (to + 1).min(heard.len()));
+    }
+    words
+}
+
 /// ElevenLabs audio frame: base64 PCM in a JSON text message.
 pub fn elevenlabs_audio_message(pcm: &[u8], commit: bool) -> String {
     use base64::Engine;
@@ -194,7 +300,7 @@ pub const SONIOX_END_OF_AUDIO: &str = crate::translate::protocol::END_OF_AUDIO;
 
 /// One Soniox stream's lines, its reply's tokens read in order: settled (final) tokens are kept until `<end>` (or `<fin>`)
 /// closes the line exactly there, as a Final; the words after it start the next line. The line so far with the changing
-/// tokens is the Partial. A translation's tokens are never in a caption; with the words kept ([`keep_words`]) they stay
+/// tokens is the Partial. A translation's tokens are never in a caption; with the words kept ([`Self::new`]) they stay
 /// with their line.
 #[derive(Debug)]
 pub struct SonioxLines {
@@ -207,7 +313,7 @@ pub struct SonioxLines {
 
 impl Default for SonioxLines {
     fn default() -> Self {
-        Self::new(KEEP_WORDS.load(Ordering::SeqCst))
+        Self::new(false)
     }
 }
 

@@ -287,6 +287,39 @@ struct Granted {
     sign_in: crate::owner::SignIn,
 }
 
+impl Granted {
+    /// The grants of `channels` in `token`, asked for in sign-in `sign_in`.
+    fn of(token: crate::net::models::SttTokenResponse, channels: &[Channel], sign_in: crate::owner::SignIn) -> Self {
+        let channel = |name: &str| if name == "client" { Channel::System } else { Channel::Mic };
+        let grants = token.grants.into_iter().map(|grant| (channel(&grant.channel), grant)).filter(|(channel, _)| channels.contains(channel)).collect();
+        Self { provider: token.provider, grants, grant_id: token.grant_id, sign_in }
+    }
+
+    /// Whether every one of `channels` has a stream this app can open.
+    fn hears(&self, channels: &[Channel]) -> bool {
+        channels.iter().all(|channel| self.grants.iter().any(|(granted, grant)| granted == channel && stream::Protocol::from_grant(grant).is_some()))
+    }
+}
+
+/// How long a call's translated streams are waited for: captions then start without a translation.
+const TRANSLATED_WAIT: Duration = Duration::from_secs(5);
+
+/// The answer of `asked` when it comes within `limit`. None: it didn't, and what it still brings goes to `late`.
+pub async fn in_time<T: Send + 'static>(asked: impl Future<Output = AppResult<T>> + Send + 'static, limit: Duration, late: impl FnOnce(T) + Send + 'static) -> Option<AppResult<T>> {
+    let mut asked = tauri::async_runtime::spawn(asked);
+    match tokio::time::timeout(limit, &mut asked).await {
+        Ok(answer) => answer.ok(),
+        Err(_) => {
+            tauri::async_runtime::spawn(async move {
+                if let Ok(Ok(answer)) = asked.await {
+                    late(answer);
+                }
+            });
+            None
+        }
+    }
+}
+
 /// Whether a token asked for in sign-in `asked` may start its run with `now` the sign-in here (pure): only on a positive
 /// match, the same sign-in (its account read since or not), or both accounts known and the same. Else someone signed in
 /// or out while it came: the grant is settled for its own account and nothing opens.
@@ -378,9 +411,48 @@ impl RunSpec {
         listens_for_terms(&self.use_case).then(|| self.terms.listen(self.session_id.as_deref()))
     }
 
-    /// The token for a run, as a start asks for it (`fallback`: Soniox, CA-A9).
+    /// The token for a run, as a start asks for it (`fallback`: Soniox, CA-A9). A call that is translated asks for its
+    /// translated streams first.
     async fn grants(&self, fallback: bool) -> AppResult<Granted> {
+        if !fallback && let Some(granted) = self.translated_grants().await {
+            return granted;
+        }
         grants_for(&self.app, &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await
+    }
+
+    /// The grants of the streams that translate what they hear. None: this isn't a call that is translated, or the server
+    /// gave none in time, and captions start as they always do; its answer, when it still comes, is settled at nothing.
+    async fn translated_grants(&self) -> Option<AppResult<Granted>> {
+        let heard = self.heard.as_ref()?;
+        let session = self.token_session.clone()?;
+        let sides = heard.translated(&self.channels, Instant::now())?;
+        let state = self.app.state::<crate::AppState>();
+        let (api, sign_in) = state.api_signed_in().ok()?;
+        let file = state.settings().client_id.clone();
+        let asked = {
+            let session = session.clone();
+            async move { api.call_ear(&session, &sides, file.as_deref()).await }
+        };
+        let late = {
+            let (app, use_case, session, channels, sign_in) = (self.app.clone(), self.token_use_case.clone(), session.clone(), self.channels.clone(), sign_in.clone());
+            move |token| unopened(&app, &use_case, Some(session), &Granted::of(token, &channels, sign_in))
+        };
+        match in_time(asked, TRANSLATED_WAIT, late).await? {
+            Ok(token) => {
+                let granted = Granted::of(token, &self.channels, sign_in);
+                if granted.hears(&self.channels) {
+                    return Some(openable(&self.app, &self.token_use_case, Some(session), granted));
+                }
+                // A side would have no captions at all.
+                unopened(&self.app, &self.token_use_case, Some(session), &granted);
+                None
+            }
+            Err(error) => {
+                eprintln!("[echoledger] captions: no translated streams ({}), they start without", error.status().map_or("no answer".into(), |status| status.to_string()));
+                heard.not_translated(&error, Instant::now());
+                None
+            }
+        }
     }
 
     /// The chain's first run on `granted`: its sockets, and the relays its channels' audio goes through for the whole
@@ -443,6 +515,7 @@ impl RunSpec {
         if let Some(names) = names {
             options = options.with_terms(names);
         }
+        options = options.with_words(self.heard.is_some());
         // Development only (`ECHOLEDGER_LATENCY_PROBE=1` in a debug build): timings of speech to word on screen.
         let probing = latency::enabled() && self.use_case == "live_captions";
         let mut sockets = Vec::new();
@@ -731,14 +804,14 @@ impl LiveCaptions {
     }
 
     /// Who hears the words of `recording` for the call's record: nobody with its flags off, nor for a dictation or a
-    /// practice. The streams opened from here on keep their words, or say exactly what they always said.
+    /// practice. Only its streams keep their words; every other says exactly what it always said.
     fn heard(&self, app: &AppHandle, use_case: &str, recording: Option<&str>) -> Option<heard::Recording> {
         let recording = recording.filter(|recording| use_case == "live_captions" && *recording != shared::PRACTICE_RUN)?;
         let state = app.state::<crate::AppState>();
-        let on = heard::wanted(&crate::ui_flags::cached(&state));
-        protocol::keep_words(on);
-        let everybody = state.capture.info().is_some_and(|info| info.mode == crate::audio::RecordingMode::MicNote);
-        on.then(|| heard::ears().start(recording, everybody))
+        heard::wanted(&crate::ui_flags::cached(&state)).then(|| {
+            let everybody = state.capture.info().is_some_and(|info| info.mode == crate::audio::RecordingMode::MicNote);
+            heard::ears().start(recording, everybody)
+        })
     }
 
     /// Starts provider sessions for `channels` and returns PCM senders to attach to the capture.
@@ -906,18 +979,13 @@ async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], sessi
         };
         return Err(AppError::msg(message));
     }
-    let grants: Vec<_> = token
-        .grants
-        .into_iter()
-        .filter_map(|grant| {
-            let channel = match grant.channel.as_str() {
-                "client" => Channel::System,
-                _ => Channel::Mic,
-            };
-            channels.contains(&channel).then_some((channel, grant))
-        })
-        .collect();
-    let granted = Granted { provider: token.provider, grants, grant_id: token.grant_id, sign_in };
+    openable(app, use_case, session_id, Granted::of(token, channels, sign_in))
+}
+
+/// `granted`, when its sockets may open: for whoever is signed in now, on engines this app speaks. Else it is settled at
+/// nothing.
+fn openable(app: &AppHandle, use_case: &str, session_id: Option<String>, granted: Granted) -> AppResult<Granted> {
+    let state = app.state::<crate::AppState>();
     // Someone signed in or out while it came: settled for the account it was asked for as (held for it), never opened.
     if !still_theirs(&granted.sign_in, &state.signed_in_now()) {
         unopened(app, use_case, session_id, &granted);

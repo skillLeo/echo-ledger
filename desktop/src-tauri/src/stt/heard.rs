@@ -24,12 +24,18 @@ use super::echo::PartialShow;
 use super::protocol::{HeardLine, HeardTranslation, HeardWord, SttEvent, TRANSLATION_WAIT, TranslatedWord};
 use super::seam::{self, Treat};
 use crate::audio::types::Channel;
+use crate::error::AppError;
+use crate::net::api::EarSide;
 
 /// Either of these flags turns the words on: translated captions, or the new call window.
 pub const FLAGS: [&str; 2] = ["gt_captions", "md_window"];
 
 /// Lines kept after their end, for a late translation and for an echo found out later (`captions` looks back 30 s).
 const ENDED_KEPT: Duration = Duration::from_secs(60);
+
+/// After a no without a time of its own (a plan without it, a server that doesn't know it) the translated streams are
+/// asked for again only this much later.
+const ASK_AGAIN: Duration = Duration::from_secs(600);
 
 /// What a reader gets: `input` for the record of the recording `recording` (its client_ref).
 #[derive(Clone)]
@@ -116,9 +122,32 @@ impl Ended {
     }
 }
 
+/// What the two sides of the call speak, and what each is translated into: the other people's words into the language
+/// our user reads, our user's into the one they read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Languages {
+    pub me: EarSide,
+    pub them: EarSide,
+}
+
+/// How long after `error` the translated streams are asked for again (pure): when the server says so, at once after no
+/// answer at all.
+pub fn ask_again_after(error: &AppError) -> Duration {
+    match (error.retry_after_secs(), error.status()) {
+        (Some(secs), _) => Duration::from_secs(secs),
+        (None, Some(_)) => ASK_AGAIN,
+        (None, None) => Duration::ZERO,
+    }
+}
+
 #[derive(Default)]
 struct State {
     starts: u64,
+    /// The streams that hear now, of each start.
+    hearing: HashMap<u64, usize>,
+    languages: Option<Languages>,
+    /// The translated streams are not asked for before this.
+    ask_after: Option<Instant>,
     ear_lines: u64,
     reader: Option<UnboundedSender<Told>>,
     open: HashMap<(u64, Channel), Open>,
@@ -164,23 +193,38 @@ impl Ears {
         Recording { ears: self.clone(), start: state.starts, name: recording.into(), everybody }
     }
 
-    /// At `now`: the translations that have waited long enough go with what has come. Returns when to ask again.
+    /// From here on the streams of a call translate what is said (`None`: they don't, as today). The streams that are
+    /// open stay as they are; the next ones are asked for with it.
+    pub fn translate(&self, languages: Option<Languages>) {
+        let mut state = self.lock();
+        (state.languages, state.ask_after) = (languages, None);
+    }
+
+    /// At `now`: the translations that have waited long enough go with what has come, and lines nothing more can come
+    /// for are forgotten. Returns when to ask again.
     pub fn tick(&self, now: Instant) -> Option<Instant> {
         let mut state = self.lock();
+        state.forget(now);
         let due: Vec<usize> = state.ended.iter().enumerate().filter(|(_, line)| line.due.is_some_and(|due| due <= now)).map(|(at, _)| at).collect();
         for at in due {
             state.ended[at].due = None;
             state.own_translation(at);
         }
-        state.ended.iter().filter_map(|line| line.due).min()
+        state.next()
     }
 
-    /// Ticks while a translation is awaited (in the app; a test without a runtime ticks itself).
+    /// Lines the ears still know, the ones being spoken too.
+    pub fn lines(&self) -> usize {
+        let state = self.lock();
+        state.open.len() + state.ended.len()
+    }
+
+    /// Ticks while anything is kept (in the app; a test without a runtime ticks itself).
     fn watch(self: &Arc<Self>) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
         {
             let mut state = self.lock();
-            if state.watched || state.ended.iter().all(|line| line.due.is_none()) {
+            if state.watched || state.next().is_none() {
                 return;
             }
             state.watched = true;
@@ -208,7 +252,27 @@ pub struct Recording {
 impl Recording {
     /// The ears on the stream of `channel` in run `run`.
     pub fn ear(&self, channel: Channel, run: u64) -> Ear {
+        *self.ears.lock().hearing.entry(self.start).or_default() += 1;
         Ear { of: self.clone(), channel, run, behind: Mutex::default() }
+    }
+
+    /// What the translated streams of `channels` are asked for with, each side by its name in a token request. None: the
+    /// call isn't translated, or the server said when to ask again and it isn't yet. One microphone that hears everybody is
+    /// translated into what our user reads.
+    pub fn translated(&self, channels: &[Channel], now: Instant) -> Option<Vec<(&'static str, EarSide)>> {
+        let state = self.ears.lock();
+        let languages = state.languages.as_ref().filter(|_| state.ask_after.is_none_or(|at| at <= now))?;
+        let side = |channel: &Channel| match channel {
+            _ if self.everybody => EarSide { language: None, chosen: false, into: languages.them.into.clone() },
+            Channel::Mic => languages.me.clone(),
+            Channel::System => languages.them.clone(),
+        };
+        Some(channels.iter().map(|channel| (channel.grant_name(), side(channel))).collect())
+    }
+
+    /// The translated streams were refused with `error`.
+    pub fn not_translated(&self, error: &AppError, now: Instant) {
+        self.ears.lock().ask_after = Some(now + ask_again_after(error));
     }
 
     /// `words`, a cut half that waited for the rest of its turn in vain, was kept on its own, and `heard` became of it.
@@ -325,6 +389,13 @@ impl Ear {
         if lost || unfinished {
             state.tell(&self.of.name, Input::Break(Break { side: self.of.side(self.channel) }));
         }
+        let hearing = state.hearing.entry(self.of.start).or_default();
+        *hearing = hearing.saturating_sub(1);
+        if *hearing == 0 {
+            // Nothing hears for this start any more: what was being said is never finished.
+            state.hearing.remove(&self.of.start);
+            state.open.retain(|(start, _), _| *start != self.of.start);
+        }
     }
 }
 
@@ -351,11 +422,13 @@ fn most<'a>(names: impl Iterator<Item = &'a str>) -> Option<String> {
 }
 
 /// An engine's name for a voice as the record writes it: `s1`, `s2`.
-fn voice(name: &str) -> String {
-    match name.as_bytes() {
-        [letter @ (b'A'..=b'Z' | b'a'..=b'z')] => format!("s{}", letter.to_ascii_uppercase() - b'A' + 1),
-        _ => format!("s{}", name.trim_start_matches(|c: char| !c.is_ascii_digit())),
-    }
+/// None: it names nobody ("UNKNOWN").
+fn voice(name: &str) -> Option<String> {
+    let number = match name.as_bytes() {
+        [letter @ (b'A'..=b'Z' | b'a'..=b'z')] => (letter.to_ascii_uppercase() - b'A' + 1).to_string(),
+        _ => name.trim_start_matches(|c: char| !c.is_ascii_digit()).to_string(),
+    };
+    (!number.is_empty()).then(|| format!("s{number}"))
 }
 
 fn languages<'a>(parts: impl Iterator<Item = &'a Part>) -> Option<String> {
@@ -363,7 +436,7 @@ fn languages<'a>(parts: impl Iterator<Item = &'a Part>) -> Option<String> {
 }
 
 fn speakers<'a>(parts: impl Iterator<Item = &'a Part>) -> Option<String> {
-    most(parts.flat_map(|part| &part.line.words).filter_map(|word| word.speaker.as_deref())).map(|name| voice(&name))
+    most(parts.flat_map(|part| &part.line.words).filter_map(|word| word.speaker.as_deref())).and_then(|name| voice(&name))
 }
 
 /// The translation of `parts` so far, in the order said (none: their streams translate nothing). What follows a part
@@ -383,6 +456,15 @@ fn live<'a>(parts: impl Iterator<Item = &'a Part>) -> Option<Live> {
 }
 
 impl State {
+    /// When something happens next by itself: a translation goes with what has come, a line is forgotten.
+    fn next(&self) -> Option<Instant> {
+        self.ended.iter().map(|line| line.due.unwrap_or(line.at + ENDED_KEPT)).min()
+    }
+
+    fn forget(&mut self, now: Instant) {
+        self.ended.retain(|line| line.due.is_some() || now.saturating_duration_since(line.at) < ENDED_KEPT);
+    }
+
     fn tell(&mut self, recording: &Arc<str>, input: Input) {
         if let Some(reader) = &self.reader
             && reader.send(Told { recording: recording.clone(), input }).is_err()
@@ -525,9 +607,7 @@ impl State {
         self.tell(&of.name, Input::End(end));
         let due = (!line.whole()).then_some(now + TRANSLATION_WAIT);
         self.ended.push_back(Ended { told: translation.unwrap_or_default(), due, ..line });
-        while self.ended.front().is_some_and(|line| line.due.is_none() && now.saturating_duration_since(line.at) > ENDED_KEPT) {
-            self.ended.pop_front();
-        }
+        self.forget(now);
     }
 
     /// A line kept before turned out to be the echo of the one that ends now.
