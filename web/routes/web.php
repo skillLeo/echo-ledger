@@ -169,8 +169,9 @@ Route::middleware(['auth:web', AuthenticateSession::class, $consoleVerified, Ens
     });
 
 // Share links (view-only): the token is the only key, so every route is throttled per IP. A people-only link goes by who
-// is signed in, so a session the password change has ended counts for nobody here either.
-Route::middleware([AuthenticateSession::class, 'throttle:share'])->group(function (): void {
+// is signed in, so a session the password change has ended counts for nobody here either. The pages read in the
+// visitor's language (VisitorLanguage), or a signed-in person's own (AccountLanguage), as the request page does.
+Route::middleware([AuthenticateSession::class, 'throttle:share', VisitorLanguage::class, AccountLanguage::class])->group(function (): void {
     Route::get('/s/{token}', [PublicShareController::class, 'show'])->name('share.show');
     Route::post('/s/{token}', [PublicShareController::class, 'unlock'])->middleware('throttle:share-password')->name('share.unlock');
     Route::get('/s/{token}/audio', [PublicShareController::class, 'audio'])->name('share.audio');

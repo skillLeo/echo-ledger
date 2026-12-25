@@ -2,26 +2,53 @@
 
 @section('title', $link->title)
 
-@section('footer', 'Sent with '.\App\Support\Brand::name())
+@section('footer', __('Sent with :app', ['app' => \App\Support\Brand::name()]))
+
+{{-- The files page (while request_messages is off), in the visitor's language: the words its script shows come from here
+     (data-words), as on the message page. A refused file is said in these words too, never the server's
+     (resources/js/request-files-core.cjs). --}}
+@php
+    $words = [
+        'notTaken' => __('This type of file is not taken here.'),
+        'onlySound' => __('Only sound and video files are taken here.'),
+        'empty' => __('This file is empty.'),
+        'tooLarge' => __('Larger than :size.'),
+        'documentTooLarge' => __('Documents and images can be at most :size.'),
+        'tooMany' => trans_choice('This link takes at most :count file.|This link takes at most :count files.', $link->max_files, ['count' => $link->max_files]),
+        'waiting' => __('Waiting…'),
+        'preparing' => __('Preparing…'),
+        'sending' => __('Sending… :percent'),
+        'finishing' => __('Finishing…'),
+        'sent' => __('Sent'),
+        'offline' => __('The connection was lost. Try again.'),
+        'storageFull' => __('This link cannot take more files right now.'),
+        'serverTrouble' => __('The server could not finish this file now. Choose it again in a while to go on.'),
+        'rateLimited' => __('Too many files from here for now. Try again in a while.'),
+        'gone' => __('This link is no longer available.'),
+        'alreadySent' => __('This file was already sent.'),
+        'damaged' => __('The file did not arrive intact. Choose it again.'),
+        'failed' => __('The file was not taken.'),
+    ];
+@endphp
 
 @section('content')
-    <div class="card" id="request" data-config='@json($config)'>
+    <div class="card" id="request" data-config='@json($config)' data-words='@json($words)'>
         <h1 dir="auto">{{ $link->title }}</h1>
         <p class="facts">
-            Up to {{ $link->max_files }} {{ $link->max_files === 1 ? 'file' : 'files' }}, {{ $link->max_mb }} MB each.
-            @if ($link->expires_at) Open until {{ $link->expires_at->copy()->setTimezone(app(\App\Services\SettingsRepository::class)->displayTimezone())->format('j M Y, H:i T') }}. @endif
+            {{ trans_choice('Up to :count file, :size each.|Up to :count files, :size each.', $link->max_files, ['count' => $link->max_files, 'size' => $link->max_mb.' MB']) }}
+            @if ($link->expires_at) {{ __('Open until :date.', ['date' => \App\Filament\Support\ConsoleDates::format($link->expires_at->copy()->setTimezone(app(\App\Services\SettingsRepository::class)->displayTimezone()), 'j M Y, H:i T', 'j F Y، H:i T')]) }} @endif
         </p>
         <p class="muted">
-            Sound and video files (Opus, Ogg, MP3, M4A, AAC, WAV, MP4, WebM){{ $takesDocuments ? ', PDF, Word, text and images (PNG, JPG, WebP)' : '' }}.
-            They go straight to the person who sent you this link.
+            {{ $takesDocuments ? __('Sound and video files (Opus, Ogg, MP3, M4A, AAC, WAV, MP4, WebM), PDF, Word, text and images (PNG, JPG, WebP).') : __('Sound and video files (Opus, Ogg, MP3, M4A, AAC, WAV, MP4, WebM).') }}
+            {{ __('They go straight to the person who sent you this link.') }}
         </p>
         <label class="drop" id="drop">
             <input type="file" id="pick" multiple hidden>
-            <span class="drop-title">Choose files</span>
-            <span class="muted">or drop them here</span>
+            <span class="drop-title">{{ __('Choose files') }}</span>
+            <span class="muted">{{ __('or drop them here') }}</span>
         </label>
         <ul class="list uploads" id="uploads" aria-live="polite"></ul>
-        <noscript><p class="error">Sending files needs JavaScript.</p></noscript>
+        <noscript><p class="error">{{ __('Sending files needs JavaScript.') }}</p></noscript>
     </div>
     <style>
         .drop { display: grid; gap: 4px; place-items: center; text-align: center; padding: 28px 16px; margin: 4px 0 8px; border: 2px dashed var(--line); border-radius: 14px; cursor: pointer; }
@@ -29,6 +56,8 @@
         .drop-title { font-weight: 600; color: var(--accent); }
         .uploads li { grid-template-columns: 1fr auto; align-items: center; }
         .uploads .name { overflow-wrap: anywhere; }
+        /* A file's name keeps its own direction (dir=auto) and starts where the page does. */
+        [dir="rtl"] .uploads .name { text-align: right; }
         .uploads .state { font-size: 13px; color: var(--muted); text-align: end; }
         .uploads .state.ok { color: var(--success); }
         .uploads .state.bad { color: var(--danger); }
@@ -39,11 +68,14 @@
     @include('partials.sha256')
     <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
         {!! file_get_contents(resource_path('js/size-core.cjs')) !!}
+        {!! file_get_contents(resource_path('js/request-files-core.cjs')) !!}
     </script>
     <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
         (() => {
             const root = document.getElementById('request');
             const cfg = JSON.parse(root.dataset.config);
+            const w = JSON.parse(root.dataset.words);
+            const rtl = document.dir === 'rtl';
             const list = document.getElementById('uploads');
             const drop = document.getElementById('drop');
             const pick = document.getElementById('pick');
@@ -54,6 +86,7 @@
             const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, '0')).join('');
             // As every app writes a size (resources/js/size-core.cjs): "2 GB", "20 MB".
             const mb = (bytes) => window.ElSizeCore.size(bytes);
+            const fill = (text, values) => window.ElRequestFilesCore.fill(text, values, rtl);
 
             async function hashFile(file) {
                 if (subtle() && file.size <= cfg.nativeHashMaxBytes) {
@@ -87,7 +120,7 @@
                         headers: { Accept: 'application/json', 'X-CSRF-TOKEN': cfg.csrf, 'X-Requested-With': 'XMLHttpRequest', ...headers },
                     });
                 } catch (e) {
-                    return { status: 0, json: { message: 'The connection was lost. Try again.' } };
+                    return { status: 0, json: { code: 'offline' } };
                 }
                 let json = {};
                 try { json = await response.json(); } catch (e) { json = {}; }
@@ -114,50 +147,52 @@
                 };
             }
 
+            const extensionOf = (file) => (file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '');
+            const isAudio = (file) => cfg.audio.includes(extensionOf(file)) || /^audio\//.test(file.type) || /^video\/(mp4|webm)$/.test(file.type);
+
             function problemOf(file) {
-                const extension = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
-                const audio = cfg.audio.includes(extension) || /^audio\//.test(file.type) || /^video\/(mp4|webm)$/.test(file.type);
-                const takenDocument = cfg.documents.includes(extension);
-                if (!audio && !takenDocument) return cfg.documents.length ? 'This type of file is not taken here.' : 'Only sound and video files are taken here.';
-                if (file.size === 0) return 'This file is empty.';
-                if (file.size > cfg.maxBytes) return 'Larger than ' + mb(cfg.maxBytes) + '.';
-                if (!audio && file.size > cfg.maxDocumentBytes) return 'Documents and images can be at most ' + mb(cfg.maxDocumentBytes) + '.';
+                const audio = isAudio(file);
+                const takenDocument = cfg.documents.includes(extensionOf(file));
+                if (!audio && !takenDocument) return cfg.documents.length ? w.notTaken : w.onlySound;
+                if (file.size === 0) return w.empty;
+                if (file.size > cfg.maxBytes) return fill(w.tooLarge, { size: mb(cfg.maxBytes) });
+                if (!audio && file.size > cfg.maxDocumentBytes) return fill(w.documentTooLarge, { size: mb(cfg.maxDocumentBytes) });
                 return '';
             }
 
             async function send(item) {
                 const { file, ui } = item;
-                ui.say('Preparing…');
+                ui.say(w.preparing);
                 const sha = await hashFile(file);
                 let res = await call(cfg.store, JSON.stringify({ name: file.name, size: file.size, sha256: sha, type: file.type }), { 'Content-Type': 'application/json' });
-                if (res.status !== 200 && res.status !== 201) throw new Error(refusal(res));
+                if (res.status !== 200 && res.status !== 201) throw refused(res, file);
                 const upload = res.json;
                 const base = cfg.store + '/' + upload.upload_id;
                 let missing = upload.missing_chunks;
                 for (let round = 0; ; round++) {
                     let sent = upload.total_chunks - missing.length;
                     for (const index of missing) {
-                        ui.say('Sending… ' + Math.round(sent / upload.total_chunks * 100) + '%');
+                        ui.say(fill(w.sending, { percent: Math.round(sent / upload.total_chunks * 100) + '%' }));
                         const bytes = await file.slice(index * upload.chunk_size, (index + 1) * upload.chunk_size).arrayBuffer();
                         res = await call(base + '/chunks/' + index, bytes, { 'Content-Type': 'application/octet-stream', 'Upload-Chunk-Sha256': await hashBytes(bytes) });
-                        if (res.status !== 200) throw new Error(refusal(res));
+                        if (res.status !== 200) throw refused(res, file);
                         sent++;
                         ui.progress(sent / upload.total_chunks);
                     }
-                    ui.say('Finishing…');
+                    ui.say(w.finishing);
                     res = await call(base + '/complete', null, {});
                     if (res.status === 200) return;
                     // Parts the server no longer has (its files moved to other storage) go once more.
-                    if (round >= 2 || res.status !== 422 || res.json.code !== 'upload_incomplete') throw new Error(refusal(res));
+                    if (round >= 2 || res.status !== 422 || res.json.code !== 'upload_incomplete') throw refused(res, file);
                     missing = res.json.missing_chunks;
                 }
             }
 
-            // The server's own trouble is no refusal of the file: what was sent waits, and choosing it again goes on from there.
-            // A full account (507 storage_full) is no trouble of the server: its own words say the link takes no more now.
-            function refusal(res) {
-                if (res.json && res.json.code === 'storage_full') return res.json.message || 'This link cannot take more files right now.';
-                return res.status >= 500 ? 'The server could not finish this file now. Choose it again in a while to go on.' : (res.json.message || 'The file was not taken.');
+            // A file the server refused or could not finish, said in the page's words. The server's own trouble is no refusal of
+            // the file: what was sent waits, and choosing it again goes on from there. A full account (507 storage_full) is no
+            // trouble of the server: the page says the link takes no more now.
+            function refused(res, file) {
+                return Object.assign(new Error(window.ElRequestFilesCore.refusal(res, w, { audio: isAudio(file), config: cfg, size: mb, rtl })), { said: true });
             }
 
             async function pump() {
@@ -168,10 +203,11 @@
                     try {
                         await send(item);
                         item.ui.done();
-                        item.ui.say('Sent', 'ok');
+                        item.ui.say(w.sent, 'ok');
                     } catch (e) {
                         item.ui.done();
-                        item.ui.say(e.message, 'bad');
+                        // Anything else (a file the browser can no longer read) gets the plain line, never the browser's words.
+                        item.ui.say(e && e.said ? e.message : w.failed, 'bad');
                     }
                 }
                 running = false;
@@ -186,7 +222,7 @@
                         ui.say(problem, 'bad');
                         continue;
                     }
-                    ui.say('Waiting…');
+                    ui.say(w.waiting);
                     queue.push({ file, ui });
                 }
                 pick.value = '';

@@ -22,7 +22,6 @@ use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\App;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -53,8 +52,6 @@ final class RequestLinkPageController extends Controller
             return $this->messagePage($request, $link, $token);
         }
         $project = $this->links->project($link);
-        // The files page has English words only, so it stays English (left to right) whatever the visitor reads.
-        App::setLocale('en');
 
         return response()->view('share.request', [
             'link' => $link,

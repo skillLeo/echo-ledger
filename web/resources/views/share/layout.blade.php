@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <meta name="referrer" content="no-referrer">
-    <title>@yield('title', 'Shared transcript') · @brand</title>
+    <title>@yield('title', __('Shared transcript')) · @brand</title>
     {{-- The preview a chat app shows for a shared link, as WhatsApp, Slack or iMessage fetch the page: the same for every
          /s/, /p/ and /r/ link and for every state of one, with no recording or project title, no name and no transcript.
-         No og:url either: the link's address holds its token. --}}
-    @php($previewTitle = 'Shared on '.\App\Support\Brand::name())
-    @php($previewText = 'Someone shared this link with you on '.\App\Support\Brand::name().'.')
+         No og:url either: the link's address holds its token. In the visitor's language, as the page is. --}}
+    @php($previewTitle = __('Shared on :app', ['app' => \App\Support\Brand::name()]))
+    @php($previewText = __('Someone shared this link with you on :app.', ['app' => \App\Support\Brand::name()]))
     <meta name="description" content="{{ $previewText }}">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="@brand">
@@ -74,9 +74,9 @@
     @yield('content')
     @isset($pageUrl)
         {{-- Opens the page in the desktop app when it is installed (the phone opens these links itself). --}}
-        <p class="open-app"><a href="echoledger://open?link={{ rawurlencode($pageUrl) }}">Open in @brand</a></p>
+        <p class="open-app"><a href="echoledger://open?link={{ rawurlencode($pageUrl) }}">{{ __('Open in :app', ['app' => \App\Support\Brand::name()]) }}</a></p>
     @endisset
-    <footer>@yield('footer', 'Shared with '.\App\Support\Brand::name().' · view only')</footer>
+    <footer>@yield('footer', __('Shared with :app · view only', ['app' => \App\Support\Brand::name()]))</footer>
 </main>
 </body>
 </html>

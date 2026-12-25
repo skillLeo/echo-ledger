@@ -114,7 +114,7 @@ function servedIn(object $test, string $language, ?string $path = null, int $sta
     return [$tag[1] ?? null, $tag[2] ?? null, $words, html_entity_decode(strip_tags($html))];
 }
 
-it('reads the message page in the visitor\'s language, the files page and English browsers as before', function () {
+it('reads the message page and the files page in the visitor\'s language, English browsers as before', function () {
     servedMessagesOn($this);
     [$lang, $dir, $words] = servedIn($this, 'ur-PK,ur;q=0.9');
     expect([$lang, $dir])->toBe(['ur', 'rtl'])->and($words['steps']['alreadySent'])->toBe('یہ پیغام پہلے ہی بھیجا جا چکا ہے۔')
@@ -122,9 +122,10 @@ it('reads the message page in the visitor\'s language, the files page and Englis
     [$lang, $dir, $words] = servedIn($this, 'en-GB,en;q=0.9');
     expect([$lang, $dir])->toBe(['en', 'ltr'])->and($words['steps']['alreadySent'])->toBe('This message was already sent.');
 
-    // The files page (the flag off) has English words only, so it stays English and left to right.
+    // The files page (the flag off) reads in the visitor's language too (tests/Feature/Site/PublicPagesLanguageTest.php).
     app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], []);
-    expect(array_slice(servedIn($this, 'ur'), 0, 2))->toBe(['en', 'ltr']);
+    expect(array_slice(servedIn($this, 'ur'), 0, 2))->toBe(['ur', 'rtl'])
+        ->and(array_slice(servedIn($this, 'en-GB,en;q=0.9'), 0, 2))->toBe(['en', 'ltr']);
 });
 
 it('says a link is gone in the visitor\'s language', function () {
