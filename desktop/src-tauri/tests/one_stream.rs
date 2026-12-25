@@ -1438,6 +1438,17 @@ fn a_token_refused_for_the_plan_names_the_plan_that_has_it_and_nothing_else_offe
     assert!(dictation.contains("if let Some(offer) = crate::stt::captions::PlanOffer::of(&e) {\n                crate::actions::see_plans(app, Some(offer.plan));"));
 }
 
+/// A call whose words are kept has its sound where the next stream takes it from. The capture's own way through a break
+/// would take the sound away from there, so it is only for every other call.
+#[test]
+fn a_break_leaves_the_sound_of_a_call_whose_words_are_kept_where_it_is() {
+    let shared = include_str!("../src/stt/shared.rs").replace("\r\n", "\n");
+    let body = shared.split("fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {").nth(2).expect("the app's own").split("\n    }\n").next().unwrap();
+    let of = |what: &str| body.find(what).unwrap_or_else(|| panic!("{what} is not in {body}"));
+    assert!(of("let kept = state.live.keep_sound(state.stream.call_wants());") < of("state.live.stop_through(end);"));
+    assert!(of("state.live.stop_through(end);") < of("if !kept {\n            state.capture.keep_live_sound();\n        }"));
+}
+
 #[test]
 fn the_next_recordings_live_assist_is_told_again_when_the_last_recording_ended_on_the_warning() {
     let app = Recorder::recording("rec-1");
