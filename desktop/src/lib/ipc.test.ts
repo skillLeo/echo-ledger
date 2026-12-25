@@ -55,6 +55,7 @@ describe("api wrappers", () => {
     ["madadWho", () => api.madadWho(), "madad_who", undefined],
     ["madadFiling", () => api.madadFiling("c_1"), "madad_filing", { call: "c_1" }],
     ["madadFileNow", () => api.madadFileNow("c_1", 7), "madad_file_now", { call: "c_1", ask: 7 }],
+    ["madadOpenRecording", () => api.madadOpenRecording("c_1"), "madad_open_recording", { call: "c_1" }],
     ["madadPeople", () => api.madadPeople(), "madad_people", undefined],
     ["madadPersonNew", () => api.madadPersonNew("Sara"), "madad_person_new", { name: "Sara" }],
     ["retryCaptions", () => api.retryCaptions(), "retry_captions", undefined],

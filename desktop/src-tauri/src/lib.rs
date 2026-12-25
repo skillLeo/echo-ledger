@@ -960,6 +960,7 @@ pub fn run() {
             madad::after::madad_who,
             madad::after::madad_people,
             madad::after::madad_person_new,
+            madad::after::madad_open_recording,
             madad::filing::madad_filing,
             madad::filing::madad_file_now,
             madad::madad_hears_older,

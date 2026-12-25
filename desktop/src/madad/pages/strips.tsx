@@ -24,8 +24,11 @@ const learnedText = (lang: WindowLang, assistant: string, data: AfterData) => {
   return left === 0 ? word("after.nothingToCheck", lang) : left === 1 ? word("after.learnedOne", lang, { assistant }) : word("X.learned", lang, { assistant, count: left });
 };
 
-/** After: what the strip's head says beside the assistant's name. */
-export const AfterStripHead = ({ lang, assistant, data }: { lang: WindowLang; assistant: string; data: AfterData }) => <span className="mdf-strip-note" role="status">{learnedText(lang, assistant, data)}</span>;
+/** After: what the strip's head says beside the assistant's name. In a low window the question after it is only heard: it would be cut in half. */
+export function AfterStripHead({ lang, assistant, data }: { lang: WindowLang; assistant: string; data: AfterData }) {
+  const [, says, asks] = /^(.*?[.۔]) (.*)$/su.exec(learnedText(lang, assistant, data)) ?? [, learnedText(lang, assistant, data)];
+  return <span className="mdf-strip-note" role="status">{says}{asks && <span className="mdp-asks"> {asks}</span>}</span>;
+}
 
 /** After: what was learned. In a low window the cards stand in the page; the side view has no head, so the question stands above them. */
 export function AfterStrip({ lang, as, assistant, data, onAnswer }: { as: FrameSize["strip"]; assistant: string; data: AfterData } & Omit<LearnedCardsProps, "learned">) {
