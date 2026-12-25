@@ -52,6 +52,7 @@ const AGAINST: [(&str, &str); 9] = [
     ("Lekin app bhi chahiye.", "ur-Latn"),
     ("Actually, not yet.", "en"),
 ];
+const BACK: (&str, &str) = ("Sorry, I take that back.", "en");
 const OTHER: [(&str, &str); 4] = [
     ("Hmm.", "en"),
     ("Can you hear me?", "en"),
@@ -86,6 +87,8 @@ struct Known {
     read_backs: Vec<u64>,
     /// The times of day at which our user said "They said yes" while that counts.
     by_hand: HashSet<String>,
+    /// The same, in the time of the call.
+    taps: Vec<u64>,
     /// The times of day at which our user tapped "I said it".
     said_it: HashSet<String>,
     /// Items that belong to a file that is not open any more.
@@ -145,6 +148,23 @@ fn check_tap(call: &Call, known: &Known, yes: &Line) -> Result<(), String> {
         Some(line) => Err(format!("our tap stands on {}", line.id)),
         None => Ok(()),
     }
+}
+
+/// Each "I take that back" takes back one yes before it. So behind a yes that stands there are never more of them than there
+/// are other yeses.
+fn check_back(call: &Call, known: &Known, yes: &Line) -> Result<(), String> {
+    let of_them = |line: &&Line| line.side == Side::Them && !line.echo && line.start_ms > yes.start_ms;
+    let behind: Vec<&Line> = call.lines.values().filter(of_them).collect();
+    for last in behind.iter().filter(|line| line.shown.text == BACK.0) {
+        let until = |ms: u64| ms > yes.start_ms && ms <= last.start_ms;
+        let backs = behind.iter().filter(|line| line.shown.text == BACK.0 && until(line.start_ms)).count();
+        let lines = behind.iter().filter(|line| is_in(&YES, line) && until(line.start_ms)).count();
+        let taps = known.taps.iter().filter(|ms| until(**ms)).count();
+        if backs > lines + taps {
+            return Err(format!("{} took the yes of {} back", last.id, yes.id));
+        }
+    }
+    Ok(())
 }
 
 /// A deal of this call: the value, our yes and their yes, each held against the words.
@@ -210,6 +230,7 @@ fn check_deal(call: &Call, known: &Known, deal: &Deal) -> Result<(), String> {
             return Err("their first answer was another one".to_string());
         }
     }
+    check_back(call, known, yes)?;
     let end = yes.end_ms.unwrap_or(yes.start_ms) + 4_000;
     let is_behind = |line: &&Line| {
         line.side == Side::Them && !line.echo && (yes.start_ms..=end).contains(&line.start_ms)
@@ -335,6 +356,7 @@ fn change(call: &mut Call, dice: &mut Dice) {
     }
     let old = call.lines[&ids[dice.below(ids.len() as u64) as usize]].clone();
     let (text, lang) = match dice.below(4) {
+        0 if dice.one_in(4) => BACK,
         0 => dice.pick(&AGAINST),
         1 => dice.pick(&VALUES),
         2 => dice.pick(&YES),
@@ -405,6 +427,7 @@ fn step(call: &mut Call, dice: &mut Dice, known: &mut Known) {
             AgreedState::WaitingThem | AgreedState::WaitingMe => {
                 call.ms += 1_000;
                 known.by_hand.insert(wall(call.ms));
+                known.taps.push(call.ms);
                 call.act(|deals, now| deals.they_said_yes(now));
             }
         }
@@ -417,7 +440,7 @@ fn step(call: &mut Call, dice: &mut Dice, known: &mut Known) {
             say(call, dice, side, text, false);
         }
         3..=4 => {
-            let text = dice.pick(&AGAINST);
+            let text = if dice.one_in(4) { BACK } else { dice.pick(&AGAINST) };
             say(call, dice, side, text, false);
         }
         5 => {
@@ -440,6 +463,7 @@ fn step(call: &mut Call, dice: &mut Dice, known: &mut Known) {
             call.ms += 700;
             if state == AgreedState::WaitingThem && !call.ear2() {
                 known.by_hand.insert(wall(call.ms));
+                known.taps.push(call.ms);
             }
             call.act(|deals, now| deals.they_said_yes(now));
         }

@@ -3,7 +3,7 @@
 //! No list can name everything that makes a yes none: "he agrees", "if it is good, then done", "yes, and the app is free".
 //! So nothing here looks for bad words. A line is covered by known forms from its first word to its last, or it is no yes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -164,6 +164,13 @@ pub fn load() {
     table("en");
 }
 
+/// "Thursday the 14th of January at three" has three parts.
+const PARTS: usize = 3;
+/// Nobody names more values in one yes. A line with more is none, and it is not read any further.
+const VALUES: usize = 32;
+/// So many ways to read the words up to one place are enough. One that is left out can only cost a yes.
+const WAYS: usize = 64;
+
 /// Where the words of a line name what was read back. Each place says for which points it may stand, one bit for each.
 #[derive(Default)]
 pub struct Spots {
@@ -176,25 +183,25 @@ pub struct Spots {
 }
 
 impl Spots {
-    /// "Thursday the 14th", "5,000 a month": the parts of one value that stand side by side are one place.
+    /// "Thursday the 14th", "5,000 a month": the parts of one value that stand side by side are one place, up to `PARTS` of them.
     fn join(&mut self, said: &Said, the: &[String]) {
         let is_the = |words: Range<usize>| {
             said.words
                 .get(words)
                 .is_some_and(|words| words.iter().all(|word| the.contains(&word.word)))
         };
-        let mut k = 0;
-        while k < self.values.len() {
-            let (at, points) = self.values[k].clone();
-            for n in 0..self.values.len() {
-                let (next, other) = self.values[n].clone();
-                let joined = (at.start..next.end, points & other);
-                let is_next = next.start >= at.end && is_the(at.end..next.start);
-                if is_next && joined.1 != 0 && !self.values.contains(&joined) {
-                    self.values.push(joined);
-                }
+        let single = self.values.clone();
+        let mut known: HashSet<_> = single.iter().cloned().collect();
+        let mut last = single.clone();
+        for _ in 1..PARTS {
+            let mut longer = Vec::new();
+            for (at, points) in &last {
+                let behind = single.iter().filter(|(next, _)| next.start >= at.end && is_the(at.end..next.start));
+                longer.extend(behind.map(|(next, other)| (at.start..next.end, points & other)));
             }
-            k += 1;
+            longer.retain(|joined| joined.1 != 0 && known.insert(joined.clone()));
+            self.values.extend(longer.iter().cloned());
+            last = longer;
         }
         for places in [&mut self.values, &mut self.topics] {
             for n in 0..places.len() {
@@ -284,6 +291,9 @@ impl Walk<'_> {
 
 impl Read {
     pub fn new(said: &Said, mut spots: Spots) -> Self {
+        if spots.values.len() > VALUES {
+            return Read::default();
+        }
         let table = table(said.lang);
         spots.join(said, &table.the);
         let count = said.words.len();
@@ -309,7 +319,7 @@ impl Read {
             is_begun |= walk.is_begun;
             for hit in walk.hits {
                 for way in from.iter().filter_map(|way| way.with(said, i, &hit)) {
-                    if !at[hit.to].contains(&way) {
+                    if at[hit.to].len() < WAYS && !at[hit.to].contains(&way) {
                         at[hit.to].push(way);
                     }
                 }

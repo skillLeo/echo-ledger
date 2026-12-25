@@ -84,17 +84,25 @@ impl Asked<'_> {
                 other.is_yes() == read.is_yes()
             }
         };
+        // "Sounds good to me" has no word that makes a fact, so the ears never compared one. Then both must have written a
+        // whole yes.
+        let both_wrote_it = line.ears >= 2 && other.is_some_and(|(_, text)| text.is_some());
         if !is_same || !read.is_yes() || !answers.iter().all(is_heard) {
             Verdict::Unclear
-        } else if answers.is_empty() {
+        } else if answers.is_empty() && !both_wrote_it {
             Verdict::NotCompared
         } else {
             Verdict::Yes
         }
     }
 
-    /// The line, word by word, with the places that name what was read back.
+    /// The line, word by word.
     fn read(&self, said: &Said) -> Read {
+        Read::new(said, self.spots(said))
+    }
+
+    /// The places that name what was read back.
+    fn spots(&self, said: &Said) -> Spots {
         let facts = read(said.text, Some(said.lang));
         let count = said.words.len();
         let mut spots = Spots {
@@ -122,7 +130,7 @@ impl Asked<'_> {
                 add(&mut spots.values, at);
             }
         }
-        Read::new(said, spots)
+        spots
     }
 
     /// What the same side says right behind its yes must add nothing: a thank you, the same value, "when can you start?".
@@ -160,10 +168,28 @@ impl Asked<'_> {
         }
     }
 
-    /// Our user asks something in this line. A "no" behind it answers him.
-    pub fn asks(line: &Line) -> bool {
+    /// The last thing that our user says in this line is a question about something else: "okay, do you need the hosting?" A
+    /// "no" behind it is his answer. In doubt it is about the deal: "do you want to confirm it?", "so we have a deal?"
+    pub fn asks_else(&self, line: &Line) -> bool {
         let said = Said::new(&line.shown.text, line.lang.as_deref());
-        is_marked(said.text) || said.asks(&(0..said.words.len()), &Known::new(&said, &[List::Yes, List::Filler]))
+        let Some(last) = said.sentences().pop() else {
+            return false;
+        };
+        let hits = said.hits(List::AsksElse);
+        let Some(asks) = hits.into_iter().find(|hit| last.words.start <= hit.start) else {
+            return false;
+        };
+        let mut of_deal = Known::new(&said, &[List::OfDeal]);
+        let spots = self.spots(&said);
+        of_deal.add(spots.topics.into_iter().chain(spots.values).map(|(at, _)| at));
+        // Any number may be another price.
+        let numbers = read(said.text, Some(said.lang));
+        of_deal.add(numbers.iter().filter(|fact| value::counts(&fact.kind)).map(|fact| said.words_at(chars(fact))));
+        let mut before = self.tags(&said);
+        before.add(said.hits(List::Asks));
+        // "Okay, do you need …?", but not "do you need more time, or is that okay?"
+        let okay = Known::new(&said, &[List::Yes, List::Tags]);
+        before.all(last.words.start..asks.start) && !of_deal.any(last.words.clone()) && !okay.any(asks.end..last.words.end)
     }
 
     /// "Okay, James?" after the reading still asks about the points. Anything else gets a yes of its own: "can you hear me?"

@@ -1,15 +1,27 @@
 //! The lines of the call as they stand now, in the order they were spoken.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use madad_record::record::{Fact, Line, Side, State};
+
+use crate::answer::{is_no, takes_all_back};
 
 /// A place in the call: when a line starts, and its id.
 pub type Place = (u64, String);
 
+/// A line of theirs that takes a yes back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Back {
+    /// "I take that back", at any time.
+    All,
+    /// A plain "no", which may also answer a question.
+    No,
+}
+
 #[derive(Default)]
 pub struct Lines {
     by_time: BTreeSet<Place>,
+    backs: BTreeMap<Place, Back>,
     by_id: HashMap<String, Line>,
     gone: HashSet<String>,
 }
@@ -29,6 +41,10 @@ impl Lines {
         let place = (line.start_ms, line.id.clone());
         self.by_id.insert(line.id.clone(), line.clone());
         self.by_time.insert(place.clone());
+        if line.side == Side::Them && is_spoken(line) {
+            let back = if takes_all_back(line) { Some(Back::All) } else { is_no(line).then_some(Back::No) };
+            self.backs.extend(back.map(|back| (place.clone(), back)));
+        }
         Some(place)
     }
 
@@ -41,6 +57,7 @@ impl Lines {
     fn take(&mut self, id: &str) -> Option<Place> {
         let place = (self.by_id.remove(id)?.start_ms, id.to_string());
         self.by_time.remove(&place);
+        self.backs.remove(&place);
         Some(place)
     }
 
@@ -53,6 +70,19 @@ impl Lines {
         self.by_time
             .range((start_ms, String::new())..)
             .filter_map(|(_, id)| self.get(id))
+    }
+
+    /// The lines behind this moment with which they take a yes back.
+    pub fn backs(&self, after_ms: u64) -> impl Iterator<Item = (&Place, Back)> {
+        let range = self.backs.range((after_ms.saturating_add(1), String::new())..);
+        range.map(|(place, back)| (place, *back))
+    }
+
+    /// The last line of anybody that starts from this moment on and before this place.
+    pub fn last_before(&self, from_ms: u64, place: &Place) -> Option<&Line> {
+        let from = (from_ms, String::new());
+        let range = (from <= *place).then(|| self.by_time.range(from..place.clone()));
+        range?.next_back().and_then(|(_, id)| self.get(id))
     }
 
     /// The last line of our user that starts in this part of the call.

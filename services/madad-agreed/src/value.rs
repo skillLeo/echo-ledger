@@ -118,10 +118,18 @@ pub fn is_exact(fact: &Fact, worth: &Worth, others: &[Fact]) -> bool {
                 .iter()
                 .any(|f| f.kind == "per" && of(f).as_ref() == Some(per))
     };
-    // "5,000 a month": the first thing behind the price says how often.
+    // "5,000 a month", "per month it is 5,000": the first thing behind the price or in front of it says how often. In front it
+    // may belong to the price that it touches: "500 a month, and the website is 5,000".
     let is_once = || {
-        let behind = others.iter().filter(|f| f.in_shown[0] >= fact.in_shown[1] && (counts(&f.kind) || f.kind == "per"));
-        fact.per.is_none() && behind.min_by_key(|f| f.in_shown[0]).is_none_or(|f| f.kind != "per")
+        let beside = || others.iter().filter(|f| counts(&f.kind) || f.kind == "per");
+        let behind = beside().filter(|f| f.in_shown[0] >= fact.in_shown[1]).min_by_key(|f| f.in_shown[0]);
+        let before = beside().filter(|f| f.in_shown[1] <= fact.in_shown[0]).max_by_key(|f| f.in_shown[1]);
+        let is_of_other = |per: &Fact| {
+            beside().any(|f| counts(&f.kind) && f.in_shown[1] <= per.in_shown[0] && per.in_shown[0] - f.in_shown[1] <= 1)
+        };
+        fact.per.is_none()
+            && behind.is_none_or(|f| f.kind != "per")
+            && before.is_none_or(|f| f.kind != "per" || is_of_other(f))
     };
     let per = worth.per.as_ref().map_or_else(is_once, has_per);
     let exact = !fact.soft && fact.range.is_none() && fact.two_meanings.is_empty();

@@ -1,11 +1,23 @@
 {
- "about": "What the panel of a running call reads otherwise than the finished calls: the words of the question with which our user ends his reading. Nobody else may be asked for in it. What counts as a yes is in yes.json; words.json itself stays a plain copy. not_in: folded like Arabic, these Urdu words are \"he\" and \"she\".",
+ "about": "What the panel of a running call reads otherwise than the finished calls: the words of the question with which our user ends his reading. Nobody else may be asked for in it. And the words that tell a question about something else (asks_else) from one about the deal (of_deal). What counts as a yes is in yes.json; words.json itself stays a plain copy. not_in: folded like Arabic, these Urdu words are \"he\" and \"she\".",
  "not_in": {"ar": ["ہو", "ہے"]},
  "add": {
   "thanks": {
    "ar": ["شكرا كثير", "شكرا كثيرا", "مشكور كثير"],
    "ur": ["آپ کا شکریہ", "شکریہ آپ کا"],
    "ur-Latn": ["aap ka shukriya", "shukriya aap ka"]
+  },
+  "asks_else": {
+   "en": ["anything else", "something else", "any question", "any questions", "any other question", "any other questions"],
+   "ar": ["أي شيء ثاني", "شيء ثاني", "أي سؤال", "عندكم", "تحتاجون"],
+   "ur": ["کچھ اور", "اور کچھ", "کوئی سوال", "کوئی اور سوال"],
+   "ur-Latn": ["kuch aur", "aur kuch", "koi sawal", "koi aur sawal"]
+  },
+  "of_deal": {
+   "en": ["confirm", "agree", "accept", "approve", "proceed", "continue", "go ahead", "still", "sure", "happy", "deal", "agreement", "offer", "price", "it", "that", "this", "change", "cancel", "stop", "doubts", "contract", "invoice", "sign", "start", "begin", "count on", "rely on", "back out", "take back", "time to think"],
+   "ar": ["نأكد", "تأكد", "تأكدون", "أكد", "نكمل", "تكمل", "نمشي", "توافق", "توافقون", "تقبل", "السعر", "الاتفاق", "العرض", "تغير", "تلغي", "نلغي", "متأكد", "متأكدين", "هذا", "هذي", "كذا", "عليه", "اعتراض", "لسه", "العقد", "الفاتورة", "نوقع", "نبدأ", "أبدأ", "أعتمد عليك"],
+   "ur": ["کنفرم", "راضی", "متفق", "قبول", "قیمت", "ڈیل", "سودا", "معاہدہ", "بدلنا", "بدلنی", "کینسل", "ختم", "یہ", "اس", "یقین", "ابھی بھی", "اعتراض", "سوچنے", "کنٹریکٹ", "سائن", "شروع", "بھروسہ"],
+   "ur-Latn": ["confirm", "raazi", "razi", "muttafiq", "qubool", "qeemat", "price", "deal", "sauda", "badalna", "cancel", "khatam", "ye", "yeh", "yaqeen", "abhi bhi", "aitraz", "sochne", "contract", "sign", "shuru", "bharosa"]
   },
   "asks_first": {
    "en": ["can it", "can that", "can this", "can the", "can my", "can our", "can all", "could it", "could that", "could this", "could the", "could my", "could our", "could all", "will that", "will this", "will the", "will my", "will our", "will all", "will i", "would that", "would this", "would the", "would my", "would our", "would all", "would we", "would i", "have we", "have i", "do the", "do my", "do our", "do all"]

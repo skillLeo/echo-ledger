@@ -28,6 +28,10 @@ pub enum List {
     Asks,
     /// A question only at the begin of a sentence: "can you".
     AsksFirst,
+    /// A question about something else than the deal: "do you need", "anything else".
+    AsksElse,
+    /// What makes it one about the deal all the same: "do you want to confirm it?"
+    OfDeal,
     Maybe,
     /// "About", "or so".
     Roughly,
@@ -44,13 +48,15 @@ pub enum List {
 }
 
 impl List {
-    pub const ALL: [List; 16] = [
+    pub const ALL: [List; 18] = [
         List::Yes,
         List::WithYes,
         List::Filler,
         List::Tags,
         List::Asks,
         List::AsksFirst,
+        List::AsksElse,
+        List::OfDeal,
         List::Maybe,
         List::Roughly,
         List::LimitBefore,
@@ -71,6 +77,8 @@ impl List {
             List::Tags => &["tags"],
             List::Asks => &["asks"],
             List::AsksFirst => &["asks_first"],
+            List::AsksElse => &["asks_else"],
+            List::OfDeal => &["of_deal"],
             List::Maybe => &["maybe"],
             List::Roughly => &["roughly"],
             List::LimitBefore => &["limit_before"],
@@ -391,6 +399,12 @@ impl Known {
         self.words
             .get(words)
             .is_some_and(|words| words.iter().all(|known| *known))
+    }
+
+    pub fn any(&self, words: Range<usize>) -> bool {
+        self.words
+            .get(words)
+            .is_some_and(|words| words.iter().any(|known| *known))
     }
 }
 

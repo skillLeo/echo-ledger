@@ -132,9 +132,11 @@ harmless together: "he agrees" is somebody else's yes, "if it is good, then done
 - The value said again with an okay is a yes. "Good", "perfect" and «چلیں» alone are none.
 - With several points a yes that names one must name all, each value with its own topic. One price of two points names neither.
 - **The next line is read the same way.** When the same person goes on within 4 seconds, only what adds nothing leaves the yes as it is: a thank you, the same value, "when can you start?", "send me the contract". Everything else opens it again.
-- Later, "I take that back" ends the agreement at any time, and a plain "no" within 30 seconds, unless it answers a question of our user.
+- Later, "I take that back" ends the agreement at any time, and a plain "no" within 30 seconds. The "no" is about something else only when our user has just asked about something else ("do you need the hosting?"). After "so we have a deal?",
+  after a question they have answered already, and in doubt, it ends the agreement.
+- One such line, later than those 4 seconds, takes back one yes. When it is heard again and says something else, the agreement stands again, unless our user has asked again since then.
 - When only his tap says that our user read the points aloud, no other number may stand between the press and their yes, also when it is heard late.
-- A value without "per month" is paid once. "5,000 a month" beside it is a new offer.
+- A value without "per month" is paid once. "5,000 a month" and "per month it is 5,000" are new offers.
 
 ## 10. Tests
 
