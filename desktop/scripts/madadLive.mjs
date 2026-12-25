@@ -110,20 +110,16 @@ async function strip(browser, engine) {
   for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
     const messages = await story(name);
     const begin = messages[0].at;
-    // A reader gets what there is, and then the next message at once: that one must not be the card's end.
-    const cards = messages.map(({ text }) => JSON.parse(text)).filter(({ type }) => type === "check.card").map(({ at_ms, data: { card } }) => {
-      const last = messages.findLastIndex(({ at }) => at <= at_ms + 1900);
-      const { type, data } = JSON.parse(messages[last + 1].text);
-      return [`check${card.check}`, (type === "check.gone" && data.card_id === card.id ? messages[last].at - 1 : at_ms + 1900) - begin];
-    });
+    // A reader gets what there is, and then the next message at once, and that can be the card's end: the call stands still after the card.
+    const cards = messages.map(({ text }) => JSON.parse(text)).filter(({ type }) => type === "check.card").map(({ at_ms, data: { card } }) => [`check${card.check}`, at_ms + 1900 - begin, messages.filter(({ at }) => at <= at_ms + 1900)]);
     const answered = messages.map(({ text }) => JSON.parse(text)).find(({ type, data }) => type === "say.text" && data.purpose === "answer");
     const moments = [["empty", 200_000], ...cards, ["answer", answered.at_ms + 400 - begin], ["everyline", 200_000]];
     for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 768, "dark"], [1280, 640, "dark"]]) {
       if (sizes.length > 0 && !sizes.includes(`${width}x${height}`)) continue;
       if ((theme === "light" && name !== "en") || (height === 640 && name === "ar")) continue;
-      for (const [moment, at] of moments) {
+      for (const [moment, at, said = messages] of moments) {
         if (looks.length > 0 && !looks.includes(moment)) continue;
-        const all = moment !== "everyline" ? messages : messages.map((one) => ({ ...one, text: one.text.replace('"level":"needed"', '"level":"every_line"') }));
+        const all = moment !== "everyline" ? said : messages.map((one) => ({ ...one, text: one.text.replace('"level":"needed"', '"level":"every_line"') }));
         const core = await pretendCore(all, { at, waits: true });
         const view = await open(browser, core.address, { width, height, theme, lang, platform });
         const picture = `strip-${name}-${moment}-${width}x${height}-${theme}-${engine}.png`;
@@ -134,8 +130,12 @@ async function strip(browser, engine) {
           await view.page.screenshot({ path: join(out, picture) });
           // Something of a card that stands lower than its place is cut off.
           const cut = await view.page.evaluate(() => [...document.querySelectorAll(".mds-place, .mdf-strip-head")].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => `${el.className} ${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight}`));
+          // "Nothing to fix" has a title too: the picture is only right with its own card in it.
+          const card = moment.startsWith("check") ? `check${(await view.state()).card?.check}` : moment;
+          if (card !== moment) cut.push(`${card} in its place`);
           found(engine, `picture ${picture}`, view.errors.length === 0 && cut.length === 0, [...view.errors, ...cut].join(" | "));
         } catch (e) {
+          await view.page.screenshot({ path: join(out, picture) }).catch(() => undefined);
           found(engine, `picture ${picture}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
         } finally {
           await view.page.close();

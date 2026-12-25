@@ -15,7 +15,7 @@ const SAYS: Record<LearnedAnswer["answer"], NonNullable<Learned["answer"]>> = { 
 const WHY: Record<string, NonNullable<Learned["failed"]>["why"]> = { fix_needs_value: "value", fix_needs_day: "day" };
 const codeOf = (error: unknown) => String((error as { code?: unknown } | null)?.code ?? "");
 /** In Trash, deleted, or not for this person: asking again brings nothing. */
-const isGone = (error: unknown) => [403, 404].includes(Number((error as { status?: unknown } | null)?.status)) || ["not_found", "forbidden"].includes(codeOf(error));
+const isGone = (error: unknown) => [403, 404].includes(Number((error as { status?: unknown } | null)?.status)) || ["not_found", "not_allowed", "forbidden"].includes(codeOf(error));
 
 /** The answers to what was learned, on the page after a call and to what waits on the page before the next one. `of`: the call or the file
  *  they belong to; for another one they start new. `again` asks for the page once more after each answer: the server reads the value of a
