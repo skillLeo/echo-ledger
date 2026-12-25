@@ -28,6 +28,7 @@ use App\Services\CredentialVault;
 use App\Services\Deletions\DeletedKinds;
 use App\Services\Documents\DocumentText;
 use App\Services\Madad\KeyFacts\NoteCheck;
+use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
@@ -193,7 +194,7 @@ final class ClientWorkspace
      * @param  Closure(): T  $call
      * @return T
      */
-    private function spend(array $payer, string $purpose, array $worst, Closure $call): array
+    public function spend(array $payer, string $purpose, array $worst, Closure $call): array
     {
         $row = DB::transaction(function () use ($payer, $purpose, $worst): UsageLedgerEntry {
             // One request of a workspace at a time is checked and booked.
@@ -627,7 +628,7 @@ final class ClientWorkspace
             return $brief;
         }
         $brief->fill([
-            'sections' => $notes === [] ? ClientBrief::clean($result['sections']) : self::signed(ClientBrief::clean($result['sections']), $notes),
+            'sections' => $notes === [] || ! NumberChecks::on() ? ClientBrief::clean($result['sections']) : self::signed(ClientBrief::clean($result['sections']), $notes),
             'status' => 'ready',
             'error' => null,
             'edited' => false,
@@ -1049,7 +1050,9 @@ final class ClientWorkspace
             $citations[json_encode([$entry['type'], $passage['id'], $where])] = $entry;
         }
 
-        return ['answer' => $this->withDoubts($result['answer'], $result['parts'] ?? [], $brief, $memory, $passages, $question, $language), 'citations' => array_values($citations)];
+        $answer = NumberChecks::on() ? $this->withDoubts($result['answer'], $result['parts'] ?? [], $brief, $memory, $passages, $question, $language) : $result['answer'];
+
+        return ['answer' => $answer, 'citations' => array_values($citations)];
     }
 
     /**

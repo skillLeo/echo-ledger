@@ -7,7 +7,7 @@ use desktop_lib::audio::health::{
     FAR_SIDE_SILENT_MS, FarSideMonitor, FarSidePayload, HEARD_LEVEL, consent_from, peak_level, rms, stereo_wav, summarize,
 };
 use desktop_lib::audio::notes::{DEFAULT_TAGS, MAX_MARKERS, MAX_PAUSES, RecordingNotes, clean, tag_presets};
-use desktop_lib::audio::platform::{InputDevice, MicBus, bus_of_instance_id, choose_mic, is_bluetooth_mic, mic_in_use, sort_devices};
+use desktop_lib::audio::platform::{InputDevice, MicBus, bus_of_instance_id, choose_mic, is_bluetooth_mic, is_telephone_sound, mic_in_use, sort_devices};
 use desktop_lib::detect::classify::SourceApp;
 use desktop_lib::detect::decide::{IgnoreReason, TreeAudio, Verdict, apply_app_switches, decide};
 use desktop_lib::detect::explain;
@@ -290,6 +290,17 @@ fn a_bluetooth_name_counts_whatever_the_bus_and_headset_only_when_the_system_doe
     }
     assert!(!is_bluetooth_mic(MicBus::Other, "Headset Microphone (Realtek(R) Audio)"), "a wired headset on the audio jack");
     assert!(is_bluetooth_mic(MicBus::Bluetooth, "Microphone"));
+}
+
+#[test]
+fn only_a_bluetooth_headset_in_the_telephone_profile_sends_telephone_sound() {
+    let mic = |bluetooth| InputDevice { bluetooth, ..device("a", "Jabra Evolve2 65", true) };
+    // The two rates of the hands-free profile; AirPods on a Mac and an LE Audio headset send more.
+    assert_eq!([8_000, 16_000, 24_000, 32_000, 48_000].map(|rate| is_telephone_sound(&mic(true), Some(rate))), [true, true, false, false, false]);
+    // A microphone on a cable that takes 16,000 a second takes them whole.
+    assert!([8_000, 16_000, 48_000].iter().all(|rate| !is_telephone_sound(&mic(false), Some(*rate))));
+    // Nobody knows: nothing is said.
+    assert!(!is_telephone_sound(&mic(true), None) && !is_telephone_sound(&mic(true), Some(0)));
 }
 
 #[test]

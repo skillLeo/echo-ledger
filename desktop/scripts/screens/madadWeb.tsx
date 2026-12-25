@@ -3,7 +3,8 @@
 //     a call of two hours made here; window.madadHand says "lost", "found", "over" and "refused" in the source's place
 //   madadWeb.html?board=state&source=…: no page, only what it would know: window.madadState()
 //   madadWeb.html?board=cards&lang=en|ar|ur&theme=dark|light&place=strip|side|row[&digits=local][&buttons=1]
-//     strip: each card in the strip's height, beside a sentence to say · side: one column, as high as it needs · row: one line
+//     strip: each card in the strip's height, beside a sentence to say, as small as it has to be there · side: one column, as high as
+//     it needs · row: one line, which is a button
 // The cards are the contract's own samples (docs/madad-samples), not from any call.
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -16,6 +17,8 @@ import type { WindowLang } from "../../src/madad/words";
 import { startCallPage } from "../../src/madad/web/start";
 import { follow } from "../../src/madad/web/follow";
 import { pretendCall, type CallListener, type CallSource } from "../../src/madad/web/source";
+import { Coming } from "../../src/madad/strip/Coming";
+import "../../src/madad/strip/strip.css";
 import "./madadWeb.css";
 
 const params = new URLSearchParams(location.search);
@@ -39,6 +42,7 @@ const late = cards.flatMap(([name, card]) => (name === "8-other-words-clock" && 
   ? [["8-other-words-clock-two-days", { ...card, vars: { ...card.vars, clock: { me: { ...card.vars.clock.me, date: "2026-12-26", time: "00:30" }, them: { ...card.vars.clock.them, date: "2026-12-25", time: "21:30" } } } } as AnyCard] as const] : []));
 const NAME = { en: "James", ar: "جيمس", ur: "جیمز" }[lang];
 const button = (text: string) => <button type="button" className="mdt-button">{text}</button>;
+const inPlace = (card: React.ReactNode) => (place === "strip" ? <Coming>{card}</Coming> : place === "row" ? <span className="mds-row" data-full><button type="button">{card}</button></span> : card);
 const actions = params.has("buttons") ? { end: button("Not important"), proof: () => button("Hear it"), choices: <span className="mdt-choices">{button("15%")}{button("50%")}</span> } : undefined;
 
 const here = document.getElementById("root")!;
@@ -99,8 +103,8 @@ if (board !== "cards") {
       <main className="mdw mdt" data-place={place} data-lang={lang}>
         {[...all, ...late].map(([name, card], i) => (
           <section key={name} className="mdt-strip" data-shot={name}>
-            <div className="mdt-card"><CheckCardView card={card} lang={lang} digits={digits} name={NAME} readings={["15%", "50%"]} spoken="en" row={place === "row"} actions={actions} /></div>
-            <div className="mdt-say"><SayCard say={says[i % says.length]} lang={lang} digits={digits} row={place === "row"} actions={actions && { end: button("Copy"), source: () => button("Open") }} /></div>
+            <div className="mdt-card">{inPlace(<CheckCardView card={card} lang={lang} digits={digits} name={NAME} readings={["15%", "50%"]} spoken="en" row={place === "row"} actions={actions} />)}</div>
+            <div className="mdt-say">{inPlace(<SayCard say={says[i % says.length]} lang={lang} digits={digits} row={place === "row"} actions={actions && { end: button("Copy"), source: () => button("Open") }} />)}</div>
           </section>
         ))}
       </main>

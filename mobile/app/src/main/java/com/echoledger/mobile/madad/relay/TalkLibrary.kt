@@ -26,7 +26,7 @@ internal object TalkLibrary {
     @JvmStatic
     external fun sound(handle: Long): Int
 
-    /** 0: nothing, 1: a text, 2: a text, after the sound from before it, 3: a part of the whole call, after everything else. */
+    /** 0: nothing, 1: a text, 2: a text, after the sound from before it, 3: another part of the whole call, after everything else. */
     @JvmStatic
     external fun next(handle: Long, steadyMs: Long): Int
 

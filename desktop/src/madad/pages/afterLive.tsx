@@ -39,8 +39,9 @@ export interface AfterNow {
   page: (as: FrameSize["strip"], send?: ReactNode) => ReactNode;
 }
 
-/** Around the window: the page of the call that is over. Null: none is over, or nothing is known of it yet. */
-export function AfterOf({ lang, assistant, call, them, over, privacy, children }: { lang: WindowLang; assistant: string; call: CallView; /** What the window calls the other side; empty when nobody knows. */ them: string; over: boolean; privacy: PrivacyKind; children: (after: AfterNow | null) => ReactNode }) {
+/** Around the window: the page of the call that is over. Null: none is over, or nothing is known of it yet. `openRecording`: null when there is
+ *  none to open. */
+export function AfterOf({ lang, assistant, call, them, over, privacy, children }: { lang: WindowLang; assistant: string; call: CallView; /** What the window calls the other side; empty when nobody knows. */ them: string; over: boolean; privacy: PrivacyKind; children: (after: AfterNow | null, openRecording: (() => void) | null) => ReactNode }) {
   const id = useLineStore().callId();
   const of = over && id ? id : null;
   const { data, gone, onAnswer, again } = useAfter(of, {
@@ -59,8 +60,10 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
   // Without a read back of this call it is only what was agreed before it, and the deal of one person is never on the page of another.
   const isTheirs = call.agreed?.file_id === undefined || call.agreed.file_id === call.state?.file_id;
   const card = useMemo(() => (call.agreed && call.agreed.state !== "none" && isTheirs && sides ? cardOf(call.agreed, sides.me.lang, sides.them.lang) : undefined), [call.agreed, isTheirs, sides]);
-  if (gone) return children({ head: null, strip: () => null, hasStrip: false, page: () => <AfterGone lang={lang} /> });
-  if (!data) return children(null);
+  if (gone) return children({ head: null, strip: () => null, hasStrip: false, page: () => <AfterGone lang={lang} /> }, null);
+  // Refused only while the app is locked, and then this page is covered as well.
+  const openRecording = of && !data?.keptNothing ? () => void api.madadOpenRecording(of).catch(() => undefined) : null;
+  if (!data) return children(null, openRecording);
   const shown: AfterData = { ...data, card: card ?? data.card };
   // A call that was only read, and a page with nothing to answer, need no strip.
   const hasStrip = !data.keptNothing && data.learned.length > 0;
@@ -73,5 +76,5 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
       <After lang={lang} assistant={assistant} data={shown} goal={privacy === "private" || !own ? own : word("side.privateOnly", lang)} onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null}
         send={send} learned={as === "row" ? { onAnswer } : null} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
     ),
-  });
+  }, openRecording);
 }

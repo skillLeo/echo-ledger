@@ -61,11 +61,12 @@ impl Talk {
         })
     }
 
-    /// 0: nothing, 1: a text, 2: a text, after the sound from before it, 3: a part of the whole call, after everything else.
+    /// 0: nothing, 1: a text, 2: a text, after the sound from before it, 3: another part of the whole call, after everything else.
     pub fn next(&mut self, steady_ms: u64) -> i32 {
         self.with(0, |way| match way.next(steady_ms) {
             Next::Nothing => 0,
-            Next::Text => 1,
+            // The first part takes its turn as a text does; the others wait until the line is empty.
+            Next::Text | Next::FirstPart => 1,
             Next::AfterSound => 2,
             Next::Part => 3,
         })
@@ -164,9 +165,9 @@ mod tests {
         assert_eq!((talk.next(now(120).steady_ms), talk.take().as_deref()), (1, Some(LIVE)));
     }
 
-    /// Somebody follows the call on a web page: the relay asks for all of it, and its parts go behind everything else.
+    /// Somebody follows the call on a web page: the relay asks for all of it, and its parts go behind the first one behind everything else.
     #[test]
-    fn the_whole_call_goes_to_who_asks_for_it_behind_everything_else() {
+    fn the_whole_call_goes_to_who_asks_for_it_and_holds_up_nothing() {
         let mut talk = talk();
         open(&mut talk);
         talk.whole("{\"part\":1}");
@@ -182,7 +183,7 @@ mod tests {
             }
         }
         let texts: Vec<_> = went.iter().map(|(kind, text)| (*kind, text.as_str())).collect();
-        assert_eq!(texts, [(1, r#"{"type":"line.final"}"#), (3, r#"{"part":1}"#), (3, r#"{"part":2}"#)]);
+        assert_eq!(texts, [(1, r#"{"part":1}"#), (1, r#"{"type":"line.final"}"#), (3, r#"{"part":2}"#)]);
         assert_eq!(talk.heard(r#"{"type":"viewers","call":"c_1","count":0}"#), "", "they left");
     }
 

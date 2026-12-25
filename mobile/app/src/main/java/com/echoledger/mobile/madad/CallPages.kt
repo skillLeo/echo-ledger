@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -104,8 +105,11 @@ private fun ReadyLine(row: ReadyRow) = Row(
 ) {
     val app = CallLook.colors.app
     Sign(row.icon, app.textSecondary)
-    Word(row.name, EchoTokens.Phone.callBody, app.textSecondary, Modifier.weight(1f))
-    Word(row.value, EchoTokens.Phone.callAction, app.textPrimary)
+    // With large letters there may be no room for both: then the value has a row of its own, and no word is cut.
+    FlowRow(Modifier.weight(1f), Arrangement.spacedBy(EchoTokens.Space.s12), itemVerticalAlignment = Alignment.CenterVertically) {
+        Word(row.name, EchoTokens.Phone.callBody, app.textSecondary, Modifier.weight(1f))
+        Word(row.value, EchoTokens.Phone.callAction, app.textPrimary)
+    }
     if (row.ready) Sign(EchoIcons.Check, app.success)
 }
 

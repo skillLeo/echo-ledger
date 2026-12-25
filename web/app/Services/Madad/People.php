@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\Callers\CallerMatcher;
 use App\Services\Madad\Pack\Known;
 use App\Services\SettingsRepository;
+use App\Support\PhoneNumber;
 use App\Support\UrduText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
@@ -120,17 +121,20 @@ final readonly class People
                 $names[self::name($name)][$file->id] = true;
             }
         }
-        foreach (ClientContact::query()->whereIn('client_id', $this->files()->select('id'))->get(['client_id', 'name', 'phone_digits', 'email']) as $contact) {
-            $numbers[self::ending($contact->phone_digits)][$contact->client_id] = true;
+        foreach (ClientContact::query()->whereIn('client_id', $this->files()->select('id'))->get(['client_id', 'name', 'phone', 'email']) as $contact) {
+            $number = PhoneNumber::read($contact->phone);
+            foreach ($number?->keys() ?? [] as $key) {
+                $numbers[$key][] = [$number, $contact->client_id];
+            }
             $names[self::name($contact->name)][$contact->client_id] = true;
             $names[mb_strtolower((string) $contact->email)][$contact->client_id] = true;
         }
-        unset($numbers[''], $names['']);
+        unset($names['']);
 
         $found = ['number' => [], 'name' => []];
         foreach ($calls as $call) {
             $seen = [(string) $call->caller_name, (string) $call->caller_number];
-            $byNumber = $numbers[self::ending(CallerMatcher::digits($call->caller_number))] ?? [];
+            $byNumber = self::withNumber($numbers, PhoneNumber::read($call->caller_number));
             $byName = $names[mb_strtolower(trim($seen[0]))] ?? $names[mb_strtolower(trim($seen[1]))] ?? $names[self::name($seen[0])] ?? [];
             if (count($byNumber) === 1) {
                 $found['number'][array_key_first($byNumber)][] = $call->id;
@@ -144,10 +148,25 @@ final readonly class People
         return $project === null ? null : ['project_id' => (string) $project, 'reason' => $reason, 'call_ids' => $found[$reason][$project]];
     }
 
-    /** The end of a number that is the same with the country's code and without it: a whole number has eight digits in the Gulf's small states, more elsewhere. */
-    private static function ending(?string $digits): string
+    /**
+     * The files that have this number. Two countries can share the end of one: +966 50 123 4567 and +971 50 123 4567 are two
+     * people, and "050 123 4567" can be either.
+     *
+     * @param  array<array-key, list<array{0: PhoneNumber, 1: string}>>  $numbers  of all contacts, by the keys they are found under
+     * @return array<string, true>
+     */
+    private static function withNumber(array $numbers, ?PhoneNumber $calling): array
     {
-        return substr((string) $digits, -8);
+        $files = [];
+        foreach ($calling?->keys() ?? [] as $key) {
+            foreach ($numbers[$key] ?? [] as [$number, $file]) {
+                if ($number->same($calling)) {
+                    $files[$file] = true;
+                }
+            }
+        }
+
+        return $files;
     }
 
     /** A name for comparing, the same one from an Arabic and from an Urdu keyboard (علي, علی). */
@@ -197,7 +216,7 @@ final readonly class People
     private function topics(Known $known): array
     {
         $open = $openIds = [];
-        foreach ((new OpenPoints($known->facts))->all(now($this->zone)->toDateString()) as $point) {
+        foreach ($known->points()->all(now($this->zone)->toDateString()) as $point) {
             $open[$point['fact']['topic_id'] ?? $point['fact']['id']][] = $known->open($point);
             $openIds[$point['fact']['id']] = true;
         }

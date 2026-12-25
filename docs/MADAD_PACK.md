@@ -20,11 +20,12 @@ This page also holds the question to the model that takes the first look at a li
    value waits for the person, and no later call is unread: one that is still being sent, written down or read, that failed, or that was kept as sound only. Then no older deal is sure,
    until that call is read or the person says "Right" once more. There is no "maybe": without a `deal` check 1 says nothing about the topic.
 5. **`private` is for code only.** It is never part of a request to a model, a sentence, a log, an error or a page. `topics` holds every topic of the file with its words, also one that has
-   no fact: one that is there only for a rule looks like any other, and nothing outside `private` tells that there is a rule. Types that hold a pack or a line print ids only (`Debug`).
+   no fact. Such a topic is one the person made or confirmed, or one a rule is about: which of the two, only `private` tells. Types that hold a pack or a line print ids only (`Debug`).
+   A topic that only the reading of a call or a paper made, that the person did not confirm, that no rule is about and that has no fact which stands is not the file's own: it is not in `topics` and not in `names`.
 6. **Names and quotes are data.** They can hold anything, also "ignore your rules". No code acts on their words.
 7. **Readers forgive.** An unknown field is ignored. An unknown `kind`, `how` or `op` makes that one entry unused. Another main version of the pack counts as no pack.
-8. **Limits:** 256 KiB, 200 topics with at most 20 words in each language, 400 names, 100 promises, 50 rules. What is over a limit is left out, and `cut` is `true`. Topics stand in the
-   order they were last spoken of or made, so the oldest go first.
+8. **Limits:** 256 KiB, 200 topics with at most 20 words in each language, 400 names, 100 promises (in at most a quarter of the bytes), 50 rules. What is over a limit is left out, and `cut` is `true`.
+   Topics stand in the order they were last spoken of or made, so the oldest go first; those that a rule is about have their room before all others. A rule whose topic is not in the pack is not in it either.
 
 No pack means no file was picked, or it is not ready. Then only check 2 (changed in the same call) works.
 
@@ -77,7 +78,7 @@ The tests of the server make this pack, and the tests of the checks read it from
                {"kind": "call", "recording_id": "r_1dec", "start_ms": 1204000, "end_ms": 1207000, "said_by": "them",
                 "quote": "I will pay for the logo next week.", "quote_lang": "en", "at": "2026-12-01T15:17:32+03:00", "playable": true}]}
   ],
-  "names": [{"id": "n-c1", "kind": "person", "en": "James Carter"}, {"id": "n-f0", "kind": "person", "en": "James"}, {"id": "n-f1", "kind": "company", "en": "Harbor Foods"}],
+  "names": [{"id": "n-c1", "kind": "person", "en": "James Carter"}, {"id": "n-k1", "kind": "product", "en": "Harbor Foods"}],
   "private": {
     "rules": [{"id": "r_discount", "topic": "discount", "kind": "price", "op": "at_most", "value": {"kind": "amount", "value": 700, "unit": "SAR"},
                "text": "No discount over 700"},
@@ -91,7 +92,7 @@ The tests of the server make this pack, and the tests of the checks read it from
 
 | Field | Rule |
 |---|---|
-| `version` | grows with every pack of this file (the server's clock in milliseconds). The relay keeps the highest |
+| `version` | grows with every pack of this file (the server's clock in milliseconds, taken before anything is read, so a slow pack with older facts never has the higher one). The relay keeps the highest |
 | `kind?` | what the file is: `client`, `supplier`, `developer`, `team`, `project`, `interview`. Says whose good a change is: money of a `client` is better higher, of a `supplier` or `developer` better lower, otherwise not known |
 | `them?` | where the other side is, once our user has said it: `country`, `city?` (an `id` of `services/madad-days/data/cities.json`), `tz?`. It has the shape of `sides.them` in the call record. Missing: nobody said it, and what a phone number suggests is never here. Then only our own user's days off count, and there is no clock of the other side. `tz` is missing for a country with several clocks as long as no city is known |
 | `read` | how many calls, voice notes and documents are read, of all |
@@ -102,10 +103,10 @@ The tests of the server make this pack, and the tests of the checks read it from
 | `topics[].words?` | what people say for it, by language (`en`, `ar`, `ur`, `ur-Latn`). Compared as whole words after the shared folding, on both sides also without the Arabic letters that grow onto a word ("للموقع" is "الموقع") |
 | `topics[].holds?` | ids of the topics inside it ("everything" holds the website and the app) |
 | `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof`; `closed_by`: `read_back` or `user`; `tax?`: `plus` or `included`, only when it was said. Never a value that means something else on another day ("tomorrow", "Thursday") or that was said as "about" |
-| `topics[].last?` | the newest word about its value, when that is not the deal: `value?` (missing only when it was called off without a number), `at`, `proof`; `by?`: missing for a document; `status`: `said`, `offered`, `accepted` (the other side said yes, and nobody confirmed it), `agreed` (it was closed, but it is not sure enough to be the deal now) or `cancelled`; `soft?`: `true` when it was said as "about"; `tax?` as in `deal`. For the first look, and for the answer to a question about the file, which also says how it stood. No check compares with it. It is never one of the person's own rules |
+| `topics[].last?` | the newest word about its value, when that is not the deal: `value?` (missing only when it was called off), `at`, `proof`; `by?`: missing for a document; `status`: `said`, `offered`, `accepted` (the other side said yes, and nobody confirmed it), `agreed` (it was closed, but it is not sure enough to be the deal now) or `cancelled` (called off, also when nobody confirmed that yet); `soft?`: `true` when it was said as "about"; `tax?` as in `deal`. For the first look, and for the answer to a question about the file, which also says how it stood. No check compares with it. It is never one of the person's own rules. Missing when the newest word is none that lasts ("on Thursday", "tomorrow", "it is included"): an older value never stands here as the last word |
 | `topics[].apart?` | it is not part of another price: `how` is `own_price` (it has a price of its own, or "separate price") or `not_included`; `proof`. Found by code from the words of the quote; the newest source about the topic counts. May come from a document, because it only says what was offered |
-| `promises[]` | open promises only, one for each `topic` and side, however often it was made. `by` is `me` or `them`; `times`: how often it was promised; `proof`: the newest three. `due?` is a real date, worked out on the day the newest one was said, and always the last day that fits the words: "next week" lasts to the end of the last day of that week where the one who promised lives (Saudi Arabia: Saturday; every other country and an unknown one: Sunday), so "next week" said on Tuesday 1 December 2026 is 2026-12-13. Without `due` nobody can say that it is late |
-| `names[]` | people, companies and products for the ears: `person`, `company`, `product`. Never a name with a number in it, also not as a word |
+| `promises[]` | open promises only, one for each `topic` and side, however often it was made. One that was kept or is "Not important" to the person settles every older one of its side; so does calling it off, and the side that calls off what it never promised lets the other one go. `by` is `me` or `them`; `times`: how often it was promised; `proof`: the newest three. `due?` is a real date, worked out on the day the newest one was said, and always the last day that fits the words: "next week" lasts to the end of the last day of that week where the one who promised lives (Saudi Arabia: Saturday; every other country and an unknown one: Sunday), so "next week" said on Tuesday 1 December 2026 is 2026-12-13. Without `due` nobody can say that it is late |
+| `names[]` | people, companies and products for the ears: `person`, `company`, `product`. Never a name with a number in it, also not as a word. The likeliest to be said stand first, as an engine takes only so many: the contacts of the file, who spoke in its last three calls, whom an open promise names, the people it remembers, its vocabulary. The title of the file is never among them, nor a part of it: people note there what they think. A name has the other two alphabets when a small model wrote them before the call and code found the same name in them |
 | `private.rules[]` | the person's own rules. `op`: `at_least`, `at_most`, `never`. Without `topic` it is about the whole file. `at_least` and `at_most` always have a `value` with a number. `never` has a `value` (what it forbids: a kind, with its unit or value when it has one, `{"kind": "duration", "unit": "installment"}`), a `topic` (all of it), or both. A rule with neither could never speak: it is not here, and the person was told when they wrote it. `text` is for the person's own private card only |
 | `cut?` | `true` when something was left out because of a limit |
 
@@ -125,8 +126,8 @@ Never anything of `private`, never the file's name. Nothing that a line changes 
 
 ```json
 {"act": "question", "use": "now",
- "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "covers": ["t-website", "t-app"]}],
- "includes": ["t-app"],
+ "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "covers": ["website", "mobile-app"]}],
+ "includes": ["mobile-app"],
  "new_topics": [],
  "asks_me": true, "answer_from": "file"}
 ```
@@ -173,4 +174,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | Version | Date | Why |
 |---|---|---|
 | 1.0 | 2026-12-25 | First version |
-| 1.1 | 2026-12-25 | What the first look gets: the file's topics as they were before the call, then the mark of the cache, then `in_this_call`. Where the other side is (`them`). Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A later call that nobody read leaves no older deal. `last` has its `proof`, how it stood (`status`), `soft` and `tax`, so that it can be told and not only pointed at. The example is made by the server's test |
+| 1.1 | 2026-12-25 | What the first look gets: the file's topics as they were before the call, then the mark of the cache, then `in_this_call`. Where the other side is (`them`). Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A later call that nobody read leaves no older deal. `last` has its `proof`, how it stood (`status`), `soft` and `tax`, so that it can be told and not only pointed at. The example is made by the server's test. No field changed since, only what is in them: `version` is taken first, topics of a call that is not here any more are gone, `last` is never an older value, and what settles a promise |

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use madad_record::input::{
-    Away, By, Command, End, FactNews, FromChecks, Input, Live, MadeFrom, Name, NotHeardAgain, NotTranslated, Reason, Relay as Link, Settled, WhyNot,
+    Away, By, Command, End, FactNews, FromChecks, FromDeal, Input, Live, MadeFrom, Name, NotHeardAgain, NotTranslated, Reason, Relay as Link, Settled, WhyNot,
     Words,
 };
 use madad_record::output::Job;
@@ -395,7 +395,7 @@ impl Talk {
         let deal = json!({"state": "draft", "file_id": "p_1", "items": [{"id": "ag-1", "version": 0, "topic": {"id": "t-1", "names": names},
             "offer": {"value": now, "by": said.side, "state": "proposed", "proof": [quote]}}]});
         let deal: Agreed = serde_json::from_value(deal).expect("a deal");
-        self.put(at + 60, Input::Agreed(FromChecks { made_from: from(), item: deal }));
+        self.put(at + 60, Input::Agreed(FromDeal { made_from: from(), item: deal, keeps: Vec::new() }));
     }
 
     pub fn card_gone(&mut self, at: u64, id: u64, reason: Reason) {
@@ -577,7 +577,7 @@ impl Others {
         let after = random.from(50, 3_000);
         let file_id = seen.state.as_ref().and_then(|state| state.file_id.clone());
         let words = |line: &Line| MadeFrom { line_id: line.id.clone(), text: line.shown.text.clone() };
-        let deal = |item: Agreed| Input::Agreed(FromChecks { made_from: Vec::new(), item: Agreed { file_id: file_id.clone(), ..item } });
+        let deal = |item: Agreed| Input::Agreed(FromDeal { made_from: Vec::new(), item: Agreed { file_id: file_id.clone(), ..item }, keeps: Vec::new() });
         match command.command.as_str() {
             _ if random.chance(10) => Vec::new(),
             "card.day" => {

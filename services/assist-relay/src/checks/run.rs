@@ -72,6 +72,8 @@ impl Kit {
 
     /// The same with the model at another address.
     pub fn at(base: &str, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
+        // Otherwise the first line of the first call waits for the lists of words.
+        madad_checks::ready();
         let key = Arc::new(Shared::new(None));
         Kit { look: FirstLook::new(base, key.clone(), config, costs), key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
     }
@@ -712,7 +714,7 @@ mod tests {
                           "asks": {"sentence": {"models": [MODEL], "timeout_ms": 1_500, "most_asks": most_asks, "most_cents": most_cents}}});
         kit.take_rows(&serde_json::from_value(rows).expect("rows"));
         let (books, now) = (kit.look.books(), Instant::now());
-        let most = Usage { input_tokens: 10_000, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: 0 };
+        let most = Usage { input_tokens: 10_000, ..Usage::default() };
         let mut checks = CallChecks::new(kit, whose(), Money::of(50), Kinds::default());
         assert_eq!(checks.sentences_changed(), Some(false), "no ticket allows it yet");
         checks.allow_sentences(true);

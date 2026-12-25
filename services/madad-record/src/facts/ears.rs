@@ -1,7 +1,7 @@
 //! Everything this crate asks the shared comparison (`madad_core::compare` and `settle`), and nothing else does: when the
 //! comparison moves or grows, only this file changes.
 
-use madad_core::compare::{Doubt, sounds_like_another, translation};
+use madad_core::compare::{Doubt, limit_without_its_not, sounds_like_another, translation};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{self, Fact as Core};
 use madad_core::names::NameList;
@@ -102,14 +102,18 @@ pub(super) fn nobody_says(one: &Core, two: &Core) -> bool {
     one.odd || two.odd || (one.with_one.is_some() && two.with_one.is_some())
 }
 
-/// "At least 5,000" that the translation turns into "at most": the place of these words in the line and in the translation.
+/// "At least 5,000" that the translation turns into "at most", or "not more than" into "more than": the place of these words in the
+/// line and in the translation. The second is a lost "not", and the crate that looks at those takes "not more than" for "at most".
 pub(super) fn turned_limits(line: &Text, other: &Text) -> Vec<((usize, usize), (usize, usize))> {
     if !has_lists(line.lang) || !has_lists(other.lang) {
         return Vec::new();
     }
     let doubts = translation(line.raw, other.raw, line.lang, other.lang);
     let both = doubts.iter().filter(|d| d.kind == "word").filter_map(differs);
-    both.filter_map(|d| Some((d.first?.at, d.second?.at))).collect()
+    let turned = both.filter_map(|d| Some((d.first?.at, d.second?.at)));
+    let has_lost = doubts.iter().any(|d| d.kind == "not");
+    let lost = has_lost.then(|| limit_without_its_not(line.raw, other.raw, line.lang, other.lang)).flatten();
+    turned.chain(lost.and_then(|(one, two)| Some((said(&one)?.at, said(&two)?.at)))).collect()
 }
 
 /// کل is yesterday and tomorrow, and پرسوں is two days from today on either side. The verb of the line often tells which one.

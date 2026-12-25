@@ -15,6 +15,7 @@ use App\Models\Workspace;
 use App\Services\Accounts\AccountEraser;
 use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
+use App\Services\LibraryOrganiser;
 use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallTicket;
 use App\Services\SettingsRepository;
@@ -193,10 +194,48 @@ describe('what a ticket says', function (): void {
             ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
             ->and($file())->toBe(['file_id' => $first->id, 'file_v' => 1])
             ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
-            ->and($file(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
-            ->and($file(['file_id' => null]))->toBe([])
-            ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+            ->and($file(['file_id' => $second->id, 'file_v' => 1]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($file(['file_id' => null, 'file_v' => 2]))->toBe([])
+            ->and($file(['file_id' => $first->id, 'file_v' => 3]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
     });
+
+    it('takes each pick of the app in turn, which sends no number', function (): void {
+        $call = runningCall($this->device);
+        $says = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        [$first, $second] = [Fx::client($this->device->user, 'First'), Fx::client($this->device->user, 'Second')];
+
+        // The bodies of the computer's asked() (desktop/src-tauri/src/hearing/app.rs): a person, nobody, as before.
+        expect($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
+            ->and($says(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says([]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says(['file_id' => null]))->toBe([])
+            ->and($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+    });
+
+    it('leaves a move on the website alone when the app asks with what it knew before', function (bool $toInbox): void {
+        $call = runningCall($this->device);
+        [$first, $second, $third] = array_map(fn (string $name) => Fx::client($this->device->user, $name), ['First', 'Second', 'Third']);
+        $file = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        $row = fn (): array => MadadCall::acrossPeople()->sole()->only(['client_id', 'file_version']);
+        $file(['file_id' => $first->id, 'file_v' => 0]);
+        $call->fresh()->update(['client_id' => $first->id]);
+        app(LibraryOrganiser::class)->update($call->fresh(), ['client_id' => $toInbox ? null : $second->id]);
+        $moved = ['client_id' => $toInbox ? null : $second->id, 'file_version' => 2];
+        expect($row())->toBe($moved);
+
+        // The app still has the first one: with its number, and with one that never was.
+        $says = $toInbox ? [] : ['file_id' => $second->id, 'file_v' => 2];
+        foreach ([1, 3] as $knew) {
+            expect($file(['file_id' => $first->id, 'file_v' => $knew]))->toBe($says)->and($row())->toBe($moved);
+        }
+        expect($file(['file_id' => null, 'file_v' => 1]))->toBe($says)->and($row())->toBe($moved);
+
+        // Who has seen the move may pick again.
+        expect($file(['file_id' => $third->id, 'file_v' => 2]))->toBe(['file_id' => $third->id, 'file_v' => 3]);
+        foreach ([-1, '2', 1.5] as $wrong) {
+            askTicket($this->device, $call, ['file_id' => $first->id, 'file_v' => $wrong])->assertUnprocessable();
+        }
+    })->with(['to another project' => false, 'back to the Inbox' => true]);
 
     it('does not find a file of somebody else, and gives no ticket and changes no choice', function (): void {
         $call = runningCall($this->device);

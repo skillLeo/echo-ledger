@@ -19,6 +19,10 @@ class ReadOnlyTest {
         return next.now
     }
 
+    /** The app looks for a call again and again: whether there is one, and when. Nothing has to be done. */
+    private fun ReadOnly.looks(vararg seen: Pair<Boolean, Long>): ReadOnly =
+        seen.fold(this) { it, (any, nowMs) -> it.does(emptyList()) { callsSeen(any, nowMs) } }
+
     /** Reading, with the call "c1". */
     private fun reading(): ReadOnly = ReadOnly()
         .does(listOf(Step.AskForYes(1))) { choose(Running()) }
@@ -46,6 +50,29 @@ class ReadOnlyTest {
             .does(listOf(Step.CloseSound(1), Step.HoldCaptions(1))) { pause() }
             // The sound is closed already.
             .does(listOf(Step.CloseCaptions(1), Step.ForgetWords, Step.EndCall("c1"))) { end() }
+    }
+
+    @Test
+    fun `a pause pressed while it comes back is kept`() {
+        val back = reading().pause().now.does(listOf(Step.OpenCaptions(1, "c1"))) { goOn() }
+        // While the captions open: the sound does not open at all.
+        val early = back.does(emptyList()) { pause() }
+        assertTrue(early.pausing)
+        assertEquals(State.PAUSED to false, early.does(listOf(Step.HoldCaptions(1))) { captionsOpen(1) }.let { it.state to it.pausing })
+        // Pressed again: it goes on.
+        early.does(emptyList()) { goOn() }.does(listOf(Step.OpenSound(1))) { captionsOpen(1) }
+        // While the sound opens: the captions hear nothing from now on, and it closes as soon as it is there.
+        val late = back.captionsOpen(1).now.does(listOf(Step.HoldCaptions(1))) { pause() }.does(emptyList()) { pause() }
+        assertEquals(State.PAUSED to false, late.does(listOf(Step.CloseSound(1))) { soundOpen(1) }.let { it.state to it.pausing })
+        assertFalse("the end forgets it", late.end().now.pausing)
+    }
+
+    @Test
+    fun `a call of which only I am heard ends, and says why`() {
+        val steps = listOf(Step.CloseSound(1), Step.CloseCaptions(1), Step.ForgetWords, Step.EndCall("c1"), Step.Say(Why.ONE_SIDE))
+        assertFalse(reading().does(steps) { oneSideOnly(1) }.isOn)
+        reading().does(emptyList()) { oneSideOnly(2) }
+        reading().pause().now.does(emptyList()) { oneSideOnly(1) }
     }
 
     @Test
@@ -88,15 +115,55 @@ class ReadOnlyTest {
         var it = reading().end().now
         assertEquals(Record.STAY_QUIET, it.record(byItself = true).second)
         // The call app lets the microphone go for a moment, and takes it again.
-        it = it.callsSeen(false, 1_000).callsSeen(false, 1_000 + over - 1).callsSeen(true, 1_000 + over).callsSeen(false, 90_000)
+        it = it.looks(false to 1_000, false to 1_000 + over - 1, true to 1_000 + over, false to 90_000)
         assertEquals(Record.STAY_QUIET, it.record(byItself = true).second)
-        assertEquals("that call is over", Record.GO, it.callsSeen(false, 90_000 + over).record(byItself = true).second)
+        assertEquals("that call is over", Record.GO, it.looks(false to 90_000 + over).record(byItself = true).second)
         // A person who records the rest wants it: also what starts by itself later.
         val (pressed, answer) = reading().end().now.record(byItself = false)
         assertEquals(Record.GO to Record.GO, answer to pressed.record(byItself = true).second)
-        val stopped = reading().stopAndRecord()
+        // "Stop reading and record?": everybody is asked first, so what starts by itself waits for the person too.
+        val stopped = reading().end()
         assertEquals(Step.EndCall("c1"), stopped.steps.last())
-        assertEquals(Record.GO, stopped.now.record(byItself = true).second)
+        assertEquals(Record.STAY_QUIET, stopped.now.record(byItself = true).second)
+        assertEquals(Record.GO to false, stopped.now.record(byItself = false).let { (now, record) -> record to now.quiet })
+    }
+
+    @Test
+    fun `a no ends it wherever it is, and before the yes the question stays`() {
+        val waiting = ReadOnly().choose(Running()).now
+        waiting.does(emptyList()) { no() }.does(listOf(Step.OpenCall(1))) { yes(1) }
+        // The server opens the call after the no: it goes again, and nothing opens.
+        val asked = waiting.yes(1).now
+        val late = asked.does(emptyList()) { no() }
+        assertFalse(late.isOn)
+        late.does(listOf(Step.NoteCall("c1"), Step.EndCall("c1"))) { callOpened(1, "c1", keepsNothing = true) }
+        val captions = asked.callOpened(1, "c1", keepsNothing = true).now
+        for (it in listOf(captions, captions.captionsOpen(1).now, reading(), reading().pause().now)) {
+            assertEquals("${it.state}", it.end(), it.no())
+            val over = it.no().now
+            assertEquals("${it.state}", State.OFF to Record.STAY_QUIET, over.state to over.record(byItself = true).second)
+            over.does(emptyList()) { captionsOpen(1) }.does(listOf(Step.CloseSound(1))) { soundOpen(1) }
+        }
+        ReadOnly().does(emptyList()) { no() }
+    }
+
+    @Test
+    fun `a yes is for one call and ends with it`() {
+        val over = ReadOnly.OVER_AFTER_MS
+        val captions = ReadOnly().choose(Running()).now.yes(1).now.callOpened(1, "c1", keepsNothing = true).now
+        for (it in listOf(captions, captions.captionsOpen(1).now, reading(), reading().pause().now)) {
+            // The microphone is free for a moment only: the same call.
+            val free = it.looks(true to 0, false to 1_000, true to 1_000 + over, false to 90_000, false to 90_000 + over - 1)
+            assertEquals("${it.state}", it.state, free.state)
+            val ended = free.callsSeen(false, 90_000 + over)
+            assertEquals("${it.state}", it.end().steps, ended.steps)
+            assertEquals("the next call: as always", Record.GO to false, ended.now.record(byItself = true).second to ended.now.quiet)
+        }
+        // A call the phone never saw: only the person ends it.
+        assertEquals(State.READING, reading().looks(false to 0, false to 10 * over).state)
+        // The next start has a call of its own.
+        val next = reading().looks(true to 0).end().now.choose(Running()).now.yes(2).now
+        assertTrue(next.looks(false to 0, false to 10 * over).isOn)
     }
 
     @Test
@@ -108,14 +175,13 @@ class ReadOnlyTest {
             assertFalse("nothing is read after a start", next.isOn)
             assertEquals("${it.state}", next to Record.STAY_QUIET, next.record(byItself = true))
             assertEquals("a person can", Record.GO, next.record(byItself = false).second)
-            val later = next.callsSeen(true, 0).callsSeen(false, 5_000)
-            assertEquals("the call goes on", Record.STAY_QUIET, later.callsSeen(false, 5_000 + over - 1).record(byItself = true).second)
-            val free = later.callsSeen(false, 5_000 + over)
+            val later = next.looks(true to 0, false to 5_000)
+            assertEquals("the call goes on", Record.STAY_QUIET, later.looks(false to 5_000 + over - 1).record(byItself = true).second)
+            val free = later.looks(false to 5_000 + over)
             assertEquals("the next call: as always", Record.GO to false, free.record(byItself = true).second to free.quiet)
         }
         assertFalse(ReadOnly().quiet)
         assertEquals(ReadOnly(), ReadOnly.started(quiet = false))
-        assertFalse("the person chose to record", reading().stopAndRecord().now.quiet)
     }
 
     private enum class Wait { CALL, CAPTIONS, SOUND, END }
@@ -131,6 +197,8 @@ class ReadOnlyTest {
         val sound: Set<Long> = emptySet(),
         val captions: Set<Long> = emptySet(),
         val held: Boolean = false,
+        /** The person's last press was a pause. */
+        val paused: Boolean = false,
         val words: Boolean = false,
         /** The calls open on the server (each named by its start), those that keep nothing, and those written down. */
         val server: Set<Long> = emptySet(),
@@ -169,18 +237,24 @@ class ReadOnlyTest {
                 }
             }
             // The captions hear only while they are not held, and only what the sound gives them.
-            return if (!w.held && w.captions.any { it in w.sound }) w.copy(words = true) else w
+            val hears = !w.held && w.captions.any { it in w.sound }
+            assertFalse("heard after a pause was pressed", hears && w.paused)
+            return if (hears) w.copy(words = true) else w
         }
 
         /** Every world that can come next, and what happened. */
         fun next(): List<Pair<String, World>> = buildList {
-            if (it.run < 2) add("choose" to after(it.choose(Running())))
+            if (it.run < 2) add("choose" to copy(paused = paused && it.isOn).after(it.choose(Running())))
             val agreed = if (it.state == State.WAITING_FOR_YES) copy(yes = yes + it.run) else this@World
             add("yes" to agreed.after(it.yes(it.run)))
-            add("pause" to after(it.pause()))
-            add("go on" to after(it.goOn()))
+            val pauses = it.state in listOf(State.OPENING_CAPTIONS, State.OPENING_SOUND, State.READING, State.PAUSED)
+            add("pause" to copy(paused = pauses).after(it.pause()))
+            val goesOn = it.state == State.PAUSED || it.state == State.OPENING_CAPTIONS
+            add("go on" to copy(paused = paused && !goesOn).after(it.goOn()))
             add("end" to after(it.end()))
-            add("record instead" to after(it.stopAndRecord()))
+            add("somebody says no" to after(it.no()))
+            add("the call is seen" to after(it.callsSeen(true, 0)))
+            add("the call is over" to after(it.callsSeen(false, 0).now.callsSeen(false, ReadOnly.OVER_AFTER_MS)))
             for (run in 1..it.run) add("the captions of $run are gone" to copy(captions = captions - run).after(it.captionsRefused(run)))
             for (wait in waits) {
                 val (what, run) = wait

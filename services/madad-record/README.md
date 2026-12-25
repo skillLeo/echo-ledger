@@ -131,6 +131,13 @@ A card, a sentence and the deal name every line of this call they stand on, with
   "why": {"line_id": "them-9", "fact_id": "them-9/f1"}}}}
 ```
 
+Whether anybody can write a sentence now. `off` closes "Help me" and "Another"; `why` is there only when this call has had as many as it
+may, and then it stays so until the call ends, whatever comes after it:
+
+```json
+{"in": "sentences", "data": {"state": "off", "why": "used_up"}}
+```
+
 ## What the relay gets
 
 Every message of the stream, and these jobs. Ear 2 for a finished line; lines of our own user only when a fact, a name or an unsure word
@@ -200,4 +207,6 @@ After a break the keeper gives the jobs for every line that is still open again.
   record, but it counts: nothing stands on its line any more, and the line answers no question.
 - The deal only goes forward: one in which a point has a lower `version` than in the last `agreed.changed` is dropped, because whoever made it does
   not know the last yes. So a relay that comes back as `new` has to be given the last `agreed.changed` first.
+- Such a relay knows only the names of what was agreed before it. It lists them in `keeps`, beside `item`: each of these points stays as it stands
+  here, a new offer comes beside it, and a deal that the relay sends for one is not taken. Without its name in `keeps` a point that is not sent goes.
 - A late reader gets the last 2 minutes as they were, or a snapshot in parts of at most 64 KiB.

@@ -22,6 +22,8 @@ export interface WhoAnswer {
 
 /** The list waits this long for the question who it may be: a name that comes later would move the others under the pointer. */
 export const WHO_MS = 1500;
+/** The names did not come, offline maybe: they are asked for again after this. */
+export const NAMES_AGAIN_MS = 10_000;
 
 const personOf = ({ id, name, kind }: Listed): Person => ({ id, name, kind: kind === "team" ? "team" : "person" });
 
@@ -70,8 +72,10 @@ export function FileOf({ lang, assistant, state, runs, children }: { lang: Windo
   useEffect(() => {
     if (id === null || known) return;
     let here = true;
-    api.madadPeople().then((people) => { if (here) setAll(people); }, () => undefined);
-    return () => { here = false; };
+    let later: ReturnType<typeof setTimeout>;
+    const ask = () => void api.madadPeople().then((people) => { if (here) setAll(people); }, () => { if (here) later = setTimeout(ask, NAMES_AGAIN_MS); });
+    ask();
+    return () => { here = false; clearTimeout(later); };
   }, [id, known]);
   const pick = async (file: string | null) => {
     await api.madadPick(runs ? store.callId() ?? null : null, file);

@@ -240,7 +240,6 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `already_sent` | Since 2.0.0-cc: a send that made its submission is used for something else | Start a new send |
 | 422 | `voice_unreadable` | Since 2.0.0-cc on request pages: the server could not read a voice note's length | Record it again |
 | 422 | `upload_not_finished` | Since 2.0.0-cc on request pages: `complete` of a large file the server could not finish in the queue | Send the file again from chunk 0 |
-| 403 | `app_update_required` | Since 2.0.0-ck: from Soniox's cutoff (15 Jan 2027), `live-translate/token` from an app that does not list `soniox_rt_header` in `protocols` (it would send Soniox's key in the first message, which Soniox refuses then); "Live Translate needs the latest version of the app." (Live Assist's `426` of the same code: docs/API_ASSIST.md) | Permanent for this version: stop, show the message |
 | 409 | `label_limit_reached` | Since 2.0.0-ce: a 101st list (label) while `labels_v2` is on | Delete a label first |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
 | 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt_header"]` since 2.0.0-ck; `["soniox_rt"]` or `fallback: "soniox"` alone only until Soniox's cutoff, `2027-01-14T10:00:00Z`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
@@ -431,7 +430,8 @@ account in the console (Profile → Devices → "Sign in a device", the QR of `P
 - `POST /api/account/export` — `library:read`, `{"password"}`, `{"otp"}` or `{"email_code"}` (since 2.0.0-bq; needed
   while `export_proof` is on, checked whenever sent) → `202 {"id": "01JF…", "status": "making"}`; `GET
   /api/account/export/{id}` → `{"id", "status": "making" | "ready" | "failed", "url": "…" | null, "expires_at"}`:
-  one ZIP with every recording's audio, transcripts (all views made), screens, project files and notes, and a
+  one ZIP with every recording's audio, transcripts (all views made), finished runs of Compare engines
+  (`comparison-<engine>-<model>-….txt` and `.json`), screens, project files and notes, and a
   `manifest.json`; since 2.0.0-c also a `live-assist/` folder (settings, preps, and every Live Assist session with its
   lines, suggestions, facts, summary, report and usage, from every workspace), and since 2.0.0-p a `library.json` with
   the person's lists and saved views of every workspace (the manifest's `library` names it). The export is kept for 24 hours. Each answer's link works for 10 minutes and once: ask again for a new one when it is used or old. The account's email gets a link to Privacy & data in the console, which asks for the sign-in and "Confirm it's you".

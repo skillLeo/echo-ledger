@@ -27,7 +27,7 @@ function Headsets() {
   const [answers, setAnswers] = useState<HeadsetAnswer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const entry = setting("mic.headsets");
-  useEffect(() => { api.madadHeadsets().then(setAnswers).catch(() => undefined); }, []);
+  useEffect(() => { api.madadHeadsets().then((all) => setAnswers(all ?? [])).catch(() => undefined); }, []);
   const say = async (device: string, headset: boolean) => {
     setError(null);
     try {

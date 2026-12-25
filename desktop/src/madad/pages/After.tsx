@@ -18,7 +18,7 @@ export interface AfterProps {
   goal: string;
   /** Null: a step cannot be ticked off yet, so it stands there without a box. */
   onStep: ((id: string, done: boolean) => void) | null;
-  /** Null: not built yet, and the button says so. */
+  /** Null: nobody reminds yet, so there is no button for it. */
   onRemind: ((id: string) => void) | null;
   onWhatsApp: (() => void) | null;
   onCopy: (() => void) | null;
@@ -49,7 +49,7 @@ export function seenBy({ people, link }: Pick<Filing, "people" | "link">, lang: 
 }
 
 /** "Keep this call in James's file?", asked once: without the press the call stays where it is. */
-function Keep({ lang, filing, onKeep, heading }: { lang: WindowLang; filing: Filing; onKeep: (id: number) => Promise<unknown>; heading: RefObject<HTMLElement | null> }) {
+function Keep({ lang, filing, onKeep, onKept, heading }: { lang: WindowLang; filing: Filing; onKeep: (id: number) => Promise<unknown>; /** It came through. */ onKept: (id: number) => void; heading: RefObject<HTMLElement | null> }) {
   const box = useRef<HTMLElement>(null);
   // The question goes with its answer; the keyboard stays at the heading above it.
   useLayoutEffect(() => {
@@ -57,7 +57,7 @@ function Keep({ lang, filing, onKeep, heading }: { lang: WindowLang; filing: Fil
     return () => { if (own.contains(document.activeElement)) heading.current?.focus(); };
   }, [heading]);
   const [is, setIs] = useState<"asked" | "going" | "failed" | "changed">("asked");
-  const press = () => { setIs("going"); onKeep(filing.id).then(() => setIs("asked"), (e: { code?: unknown } | null) => setIs(e?.code === "seen_changed" ? "changed" : "failed")); };
+  const press = () => { setIs("going"); onKeep(filing.id).then(() => onKept(filing.id), (e: { code?: unknown } | null) => setIs(e?.code === "seen_changed" ? "changed" : "failed")); };
   return (
     <section ref={box} className="mdp-keep" aria-label={word("after.keepAsk", lang, { name: filing.name })}>
       <span className="mdp-words">
@@ -73,6 +73,8 @@ function Keep({ lang, filing, onKeep, heading }: { lang: WindowLang; filing: Fil
 export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned, onKeep, send }: AfterProps) {
   const id = useId();
   const next = useRef<HTMLHeadingElement>(null);
+  // An answered question goes at once, also when the page could not be asked for again. A new one has another id.
+  const [kept, setKept] = useState<number | null>(null);
   const name = data.them?.name ?? word("before.they", lang);
   const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
   const { card, message } = data;
@@ -85,7 +87,7 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
       <section className="mdp-side mdp-side--me" aria-labelledby={`${id}-next`}>
         {goal && <p className="mdp-wanted"><span className="mdp-quiet">{w("after.wanted")}</span><bdi>{goal}</bdi></p>}
         <h2 id={`${id}-next`} ref={next} tabIndex={-1} className="mdp-big-title">{w("L.next")}</h2>
-        {data.filing && onKeep && <Keep lang={lang} filing={data.filing} onKeep={onKeep} heading={next} />}
+        {data.filing && data.filing.id !== kept && onKeep && <Keep lang={lang} filing={data.filing} onKeep={onKeep} onKept={setKept} heading={next} />}
         {data.reading && <p className="mdp-quiet" role="status">{w("after.reading", { assistant })}</p>}
         {!data.reading && data.steps.length === 0 && <p className="mdp-quiet">{w("after.noSteps")}</p>}
         <div className="mdp-list">
@@ -98,7 +100,7 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
         <div className="mdp-list">
           {data.open.map((o) => (
             <div key={o.id} className="mdp-open"><FrameIcon name="clock" /><span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{o.text}</Words></span><span className="mdp-quiet"><Words lang={lang}>{o.from}</Words></span></span>
-              <Act look="outlined" icon={o.reminded ? "check" : undefined} label={`${w(o.reminded ? "after.reminderOn" : "L.openB")}: ${o.text}`} pressed={o.reminded ?? false} reason={onRemind ? null : w("after.notYet")} onPress={() => onRemind?.(o.id)}>{w(o.reminded ? "after.reminderOn" : "L.openB")}</Act></div>
+              {onRemind && <Act look="outlined" icon={o.reminded ? "check" : undefined} label={`${w(o.reminded ? "after.reminderOn" : "L.openB")}: ${o.text}`} pressed={o.reminded ?? false} onPress={() => onRemind(o.id)}>{w(o.reminded ? "after.reminderOn" : "L.openB")}</Act>}</div>
           ))}
         </div>
       </section>

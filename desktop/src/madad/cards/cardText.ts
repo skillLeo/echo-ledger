@@ -271,4 +271,5 @@ export function pointsOf(say: Say): Missed["points"] | undefined {
   return points.length ? points : undefined;
 }
 /** Who said it and where in the recording: "James said · minute 8:41". */
-export const pointFrom = (line: string, start_ms: number | undefined, lang: WindowLang, name?: string) => [saidBy(line, lang, name), start_ms !== undefined && minuteIn(start_ms, lang)].filter(Boolean).join(" · ");
+/** Never without who said it: a point like "agreed" is nothing without that. */
+export const pointFrom = (line: string, start_ms: number | undefined, lang: WindowLang, name?: string) => [saidBy(line, lang, name || word("before.they", lang)), start_ms !== undefined && minuteIn(start_ms, lang)].filter(Boolean).join(" · ");

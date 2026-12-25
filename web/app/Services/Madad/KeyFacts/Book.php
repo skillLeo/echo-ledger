@@ -57,6 +57,7 @@ final class Book
         self::$books = [];
         self::$languages = null;
         Lists::forget();
+        AsHeard::forget();
     }
 
     public static function directory(): string
@@ -123,8 +124,11 @@ final class Book
         return self::$books[$lang] ??= new self($lang);
     }
 
-    /** @var array{from: int|float, words: array<string, string>} "reels" behind 1,000 or more: riyals */
+    /** @var array{from: int|float, words: array<string, string>, only_before: array<string, array<string, true>>} "reels" behind 1,000 or more: riyals */
     public readonly array $lateMoney;
+
+    /** @var array{letter: string, behind: array<string, true>} 7 ليونيو: the letter in the month's own word, and what stands before the day */
+    public readonly array $monthJoined;
 
     /** @var array<string, array<string, true>> "in May", "by March", في جون: behind these words they are the month */
     public readonly array $monthSureAfter;
@@ -242,10 +246,16 @@ final class Book
         $other = array_map('strval', $notIn[$lang] ?? []);
         $folded = static fn (array $list): array => array_fill_keys(array_map(static fn (string $x): string => Text::fold($x, $lang), array_values(array_diff(array_map('strval', $list), $other))), true);
         $all = static fn (array $list): array => array_fill_keys(array_map(static fn (int|string $x): string => Text::fold((string) $x, $lang), $list), true);
-        $this->lateMoney = ['from' => $u['late_money']['from'], 'words' => array_combine(
-            array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($u['late_money']['words'])),
-            array_values($u['late_money']['words']),
-        )];
+        $this->lateMoney = [
+            'from' => $u['late_money']['from'],
+            'words' => array_combine(
+                array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($u['late_money']['words'])),
+                array_values($u['late_money']['words']),
+            ),
+            'only_before' => array_map($all, $u['late_money']['only_before']),
+        ];
+        $link = $w['month_link']['joined'][$lang] ?? ['letter' => '', 'behind' => []];
+        $this->monthJoined = ['letter' => $link['letter'], 'behind' => $all($link['behind'])];
         $sure = $w['month_needs_day']['sure_after'][$lang] ?? [];
         $this->monthSureAfter = array_combine(array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($sure)), array_map($folded, array_values($sure)));
         $limits = $m['limits'];
@@ -317,6 +327,9 @@ final class Book
             'not_rough' => $all($rough),
             'not_in_verb_never' => $all($verb['never'] ?? []), // words that only look like one
             'not_in_verb_not_after' => $all($verb['not_after'] ?? []), // كل ماندفع is "whatever we pay"
+            // علي ما بيجي is "Ali is not coming": the name as it is written, and what makes it "as it seems"
+            'name_before_not' => array_fill_keys($m['name_before_not']['names'][$lang] ?? [], true),
+            'as_it_seems' => $all($m['name_before_not']['not_before'][$lang] ?? []),
             'not_listed' => $folded($m['not_prefix']['listed']),
             'reply_no' => $folded($m['reply_no']['words']),
             'reply_then' => $folded($m['reply_no']['then']),

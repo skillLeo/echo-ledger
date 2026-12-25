@@ -188,7 +188,7 @@ it('says in the window and the note, in Urdu too, that the email only says it is
         ->callAction('exportData')->assertNotified('آپ کا ایکسپورٹ بن رہا ہے');
 });
 
-it('includes a recording\'s other engines and live captions, never trial runs', function () {
+it('includes a recording\'s other engines, live captions and finished runs of Compare engines, each in files of its own', function () {
     $user = Fx::user();
     [$device, $token] = $this->enroll($user);
     $session = $this->makeReadySession($device, Fixtures::audio(3000), ['title' => 'Engines']);
@@ -206,11 +206,10 @@ it('includes a recording\'s other engines and live captions, never trial runs', 
     }
 
     expect(implode("\n", $names))->toContain('/live-captions.txt')->toContain('/transcript-elevenlabs-');
-    $all = '';
-    foreach ($names as $name) {
-        $all .= (string) $zip->getFromName($name);
-    }
-    expect($all)->toContain('LIVE-TEXT')->not->toContain('TRIAL-TEXT');
+    $with = fn (string $words): array => array_values(array_filter($names, fn (string $name): bool => str_contains((string) $zip->getFromName($name), $words)));
+    expect($with('LIVE-TEXT'))->not->toBe([])
+        // The words of a run stand in its own two files, and never in the transcript of the recording.
+        ->and($with('TRIAL-TEXT'))->toHaveCount(2)->each->toContain('/comparison-soniox-');
 });
 
 it('puts a recording full of screens in the ZIP from files, without holding the pictures in memory', function () {

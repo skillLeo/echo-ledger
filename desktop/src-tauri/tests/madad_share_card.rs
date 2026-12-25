@@ -5,9 +5,9 @@ use std::io::Cursor;
 
 use base64::Engine as _;
 use desktop_lib::madad::share_card::{
-    MOST_BYTES, Page, Saved, Went, file_name, is_id, keep, only_pixels, went, whole,
+    MOST_BYTES, Page, Saved, Went, card_root, file_name, is_id, keep, only_pixels, went, whole,
 };
-use desktop_lib::share_sheet::Native;
+use desktop_lib::share_sheet::{Native, clear_other_shares, share_root};
 use serde_json::json;
 
 const NAME: &str = "Khalid Invented 5,000 SAR";
@@ -236,4 +236,28 @@ fn the_server_s_answers_are_read_as_its_page_says() {
     ] {
         assert!(!is_id(wrong), "{wrong:?}");
     }
+}
+
+#[test]
+fn a_card_and_a_voice_that_are_shared_at_the_same_time_keep_their_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let cache = || Some(folder.path().to_path_buf());
+    let (cards, voices) = (
+        card_root(cache(), folder.path()),
+        share_root(cache(), folder.path()),
+    );
+    assert!(!cards.starts_with(&voices) && !voices.starts_with(&cards));
+    let base64 = base64::engine::general_purpose::STANDARD.encode(picture());
+    let (card, file) = keep(&cards, Some(&base64), Some("2026-12-25")).unwrap();
+    let voice = voices.join("a-voice").join("voice.m4a");
+    std::fs::create_dir_all(voice.parent().unwrap()).unwrap();
+    std::fs::write(&voice, "sound").unwrap();
+    clear_other_shares(&voices, "a-voice");
+    clear_other_shares(&cards, &card);
+    assert!(file.exists() && voice.exists());
+    // Both are this sign-in's, and go with it.
+    let commands = include_str!("../src/commands.rs");
+    let forgets = &commands[commands.find("fn forget_whatsapp_shares(").unwrap()..];
+    let forgets = &forgets[..forgets.find("\n}\n").unwrap()];
+    assert!(forgets.contains("::share_root(") && forgets.contains("::card_root("));
 }

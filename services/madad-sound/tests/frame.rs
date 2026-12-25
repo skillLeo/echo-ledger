@@ -1,6 +1,6 @@
 //! The message of 100 ms: what is written is read back the same, and a cut or broken message is refused as a whole.
 
-use madad_sound::frame::{MAX_MESSAGE, MAX_PACKET, MAX_START_MS, PACKETS, read, write};
+use madad_sound::frame::{MAX_MESSAGE, MAX_PACKET, MAX_START_MS, PACKETS, is_piece, read, read_piece, write, write_piece};
 use madad_sound::{Broken, Format, Packet, Side, Sound};
 
 /// The first byte of a 20 ms wideband packet of one channel.
@@ -65,6 +65,26 @@ fn plain_samples_have_their_own_version() {
     assert_eq!(message.packets().map(<[u8]>::len).collect::<Vec<_>>(), [MAX_PACKET; 2]);
     let full: Vec<Packet> = (0..5).map(plain).collect();
     assert_eq!(write(Side::Me, 0, &full).unwrap().as_ref().len(), MAX_MESSAGE);
+}
+
+/// The bytes of data/piece-opus.hex, which the app's half and the relay's half are both held to.
+#[test]
+fn the_sound_of_an_older_line_is_never_taken_for_the_sound_that_runs() {
+    let packets: Vec<Packet> = (1..=5u8).map(|n| Packet::new(Format::Opus, &[TOC, n]).unwrap()).collect();
+    let older = write_piece(Side::Them, 598_200, &packets).unwrap();
+    let hex: String = older.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(hex, include_str!("../data/piece-opus.hex").trim_end());
+    assert_eq!(read(older.as_ref()).err(), Some(Broken::Version(0x11)));
+    let message = read_piece(older.as_ref()).unwrap();
+    assert_eq!((message.format(), message.side(), message.start_ms(), message.end_ms()), (Format::Opus, Side::Them, 598_200, 598_300));
+    assert_eq!(message.packets().collect::<Vec<_>>(), packets.iter().map(AsRef::as_ref).collect::<Vec<_>>());
+
+    let runs = write(Side::Them, 598_200, &packets).unwrap();
+    assert_eq!(read_piece(runs.as_ref()).err(), Some(Broken::Version(1)));
+    assert_eq!(runs.as_ref()[1..], older.as_ref()[1..], "only the first byte is another one");
+    assert_eq!(write_piece(Side::Me, 0, &[plain(7)]).unwrap().as_ref()[0], 0x12);
+    assert_eq!((is_piece(older.as_ref()), is_piece(runs.as_ref()), is_piece(&[])), (true, false, false));
+    assert_eq!(read_piece(&[0x13; 40]).err(), Some(Broken::Version(0x13)));
 }
 
 /// Cut at every byte. Behind a whole packet the rest is a shorter message, every other place is refused.

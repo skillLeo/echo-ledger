@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use crate::key_facts::{Fact, book, language};
-use crate::names::{NameList, is_common_name, is_not_a_not, is_perhaps_a_not, takes_a_not};
+use crate::names::{Change, NameList, Written, ends_in_m, ends_like_a_not, has_a_not_behind, is_common_name, is_long, is_name_before_ma, is_not_a_not, is_perhaps_a_not, takes_a_not, without_article};
 use crate::text::{Token, fold, strip, tokens};
 
 /// مو, مب and مش as the reader folds them.
@@ -19,6 +19,8 @@ pub struct Parted {
     pub maybe: Vec<(usize, usize)>,
     /// The spaces that were put in, by their place in the new text.
     spaces: Vec<usize>,
+    /// The letters that are another one now, by their place in the new text: مؤامنة is مو آمنة.
+    letters: Vec<usize>,
 }
 
 impl Parted {
@@ -30,6 +32,21 @@ impl Parted {
     /// A place of the new text in the old one.
     pub fn back(&self, at: usize) -> usize {
         at - self.spaces.iter().filter(|space| **space < at).count()
+    }
+
+    /// The changes of the line that is shown, by their places in the old text. Those of `written` count in the new one.
+    pub(crate) fn changes(&self, written: &Written) -> Vec<Change> {
+        let own = self.spaces.iter().chain(&self.letters).map(|at| (*at, at + 1));
+        let mut places: Vec<(usize, usize)> = own.chain(written.changes.iter().map(|c| c.from)).collect();
+        places.sort_unstable();
+        let mut whole: Vec<(usize, usize)> = Vec::new();
+        for (start, end) in places {
+            match whole.last_mut() {
+                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                _ => whole.push((start, end)),
+            }
+        }
+        whole.into_iter().map(|(start, end)| Change { from: (self.back(start), self.back(end)), to: written.place(start, end) }).collect()
     }
 
     pub(crate) fn put_back(&self, f: &mut Fact) {
@@ -63,8 +80,13 @@ pub fn part(text: &str, lang: &str, names: Option<&NameList>) -> Parted {
             new.push(' ');
         }
         let at = new.len();
-        // مؤامنة is مو آمنة
-        new.extend(chars[not.clone()].iter().map(|c| if sure && *c == 'ؤ' { 'و' } else { *c }));
+        new.extend(&chars[not.clone()]);
+        for k in (at..new.len()).filter(|_| sure) {
+            if new[k] == 'ؤ' {
+                new[k] = 'و';
+                out.letters.push(k);
+            }
+        }
         if !sure {
             let start = at - (not.start - word.start);
             out.maybe.push((start, start + word.len()));
@@ -89,10 +111,12 @@ fn glued(t: &Token, last: Option<&Token>, next: Option<&Token>, names: Option<&N
     let text = |r: Range<usize>| c[r].iter().collect::<String>();
     let of_call = |word: &str| names.is_some_and(|n| n.is_name(word));
     let is_name = |word: &str| word.chars().count() >= 3 && (is_common_name(word) || of_call(word));
-    if is_name(&t.text) || is_not_a_not(&t.text) {
+    if is_name(&t.text) || is_not_a_not(&t.text) || ends_like_a_not(&t.text) {
         return None; // محمد is no مو حمد, and موعد is an appointment, whoever وعد is
     }
     let part = |word: &str| word.chars().count() >= 3 && (takes_a_not(word) || book("ar").is_fact_word(word));
+    // سعرمو أكثر من
+    let says_more = || next.is_some_and(|n| strip(&n.gap).is_empty() && (is_name(&n.text) || part(&n.text) || n.text.starts_with(|c: char| c.is_numeric())));
     let mut lone = None;
     for i in (0..end).filter(|i| c[*i] == 'م') {
         if is_not_a_not(&text(i..end)) || is_perhaps_a_not(&text(i..end)) {
@@ -102,10 +126,15 @@ fn glued(t: &Token, last: Option<&Token>, next: Option<&Token>, names: Option<&N
             if !NOT.contains(&fold(&text(i..j), "ar").as_str()) {
                 continue;
             }
-            let before = (i > 0).then(|| is_name(&text(0..i)));
+            let named = i > 0 && is_name(&text(0..i));
+            let before = (i > 0).then(|| named || has_a_not_behind(&text(0..i)));
             let after = (j < end).then(|| text(j..end)).map(|w| is_name(&w) || part(&w));
             match (before, after) {
+                // النظامو: the م may be the word's own
+                (Some(true), None) if !named && ends_in_m(&text(0..i + 1)) => lone = lone.or(Some(i..j)),
                 (None | Some(true), Some(true)) | (Some(true), None) => return Some((i..j, true)),
+                // كلمو أكثر من عشرة is "they called more than ten"
+                (Some(false), None) if is_long(&text(0..i)) && !ends_in_m(&text(0..i + 1)) && says_more() => lone = lone.or(Some(i..j)),
                 (Some(false), Some(true)) => lone = lone.or(Some(i..j)), // مامتمومريم
                 _ => {}
             }
@@ -122,5 +151,18 @@ fn glued(t: &Token, last: Option<&Token>, next: Option<&Token>, names: Option<&N
         let next = next.filter(|n| strip(&n.gap).is_empty())?.text.strip_prefix('و')?;
         (c[end - 1] == 'م' && is_name(&text(0..end - 1)) && is_name(next)).then_some(end - 1..end)
     };
-    lone.or_else(|| swallowed().then_some(0..1)).or_else(shared).map(|r| (r, false))
+    lone.or_else(|| swallowed().then_some(0..1)).or_else(shared).map(|r| (r, false)).or_else(|| behind_a_name(&c, next, &is_name))
+}
+
+/// خالدما بيدفع is خالد ما بيدفع, "Khalid does not pay". سارما بيدفع may be سارة ما or a word nobody knows. Only before a word that
+/// can have the "not": a verb.
+fn behind_a_name(c: &[char], next: Option<&Token>, is_name: &dyn Fn(&str) -> bool) -> Option<(Range<usize>, bool)> {
+    let [before @ .., 'م', 'ا' | 'ى'] = c else { return None };
+    next.filter(|n| strip(&n.gap).is_empty() && book("ar").takes_a_not(&n.word))?;
+    let word: String = before.iter().collect();
+    let name = without_article(&word);
+    // جدهما is "the grandfather of both", not جدة ما
+    let whole = is_name(name) && !name.ends_with(['ه', 'ك']);
+    let cut = || name.chars().count() >= 2 && ['ا', 'ه', 'ى'].iter().map(|end| format!("{name}{end}")).any(|name| is_name(&name) || is_name_before_ma(&name));
+    (whole || is_name(name) || cut()).then_some((before.len()..c.len(), whole))
 }
