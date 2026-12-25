@@ -1441,6 +1441,16 @@ mod tests {
         assert_eq!((&facts_of(&call)[0]["state"], &call.newest_line()["shown"]["text"]), (&json!("clear"), &json!("The rent is thirty two thousand riyals.")));
     }
 
+    /// Both ears heard the price. The words behind it that have no room in the line may turn it round.
+    #[test]
+    fn a_price_before_words_that_have_no_room_is_not_clear() {
+        for (more, state) in [(310, "clear"), (320, "not_checked")] {
+            let mut call = heard_by_both(&format!("The price is 9,000 riyals{}.", " fine".repeat(more)), "en", None);
+            call.until(20_000);
+            assert_eq!(facts_of(&call)[0]["state"], state, "{more}: {}", call.newest_line()["cut"]);
+        }
+    }
+
     #[test]
     fn whoever_heard_a_value_late_is_counted_in_its_line_too() {
         // Both ears agree, but only after the line was settled without ear 2. Then the quiet check: it never comes, or it comes and

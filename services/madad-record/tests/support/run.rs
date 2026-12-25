@@ -25,7 +25,7 @@ pub const RUN_RULES: &[(&str, &str)] = &[
     ("panic", "nothing that comes in makes the keeper panic"),
     ("restless", "after a tick the next one is not due at once again, and none is due after the end"),
     ("stamp", "seq and kind beside a message are those in it, and at_ms is the recording's clock now"),
-    ("whole", "a line that ear 1 did not end itself says that it was cut (4.1)"),
+    ("whole", "a line that is not all of what ear 1 ended says that it was cut (4.1)"),
     ("job", "work is handed out for a line that is there, with its present words, once, and none after the end"),
     ("snapshot", "a snapshot has all that is known, in parts of at most 64 KiB, the newest line first (8)"),
     ("replay", "a replay is every message from there on, letter for letter (8)"),
@@ -609,7 +609,7 @@ impl<R: Record> Run<'_, R> {
                             self.doubted_by_hand(envelope);
                         }
                         if envelope.kind == "line.final" && envelope.data["line"]["cut"] != true && !self.ended_by_ear(envelope) {
-                            self.broke("whole", envelope.data["line"]["id"].as_str().unwrap_or_default(), "is no cut line, and ear 1 did not end it");
+                            self.broke("whole", envelope.data["line"]["id"].as_str().unwrap_or_default(), "is no cut line, and ear 1 did not end it with just these words");
                         }
                         self.named(envelope);
                         self.come_back(envelope);
@@ -645,10 +645,10 @@ impl<R: Record> Run<'_, R> {
         }
     }
 
-    /// Whether these are the words with which ear 1 ends a line now.
+    /// Whether these are the words with which ear 1 ends a line now, all of them.
     fn ended_by_ear(&self, envelope: &Envelope) -> bool {
         let words = envelope.data["line"]["heard"]["text"].as_str().unwrap_or_default();
-        self.ear_ends.as_ref().is_some_and(|text| text.split_whitespace().collect::<Vec<_>>().join(" ").starts_with(words))
+        self.ear_ends.as_ref().is_some_and(|text| text.split_whitespace().collect::<Vec<_>>().join(" ") == words)
     }
 
     /// What our user asked for says so.

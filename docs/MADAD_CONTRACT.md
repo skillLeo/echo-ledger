@@ -139,7 +139,7 @@ The same line while the person still speaks:
 | `dialect?` | only when the engine says it: `gulf`, `saudi`, `egypt`, `levant`, … |
 | `speaker?` | a label when one side has several voices: `s1`, `s2`. Never a name |
 | `echo?` | `true`: fewer than 3 words while the other side was loud at the same moment, so this may be a loudspeaker. Decided from the sound at `line.final`. Never a yes, never an answer |
-| `cut?` | `true`: only a part of what was said. Ear 1 never finished the line, so nobody heard how its sentence goes on. Decided at `line.final`, gone only after a tap of our user. Never a yes, a price or an agreement (section 5) |
+| `cut?` | `true`: only a part of what was said. Its beginning, its end or a word between stands in no line with it, so nobody knows how its sentence goes. Decided at `line.final`, gone only after a tap of our user. Never a yes, a price or an agreement (section 5) |
 | `sound?` | `normal`, `quiet`, `clipped` or `gaps` |
 | `ears` | how many different engines heard the whole line. `1` until ear 2 has answered |
 | `ear2?` | `{"ms", "agrees", "text?"}`: how long ear 2 took after the end of the line, and whether it heard the same facts and words. Its `text` stands only in test calls and measurements |
@@ -268,9 +268,11 @@ fact:  held ─► clear
 - **The state of a finished line** is the worst of its facts: `ask` > `checking` > `unsure` > `not_checked` > `held` > `clear`. A line without facts
   is `held` until `line.settled`, then `clear`.
 - **A line that was cut off** (`cut`) is never `clear`. The recording app ended it and not ear 1: after a break, in a pause, when the captions stopped,
-  when the call ended, because the next line began, or because the engine's stream was over in the middle of it and no other stream heard the rest. When
-  ear 1 goes on with it later, the rest is a line of its own and is `cut` too: "We do not" and "agree to this price" are no whole sentences. When ear 1's
-  own end still comes in time, the line is not cut.
+  when the call ended, or because the next line began. Or the engine's stream was over in the middle of it, and no words of the next stream were joined
+  to it: a stream that sends nothing may only be slow. Or its last words had no room in the line (section 6). When ear 1 goes on with it later, the rest
+  is a line of its own and is `cut` too: "We do not" and "agree to this price" are no whole sentences. So are the first words of the next stream, when the
+  stream before never finished its own, or when they came less than 1.5 s behind a half that went alone. When ear 1's own end still comes in time, the
+  line is not cut.
   - Hearing it again never makes a value in it `clear`, whoever hears it: every ear gets the same half, and "Yes, we agree" may go on with "but not
     now". With one reading it ends as `not_checked`, also when both ears heard the same (`ears: 2`). Two readings are a question, as everywhere. A line
     without facts becomes `not_checked` at `line.settled`.

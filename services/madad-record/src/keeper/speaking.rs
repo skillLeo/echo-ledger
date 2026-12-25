@@ -381,7 +381,6 @@ impl Keeper {
         line.dialect = end.dialect.or(speaking.dialect);
         line.speaker = end.speaker.filter(|name| is_speaker(name)).or(speaking.speaker);
         line.echo = end.echo && text.split(' ').count() < 3;
-        line.cut = end.cut;
         line.sound = end.sound;
 
         let words = in_line(end.words, line.start_ms, end_ms);
@@ -393,6 +392,8 @@ impl Keeper {
             (shown, found) = finished(&text);
             found.truncate(MOST_FACTS);
         }
+        // Words that have no room in the line were said, and may turn it round.
+        line.cut = end.cut || text != tidy(&end.text);
         line.heard = Some(Heard { text: text.clone(), conf: end.conf.map(short) });
         // Only the names may be written in another way than ear 1 did.
         let is_written = shown.names && tidy(&shown.text) == shown.text && units(&shown.text) <= MOST_UNITS;
@@ -412,7 +413,7 @@ impl Keeper {
         let work = Work { ended_at, held_since: Vec::new(), ear2: false, words, agreed: Vec::new(), doubts: Vec::new(), translating };
         let entry = &mut self.lines[i];
         entry.phase = Phase::Final;
-        entry.was_cut = end.cut;
+        entry.was_cut = line.cut;
         entry.sounds = sounds;
         entry.work = Some(Box::new(work));
         self.open.push(i);
@@ -765,6 +766,34 @@ mod tests {
             let rest = if by_ear { "agree to this price." } else { "agree to this price" };
             assert_eq!(lines(&call), [row("We do not", true, "not_checked"), row(rest, true, "not_checked"), row("That is all.", false, "clear")], "{by_ear}");
         }
+    }
+
+    /// What has no room goes at the end of the line, and so may a "but not".
+    #[test]
+    fn a_line_whose_last_words_have_no_room_is_cut() {
+        let long = |units: usize| format!("Let us begin{}", " fine".repeat((units - 12) / 5));
+        let many = |facts: usize| format!("Let us begin with {}", vec!["15%"; facts].join(" and "));
+        let rows = [
+            ("as long as a line gets", long(1_600), 1_597, false),
+            ("one word more", long(1_605), 1_597, true),
+            ("as many facts as a line gets", many(50), many(50).len(), false),
+            ("one more", many(51), many(50).len() + 4, true),
+        ];
+        let mut wrong = Vec::new();
+        for (name, said, units, is_cut) in rows {
+            let mut call = Call::new();
+            end(&mut call, 19_000, 1, [1_000, 18_900], &said);
+            call.until(40_000);
+            let of = |kind: &str| call.sent.iter().find(|message| message["type"] == kind).map(|message| message["data"]["line"].clone()).expect("the line");
+            let (last, now) = (of("line.final"), lines(&call).swap_remove(0));
+            let kept = last["heard"]["text"].as_str().expect("a text").len();
+            // Without a fact in it, nobody is in doubt about a whole line.
+            let state = if is_cut || said.contains('%') { "not_checked" } else { "clear" };
+            if (kept, last["cut"] == true, now.1, now.2.as_str()) != (units, is_cut, is_cut, state) {
+                wrong.push(format!("{name}: {kept} of {} units, {}, {}, {}", said.len(), last["cut"], now.1, now.2));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

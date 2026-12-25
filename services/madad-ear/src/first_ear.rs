@@ -5,7 +5,7 @@
 //! it happened. Every step answers with what goes into the record, in its order:
 //!
 //! 1. [`FirstEar::start`]: the streams start, or start again after a break of the network.
-//! 2. [`FirstEar::opened`] for each stream, with a number (`run`) that no stream of the call had before.
+//! 2. [`FirstEar::opened`] for each stream, with a number (`run`) that is higher than those of all streams of its side before it.
 //! 3. [`FirstEar::heard`]: a message of the engine, as it came, with the place in the recording where the sound of its
 //!    stream began: an engine counts its times from there.
 //! 4. [`FirstEar::moved`]: from here on the sound of a side goes to its next stream. The old one still says its last words.

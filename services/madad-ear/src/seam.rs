@@ -3,8 +3,8 @@
 //! the cut half) and the new one hears the rest. The caption windows show both as they come. Everything that keeps
 //! finished turns hears one: the cut half waits here, and the new stream's first final on the channel is joined to it.
 //! While it waits, the new stream's words come with the half's in front. A half that nothing follows is kept on its own
-//! once no new words came for [`QUIET`], or when the new stream ends. Nobody knows how it went on when the new stream
-//! ended first, or its words were never finished: such a half is marked as cut ([`Part`]).
+//! once no new words came for [`QUIET`], or when the new stream ends. It is always marked as cut ([`Part`]): a stream that
+//! sent nothing for a while may only be slow, so nobody knows whether that was all of it.
 //!
 //! The old stream's finals that come after its sound moved are its words up to the switch: the last of them is the cut
 //! half (one before it had ended before the switch, and is kept as it is).
@@ -132,14 +132,12 @@ pub struct Seam {
     settled: bool,
     /// When the words that keep `held` or `early` waiting last came.
     last: u64,
-    /// The new run has heard words: they stand behind the old run's last ones.
-    goes_on: bool,
 }
 
 impl Seam {
     /// The seam of a channel whose audio moved from run `old` to run `new` at `at`.
     pub fn moved(old: u64, new: u64, at: u64) -> Self {
-        Self { old, new, moved_at: at, held: None, early: None, old_ended: false, new_ended: false, settled: false, last: at, goes_on: false }
+        Self { old, new, moved_at: at, held: None, early: None, old_ended: false, new_ended: false, settled: false, last: at }
     }
 
     /// Which side of the seam run `serial` is (none: another run).
@@ -180,7 +178,6 @@ impl Seam {
                 (before, Treat::ShownOnly)
             }
             (Side::New, Said::Partial(text)) => {
-                self.goes_on |= !text.trim().is_empty();
                 if let Some(held) = &self.held {
                     self.last = now;
                     return (vec![], Treat::Partial { heard: join(&held.text, text) });
@@ -240,23 +237,17 @@ impl Seam {
     /// At `now`: what waited past [`Self::due`], kept on its own.
     pub fn tick(&mut self, now: u64) -> Vec<Words> {
         match self.due() {
-            // The new run heard on all the time. When it heard nothing more, the half was the whole of it.
-            Some(due) if now >= due => self.alone(self.goes_on),
+            Some(due) if now >= due => self.settle(),
             _ => vec![],
         }
     }
 
-    /// Everything that waits, kept on its own (in the order said), for nothing hears the rest of it; from here everything
-    /// is kept as it comes.
+    /// Everything that waits, kept on its own (in the order said); from here everything is kept as it comes. The half may
+    /// have a rest: it is cut.
     pub fn settle(&mut self) -> Vec<Words> {
-        self.alone(true)
-    }
-
-    /// The same. `cut`: the half has a rest that nobody heard, or may have one.
-    fn alone(&mut self, cut: bool) -> Vec<Words> {
         self.settled = true;
         let mut half = self.held.take();
-        if let Some(part) = half.as_mut().filter(|_| cut).and_then(|half| half.parts.last_mut()) {
+        if let Some(part) = half.as_mut().and_then(|half| half.parts.last_mut()) {
             part.cut_off();
         }
         half.into_iter().chain(self.early.take()).collect()
