@@ -599,21 +599,22 @@ async fn a_call_full_of_doubts_never_costs_more_than_its_limit_and_its_captions_
     never_agrees(&relay);
     let mut app = App::new(&relay, AGAIN).await;
     let mut after = Vec::new();
-    // The judge is the first one there is no money for. The engines go on for the rest of it, down to the last small clip.
-    for _ in 0..50 {
+    // The judge is the first one there is no money for. The engines go on for the rest of it, down to the last small clip:
+    // that is the 65th line. All of them fit into one ticket.
+    for _ in 0..75 {
         app.line(FOUR, "en", "").await;
-        app.pass(7_000).await;
+        app.pass(4_000).await;
         assert_eq!(app.states().last().unwrap().1, "ask");
         after.push(app.states().last().unwrap().0);
         app.seen.clear();
     }
     assert!((1..=50_000).contains(&spent(&relay)), "{}", spent(&relay));
-    assert!(after[49] <= 500, "no money, no waiting: {after:?}");
+    assert!(after[74] <= 500, "no money, no waiting: {after:?}");
     let codes: Vec<&str> = app.told.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["no_more_tries"], "said once in a call");
     assert!(!app.told[0].1.is_empty());
     let clips = relay.stage.asked().len();
-    assert!(clips >= 50, "ear 2 went on hearing every line: {clips}");
+    assert!(clips >= 75, "ear 2 went on hearing every line: {clips}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -627,7 +628,7 @@ async fn three_calls_at_once_never_cost_more_than_the_limit_of_a_day() {
         let relay = &relay;
         async move {
             let mut app = App::in_call(relay, AGAIN, call).await;
-            for _ in 0..20 {
+            for _ in 0..30 {
                 app.line(FOUR, "en", "").await;
                 app.pass(3_000).await;
             }
