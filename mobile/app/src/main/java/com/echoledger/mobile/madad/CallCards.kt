@@ -106,6 +106,7 @@ internal fun ProofRow(proof: Proof, actions: CallActions, quote: Boolean = false
     val hear = actions.hear?.takeIf { proof.playable }
     val shape = RoundedCornerShape(EchoTokens.Phone.rowRadius)
     val tap = if (hear == null) Modifier.semantics(mergeDescendants = true) { } else Modifier.clickable(role = Role.Button) { hear(proof) }
+    val under = largeLetters()
     Row(
         Modifier
             .fillMaxWidth()
@@ -123,12 +124,19 @@ internal fun ProofRow(proof: Proof, actions: CallActions, quote: Boolean = false
                 Said("«$it»", proof.quoteLang ?: guess(it), EchoTokens.Phone.callBody, app.textPrimary)
             }
             Word(from, EchoTokens.Phone.callStatus, app.textSecondary)
+            if (hear != null && under) HearIt()
         }
-        if (hear != null) {
-            Sign(EchoIcons.Play, app.accentText)
-            Word(words.word("L.hear"), EchoTokens.Phone.callNote, app.accentText)
-        }
+        if (hear != null && !under) HearIt()
     }
+}
+
+@Composable
+private fun HearIt() = Row(
+    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Sign(EchoIcons.Play, CallLook.colors.app.accentText)
+    Word(CallLook.words.word("L.hear"), EchoTokens.Phone.callNote, CallLook.colors.app.accentText)
 }
 
 /**
