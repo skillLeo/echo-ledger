@@ -1,0 +1,341 @@
+//! What goes in. Everything is plain data: a test call is a file with one input in each row, and what the relay sends is
+//! this JSON: `{"in": "settled", "data": {...}}`. No result carries `seq`, `at_ms`, `rev` or a new fact's `id`: those are
+//! the keeper's.
+//!
+//! A result says which exact text it was made from. If that text has changed since, the keeper drops the result, so a
+//! late answer can never put an old number back on the screen.
+
+use serde::{Deserialize, Serialize};
+
+use serde_json::{Map, Value};
+
+use crate::json;
+use crate::record::{Agreed, Card, Ear2, Fact, Say, Shown, Side, Sound};
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "in", content = "data", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant, reason = "each one is used once and is gone, nobody keeps many of them")]
+pub enum Input {
+    // ---- the app
+    /// Something about the call changed (section 6.4): only the fields that changed, `null` takes one away. `wall` comes with every
+    /// start, pause and resume. Another `file_id` first takes away the card, the sentence and the deal of the old file.
+    /// `paused`, `after` and `ended` end every line that is still being spoken.
+    Call(Map<String, Value>),
+    /// The names of this call, as the user writes them. Before the first words, and again when the file changes.
+    Names(Vec<Name>),
+    /// The relay is there, is away, or came back without this call. `checks` in `call.state` follows by itself: `paused` while it
+    /// is away, unless the user switched the checks off.
+    Relay(Relay),
+
+    // ---- ear 1, in the app
+    /// More of the line that is being spoken: all its words so far, not only the new ones. The first one starts the line.
+    Words(Words),
+    /// The line is finished: ear 1 said so, or the ears cut it (section 6, "A line is cut").
+    End(End),
+    /// The line is taken back, also after its end.
+    Gone(Gone),
+    /// Ear 1 lost its connection on this side. When no words follow, the keeper ends the line itself after 2 s.
+    Break(Break),
+    /// Ear 1's own translation of a line that has ended already. It is dropped when ear 2 changed the words.
+    OwnTranslation(OwnTranslation),
+
+    // ---- the ears of the relay
+    /// Ear 2 has answered for a finished line. The answer to `Job::SecondEar`.
+    Settled(Settled),
+    /// News about one fact: a try starts, it is clear, both readings stay.
+    Fact(FactNews),
+    /// A model's translation of a finished line. The answer to `Job::Translate`.
+    Translation(Translated),
+    /// Nobody could hear a line, or one fact of it, again. The answer to `Job::SecondEar` or `Job::ListenAgain` when there is
+    /// no better one: nothing waits for it any longer.
+    NotHeardAgain(NotHeardAgain),
+    /// Nobody translates it: ear 1's own translation has to do. The other answer to `Job::Translate`.
+    NotTranslated(NotTranslated),
+
+    // ---- the checks of the relay
+    /// A card that is right, new or changed (the same `id`). When it is shown is decided here: in the order 7, 1, 2, 3, 4,
+    /// 6, 5, 9, 8, one at a time, at most one new one in 20 s except 7 and 1, and one that waited for 20 s is dropped.
+    Card(FromChecks<Card>),
+    /// The checks take a card back, also while it still waits: `answered`, `expired`.
+    CardGone(Away),
+    /// A sentence to say, whole and checked.
+    Say(FromChecks<Say>),
+    SayGone(Away),
+    /// The deal of this call, with all its items.
+    Agreed(FromChecks<Agreed>),
+
+    // ---- the user, from any window
+    /// Section 7. A `command_id` that was already seen counts once.
+    Command(Command),
+}
+
+impl Input {
+    /// Whether every word in it is one the contract knows. `Unknown` is there for those who read messages.
+    pub(crate) fn is_known(&self) -> bool {
+        match self {
+            // The words of ear 1 come ten times a second, and the side is the only such word in them.
+            Input::Words(words) => words.side != Side::Unknown,
+            input => json::is_known(input),
+        }
+    }
+}
+
+/// One name of the call: a person, a company, a place, a product (as `madad_core::names::NameIn`).
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Name {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The way the user writes it first, then its other forms (Arabic, Urdu, English).
+    pub forms: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Relay {
+    On,
+    /// Captions go on. Lines settle without ear 2, translations stay ear 1's own.
+    Away,
+    /// It is there again but does not know this call: every open doubt ends at once.
+    New,
+}
+
+/// `ear_line` is ear 1's own number of the line: the same in everything it says about this line, and a higher one for each new
+/// line of the side. One line of a side is open at a time. Ear 1 does lose an `end` when its connection breaks, so a new line
+/// ends the open one first, with the words it has. What comes later for a line that is over is dropped. Only when the keeper
+/// had to end a line itself, and ear 1 goes on with it, the words that are really new stand in a new line.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Words {
+    pub side: Side,
+    pub ear_line: u64,
+    /// Where the line's first word begins in the recording. The first message of the line fixes it.
+    pub start_ms: u64,
+    /// The words ear 1 will not change any more (`madad_core::caption_line::whole_words`).
+    pub fixed: Vec<String>,
+    /// Its present guess for the rest.
+    #[serde(default)]
+    pub moving: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialect: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
+    /// Ear 1's own live translation of the line so far, when its engine gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<Live>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Live {
+    pub fixed: Vec<String>,
+    #[serde(default)]
+    pub moving: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct End {
+    pub side: Side,
+    pub ear_line: u64,
+    /// Used only when no `Words` came before.
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// All words of the line exactly as ear 1 finished them. It becomes `heard.text` and never changes.
+    pub text: String,
+    /// The same words in the same order, one for each word of `text`, with what ear 1 knows about them.
+    #[serde(default)]
+    pub words: Vec<HeardWord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conf: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialect: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
+    /// Fewer than 3 words while the other side was loud at the same moment (section 4.1).
+    #[serde(default)]
+    pub echo: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<Sound>,
+    /// Ear 1's own translation of the whole line when it is there already; it may also come later as `own_translation`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<String>,
+}
+
+/// What an engine does not say stays out, nobody makes it up. Without its times a word gets its share of the time around it.
+/// Without `conf` it is neither sure nor unsure: nothing gets a red line because of it, and no price is clear by one ear.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HeardWord {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conf: Option<f64>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Gone {
+    pub side: Side,
+    pub ear_line: u64,
+    pub reason: GoneReason,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct OwnTranslation {
+    pub side: Side,
+    pub ear_line: u64,
+    /// The translation of the whole line.
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GoneReason {
+    Echo,
+    Empty,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Break {
+    pub side: Side,
+}
+
+/// In time (1.5 s after the end of the line) its words and facts are taken as they are. Later the words stay, and only its
+/// facts count, by their `id`: until 6 s after the end a different value still opens a doubt.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Settled {
+    pub line_id: String,
+    /// The exact `heard.text` it was made from.
+    pub made_from: String,
+    /// The words to show from now on (`madad_core::settle`).
+    pub shown: Shown,
+    /// How many different engines heard the whole line.
+    pub ears: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ear2: Option<Ear2>,
+    /// Every fact of the line in the order of `shown.text`, `clear`, `held` or `checking`: those of `line.final` with their
+    /// `id`, new ones without.
+    pub facts: Vec<Fact>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FactNews {
+    pub line_id: String,
+    /// The exact `shown.text` it was made from. The rest of the line may have changed since, the words of this fact not.
+    pub made_from: String,
+    /// The fact as it is now, its places in `made_from`; a new one without `id`.
+    pub fact: Fact,
+    /// The words that stand there from now on, when they change; empty: nobody said it. Not for `ask`: the keeper writes
+    /// "A or B?" itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+    /// 1 for the relay's own listening, one more each time our user asked for it again (`Job::ListenAgain`). News of an
+    /// older round is dropped.
+    pub round: u32,
+    pub by: By,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum By {
+    Ears,
+    Ear2,
+    ListenAgain,
+    Answer,
+    User,
+    Tap,
+}
+
+/// Only the text: the keeper compares it with the line, with every fact and with ear 1's own translation, finds the places, asks
+/// once more when something is missing, and marks what still does not fit.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Translated {
+    pub line_id: String,
+    /// The exact text it was made from: the one of the job.
+    pub made_from: String,
+    pub text: String,
+}
+
+/// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear
+/// by itself.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct NotHeardAgain {
+    pub line_id: String,
+    /// One fact that our user wanted heard again, with the `round` of that job: it is again what it was. Without it: the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u32>,
+    pub why: WhyNot,
+}
+
+/// Why nobody could hear it again, in the relay's words. For the log only: a reader sees the same for each of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyNot {
+    TooOld,
+    Gap,
+    NotYet,
+    Empty,
+    TooLong,
+    Busy,
+    /// No engine for this language.
+    NoEar,
+    /// The relay has no part that does it.
+    NotHere,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct NotTranslated {
+    pub line_id: String,
+}
+
+/// A card, a sentence or the deal, as in sections 6.1 to 6.3.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FromChecks<T> {
+    /// Every line of this call it stands on (`why` and the `this_call` proofs) with the exact `shown.text` it was made from.
+    pub made_from: Vec<MadeFrom>,
+    pub item: T,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct MadeFrom {
+    pub line_id: String,
+    pub text: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Away {
+    pub id: String,
+    pub reason: Reason,
+}
+
+/// Why a card or a sentence leaves (section 6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    Replaced,
+    Closed,
+    NotImportant,
+    Wrong,
+    Answered,
+    Expired,
+    FactChanged,
+    LineGone,
+    FileChanged,
+    CallEnded,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Command {
+    pub command: String,
+    pub command_id: String,
+    pub call: String,
+    #[serde(default)]
+    pub data: Map<String, Value>,
+}
