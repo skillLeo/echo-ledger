@@ -14,7 +14,7 @@
 
 @section('content')
     <div class="legal">
-        @include('legal.style')
+        @include('legal.draft')
         <h1>Terms of Service</h1>
         <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-21')->format('F j, Y') }}</p>
 
