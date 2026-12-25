@@ -248,6 +248,25 @@ class ConnectGateTest {
     }
 
     @Test
+    fun `talking beside the phone is no answer while a ring of short notes goes on, and afterwards no word is cut`() {
+        val notes = join(tone(200, 660.0), tone(200, 880.0), tone(200, 990.0), quiet(2_400))
+        val ring = join(*Array(5) { notes })
+        val aside = join(quiet(6_500), voice(6_000, 140.0, 21))
+        val ringing = ConnectGate(channels = 2)
+        feed(ringing, stereo(join(aside, quiet(2_500)), ring))
+        assertTrue("it still rang: ${ringing.openedBy}", ringing.waiting)
+
+        // Taken with the last note, and nobody speaks on the other side: from the first "hello?" on, 1.5 s after it.
+        val spoke = (12_600 + 1_500).toLong()
+        val gate = ConnectGate(channels = 2)
+        val near = join(aside, quiet(spoke - 12_500), voice(2_000, 140.0, 22), quiet(6_000))
+        feed(gate, stereo(near, join(ring, quiet(8_000))))
+        assertEquals("you spoke and no ringback was heard", gate.openedBy)
+        assertTrue("answered at ${gate.answeredAtMs}, spoke at $spoke", gate.answeredAtMs!! in spoke - 60..spoke + 700)
+        assertTrue("kept from ${gate.keptFromMs}", gate.keptFromMs!! <= spoke)
+    }
+
+    @Test
     fun `past the longest ring everything is kept from the start`() {
         val gate = ConnectGate(channels = 1, maxWaitMs = 5_000)
         val pcm = join(tone(1_000, 425.0), quiet(4_200))

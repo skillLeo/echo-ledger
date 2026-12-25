@@ -156,6 +156,10 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
     private val nearVoice = VoiceWindow()
     private var answer: Long? = null
 
+    /** The last held note of the other side, also one too short for a ringback, and where this side spoke after it. */
+    private var lastNoteMs: Long? = null
+    private var spokeMs: Long? = null
+
     fun answeredAtMs(): Long? = answer
 
     /** Adds interleaved samples of [channels] channels (channel 0 = this side, 1 = the other side). */
@@ -192,8 +196,17 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
             return
         }
         val toneQuiet = lastToneEndMs?.let { startMs - it >= ConnectGate.QUIET_TONE_MS } ?: (startMs >= ConnectGate.QUIET_TONE_MS)
-        if (toneQuiet && !farVoice.hasTone && nearVoice.hears(NEAR_VOICE_FRAMES)) {
-            answer = nearVoice.firstVoiceMs(startMs)
+        if (farVoice.inNote) {
+            // A ring of short notes still rings: what was said beside it until now is no answer.
+            lastNoteMs = startMs
+            spokeMs = null
+            nearVoice.forget()
+        } else if (spokeMs == null && toneQuiet && !farVoice.hasTone && nearVoice.hears(NEAR_VOICE_FRAMES)) {
+            spokeMs = nearVoice.firstVoiceMs(startMs)
+        }
+        val noteQuiet = lastNoteMs?.let { startMs - it >= ConnectGate.QUIET_TONE_MS } ?: true
+        if (spokeMs != null && noteQuiet) {
+            answer = spokeMs
             reason = "you spoke and no ringback was heard"
         }
     }
@@ -219,6 +232,9 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
 
         /** The run still going on is a ring's pulse: steady, and it began out of silence (a long vowel begins in a word). */
         val inRing: Boolean get() = outOfSilence && run >= RING_FRAMES
+
+        /** A pitch held as long as the shortest note of a ring. A voice does it too, and then it is soon heard as one. */
+        val inNote: Boolean get() = run >= NOTE_FRAMES
         val hasTone: Boolean get() = marks.any { it == Mark.TONE }
 
         fun add(sound: Sound) {
@@ -248,6 +264,12 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
                 marks.removeFirst()
                 rich.removeFirst()
             }
+        }
+
+        /** What was heard until now counts no more. */
+        fun forget() {
+            marks.clear()
+            rich.clear()
         }
 
         /** The frames of the run get their name. */
@@ -375,6 +397,9 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
 
         /** A ring's pulse lasts at least this long (340 ms; the shortest in use is 400 ms). */
         private const val RING_FRAMES = 17
+
+        /** A note of a ring that plays a melody: 100 ms. */
+        private const val NOTE_FRAMES = 5
 
         private val SILENT = Sound(loud = false, share = 0.0, first = 0, second = 0)
         private const val FFT = 512
