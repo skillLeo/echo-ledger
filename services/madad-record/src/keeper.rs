@@ -140,7 +140,7 @@ struct Entry {
     /// this line any more (section 2, rule 5).
     is_unsure: bool,
     /// The ear never finished it. Whoever hears it again hears the same half, so a value in it is clear only when our user taps it. This
-    /// stays when `line.cut` goes with his first tap.
+    /// stays when `line.cut` goes with the first tap.
     was_cut: bool,
     /// The translation without the open questions in it, while there is one.
     plain: Option<String>,

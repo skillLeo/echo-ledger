@@ -42,7 +42,7 @@ export const RULES = {
   times: 'start_ms and end_ms never change and are not in the future; the sound of a fact is inside its line (4)',
   length: 'a line has at most 2,000 units and 18 seconds (6)',
   echo: 'only a line of fewer than 3 words can be an echo (4.1)',
-  cut: 'a line that was cut says so from line.final until our user taps a value in it, and only his tap makes a value of it clear (4.1, 5)',
+  cut: 'a line that was cut says so from line.final until our user taps a value in it, and only that tap makes a value of it clear (4.1, 5)',
   heard: 'heard never changes after line.final (2)',
   words: 'shown.text changes once at line.settled, and then only the words of a fact in doubt (4.2)',
   changed: 'changed says whether the text, or the value of the fact, is another one (6)',

@@ -278,7 +278,7 @@ fact:  held ─► clear
     without facts becomes `not_checked` at `line.settled`.
   - Nothing of it is used: no yes, no price, no card, no sentence, no proof. When the person says it again, that is a line of its own, and that one
     counts. It closes no question in the cut line.
-  - Only our user takes `cut` away. He taps a value in it (`fact.pick`), here also one that is `not_checked`. Then that value is `clear`, with what it
+  - Only our user takes `cut` away, with a tap on a value in it (`fact.pick`), here also one that is `not_checked`. Then that value is `clear`, with what it
     waits for (the other end of its range, its `per`), and the line goes on without `cut`. Every other value in it still needs its own tap.
 - `clear` with `ears: 1` is allowed only for a fact that sounds like no other value in a line whose `sound` is good, or after an answer or a tap. Without an answer or a tap a `not`,
   a `yesno` and a name always need two. A date or a time sounds like another one when its day, hour or minute does (13 and 30 January, 4:15 and 4:50).

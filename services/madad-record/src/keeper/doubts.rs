@@ -1121,7 +1121,7 @@ impl Keeper {
             self.counts.unreadable += 1;
             return;
         };
-        // He reads the other end of "4 to 5 thousand" and "a month" with it. Waiting for them would be waiting for nobody.
+        // Whoever taps reads the other end of "4 to 5 thousand" and "a month" with it. Waiting for them would be waiting for nobody.
         let is_beside = |fact: &&&Fact| entry.was_cut && matches!(fact.state, State::Held | State::NotChecked) && fact.readings.len() == 1 && is_said(fact);
         let beside: Vec<Fact> = waits_for(fact, &entry.line.facts).iter().filter(is_beside).map(|fact| (*fact).clone()).collect();
         // Its own words come back when nothing changed: "fifteen percent", not "15%".
@@ -1888,8 +1888,8 @@ mod tests {
         assert_eq!((states(&call).0.as_str(), call.keeper.counts().late), ("not_checked", 1));
     }
 
-    /// One tap says nothing about the other values: whoever listens to them, now or when our user asks, hears only the half. He can tap
-    /// them too.
+    /// One tap says nothing about the other values: whoever listens to them, now or when our user asks, hears only the half. They can be
+    /// tapped too.
     #[test]
     fn a_tap_makes_no_other_value_sure() {
         let (one, open) = (("clear not_checked".to_string(), "not_checked".to_string()), ("clear checking".to_string(), "checking".to_string()));
@@ -1905,7 +1905,7 @@ mod tests {
             assert_eq!(states(&call), open, "{state}");
             again(&mut call, 10_000, 2);
             assert_eq!(states(&call), one, "{state}, when our user wanted it");
-            // What he has tapped himself is as sure as before when he wants to hear it again.
+            // What our user has tapped is as sure as before when it is heard again.
             ask(&mut call, 12_000, 0);
             again(&mut call, 13_000, 2);
             assert_eq!(states(&call), one, "{state}, the tapped one again");
