@@ -527,6 +527,11 @@ impl Call {
         self.ask(Reason::Ask { command_id })
     }
 
+    fn ask_wish(&mut self, text: &str) -> SayId {
+        let command_id = self.command();
+        self.ask(Reason::Question { text: text.into(), command_id })
+    }
+
     /// The next answer, when it needs no more time.
     async fn next(&mut self) -> Answer {
         let _still = Still::new();
@@ -1546,7 +1551,7 @@ async fn nothing_is_asked_when_there_is_nothing_to_say() {
     }
     assert_eq!((claude.times(), call.counts().silent), (0, 7));
     // Help is still there while a private card is open, and the question says nothing of the card.
-    claude.now_says("Thank you, James. I will send this to you on WhatsApp.\nشكرًا يا جيمس. سأرسل لك هذا على واتساب.");
+    claude.now_says("Thank you, James. Could you say that again?\nشكرًا يا جيمس. هل يمكنك أن تعيد ذلك؟");
     call.ask_help();
     let answer = call.next().await;
     assert_eq!((answer.source(), claude.last_call()["about"].as_str()), (Some(Source::Model), Some("answer")));
@@ -1645,6 +1650,143 @@ async fn a_short_reply_after_every_line() {
     call.card(&price_card("card-1", "them-3", 4_000));
     call.ask(Reason::EveryLine);
     assert_eq!(at_once(call.sayings.next()).await.and_then(|answer| answer.why_not()), Some(WhyNot::Nothing));
+}
+
+// ---- "How do I tell them …"
+
+const TELL: &str = "how do I tell them MARKTELL I did not get it";
+const SAY_AGAIN: &str = "I did not understand that. Could you say it again?\nلم أفهم ذلك. هل يمكنك أن تعيده؟";
+
+/// What our user typed is what the sentence is about, whatever is open and whoever spoke last. "Another" is one for the same wish.
+#[tokio::test]
+async fn a_wish_is_what_the_sentence_is_about() {
+    let claude = Claude::says(SAY_AGAIN).await;
+    let mut call = Call::new(&claude);
+    // Nothing was said yet: a sentence needs a line to stand on.
+    call.ask_wish(TELL);
+    assert_eq!(at_once(call.sayings.next()).await.and_then(|answer| answer.why_not()), Some(WhyNot::Nothing));
+    call.price(4_000);
+    call.line("me-2", "One moment.");
+    let id = call.ask_wish(TELL);
+    let answer = call.next().await;
+    let item = &answer.say().unwrap().item;
+    assert_eq!((answer.id(), text(&answer), answer.source(), answer.command_id()), (&id, first_line(SAY_AGAIN), Some(Source::Model), Some("cmd-2")));
+    assert_eq!((item.purpose, item.why.line_id.as_str(), &item.card_id), (Purpose::Answer, "me-2", &None));
+    let asked = claude.last_call();
+    assert_eq!((&asked["about"], &asked["wish"]), (&json!("wish"), &json!(TELL)));
+    let task = |body: &str| body.contains("Only \\\"wish\\\" says what the sentence is about. Everything else");
+    assert!(task(&claude.asked()[0]));
+
+    claude.now_says(CHANGED);
+    call.ask_another(&id);
+    assert_eq!(text(&call.next().await), first_line(CHANGED));
+    let asked = claude.last_call();
+    assert_eq!((&asked["wish"], &asked["not_again"]), (&json!(TELL), &json!([first_line(SAY_AGAIN)])));
+
+    // A question without words has no wish in it.
+    claude.now_says(KEEP);
+    call.ask_help();
+    call.next().await;
+    assert!(claude.last_call().get("wish").is_none() && !task(claude.asked().last().unwrap()));
+    // It is in no log and in no debug text.
+    let debug = format!("{:?} {:?}", call.sayings, Reason::Question { text: TELL.into(), command_id: "cmd".into() });
+    assert!(!debug.contains("MARK"), "{debug}");
+}
+
+/// They want 4,000 and not 5,000, and then: "So is that okay for you?" The card is about the line before, and "Great, thank you" would
+/// be a yes to it, whoever asks for a sentence. The same words are right as soon as the card is closed.
+#[tokio::test]
+async fn no_sentence_is_a_yes_while_a_card_about_another_line_waits() {
+    for great in ["Great, thank you.\nرائع، شكرًا لك.", "Can we keep it like that?\nهل نبقى على ذلك؟"] {
+        for (private, is_wish) in [(false, false), (false, true), (true, false), (true, true)] {
+            let claude = Claude::says(great).await;
+            let mut call = Call::new(&claude);
+            call.line("them-1", "So the website is 4,000 riyals.");
+            let mut card = price_card("card-1", "them-1", 4_000);
+            card["private"] = json!(private);
+            call.card(&card);
+            call.said("them-1", "t-website", &riyals(4_000));
+            call.line("them-2", "So is that okay for you?");
+            let ask = |call: &mut Call| if is_wish { call.ask_wish(TELL) } else { call.ask_help() };
+            ask(&mut call);
+            assert_eq!(call.next().await.why_not(), Some(WhyNot::NotShown(Refused::Yes)), "{great} {private} {is_wish}");
+            call.card_leaves("card-1", "closed");
+            let id = ask(&mut call);
+            assert_eq!(text(&call.next().await), first_line(great));
+            // It is on the screen, and then such a card comes.
+            assert!(call.sayings.still_good(&id, &call.facts));
+            call.card(&price_card("card-2", "them-1", 3_900));
+            assert!(!call.sayings.still_good(&id, &call.facts), "{great} {private} {is_wish}");
+        }
+    }
+}
+
+/// A late reply to their line lies here for "Another". It is about their line and not about what our user wants to say.
+#[tokio::test]
+async fn a_late_reply_is_not_the_next_sentence_for_a_wish() {
+    let claude = Claude::says("I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟").await;
+    claude.mood(Mood::Slow(2_000));
+    let mut call = Call::new(&claude);
+    call.line("them-1", "How are you?");
+    call.ask(Reason::EveryLine);
+    call.until_asked(&claude, 1).await;
+    later(IN_TIME).await;
+    assert_eq!(call.next().await.why_not(), Some(WhyNot::Model(NoAnswer::Late)));
+    later(Duration::from_millis(600)).await;
+    for _ in 0..PATIENCE {
+        assert!(at_once(call.sayings.next()).await.is_none(), "an answer that nobody asked for");
+        if call.counts().kept == 1 {
+            break;
+        }
+        others_work().await;
+    }
+    assert_eq!(call.counts().kept, 1);
+    claude.mood(Mood::Well);
+    claude.now_says(SAY_AGAIN);
+    let id = call.ask_wish(TELL);
+    let answer = call.next().await;
+    assert_eq!(text(&answer), first_line(SAY_AGAIN), "{answer:?}");
+    claude.now_says(CHANGED);
+    call.ask_another(&id);
+    let answer = call.next().await;
+    assert_eq!((answer.source(), text(&answer), claude.times()), (Some(Source::Model), first_line(CHANGED), 3));
+}
+
+/// A rule stands in no question. What our user types can tell it, so then nobody is asked: not at first, not for "Another", and not when
+/// the rule comes while somebody writes.
+#[tokio::test]
+async fn a_wish_that_tells_a_rule_is_asked_nobody() {
+    let claude = Claude::says(SAY_AGAIN).await;
+    let private = Some(WhyNot::NotShown(Refused::Private));
+    let wish = "tell them we can do 4,567";
+    let mut call = Call::new(&claude);
+    call.line("them-1", "How are you?");
+    for wish in [wish, "tell them four thousand five hundred sixty seven", "how do I say that this is our lowest price"] {
+        call.ask_wish(wish);
+        let answer = call.next().await;
+        assert_eq!((answer.json(), answer.why_not(), claude.times()), (None, private, 0), "{wish}");
+    }
+
+    // Without that rule it is a wish like others. Then the rule comes.
+    let mut call = Call::with(&claude, &json!([]));
+    call.line("them-1", "How are you?");
+    let id = call.ask_wish(wish);
+    assert_eq!((text(&call.next().await), claude.times()), (first_line(SAY_AGAIN), 1));
+    call.pack(&pack_with(&json!([a_rule()])));
+    call.ask_another(&id);
+    let answer = call.next().await;
+    assert_eq!((answer.why_not(), claude.times()), (private, 1), "{}", claude.last_call());
+
+    claude.mood(Mood::Never);
+    let mut call = Call::with(&claude, &json!([]));
+    call.line("them-1", "How are you?");
+    call.ask_wish(wish);
+    call.until_asked(&claude, 2).await;
+    call.pack(&pack_with(&json!([a_rule()])));
+    call.line("them-1", "How are you today?");
+    call.sayings.keep_good(&call.facts);
+    later(IN_TIME + GIVES_UP).await;
+    assert_eq!((call.next().await.json(), claude.times()), (None, 2));
 }
 
 // ---- a kind yes without a day

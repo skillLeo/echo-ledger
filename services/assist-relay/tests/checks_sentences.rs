@@ -194,6 +194,124 @@ async fn help_me_brings_an_answer_to_their_newest_line() {
     assert_eq!(world.model.wrote_for().len(), 1);
 }
 
+const NOT_SURE: &str = "هذه النقطة تحتاج إلى تأكيد. قل إنك ستؤكدها كتابيًا.";
+const LATER: &str = "How do I tell them that the photos will be late?";
+
+/// What our user reads for each command: the sentence, or the note.
+fn answers(came: &[(String, Value)]) -> Vec<(String, String)> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let of_one = |say: &&Value| (text(&say["item"]["command_id"]), text(say["item"].get("text").unwrap_or(&say["item"]["note"]["text"])));
+    of(came, "say").iter().map(of_one).collect()
+}
+
+/// "How do I tell them …": the sentence is for the other side, and it says which command it answers.
+#[tokio::test]
+async fn what_our_user_wants_to_say_becomes_a_sentence() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = world.call(&james()).await;
+    app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+    for _ in 0..2 {
+        command(&mut app, "say.ask", "k-1", json!({"text": format!("  {LATER} ")})).await;
+    }
+    let came = until(&mut app, "say", 1).await;
+    let [(_, say)] = &came[..] else { panic!("one sentence and nothing else: {came:?}") };
+    let item = &say["item"];
+    assert_eq!((&item["text"], &item["purpose"], &item["command_id"]), (&json!(FINE.lines().next()), &json!("answer"), &json!("k-1")));
+    assert_eq!((&item["why"]["line_id"], item.get("note"), item.get("sources")), (&json!("them-1"), None, None));
+    let asked = world.model.wrote_for();
+    assert_eq!((asked.len(), &asked[0]["about"], &asked[0]["wish"]), (1, &json!("wish"), &json!(LATER)));
+    // Its line is gone, and so is the sentence that stands on it.
+    app.say("line.gone", json!({"line_id": "them-1"})).await;
+    assert_eq!(of(&until(&mut app, "say_gone", 1).await, "say_gone")[0]["id"], item["id"]);
+}
+
+/// The rule of the file is "at most 14,567" for the website. Nothing that tells it, and no word of a limit, goes to a model.
+#[tokio::test]
+async fn a_wish_that_tells_a_rule_never_leaves() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = world.call(&james()).await;
+    app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+    let wishes = ["How do I tell them 14,567 is all?", "tell them no, our lowest is 3,000", "how do I say we can't go lower", "unko kaise kahun ke is se kam nahi", "كيف أقول لهم هذا آخر سعر"];
+    for (n, wish) in wishes.iter().enumerate() {
+        let id = format!("k-{n}");
+        command(&mut app, "say.ask", &id, json!({"text": wish})).await;
+        assert_eq!(answers(&until(&mut app, "say", 1).await), [(id, NOT_SURE.into())], "{wish}");
+    }
+    assert_eq!(world.model.wrote_for(), Vec::<Value>::new());
+    // The first look has read their line, and only that.
+    let asked = world.model.asked.lock().unwrap().join("\n");
+    assert!(world.model.times() <= 1 && wishes.iter().all(|wish| !asked.contains(wish)), "{asked}");
+    // It is the words, not the file: another wish beside the same rule is written.
+    command(&mut app, "say.ask", "k-9", json!({"text": LATER})).await;
+    assert_eq!(until(&mut app, "say", 1).await[0].1["item"]["text"], json!(FINE.lines().next()));
+    assert!(!world.model.wrote_for()[0].to_string().contains("14567"));
+}
+
+/// The window waits for an answer. However a wish ends, it has one.
+#[tokio::test]
+async fn a_wish_without_a_sentence_is_answered_with_not_sure() {
+    // Switched off, down, a sentence that may not be said, and too slow.
+    for n in 1..=4 {
+        let world = World::simple().await;
+        if n > 1 {
+            world.sentences(move |_| [None, Some(FINE.into()), Some("Yes, we accept 3,000 riyals.\nنعم، نقبل 3,000 ريال.".into())][if n == 3 { 2 } else { usize::from(n == 4) }].clone());
+        }
+        let mut app = world.call(&james()).await;
+        app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+        if n == 4 {
+            world.model.takes_ms.store(30_000, Ordering::SeqCst);
+        }
+        let asked = Instant::now();
+        command(&mut app, "say.ask", "k-1", json!({"text": LATER})).await;
+        assert_eq!(answers(&until(&mut app, "say", 1).await), [("k-1".into(), NOT_SURE.into())], "{n}");
+        assert!(asked.elapsed() < Duration::from_secs(9), "{n}: {:?}", asked.elapsed());
+        assert_eq!(world.model.wrote_for().len(), usize::from(n > 1), "{n}");
+    }
+}
+
+/// The right to sentences goes while one is written, and somebody without it asks for one.
+#[tokio::test]
+async fn a_wish_without_the_right_is_answered_at_once() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = world.call(&james()).await;
+    app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+    world.model.takes_ms.store(30_000, Ordering::SeqCst);
+    command(&mut app, "say.ask", "k-1", json!({"text": LATER})).await;
+    assert!(results(&app.stay(A_MOMENT * 2).await).is_empty());
+    let mut less = number(2, james());
+    less.rights = Some(["ear2", "checks", "agreed"].map(String::from).into());
+    app.say("ticket", json!({"token": hearing::signed(&less)})).await;
+    assert_eq!(answers(&until(&mut app, "say", 1).await), [("k-1".into(), NOT_SURE.into())]);
+    command(&mut app, "say.ask", "k-2", json!({"text": LATER})).await;
+    assert_eq!(answers(&until(&mut app, "say", 1).await), [("k-2".into(), NOT_SURE.into())]);
+    assert_eq!(world.model.wrote_for().len(), 1);
+}
+
+/// The window shows one answer at a time: that of the newest question. And nothing of one person's call is said in the next one's.
+#[tokio::test]
+async fn a_newer_question_and_another_file_take_the_place_of_a_wish() {
+    let world = World::simple().await;
+    world.files.has(&checks::pack("p_sara", 5_000));
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = world.call(&james()).await;
+    app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+    world.model.takes_ms.store(700, Ordering::SeqCst);
+    command(&mut app, "say.ask", "k-1", json!({"text": "tell them hello"})).await;
+    command(&mut app, "say.ask", "k-2", json!({"text": LATER})).await;
+    command(&mut app, "say.ask", "k-3", json!({"text": "What did they say about the video?"})).await;
+    let came = results(&app.stay(Duration::from_millis(1_500)).await);
+    assert_eq!(answers(&came), [("k-3".into(), NOT_SURE.into())], "{came:?}");
+
+    command(&mut app, "say.ask", "k-4", json!({"text": LATER})).await;
+    app.say("ticket", json!({"token": hearing::signed(&with_file(2, "p_sara", number(2, ticket("31", "12", "c-1"))))})).await;
+    app.say("call.state", state(Some("p_sara"))).await;
+    let came = results(&app.stay(Duration::from_millis(1_500)).await);
+    assert!(of(&came, "say").is_empty(), "{came:?}");
+}
+
 #[tokio::test]
 async fn a_sentence_that_is_not_right_any_more_is_taken_back() {
     let world = World::simple().await;

@@ -7,6 +7,7 @@
 //!   question at the end.
 //! - [`check`] says whether a sentence may be shown: only values, days and names it was allowed, each at its right place, nothing of
 //!   the person's own rules, no yes, no promise and no discount that nobody decided. A [`Checked`] can only come from there.
+//! - [`tells_a_rule`] says whether what our user typed has to stay here, before anybody hands it to a model.
 //! - [`write::worth`] and [`write::names`] write a value and a name as these sentences do, for a sentence that is put together
 //!   elsewhere.
 //!
@@ -30,7 +31,7 @@ mod view;
 pub mod write;
 
 pub use allowed::{Allowed, Part};
-pub use check::{Checked, Reason, check};
+pub use check::{Checked, Reason, check, tells_a_rule};
 pub use date::Day;
 pub use input::{Card, Lang, Names, Proof, Rule, Topic, Why, Worth};
 pub use read_back::{LeftOut, MAX_POINTS, NotSaid, Point, ReadBack, read_back};

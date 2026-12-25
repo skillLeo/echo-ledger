@@ -6,7 +6,9 @@
 //!    known here but only our user may know.
 //! 3. **"I am not sure"** in every other case, at once. It is a good answer.
 //!
-//! Only our user reads an answer to their own question: it is a note, never a sentence for the other side.
+//! Only our user reads an answer to their own question: it is a note, never a sentence for the other side. "How do I tell them …" is no
+//! question but a wish for such a sentence: [`CallAnswers::wish`] hands it on to whoever writes them, and when none comes the answer is
+//! "I am not sure" too. It is never looked up.
 //!
 //! A new question takes the place of one that is still looked up, and so does another file. An answer from the web is shown with
 //! its page and its day, and it never becomes a fact of the file or of this call: a tax rate goes out of date without anybody
@@ -84,6 +86,14 @@ struct Asked {
     otherwise: Reply,
 }
 
+/// "How do I tell them …": somebody else writes the sentence.
+struct Wished {
+    command_id: String,
+    /// Until it is handed on.
+    text: Option<String>,
+    otherwise: Reply,
+}
+
 /// A line, for as long as the checks may still find something in it: what a proof of it holds.
 struct Heard {
     side: Side,
@@ -111,6 +121,7 @@ struct Counts {
     from_call: u32,
     from_file: u32,
     from_web: u32,
+    wishes: u32,
     not_sure: u32,
     searches: u32,
 }
@@ -135,6 +146,7 @@ pub(super) struct CallAnswers {
     newest: Option<(String, String)>,
     ms: u64,
     asked: Option<Asked>,
+    wished: Option<Wished>,
     given: Vec<Given>,
     count: u32,
     commands: VecDeque<String>,
@@ -190,6 +202,7 @@ impl CallAnswers {
             newest: None,
             ms: 0,
             asked: None,
+            wished: None,
             given: Vec::new(),
             count: 0,
             commands: VecDeque::new(),
@@ -400,6 +413,22 @@ impl CallAnswers {
         }
     }
 
+    /// The newest wish for a sentence and its command, once.
+    pub fn wish(&mut self) -> Option<(String, String)> {
+        let wished = self.wished.as_mut()?;
+        Some((wished.text.take()?, wished.command_id.clone()))
+    }
+
+    /// No sentence came for this command. Nothing is said when our user asks for something else by now, or another file is open.
+    pub fn no_sentence(&mut self, command_id: &str) {
+        if let Some(wished) = self
+            .wished
+            .take_if(|wished| wished.command_id == command_id)
+        {
+            self.not_sure(command_id, &wished.otherwise);
+        }
+    }
+
     /// The next thing for the app: `say` or `say_gone`, and what is in it.
     pub fn next_word(&mut self) -> Option<(&'static str, Value)> {
         Some(match self.say.pop_front()? {
@@ -423,6 +452,7 @@ impl CallAnswers {
             from_call = counts.from_call,
             from_file = counts.from_file,
             from_web = counts.from_web,
+            wishes = counts.wishes,
             not_sure = counts.not_sure,
             searches = counts.searches,
         );
@@ -477,6 +507,14 @@ impl CallAnswers {
                 } += 1;
                 self.reply(&command_id, &reply);
             }
+            _ if madad_answers::is_wish(text) => {
+                self.counts.wishes += 1;
+                self.wished = Some(Wished {
+                    command_id,
+                    text: Some(text.to_owned()),
+                    otherwise: madad_answers::not_sure(By::Me, (speak, read)),
+                });
+            }
             // It is known, but the other side may not hear it. Our user reads it, and nobody asks the web.
             Answer::NotSure(reply) if !reply.sources.is_empty() => {
                 self.counts.from_file += 1;
@@ -526,6 +564,7 @@ impl CallAnswers {
     fn stop_looking(&mut self) {
         // Dropped, it is stopped, and what it may have cost is paid.
         self.asked = None;
+        self.wished = None;
     }
 
     fn line(&mut self, line: Line, is_settled: bool) {

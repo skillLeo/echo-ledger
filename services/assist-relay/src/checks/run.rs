@@ -197,6 +197,12 @@ pub(crate) enum Back {
     Missed(Value),
 }
 
+/// "How do I tell them …", on its way to a sentence. Without an id nobody was asked.
+struct Wished {
+    id: Option<SayId>,
+    command_id: String,
+}
+
 #[derive(Clone)]
 enum Word {
     Card(String),
@@ -248,6 +254,8 @@ pub(crate) struct CallChecks {
     asked: Vec<Asked>,
     /// The newest commands.
     commands: VecDeque<String>,
+    /// The newest wish that has no answer yet.
+    wished: Option<Wished>,
     /// At the level "Every line": their newest line, until the first look is done with it.
     reply_to: Option<String>,
     /// The last line that had its reply, and its words.
@@ -351,6 +359,7 @@ impl CallChecks {
             sayings: None,
             asked: Vec::new(),
             commands: VecDeque::new(),
+            wished: None,
             reply_to: None,
             replied: None,
             small_talk: None,
@@ -605,9 +614,17 @@ impl CallChecks {
             return;
         }
         match (command.command.as_str(), word("id")) {
-            // A question in words has another way.
-            ("say.ask", _) if word("text").is_none_or(|text| text.trim().is_empty()) => return self.ask_for(say::Reason::Ask { command_id }),
-            ("say.another", Some(id)) => return self.ask_for(say::Reason::Another { id: id.to_owned(), command_id }),
+            ("say.ask", _) if word("text").is_none_or(|text| text.trim().is_empty()) => {
+                self.ask_for(say::Reason::Ask { command_id });
+                return;
+            }
+            // Something in words has another way, and it takes the place of the wish before it. If it is one itself, [`CallChecks::wish`]
+            // is called next.
+            ("say.ask", _) => return self.forget_wish(),
+            ("say.another", Some(id)) => {
+                self.ask_for(say::Reason::Another { id: id.to_owned(), command_id });
+                return;
+            }
             ("say.close", Some(id)) => return self.forget_sentence(id),
             _ => {}
         }
@@ -751,10 +768,31 @@ impl CallChecks {
 
     // ---- what to say
 
+    /// Our user typed what they want to say. Its end is a sentence, or [`CallChecks::unanswered`].
+    pub fn wish(&mut self, text: &str, command_id: String) {
+        self.forget_wish();
+        let id = self.ask_for(say::Reason::Question { text: text.into(), command_id: command_id.clone() });
+        self.wished = Some(Wished { id, command_id });
+    }
+
+    fn forget_wish(&mut self) {
+        let Some(Wished { id: Some(id), .. }) = self.wished.take() else { return };
+        self.asked.retain(|asked| asked.id != id);
+        if let Some(sayings) = &mut self.sayings {
+            sayings.stop(&id);
+        }
+    }
+
+    /// The command of a wish that ended without a sentence, however it ended: once, after every step of the call.
+    pub fn unanswered(&mut self) -> Option<String> {
+        let is_open = |id: &SayId| self.asked.iter().any(|asked| asked.id == *id);
+        self.wished.take_if(|wished| !wished.id.as_ref().is_some_and(is_open)).map(|wished| wished.command_id)
+    }
+
     /// Asks for a sentence, when the ticket allows one and the checks are on.
-    fn ask_for(&mut self, reason: say::Reason) {
+    fn ask_for(&mut self, reason: say::Reason) -> Option<SayId> {
         if !self.may_write || !self.state.as_ref().is_some_and(|(state, _)| state.checks == record::Checks::On) {
-            return;
+            return None;
         }
         let at_once = matches!(reason, say::Reason::NoDay { .. });
         let tapped = !at_once && !matches!(reason, say::Reason::EveryLine | say::Reason::Card { command_id: None, .. });
@@ -763,7 +801,8 @@ impl CallChecks {
         let id = sayings.ask(reason, &self.facts);
         // A newer question may have taken the place of an older one, or be the same.
         self.asked.retain(|asked| asked.id != id && sayings.still_good(&asked.id, &self.facts));
-        self.asked.push(Asked { id, tapped, at_once });
+        self.asked.push(Asked { id: id.clone(), tapped, at_once });
+        Some(id)
     }
 
     /// The question for a day, once for its line. Another card that is open goes first: one thing at a time.
@@ -806,6 +845,7 @@ impl CallChecks {
         let (is_tapped, at_once) = asked.map_or((false, false), |asked| (asked.tapped, asked.at_once));
         self.asked.retain(|asked| asked.id != *answer.id());
         let (Some(say), Some(data)) = (answer.say().map(|say| &say.item), answer.json()) else { return };
+        self.wished.take_if(|wished| wished.id.as_ref() == Some(answer.id()));
         // It was written before its line had settled. With that a card can come, and then there is no small talk.
         if !is_tapped && say.card_id.is_none() {
             if self.is_asking() && !at_once {
