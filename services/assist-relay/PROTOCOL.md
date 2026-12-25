@@ -1110,6 +1110,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `n`, `jti` | the number of this ticket among those of the call, from 1, and its own id. The highest number counts |
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
 | `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. A missing list, a missing name and an unknown name are each a no |
+| `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
 
 All of them are needed; a ticket with a `role` is of another kind and is refused. Claims this relay does not know are
 ignored. Without `ear2` and `again` the relay takes no sound.
@@ -1131,9 +1132,11 @@ its ticket until that ends, whatever the keys do.
 
 A call in `stop` is over within 20 seconds: its sound goes, the app gets one message (`checks`, `stopped`) and the close
 code `4401`. `without` takes one right away, or the person's `file`: what the call knows from it, and results made from it,
-are not kept and not sent any more. Both count for every ticket up to the one the call had when the relay asked, and for
-every ticket signed before the answer came, whatever its number (30 seconds are added, because two clocks differ). A ticket
-signed after that says anew what the call may do. The answer gives no reason. No answer, or one in any other form, changes nothing, and
+are not kept and not sent any more. A stop and a right count for every ticket up to the one the call had when the relay
+asked, and for every ticket signed before the answer came, whatever its number (30 seconds are added, because two clocks
+differ). A ticket signed after that says anew what the call may do. `file` counts for the choice the call had when the relay
+asked (`file_v` of its ticket) and those before it: the next person our user picks is another choice, and may be picked right
+after. The answer gives no reason. No answer, or one in any other form, changes nothing, and
 the relay asks again; a name in `right` that it does not know is left alone.
 
 ### App → relay, in a call
