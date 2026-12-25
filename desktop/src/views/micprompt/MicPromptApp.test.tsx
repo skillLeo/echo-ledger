@@ -211,7 +211,8 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     try {
       await renderPrompt();
       await emitEvent("ask:show", v2());
-      fireEvent.click(await screen.findByRole("button", { name: ur.Record }));
+      // The prompt's Record has words of its own.
+      fireEvent.click(await screen.findByRole("button", { name: ur["chip_context.record"] }));
       expect(await screen.findByRole("alert")).toHaveTextContent("یہ کمپیوٹر ابھی کسی EchoLedger سرور میں سائن اِن نہیں ہے۔");
     } finally {
       localStorage.removeItem(KEPT_LANGUAGE_KEY);
