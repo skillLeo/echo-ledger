@@ -63,13 +63,13 @@
                                 </x-slot>
                                 <x-filament::dropdown.list>
                                     @if ($changes)
-                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-right-circle" x-on:click="close()" wire:click="mountAction('move', { submission: @js($submission['id']) })">{{ __('Move to project…') }}</x-filament::dropdown.list.item>
+                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-right-circle" x-on:click="close()" wire:click="mountAction('move', { submission: '{{ $submission['id'] }}' })">{{ __('Move to project…') }}</x-filament::dropdown.list.item>
                                     @endif
                                     @if ($submission['message_html'] !== null)
-                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-document-duplicate" x-on:click="close(); copyMessage(@js($submission['id']))" data-copy-message>{{ __('Copy message') }}</x-filament::dropdown.list.item>
+                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-document-duplicate" x-on:click="close(); copyMessage('{{ $submission['id'] }}')" data-copy-message>{{ __('Copy message') }}</x-filament::dropdown.list.item>
                                     @endif
                                     @if ($changes)
-                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-trash" color="danger" x-on:click="close()" wire:click="mountAction('deleteSubmission', { submission: @js($submission['id']) })">{{ __('Delete…') }}</x-filament::dropdown.list.item>
+                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-trash" color="danger" x-on:click="close()" wire:click="mountAction('deleteSubmission', { submission: '{{ $submission['id'] }}' })">{{ __('Delete…') }}</x-filament::dropdown.list.item>
                                     @endif
                                 </x-filament::dropdown.list>
                             </x-filament::dropdown>
@@ -111,10 +111,10 @@
                                         </x-slot>
                                         <x-filament::dropdown.list>
                                             @if ($part['removed_at'] !== null)
-                                                <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-uturn-left" x-on:click="close()" wire:click="restorePart(@js($submission['id']), @js($part['id']))">{{ __('Restore') }}</x-filament::dropdown.list.item>
+                                                <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-uturn-left" x-on:click="close()" wire:click="restorePart('{{ $submission['id'] }}', '{{ $part['id'] }}')">{{ __('Restore') }}</x-filament::dropdown.list.item>
                                             @else
-                                                <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-right-circle" x-on:click="close()" wire:click="mountAction('move', { submission: @js($submission['id']), part: @js($part['id']) })">{{ __('Move to project…') }}</x-filament::dropdown.list.item>
-                                                <x-filament::dropdown.list.item tag="button" icon="heroicon-o-trash" color="danger" x-on:click="close()" wire:click="removePart(@js($submission['id']), @js($part['id']))">{{ __('Remove') }}</x-filament::dropdown.list.item>
+                                                <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-right-circle" x-on:click="close()" wire:click="mountAction('move', { submission: '{{ $submission['id'] }}', part: '{{ $part['id'] }}' })">{{ __('Move to project…') }}</x-filament::dropdown.list.item>
+                                                <x-filament::dropdown.list.item tag="button" icon="heroicon-o-trash" color="danger" x-on:click="close()" wire:click="removePart('{{ $submission['id'] }}', '{{ $part['id'] }}')">{{ __('Remove') }}</x-filament::dropdown.list.item>
                                             @endif
                                         </x-filament::dropdown.list>
                                     </x-filament::dropdown>

@@ -184,7 +184,8 @@ it('takes a part out to Trash and puts it back, and tells when it can no longer 
 });
 
 it('puts a card\'s and each part\'s actions in a ⋮ menu, as the desktop does, with Delete and Remove marked danger', function () {
-    consoleSubmission($this, $this->project);
+    $submission = consoleSubmission($this, $this->project);
+    $shot = RequestUpload::query()->where('request_submission_id', $submission->id)->sole();
 
     $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
     preg_match_all('/<button[^>]*fi-color-danger[^>]*>.*?<\/button>/s', $html, $danger);
@@ -193,6 +194,16 @@ it('puts a card\'s and each part\'s actions in a ⋮ menu, as the desktop does, 
         ->and(substr_count($html, 'Move to project…'))->toBe(3)
         ->and($html)->toContain('Copy message')->toContain('Delete…')->not->toContain('style="display')
         ->and(collect($danger[0])->map(fn (string $b): string => trim(strip_tags($b)))->unique()->values()->all())->toBe(['Delete…', 'Remove']);
+
+    // What each click asks for, as the browser reads it: the submission's and the part's own ids, nothing left uncompiled.
+    preg_match_all('/<button[^>]*?wire:click="([^"]*)"/', $html, $clicks);
+    $menu = collect($clicks[1])->map(fn (string $c): string => html_entity_decode($c, ENT_QUOTES))->sort()->values()->all();
+    expect($menu)->toBe(collect([
+        "mountAction('move', { submission: '{$submission->id}' })", "mountAction('deleteSubmission', { submission: '{$submission->id}' })",
+        "mountAction('move', { submission: '{$submission->id}', part: 'message' })", "removePart('{$submission->id}', 'message')",
+        "mountAction('move', { submission: '{$submission->id}', part: '{$shot->id}' })", "removePart('{$submission->id}', '{$shot->id}')",
+    ])->sort()->values()->all())
+        ->and(html_entity_decode($html, ENT_QUOTES))->toContain("copyMessage('{$submission->id}')")->not->toContain('@js(');
 });
 
 it('deletes a submission, and copies its message as plain text', function () {
