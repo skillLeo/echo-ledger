@@ -113,18 +113,21 @@ final readonly class Offer
      */
     public function isRival(Line $line, Fact $fact): bool
     {
+        $value = $this->value;
+        if ($value?->fact === null) {
+            return false;
+        }
+        $isMoney = $this->isMoney();
         $kinds = match (true) {
-            $this->value?->fact === null => [],
-            $this->isMoney() => ['amount', 'percent', 'number'],
-            in_array($this->value->kind, self::DAYS, true) => self::DAYS,
-            default => [$this->value->kind],
+            $isMoney => ['amount', 'percent', 'number'],
+            in_array($value->kind, self::DAYS, true) => self::DAYS,
+            default => [$value->kind],
         };
-
         if (! in_array($fact->kind, $kinds, true) || $this->isIt($fact) || $this->isSameDay($fact)) {
             return false;
         }
         // "I give seven thousand" for nine: a number near the price is a price, whatever stands behind it.
-        $isNear = $this->isMoney() && is_numeric($fact->value) && is_numeric($this->value?->value) && $fact->value >= $this->value->value / self::HAGGLED && $fact->value <= $this->value->value * self::HAGGLED;
+        $isNear = $isMoney && is_numeric($fact->value) && is_numeric($value->value) && $fact->value >= $value->value / self::HAGGLED && $fact->value <= $value->value * self::HAGGLED;
 
         return $fact->kind !== 'number' || $isNear || ! self::isCount($line, $fact->end);
     }
