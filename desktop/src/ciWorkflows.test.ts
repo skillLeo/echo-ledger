@@ -358,7 +358,7 @@ describe("a v* tag's build starts from no cache; main and v1.1 keep theirs (SN-0
 });
 
 describe("a branch runs the heavy jobs only when it changed what they check since it left v1.1 (CI-QUEUE)", () => {
-  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests"], "relay.yml": ["relay"] };
+  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests", "money"], "relay.yml": ["relay"] };
   const ALWAYS = "ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}";
   /** The workflow's jobs, each name with its own lines. */
   const jobs = (workflow: string) =>
@@ -487,20 +487,33 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/desk-**']", "  workflow_dispatch:"]);
   });
 
-  it("the web's suite on MariaDB starts from a push to a ci/maria- branch or by hand, on 11.8 by its digest, and is not named like the Web runs", () => {
+  it("the web's suite on MariaDB starts from a push to a ci/maria- branch or by hand, and is not named like the Web runs", () => {
     const workflow = read("workflows/web-mariadb.yml");
     const trigger = on(workflow).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
     expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/maria-**']", "  workflow_dispatch:"]);
-    expect(workflow).toMatch(/\n {2}SERVER_IMAGE: mariadb:11\.8@sha256:[0-9a-f]{64}\n/);
     // A green run named "Web" stands for the whole suite; this one must never be taken for it.
     expect(workflow).toMatch(/\nname: MariaDB tests\n/);
   });
 
-  it("a slow packages' mirror cannot hold the web's test machines: the tools step tries three times and has its own limit", () => {
+  it("the web's tests on MariaDB use one server: 11.8 by its digest, stopped when innodb_snapshot_isolation is off", () => {
+    const server = read("scripts/mariadb-server.sh");
+    expect(server).toMatch(/\nIMAGE=mariadb:11\.8@sha256:[0-9a-f]{64}\n/);
+    expect(server).toContain('if [ "$(ask @@global.innodb_snapshot_isolation)" != 1 ]; then');
     for (const name of ["web.yml", "web-mariadb.yml"]) {
-      const tools = steps(read(`workflows/${name}`)).filter((step) => step.text.includes("apt-get"));
-      expect(tools.map((step) => step.name), name).toEqual(["Tools the tests use"]);
-      for (const line of ["timeout-minutes: 10", "for try in 1 2 3; do", "sudo timeout 150 "]) expect(tools[0].text, name).toContain(line);
+      expect(steps(read(`workflows/${name}`)).filter((step) => step.text.includes("run: bash .github/scripts/mariadb-server.sh ")), name).toHaveLength(1);
+    }
+    // The joined runs count the jobs named "Tests (…)": the short job on MariaDB is not one of them.
+    expect(read("workflows/web.yml")).toMatch(/\n {2}money:\n {4}name: Money and locks \(MariaDB 11\.8\)\n/);
+  });
+
+  it("a packages' mirror that hangs cannot hold a machine: packages come from one script, three tries, and its step has a limit", () => {
+    const script = read("scripts/apt-install.sh");
+    for (const line of ["for try in 1 2 3; do", "sudo timeout 150 "]) expect(script).toContain(line);
+    for (const name of workflows) {
+      for (const step of steps(read(`workflows/${name}`)).filter((s) => /apt-(get|install)/.test(s.text))) {
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w ]+(\n|$)/);
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}timeout-minutes: 10\n/);
+      }
     }
   });
 

@@ -84,7 +84,7 @@ A visible recording indicator is mandatory whenever audio is captured.
 - Branch from `main`; keep commits focused, with imperative, descriptive messages (`feat: …`, `fix: …`, `docs: …`).
 - Before pushing, run the checks for every app you touched:
   - Server: `php artisan test`, `vendor/bin/pint --test`, `vendor/bin/phpstan analyse`
-    - "MariaDB tests" (`.github/workflows/web-mariadb.yml`) runs the whole suite in both its modes on MariaDB 11.8, as the live site; every other run uses SQLite.
+    - "MariaDB tests" (`.github/workflows/web-mariadb.yml`) runs the whole suite in both its modes on MariaDB 11.8, as the live site; the other runs use SQLite, but for one job for money and locks.
     - Start it with `git push origin <commit>:refs/heads/ci/maria-<name>`, or `gh workflow run web-mariadb.yml -R skillLeo/echo-ledger --ref <branch>`.
   - Desktop: `npm run test`, `npm run build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`
     - "Desktop tests" (`.github/workflows/desktop-tests.yml`) runs every front end test in its three modes, and the types, on Linux.
