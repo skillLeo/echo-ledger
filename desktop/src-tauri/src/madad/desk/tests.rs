@@ -1483,10 +1483,33 @@ fn answer(far: &Far, dice: &mut Dice) -> Option<(Arc<str>, FromRelay)> {
     ))
 }
 
-/// The call whose record is gone: it broke after the end of the recording, or once too often. Who asks now gets nothing.
-fn without_record(desk: &Desk) -> Option<Arc<str>> {
-    let call = desk.call.as_ref().filter(|call| call.record.is_none())?;
-    Some(call.id.clone())
+/// Who asks now gets nothing: the record is gone, because it broke after the end of the recording or once too often. What
+/// `first` has by now, to see whether anything comes later.
+fn unanswered(desk: &Desk, first: &Window) -> Option<usize> {
+    let call = desk.call.as_ref()?;
+    call.record.is_none().then(|| first.count())
+}
+
+/// Who got a number of another call asks again from the first one, as a reader does.
+fn ask_again(
+    rig: &mut Rig,
+    at: u64,
+    first: &Window,
+    windows: &[Window],
+    asked: &mut [Option<usize>],
+) {
+    for (k, window) in windows.iter().enumerate() {
+        if lock(&window.seen).lost {
+            let order = Order::Follow {
+                label: format!("window-{k}"),
+                from: Some(1),
+                lines: None,
+                reader: Box::new(window.clone()),
+            };
+            rig.put(at, order);
+            asked[k] = unanswered(&rig.desk, first);
+        }
+    }
 }
 
 /// One call after another in which anything happens at any time. `Window` itself fails on every gap and every repeat.
@@ -1495,8 +1518,8 @@ fn anything(seed: u64) {
     let mut rig = Rig::new();
     let first = rig.follow(0, "first", None);
     let (mut windows, mut ear) = (Vec::<Window>::new(), Ear::default());
-    // What each window asked last, when nobody could answer: of this call it has less than the others.
-    let mut unanswered = Vec::<Option<Arc<str>>>::new();
+    // Whose last question nobody could answer: as long as nothing new comes, it has less than the others.
+    let mut asked = Vec::<Option<usize>>::new();
     let (mut at, mut recordings) = (0, 0);
     for step in 0..150 {
         at += dice.one(&[0, 5, 60, 200, 400, 900, 4_000]);
@@ -1553,7 +1576,7 @@ fn anything(seed: u64) {
                     },
                 );
                 windows.push(window);
-                unanswered.push(without_record(&rig.desk));
+                asked.push(unanswered(&rig.desk, &first));
             }
             (9, _) if !windows.is_empty() => {
                 let k = dice.throw(windows.len() as u64) as usize;
@@ -1575,7 +1598,7 @@ fn anything(seed: u64) {
                         reader,
                     },
                 );
-                unanswered[k] = without_record(&rig.desk);
+                asked[k] = unanswered(&rig.desk, &first);
             }
             (11, _) => {
                 let call = lock(&rig.far)
@@ -1632,22 +1655,7 @@ fn anything(seed: u64) {
                 }
             }
         }
-        // Who got a number of another call asks again from the first one, as a reader does.
-        for (k, window) in windows.iter().enumerate() {
-            if lock(&window.seen).lost {
-                let reader = Box::new(window.clone());
-                rig.put(
-                    at,
-                    Order::Follow {
-                        label: format!("window-{k}"),
-                        from: Some(1),
-                        lines: None,
-                        reader,
-                    },
-                );
-                unanswered[k] = without_record(&rig.desk);
-            }
-        }
+        ask_again(&mut rig, at, &first, &windows, &mut asked);
     }
     lock(&rig.app).switching = false;
     at += 100;
@@ -1655,6 +1663,7 @@ fn anything(seed: u64) {
         rig.end(at);
     }
     rig.until(at + 30_000);
+    ask_again(&mut rig, at + 30_000, &first, &windows, &mut asked);
 
     // Each call goes the way of the contract, and nothing comes behind its last message.
     let all = first.all();
@@ -1741,7 +1750,7 @@ fn anything(seed: u64) {
         if !follows || !window.is_there() || window.count() == 0 {
             continue;
         }
-        if unanswered[k].as_deref() == Some(call.as_str()) {
+        if asked[k] == Some(first.count()) {
             let has = window.place();
             assert!(has.0 != call || has.1 <= last, "{label}: {has:?}");
             continue;
