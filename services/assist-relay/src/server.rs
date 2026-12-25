@@ -11,10 +11,11 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Body;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::serve::ListenerExt;
@@ -87,6 +88,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(health))
         .route("/v1/assist", get(connect))
         .route("/v1/call", any(connect_call))
+        .route("/v1/call/view", any(view_call))
         .fallback(not_found)
         .with_state(state)
 }
@@ -207,21 +209,68 @@ async fn connect_call(State(state): State<AppState>, request: Request) -> Respon
     let opens = hearing::is_upgrade(request.method(), request.headers());
     let claims = match if opens { state.calls.admit(ticket) } else { state.calls.check(ticket) } {
         Ok(claims) => claims,
-        Err(refused) => {
-            let status = match refused {
-                Refused::Ticket(_) | Refused::Stopped => StatusCode::UNAUTHORIZED,
-                Refused::NothingAllowed => StatusCode::FORBIDDEN,
-                Refused::TooSoon | Refused::TooManyCalls => StatusCode::TOO_MANY_REQUESTS,
-                Refused::NoKeys | Refused::Busy => StatusCode::SERVICE_UNAVAILABLE,
-            };
-            state.telemetry.event(&SessionEvent::Refused { reason: refused.reason() });
-            return http_error(status, refused.code(), refused.message());
-        }
+        Err(refused) => return refused_call(&state, refused),
     };
     if !opens {
         return http_error(StatusCode::BAD_REQUEST, "websocket_required", "Connect with a WebSocket.");
     }
     hearing::upgrade(request, move |wire| state.calls.connect(claims, wire))
+}
+
+fn refused_call(state: &AppState, refused: Refused) -> Response {
+    let status = match refused {
+        Refused::Ticket(_) | Refused::Stopped => StatusCode::UNAUTHORIZED,
+        Refused::NothingAllowed => StatusCode::FORBIDDEN,
+        Refused::NotRunning => StatusCode::NOT_FOUND,
+        Refused::TooSoon | Refused::TooManyCalls => StatusCode::TOO_MANY_REQUESTS,
+        Refused::NoKeys | Refused::Busy => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    state.telemetry.event(&SessionEvent::Refused { reason: refused.reason() });
+    http_error(status, refused.code(), refused.message())
+}
+
+/// A web page that follows a call. It only reads, with a ticket of its own kind, and only a page of our own website gets an
+/// answer: its browser names the website in `Origin`, and no page can change that.
+async fn view_call(State(state): State<AppState>, request: Request) -> Response {
+    if !state.calls.enabled() {
+        return not_found().await;
+    }
+    let Some(website) = state.calls.website().filter(|website| request.headers().get(header::ORIGIN) == Some(*website)) else {
+        state.telemetry.event(&SessionEvent::Refused { reason: "wrong_website" });
+        return http_error(StatusCode::FORBIDDEN, "wrong_website", "Open this call on the EchoLedger website.");
+    };
+    let mut response = match *request.method() {
+        Method::GET => {
+            let ticket = bearer(request.headers()).unwrap_or_default();
+            match state.calls.view(ticket, hearing::from_of(request.uri().query())) {
+                Ok(viewing) => {
+                    let events = HeaderValue::from_static("text/event-stream; charset=utf-8");
+                    let head = [
+                        (header::CONTENT_TYPE, events),
+                        (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                        // A proxy that collects the answer before it passes it on would hold the words back.
+                        (HeaderName::from_static("x-accel-buffering"), HeaderValue::from_static("no")),
+                    ];
+                    (head, Body::from_stream(viewing.into_stream())).into_response()
+                }
+                Err(refused) => refused_call(&state, refused),
+            }
+        }
+        // The browser asks first whether the page may send its ticket.
+        Method::OPTIONS => {
+            let head = [
+                (header::ACCESS_CONTROL_ALLOW_METHODS, "GET"),
+                (header::ACCESS_CONTROL_ALLOW_HEADERS, "authorization"),
+                (header::ACCESS_CONTROL_MAX_AGE, "600"),
+            ];
+            (StatusCode::NO_CONTENT, head).into_response()
+        }
+        _ => http_error(StatusCode::METHOD_NOT_ALLOWED, "only_reads", "A page can only read a call."),
+    };
+    let head = response.headers_mut();
+    head.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, website.clone());
+    head.insert(header::VARY, HeaderValue::from_static("origin"));
+    response
 }
 
 fn busy() -> Response {

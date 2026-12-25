@@ -3,18 +3,21 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
+use axum::http::HeaderValue;
 use futures_util::FutureExt;
+use reqwest::Url;
 use tokio::sync::{Notify, Semaphore, mpsc};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::call::{Call, Control};
 use super::ears::Ears;
-use super::limits::Meter;
+use super::limits::{Bucket, Meter};
 use super::ring::{self, Cutter};
 use super::ticket::{CallClaims, CallVerifier, Right};
+use super::viewers::{Room, Viewing};
 use super::wire::Wire;
 use crate::auth::{AuthError, LEEWAY_SECS, MAX_TTL_SECS};
 use crate::config::{CallsConfig, RelayConfig, Shared};
@@ -35,6 +38,8 @@ const LOOK_AT_SWITCH: Duration = Duration::from_secs(5);
 /// One call may open a connection this often. An older one takes a moment to close, and all of them share the open files
 /// of the process with the live answers.
 const CONNECT_EVERY: Duration = Duration::from_secs(1);
+/// Its web pages together may connect once a second, and so often at once.
+const VIEWS_AT_ONCE: u32 = 10;
 
 /// What the server can take away beside the rights: all that a call knows from the person's file.
 const FILE: &str = "file";
@@ -63,6 +68,8 @@ pub enum Refused {
     TooManyCalls,
     /// The relay has `max_calls` calls.
     Busy,
+    /// A web page asks for a call that does not run here now. Its ticket is good, so its person may know.
+    NotRunning,
 }
 
 impl Refused {
@@ -76,6 +83,7 @@ impl Refused {
             Refused::NothingAllowed => "nothing_allowed",
             Refused::TooManyCalls => "too_many_calls",
             Refused::Busy => "calls_full",
+            Refused::NotRunning => "not_running",
         }
     }
 
@@ -88,6 +96,7 @@ impl Refused {
             Refused::NothingAllowed => "not_allowed",
             Refused::TooManyCalls => "too_many_calls",
             Refused::Busy => "relay_busy",
+            Refused::NotRunning => "not_running",
         }
     }
 
@@ -95,6 +104,7 @@ impl Refused {
         match self {
             Refused::Ticket(_) | Refused::Stopped => "This ticket is not valid. Ask for a new one.",
             Refused::NothingAllowed => "The checks are not part of this plan.",
+            Refused::NotRunning => "This call is not running here now.",
             Refused::NoKeys | Refused::TooSoon | Refused::TooManyCalls | Refused::Busy => {
                 super::call::PAUSED
             }
@@ -105,9 +115,11 @@ impl Refused {
     fn close_code(self) -> u16 {
         match self {
             Refused::Ticket(_) | Refused::Stopped | Refused::NothingAllowed => close::TOKEN_EXPIRED,
-            Refused::NoKeys | Refused::TooSoon | Refused::TooManyCalls | Refused::Busy => {
-                close::SERVICE_RESTART
-            }
+            Refused::NoKeys
+            | Refused::TooSoon
+            | Refused::TooManyCalls
+            | Refused::Busy
+            | Refused::NotRunning => close::SERVICE_RESTART,
         }
     }
 }
@@ -122,6 +134,8 @@ struct Known {
     connected: Instant,
     /// The sound that was heard again for it, in milliseconds.
     clips_ms: Arc<AtomicU64>,
+    /// How often its web pages may connect.
+    viewed: Bucket,
     running: Option<Running>,
 }
 
@@ -260,6 +274,9 @@ pub struct Calls {
     pub(super) cutter: Cutter,
     list: Mutex<List>,
     numbers: AtomicU64,
+    /// The one website whose pages may read a call.
+    website: OnceLock<HeaderValue>,
+    viewers: Room,
 }
 
 impl Calls {
@@ -291,6 +308,8 @@ impl Calls {
             cutter,
             list: Mutex::default(),
             numbers: AtomicU64::new(1),
+            website: OnceLock::new(),
+            viewers: Room::default(),
         })
     }
 
@@ -355,6 +374,7 @@ impl Calls {
             claims: claims.clone(),
             connected: now,
             clips_ms: Arc::default(),
+            viewed: Bucket::new(1, VIEWS_AT_ONCE, now),
             running: None,
         };
         list.known.insert(claims.sid, new);
@@ -439,22 +459,83 @@ impl Calls {
             .collect()
     }
 
-    fn read(&self, ticket: &str) -> Result<CallClaims, Refused> {
-        if self.tickets.count() == 0 {
-            self.keys_wanted.notify_one();
-            return Err(Refused::NoKeys);
+    /// The pages of the website at this address may read a call with their own ticket. Without one nobody reads.
+    pub fn for_website(&self, address: &str) {
+        let Ok(url) = Url::parse(address) else { return };
+        let origin = url.origin();
+        // A page without a website names itself "null", and so would an address that has none.
+        if let Ok(name) = HeaderValue::from_str(&origin.ascii_serialization())
+            && origin.is_tuple()
+        {
+            let _ = self.website.set(name);
         }
-        let claims = self.tickets.verify(ticket, unix_now()).map_err(|error| {
-            if error == AuthError::UnknownKey {
-                self.keys_wanted.notify_one();
-            }
-            Refused::Ticket(error)
+    }
+
+    pub(crate) fn website(&self) -> Option<&HeaderValue> {
+        self.website.get()
+    }
+
+    /// Lets a web page follow a running call, from message `from` on or from its beginning. Its ticket opens nothing else.
+    pub fn view(&self, ticket: &str, from: Option<u64>) -> Result<Viewing, Refused> {
+        let now = Instant::now();
+        let claims = self.checked(ticket, |ticket| {
+            self.tickets.verify_view(ticket, unix_now())
         })?;
+        let mut list = self.list();
+        // The server has stopped this call. A ticket that it signs later counts again.
+        if list
+            .taken
+            .get(&claims.sid)
+            .is_some_and(|taken| claims.iat <= taken.call.signed)
+        {
+            return Err(Refused::Stopped);
+        }
+        let call = list.known.get_mut(&claims.sid).ok_or(Refused::NotRunning)?;
+        if (&call.claims.sub, &call.claims.ws) != (&claims.sub, &claims.ws) {
+            return Err(Refused::Ticket(AuthError::WrongSession));
+        }
+        let running = call.running.as_ref().ok_or(Refused::NotRunning)?;
+        if !call.viewed.take(1, now) {
+            return Err(Refused::TooSoon);
+        }
+        // It ends with its ticket, on the second: a page renews it minutes before.
+        let left = claims.exp.saturating_sub(unix_now());
+        let until = now + Duration::from_secs(u64::try_from(left).unwrap_or(0));
+        let (viewer, viewing) = self.viewers.page(from, until).ok_or(Refused::Busy)?;
+        let sent = running.control.send(Control::View(Box::new(viewer)));
+        sent.map(|()| viewing).map_err(|_| Refused::NotRunning)
+    }
+
+    /// The bytes that wait for web pages.
+    pub fn bytes_for_pages(&self) -> usize {
+        self.viewers.held()
+    }
+
+    fn read(&self, ticket: &str) -> Result<CallClaims, Refused> {
+        let claims = self.checked(ticket, |ticket| self.tickets.verify(ticket, unix_now()))?;
         if claims.allowed().is_empty() {
             Err(Refused::NothingAllowed)
         } else {
             Ok(claims)
         }
+    }
+
+    /// Checks a ticket of either kind. One with a key that is not known here makes the relay ask the server for its keys.
+    fn checked<T>(
+        &self,
+        ticket: &str,
+        verify: impl Fn(&str) -> Result<T, AuthError>,
+    ) -> Result<T, Refused> {
+        if self.tickets.count() == 0 {
+            self.keys_wanted.notify_one();
+            return Err(Refused::NoKeys);
+        }
+        verify(ticket).map_err(|error| {
+            if error == AuthError::UnknownKey {
+                self.keys_wanted.notify_one();
+            }
+            Refused::Ticket(error)
+        })
     }
 
     /// Asks the server for the public keys, now and every 10 minutes, for as long as the switch is on. What the server

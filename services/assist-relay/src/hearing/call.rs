@@ -25,6 +25,7 @@ use super::lines::{
 };
 use super::ring::{CallSound, NotKept, Span};
 use super::ticket::{CallClaims, Right};
+use super::viewers::{Asked, Viewer, Viewers};
 use super::wire::{Frame, Lost, Wire};
 use crate::auth::LEEWAY_SECS;
 use crate::config::{CallsConfig, RelayConfig};
@@ -84,6 +85,8 @@ pub(super) enum Control {
     Rights(Box<CallClaims>),
     /// The person's file was deleted or taken away: the call goes on without it.
     NoFile,
+    /// A web page wants to follow this call.
+    View(Box<Viewer>),
     /// The server says that this call must stop.
     Stop,
     /// Another call of the same person takes the place.
@@ -240,6 +243,7 @@ pub(super) struct Call {
     ping_at: Instant,
     last_heard: Instant,
     last_error: Option<Instant>,
+    viewers: Viewers,
     counts: Counts,
 }
 
@@ -284,6 +288,7 @@ impl Call {
             ping_at: now,
             last_heard: now,
             last_error: None,
+            viewers: Viewers::new(now),
             counts: Counts::default(),
             config,
         }
@@ -297,6 +302,7 @@ impl Call {
             }
         };
         self.forget();
+        self.viewers.close(reason);
         tracing::info!(
             target: "assist_relay::telemetry",
             event = "call_ended",
@@ -314,6 +320,7 @@ impl Call {
             spent = self.counts.spent,
             no_turn = self.counts.no_turn,
             no_sound = self.counts.no_sound,
+            viewers = self.viewers.opened,
         );
         self.place.leave(&mut self.orders);
     }
@@ -345,6 +352,10 @@ impl Call {
                     self.say_rights().await;
                 }
                 Some(Control::NoFile) => self.forget_file(),
+                Some(Control::View(viewer)) => {
+                    self.viewers.join(*viewer);
+                    self.tell_of_viewers(Instant::now()).await;
+                }
                 Some(Control::Stop) => {
                     self.forget();
                     self.say_paused("stopped").await;
@@ -400,6 +411,7 @@ impl Call {
         self.ping_at = now + Duration::from_secs(self.config.session.ping_interval_secs);
         self.last_error = None;
         self.lines.untold();
+        self.viewers.untold();
         self.take_ticket(claims, now);
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
         self.send(
@@ -442,6 +454,7 @@ impl Call {
         self.forget();
         self.sound = CallSound::new(&self.held, self.place.calls.cutter);
         self.lines = Lines::default();
+        self.viewers.begin();
         self.state = UNSAID;
         self.recording = (0, now);
         self.record = Some(record);
@@ -488,6 +501,7 @@ impl Call {
         };
         self.last_heard = now;
         let len = match &frame {
+            Frame::Text(message) if self.viewers.wanted(message.as_ref(), now) => 0,
             Frame::Text(bytes) | Frame::Binary(bytes) | Frame::Ping(bytes) => bytes.as_ref().len(),
             Frame::Pong | Frame::Close(_) => 0,
         };
@@ -599,6 +613,8 @@ impl Call {
         let Sent {
             record,
             at_ms,
+            seq,
+            kind,
             heard,
         } = match read(message.as_ref()) {
             Ok(sent) => sent,
@@ -626,6 +642,10 @@ impl Call {
             self.begin(record, now).await;
         }
         self.recording = (at_ms, now);
+        if let Some(seq) = seq {
+            self.viewers.pass(seq, &kind, message.as_ref());
+        }
+        self.tell_of_viewers(now).await;
         match heard {
             Heard::State(state) => return self.on_state(state, now),
             Heard::Line(line) => self.lines.keep(line, now),
@@ -914,6 +934,25 @@ impl Call {
         true
     }
 
+    /// Tells the app how many web pages follow, and asks it for the whole call when one of them needs it.
+    async fn tell_of_viewers(&mut self, now: Instant) {
+        // Before its first message nobody knows which record this connection is about.
+        if self.wire.is_none() || self.names == 0 {
+            return;
+        }
+        if let Some(Asked { count, whole }) = self.viewers.ask(now) {
+            self.send(
+                Reply::Viewers {
+                    call: self.record.as_deref(),
+                    count,
+                    whole,
+                }
+                .text(),
+            )
+            .await;
+        }
+    }
+
     /// Sends a message to the app that is connected. Without one it is lost: after a break the app asks again.
     async fn send(&mut self, reply: String) {
         if let Some(wire) = &mut self.wire
@@ -961,6 +1000,8 @@ impl Call {
     async fn tick(&mut self, now: Instant) {
         self.sound.age(now);
         self.lines.age(now);
+        self.viewers.tick(now);
+        self.tell_of_viewers(now).await;
         if let Some((why, until)) = self.paused
             && until <= now
             && (why != Why::RelayFull || self.place.calls.held.has_room())

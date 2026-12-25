@@ -1111,7 +1111,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
 | `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. A missing list, a missing name and an unknown name are each a no |
 
-All of them are needed; a ticket with a `role` is of another kind and is refused. Claims this relay does not know are
+All of them are needed; a ticket with a `role` is of another kind and is refused here. Claims this relay does not know are
 ignored. Without `ear2` and `again` the relay takes no sound.
 
 **The keys.** The relay holds public keys only. While calls are switched on it asks the server,
@@ -1188,8 +1188,64 @@ it passes on.
   are back.
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
   That right does not come back with the same ticket.
+- `viewers` `{"count", "whole"}`: so many web pages follow this call ("A web page that follows a call"). While `count` is
+  above 0 the app sends every message it numbers, also with the checks off. With `whole` it sends the whole call now, as
+  `call.snapshot` in parts (docs/MADAD_CONTRACT.md, section 8), the newest lines first. An app that knows of no page gets
+  no such message; one that comes back, or gives its record another name, hears of the pages again.
 - `error` `{"code", "message"}`: `bad_message`, `bad_job`
   (a job over 16 KiB, or with more than 200 words or 32 facts), `bad_sound`, `not_allowed`, `ticket_refused`. At most one a second, never with anything of what was sent.
+
+### A web page that follows a call
+
+The person of a call can read along on our website while it runs. The page only reads: it has an address and a ticket of its
+own, and nothing it sends comes to the call.
+
+```
+GET https://<relay host>/v1/call/view?from=<seq>
+Origin: <our website>
+Authorization: Bearer <reading ticket>
+```
+
+The answer is an event stream, `text/event-stream`, for as long as the call runs:
+
+```
+id: 57
+data: {"v":1,"seq":57,"type":"line.final","call":"c_…","at_ms":23900,"data":{…}}
+
+```
+
+- `data` is one message of the contract, on one line. `id` is its number, and says that the page has everything up to there.
+  After a break the page asks again with `from` = the last `id` + 1. One that has seen no `id` yet asks without `from`.
+- Without `from`, and whenever the page misses something, the whole call comes first (`call.snapshot`), as the app sends it.
+  What is said meanwhile may stand between its parts. These events have no `id`; the last part has the newest number.
+- After 15 seconds without a message a comment line comes, so that a page can tell silence from a cut line.
+- `event: end` with `data: {"code": "…"}` is the last thing: `ended` and the other ways a call ends, `ticket_over`,
+  `replaced` (a sixth page came: don't come back), `not_sent` (the app does not send the whole call). An answer that stops
+  without it was cut.
+
+**The ticket** has the form of the call ticket and the same keys, with `aud` = `madad-view` and `role` = `viewer`, without
+rights and without `n`. It counts only here, only for the call in `sid`, and only when `sub` and `ws` are those of the call
+that runs. The stream ends with it, on the second. When the server stops the call its pages end too, and no reading ticket
+from before opens it again.
+
+**The website** is the one at the address of the server (`ECHOLEDGER_SERVER_URL`); without one nobody can read. The browser
+names the website that asks in `Origin`, and any other, or none, gets 403 before anything else is looked at. Only our own
+gets `Access-Control-Allow-Origin`. `OPTIONS` answers the browser's question whether the page may send its ticket.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `ticket_refused` | Every ticket that does not count, as for the app |
+| 403 | `wrong_website` | Not a page of our website |
+| 404 | `not_running` | The ticket is good, and this call does not run here now |
+| 404 | `not_found` | Switched off |
+| 405 | `only_reads` | Anything but `GET` |
+| 429 | `too_many_connections` | More than 10 pages at once, then more than one a second |
+| 503 | `relay_busy`, `calls_unavailable` | 1,000 pages are open here, or no key is known |
+
+**What no page gets.** A private card keeps `id`, `check`, `level`, `title_key` and `private`, and nothing else (contract,
+6.1); a card of the person's own rules (check 6, or a rule among its proof) is private also when it does not say so. A rule
+in any other place is taken out. A type that this relay does not know comes as `hidden`, with its number and without its
+content, so that no page takes the number for lost. A message without a number, as a job, never goes to a page.
 
 ### Limits of a call
 
@@ -1202,6 +1258,9 @@ it passes on.
 | Sound kept | 90 s of each side | the older goes |
 | Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
+| Web pages | 5 of one call, 1,000 in all | the oldest of the call goes; 503 |
+| What waits for one page | 512 messages, 8 MB; 64 MB for all | that page goes, the call and the others go on |
+| The whole call, when it was asked for | 200 KB a second, 8 MB at once, besides the 75 KB | it is read slower |
 | A frame | 3,220 bytes of sound, 64 KiB of text | the connection closes with `1009` before it is read |
 | A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |
 
