@@ -1986,6 +1986,103 @@ html.dark .v2-library .fi-ta-record.is-last-opened {
     }
 }
 
+/* Since 2.0.0-cf (row_menu_v2, ROW_MENU.md): the row's state is drawn, not offered. The pin sits beside the time; the
+   title is bold only while unread; under the time one arrow opens the row's menu, its place kept while hidden so
+   nothing moves when it fades in on hover or focus (always shown on a touch screen); no box on hover, the boxes show
+   on every row only in selection mode (once a row is ticked). */
+.v2-library.is-row-menu .v2-row-title {
+    font-weight: var(--el-text-body-weight);
+}
+
+.v2-library.is-row-menu .v2-lib-row[data-opened="0"] .v2-row-title {
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-row-when {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-4);
+}
+
+.v2-row-pinned {
+    display: inline-flex;
+    color: var(--el-role-text-secondary);
+}
+
+.v2-row-pinned .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-row-more {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--el-icon-lg);
+    height: var(--el-icon-lg);
+    margin-block: calc(var(--el-space-4) * -1);
+    border-radius: var(--el-radius-full);
+    color: var(--el-role-text-secondary);
+    opacity: 0;
+    transition: opacity var(--el-motion-fast) var(--el-motion-ease-out), background-color var(--el-motion-fast) var(--el-motion-ease-out);
+}
+
+.v2-row-more .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-library .fi-ta-record:hover .v2-row-more,
+.v2-library .fi-ta-record:focus-within .v2-row-more,
+.v2-row-more[aria-expanded="true"] {
+    opacity: 1;
+}
+
+.v2-row-more:hover,
+.v2-row-more[aria-expanded="true"] {
+    background-color: color-mix(in srgb, var(--el-role-text-primary) 10%, transparent);
+    color: var(--el-role-text-primary);
+}
+
+/* The old ⋯ column holds only the hidden Delete (the keys mount it by name), so the row runs to its end and a
+   right-click there opens the row's menu too. */
+.v2-library.is-row-menu .fi-ta-record .fi-ta-actions {
+    display: none;
+}
+
+.v2-label-more {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-library.is-row-menu .fi-ta-ctn:not(:has(.fi-ta-record-checkbox:checked)) .fi-ta-record:hover > .fi-ta-record-checkbox:not(:focus-visible) {
+    opacity: 0;
+}
+
+/* With the row menu, selecting starts from the menu's Select: until a row is chosen the hidden box takes no click, so a
+   click at the row's start edge opens it and a right-click there opens its menu (BW-78). The keyboard still reaches it. */
+.v2-library.is-row-menu .fi-ta-ctn:not(:has(.fi-ta-record-checkbox:checked)) .fi-ta-record > .fi-ta-record-checkbox:not(:focus-visible) {
+    pointer-events: none;
+}
+
+.v2-library.is-row-menu .fi-ta-ctn:not(:has(.fi-ta-record-checkbox:checked)) .fi-ta-record:hover:not(:has(> .fi-ta-record-checkbox:focus-visible)) .v2-row-tile {
+    visibility: visible;
+}
+
+@media (hover: none) {
+    .v2-row-more {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .v2-row-more {
+        transition: none;
+    }
+}
+
 /* ================================================================== 5. the recording page */
 
 .v2-back {
@@ -3752,6 +3849,11 @@ button.v2-row-tile:focus-visible,
     color: var(--el-role-text-secondary);
 }
 
+/* Right to left the chevron sits over the start of the name, and Urdu's letters are tall: room under the button. */
+[dir='rtl'] .v2-rail-rec {
+    gap: var(--el-space-8);
+}
+
 .v2-rail-rec-dot {
     display: inline-flex;
     align-items: center;
@@ -3921,9 +4023,300 @@ button.v2-row-tile:focus-visible,
 }
 
 .v2-rail-avatar {
+    position: relative;
     display: flex;
     justify-content: center;
     width: 100%;
+}
+
+/* Since 2.0.0-cg, the person's own sidebar (sidebar_custom). A place added since they last looked: a small accent dot. */
+.v2-rail-new {
+    position: absolute;
+    inset-block-start: calc(var(--el-space-2) * -1);
+    inset-inline-end: calc(var(--el-space-2) * -1);
+    width: var(--el-space-8);
+    height: var(--el-space-8);
+    border-radius: var(--el-radius-full);
+    background-color: var(--el-role-accent-default);
+}
+
+.v2-sb-more-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-8);
+}
+
+.v2-sb-more-item .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-sb-more-badge {
+    min-width: var(--el-icon-sm);
+    padding-inline: var(--el-space-4);
+    border-radius: var(--el-radius-full);
+    background-color: var(--el-role-danger-default);
+    color: var(--el-role-text-on-accent);
+    font-size: var(--el-text-caption-size);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--el-text-caption-line);
+    text-align: center;
+}
+
+/* Customize mode (filament.v2.sidebar-custom): the rail tinted, each item with a dashed outline, its handle at the
+   start and its eye on the icon's corner; Record, Settings and the account with a lock; More out of the way. */
+.v2-rail[data-sidebar-custom] {
+    position: relative;
+}
+
+.v2-sb-grip,
+.v2-sb-eye,
+.v2-sb-lock {
+    display: none;
+}
+
+.v2-rail.is-customizing {
+    /* The drop line is placed from the rail's top. */
+    position: relative;
+    background-color: color-mix(in srgb, var(--el-role-accent-default) 6%, var(--el-role-bg-subtle));
+}
+
+/* More's dots are wide: its count sits beside them, on either side, not on them. */
+.v2-rail-item[data-rail-more] .v2-rail-badge {
+    inset-inline-start: calc(50% + var(--el-space-12));
+}
+
+.v2-rail.is-customizing [data-sidebar-more],
+.v2-rail.is-customizing [data-sidebar-item] .v2-rail-badge,
+.v2-rail.is-customizing [data-sidebar-item] .v2-rail-new {
+    /* More and the counts come back after Done; the eye takes the corner meanwhile. */
+    display: none;
+}
+
+.v2-rail.is-customizing [data-sidebar-item] {
+    position: relative;
+    cursor: grab;
+    touch-action: none;
+    transition: transform var(--el-motion-fast) var(--el-motion-ease-out);
+}
+
+.v2-rail.is-customizing [data-sidebar-item] .v2-rail-item {
+    outline: var(--el-border-hairline) dashed color-mix(in srgb, var(--el-role-accent-default) 45%, transparent);
+    outline-offset: calc(var(--el-border-hairline) * -1);
+    -webkit-user-drag: none;
+    user-select: none;
+}
+
+.v2-rail.is-customizing [data-sidebar-item].is-chosen .v2-rail-item {
+    outline-style: solid;
+    outline-color: var(--el-role-accent-default);
+    background-color: var(--el-role-accent-soft);
+}
+
+.v2-rail.is-customizing [data-sidebar-item].is-off .v2-rail-icon,
+.v2-rail.is-customizing [data-sidebar-item].is-off .v2-rail-label {
+    opacity: 0.45;
+}
+
+.v2-rail.is-customizing [data-sidebar-item].is-lifted {
+    z-index: var(--el-layer-sticky);
+    cursor: grabbing;
+    transition: none;
+}
+
+.v2-rail.is-customizing [data-sidebar-item].is-lifted .v2-rail-item {
+    background-color: var(--el-role-bg-surface);
+    box-shadow: var(--el-shadow-2);
+}
+
+.v2-rail.is-customizing .v2-sb-grip {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: var(--el-space-2);
+    display: inline-flex;
+    color: var(--el-role-text-secondary);
+    opacity: 0.6;
+    pointer-events: none;
+    translate: 0 -50%;
+}
+
+.v2-rail.is-customizing .v2-sb-grip .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-rail.is-customizing .v2-sb-eye,
+.v2-rail.is-customizing .v2-sb-lock {
+    position: absolute;
+    inset-block-start: calc(var(--el-space-2) * -1);
+    inset-inline-end: var(--el-space-4);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: var(--el-space-20);
+    height: var(--el-space-20);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-radius-full);
+    background-color: var(--el-role-bg-surface);
+    box-shadow: var(--el-shadow-1);
+    color: var(--el-role-text-secondary);
+}
+
+.v2-rail.is-customizing .v2-sb-eye {
+    cursor: pointer;
+}
+
+/* A 28 px target round the 20 px circle you see. */
+.v2-rail.is-customizing .v2-sb-eye::after {
+    position: absolute;
+    inset: calc(var(--el-space-4) * -1);
+    content: '';
+}
+
+/* Record's lock says it stays first; its options wait until Done. */
+.v2-rail.is-customizing .v2-rail-record > .fi-dropdown {
+    visibility: hidden;
+}
+
+.v2-rail.is-customizing .v2-sb-eye:hover {
+    border-color: var(--el-role-accent-default);
+    color: var(--el-role-text-primary);
+}
+
+.v2-rail.is-customizing .v2-sb-eye .v2-icon,
+.v2-rail.is-customizing .v2-sb-lock .v2-icon {
+    width: var(--el-space-12);
+    height: var(--el-space-12);
+}
+
+.v2-sb-eye-off,
+.v2-rail.is-customizing .is-off .v2-sb-eye-on {
+    display: none;
+}
+
+.v2-rail.is-customizing .is-off .v2-sb-eye-off {
+    display: inline-flex;
+    color: var(--el-role-text-disabled);
+}
+
+.v2-rail-record,
+.v2-sb-locked {
+    position: relative;
+}
+
+.v2-sb-locked {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+}
+
+.v2-sb-drop {
+    position: absolute;
+    inset-inline: var(--el-space-8);
+    height: var(--el-focus-width);
+    border-radius: var(--el-radius-full);
+    background-color: var(--el-role-accent-default);
+    pointer-events: none;
+    translate: 0 -50%;
+}
+
+/* The rail's right-click menu, and the bar at the window's foot in the middle: Customize sidebar · ↑ · ↓ | Reset · Done. */
+.v2-sb-menu {
+    position: fixed;
+    z-index: var(--el-layer-menu);
+    min-width: calc(var(--el-space-48) * 4);
+    padding: var(--el-space-4);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-radius-md);
+    background-color: var(--el-role-bg-surface);
+    box-shadow: var(--el-shadow-3);
+}
+
+.v2-sb-menu-item {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-8);
+    width: 100%;
+    padding-block: var(--el-space-8);
+    padding-inline: var(--el-space-8) var(--el-space-12);
+    border-radius: var(--el-radius-sm);
+    color: var(--el-role-text-primary);
+    text-align: start;
+}
+
+.v2-sb-menu-item:hover,
+.v2-sb-menu-item:focus-visible {
+    background-color: var(--el-role-state-hover);
+}
+
+.v2-sb-menu-item:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: calc(var(--el-focus-width) * -1);
+}
+
+/* Opened with the pointer: the item is lit, without a ring, until a key is pressed. */
+.v2-sb-menu[data-pointer] .v2-sb-menu-item:focus-visible {
+    outline: none;
+}
+
+.v2-sb-menu-item .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-sb-bar {
+    position: fixed;
+    z-index: var(--el-layer-dock);
+    inset-block-end: var(--el-space-16);
+    inset-inline: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-4);
+    width: max-content;
+    margin-inline: auto;
+    padding-block: var(--el-space-4);
+    padding-inline: var(--el-space-16) var(--el-space-4);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-radius-full);
+    background-color: var(--el-role-bg-surface);
+    box-shadow: var(--el-shadow-2);
+    animation: v2-sb-in var(--el-motion-base) var(--el-motion-ease-out) both;
+}
+
+.v2-sb-bar-title {
+    margin-inline-end: var(--el-space-8);
+    color: var(--el-role-text-primary);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.v2-sb-bar-line {
+    width: var(--el-border-hairline);
+    height: var(--el-space-20);
+    margin-inline: var(--el-space-4);
+    background-color: var(--el-role-border-default);
+}
+
+.v2-sb-bar .v2-btn {
+    border-radius: var(--el-radius-full);
+}
+
+@keyframes v2-sb-in {
+    from {
+        opacity: 0;
+        translate: 0 var(--el-space-8);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .v2-sb-bar {
+        animation: none;
+    }
+
+    .v2-rail.is-customizing [data-sidebar-item] {
+        transition: none;
+    }
 }
 
 /* The compact rail (Settings › Appearance › Compact rail, the apps' setting): icons only, each place 40 px tall, and the
@@ -4154,6 +4547,8 @@ button.v2-row-tile:focus-visible,
     position: relative;
     display: flex;
     align-items: center;
+    /* The list starts below it, never touching it (it read as scrolled away). */
+    margin-block-end: var(--el-space-8);
 }
 
 .v2-panel-search > .v2-icon {
@@ -4981,14 +5376,19 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     color: var(--el-role-accent-text);
 }
 
+/* Its words keep their own direction (dir="auto"), so the box is only as wide as they are and sits at the item's start
+   edge, on the right in Urdu even for an English label name. A sub-menu's arrow takes the space after it, in the menu's
+   direction (the label's own margins would follow the words'), and keeps 16 px from the words. */
 .v2-ctx-label {
-    flex: 1;
+    flex: 0 1 auto;
     min-inline-size: 0;
     overflow-wrap: anywhere;
 }
 
 .v2-ctx-more {
-    margin-inline-start: var(--el-space-16);
+    box-sizing: content-box;
+    margin-inline-start: auto;
+    padding-inline-start: var(--el-space-16);
 }
 
 .v2-ctx-title {

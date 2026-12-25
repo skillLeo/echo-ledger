@@ -47,6 +47,7 @@ pub mod plan;
 pub mod privacy;
 pub mod projects;
 pub mod readiness;
+pub mod recording_window;
 pub mod recovered;
 pub mod receipts;
 pub mod recovery;
@@ -55,6 +56,7 @@ pub mod screens;
 pub mod secret_copy;
 pub mod sentence;
 pub mod settings;
+pub mod sidebar;
 pub mod share_sheet;
 pub mod sharing;
 pub mod shortcuts;
@@ -925,6 +927,7 @@ pub fn run() {
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,
+            recording_window::recording_window_open,
             dock::dock_activity_set,
             wintitle::window_titlebar,
             app_menu::app_menu_set,
@@ -1003,6 +1006,7 @@ pub fn run() {
             commands::hide_captions,
             commands::dictation_cancel,
             commands::retry_captions,
+            commands::see_plans,
             commands::mic_users,
             commands::mic_last_not_recorded,
             commands::quit_and_reopen,
@@ -1373,7 +1377,11 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::CloseRequested { .. } if window.label() == lifecycle::MAIN => lifecycle::main_closing(window.app_handle()),
         // A window attached to the pill (or the pill) got another scale, its size with it: put in order again (PILL-06).
         WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
+        // A recording's window in front, or not: while one is, the menu bar's commands on the main window's chosen
+        // recordings wait (native_menu::picked).
+        WindowEvent::Focused(on) => recording_window::focused(window.label(), *on),
         WindowEvent::Destroyed => {
+            recording_window::focused(window.label(), false);
             privacy::destroyed(window.app_handle(), window.label());
             lifecycle::on_destroyed(window.app_handle(), window.label());
             // Get ready's voice note and Check my setup belong to the main window's page: they stop with that window (the

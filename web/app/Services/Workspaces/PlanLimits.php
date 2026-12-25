@@ -13,6 +13,8 @@ use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\Recording;
+use App\Models\RequestLink;
+use App\Models\RequestUpload;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
@@ -109,11 +111,20 @@ final class PlanLimits
             ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->count();
     }
 
-    /** Recordings the person started in the workspace in the last 24 hours (since v1.6). */
+    /**
+     * Recordings the person started in the workspace in the last 24 hours (since v1.6). Since 2.0.0-cc a voice note held
+     * on one of their request links counts too, sent or not, until it is filed as a recording.
+     */
     public function uploadsToday(int $workspaceId, int $userId): int
     {
-        return CaptureSession::acrossPeople()->withTrashed()->where('workspace_id', $workspaceId)->where('user_id', $userId)
+        $sessions = CaptureSession::acrossPeople()->withTrashed()->where('workspace_id', $workspaceId)->where('user_id', $userId)
             ->where('created_at', '>', now()->subDay())->count();
+        $held = RequestUpload::query()
+            ->whereIn('request_link_id', RequestLink::acrossPeople()->where('workspace_id', $workspaceId)->where('user_id', $userId)->select('id'))
+            ->whereNotNull('request_send_id')->whereNull('recording_id')
+            ->where('kind', 'recording')->whereIn('status', ['uploading', 'ready'])->where('created_at', '>', now()->subDay())->count();
+
+        return $sessions + $held;
     }
 
     /** US dollars of AI work (client notes, memory, Ask) this month. */
@@ -289,10 +300,11 @@ final class PlanLimits
     }
 
     /** Recordings a day (since v1.6): one more new recording of the person. Old apps get storage_limit_reached. */
-    public function assertUploadsToday(int $workspaceId, int $userId): void
+    /** @param  int  $mine  of those counted, the ones this request has just added (checked again once they are in) */
+    public function assertUploadsToday(int $workspaceId, int $userId, int $mine = 0): void
     {
         $limit = $this->limit($workspaceId, 'uploads_per_day', $userId);
-        if ($limit !== null && $this->uploadsToday($workspaceId, $userId) >= $limit) {
+        if ($limit !== null && $this->uploadsToday($workspaceId, $userId) - $mine >= $limit) {
             throw new ApiError(403, 'storage_limit_reached', self::UPLOADS_MESSAGE, ['limit' => 'uploads_per_day']);
         }
     }

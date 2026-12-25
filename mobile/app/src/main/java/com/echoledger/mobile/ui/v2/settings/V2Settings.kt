@@ -141,7 +141,9 @@ fun V2SettingsScreen(
     /** Help v2's source (the phone core's); without one, Help opens its classic page. */
     help: HelpSource? = null,
     /** A page to open at once (a recording's "Check your key" opens Transcription at the key). */
-    initialPage: String? = null
+    initialPage: String? = null,
+    /** The upgrade to open at once over [initialPage], at this plan's key (See plans beside a refusal for the plan). */
+    initialUpgrade: String? = null
 ) {
     val settings by vm.settings.collectAsState()
     // A page asked for from elsewhere (a recording's Check your key): Back from it leaves Settings for where it was asked.
@@ -153,7 +155,9 @@ fun V2SettingsScreen(
     var attempt by remember { mutableIntStateOf(0) }
     var confirmSignOut by remember { mutableStateOf(false) }
     // The upgrade flow (choose, pay, promo code, receipt, status), over whichever page opened it.
-    var flow by remember { mutableStateOf<com.echoledger.mobile.ui.FlowStart?>(null) }
+    var flow by remember(initialPage, initialUpgrade) {
+        mutableStateOf(com.echoledger.mobile.net.CaptionTokens.planKey(initialUpgrade)?.let { com.echoledger.mobile.ui.FlowStart(it) })
+    }
     // The account as last read: read again each time Settings opens or its card is retried, so a choice made on another
     // device (Keep recordings for) shows here.
     var lastAccount by remember { mutableStateOf<com.echoledger.mobile.data.AccountDto?>(null) }
