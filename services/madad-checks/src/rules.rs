@@ -4,7 +4,11 @@
 //! A rule speaks when a value of theirs breaks it, or one that our user offers or takes himself.
 
 use std::cmp::Ordering;
+use std::ops::Range;
+use std::sync::OnceLock;
 
+use madad_core::data::strings;
+use madad_core::text::tokens;
 use madad_record::record::{Card, Fact, Proof, Side, Topic as Label, Worth};
 use serde::Deserialize;
 use serde_json::Value;
@@ -12,13 +16,15 @@ use serde_json::Value;
 use crate::card::{Finding, What};
 use crate::checks::{Case, Found};
 use crate::known::Known;
+use crate::line::Seen;
 use crate::look::{Act, Use};
-use crate::pack::{self, TopicKind, text, topic_kind};
-use crate::said::Counted;
+use crate::pack::{self, Topic, TopicKind, text, topic_kind};
+use crate::said::{self, Counted};
 use crate::value;
-use crate::words::List;
+use crate::words::{self, List, Phrases};
 
-/// One rule of the file. All its fields are closed: other modules can only carry it.
+/// One rule of the file. Two can be compared, so that nothing is checked again when they stayed the same. All its fields are closed: other modules can only carry it.
+#[derive(PartialEq)]
 pub(crate) struct Rule {
     id: String,
     /// `None`: it is about the whole file.
@@ -36,12 +42,21 @@ pub(crate) struct Rule {
 }
 
 impl Rule {
-    /// `None`: nothing in it can ever be compared, so it would stay silent for ever.
-    pub fn read(entry: &Value) -> Option<Self> {
+    /// `None`: nothing in it can ever be compared, so it would stay silent for ever. Or it would forbid more than it says: "never
+    /// in instalments" with a value nobody can read is no "never".
+    pub fn read(entry: &Value, topics: &[Topic]) -> Option<Self> {
         let op = ["at_least", "at_most", "never"].into_iter().find(|op| entry["op"] == **op)?;
         let topic = text(entry, "topic");
-        let (limit, forbids) = if op == "never" { (None, Worth::deserialize(&entry["value"]).ok()) } else { (Some(pack::worth(&entry["value"])?), None) };
-        if op == "never" && topic.is_none() && forbids.is_none() {
+        if topic.as_ref().is_some_and(|id| topics.iter().all(|known| known.id != *id)) {
+            return None;
+        }
+        let (limit, forbids) = match op {
+            "never" if entry["value"].is_null() => (None, None),
+            "never" => (None, Some(Worth::deserialize(&entry["value"]).ok()?)),
+            _ => (Some(pack::worth(&entry["value"])?), None),
+        };
+        let is_text = [&limit, &forbids].into_iter().flatten().any(|worth| worth.kind == "text");
+        if is_text || (op == "never" && topic.is_none() && forbids.is_none()) {
             return None;
         }
         Some(Rule { id: text(entry, "id")?, topic, kind: topic_kind(&entry["kind"])?, op, limit, forbids, text: text(entry, "text")? })
@@ -66,13 +81,16 @@ impl Rules {
     /// No rule tells the counts that it kept something quiet: that alone would say that there is one.
     pub fn check(&mut self, case: &Case) -> Found {
         let mut found = Found::default();
-        for rule in case.known.pack.iter().flat_map(|pack| &pack.rules) {
-            let (mut breaks, mut keeps) = (None, false);
-            for (offer, is_broken) in rule.offers(case) {
+        let rules = case.known.pack.as_ref().map(|pack| &pack.rules[..]).unwrap_or_default();
+        let limits = if rules.is_empty() || case.seen.line.side != Side::Them { Vec::new() } else { limits(case) };
+        let numbers: Vec<&Counted> = case.numbers.iter().chain(&limits).collect();
+        for rule in rules {
+            let (mut breaks, mut keeps) = (None, Vec::new());
+            for (offer, is_broken) in rule.offers(case, &numbers) {
                 if is_broken {
                     breaks = breaks.or(Some(offer));
-                } else {
-                    keeps = true;
+                } else if offer.fact.is_none_or(|fact| !case.seen.is_asked(&case.seen.places[fact], false)) {
+                    keeps.push(offer.topic);
                 }
             }
             match breaks {
@@ -81,8 +99,8 @@ impl Rules {
                     fact_id: offer.fact.map(|fact| case.seen.line.facts[fact].id.clone()),
                     what: What::YourRule { op: rule.op, limit: rule.limit.clone(), now: offer.value, rule_id: rule.id.clone(), text: rule.text.clone() },
                 }),
-                // They came back to a value that is good: its card has its answer.
-                None if keeps && case.seen.line.side == Side::Them => found.answered.extend(rule.cards_before(case)),
+                // They came back to a value that is good for the same thing: its card has its answer.
+                None if case.seen.line.side == Side::Them => found.answered.extend(rule.cards_before(case, &keeps)),
                 None => {}
             }
         }
@@ -92,10 +110,10 @@ impl Rules {
 
 impl Rule {
     /// The values of this line that the rule can be compared with, and whether each one breaks it.
-    fn offers(&self, case: &Case) -> Vec<(Offer, bool)> {
+    fn offers(&self, case: &Case, numbers: &[&Counted]) -> Vec<(Offer, bool)> {
         let known = case.known;
         let of_number = |number: &Counted| Offer { topic: self.label(known).or_else(|| Some(number.topic.label())), fact: Some(number.fact), value: number.value.clone() };
-        let numbers = case.numbers.iter().filter(|number| is_offered(case, Some(number.fact)));
+        let numbers = numbers.iter().copied().filter(|number| is_offered(case, Some(number.fact)));
         match (&self.limit, &self.forbids) {
             (Some(limit), _) => numbers.filter_map(|number| Some((of_number(number), self.is_crossed(case, limit, number)?))).collect(),
             (None, Some(forbids)) => self.forbidden(case, forbids),
@@ -123,19 +141,24 @@ impl Rule {
         let is_meant = match &self.topic {
             Some(id) => is_its_own || covers(id),
             // For the whole file: only the same kind of topic, and only a value that could be this one.
-            None => number.topic.kind == self.kind && is_near(limit, &number.value),
+            // "No job under 1,000" says nothing about a discount of 600.
+            None => number.topic.kind == self.kind && is_near(limit, &number.value) && !is_a_change(case, number),
         };
         if !is_meant {
             return None;
         }
         let order = value::compare(case.known, limit, &number.value)?;
-        match self.op {
+        let bound = Bound::of(case.seen, number.fact);
+        match (self.op, order) {
+            (_, _) if bound == Bound::Denied => None,
             // Less than the least price for one of two things is too little for both, with or without a tax in it.
-            "at_least" if order == Ordering::Less => Some(true),
+            ("at_least", Ordering::Less) => (bound != Bound::AtLeast).then_some(true),
             // Whether more for two things is too much for one of them, nobody knows. The same with a tax in it.
             _ if pays_for_more || case.seen.holds(List::Tax) => None,
-            "at_most" => Some(order == Ordering::Greater),
-            _ => Some(false),
+            ("at_most", Ordering::Greater) => (bound != Bound::AtMost).then_some(true),
+            // "Up to 5,000" may still be less, "from 15 pages on" more.
+            ("at_most", _) => (bound != Bound::AtLeast).then_some(false),
+            _ => (bound != Bound::AtMost).then_some(false),
         }
     }
 
@@ -158,8 +181,8 @@ impl Rule {
     }
 
     /// Its open cards from the lines before this one.
-    fn cards_before(&self, case: &Case) -> Vec<String> {
-        let is_its_own = |open: &&crate::checks::Open| matches!(&open.finding.what, What::YourRule { rule_id, .. } if *rule_id == self.id);
+    fn cards_before(&self, case: &Case, topics: &[Option<Label>]) -> Vec<String> {
+        let is_its_own = |open: &&crate::checks::Open| matches!(&open.finding.what, What::YourRule { rule_id, .. } if *rule_id == self.id) && topics.contains(&open.finding.topic);
         let is_before = |open: &&crate::checks::Open| case.known.position(&open.line_id).is_some_and(|at| at < case.at);
         case.cards.iter().filter(is_its_own).filter(is_before).map(|open| open.id.clone()).collect()
     }
@@ -172,9 +195,101 @@ fn is_offered(case: &Case, fact: Option<usize>) -> bool {
     let Some(answer) = seen.answer() else { return false };
     let asks = || fact.is_some_and(|fact| seen.is_asked(&seen.places[fact], false));
     match seen.line.side {
-        Side::Them => answer.act != Act::SmallTalk,
+        // "We don't need 35 pages" is no offer. "No, we can't pay more than 3,000" is one.
+        Side::Them => answer.act != Act::SmallTalk && (answer.act != Act::Refuse || fact.is_some_and(|fact| matches!(Bound::of(seen, fact), Bound::AtMost | Bound::AtLeast))),
         _ => matches!(answer.act, Act::Offer | Act::Accept | Act::Promise | Act::Condition) && !asks(),
     }
+}
+
+/// "We can't pay more than 3,000" names no price, so no other check reads it. For a rule it says enough: 5,000 is too much.
+fn limits<'a>(case: &Case<'a>) -> Vec<Counted<'a>> {
+    let side = |fact: usize| Bound::beside(case.seen, fact).map(|(at, _)| at);
+    let (mut limits, _) = said::counted_beside(case.known, case.at, &side);
+    limits.retain(|limit| side(limit.fact).is_some() && case.numbers.iter().all(|number| number.fact != limit.fact));
+    limits
+}
+
+/// On which side of a number the value lies that is meant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bound {
+    Exact,
+    AtMost,
+    AtLeast,
+    /// "Not 35 pages"
+    Denied,
+}
+
+impl Bound {
+    /// The words that say it, and what they say without a "not".
+    fn beside(seen: &Seen, fact: usize) -> Option<(Range<usize>, Self)> {
+        let place = &seen.places[fact];
+        let clause = seen.clause(place);
+        // "4,000 riyals or more", "4,000 ریال سے زیادہ": the money may stand between.
+        let is_near = |at: &Range<usize>, is_before: bool| {
+            let between = if is_before { place.start.checked_sub(at.end) } else { at.start.checked_sub(place.end) };
+            clause.start <= at.start && at.end <= clause.end && between.is_some_and(|words| words <= 1)
+        };
+        let beside = Self::words(seen).into_iter().filter(|(at, (_, is_before))| is_near(at, *is_before));
+        beside.max_by_key(|(at, _)| at.len()).map(|(at, (bound, _))| (at, bound))
+    }
+
+    fn of(seen: &Seen, fact: usize) -> Self {
+        let place = &seen.places[fact];
+        let clause = seen.clause(place);
+        let side = Self::beside(seen, fact);
+        let is_part = |not: &Range<usize>| side.as_ref().is_some_and(|(at, _)| at.start < not.end && not.start < at.end);
+        // "Can't you do it for 3,000?" offers them. In Urdu the "not" stands behind the number.
+        let is_denied = !seen.is_asked(place, false) && seen.every_not().any(|not| clause.contains(&not.start) && !is_part(not) && (not.end <= place.start || seen.lang.starts_with("ur")));
+        match (side.as_ref().map(|(_, bound)| *bound), is_denied) {
+            (None, false) => Bound::Exact,
+            (None, true) => Bound::Denied,
+            (Some(bound), false) => bound,
+            (Some(Bound::AtMost), true) => Bound::AtLeast,
+            (Some(_), true) => Bound::AtMost,
+        }
+    }
+
+    /// The words of `data/rule_words.json` in the line, and whether each belongs in front of its number.
+    fn words(seen: &Seen) -> Vec<(Range<usize>, (Bound, bool))> {
+        Self::phrases()[WRITINGS.iter().position(|known| *known == seen.lang).unwrap_or(0)].find(&seen.words)
+    }
+
+    fn phrases() -> &'static [Phrases<(Bound, bool)>; 4] {
+        static WORDS: OnceLock<[Phrases<(Bound, bool)>; 4]> = OnceLock::new();
+        WORDS.get_or_init(|| {
+            let table: Value = serde_json::from_str(include_str!("../data/rule_words.json")).unwrap_or_default();
+            WRITINGS.map(|lang| {
+                let mut phrases = Phrases::default();
+                for (list, bound) in [("at_most", Bound::AtMost), ("at_least", Bound::AtLeast)] {
+                    for (place, is_before) in [("before", true), ("behind", false)] {
+                        for writing in if lang == "en" { vec!["en"] } else { vec!["en", lang] } {
+                            strings(&table[list][place][writing]).iter().for_each(|phrase| phrases.put(phrase, lang, false, (bound, is_before)));
+                        }
+                    }
+                }
+                phrases
+            })
+        })
+    }
+}
+
+const WRITINGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
+
+/// Reads the words of a limit: [`crate::ready()`].
+pub(crate) fn ready() {
+    Bound::phrases();
+}
+
+/// The number is so much less or more and no price: "a discount of 600". Its topic says so, or a word beside it. One that the
+/// first look calls a change does not come here: it is no whole value.
+fn is_a_change(case: &Case, number: &Counted) -> bool {
+    let seen = case.seen;
+    let is_named_so = number.topic.names_as_written.iter().any(|(lang, name)| !words::find(List::Change, &tokens(name, lang), lang).is_empty());
+    let clause = seen.clause(&seen.places[number.fact]);
+    let bounds = Bound::words(seen);
+    let is_bound = |at: &Range<usize>| bounds.iter().any(|(bound, _)| bound.start < at.end && at.start < bound.end);
+    let is_beside_one = words::find(List::Change, &seen.words, seen.lang).iter().any(|(at, _)| clause.contains(&at.start) && !is_bound(at));
+    is_named_so || is_beside_one
 }
 
 fn as_worth(fact: &Fact) -> Worth {
@@ -193,7 +308,8 @@ fn is_near(limit: &Worth, said: &Worth) -> bool {
 
 /// What a private card keeps on its way to a web page (section 6.1 of the contract). Every other card goes as it is.
 pub fn on_a_web_page(card: Card) -> Card {
-    if !card.private {
+    // A card that lost its mark on the way is private all the same.
+    if !card.private && card.check != 6 {
         return card;
     }
     Card { id: card.id, check: card.check, level: card.level, title_key: card.title_key, private: true, topic: None, vars: None, proof: None, file_id: None, why: None, since_ms: None }

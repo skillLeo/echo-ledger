@@ -139,6 +139,11 @@ impl What {
         }
     }
 
+    /// Another value than before for the same thing: in the file, or earlier in this call.
+    pub fn is_a_value_before(&self) -> bool {
+        matches!(self, What::Deal { .. } | What::SameCall { .. })
+    }
+
     fn title_key(&self) -> &'static str {
         match self {
             What::Deal { agreed, .. } if agreed.kind == "amount" => "check.price_changed",
@@ -207,6 +212,11 @@ impl What {
 }
 
 impl Finding {
+    /// Only our user sees it, on his own screen.
+    pub fn is_private(&self) -> bool {
+        matches!(self.what, What::YourRule { .. })
+    }
+
     /// The facts of this call it stands on.
     pub fn facts(&self) -> Vec<String> {
         let of_proof = |proof: &Proof| if let Proof::ThisCall { fact_id, .. } = proof { fact_id.clone() } else { None };
@@ -252,7 +262,7 @@ impl Finding {
                 topic: self.topic.clone(),
                 vars: Some(self.what.vars()),
                 proof: self.what.proof(),
-                private: matches!(self.what, What::YourRule { .. }),
+                private: self.is_private(),
                 file_id: known.file_id().map(str::to_string),
                 why: Some(Why { line_id: seen.line.id.clone(), fact_id: self.fact_id.clone() }),
                 since_ms: None,

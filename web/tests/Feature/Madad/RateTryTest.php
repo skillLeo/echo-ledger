@@ -31,6 +31,7 @@ uses(ApiClient::class);
 beforeEach(function (): void {
     $this->travelTo(Carbon::parse('2027-03-17 09:00:00', 'UTC')); // a Wednesday
     madadOpen(base_path('routes/madad'));
+    madadFlag('md_people', true);
     $this->device = Fx::device();
 });
 
