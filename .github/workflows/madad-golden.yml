@@ -84,6 +84,12 @@ jobs:
         with:
           node-version: 26.15.0
 
+      # Only on this throw-away branch: one wrong price in the golden file, on the runner. This run has to be red.
+      - name: Plant one wrong price
+        run: |
+          sed -i 's/\["amount", 4000\]/["amount", 7000]/' tools/madad-golden/golden/story.json
+          git diff --stat --exit-code tools/madad-golden/golden/story.json && exit 1 || true
+
       - name: Golden calls, and every wrong change
         run: node --test tools/madad-golden.test.mjs
 
