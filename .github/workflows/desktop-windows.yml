@@ -226,6 +226,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           if ($failed) { exit 1 }
 
+      # The test ran above. Here it says its numbers: from the microphone to the engine and back, without the engine.
+      - name: How long ear 1 needs
+        if: contains(github.ref_name, 'madad')
+        working-directory: desktop/src-tauri
+        shell: pwsh
+        run: cargo test --test caption_latency -- --nocapture --exact the_first_grey_word_of_a_call_on_soniox_waits_for_the_engine_and_for_nothing_else
+
       # Authenticode: the certificate (a base64 .pfx) goes into this runner's user store for the build only, and the
       # Tauri bundler signs the app, the installer and the uninstaller with signtool by its thumbprint. Main, v1.1 and
       # v* tags only.

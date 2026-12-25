@@ -200,6 +200,12 @@ jobs:
           cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings || failed=1
           exit $failed
 
+      # The test ran above. Here it says its numbers: from the microphone to the engine and back, without the engine.
+      - name: How long ear 1 needs
+        if: contains(github.ref_name, 'madad')
+        working-directory: desktop/src-tauri
+        run: cargo test --test caption_latency --target ${{ matrix.target }} -- --nocapture --exact the_first_grey_word_of_a_call_on_soniox_waits_for_the_engine_and_for_nothing_else
+
       # The updater's package and .sig (docs/SIGNING.md): only with the updater key, never stored in the repo.
       - name: Turn on the signed updater package
         if: env.HAS_UPDATER_KEY == 'true' && env.SIGNING_REF == 'true'
