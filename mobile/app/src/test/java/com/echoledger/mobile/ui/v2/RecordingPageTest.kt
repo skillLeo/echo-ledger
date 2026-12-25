@@ -6,6 +6,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
@@ -1503,18 +1505,48 @@ class RecordingPageTest : ScreenTest() {
         val notes = """{"data":{"id":"n1","session_id":"${ServerFixtures.SESSION_ID}","status":"completed","language":"en",""" +
             """"sections":[{"key":"asked","heading":"Asked for","items":[{"text":"Send the invoice","at_ms":1000}]}]}}"""
         server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}/notes", FakeServer.json(200, notes))
-        server.on(
-            "POST",
-            "/api/sessions/${ServerFixtures.SESSION_ID}/notes",
-            FakeServer.json(200, notes.replace("\"completed\"", "\"pending\"").replace("\"en\"", "\"roman_urdu\""))
-        )
+        val asked = notes.replace("\"completed\"", "\"pending\"").replace("\"en\"", "\"roman_urdu\"")
+        val gate = server.hold()
+        server.on("POST", "/api/sessions/${ServerFixtures.SESSION_ID}/notes") {
+            gate.await()
+            FakeServer.json(200, asked)
+        }
         open()
         awaitText("Hi, thanks for calling.")
         press("Summary")
         awaitText("Send the invoice")
-        press("Write again in Roman Urdu")
-        pumpUntil("asked again in Roman Urdu") {
-            server.requestsTo("POST", "/api/sessions/.+/notes").any { it.bodyText().contains("roman_urdu") }
+        val again = compose.onNode(hasText("Write again in Roman Urdu") and hasClickAction()).performScrollTo()
+        // Each asking is a paid job on the server: a second tap before the answer asks for nothing more.
+        again.performClick()
+        compose.onNode(hasText("Writing the notes") and hasClickAction()).assertIsNotEnabled().performClick()
+        pumpUntil("asked again in Roman Urdu") { server.requestsTo("POST", "/api/sessions/.+/notes").isNotEmpty() }
+        gate.open()
+        pumpUntil("the answer took the button's place") {
+            compose.onAllNodes(hasText("Writing the notes") and hasClickAction()).fetchSemanticsNodes().isEmpty()
         }
+        assertTrue(server.requestsTo("POST", "/api/sessions/.+/notes").single().bodyText().contains("roman_urdu"))
+    }
+
+    @Test
+    fun callNotesAreAskedForOnceHoweverOftenTheButtonsArePressed() {
+        val gate = server.hold()
+        server.on("POST", "/api/sessions/.+/notes") {
+            gate.await()
+            FakeServer.json(503, """{"message":"Try again."}""")
+        }
+        open()
+        awaitText("Hi, thanks for calling.")
+        press("Summary")
+        awaitText("Write call notes")
+        press("Write call notes")
+        compose.onNode(hasText("Writing the notes") and hasClickAction()).assertIsNotEnabled().performClick()
+        compose.onNode(hasText("In Roman Urdu") and hasClickAction()).assertIsNotEnabled().performClick()
+        pumpUntil("notes asked") { server.requestsTo("POST", "/api/sessions/.+/notes").isNotEmpty() }
+        gate.open()
+        // Refused: both can be pressed again.
+        awaitText("Write call notes")
+        compose.onNode(hasText("Write call notes") and hasClickAction()).assertIsEnabled()
+        compose.onNode(hasText("In Roman Urdu") and hasClickAction()).assertIsEnabled()
+        assertEquals(1, server.requestsTo("POST", "/api/sessions/.+/notes").size)
     }
 }
