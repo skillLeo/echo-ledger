@@ -2629,6 +2629,35 @@ it('adds the facts with proof of a project, empty for every project, and takes t
     expect($db->table('clients')->count())->toBe(2)->and($schema->hasColumn('clients', 'kind'))->toBeTrue();
 });
 
+/** When the person last said what is right about a topic of a project. */
+const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
+
+it('adds when the person answered about a topic, empty for every topic there is, and takes it away again keeping the topic', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TOPICS_ANSWERED)]);
+    expect($schema->hasTable('client_topics'))->toBeTrue()->and($schema->hasColumn('client_topics', 'answered_at'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $topic] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Ahmed', ...$owner, ...$made]);
+    $db->table('client_topics')->insert(['id' => $topic, 'client_id' => $project, 'slug' => 'website-price', 'kind' => 'price', 'names' => '{"en":"Website"}', 'made_by' => 'code', ...$owner, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_topics')->pluck('answered_at', 'id')->all())->toBe([$topic => null]);
+    $db->table('client_topics')->update(['answered_at' => '2026-12-25 10:00:00']);
+    expect($db->table('client_topics')->value('answered_at'))->toStartWith('2026-12-25 10:00:00');
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TOPICS_ANSWERED)]);
+    expect($schema->hasColumn('client_topics', 'answered_at'))->toBeFalse()->and($db->table('client_topics')->pluck('slug')->all())->toBe(['website-price']);
+    cycleArtisan('migrate');
+    expect($schema->hasColumn('client_topics', 'answered_at'))->toBeTrue();
+});
+
 /** The calls that got a ticket (Madad). */
 const CYCLE_MADAD_CALLS = '2027_03_02_000001_create_madad_calls';
 
