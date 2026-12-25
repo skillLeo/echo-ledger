@@ -60,9 +60,10 @@ def way_table(rows: list[dict], reds: list[dict], minutes: dict, by_talk: str = 
         red[tuple(x[k] for k in key)].append(x)
     out = []
     for k, rs in sorted(by.items()):
-        xs, first = red[k], bench_score.numbers([bench_score.alone(r) for r in rs])
+        xs, first, second = red[k], *(bench_score.numbers([bench_score.alone(r, ear) for r in rs]) for ear in ("ear1", "ear2"))
         part = lambda n: bench_score.share(n, len(xs))
-        out.append({"lang": k[0], "engine": k[1], "condition": k[2], **bench_score.numbers(rs), "ear 1 alone: right of the facts %": first["right of the facts without a red line %"],
+        out.append({"lang": k[0], "engine": k[1], "condition": k[2], **bench_score.numbers(rs), "ear 1 alone: right, of all facts said %": first["right on the screen, of all facts said %"],
+                    "ear 2 alone: right, of all facts said %": second["right on the screen, of all facts said %"],
                     "red lines": len(xs), "red lines a minute": round(len(xs) / minutes[k], 1), "red lines gone in 6 s % (times assumed)": part(sum(x["end"] == "clear" and x["ms"] is not None and x["ms"] <= 6000 for x in xs)),
                     "red lines that became a question %": part(sum(x["end"] == "ask" for x in xs)), "red lines on a real mistake of ear 1 %": part(sum(x["useful"] for x in xs)),
                     "settled ms, middle and slowest 5 of 100 (assumed)": f"{middle([r['settled_ms'] for r in rs])}, {middle([r['settled_ms'] for r in rs], 0.95)}"})
@@ -76,7 +77,7 @@ def the_way(a, sounds: list[str], ears: list[Ear], stop_at: float, out: Path) ->
     for lang in a.lang:
         rows = [r for r in sentences(a.set) if r["lang"] == lang]
         rows = rows[: a.lines] if a.lines else rows
-        words = {r["id"]: r.get("words") for r in rows}              # which words are the facts, when we made the sentence
+        words = {r["id"]: {"words": r.get("words"), "names": r.get("names", False)} for r in rows}              # which words are the facts, when we made the sentence
         for family, voice in voices(lang, {r["id"] for r in rows}):
             if a.voices and voice not in a.voices:
                 continue
@@ -84,7 +85,7 @@ def the_way(a, sounds: list[str], ears: list[Ear], stop_at: float, out: Path) ->
                 if c != "clean" and (family, voice) in CLEAN_ONLY:
                     continue
                 x, lines = tape(rows, family, voice, lang, c)
-                lines = [{**line, "words": words.get(line["clip"])} for line in lines]
+                lines = [{**line, **words.get(line["clip"], {"words": None})} for line in lines]
                 tapes.append(({"engine": name, "condition": c, "family": family, "voice": voice}, lang, x.astype("<i2"), lines))
                 minutes[lang if by_talk == "lang" else voice, name, c] += len(x) / 16000 / 60
     if not tapes:

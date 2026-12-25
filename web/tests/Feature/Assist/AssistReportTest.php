@@ -65,7 +65,7 @@ function practiceSession(object $test, object $api): string
         ['client_ref' => 'm-2', 'channel' => 'me', 'start_ms' => 21000, 'end_ms' => 30000, 'text' => 'I build APIs.'],
         ['client_ref' => 'pq-a-2', 'channel' => 'other', 'start_ms' => 31000, 'end_ms' => 35000, 'text' => 'What salary do you expect?', 'is_question' => true],
         ['client_ref' => 'm-3', 'channel' => 'me', 'start_ms' => 40000, 'end_ms' => 50000, 'text' => 'Uh basically something good.'],
-        ['client_ref' => 'pq-a-3', 'channel' => 'other', 'start_ms' => 51000, 'end_ms' => 55000, 'text' => 'When can you start?', 'is_question' => true],
+        ['client_ref' => 'pq-a-3', 'channel' => 'other', 'start_ms' => 51000, 'end_ms' => 55000, 'text' => 'When can you start, and can you send your portfolio by Friday?', 'is_question' => true],
     ]])->assertOk()->assertJsonPath('accepted', 6);
     foreach ([['sg-1', 'q-1', null, 'Say your **years** and your **stack**.'], ['sg-2', 'q-2', null, 'First draft.'], ['sg-3', 'q-2', 'sg-2', 'Give a **range**: 250,000 to 300,000.']] as [$sid, $turn, $replaces, $text]) {
         reportRelay($test, '/api/internal/assist/suggestions', ['suggestion_id' => $sid, 'session_id' => $id, 'turn_id' => $turn, 'kind' => 'answer',
@@ -91,7 +91,7 @@ describe('a Practice report', function () {
         expect(array_map(fn (array $row): array => array_intersect_key($row, array_flip(['index', 'turn_id', 'question_id', 'question', 'answer', 'verdict', 'better_answer'])), $report['qa']))->toBe([
             ['index' => 1, 'turn_id' => 'q-1', 'question_id' => 'pq-a-1', 'question' => 'Tell me about yourself.', 'answer' => 'Um I am a Laravel developer, you know, for three years. I build APIs.', 'verdict' => 'good', 'better_answer' => null],
             ['index' => 2, 'turn_id' => 'q-2', 'question_id' => 'pq-a-2', 'question' => 'What salary do you expect?', 'answer' => 'Uh basically something good.', 'verdict' => 'weak', 'better_answer' => 'I am looking for 300,000 rupees a month.'],
-            ['index' => 3, 'turn_id' => 'q-3', 'question_id' => 'pq-a-3', 'question' => 'When can you start?', 'answer' => null, 'verdict' => 'missed', 'better_answer' => null],
+            ['index' => 3, 'turn_id' => 'q-3', 'question_id' => 'pq-a-3', 'question' => 'When can you start, and can you send your portfolio by Friday?', 'answer' => null, 'verdict' => 'missed', 'better_answer' => null],
         ]);
         // The hint shown: the one that replaced the draft; and what the person did with it.
         expect($report['qa'][0]['hint'])->toBe(['suggestion_id' => 'sg-1', 'text' => 'Say your **years** and your **stack**.', 'action' => 'used'])
@@ -253,12 +253,12 @@ it('asks the model at most three times however often the report is made again, t
     $id = practiceSession($this, $this->api(Fx::token($device)));
     $api = $this->api(Fx::token($device));
     $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
-    foreach (range(1, 4) as $minute) {
-        reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => "Late {$minute}.", 'at' => now()->addMinutes($minute)->toAtomString()])->assertOk();
+    foreach (['the first', 'the second', 'the third', 'the last'] as $minute => $which) {
+        reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => "Late, {$which}.", 'at' => now()->addMinutes($minute + 1)->toAtomString()])->assertOk();
     }
 
     $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
-    expect($ai->inputs)->toHaveCount(3)->and($report['ai']['runs'])->toBe(3)->and($report['running_summary'])->toBe('Late 4.')
+    expect($ai->inputs)->toHaveCount(3)->and($report['ai']['runs'])->toBe(3)->and($report['running_summary'])->toBe('Late, the last.')
         ->and($report['qa'][1]['verdict'])->toBe('weak')->and($report['summary'])->toBe('They asked about your notice period and salary.')
         ->and(AssistUsage::query()->where('kind', 'report')->count())->toBe(3);
 });
@@ -774,7 +774,7 @@ describe('after the call (V23-30)', function () {
         $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
 
         expect($report['follow_up'])->toBeNull()->and($report['prep_coverage'])->toBeNull()->and($report['prep_id'])->toBeNull()
-            ->and($report['practice_again'])->toBe([['index' => 3, 'question' => 'When can you start?'], ['index' => 2, 'question' => 'What salary do you expect?']]);
+            ->and($report['practice_again'])->toBe([['index' => 3, 'question' => 'When can you start, and can you send your portfolio by Friday?'], ['index' => 2, 'question' => 'What salary do you expect?']]);
     });
 
     it('counts a prepared question as the relay matches it (the shared vectors), once however often it is asked', function () {
