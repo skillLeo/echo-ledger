@@ -218,7 +218,7 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     $w->prep->documents()->attach($w->file->id);
     AssistSuggestion::query()->create(['assist_session_id' => $w->callAssistant->id, 'suggestion_id' => 'one', 'kind' => 'answer', 'mode' => 'fast', 'model' => 'a-model', 'text' => 'Say yes to May']);
     AssistUsage::query()->create(['assist_session_id' => $w->callAssistant->id, 'workspace_id' => $w->callAssistant->workspace_id, 'user_id' => $w->person->id, 'suggestion_id' => 'one',
-        'kind' => 'suggestion', 'provider' => 'a-company', 'model' => 'a-model', 'input_tokens' => 1234, 'cached_tokens' => 0, 'written_tokens' => 0, 'output_tokens' => 1, 'cost_usd' => 0.01, 'occurred_at' => now()]);
+        'kind' => 'suggestion', 'provider' => 'a-company', 'model' => 'a-model', 'mode' => 'fast', 'input_tokens' => 1234, 'cached_tokens' => 0, 'written_tokens' => 0, 'output_tokens' => 1, 'cost_usd' => 0.01, 'occurred_at' => now()]);
     Storage::disk('recordings')->delete([(string) $w->screen->image_path, (string) $w->screen->thumb_path]); // Not real pictures there.
     $files = ownExport($w->person);
     foreach (OWN_EXPORT_HAS as $table => [$name, $words]) {
