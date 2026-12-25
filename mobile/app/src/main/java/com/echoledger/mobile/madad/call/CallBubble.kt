@@ -69,8 +69,8 @@ internal class BubbleWindow(
     val hidden: Boolean,
     val share: ShareCapture?,
     val elapsedMs: () -> Long,
-    /** Set while Stop waits for its second tap: what to say. */
-    val stopAgain: String?,
+    /** Stop waits for its second tap. */
+    val stopAgain: Boolean,
     val dragBy: (Float, Float) -> Unit,
     val size: (full: Boolean) -> Unit,
     val close: () -> Unit
@@ -114,7 +114,7 @@ internal fun CallBubbleBody(now: CallNow, bubble: CallBubble, send: CallActions,
     if (window.full) {
         Column(Modifier.fillMaxSize().background(CallLook.colors.app.bgCanvas)) {
             CallScreen(now, around, send, Modifier.weight(1f))
-            window.stopAgain?.let { Warned(it) }
+            if (window.stopAgain) Warned(CallLook.words.word("phone.stopAgain"))
         }
         return
     }
@@ -171,7 +171,10 @@ private fun BubbleHead(now: CallNow, window: BubbleWindow) {
         Word(title, EchoTokens.Phone.callStatus, app.textPrimary, Modifier.weight(1f).semantics { heading() }, maxLines = 1)
         // In the call's plain letters, as the name beside it: Nastaliq would need the whole height of the bar.
         val letters = Letters.plain(words.code).of(EchoTokens.Phone.callStatus, words.code)
-        window.share?.let { ShareCaptureButton(it, textStyle = letters) }
+        window.share?.let {
+            val state = words.word(if (it.hidden) "side.private" else "phone.visible")
+            ShareCaptureButton(it, textStyle = letters, name = words.word("phone.hideWindow"), state = state)
+        }
         SignButton(EchoIcons.Expand, words.word("L.max"), app.textPrimary) { window.size(true) }
         SignButton(EchoIcons.Close, words.word("window.close"), app.textPrimary, window.close)
     }

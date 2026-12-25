@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -26,7 +25,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
-import com.echoledger.mobile.R
 import com.echoledger.mobile.madad.CallActions
 import com.echoledger.mobile.madad.CallNow
 import com.echoledger.mobile.madad.CallState
@@ -96,7 +94,7 @@ class CallBubbleTest {
                     look.hidden,
                     ShareCapture(look.hidden) { did += "share" },
                     { look.ms },
-                    stringResource(R.string.v2_live_pill_stop_again).takeIf { look.stopAgain },
+                    look.stopAgain,
                     dragBy = { _, _ -> did += "drag" },
                     size = { did += "full $it" },
                     close = { did += "close" }

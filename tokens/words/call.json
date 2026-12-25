@@ -2262,6 +2262,24 @@
       "ar": "الترجمة والتنبيهات مستمرة.",
       "ur": "ترجمہ اور تنبیہات جاری ہیں۔",
       "note": "New text, not in the design: behind strip.usedUp, while it is true"
+    },
+    "phone.visible": {
+      "en": "Visible",
+      "ar": "مرئية",
+      "ur": "سب کو نظر آتا ہے",
+      "note": "The sign on the small call window while others see it in a screen share (beside side.private). en and ur are the app's words; ar is new"
+    },
+    "phone.hideWindow": {
+      "en": "Hide from screen shares",
+      "ar": "إخفاء من مشاركة الشاشة",
+      "ur": "اسکرین شیئرز سے چھپائیں",
+      "note": "The name of that sign, a switch, for screen readers. en and ur are the app's words; ar is new"
+    },
+    "phone.stopAgain": {
+      "en": "Tap again to stop",
+      "ar": "اضغط مرة أخرى للإنهاء",
+      "ur": "بند کرنے کے لیے دوبارہ ٹیپ کریں",
+      "note": "After the first tap on Stop. en and ur are the app's words; ar is new"
     }
   }
 }

@@ -698,7 +698,6 @@ class CaptionPanel(
             val controls = language.collectAsState()
             // Read apart from the clock, or the whole call would be drawn again each second.
             val stopArmed by remember { derivedStateOf { controls.value.stopArmedTicks != null } }
-            val stopAgain = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_live_pill_stop_again)
             val actions = remember(checked) {
                 CallActions(
                     send = checked::send,
@@ -721,7 +720,7 @@ class CaptionPanel(
                         share.hidden,
                         share,
                         { controls.value.elapsedMs },
-                        stopAgain.takeIf { stopArmed },
+                        stopArmed,
                         ::dragBy,
                         ::size,
                         onClose
