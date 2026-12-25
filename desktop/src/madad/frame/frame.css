@@ -7,6 +7,8 @@
   --mdf-edge-width: calc(var(--el-border-hairline) * 1.5);
   --mdf-control: var(--el-desktop-control-height);
   --mdf-press: var(--el-space-40);
+  /* What is on or can be pressed: a little of the accent over whatever lies under it, as in the design. */
+  --mdf-tint: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent);
   box-sizing: border-box;
   font-size: var(--el-text-body-size);
   line-height: var(--el-text-body-line);
@@ -121,7 +123,7 @@
 .mdf-holder, .mdf-more-place { position: relative; display: flex; }
 .mdf-bar-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--el-space-4); min-inline-size: calc(var(--el-space-64) + var(--el-space-12)); block-size: calc(var(--el-call-window-bottom-bar) - var(--el-space-16)); padding-inline: var(--el-space-8); border-radius: var(--el-radius-lg); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); white-space: nowrap; }
 .mdf-bar-icon { display: flex; align-items: center; gap: var(--el-space-8); }
-.mdf-bar-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
+.mdf-bar-button[aria-pressed="true"] { background: var(--mdf-tint); color: var(--el-role-accent-text); }
 .mdf-bar-button[aria-pressed="false"], .mdf-bar-button[aria-disabled="true"] { color: var(--el-role-text-secondary); }
 .mdf-bar-button[aria-disabled="true"] { cursor: default; }
 .mdf-bar-button--main { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); font-weight: 600; }

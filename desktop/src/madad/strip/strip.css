@@ -42,6 +42,9 @@
 
 /* In the strip a card has one height for every text. Lines of about the same length read quicker than one with a single word under it. */
 .mds-in :is(.mdc-say, .mdc-sentence) { text-wrap: balance; }
+/* The button of a source is a chip inside its row; the whole height of the row takes the press. */
+.mds-in .mdc-proof .mdp-act { position: relative; min-block-size: var(--el-space-32); padding: 0 var(--el-space-12); border-radius: var(--el-radius-md); }
+.mds-in .mdc-proof .mdp-act::after { content: ""; position: absolute; inset-block: calc((var(--el-space-32) - var(--mdf-press)) / 2); inset-inline: 0; }
 .mds-in .mdc-meaning { font-size: var(--el-desktop-text-body-size); line-height: 1.5; }
 .mds-in .mdc-meaning[data-face="ur"] { line-height: 1.95; }
 /* The words of "Not important" end where the card's own words end. */
