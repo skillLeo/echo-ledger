@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Fact;
-use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
@@ -19,8 +18,8 @@ final class AgreedGate
 
     private const MAX_MS = 60_000;
 
-    /** What the side that offers may still say before the answer, without a question or a number. */
-    private const MAX_WORDS_BETWEEN = 12;
+    /** So many words may follow the price in its own sentence when they do not say what it is for. */
+    private const MAX_WORDS_BEHIND = 4;
 
     /** "Yes." – "But only with the app.": what the same person says within this time belongs to the answer. */
     private const TAIL_MS = 4000;
@@ -31,8 +30,6 @@ final class AgreedGate
     private const OVERLAP_MS = 1000;
 
     private const ECHO_MS = 200;
-
-    private const NUMBERS = ['amount', 'percent', 'number', 'duration', 'date', 'time', 'code'];
 
     /**
      * @param  list<Line>  $lines  the whole call, in order
@@ -60,146 +57,144 @@ final class AgreedGate
         }
         $wait = (int) $line->startMs - (int) $said->endMs;
         $isNext = $yesAt > $at && $yesAt - $at <= self::MAX_LINES && $wait >= -self::OVERLAP_MS && $wait <= self::MAX_MS;
-        if (! $isNext || self::goesOn($said, $value, $offer->sentence(PHP_INT_MAX)->to)) {
+        if (! $isNext) {
             return Refusal::Later;
         }
         if ($value->soft || self::isChoice($offer, $value)) {
             return Refusal::Doubt;
         }
-        $words = 0;
+        if (self::goesOn($offer, $value, $topicWords)) {
+            return Refusal::Later;
+        }
         for ($i = $at + 1; $i < $yesAt; $i++) {
             $between = $lines[$i];
             if (! $between->clear || $between->side === null) {
                 return Refusal::Unclear;
             }
-            if ($between->side === $line->side) {
-                if (! self::isNothing($between)) {
-                    return Refusal::Later;
-                }
-            } elseif (self::goesOn($between, $value) || ($words += count(Text::tokens($between->text, $between->lang()))) > self::MAX_WORDS_BETWEEN) {
+            if ($between->side === $line->side ? ! self::isNothing($between) : ! self::isAboutOffer($between, 0, $value, $topicWords)) {
                 return Refusal::Later;
             }
         }
+        $asked = array_filter(array_slice($lines, $at + 1, $yesAt - $at - 1), static fn (Line $between): bool => $between->side === $said->side && Nearby::asksAnything($between->text, $between->lang())) !== []
+            || Nearby::asksAnything(mb_substr($said->text, $offer->to, null, 'UTF-8'), $said->lang());
+        if (self::isQuestion($offer) ? ! self::asksForYes($offer, $value) : $asked && self::has('asks_again', $offer)) {
+            return Refusal::NoYes;
+        }
 
-        return self::isClearYes($lines, $yesAt, $value, $topicWords) ? $yes : Refusal::NoYes;
+        return self::isAgreed($lines, $at, $yesAt, $value, $topicWords) ? $yes : Refusal::NoYes;
     }
 
     /**
-     * The answer is a yes and nothing but a yes, and what the same person says right after it does not take it back.
+     * The answer is a yes to this and nothing but a yes, and what is said in the next lines does not take it back.
      *
      * @param  list<Line>  $lines
      * @param  list<string>  $topicWords
      */
-    private static function isClearYes(array $lines, int $at, Value $value, array $topicWords): bool
+    private static function isAgreed(array $lines, int $offerAt, int $yesAt, Value $value, array $topicWords): bool
     {
-        $line = $lines[$at];
-        $lang = $line->lang();
-        foreach (array_filter([$line->text, $line->second], is_string(...)) as $heard) {
-            if (! self::isOnlyYes($heard, $lang, $value, $topicWords)) {
-                return false;
-            }
-        }
-        $all = $line->text;
-        for ($i = $at + 1; $i <= $at + self::TAIL_LINES; $i++) {
+        $line = $lines[$yesAt];
+        $rest = '';
+        for ($i = $yesAt + 1; $i <= $yesAt + self::TAIL_LINES; $i++) {
             $next = $lines[$i] ?? null;
             if ($next === null || $next->side !== $line->side || (int) $next->startMs - (int) $lines[$i - 1]->endMs > self::TAIL_MS) {
                 break;
             }
-            $all .= ' '.$next->text;
-            $takesBack = array_filter(['rejected', 'condition', 'hesitates', 'take_back'], static fn (string $list): bool => Words::has($list, $next->text, $lang)) !== [];
-            if (! $next->clear || $takesBack || KeyFacts::answer($all, $lang) !== 'yes' || self::names($next->facts(), $value, ['amount', 'percent', 'number'])) {
+            if (! $next->clear) {
+                return false;
+            }
+            $rest .= ' '.$next->text;
+        }
+        // "I told you, 5,000. Do you hear me?" – "Yes.": it says only that they hear.
+        $isReminder = Words::has('reminds', $lines[$offerAt]->text, $lines[$offerAt]->lang());
+        foreach (array_filter([$line->text, $line->second], is_string(...)) as $heard) {
+            if (! Answers::isClearYes($heard, $rest, $line->lang(), $value, $topicWords, mustBeStrong: $isReminder)) {
                 return false;
             }
         }
 
-        return true;
+        return AfterYes::isStillYes($lines, $offerAt, $yesAt, $i, $value, $topicWords);
     }
 
     /**
-     * Every word of the answer is known to belong to a yes: the yes itself, the same value again, what it is about, "that
-     * works for me". No list of words could name everything that takes a yes back: "okay, I will ask my boss".
+     * The side that offers talks on before the answer comes: asks something else, names another value, or says "I will
+     * send you the offer". In the sentence itself it may still say what the price is for.
      *
      * @param  list<string>  $topicWords
      */
-    private static function isOnlyYes(string $text, string $lang, Value $value, array $topicWords): bool
+    private static function goesOn(Span $offer, Value $value, array $topicWords): bool
     {
-        if (KeyFacts::answer($text, $lang) !== 'yes' || preg_match('/[?؟]/u', $text) === 1) {
+        $line = $offer->line;
+        $end = $offer->sentence(PHP_INT_MAX)->to;
+        if (! self::isAboutOffer($line, $end, $value, $topicWords)) {
+            return true;
+        }
+        $sentence = mb_substr($line->text, 0, $end, 'UTF-8');
+        if (self::isAboutOffer(new Line(ref: '', text: $sentence, language: $line->lang()), $offer->to, $value, $topicWords)) {
             return false;
         }
-        $again = array_filter(KeyFacts::read($text, $lang), static fn (Fact $fact): bool => ($value->fact !== null && KeyFacts::same($value->fact, $fact)) || ($fact->kind === 'per' && $fact->value === $value->per));
-        $free = [...Answers::yes($text, $lang), ...Words::places($topicWords, $text, $lang), ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values($again))];
-        if ($value->kind === 'scope') {
-            array_push($free, ...Words::spans($value->value === 'cancelled' ? 'cancel' : (string) $value->value, $text, $lang));
+        $rest = new Line(ref: '', text: mb_substr($sentence, $offer->to, null, 'UTF-8'), language: $line->lang());
+        // Behind "for you" a question can begin without a comma: "for you can you also do the app".
+        $known = [...Words::spans('tags', $rest->text, $line->lang()), ...Words::spans('links', $rest->text, $line->lang())];
+        foreach (['moves_on', 'asks', 'asks_first'] as $list) {
+            foreach (Nearby::free($list, $rest) as [$from, $to]) {
+                if (! Nearby::isInside($from, $to, $known)) {
+                    return true;
+                }
+            }
         }
 
-        return self::isOnly(['filler', 'with_yes'], $text, $lang, $free);
+        return ! Words::startsWith('describes', $rest->text, $line->lang()) && count(Text::tokens($rest->text, $line->lang())) > self::MAX_WORDS_BEHIND;
     }
 
     /**
-     * The side that offers asks something else, or names a value that is not this one, in [$line] after character [$from].
-     * "Okay?", "right?" and "تمام؟" still ask about the offer.
+     * Behind character [$from] the line holds only "okay?", the same value again, what belongs to it and what it is for.
+     *
+     * @param  list<string>  $topicWords
      */
-    private static function goesOn(Line $line, Value $value, int $from = 0): bool
+    private static function isAboutOffer(Line $line, int $from, Value $value, array $topicWords): bool
     {
         $rest = mb_substr($line->text, $from, null, 'UTF-8');
         $lang = $line->lang();
-        if (self::isOnly(['tags', 'filler'], $rest, $lang)) {
-            return false;
-        }
 
-        return preg_match('/[?؟]/u', $rest) === 1 || Words::has('asks', $rest, $lang) || self::names($line->facts(), $value, self::NUMBERS, $from);
+        return Nearby::isOnly(['tags', 'filler', 'ends_offer'], $rest, $lang, Answers::again($rest, $lang, $value, $topicWords)) || Belongs::isAdded($rest, $lang);
+    }
+
+    private static function isQuestion(Span $offer): bool
+    {
+        return $offer->isAsked() || Nearby::asks($offer);
     }
 
     /**
-     * Every word of [$text] belongs to a phrase of these lists.
-     *
-     * @param  list<string>  $lists
-     * @param  list<array{0: int, 1: int}>  $free  more places that count as such
+     * "Shall we say 5,000?", "5,000, okay?" and "do we cancel it?" ask for a yes. "Did you say 5,000?" and "is 5,000 a
+     * problem?" do not.
      */
-    private static function isOnly(array $lists, string $text, string $lang, array $free = []): bool
+    private static function asksForYes(Span $offer, Value $value): bool
     {
-        foreach ($lists as $list) {
-            array_push($free, ...Words::spans($list, $text, $lang));
-        }
-        foreach (Text::tokens($text, $lang) as $token) {
-            if (array_filter($free, static fn (array $span): bool => $token->start >= $span[0] && $token->end <= $span[1]) === []) {
-                return false;
-            }
-        }
-
-        return true;
+        return ! self::has('asks_again', $offer) && ($value->value === 'cancelled' || self::has('asks_agreement', $offer) || self::has('tags', $offer));
     }
 
-    /**
-     * One of [$facts] is a value of these kinds, and not this one.
-     *
-     * @param  list<Fact>  $facts
-     * @param  list<string>  $kinds
-     */
-    private static function names(array $facts, Value $value, array $kinds, int $from = 0): bool
-    {
-        foreach ($facts as $fact) {
-            if ($fact->start >= $from && in_array($fact->kind, $kinds, true) && ($value->fact === null || ! KeyFacts::same($value->fact, $fact))) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /** "5,000, or 4,000 without the app?": a yes to that does not say to which one. */
-    private static function isChoice(Span $offer, Value $value): bool
+    /** The sentence of the offer holds a phrase of [$list]. */
+    private static function has(string $list, Span $offer): bool
     {
         $sentence = $offer->sentence(PHP_INT_MAX);
 
-        return $offer->isAsked() && array_filter($offer->line->facts(), static fn (Fact $fact): bool => $sentence->holds($fact->start, $fact->end) && in_array($fact->kind, ['amount', 'percent', 'number'], true)
-            && ($value->fact === null || ! KeyFacts::same($value->fact, $fact))) !== [];
+        return array_filter(Nearby::free($list, $offer->line), static fn (array $span): bool => $sentence->holds($span[0], $span[1])) !== [];
+    }
+
+    /** "5,000, or 4,000 without the app": a yes to that does not say to which one. A price that is given up is no choice. */
+    private static function isChoice(Span $offer, Value $value): bool
+    {
+        $sentence = $offer->sentence(PHP_INT_MAX);
+        $kinds = self::isQuestion($offer) ? ['amount', 'percent', 'number'] : ['amount', 'percent'];
+        $others = array_filter($offer->line->facts(), static fn (Fact $fact): bool => $sentence->holds($fact->start, $fact->end) && ! OtherValues::isGone($offer->line, $fact));
+
+        return Answers::isOther(array_values($others), $value, $kinds);
     }
 
     /** "Hmm", or a first short yes before the one that is quoted. */
     private static function isNothing(Line $line): bool
     {
-        return self::isOnly(['filler'], $line->text, $line->lang(), Answers::yes($line->text, $line->lang()));
+        return Nearby::isOnly(['filler'], $line->text, $line->lang(), Answers::yes($line->text, $line->lang()));
     }
 
     /** A loudspeaker brings the offer's own words back on the other side while they are still being said. */

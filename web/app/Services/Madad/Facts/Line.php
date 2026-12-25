@@ -13,6 +13,8 @@ final class Line
     /** @var list<Fact>|null */
     private ?array $facts = null;
 
+    private ?string $lang = null;
+
     /**
      * @param  string  $ref  what the model points with: "L12" in a call, "P2:L14" on a page
      * @param  string|null  $side  me | them; null when it is not known who speaks
@@ -41,22 +43,37 @@ final class Line
         public readonly ?string $second = null,
     ) {}
 
-    /** The language its words are read in: what the engine said when it fits the letters, else told from them. */
+    /**
+     * The language its words are read in: what the engine said when it fits the letters, else told from them. Engines mix up
+     * languages with the same letters, so the one in which more numbers and days are found counts.
+     */
     public function lang(): string
     {
-        $fits = preg_match('/\p{Arabic}/u', $this->text) === 1 ? ['ar', 'ur'] : ['en', 'ur-Latn'];
+        return $this->lang ??= $this->findLang();
+    }
 
-        return $this->language !== null && in_array($this->language, $fits, true) ? $this->language : KeyFacts::guessLang($this->text);
+    private function findLang(): string
+    {
+        $fits = preg_match('/\p{Arabic}/u', $this->text) === 1 ? ['ar', 'ur'] : ['en', 'ur-Latn'];
+        $guess = KeyFacts::guessLang($this->text);
+        if ($this->language === null || ! in_array($this->language, $fits, true) || $guess === $this->language) {
+            return $guess;
+        }
+
+        return count(KeyFacts::read($this->text, $guess)) > count(KeyFacts::read($this->text, $this->language)) ? $guess : $this->language;
     }
 
     /**
      * What the number reader finds in the whole line, never only in a part of it: "five thousand" of "five thousand
-     * five hundred" is another price.
+     * five hundred" is another price. In Roman Urdu "saath" is sixty and "with": in "ke saath" it is no number.
      *
      * @return list<Fact>
      */
     public function facts(): array
     {
-        return $this->facts ??= KeyFacts::read($this->text, $this->lang());
+        return $this->facts ??= array_values(array_filter(
+            KeyFacts::read($this->text, $this->lang()),
+            fn (Fact $fact): bool => ! $fact->maybe || ! Nearby::isInside($fact->start, $fact->end, Words::spans('describes', $this->text, $this->lang())),
+        ));
     }
 }
