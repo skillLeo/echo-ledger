@@ -40,6 +40,9 @@ internal data class CallCommand(val name: String, val data: JsonObject = JsonObj
 
         fun level(level: String) = about("level.set", level, key = "level")
 
+        /** Whose file is read during the call; null: nobody's. */
+        fun pickFile(id: String?) = CallCommand("file.pick", JsonObject(mapOf("file_id" to JsonPrimitive(id))))
+
         /** [reading]: its place in the fact's list of what was heard. */
         fun pick(why: Why, reading: Int) = CallCommand(
             "fact.pick",
@@ -75,5 +78,10 @@ internal class CallActions(
     /** How that card stands: why it cannot go yet, and what came back from the client's page. */
     val card: CardNow? = null,
     /** Plays the moment a proof stands on, only into the person's own ear. */
-    val hear: ((Proof) -> Unit)? = null
-)
+    val hear: ((Proof) -> Unit)? = null,
+    /** Asks who the call is with. */
+    val person: (() -> Unit)? = null
+) {
+    /** The same, and [person] asks who the call is with. */
+    fun asking(person: (() -> Unit)?) = CallActions(send, back, adjust, languages, mark, pause, resume, stop, openAndCall, hear, person)
+}

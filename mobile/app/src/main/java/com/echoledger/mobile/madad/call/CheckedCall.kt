@@ -7,6 +7,7 @@ import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.Follower
 import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.Leaves
+import com.echoledger.mobile.madad.keeper.Picks
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.madad.keeper.ToRelay
 import com.echoledger.mobile.madad.keeper.Watcher
@@ -103,6 +104,11 @@ internal class CheckedCall(
 
     /** Since which frame of the helper a side (0 me, 1 them) gives no sound, until somebody was told. */
     private val awaySince = AtomicLongArray(longArrayOf(NOT_AWAY, NOT_AWAY))
+
+    /** Whose file the record named last; null: nobody's. */
+    @Volatile
+    var picked: String? = null
+        private set
 
     /** What the recording had with its last sound. */
     @Volatile
@@ -364,7 +370,18 @@ internal class CheckedCall(
             }
         }
         before?.let(::drop)
-        return now.way?.give(at, leaves) ?: false
+        val gone = now.way?.give(at, leaves) ?: false
+        Picks.of(leaves)?.let { picks ->
+            picked = picks.file
+            isWith(now, picks.file)
+        }
+        return gone
+    }
+
+    /** The record says whose file it is: the relay opens it only when the newest ticket names the same one. */
+    private fun isWith(link: Link, file: String?) {
+        attempt { link.way?.isWith(file) }
+        attempt { hearing?.ear?.isWith(file) }
     }
 
     private fun newLink(call: String): Link {

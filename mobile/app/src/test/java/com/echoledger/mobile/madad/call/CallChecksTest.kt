@@ -262,6 +262,8 @@ class CallChecksTest {
 
         override fun names(input: String) = Unit
 
+        override fun isWith(file: String?) = Unit
+
         override fun finish() = Unit
 
         override fun leave() {
@@ -285,6 +287,8 @@ class CallChecksTest {
         }
 
         override fun names(json: String) = Unit
+
+        override fun isWith(file: String?) = Unit
 
         override fun stop() = Unit
 

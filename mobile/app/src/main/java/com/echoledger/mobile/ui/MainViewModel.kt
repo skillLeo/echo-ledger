@@ -2541,7 +2541,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The client chosen on a waiting call's card (null = no client). */
     fun setPendingClient(id: String, clientId: String?) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(clientId = clientId) } ?: return@launch
+        graph.recordings.update(id) { it.copy(clientId = clientId, pickedFile = null) } ?: return@launch
         reloadLocal()
     }
 

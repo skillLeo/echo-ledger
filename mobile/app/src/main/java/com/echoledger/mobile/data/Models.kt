@@ -1281,7 +1281,9 @@ data class SessionDetailDto(
     /** Renamed speakers: label in the segments → name (since v1.1). */
     @SerialName("speaker_names") val speakerNames: Map<String, String> = emptyMap(),
     /** The recording's files (the primary one first): their size for Details. */
-    val recordings: List<RecordingFileDto> = emptyList()
+    val recordings: List<RecordingFileDto> = emptyList(),
+    /** The person or project it is filed under; null: none. */
+    val client: NamedRef? = null
 )
 
 /** One of a recording's files in `GET /api/sessions/{id}`. */

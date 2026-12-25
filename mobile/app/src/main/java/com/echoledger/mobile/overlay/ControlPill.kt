@@ -120,8 +120,8 @@ data class SeePlans(val plan: String?)
 private val GLASS = Color(0xFF1E1F23)
 
 /**
- * A touchable overlay window that never takes the keyboard: the base of the recording controls, their More menu and the
- * captions. It opens, moves and closes through [PrivateWindows]: the recording controls and their menu never carry
+ * A touchable overlay window that takes no keyboard: the base of the recording controls, their More menu and the
+ * captions (only the question who a call is with is typed in, [CaptionPanel]). It opens, moves and closes through [PrivateWindows]: the recording controls and their menu never carry
  * FLAG_SECURE, the captions carry it as [com.echoledger.mobile.core.ShareGuard.liveSecure] says for them.
  */
 private abstract class OverlayWindow(protected val context: Context, kind: FloatingWindow) {
@@ -655,7 +655,19 @@ class CaptionPanel(
             if (showing) return
             params.width = smallWidth()
             attach({ PanelContent() })
+            (view as? WindowHost)?.onBack = { call?.people?.close() }
             move((screenWidth() - params.width) / 2, dp(48))
+        }
+
+        /** The keyboard is this window's only while a name is looked for in it. Else it stays with the call's app. */
+        private fun keyboard(on: Boolean) {
+            val none = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            val flags = if (on) params.flags and none.inv() else params.flags or none
+            if (flags == params.flags) return
+            params.flags = flags
+            params.softInputMode =
+                if (on) WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE else WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED
+            view?.let { PrivateWindows.update(wm, it, params) }
         }
 
         override fun onSized(v: View) = moved(v)
@@ -727,7 +739,8 @@ class CaptionPanel(
                         stopArmed,
                         ::dragBy,
                         ::size,
-                        onClose
+                        onClose,
+                        ::keyboard
                     )
                 )
             }
@@ -738,7 +751,11 @@ class CaptionPanel(
         private fun PanelContent() {
             // Hidden by the person (Hide EchoLedger windows): the captions are not drawn at all (the grey dot stays).
             // Private, they still show here: only what is captured leaves them out.
-            if (!ShareGuard.textVisible.collectAsState().value) return
+            if (!ShareGuard.textVisible.collectAsState().value) {
+                // An empty window over the whole screen would take every touch from the call's app.
+                SideEffect { size(false) }
+                return
+            }
             val f by feed.collectAsState()
             val s by language.collectAsState()
             val hidden = LiveWindow.CAPTIONS in ShareGuard.captureHidden.collectAsState().value

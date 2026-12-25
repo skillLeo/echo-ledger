@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad.call
 
+import com.echoledger.mobile.madad.CallCommand
 import com.echoledger.mobile.madad.FactState
 import com.echoledger.mobile.madad.keeper.CallRecord
 import com.echoledger.mobile.madad.keeper.CallTime
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -353,6 +355,38 @@ class CheckedCallTest {
     }
 
     @Test
+    fun `whose file it is reaches the relay's ticket and the ear, and every screen`() {
+        val play = play()
+        play.until(20_000)
+        val way = play.ways.single()
+        val ear = play.ears.single()
+        assertEquals(listOf<String?>(null), way.with.toList())
+        for (file in listOf("p_1", "p_2", null)) {
+            play.call.send(CallCommand.pickFile(file))
+            play.settle()
+            assertEquals(file, play.now.state?.fileId)
+            assertEquals(file, way.with.last())
+            assertEquals(file, ear.with.last())
+        }
+        assertEquals(listOf(null, "p_1", "p_2", null), way.with.toList())
+        assertNull("nobody's, so the recording goes where it always went", play.call.picked)
+        assertEquals("the call goes on as before", listOf("live", "on"), play.now.state?.run { listOf(state, checks) })
+    }
+
+    @Test
+    fun `a record that begins again still knows whose file it is`() {
+        val play = play(rules = { PicksAndBreaks() })
+        play.settle()
+        play.call.send(CallCommand.pickFile("p_1"))
+        play.settle()
+        play.ears.single().heard.words(1, "break")
+        play.settle()
+        assertEquals(2, play.ways.size)
+        assertEquals("p_1", play.ways.last().with.last())
+        assertEquals("the recording goes there too", "p_1", play.call.picked)
+    }
+
+    @Test
     fun `another language gets new streams, and the same one changes nothing`() {
         val play = play()
         play.call.language("ur")
@@ -380,6 +414,15 @@ class CheckedCallTest {
 
     private companion object {
         val STARTS = Recorded(false, "on", "Google Meet", "en", "ur", null)
+    }
+
+    /** As [Breaks], and it takes a pick. */
+    private class PicksAndBreaks(private val breaks: Breaks = Breaks()) : CallRecord by breaks {
+        override fun app(at: CallTime, input: String): KeeperAnswer {
+            if ("file.pick" !in input) return breaks.app(at, input)
+            val state = """{"v":1,"seq":2,"type":"call.state","call":"c","at_ms":0,"data":{"state":"live","file_id":"p_1"}}"""
+            return KeeperAnswer.Given(listOf(KeptMessage(2, "call.state", state)), null)
+        }
     }
 
     /** Rules that break on every word. */

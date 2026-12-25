@@ -217,6 +217,13 @@ internal class PlayedCall(
             log += "ear: $input"
         }
 
+        /** Whose file it was told, each time it changed. */
+        val with = CopyOnWriteArrayList<String?>()
+
+        override fun isWith(file: String?) {
+            if (with.isEmpty() || with.last() != file) with += file
+        }
+
         override fun finish() {
             log += "ear: finish"
         }
@@ -276,6 +283,13 @@ internal class PlayedCall(
 
         override fun names(json: String) {
             told += json
+        }
+
+        /** Whose file it was told, each time it changed. */
+        val with = CopyOnWriteArrayList<String?>()
+
+        override fun isWith(file: String?) {
+            if (with.isEmpty() || with.last() != file) with += file
         }
 
         override fun stop() {

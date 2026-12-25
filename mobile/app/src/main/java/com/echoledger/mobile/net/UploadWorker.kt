@@ -78,7 +78,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val started = keep(id) { it.copy(state = "uploading", lastError = null) }
             if (started?.state == Decisions.DISCARDING) return Result.success()
             val current = bringBackServerCopy(api, started ?: rec)
-            when (upload(api, current)) {
+            when (upload(api, PickedFile.placed(api, current))) {
                 Outcome.READY -> {
                     // After an Undo that brought a server copy back, a delete that landed late may have trashed the
                     // session this run finished into: the phone's copy stays until the server has it out of the bin.

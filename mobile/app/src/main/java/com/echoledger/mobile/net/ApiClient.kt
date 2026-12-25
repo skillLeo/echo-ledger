@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -98,6 +99,9 @@ class AiExportException(val reason: Reason, val serverWords: String? = null) :
 }
 
 const val HTTPS_ONLY = "The server address must use https://"
+
+/** The longest name of a caller the server reads. */
+private const val WHO_NAME = 300
 
 /** The header that tells the server this app's version (it keeps the device's app version up to date). */
 const val APP_VERSION_HEADER = "X-App-Version"
@@ -1315,6 +1319,12 @@ class ApiClient(
     suspend fun projectMembers(clientId: String): ProjectMembersResponse =
         call(request("clients/$clientId/members").get().build(), ProjectMembersResponse.serializer())!!
 
+    /** Whether nobody but our user can open this project. An answer that does not say both of it is no yes. */
+    suspend fun onlyMine(clientId: String): Boolean {
+        val said = call(request("clients/$clientId/members").get().build(), JsonObject.serializer())!!
+        return listOf("people", "links").all { (said[it] as? JsonArray)?.isEmpty() == true }
+    }
+
     /** `GET /api/shares`: every link the person made, a recording's or a project's, newest first (Shared › My links). */
     suspend fun allShares(): ShareListResponse = call(request("shares").get().build(), ShareListResponse.serializer())!!
 
@@ -1739,22 +1749,41 @@ class ApiClient(
 
     /**
      * `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket that lets this call's sound be checked, and
-     * the server's own time in the answer (this phone's clock may be hours out). Each language only when it is known.
+     * the server's own time in the answer (this phone's clock may be hours out). Each language only when it is known, and
+     * whose file it is only when our user picked.
      */
     suspend fun callTicket(
         session: String,
         me: String? = null,
-        them: String? = null
+        them: String? = null,
+        person: com.echoledger.mobile.madad.relay.Person = com.echoledger.mobile.madad.relay.Person.AsBefore
     ): Pair<com.echoledger.mobile.madad.relay.CallTicketAnswer, Long?> = withContext(Dispatchers.IO) {
         val langs = buildJsonObject {
             me?.let { put("me", it) }
             them?.let { put("them", it) }
         }
-        val body = jsonBody { if (langs.isNotEmpty()) put("langs", langs) }
+        val body = jsonBody {
+            when (person) {
+                com.echoledger.mobile.madad.relay.Person.AsBefore -> Unit
+                com.echoledger.mobile.madad.relay.Person.Nobody -> put("file_id", JsonNull)
+                is com.echoledger.mobile.madad.relay.Person.Is -> put("file_id", person.id)
+            }
+            if (langs.isNotEmpty()) put("langs", langs)
+        }
         liveHttp.newCall(request("madad/calls/${segment(session)}/ticket").post(body).build()).execute().use { resp ->
             val ticket = parse(resp, com.echoledger.mobile.madad.relay.CallTicketAnswer.serializer())!!
             ticket to resp.headers.getDate("Date")?.time
         }
+    }
+
+    /** `POST /api/madad/calls/who` (docs/MADAD_API.md): whose file the call may belong to. In the body, so no log has a name. */
+    suspend fun callWho(name: String?, app: String?): com.echoledger.mobile.madad.call.WhoAnswer {
+        val body = buildJsonObject {
+            name?.let { put("name", it.take(WHO_NAME)) }
+            app?.let { put("app", it) }
+        }
+        val asked = request("madad/calls/who").post(body.toString().toRequestBody(jsonType)).build()
+        return call(asked, com.echoledger.mobile.madad.call.WhoAnswer.serializer())!!
     }
 
     /** `POST /api/madad/calls/{session}/ear1` (docs/MADAD_API.md): this call's streams with their translation. */

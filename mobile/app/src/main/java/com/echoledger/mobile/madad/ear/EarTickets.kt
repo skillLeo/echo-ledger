@@ -48,7 +48,10 @@ internal class EarTickets(
             askAfterMs = null
         }
 
-    /** The project of the call (its `file_id`): its names are heard better and are never translated. */
+    /**
+     * The project of the call (its `file_id`): its names are heard better and are never translated. Streams that are open
+     * stay as they are, the next ones have it.
+     */
     @Volatile
     var project: String? = null
 
@@ -87,7 +90,7 @@ internal class EarTickets(
     private suspend fun translating(everybody: Boolean): SttTokenResponse? {
         val languages = languages?.takeIf { !off && askAfterMs.let { it == null || it <= steadyMs() } } ?: return null
         // A failure is an answer here: thrown inside `async` it would end the whole scope.
-        val asked = scope.async { runCatching { translated(body(languages, everybody, project)) } }
+        val asked = scope.async { runCatching { streams(languages, everybody) } }
         val answer = withTimeoutOrNull(LONGEST_WAIT_MS) { asked.await() }
         if (answer == null) {
             // It may still come, and then the server counts it.
@@ -106,6 +109,17 @@ internal class EarTickets(
         return null
     }
 
+    /** A project the server does not have any more costs the call its names, never its translation. */
+    private suspend fun streams(languages: EarLanguages, everybody: Boolean): SttTokenResponse {
+        val project = project
+        return try {
+            translated(body(languages, everybody, project))
+        } catch (e: ApiException) {
+            if (project == null || e.code != NO_PROJECT) throw e
+            translated(body(languages, everybody))
+        }
+    }
+
     companion object {
         fun path(session: String): String = "/api/madad/calls/$session/ear1"
 
@@ -113,6 +127,7 @@ internal class EarTickets(
         const val LONGEST_WAIT_MS = 5_000L
 
         private const val TURNED_OFF = "turned_off"
+        private const val NO_PROJECT = "client_not_found"
 
         /** After a no that names no time. */
         const val ASK_AGAIN_MS = 600_000L
