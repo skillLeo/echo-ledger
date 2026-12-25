@@ -451,12 +451,19 @@ internal class KeptCall(
         private fun wallNow(): String = OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 
         /** A call in the app: with the library when it is there and may work ([LibraryMark]), else without checks. */
-        fun start(context: Context, first: Recorded, recordedMs: () -> Long, relay: ToRelay): KeptCall {
+        fun start(
+            context: Context,
+            first: Recorded,
+            recordedMs: () -> Long,
+            relay: ToRelay,
+            /** For tests: a record whose rules break on purpose. */
+            rules: () -> CallRecord = { Keeper() }
+        ): KeptCall {
             val mark = LibraryMark.of(context)
             val make = {
                 when {
                     !mark.mayWork(System.currentTimeMillis()) -> null
-                    Keeper.load() -> Keeper()
+                    Keeper.load() -> rules()
                     else -> null.also { mark.done() }
                 }
             }

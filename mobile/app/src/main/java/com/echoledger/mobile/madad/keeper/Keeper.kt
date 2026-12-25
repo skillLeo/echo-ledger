@@ -83,7 +83,9 @@ internal class Keeper(
     /** Whether the second ear hears every line of our user. In a call the server's setting decides, and the app asks for nothing more. */
     private val hearAllOfMe: Boolean = false
 ) : CallRecord {
-    private var handle = KeeperLibrary.create()
+    /** The record in the library. Read by tests only. */
+    internal var handle = KeeperLibrary.create()
+        private set
 
     override fun open(call: String, at: CallTime, state: String): KeeperAnswer =
         KeeperAnswer.read(KeeperLibrary.open(handle, call.encodeToByteArray(), at.steadyMs, at.recMs, state.encodeToByteArray(), hearAllOfMe))

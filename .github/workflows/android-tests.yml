@@ -29,6 +29,11 @@ on:
     branches: [v1.1]
     paths:
       - 'mobile/**'
+      # The library with the rules of a call is made of these, and tests here ask it.
+      - 'services/madad-phone/**'
+      - 'services/madad-record/**'
+      - 'services/madad-core/**'
+      - 'services/madad-sound/**'
   workflow_dispatch:
 
 permissions:
@@ -178,6 +183,25 @@ jobs:
               tasks.withType(Test).configureEach { systemProperty 'robolectric.dependency.repo.url', mirror }
           }
           EOF
+
+      # The library with the rules of a call for this machine, and the crate's own answers: the tests of madad/keeper hold
+      # the phone's against them (services/madad-phone/README.md). Kept until anything that goes into it changes.
+      - name: What the call's library is made of
+        id: library
+        if: matrix.shard != ''
+        run: echo "inputs=$(../services/madad-phone/build.sh --inputs)" >> "$GITHUB_OUTPUT"
+
+      - name: The call's library from an earlier run
+        id: kept
+        if: matrix.shard != ''
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: services/madad-phone/out/here
+          key: madad-phone-here-${{ runner.os }}-${{ steps.library.outputs.inputs }}
+
+      - name: Build the call's library
+        if: matrix.shard != '' && steps.kept.outputs.cache-hit != 'true'
+        run: ../services/madad-phone/build.sh --here
 
       # Test detection still reads a left-out class when a class of this part extends it (AppTest, ScreenTest).
       - name: This part's test classes

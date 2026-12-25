@@ -20,6 +20,10 @@ fun signingValue(property: String, env: String): String? = keystoreProperties.ge
 
 val madadLibrary: File = rootProject.file("../services/madad-phone/out")
 
+// -PmadadTrial: the shrunk release with src/trial and the library for tests in it, for the virtual phone on GitHub
+// (madad-phone.yml). Nobody gets it: check-release-apk.sh refuses it.
+val madadTrial: Boolean = providers.gradleProperty("madadTrial").isPresent
+
 android {
     namespace = "com.echoledger.mobile"
     compileSdk = 37
@@ -110,6 +114,7 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
+            if (madadTrial) proguardFile("src/trial/keep.pro")
         }
     }
 
@@ -137,8 +142,12 @@ android {
     // builds, records and shows captions, and the call says that its checks are paused. The virtual phone's processor is
     // in debug builds only: it can break the library on purpose, which no release may.
     sourceSets {
-        getByName("main").jniLibs.srcDir(madadLibrary.resolve("release"))
-        getByName("debug").jniLibs.srcDir(madadLibrary.resolve("debug"))
+        getByName("release").jniLibs.directories.add(madadLibrary.resolve("release").path)
+        getByName("debug").jniLibs.directories.add(madadLibrary.resolve("debug").path)
+        if (madadTrial) {
+            getByName("release").jniLibs.directories.add(madadLibrary.resolve("debug").path)
+            getByName("release").kotlin.directories.add("src/trial/java")
+        }
     }
 
     packaging {

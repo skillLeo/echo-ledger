@@ -52,13 +52,13 @@ pass "no emulator host"
 files=$(unzip -Z1 "$apk")
 for abi in arm64-v8a armeabi-v7a; do
   grep -qx "lib/$abi/libmadad_phone.so" <<<"$files" || fail "no library with the call's rules for $abi (services/madad-phone/build.sh)"
-  if unzip -p "$apk" "lib/$abi/libmadad_phone.so" | grep -aq "KeeperLibrary_breakDown"; then
+  # Counted, not stopped at the first: with pipefail a grep -q that ends early looks like "not found".
+  [ "$(unzip -p "$apk" "lib/$abi/libmadad_phone.so" | grep -ac "KeeperLibrary_breakDown" || true)" = 0 ] ||
     fail "the call's library for $abi is the one made for tests"
-  fi
   [ -n "$library_sums" ] || continue
   built=$(awk -v file="./$abi/libmadad_phone.so" '$2 == file { print $1 }' "$library_sums")
   packed=$(unzip -p "$apk" "lib/$abi/libmadad_phone.so" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
-  [ -n "$built" ] && [ "$built" = "$packed" ] || fail "the call's library for $abi is not the one this run built"
+  { [ -n "$built" ] && [ "$built" = "$packed" ]; } || fail "the call's library for $abi is not the one this run built"
 done
 grep -q "^lib/x86" <<<"$(grep libmadad_phone <<<"$files")" && fail "carries the virtual phone's library"
 pass "has the call's library for both processors${library_sums:+, as built in this run}"

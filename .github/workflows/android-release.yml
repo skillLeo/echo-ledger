@@ -11,7 +11,7 @@ on:
     # (gh workflow run android-release.yml --ref <branch>). A working branch's checks run locally before it is pushed.
     branches: [v1.1, main]
     tags: ['v*']
-    paths: &paths
+    paths:
       - 'mobile/**'
       # The library inside the app is made of these.
       - 'services/madad-phone/**'
@@ -21,7 +21,13 @@ on:
       - '.github/workflows/android-release.yml'
   pull_request:
     branches: [v1.1]
-    paths: *paths
+    paths:
+      - 'mobile/**'
+      - 'services/madad-phone/**'
+      - 'services/madad-record/**'
+      - 'services/madad-core/**'
+      - 'services/madad-sound/**'
+      - '.github/workflows/android-release.yml'
   workflow_dispatch:
 
 permissions:
@@ -68,5 +74,14 @@ jobs:
         with:
           name: EchoLedger-android-full-release-unsigned
           path: mobile/app/build/outputs/apk/full/release/app-full-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # What the library in it must be, for the check of the signed file (mobile/RELEASE.md, "Before publishing").
+      - name: Keep the library's checksums beside it
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: EchoLedger-android-library-checksums
+          path: services/madad-phone/out/release/SHA256SUMS
           if-no-files-found: error
           retention-days: 14

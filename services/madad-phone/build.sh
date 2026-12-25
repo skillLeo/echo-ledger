@@ -18,9 +18,10 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/target}
 FLAGS="--remap-path-prefix=$(cd .. && pwd)=services --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"
 
 inputs() {
-  # Every crate this one is made of (tests and measurements do not go into the library).
+  # Every crate this one is made of, and the invented call with its reader (out/here has the answers to it).
   (cd .. && find madad-phone madad-record madad-core madad-sound -type f \
-    \( -path '*/src/*' -o -path '*/data/*' -o -name Cargo.toml -o -name Cargo.lock -o -name build.rs -o -name build.sh \) \
+    \( -path '*/src/*' -o -path '*/data/*' -o -name Cargo.toml -o -name Cargo.lock -o -name build.rs -o -name build.sh \
+    -o -name call.jsonl -o -name answers.rs \) \
     -not -path '*/target/*' -not -path '*/out/*' | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -d' ' -f1)
 }
 

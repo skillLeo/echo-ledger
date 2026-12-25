@@ -149,6 +149,7 @@ dependencies = [
  "libc",
  "madad-record",
  "madad-sound",
+ "serde",
  "serde_json",
 ]
 

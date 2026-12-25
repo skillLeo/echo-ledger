@@ -67,13 +67,15 @@ ignored); without them the release APK is unsigned, which Android will not insta
 ### Before publishing
 
 ```bash
-bash scripts/check-release-apk.sh app-full-release.apk
+bash scripts/check-release-apk.sh app-full-release.apk --library SHA256SUMS   # the run's EchoLedger-android-library-checksums
 apksigner verify --print-certs app-full-release.apk     # publish the certificate digest next to the download
 ```
 
 The check refuses a debuggable or test-only APK, one that R8 did not minify in release mode, one that carries
 kotlinx-coroutines' debug agent or the emulator's host address (a debug-only path left in), and one signed with a
-debug key or with a debug key in its signing history. CI runs it when `mobile/` changes on v1.1 or main, and on any
+debug key or with a debug key in its signing history. It also refuses one without the library that holds the rules of a
+call, with the library made for tests, or with another one than the run built from this source
+(`services/madad-phone/README.md`). A build on a computer needs `services/madad-phone/build.sh` first. CI runs it when `mobile/` changes on v1.1 or main, and on any
 branch by hand (the unsigned APK, `.github/workflows/android-release.yml`), and `php artisan echoledger:publish-release`
 refuses the same APKs on the server.
 
