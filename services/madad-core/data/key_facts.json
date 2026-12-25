@@ -17549,6 +17549,226 @@
      null
     ]
    ]
+  },
+  {
+   "id": "R1357",
+   "lang": "ur",
+   "text": "باتھ روم کی ٹونٹی خراب ہے",
+   "facts": [],
+   "note": "ٹونٹی is a water tap: 20 only beside what it counts"
+  },
+  {
+   "id": "R1358",
+   "lang": "ur",
+   "text": "ٹونٹی کی قیمت آٹھ سو ریال ہے",
+   "facts": [
+    [
+     "amount",
+     800,
+     "riyal"
+    ]
+   ],
+   "note": "the tap costs 800"
+  },
+  {
+   "id": "R1359",
+   "lang": "ur",
+   "text": "ٹونٹی پرسنٹ ایڈوانس",
+   "facts": [
+    [
+     "percent",
+     20,
+     null
+    ]
+   ],
+   "note": "and here it is twenty"
+  },
+  {
+   "id": "R1360",
+   "lang": "ur",
+   "text": "ٹونٹی ہزار درہم لگیں گے",
+   "facts": [
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1361",
+   "lang": "ur",
+   "text": "کیش میں ٹویل پرسنٹ ڈسکاؤنٹ ملے گا",
+   "facts": [
+    [
+     "percent",
+     12,
+     null
+    ]
+   ],
+   "note": "ٹویل is also twill: 12 only beside what it counts"
+  },
+  {
+   "id": "R1362",
+   "lang": "ur",
+   "text": "ٹویل کے پانچ سو میٹر چاہییں",
+   "facts": [
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "note": "twill by the metre"
+  },
+  {
+   "id": "R1363",
+   "lang": "ur",
+   "text": "ٹوئل ہنڈرڈ درہم دیں گے",
+   "facts": [
+    [
+     "amount",
+     1200,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1364",
+   "lang": "ur",
+   "text": "فریڈی کل پیسے دے گا",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "Freddy, not Friday"
+  },
+  {
+   "id": "R1365",
+   "lang": "ur",
+   "text": "فریڈے کو ملتے ہیں",
+   "facts": [
+    [
+     "weekday",
+     "friday",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1366",
+   "lang": "ur",
+   "text": "جولاہے نے کپڑا بنایا",
+   "facts": [],
+   "note": "a weaver, not July"
+  },
+  {
+   "id": "R1367",
+   "lang": "ur",
+   "text": "وہ ہوٹل میں ٹھیرتی ہے",
+   "facts": [],
+   "note": "she stays, not thirty"
+  },
+  {
+   "id": "R1368",
+   "lang": "ur",
+   "text": "بارش میں ٹھرتی ہے",
+   "facts": []
+  },
+  {
+   "id": "R1369",
+   "lang": "ur",
+   "text": "کپاس پر سونڈی کا حملہ ہے",
+   "facts": [],
+   "note": "the worm in the cotton, not Sunday"
+  },
+  {
+   "id": "R1370",
+   "lang": "ur",
+   "text": "سونٹی سے مارا",
+   "facts": [],
+   "note": "a stick, not seventy"
+  },
+  {
+   "id": "R1371",
+   "lang": "ur",
+   "text": "وہ سکستے سکستے چپ ہوئے",
+   "facts": [],
+   "note": "sobbing, not sixty"
+  },
+  {
+   "id": "R1372",
+   "lang": "ur",
+   "text": "مانڈی سے بات کریں",
+   "facts": [],
+   "note": "a name, not Monday"
+  },
+  {
+   "id": "R1373",
+   "lang": "ur",
+   "text": "مونڈے کو ساڑھے چار بجے ہے",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "time",
+     270,
+     null
+    ]
+   ],
+   "note": "Monday, as an engine writes it"
+  },
+  {
+   "id": "R1374",
+   "lang": "ur",
+   "text": "بکرے کی مونڈی لے آئیں",
+   "facts": [],
+   "note": "a goat's head, not Monday"
+  },
+  {
+   "id": "R1375",
+   "lang": "ur",
+   "text": "وہ ٹوڈی ہے",
+   "facts": [],
+   "note": "a toady, not today"
+  },
+  {
+   "id": "R1376",
+   "lang": "ar",
+   "text": "صار عنده شيك باونس بخمسة آلاف ريال",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ]
+   ],
+   "note": "a cheque that bounced, no pounds"
+  },
+  {
+   "id": "R1377",
+   "lang": "ar",
+   "text": "تولف لنا أغنية",
+   "facts": [],
+   "note": "you write, not twelve"
+  },
+  {
+   "id": "R1378",
+   "lang": "ar",
+   "text": "تولف هندرد ريال",
+   "facts": [
+    [
+     "amount",
+     1200,
+     "riyal"
+    ]
+   ]
   }
  ],
  "compare": [

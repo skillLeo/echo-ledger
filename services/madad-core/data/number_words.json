@@ -48,7 +48,13 @@
    "منڈی",
    "سنڈی",
    "اِسی",
-   "اُسی"
+   "اُسی",
+   "فریڈی",
+   "مانڈی",
+   "مونڈی",
+   "ٹوڈی",
+   "سکستیں",
+   "ٹونٹے"
   ]
  },
  "numbers": {
@@ -674,7 +680,8 @@
     "سمية",
     "سفن",
     "إلفن",
-    "سميت"
+    "سميت",
+    "تولف"
    ],
    "and": [
     "و"
@@ -1327,7 +1334,9 @@
     "تیراسی": 83,
     "ایکسٹھ": 61,
     "ایکہتر": 71,
-    "ایکتالیس": 41
+    "ایکتالیس": 41,
+    "ٹویل": 12,
+    "ٹوئل": 12
    },
    "hundred": [
     "سو",
@@ -1389,7 +1398,10 @@
     "فور",
     "ایٹ",
     "سیوں",
-    "نواسی"
+    "نواسی",
+    "ٹونٹی",
+    "ٹویل",
+    "ٹوئل"
    ],
    "and": [
     "اور"
@@ -1848,7 +1860,9 @@
     "ٹھاؤزنڈ",
     "تھاؤذنڈ",
     "پوائنٹ",
-    "پوینٹ"
+    "پوینٹ",
+    "ٹویل",
+    "ٹوئل"
    ],
    "english_beside": {
     "ون": 1
@@ -4155,7 +4169,7 @@
    }
   },
   "coin_on_screen": {
-   "about": "a coin that an engine wrote as another word stands on the screen as everybody writes it, for one and for more: '750 reals' is '750 riyals'. `heard`: these words, and those of `late_money`",
+   "about": "a coin that an engine wrote as another word stands on the screen as everybody writes it, for one and for more: '750 reals' is '750 riyals'. `heard`: these words. Those of `late_money` too, but only when the other ear heard the coin: '1,200 reels' in both ears may be films",
    "heard": [
     "reals",
     "riles",
@@ -10793,7 +10807,7 @@
   }
  },
  "as_heard": {
-  "about": "English words the way an engine writes them in Urdu or Arabic letters: the usual word, which the lists here know, and its other spellings. (a|b|) is one of these letters. A spelling is read as the usual word, and the screen shows that one too, except those of `only_read`. So it may be no word of its own. Letters that are one for the reader (ی and ے, ہ and ھ) stand here once",
+  "about": "English words the way an engine writes them in Urdu or Arabic letters: the usual word, which the lists here know, and its other spellings. (a|b|) is one of these letters. A spelling is read as the usual word, and the screen shows that one too, except those of `only_read`; a coin only where it is a price. So it may be no word of its own, and not the form of a verb either: ٹھیرتی is 'she stays' and no thirty. Letters that are one for the reader (ی and ے, ہ and ھ) stand here once",
   "ur": {
    "درہم": [
     "(ڈ|د)(ی|ا|)ر(|ا|ی)ہ(|ا|ی)م(|ز|س)",
@@ -10837,11 +10851,10 @@
    ],
    "اپریل": [
     "(ای|آ)پر(|ی|ای|ا)ل",
-    "اپر(ای|ا)ل"
+    "اپرایل"
    ],
    "جولائی": [
-    "جیولای(|ی)",
-    "جو(لا|لاہ)ی(|ی)"
+    "ج(ی|)ولای(|ی)"
    ],
    "اگست": [
     "(ا|آ|او)گ(|و|ا|ی)س(ٹ|ت)"
@@ -10867,25 +10880,25 @@
    ],
    "ٹیوزڈے": [
     "ٹ(یو|و|وو)(ز|س)(ڈ|د)(ے|اے)",
-    "چ(یو|و)(ز|س)(ڈ|د)ے"
+    "چ(یو|و)(ز|س)ڈے"
    ],
    "وینزڈے": [
     "و(ی|)(ن|ڈن|نڈ|ڈنی)(ز|س)(ڈ|د)(ے|اے)"
    ],
    "تھرسڈے": [
-    "(تہ|ٹہ)(|ا|و|ی)ر(س|ز)(ڈ|د|ٹ)(ے|اے)",
-    "ت(|ی|و)ر(س|ز)(ڈ|د)ے"
+    "(تہ|ٹہ)(|ا|و|ی)ر(س|ز)(ڈ|د)(ے|اے)",
+    "ت(|ی|و)ر(س|ز)ڈے"
    ],
    "فرائیڈے": [
     "فر(ای|ایی)(ڈ|د)(ے|اے)",
-    "فریڈ(ے|اے)"
+    "فریڈاے"
    ],
    "سیٹرڈے": [
     "س(ی|)(ٹ|چ)(|ا|ی|و)ر(ڈ|د)(ے|اے)"
    ],
    "سنڈے": [
     "سنڈاے",
-    "س(ن|و)نڈے"
+    "سننڈے"
    ],
    "ٹوڈے": [
     "ٹو(ڈ|د)(ے|اے)"
@@ -10938,10 +10951,11 @@
     "ا(|ی)لی(و|وی|وو)ن"
    ],
    "ٹویلو": [
-    "ٹو(ی|ای)ل(و|ف|وو|وف|)"
+    "ٹو(ی|ای)ل(و|ف|وو|وف)"
    ],
    "تھرٹین": [
-    "(تہ|ٹہ)(|ا|و|ی)ر(ٹ|ت)ین"
+    "(تہ|ٹہ)(|ا|و|ی)رٹین",
+    "تہ(|ا|و|ی)رتین"
    ],
    "فورٹین": [
     "ف(و|وو)ر(ٹ|ت)ین"
@@ -10953,7 +10967,7 @@
     "س(|ی)کس(ٹ|ت)ین"
    ],
    "سیونٹین": [
-    "س(ی|)و(|ی)ن(ٹ|ت)ین"
+    "س(یو|وی|یوی)ن(ٹ|ت)ین"
    ],
    "ایٹین": [
     "ا(ی|یی)(ٹ|ٹٹ)ین"
@@ -10962,10 +10976,12 @@
     "نا(ی|یی)ن(ٹ|ت)ین"
    ],
    "ٹوئنٹی": [
-    "ٹو(ا|ی|ای|ین|)ن(ٹ|ت)ی"
+    "ٹو(ا|ی|ای|ین)ن(ٹ|ت)ی",
+    "ٹونتی"
    ],
    "تھرٹی": [
-    "(تہ|ٹہ)(|ا|و|ی)ر(ٹ|ت)ی"
+    "(تہ|ٹہ)(|ا|و|ی)رٹی",
+    "تہ(|ا|و|ی)رتی"
    ],
    "فورٹی": [
     "ف(و|وو)ر(ٹ|ت)ی"
@@ -10974,10 +10990,11 @@
     "ف(|ی)ف(ٹ|ت)ی"
    ],
    "سکسٹی": [
-    "س(|ی)کس(ٹ|ت)ی"
+    "س(|ی)کسٹی",
+    "سیکستی"
    ],
    "سیونٹی": [
-    "س(|ی)و(|ی)نٹی"
+    "س(یو|وی|یوی)نٹی"
    ],
    "نائنٹی": [
     "نا(ی|یی)ن(ٹ|ت)ی"
@@ -11008,7 +11025,7 @@
    ],
    "باوندز": [
     "ب(او|اوو|يو|اون)نز",
-    "باون(س|دس)",
+    "باوندس",
     "بيوندز"
    ],
    "يورو": [
@@ -11035,7 +11052,7 @@
     "توم(و|ا|)رو(|و)"
    ],
    "تويلف": [
-    "ت(و|وي|واي)لف",
+    "ت(وي|واي)لف",
     "تويلو(|ف)"
    ],
    "تونتي": [

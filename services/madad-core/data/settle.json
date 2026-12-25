@@ -3121,24 +3121,25 @@
   },
   {
    "id": "W148",
-   "name": "the same behind a thousand, and both ears wrote it",
+   "name": "the same behind a thousand, and both ears wrote it: nobody heard a coin, so the word stays and the price waits",
    "lang": "en",
    "ear1": "It costs 8,200 rails",
    "ear2": "It costs 8,200 rails",
    "confidence": {},
    "came_from": "ear1",
    "doubts": 0,
-   "quiet": 0,
-   "clear": 1,
+   "quiet": 1,
+   "clear": 0,
    "word": null,
-   "shown": "It costs 8,200 riyals",
+   "shown": "It costs 8,200 rails",
    "facts": [
     [
-     "clear",
+     "held",
      "amount",
      8200,
      8200,
-     "8,200 riyals"
+     "8,200 rails",
+     "odd"
     ]
    ]
   },
@@ -3322,14 +3323,15 @@
    "quiet": 1,
    "clear": 0,
    "word": null,
-   "shown": "It costs 8,200 riyals",
+   "shown": "It costs 8,200 rails",
    "facts": [
     [
      "held",
      "amount",
      8200,
      null,
-     "8,200 riyals"
+     "8,200 rails",
+     "odd"
     ]
    ]
   },
@@ -3740,6 +3742,183 @@
      "today",
      "today",
      "اليوم"
+    ]
+   ]
+  },
+  {
+   "id": "W174",
+   "name": "the Royals are no riyals: a coin is written only where it is a price",
+   "lang": "ur",
+   "ear1": "راجستھان رائلز کا میچ ہے",
+   "ear2": "راجستھان رائلز کا میچ ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "راجستھان رائلز کا میچ ہے",
+   "facts": []
+  },
+  {
+   "id": "W175",
+   "name": "Freddy is no Friday",
+   "lang": "ur",
+   "ear1": "فریڈی نے پیسے دیے",
+   "ear2": "فریڈی نے پیسے دیے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "فریڈی نے پیسے دیے",
+   "facts": []
+  },
+  {
+   "id": "W176",
+   "name": "a water tap is not twenty",
+   "lang": "ur",
+   "ear1": "باتھ روم کی ٹونٹی خراب ہے",
+   "ear2": "باتھ روم کی ٹونٹی خراب ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "باتھ روم کی ٹونٹی خراب ہے",
+   "facts": []
+  },
+  {
+   "id": "W177",
+   "name": "a cheque that bounced",
+   "lang": "ar",
+   "ear1": "صار عنده شيك باونس بخمسة آلاف ريال",
+   "ear2": "صار عنده شيك باونس بخمسة آلاف ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "صار عنده شيك باونس بخمسة آلاف ريال",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     5000,
+     5000,
+     "بخمسة آلاف ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W178",
+   "name": "their village, no dirham",
+   "lang": "ar",
+   "ear1": "ديرهم بعيدة عن الرياض",
+   "ear2": "ديرهم بعيدة عن الرياض",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ديرهم بعيدة عن الرياض",
+   "facts": []
+  },
+  {
+   "id": "W179",
+   "name": "both ears heard \"reels\": films or riyals, nobody can say",
+   "lang": "en",
+   "ear1": "We made 1,200 reels for them last year",
+   "ear2": "We made 1,200 reels for them last year",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "We made 1,200 reels for them last year",
+   "facts": [
+    [
+     "held",
+     "amount",
+     1200,
+     1200,
+     "1,200 reels",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W180",
+   "name": "the other ear heard the coin",
+   "lang": "en",
+   "ear1": "It costs 8,200 reels",
+   "ear2": "It costs 8,200 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "It costs 8,200 riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     8200,
+     8200,
+     "8,200 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W181",
+   "name": "dials or riyals",
+   "lang": "ur",
+   "ear1": "دو ہزار ڈائیلز بنائے",
+   "ear2": "دو ہزار ڈائیلز بنائے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "دو ہزار ڈائیلز بنائے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     2000,
+     2000,
+     "دو ہزار ڈائیلز",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W182",
+   "name": "eleven begins with ال, and in Urdu that is no article",
+   "lang": "ur",
+   "ear1": "الیوین ہزار درہم دیں گے",
+   "ear2": "الیوین ہزار درہم دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "الیون ہزار درہم دیں گے",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     11000,
+     11000,
+     "الیون ہزار درہم"
     ]
    ]
   }

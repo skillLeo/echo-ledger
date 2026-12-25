@@ -65,6 +65,9 @@ pub struct Fact {
     /// Written as nobody says it: an end of "6-6,000 dollars" (sixty-six thousand), or a part of a word such as "3hirtwo". It
     /// is never clear, not even when both ears wrote the same.
     pub odd: bool,
+    /// The word for its coin is an ordinary one too: "1,200 reels" are 1,200 riyals, or films. Clear only when the other ear
+    /// heard the coin.
+    pub late: bool,
     /// "this one fifty riyals" is 50 riyals. This is the value if the "one" is a part of the number: 150.
     pub with_one: Option<f64>,
     /// A "not" that takes one thing out: "except", إلا, سوائے. "But" is its partner in another language too.
@@ -100,6 +103,7 @@ impl Fact {
             range: None,
             per: None,
             odd: false,
+            late: false,
             with_one: None,
             except: false,
             uid: next_uid(),
@@ -117,8 +121,8 @@ impl Fact {
     }
 }
 
-/// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`), what
-/// stands beside it (`range`, `per`, `odd`, `with_one`) and the identity.
+/// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`, `late`),
+/// what stands beside it (`range`, `per`, `odd`, `with_one`) and the identity.
 impl PartialEq for Fact {
     fn eq(&self, o: &Self) -> bool {
         self.kind == o.kind
@@ -730,7 +734,7 @@ impl Book {
 
     /// Whether a word is another one than the listed word with the same letters. A vowel sign that is not in the list
     /// changes nothing: اِسے is اسے, but اسی is not اِسی.
-    fn is_other(&self, text: &str) -> bool {
+    pub(crate) fn is_other(&self, text: &str) -> bool {
         let bare = || text.chars().filter(|c| !is_mark(*c)).collect::<String>();
         !self.other_words.is_empty() && (self.other_words.contains(text) || (text.contains(is_mark) && self.other_words.contains(&bare())))
     }
@@ -908,6 +912,11 @@ impl Book {
         let (toks, w) = (tokens(word, "ar"), fold(word, "ar"));
         let number = [&self.words.value, &self.words.hundreds, &self.words.scale, &self.words.dual].iter().any(|t| t.contains_key(&w));
         (number && !self.words.weak.contains(&w)) || (toks.len() == 1 && [&self.weekday, &self.month, &self.day].iter().any(|p| p.at(&toks, 0, false).is_some()))
+    }
+
+    /// Whether a coin is written at this token: درہم, "US dollars".
+    pub(crate) fn is_coin_at(&self, toks: &[Token], i: usize) -> bool {
+        self.currency.at(toks, i, false).is_some()
     }
 
     /// Whether the word is a coin behind a thousand or more: reels.
@@ -2055,7 +2064,7 @@ impl<'a> Reader<'a> {
             let ends = |then: &HashSet<String>| self.toks.get(n + 1).is_none_or(|t| !strip(&t.gap).is_empty() || then.contains(&t.word));
             let fits = |t: &&Token| strip(&t.gap).is_empty() && self.b.late_money_before.get(&t.word).is_none_or(ends);
             if let Some((t, coin)) = self.toks.get(n).filter(fits).and_then(|t| Some((t, words.get(&t.word)?))) {
-                (f.kind, f.unit, f.end) = ("amount".into(), Some(coin.clone()), t.end as i64);
+                (f.kind, f.unit, f.end, f.late) = ("amount".into(), Some(coin.clone()), t.end as i64, true);
                 f.text = slice(&self.chars, f.start as usize, t.end);
             }
         }

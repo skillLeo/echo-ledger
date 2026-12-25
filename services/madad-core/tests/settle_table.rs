@@ -3,7 +3,7 @@
 
 use madad_core::key_facts::Fact;
 use madad_core::names::{NameIn, NameList};
-use madad_core::settle::{Stood, settle, wants_ear2};
+use madad_core::settle::{Settled, Stood, settle, wants_ear2};
 use madad_core::value::Value;
 use serde_json::{Value as J, json};
 
@@ -44,6 +44,18 @@ fn stood(s: &Stood, shown: &str) -> J {
     row
 }
 
+/// The line of the screen, put together from the ear's own words and `changes`.
+fn rewritten(s: &Settled, own: &str) -> String {
+    let [own, shown] = [own, &s.shown].map(|text| text.chars().collect::<Vec<char>>());
+    let (mut out, mut at) = (String::new(), 0);
+    for c in &s.changes {
+        out.extend(own[at..c.from.0].iter().chain(&shown[c.to.0..c.to.1]));
+        at = c.from.1;
+    }
+    out.extend(&own[at..]);
+    out
+}
+
 /// Every place of an entry holds the words of its reading.
 fn places_hold(s: &Stood, ear1: &str, ear2: Option<&str>) -> bool {
     // a "not" that was written into a name stands apart in the reading, not in the ear's own text
@@ -64,7 +76,7 @@ fn cases() {
     let list = names(&d);
     let cases = d["cases"].as_array().unwrap();
     assert!(cases.len() >= 120, "the table lost cases: {}", cases.len());
-    let mut bad = Vec::new();
+    let (mut bad, mut changed) = (Vec::new(), 0);
     for c in cases {
         let confidence: Vec<(String, f64)> =
             c["confidence"].as_object().map(|m| m.iter().map(|(w, v)| (w.clone(), v.as_f64().unwrap())).collect()).unwrap_or_default();
@@ -79,6 +91,11 @@ fn cases() {
         if counts != want || s.shown != c["shown"].as_str().unwrap() || word != c["word"] {
             bad.push(format!("{} {}: got {counts:?} {:?} {word}, want {want:?} {} {}", c["id"], c["name"], s.shown, c["shown"], c["word"]));
         }
+        let own = if s.came_from == "ear2" { ear2.unwrap() } else { ear1 };
+        changed += usize::from(!s.changes.is_empty());
+        if rewritten(&s, own) != s.shown {
+            bad.push(format!("{} {}: {:?} do not make {:?} of {own:?}", c["id"], c["name"], s.changes, s.shown));
+        }
         let facts: Vec<J> = s.facts.iter().map(|f| stood(f, &s.shown)).collect();
         if c["facts"].is_array() && c["facts"] != J::from(facts.clone()) {
             bad.push(format!("{} {}: facts\n   got  {}\n   want {}", c["id"], c["name"], J::from(facts), c["facts"]));
@@ -91,6 +108,7 @@ fn cases() {
         }
     }
     assert!(bad.is_empty(), "{} of {} settle cases differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
+    assert!(changed >= 25, "only {changed} cases write something in another way");
 }
 
 #[test]

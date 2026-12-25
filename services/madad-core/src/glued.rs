@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use crate::key_facts::{Fact, book, language};
-use crate::names::{NameList, ends_in_m, ends_like_a_not, has_a_not_behind, is_common_name, is_long, is_name_before_ma, is_not_a_not, is_perhaps_a_not, takes_a_not, without_article};
+use crate::names::{Change, NameList, Written, ends_in_m, ends_like_a_not, has_a_not_behind, is_common_name, is_long, is_name_before_ma, is_not_a_not, is_perhaps_a_not, takes_a_not, without_article};
 use crate::text::{Token, fold, strip, tokens};
 
 /// مو, مب and مش as the reader folds them.
@@ -19,6 +19,8 @@ pub struct Parted {
     pub maybe: Vec<(usize, usize)>,
     /// The spaces that were put in, by their place in the new text.
     spaces: Vec<usize>,
+    /// The letters that are another one now, by their place in the new text: مؤامنة is مو آمنة.
+    letters: Vec<usize>,
 }
 
 impl Parted {
@@ -30,6 +32,21 @@ impl Parted {
     /// A place of the new text in the old one.
     pub fn back(&self, at: usize) -> usize {
         at - self.spaces.iter().filter(|space| **space < at).count()
+    }
+
+    /// The changes of the line that is shown, by their places in the old text. Those of `written` count in the new one.
+    pub(crate) fn changes(&self, written: &Written) -> Vec<Change> {
+        let own = self.spaces.iter().chain(&self.letters).map(|at| (*at, at + 1));
+        let mut places: Vec<(usize, usize)> = own.chain(written.changes.iter().map(|c| c.from)).collect();
+        places.sort_unstable();
+        let mut whole: Vec<(usize, usize)> = Vec::new();
+        for (start, end) in places {
+            match whole.last_mut() {
+                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                _ => whole.push((start, end)),
+            }
+        }
+        whole.into_iter().map(|(start, end)| Change { from: (self.back(start), self.back(end)), to: written.place(start, end) }).collect()
     }
 
     pub(crate) fn put_back(&self, f: &mut Fact) {
@@ -63,8 +80,13 @@ pub fn part(text: &str, lang: &str, names: Option<&NameList>) -> Parted {
             new.push(' ');
         }
         let at = new.len();
-        // مؤامنة is مو آمنة
-        new.extend(chars[not.clone()].iter().map(|c| if sure && *c == 'ؤ' { 'و' } else { *c }));
+        new.extend(&chars[not.clone()]);
+        for k in (at..new.len()).filter(|_| sure) {
+            if new[k] == 'ؤ' {
+                new[k] = 'و';
+                out.letters.push(k);
+            }
+        }
         if !sure {
             let start = at - (not.start - word.start);
             out.maybe.push((start, start + word.len()));
