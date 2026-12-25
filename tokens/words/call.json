@@ -1436,6 +1436,186 @@
       "ar": "اختر {day}",
       "ur": "{day} چنیں",
       "note": "New text, not in the design"
+    },
+    "agreed.on": {
+      "en": "Agreed {day}",
+      "ar": "اتفقنا {day}",
+      "ur": "{day} کو طے ہوا",
+      "note": "The design's 'Agreed 1 Dec', with its day filled in"
+    },
+    "agreed.heardByYou": {
+      "en": "You heard the yes",
+      "ar": "أنت سمعت الموافقة",
+      "ur": "ہاں آپ نے خود سنی",
+      "note": "New text, not in the design: the second ear was off, and the user said that they heard the yes"
+    },
+    "agreed.takeOut": {
+      "en": "Take out {topic}",
+      "ar": "أزل {topic}",
+      "ur": "{topic} نکال دیں",
+      "note": "New text, not in the design"
+    },
+    "agreed.both": {
+      "en": "Both sides said yes at {time}.",
+      "ar": "وافق الطرفان في {time}.",
+      "ur": "دونوں نے {time} پر ہاں کہا۔",
+      "note": "The design's own words, with the time filled in"
+    },
+    "agreed.saved": {
+      "en": "Saved in the file of {name}.",
+      "ar": "حُفظ في ملف {name}.",
+      "ur": "{name} کی فائل میں محفوظ۔",
+      "note": "The design's own words"
+    },
+    "agreed.readAloud": {
+      "en": "Read this aloud to {name}",
+      "ar": "اقرأ هذا بصوت عالٍ على {name}",
+      "ur": "یہ {name} کو پڑھ کر سنائیں",
+      "note": "New text, not in the design"
+    },
+    "agreed.covers": {
+      "en": "The yes is for these points",
+      "ar": "الموافقة على هذه النقاط",
+      "ur": "ہاں ان باتوں کے لیے ہے",
+      "note": "New text, not in the design"
+    },
+    "agreed.iSaidIt": {
+      "en": "I said it",
+      "ar": "قلتُها",
+      "ur": "میں نے کہہ دیا",
+      "note": "New text, not in the design"
+    },
+    "agreed.sendNow": {
+      "en": "Send the card now",
+      "ar": "أرسل البطاقة الآن",
+      "ur": "کارڈ ابھی بھیجیں",
+      "note": "New text, not in the design"
+    },
+    "agreed.stop": {
+      "en": "Stop reading back",
+      "ar": "أوقف المراجعة",
+      "ur": "دہرانا روکیں",
+      "note": "New text, not in the design. Never only 'Stop': that button ends the recording"
+    },
+    "agreed.waiting": {
+      "en": "Waiting for {name}’s yes",
+      "ar": "بانتظار موافقة {name}",
+      "ur": "{name} کی ہاں کا انتظار",
+      "note": "New text, not in the design"
+    },
+    "agreed.iHeardYes": {
+      "en": "I heard the yes",
+      "ar": "سمعتُ الموافقة",
+      "ur": "میں نے ہاں سنی",
+      "note": "New text, not in the design"
+    },
+    "agreed.cannotHear": {
+      "en": "{assistant} cannot hear {name}’s yes right now. Nothing turns green by itself.",
+      "ar": "لا يستطيع {assistant} سماع موافقة {name} الآن. لن يصبح شيء أخضر من تلقاء نفسه.",
+      "ur": "{assistant} ابھی {name} کی ہاں نہیں سن سکتا۔ کچھ بھی خود سے سبز نہیں ہوگا۔",
+      "note": "New text, not in the design: the second ear is off or away"
+    },
+    "agreed.whyValue": {
+      "en": "{name} said {value}. That is not a yes to these points.",
+      "ar": "قال {name}: {value}. هذه ليست موافقة على هذه النقاط.",
+      "ur": "{name} نے {value} کہا۔ یہ ان باتوں پر ہاں نہیں ہے۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.whyNo": {
+      "en": "{name} said no.",
+      "ar": "لم يوافق {name}.",
+      "ur": "{name} نے انکار کیا۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.whyUnclear": {
+      "en": "That was not a clear yes, so this is not agreed yet.",
+      "ar": "لم تكن موافقة واضحة، لذا لم يُتفق على هذا بعد.",
+      "ur": "یہ صاف ہاں نہیں تھی، اس لیے بات ابھی پکی نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.whyChanged": {
+      "en": "What was heard has changed, so this is not agreed any more.",
+      "ar": "تغيّر ما سُمع، لذا لم يعد هذا متفقًا عليه.",
+      "ur": "جو سنا گیا وہ بدل گیا، اس لیے یہ بات اب پکی نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.pageSent": {
+      "en": "The card is sent. No answer yet.",
+      "ar": "أُرسلت البطاقة. لا رد بعد.",
+      "ur": "کارڈ بھیج دیا گیا۔ ابھی جواب نہیں آیا۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.pageYes": {
+      "en": "Confirmed on the page by someone with the link",
+      "ar": "أكّده على الصفحة شخص لديه الرابط",
+      "ur": "لنک رکھنے والے کسی شخص نے صفحے پر تصدیق کی",
+      "note": "New text, not in the design. Never a name: nobody knows who pressed"
+    },
+    "agreed.pageDifferent": {
+      "en": "Something is different",
+      "ar": "هناك شيء مختلف",
+      "ur": "کچھ مختلف ہے",
+      "note": "The words of the button on the client's page"
+    },
+    "agreed.pageWrote": {
+      "en": "Written on the page by someone with the link",
+      "ar": "كتبه على الصفحة شخص لديه الرابط",
+      "ur": "لنک رکھنے والے کسی شخص نے صفحے پر لکھا",
+      "note": "New text, not in the design. Never a name: nobody knows who wrote"
+    },
+    "agreed.pageVersion": {
+      "en": "Version {n}",
+      "ar": "النسخة {n}",
+      "ur": "ورژن {n}",
+      "note": "New text, not in the design"
+    },
+    "agreed.pageTakenBack": {
+      "en": "You took the link back. It opens nothing now.",
+      "ar": "سحبتَ الرابط. لم يعد يفتح شيئًا.",
+      "ur": "آپ نے لنک واپس لے لیا۔ اب اس سے کچھ نہیں کھلتا۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.pageEnded": {
+      "en": "The link has ended. Send the card again for a new one.",
+      "ar": "انتهى الرابط. أرسل البطاقة مرة أخرى للحصول على رابط جديد.",
+      "ur": "لنک ختم ہو گیا۔ نئے لنک کے لیے کارڈ دوبارہ بھیجیں۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.takeBack": {
+      "en": "Take the link back",
+      "ar": "اسحب الرابط",
+      "ur": "لنک واپس لیں",
+      "note": "New text, not in the design"
+    },
+    "agreed.hello": {
+      "en": "Hi {name}.",
+      "ar": "مرحبًا {name}.",
+      "ur": "السلام علیکم {name}۔",
+      "note": "The design's own words"
+    },
+    "agreed.message": {
+      "en": "This is what we agreed on {day}. Please open it and tap “Yes, this is right”.",
+      "ar": "هذا ما اتفقنا عليه يوم {day}. افتحه من فضلك واضغط «نعم، هذا صحيح».",
+      "ur": "{day} کو ہماری یہ بات طے ہوئی۔ براہ کرم اسے کھولیں اور «ہاں، یہ درست ہے» دبائیں۔",
+      "note": "The design's own words, with the day in place of 'today'"
+    },
+    "agreed.messageNow": {
+      "en": "These are the points of our call. Please open it and tap “Yes, this is right” if they are right.",
+      "ar": "هذه نقاط مكالمتنا. افتحها من فضلك واضغط «نعم، هذا صحيح» إن كانت صحيحة.",
+      "ur": "یہ ہماری کال کی باتیں ہیں۔ براہ کرم اسے کھولیں، اور اگر یہ درست ہوں تو «ہاں، یہ درست ہے» دبائیں۔",
+      "note": "New text, not in the design: the card sent during the read back, before both said yes"
+    },
+    "agreed.picture": {
+      "en": "The agreement card as a picture",
+      "ar": "بطاقة الاتفاق كصورة",
+      "ur": "اتفاق کا کارڈ بطور تصویر",
+      "note": "New text, not in the design"
+    },
+    "agreed.noPicture": {
+      "en": "The picture could not be made. Only the text goes with it.",
+      "ar": "تعذّر إنشاء الصورة. سيُرسل النص وحده.",
+      "ur": "تصویر نہیں بن سکی۔ صرف تحریر جائے گی۔",
+      "note": "New text, not in the design"
     }
   }
 }
