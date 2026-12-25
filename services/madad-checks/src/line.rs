@@ -59,6 +59,9 @@ fn is_word(fact: &Fact) -> bool {
     matches!(fact.kind.as_str(), "word" | "name")
 }
 
+/// What one short line adds to the memory of its call, measured on the relay (tests/hearing_memory.rs: 2,400).
+const LEAST: usize = 2_600;
+
 /// Each value, each word and each fact takes room of its own, however short it is.
 fn bytes(line: &Line, words: usize) -> usize {
     let mut line = line.clone();
@@ -70,7 +73,8 @@ fn bytes(line: &Line, words: usize) -> usize {
     // The value of a fact may be any JSON, and there a small number takes as much room as the largest value.
     let any = line.facts.iter().flat_map(|fact| fact.value.iter().chain(fact.also.iter().map(|also| &also.value)));
     let any: usize = any.map(|value| values(&serde_json::to_vec(value).unwrap_or_default()) * size_of::<Value>()).sum();
-    size_of::<Seen>() + json.len() + 3 * line.shown.text.len() + 32 * values(&json) + any + 128 * words + line.facts.len() * size_of::<Fact>()
+    let all = size_of::<Seen>() + json.len() + 3 * line.shown.text.len() + 32 * values(&json) + any + 128 * words + line.facts.len() * size_of::<Fact>();
+    all.max(LEAST)
 }
 
 impl Seen {

@@ -854,9 +854,9 @@ async fn without_a_right_that_needs_sound_none_is_kept_and_the_app_hears_it_once
             seen,
             [json!({"type": "error", "call": "c_1", "code": "not_allowed", "message": message})]
         );
-        // What was agreed is found in the text of the lines. That is all this call keeps.
+        // The checks look back at the line, and what was agreed is found in its text. That is all this call keeps.
         let text = if rights.contains(&"agreed") { 1_000 } else { 0 };
-        assert!(relay.held() <= text, "{} bytes", relay.held());
+        assert!(relay.held() <= LINE + text, "{} bytes", relay.held());
         assert_eq!(relay.engine.got().len(), 0);
     }
 }
@@ -881,12 +881,12 @@ async fn a_right_that_the_next_ticket_leaves_out_ends_at_once() {
     );
     assert_eq!(
         relay.held(),
-        0,
-        "the sound and the clip that was being heard"
+        LINE,
+        "the sound and the clip that was being heard are gone, the line is not"
     );
     app.sounds(Side::Them, 2_000, 3_000).await;
     assert_eq!(app.next().await["code"], "not_allowed");
-    assert_eq!(relay.held(), 0);
+    assert_eq!(relay.held(), LINE);
 }
 
 // ---- The sound goes away ----
@@ -959,8 +959,9 @@ async fn one_second_after_the_end_of_a_call_no_sound_is_held() {
         }
         let seen = app.stay(SECOND).await;
         if agreed && end == "checks off" {
-            // The call goes on, and with it what was agreed in it: the text of one line, and no sound.
-            assert!((1..1_000).contains(&relay.held()), "{} bytes", relay.held());
+            // The call goes on, and with it its one line for the checks and for what was agreed, and no sound.
+            let text = LINE + 1..LINE + 1_000;
+            assert!(text.contains(&relay.held()), "{} bytes", relay.held());
         } else {
             assert_eq!(relay.held(), 0, "{end}, agreed: {agreed}");
         }
@@ -1161,16 +1162,153 @@ async fn a_person_has_three_calls_at_once_and_one_that_lost_its_app_makes_room()
     let mut fourth = relay.live(&fourth).await;
     fourth.stay(SECOND).await;
     assert_eq!(relay.held(), 0, "the waiting call went with its sound");
+}
 
-    let full = relay_with(How::Answers, |calls| calls.max_calls = 1);
-    let _app = full.live(&ticket("user-1", "ws-1", "c-1")).await;
+#[tokio::test(start_paused = true)]
+async fn a_call_that_finds_no_place_gets_its_checks_when_one_is_free() {
+    let relay = relay_with(How::Answers, |calls| calls.max_calls = 1);
+    let mut first = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    let second = ticket("user-2", "ws-1", "c-2");
+    // Its app asks again and again.
+    for _ in 0..3 {
+        let refused = relay.open(&second).await.map(|_| ()).unwrap_err();
+        assert_eq!((refused, refused.code()), (Refused::Busy, "relay_busy"));
+        assert_eq!(relay.calls.len(), 1, "nothing is kept of it");
+        first.stay(SECOND * 4).await;
+    }
+    first.state("ended", "on").await;
+    first.until_close().await;
+    let mut app = relay.live(&second).await;
+    app.sounds(Side::Them, 0, 4_000).await;
+    app.finish("them-1", 1_000, 3_000).await;
+    assert_eq!(app.next().await, heard_again("c_2", "them-1"));
+}
+
+// ---- The lines that the checks look back at ----
+
+/// Lines `from` to `to` of a call, four seconds each, without their sound. Gives what the app heard meanwhile.
+async fn talks(app: &mut App<DuplexStream>, lines: std::ops::Range<u64>) -> Vec<Value> {
+    let mut seen = Vec::new();
+    for n in lines {
+        app.at_ms = n * 4_000;
+        let line = line(&format!("them-{n}"), app.at_ms, app.at_ms + 2_000);
+        app.say("line.final", json!({"line": line})).await;
+        seen.extend(app.has_read().await);
+    }
+    seen
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_lines_of_the_checks_count_in_the_memory_of_the_relay() {
+    let relay = relay();
+    let claims = with_rights(Some(&["ear2", "checks"]));
+    let mut app = relay.live(&claims).await;
+    assert_eq!(talks(&mut app, 0..10).await, Vec::<Value>::new());
+    assert_eq!(relay.held(), 10 * LINE);
+    // A longer one counts for what it takes.
+    let mut long = line("them-10", 40_000, 42_000);
+    let text = "seven thousand riyals ".repeat(200);
+    (long["heard"], long["shown"]) = (json!({"text": text}), json!({"text": text, "from": "ear1"}));
+    app.say("line.final", json!({"line": long})).await;
+    app.has_read().await;
+    assert!(relay.held() > 10 * LINE + 3 * text.len());
+    // It goes, and so do the others, with the line, the record, the right and the call.
+    let gone = json!({"line_id": "them-10", "reason": "echo"});
+    app.say("line.gone", gone).await;
+    app.has_read().await;
+    assert_eq!(relay.held(), 10 * LINE);
+    app.call = "c_2".into();
+    app.state("live", "on").await;
+    app.has_read().await;
+    assert_eq!(relay.held(), 0, "another record");
+    talks(&mut app, 0..3).await;
+    assert_eq!(relay.held(), 3 * LINE);
+    let without = number(2, with_rights(Some(&["ear2"])));
+    app.say("ticket", json!({"token": signed(&without)})).await;
+    app.has_read().await;
+    assert_eq!(relay.held(), 0, "a ticket without the checks");
+    let again = number(3, claims);
+    app.say("ticket", json!({"token": signed(&again)})).await;
+    talks(&mut app, 3..5).await;
+    assert_eq!(relay.held(), 2 * LINE);
+    app.state("ended", "on").await;
+    app.until_close().await;
+    assert_eq!((relay.held(), relay.calls.len()), (0, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_with_more_lines_than_its_room_forgets_the_oldest_and_keeps_its_checks() {
+    let relay = relay_with(How::Answers, |calls| calls.call_lines_bytes = 20 * LINE);
+    let mut app = relay.live(&with_rights(Some(&["ear2", "checks"]))).await;
+    let mut seen = Vec::new();
+    for n in 0..100 {
+        seen.extend(talks(&mut app, n..n + 1).await);
+        let most = 20.min(usize::try_from(n).unwrap() + 1);
+        assert!(relay.held() <= most * LINE, "{n}: {}", relay.held());
+        assert!(relay.held() >= most.min(16) * LINE, "{n}: {}", relay.held());
+    }
+    assert_eq!(seen, Vec::<Value>::new(), "no pause");
+}
+
+#[tokio::test(start_paused = true)]
+async fn in_a_relay_that_is_nearly_full_a_long_call_forgets_its_oldest_lines_and_nobody_loses_the_checks()
+ {
+    // Room for the 1 MB of lines that a call always keeps, and for a little more.
+    const ALL: usize = 1_500_000;
+    let relay = relay_with(How::Answers, |calls| calls.all_calls_bytes = ALL);
+    let rights = with_rights(Some(&["ear2", "checks"]));
+    let short = CallClaims {
+        sub: "user-2".into(),
+        sid: "c-2".into(),
+        ..rights.clone()
+    };
+    let (mut long, mut short) = (relay.live(&rights).await, relay.live(&short).await);
+    let mut seen = talks(&mut short, 0..20).await;
+    for n in 0..80 {
+        seen.extend(talks(&mut long, n * 10..n * 10 + 10).await);
+        assert!(relay.held() <= ALL / 10 * 9, "{n}: {}", relay.held());
+    }
+    seen.extend(talks(&mut short, 20..30).await);
+    short.sounds(Side::Them, 120_000, 124_000).await;
+    short.finish("them-30", 121_000, 123_000).await;
+    assert_eq!(short.next().await["line_id"], "them-30");
+    assert_eq!(seen, Vec::<Value>::new(), "no pause");
+    long.state("ended", "on").await;
+    long.until_close().await;
+    let sound: usize = pieces(Side::Them, 120_000, 124_000)
+        .map(|piece| piece.len() - 10)
+        .sum();
     assert_eq!(
-        full.open(&ticket("user-2", "ws-1", "c-2"))
-            .await
-            .map(|_| ())
-            .unwrap_err(),
-        Refused::Busy
+        relay.held(),
+        31 * LINE + sound,
+        "the short call has all its lines"
     );
+}
+
+/// Nobody speaks in it, so none of its lines changes. It gives the room back all the same when the others need it.
+#[tokio::test(start_paused = true)]
+async fn a_long_call_that_is_quiet_now_gives_its_oldest_lines_for_the_others() {
+    const ALL: usize = 2_000_000;
+    let relay = relay_with(How::Answers, |calls| calls.all_calls_bytes = ALL);
+    let rights = with_rights(Some(&["ear2", "checks"]));
+    let other = CallClaims {
+        sub: "user-2".into(),
+        sid: "c-2".into(),
+        ..rights.clone()
+    };
+    let (mut quiet, mut other) = (relay.live(&rights).await, relay.live(&other).await);
+    let mut seen = talks(&mut quiet, 0..500).await;
+    assert_eq!(relay.held(), 500 * LINE);
+    // The other one never has more than the 1 MB that every call keeps.
+    for n in 0..38 {
+        seen.extend(talks(&mut other, n * 10..n * 10 + 10).await);
+        seen.extend(quiet.stay(SECOND).await);
+        assert!(relay.held() <= ALL / 10 * 9, "{n}: {}", relay.held());
+    }
+    assert_eq!(seen, Vec::<Value>::new(), "no pause");
+    quiet.state("ended", "on").await;
+    quiet.until_close().await;
+    assert_eq!(relay.held(), 380 * LINE, "the other one has all its lines");
 }
 
 #[tokio::test(start_paused = true)]

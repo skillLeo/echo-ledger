@@ -116,15 +116,20 @@ impl Known {
         at
     }
 
-    /// The oldest lines go when all together take more than their room, and some more of them, so that this happens rarely. The
+    /// About the memory of all lines together.
+    pub fn bytes(&self) -> usize {
+        self.lines.iter().map(|seen| seen.bytes).sum()
+    }
+
+    /// The oldest lines go when all together take more than `room`, and some more of them, so that this happens rarely. The
     /// answer: their ids.
-    pub fn forget_oldest(&mut self) -> Vec<String> {
-        let mut held: usize = self.lines.iter().map(|seen| seen.bytes).sum();
-        if held <= ROOM {
+    pub fn forget_oldest(&mut self, room: usize) -> Vec<String> {
+        let mut held = self.bytes();
+        if held <= room {
             return Vec::new();
         }
         let goes = |seen: &&Seen| {
-            let is_too_much = held > ROOM / 10 * 9;
+            let is_too_much = held > room / 10 * 9;
             held -= seen.bytes;
             is_too_much
         };

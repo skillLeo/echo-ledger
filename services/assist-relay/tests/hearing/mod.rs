@@ -76,14 +76,17 @@ pub fn with_rights(rights: Option<&[&str]>) -> CallClaims {
     }
 }
 
-/// The same ticket without the right that makes a call keep the text of its lines: what it holds is sound and nothing else.
+/// The same ticket without the rights that make a call keep the text of its lines: what it holds is sound and nothing else.
 pub fn sound_only(claims: CallClaims) -> CallClaims {
     let rights = claims.rights.map(|mut names| {
-        names.retain(|name| name != "agreed");
+        names.retain(|name| !["agreed", "checks"].contains(&name.as_str()));
         names
     });
     CallClaims { rights, ..claims }
 }
+
+/// What a short line of a call with the checks counts for, as long as they look back at it.
+pub const LINE: usize = 2_600;
 
 /// The same ticket with a person's file: our user's choice number `file_v`.
 pub fn with_file(file_v: u64, claims: CallClaims) -> CallClaims {

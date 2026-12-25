@@ -59,6 +59,8 @@ const SAVED_WITHIN: Duration = Duration::from_secs(3);
 const MESSAGE_COST: usize = 100;
 /// The least a piece of sound counts for: keeping a very small one costs memory too.
 const LEAST_PIECE: usize = 300;
+/// So much of its lines a call keeps however full the relay is: the last 20 minutes and more.
+pub(crate) const FEW_LINES: usize = 1_000_000;
 /// How far ahead of the recording a piece may start. A wrong number further on would push all sound out of the ring.
 const AHEAD_MS: u64 = 10_000;
 /// The app says with this code that the call is over (RFC 6455, section 7.4.1). Every other end is a break.
@@ -208,6 +210,8 @@ struct Counts {
     /// Older lines whose sound was handed over, and pieces of sound that came for no job.
     older: u64,
     unasked: u64,
+    /// How often its oldest lines went from the memory of the checks.
+    forgot: u64,
 }
 
 /// One line with an engine: what came next, and the rest that is still to come.
@@ -274,6 +278,8 @@ pub(super) struct Call {
     /// When the last sound of a recording that stands still goes.
     sound_until: Option<Instant>,
     held: Arc<Meter>,
+    /// The lines that the checks keep.
+    lines_held: Hold,
     sound: CallSound,
     lines: Lines,
     pausing: Pausing,
@@ -325,6 +331,7 @@ impl Call {
         let config = place.calls.config();
         let limits = &config.calls;
         let held = Meter::for_call(limits.call_bytes, &place.calls.held);
+        let lines_held = Hold::none(&Meter::for_call(limits.call_lines_bytes, &place.calls.held));
         let names = Arc::new(Names::none(&held));
         let side = || Bucket::new(limits.side_bytes_per_second, limits.side_burst_bytes, now);
         let whose = Whose {
@@ -362,6 +369,7 @@ impl Call {
             paused: None,
             sound_until: None,
             held,
+            lines_held,
             lines: Lines::default(),
             pausing: Pausing::default(),
             names,
@@ -421,6 +429,7 @@ impl Call {
             not_translated = self.counts.not_translated,
             older = self.counts.older,
             unasked = self.counts.unasked,
+            forgot = self.counts.forgot,
             viewers = self.viewers.opened,
         );
         self.place.leave(&mut self.orders);
@@ -666,6 +675,7 @@ impl Call {
 
     /// After everything that happened: asks for the pack when there is a file to ask for, and says what the checks found.
     async fn go_on_checking(&mut self) {
+        self.count_lines();
         if let Some(pack) = self.checks.wants_pack(Instant::now()) {
             self.file.ask(pack);
         }
@@ -715,6 +725,24 @@ impl Call {
             let reply = Reply::Checked { call, of, data }.text();
             self.send(reply).await;
         }
+    }
+
+    /// The lines that the checks look back at count in the memory of the relay, beside the sound. Above the limit of one call
+    /// its oldest lines go. They go too when the relay is nearly full and the call has many, also while nobody speaks in it:
+    /// before any call loses its sound, or what is agreed in it.
+    fn count_lines(&mut self) {
+        let is_in_the_way = |kept| kept > FEW_LINES && !self.place.calls.held.has_room();
+        let counted = self.lines_held.bytes();
+        let now = self.checks.kept_now();
+        if now.is_none() && !is_in_the_way(counted) {
+            return;
+        }
+        let all = now.unwrap_or(counted);
+        let mut kept = all;
+        while self.lines_held.set(kept).is_err() || is_in_the_way(kept) {
+            kept = self.checks.keep_within(kept / 10 * 9);
+        }
+        self.counts.forgot += u64::from(kept < all);
     }
 
     /// The agreement gets what the checks found in the lines and in the pack, and the checks get what is agreed now.
