@@ -130,6 +130,7 @@ Two things decide what the table is worth, and where the sound goes:
 - **Talk that the cut missed.** Quiet talk can end up without a line, and then no engine is asked about it. So every sheet ends with a few empty rows:
   the natives hear the whole call and write down the time, who speaks and the words. The table and the page say how many such places there are. They are
   in no percentage. A "-" under "The words" says that there are none. When nobody filled this in, the page says that such talk is not in the numbers.
+  A row that is filled in without its label (W1, C1) has no place and is left out: the page says how many. Write the label and take the sheet in again.
 - **Who may get the sound.** `take --companies Soniox,Microsoft` writes into the call's file what the permission allows. Without it, and in old files, the
   sound stays on this computer. `count` asks this for every call before the first one is heard, and refuses an engine that would send the sound
   anywhere else. Which engine runs where stands in `ears.json`: with `nominal_ms` it runs on this computer, any other needs `"company": "Soniox"`,

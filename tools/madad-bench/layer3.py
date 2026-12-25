@@ -94,6 +94,7 @@ MISSED = {"ar": "اسمع المكالمة كاملة مرة أخرى. هل يت
 MISSED_EN = "Listen to the whole call again. Somebody speaks and there is no line? Write the time, who speaks and the words here. If there is nothing, write - under “The words”."
 FREE = 12                                # empty rows for that at the end of every sheet
 ADDED = {"writer": "W", "checker": "C"}  # W1 was added by the first native, C1 by the second one
+LEFT_FILE = "left-out.json"              # in the folder of the call: how many rows of each native's sheet were left out
 NOTHING = ("-", "–", "—", "_", "ـ")
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -300,7 +301,7 @@ def filled_rows(table: list[list[str]], where: dict[str, int]) -> Sheet:
         if not any(value.values()):
             continue
         line, time_ = digits(value.pop("line")), value.pop("time", "")
-        n, label = re.fullmatch(r"(\d{1,5})(\.0+)?", line), re.fullmatch(r"([WC])(\d{1,4})", line.upper())
+        n, label = re.fullmatch(r"(\d{1,5})(\.0+)?", line), re.fullmatch(r"([WC])[ .:_-]*(\d{1,4})[ .:)]*", line.upper())
         if label:
             row, at = Row(**value, time=time_), int(label[2])
             if not (any((row.who, row.words, row.numbers, row.time)) or marked(row.cannot)):         # an x behind an empty row says nothing about the call
@@ -669,6 +670,17 @@ def sheets_of(call: Call, one_native: bool = False) -> tuple[Sheet | None, Sheet
     return writer, checker
 
 
+def left_out(call: Call) -> dict[str, tuple[int, int]]:
+    """Rows a native filled in that have no place in this call: without a label, and with the number of a line that is not there. The sheet that is
+    kept does not have them any more, so their number is written down when a sheet comes in, and again when the same native sends it again."""
+    kept = json.loads((call.folder / LEFT_FILE).read_text(encoding="utf-8")) if (call.folder / LEFT_FILE).exists() else {}
+    return {role: (int(n), int(m)) for role in ADDED for n, m in [kept.get(role, (0, 0))]}
+
+
+def rows_were(n: int, whose: str) -> str:
+    return f"{n} row{'s' * (n != 1)} of {whose} {'was' if n == 1 else 'were'} left out"
+
+
 def numbers_of_lines(ns: list[int]) -> str:
     return ", ".join(map(str, sorted(ns)[:30])) + (f" and {len(ns) - 30} more" if len(ns) > 30 else "")
 
@@ -684,18 +696,19 @@ def sheet(a) -> int:
         if not Path(file).is_file():
             raise Refused("there is no such sheet")
         got = read_sheet(Path(file))
-        strange = got.unknown + len(set(got.rows) - {line["n"] for line in lines})
+        left = got.unknown, len(set(got.rows) - {line["n"] for line in lines})
         if not set(got.rows) & {line["n"] for line in lines}:
             raise Refused("this sheet has no line of this call")
         if got.double:
             raise Refused(f"these lines stand twice in the sheet: {numbers_of_lines(list(got.double))}. Nothing was taken in")
         kept = [line for line in lines if line["n"] in got.rows]
+        (call.folder / LEFT_FILE).write_text(json.dumps({**left_out(call), role: left}), encoding="utf-8")
         write_sheet(call.folder / name, call.code, call.lang, kept, role, got.rows, got.extra)
         if role == "writer":
             second = read_sheet(call.folder / "words.checked.xlsx").extra if (call.folder / "words.checked.xlsx").exists() else {}
             extra = {label: r for label, r in second.items() if label.startswith(ADDED["checker"])} | got.extra       # what the second native added before must not get lost
             write_sheet(call.folder / "checker.xlsx", call.code, call.lang, kept, "checker", {n: Row(r.who, r.words, r.numbers, r.cannot) for n, r in got.rows.items()}, {label: replace(r, checked="") for label, r in extra.items()})
-        print(f"{call.code}: the {'first' if role == 'writer' else 'second'} native's sheet is in" + (f". {strange} rows have no line of this call and were left out" if strange else ""))
+        print(f"{call.code}: the {'first' if role == 'writer' else 'second'} native's sheet is in" + (f". {rows_were(sum(left), 'it')}, because {'it has' if sum(left) == 1 else 'they have'} no place in this call" if any(left) else ""))
         if got.extra and not got.free:
             print(f"  its rows for talk without a line are all full, so there may be more. New empty ones are in {name} in the folder of the call")
     writer, checker = sheets_of(call)
@@ -711,8 +724,14 @@ def sheet(a) -> int:
     for why, what in WHY.items():
         if ns := [n for n, s in found.items() if s.why == why]:
             print(f"  {what}: {numbers_of_lines(ns)}")
-    places = without_a_line(writer, checker)
-    print("  nobody has written down yet where somebody speaks and there is no line" if places is None else f"  somebody speaks and there is no line: {', '.join(places) or 'nowhere'}")
+    places, left = without_a_line(writer, checker), left_out(call)
+    if places is not None:
+        print(f"  somebody speaks and there is no line: {', '.join(places) or 'nowhere'}")
+    elif not any(n for n, _ in left.values()):
+        print("  nobody has written down yet where somebody speaks and there is no line")
+    for role, which in (("writer", "first"), ("checker", "second")):
+        if n := left[role][0]:
+            print(f"  {rows_were(n, f'the {which} native’s sheet')}, because no label stands before {'it' if n == 1 else 'them'}: somebody may speak there. Write {ADDED[role]}1, {ADDED[role]}2 … there and take the sheet in again")
     for what, ns in (("the digits do not fit the words, please look again", [n for n, s in found.items() if s.by_hand]), ("a number of the words is not written in digits, please look again", [n for n, s in found.items() if s.not_in_digits])):
         if ns:
             print(f"  {what}: {numbers_of_lines(ns)}")
@@ -725,6 +744,7 @@ def hear(call: Call, names: list[str], specs: dict, purse, stop_at: float, one_n
     if not writer or not checker and not one_native:
         raise Refused(WHY["empty"] if not writer else WHY["unchecked"])
     lines, tally, places = call.lines(), Counter(), without_a_line(writer, checker)
+    left = [left_out(call)[role] for role in (("writer",) if one_native else ADDED)]
     sound = {side: load(call.folder / name) for side, name in SOUND.items() if (call.folder / name).exists()}
     truth, speaks = defaultdict(list), Counter()
     for line in lines:
@@ -750,7 +770,8 @@ def hear(call: Call, names: list[str], specs: dict, purse, stop_at: float, one_n
         (call.folder / "rows.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     whole = max((len(x) for x in sound.values()), default=0) / RATE / 60000
     # red lines a minute: the share of the call that counted, because in the other lines no engine was asked
-    return {"rows": rows, "reds": reds, "minutes": whole * speaks[False] / max(1, speaks[False] + speaks[True]), "whole": whole, "tally": tally, "without a line": None if places is None else len(places)}
+    return {"rows": rows, "reds": reds, "minutes": whole * speaks[False] / max(1, speaks[False] + speaks[True]), "whole": whole, "tally": tally, "without a line": None if places is None else len(places),
+            "no label": sum(n for n, _ in left), "left out": sum(map(sum, left))}
 
 
 def replies(rows: list[dict]) -> Counter:
@@ -768,6 +789,7 @@ def replies(rows: list[dict]) -> Counter:
 
 
 NO_LINE, NOT_LOOKED = "somebody speaks and there is no line: places the natives wrote down", "calls in which nobody filled that in"
+LEFT_OUT = "rows of the natives’ sheets that were left out: nobody can say where they belong"
 
 
 def talk_table(done: list[dict]) -> dict:
@@ -776,7 +798,9 @@ def talk_table(done: list[dict]) -> dict:
     out = {"calls": len(done), "people": len({p for d in done for p in d["people"]}), "minutes of sound": round(sum(d["whole"] for d in done), 1), "lines in the calls": tally["lines"], "lines that count": tally["lines"] - sum(tally[w] for w in WHY)}
     out |= {f"does not count: {what}": tally[why] for why, what in WHY.items() if tally[why]}
     places = [d["without a line"] for d in done if d["without a line"] is not None]
-    out |= {NO_LINE: sum(places) if places else "nobody filled this in"} | ({NOT_LOOKED: len(done) - len(places)} if len(places) < len(done) else {})
+    blind = sum(d["without a line"] is None and not d["no label"] for d in done)              # a row without a label is an answer too: it is only not known where it belongs
+    out |= {NO_LINE: sum(places) if places else "nobody filled this in" if blind == len(done) else "only in rows that were left out"} | ({NOT_LOOKED: blind} if blind else {})
+    out |= {LEFT_OUT: n} if (n := sum(d["left out"] for d in done)) else {}
     out |= {"lines said while the other side spoke": tally["at once"]}
     out |= {"numbers that count as the natives wrote them, the reader reads them differently": tally["by hand"], "numbers that no native wrote in digits": tally["not in digits"]}
     if not rows:
@@ -800,11 +824,13 @@ def talk_table(done: list[dict]) -> dict:
 
 def cut_missed(tables: list[dict]) -> list[str]:
     """Talk that has no line is in no percentage: no engine was asked there. The page says how much of it there is, or that nobody knows."""
-    told, blind, calls = [t[NO_LINE] for t in tables if isinstance(t[NO_LINE], int)], sum(t.get(NOT_LOOKED, 0) for t in tables), sum(t["calls"] for t in tables)
+    told, blind, left, calls = [t[NO_LINE] for t in tables if isinstance(t[NO_LINE], int)], *(sum(t.get(k, 0) for t in tables) for k in (NOT_LOOKED, LEFT_OUT, "calls"))
     out, n = [], sum(told)
-    if told:
+    if n or told and not left:
         out.append(f"The natives wrote down {n} place{'s' * (n != 1)} where somebody speaks and there is no line. No engine was asked there, so the percentages do not know about it, and the real result can be worse." if n else
                    "A native looked for talk that has no line and found none.")
+    if left:
+        out.append(f"**{rows_were(left, 'the natives’ sheets')}, because nobody can say where {'it belongs. It' if left == 1 else 'they belong. Each of them'} can be talk that these numbers do not know.**")
     if blind:
         out.append(f"**In {blind} of {calls} call{'s' * (calls != 1)} nobody filled in where somebody speaks and there is no line. Talk that the cut missed there is not in these numbers, and nobody has counted it.**")
     return out
