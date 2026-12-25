@@ -13,7 +13,7 @@ import { SayCard } from "../../src/madad/cards";
 import { FrameView, SideHead } from "../../src/madad/frame";
 import { AgreementCard } from "../../src/madad/pages/AgreementCard";
 import "../../src/madad/pages/pages.css";
-import type { Agreed, AgreedItem, CallEvent, CheckCard, Say } from "../../src/madad/store/events";
+import type { Agreed, AgreedItem, CallEvent, CheckCard, Proof, Say } from "../../src/madad/store/events";
 import { LineStoreProvider } from "../../src/madad/store/hooks";
 import type { WindowLang } from "../../src/madad/words";
 import { readStory } from "./madadStory";
@@ -88,16 +88,23 @@ function PanelBoard() {
 }
 
 function PictureBoard() {
-  const [made, setMade] = useState<Handover>();
+  const [made, setMade] = useState<{ heard?: Handover; byHand?: Handover }>();
   const { agreed } = newest(whole);
+  // The same deal when Madad could not hear the other side, and the user pressed "I heard the yes".
+  const yes = { kind: "user", text: "The other side said yes.", at: agreed.agreed_at, said_by: "them" } as unknown as Proof;
+  const byHand = { ...agreed, items: agreed.items.map((item) => (item.deal ? { ...item, deal: { ...item.deal, proof: [...item.deal.proof, yes] } } : item)) };
   const theirs = saved.events.flatMap((e) => (e.type === "call.state" ? [e.data] : []))[0].sides;
   const [mine, other] = [theirs.me.lang, theirs.them.lang];
-  useEffect(() => { void makeHandover(agreed, { mine, theirs: other, name: NAME, link: "https://transcript.example/a/3fk2…" }, drawCard).then(setMade); }, []);
+  useEffect(() => {
+    const hand = (deal: Agreed) => makeHandover(deal, { mine, theirs: other, name: NAME, link: "https://transcript.example/a/3fk2…" }, drawCard);
+    void Promise.all([hand(agreed), hand(byHand)]).then(([heard, other]) => setMade({ heard, byHand: other }));
+  }, []);
   const card = cardOf(agreed, mine, other);
   return (
     <main className="mdw mda-board" data-ready={made ? "" : undefined}>
-      <section className="mda-chat">{made && <><CardPicture picture={made.picture} lang={lang} /><p lang={other} dir="auto">{made.text}</p></>}</section>
+      <section className="mda-chat">{made?.heard && <><CardPicture picture={made.heard.picture} lang={lang} /><p lang={other} dir="auto">{made.heard.text}</p></>}</section>
       <section className="mdp mda-chat">{card && <AgreementCard card={card} />}</section>
+      <section className="mda-chat">{made?.byHand && <CardPicture picture={made.byHand.picture} lang={lang} />}</section>
       <section className="mda-chat"><CardPicture picture={null} lang={lang} /></section>
     </main>
   );

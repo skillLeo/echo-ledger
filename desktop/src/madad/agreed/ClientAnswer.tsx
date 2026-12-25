@@ -1,11 +1,11 @@
 // What came back from the client's page. It says only what is known: somebody who had the link pressed a button (security D-15). Never a
-// name, and what was written there is text and nothing else (D-29).
+// name, and what was written there is text and nothing else, without the signs that turn the words behind them round (D-29).
 import { menuProps } from "../frame/menuText";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { Act } from "../pages/Act";
 import { word, type WindowLang, type WordKey } from "../words";
-import { clockOf, dayOf } from "./points";
+import { clockOf, dayOf, plainWords } from "./points";
 import "../styles";
 import "../pages/pages.css";
 import "./agreed.css";
@@ -44,7 +44,7 @@ export function ClientAnswer({ answer, lang, digits, onTakeBack, onSendAgain }: 
       {answer.state === "different" && (
         <>
           {/* Whoever wrote it chose the language, so the letters decide. */}
-          {answer.words.trim() && <Said as="p" className="mdg-their-words" text={answer.words} lang="" />}
+          {answer.words.trim() && <Said as="p" className="mdg-their-words" text={plainWords(answer.words)} lang="" />}
           <Said className="mdg-quiet" text={word("agreed.pageWrote", lang)} lang={lang} own />
         </>
       )}

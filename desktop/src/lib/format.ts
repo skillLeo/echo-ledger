@@ -219,7 +219,8 @@ export function hasUnsureMarks(text: string): boolean {
 /**
  * The text Copy puts on the clipboard: the note line first for "Copy for AI" (always, with "[?word]" marks even when
  * the console turned marks off), or when the console has the note on and the text has marks. Copy for AI puts the
- * lines `after(i)` gives after line `i` (since v1.5 the screens of that moment, "[Screen 7 at 14:32: …]").
+ * lines `after(i)` gives after line `i` (since v1.5 the screens of that moment, "[Screen 7 at 14:32: …]"). `mark(i)`
+ * stands behind line `i` in every copy (" [Check amount: …]", lib/checkMarks.ts): a client reads these.
  */
 export function copiedTranscript(
   segments: { speaker: string; start_ms: number; text: string; words?: { text: string; confidence?: number | null }[] }[],
@@ -228,9 +229,10 @@ export function copiedTranscript(
   markers: UnsureMarkers,
   forAi = false,
   after?: (i: number) => string[],
+  mark?: (i: number) => string,
 ): string {
   const style = forAi && markers.style === "off" ? "brackets" : markers.style;
-  const lines = transcriptLines(segments.map((s, i) => ({ ...s, text: markedLine(s, inView(i), markers, style) })), withTimestamps);
+  const lines = transcriptLines(segments.map((s, i) => ({ ...s, text: markedLine(s, inView(i), markers, style) + (mark?.(i) ?? "") })), withTimestamps);
   const body = lines.flatMap((line, i) => [line, ...(forAi && after ? after(i) : [])]).join("\n");
   const note = style === "suffix" ? markers.note_text.replace("[?word]", "word(?)") : markers.note_text;
   return forAi || (markers.note && style !== "off" && hasUnsureMarks(body)) ? `${note}\n\n${body}` : body;

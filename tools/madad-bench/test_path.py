@@ -4,18 +4,23 @@ import json
 import sys
 import tempfile
 import unittest
+import wave
 from datetime import date
 from pathlib import Path as File
+from unittest import mock
 
 import numpy as np
 
 import bench_score
+import tape
 from bench import complete
 from common import facts_of, key_facts
 from ears import Ear, MoneyOver, Purse, TimeOver, Wanted
 from lineup import change, only_the_line
-from path_full import Path
+from path_full import Path, settle as path_full_settle
 from record import from_u16, read_call, score_rows, to_u16
+from same_words import compare
+from settle import Settled
 
 BASE = {"engine": "path", "condition": "clean", "family": "f", "voice": "v"}
 
@@ -91,6 +96,34 @@ class TheWay(unittest.TestCase):
         m, items = call(["fifty percent off"], Pretend("a", {1: "fifteen percent off"}), Pretend("b", {1: "fifty percent off"}), [Pretend("c", {1: "sixty percent off"})])
         got, reds = count(m, items)
         self.assertEqual((got["right"], got["with a red line"], got["wrong"], reds[0]["useful"]), (0, 1, 0, True))
+
+    def test_a_doubt_on_a_word_that_is_no_fact_of_its_own_is_seen(self):
+        """The rules compare word by word: "the hundred" against "1" is a doubt, although the line alone calls only the 27 a fact."""
+        first, second = "يبدأ في المائة الـ 27.", "يبدأ في 1 27"
+        fact = lambda value, words, text: key_facts.Fact("number", value, None, words, text.index(words), text.index(words) + len(words))
+        doubt = key_facts.Doubt("number", fact(100, "المائة", first), fact(1, "1", second), "")
+        with mock.patch("path_full.settle", lambda *_: Settled(first, "ear1", [doubt, doubt], None, [], [], "")):
+            m, _ = call([first], Pretend("a", {1: first}), Pretend("b", {1: second}), lang="ar")
+        text, asked = end(m)["shown"]["text"], [f for f in end(m)["facts"] if f["state"] == "ask"]
+        self.assertEqual([text[slice(*from_u16(text, f["in_shown"]))] for f in asked], ["المائة أو 1؟"])
+
+    def test_ear_2_heard_nothing_so_the_whole_line_waits(self):
+        line, price = "the price is nine thousand riyals", "nine thousand riyals"
+        whole = key_facts.Fact("word", line, None, line, 0, len(line))
+        rules = lambda first, second, *more: Settled(first, "ear1", [], key_facts.Doubt("word", whole, None, ""), key_facts.read(first, "en"), [], "") if second == "" else path_full_settle(first, second, *more)
+        with mock.patch("path_full.settle", rules), mock.patch("path_full.silence_counts", lambda: True):
+            m, items = call([line], Pretend("a", {1: line}), Pretend("b", {1: ""}))                          # nothing in the longer clip either
+            self.assertEqual((end(m)["state"], end(m)["shown"]["text"], end(m)["ears"]), ("unsure", line, 2))
+            f = next(f for f in end(m)["facts"] if f["kind"] == "amount")
+            self.assertEqual((f["state"], f["ears"]), ("not_checked", 1))
+            self.assertEqual((count(m, items)[0]["right"], count(m, items)[0]["right, still red"]), (0, 1))
+            m, items = call([line], Pretend("a", {1: line}), Pretend("b", {1: ""}, longer={1: line}))        # the longer clip has the words
+            self.assertEqual((kinds(m)[-1], end(m)["state"], [f["ears"] for f in end(m)["facts"] if f["kind"] == "amount"]), ("fact.clear", "clear", [2]))
+            self.assertNotIn("checking", [f["state"] for x in m if "line" in x["data"] for f in x["data"]["line"]["facts"]], "nobody sees the check")
+            self.assertEqual(count(m, items)[0]["right"], 1)
+            m, items = call([""], Pretend("a", {1: line}), Pretend("b", {1: ""}), [Pretend("c", {1: ""})])   # ear 1 made it up: two others hear nothing
+            self.assertEqual((end(m)["shown"]["text"], end(m)["state"]), ("", "clear"))
+            self.assertEqual(count(m, items)[0]["never said"], 0)
 
     def test_a_lost_no_comes_back(self):
         for lang, truth, heard in (("en", "we can't deliver in 5 days", "we can deliver in 5 days"), ("ar", "ما نقدر نسلم الأحد", "نقدر نسلم الأحد"),
@@ -230,10 +263,30 @@ class Judge(unittest.TestCase):
         self.assertEqual(change(other, no, text, None, "en"), ((3, 8), (3, 8, "can")))
 
 
+class Tape(unittest.TestCase):
+    def test_a_clip_heard_early_is_the_clip_the_bench_cuts_out_of_its_tape(self):
+        """To the sample: only then is an answer that was kept early the answer to the later question. Odd lengths, and one clip that is too loud."""
+        r = np.random.default_rng(7)
+        rows = [{"id": f"N009-en-{n}", "set": "round-009", "lang": "en", "text": f"line {n}", "facts": []} for n in range(5)]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tape, "SOUND", File(d)):
+            clip = lambda row: File(d) / f"clean/round-009/en/{row['id']}.wav"
+            for n, row in enumerate(rows):
+                clip(row).parent.mkdir(parents=True, exist_ok=True)
+                with wave.open(str(clip(row)), "wb") as w:
+                    w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+                    w.writeframes(np.concatenate([np.zeros(1000 + 7 * n), r.uniform(-1, 1, 16003 + 1237 * n) * (32767 if n == 3 else 9000)]).astype("<i2").tobytes())
+            sound, lines = tape.tape(rows, "round-009", "en", "en", "clean")
+            self.assertEqual(len(lines), 5)
+            for line in lines:
+                now, early = tape.cut(sound, line["start_ms"], line["end_ms"]), tape.alone(clip({"id": line["clip"]}))
+                self.assertTrue(np.array_equal(now.astype("<i2"), early.astype("<i2")), line["clip"])
+
+
 class Processes(unittest.TestCase):
-    """A toy engine says how many samples it got; a clip under 200 samples is an error, and every answer costs a cent."""
+    """A toy engine says how many samples it got; a clip under 200 samples is an error, and every answer costs a cent. In LOG it writes + for a question
+    after which more come in the same go, and . for the last one."""
     TOY = ("import json,sys,wave\nprint(json.dumps({'ready':True,'engine':'toy','family':'toy','langs':['en'],'settings':{'v':VERSION}}),flush=True)\n"
-           "for l in sys.stdin:\n q=json.loads(l)\n n=wave.open(q['wav']).getnframes()\n"
+           "for l in sys.stdin:\n q=json.loads(l)\n n=wave.open(q['wav']).getnframes()\n open(LOG,'a').write('+' if q.get('more') else '.')\n"
            " print(json.dumps({'id':q['id'],'error':'too short','ms':3} if n<200 else {'id':q['id'],'text':f'{n} samples','words':[],'ms':7,'cost_usd':0.01}),flush=True)\n")
 
     def setUp(self):
@@ -242,7 +295,7 @@ class Processes(unittest.TestCase):
         self.d = File(folder.name)
 
     def ear(self, version=1, **more):
-        spec = {"cmd": [sys.executable, "-c", self.TOY.replace("VERSION", str(version))], **{k: v for k, v in more.items() if k in ("nominal_ms", "jobs")}}
+        spec = {"cmd": [sys.executable, "-c", self.TOY.replace("VERSION", str(version)).replace("LOG", repr(str(self.d / "log")))], **{k: v for k, v in more.items() if k in ("nominal_ms", "jobs", "together")}}
         return Ear("toy", spec, keep=self.d, purse=more.get("purse"))
 
     def ask(self, ear, *sizes, **more):
@@ -270,6 +323,24 @@ class Processes(unittest.TestCase):
     def test_many_processes_give_the_same_answers(self):
         sizes = range(300, 340)
         self.assertEqual([x["text"] for x in self.ask(self.ear(jobs=4), *sizes)], [f"{n} samples" for n in sizes])
+
+    def test_several_questions_in_one_go_give_the_same_answers(self):
+        first = self.ask(self.ear(together=3), *range(300, 308))
+        self.assertEqual([x["text"] for x in first], [f"{n} samples" for n in range(300, 308)])
+        e = self.ear(together=3)                        # two are kept, and an error costs no other clip its answer
+        self.assertEqual([x.get("text", x.get("error")) for x in self.ask(e, 300, 320, 100, 307, 321, 322)], ["300 samples", "320 samples", "too short", "307 samples", "321 samples", "322 samples"])
+        self.assertEqual((e.asked, e.reused, e.failed, e.wanted), (4, 2, 1, {}))
+        self.assertEqual((self.d / "log").read_text(), "++.++.+." + "++..")
+        with self.assertRaisesRegex(RuntimeError, "3 errors in a row"):
+            self.ask(self.ear(together=2), 100, 101, 102)
+
+    def test_both_ways_of_asking_are_compared(self):
+        ask = lambda *sizes: [(str(n), b"\0\0" * n, "en", ()) for n in sizes]
+        spec = {"cmd": self.ear().spec["cmd"], "together": 3}
+        got = compare("toy", spec, ask(300, 301, 302, 303))
+        self.assertEqual((got["clips"], got["other words"], got["errors"], (self.d / "log").read_text()), (4, 0, 0, "....++.."))
+        spec["cmd"] = [x.replace("f'{n} samples'", "f'{n} samples' + q.get('more', False) * '!'") for x in spec["cmd"]]
+        self.assertEqual(compare("toy", spec, ask(300, 301, 302, 303))["other words"], 2)
 
     def test_the_time_is_over_and_the_next_run_goes_on(self):
         e = self.ear()

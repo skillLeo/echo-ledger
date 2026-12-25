@@ -1,12 +1,15 @@
 // The scrolling of one column of captions, outside React. While the reader is at the end, the newest words stand at the
-// bottom and everything above goes up together, softly, and only when a new row needs the room. Nothing ever comes
-// down: a row that gets fewer words keeps its height, and when a whole line needs less room than before, the newest one
-// keeps the rest below its words. When the reader has scrolled up, nothing that is seen moves at all.
+// bottom and everything above goes up together, softly, and only when a new row needs the room. No row that stands comes
+// down: one that gets fewer words keeps its height, the rows under one that gets longer stay where they are, and when a
+// whole line needs less room than before, the newest one keeps the rest below its words. When the reader has scrolled up,
+// the first row they see stays in its place, and only what lies below a row that gets longer makes room for it, once.
 import type { LineList, PageWindow } from "../store/lineList";
 
-/** How the lines go up: quick to start, soft to stop. */
-const RISE_MS = 180;
+/** How everything goes to its place: quick to start, soft to stop. */
+const MOVE_MS = 180;
 const eased = (part: number) => 1 - (1 - part) ** 4;
+/** No frame counts longer than this: a computer that stands still for a moment makes the movement later, not a jump of it. */
+const FRAME_MS = 25;
 /** Less than this is no movement, only rounding. */
 const STILL = 0.5;
 /** Coming down so near to the end is back at the end. */
@@ -14,6 +17,8 @@ const NEAR = 24;
 /** Lines kept ready above and below those that are seen, and how many more come at once. */
 const READY = 10;
 const STEP = 25;
+/** So long after the wheel, a finger or a key the box may still begin to move because of it. */
+const HAND_MS = 1000;
 
 /** Where the reader is. Neither: at the end, and the page goes on with the talk. */
 export interface Look {
@@ -23,11 +28,29 @@ export interface Look {
   big?: string;
 }
 
-/** A line that is seen, and where it stands when nothing moves: px from the top of the box. */
-interface Place {
-  id: string;
+/** Where something stands when nothing moves: px from the top of the box. */
+interface Spot {
   top: number;
+  end: number;
 }
+/** A line that is seen, and its parts from the top down: the rows of words and the note under them. */
+interface Place extends Spot {
+  id: string;
+  parts: Map<HTMLElement, Spot>;
+}
+/** How far a line and its parts have gone up from where they stood. Less than nothing: down. */
+interface Way {
+  top: number;
+  parts: Map<HTMLElement, number>;
+}
+
+const isRow = (part: HTMLElement) => part.matches(".mdw-top, .mdw-small, .mdw-big");
+/** What the row that went up least did. The note is no row: its place under the line is always free. */
+const least = ({ top, parts }: Way) => Math.min(top, ...Array.from(parts).flatMap(([part, px]) => (isRow(part) ? px : [])));
+
+/** Keys that move the box up. In a field they do something else. */
+const isKeyUp = ({ key, shiftKey, target }: KeyboardEvent) =>
+  (["ArrowUp", "PageUp", "Home"].includes(key) || (key === " " && shiftKey)) && !(target instanceof Element && target.closest("input, textarea, select, [contenteditable]"));
 
 export type StayPut = ReturnType<typeof stayPut>;
 
@@ -44,42 +67,90 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   const holes = new Map<HTMLElement, number>();
 
   let at: Look | undefined;
+  /** Where the box was scrolled to when we last knew, and how far the reader has scrolled since, before the page changed. */
   let scrollTop = 0;
+  let ahead = 0;
   let waiting = false;
   /** The letters or the width changed: every height is another one, and nothing is moved softly. */
   let otherSizes = false;
-  /** Only the box has another height. */
+  /** The window has another height, and everything goes along with its edge. */
   let sudden = false;
   /** The lines that are seen, the lowest first. */
   let places: Place[] = [];
   let gap = 0;
 
-  /** What is on its way up: the page, and a line that goes another way than the rest because one between them got a row
-   *  more. `px`: how far below its place it stands now. Moved here and not by the browser's own animations: WebKit now and
-   *  then says for one frame that such a one stands at its beginning again. */
-  const rising = new Map<HTMLElement, { from: number; since: number; px: number }>();
-  let frame = 0;
-  const left = (el: HTMLElement) => rising.get(el)?.px ?? 0;
+  /** The pointer is down: on the bar, or it marks words. */
+  let isHeld = false;
+  let handUntil = -Infinity;
+  const touched = () => void (handUntil = performance.now() + HAND_MS);
+  const letGo = () => {
+    isHeld = false;
+    touched();
+  };
 
-  function put(el: HTMLElement, px: number) {
-    if (px) rising.get(el)!.px = px;
-    else rising.delete(el);
-    el.style.transform = px ? `translateY(${px}px)` : "";
+  /** What is on its way to its place: the page, a line that goes another way than the page, and a part that goes another
+   *  way than its line. `from`: how far below its place it began (above it: less than nothing), `left`: how far it is
+   *  now, `inside`: what it stands in, the nearest first. Moved here and not by the browser's own animations: WebKit now
+   *  and then says for one frame that such a one stands at its beginning again. */
+  const moving = new Map<HTMLElement, { from: number; left: number; inside: HTMLElement[] }>();
+  /** Lines in which a row comes out from behind the next one. */
+  const covered = new Set<HTMLElement>();
+  /** How long they are on their way, and when the last frame was. */
+  let passed = 0;
+  let drawnAt = 0;
+  let frame = 0;
+  /** How far the first of them is from its place. What does not go by itself goes with what it stands in. */
+  const left = (...els: HTMLElement[]) => els.map((el) => moving.get(el)?.left).find((px) => px !== undefined) ?? 0;
+
+  /** In whole dots of the screen: words stay sharp on their way, and a row that stands in a moving line really stands. */
+  function draw(rest: number) {
+    const dots = window.devicePixelRatio || 1;
+    for (const it of moving.values()) it.left = Math.trunc(it.from * rest * dots) / dots;
+    for (const [el, { left: px, inside }] of moving) {
+      const by = px - left(...inside);
+      el.style.transform = by ? `translateY(${by}px)` : "";
+    }
   }
   /** Everything stands in its place at once. */
-  const stop = () => Array.from(rising.keys()).forEach((el) => put(el, 0));
-  function rise(now: number) {
-    for (const [el, { from, since }] of Array.from(rising)) {
-      const part = Math.max(0, now - since) / RISE_MS;
-      put(el, part < 1 ? from * (1 - eased(part)) : 0);
-    }
-    frame = rising.size ? requestAnimationFrame(rise) : 0;
+  function stop() {
+    for (const el of moving.keys()) el.style.transform = "";
+    for (const line of covered) line.removeAttribute("data-covers");
+    moving.clear();
+    covered.clear();
+  }
+  function step(now: number) {
+    passed += Math.min(FRAME_MS, Math.max(0, now - drawnAt));
+    drawnAt = now;
+    if (passed < MOVE_MS) draw(1 - eased(passed / MOVE_MS));
+    else stop();
+    frame = moving.size ? requestAnimationFrame(step) : 0;
   }
 
   const rowsOf = (line: HTMLElement) => line.querySelectorAll<HTMLElement>(".mdw-small, .mdw-big");
   const heightOf = (el: HTMLElement) => el.getBoundingClientRect().height;
-  /** Where its first row stands once nothing moves any more: px from the top of the box. */
-  const restOf = (line: HTMLElement) => line.getBoundingClientRect().top + (holes.get(line) ?? 0) - left(line) - left(page!) - box!.getBoundingClientRect().top;
+  function spotOf(el: HTMLElement, away: number): Spot {
+    const { top, bottom } = el.getBoundingClientRect();
+    return { top: top - away, end: bottom - away };
+  }
+  /** Where a line and its parts stand once nothing moves any more. */
+  function placeOf(id: string): Place {
+    const { el } = lines.get(id)!;
+    const zero = box!.getBoundingClientRect().top;
+    const { top, end } = spotOf(el, zero + left(el, page!));
+    const parts = new Map<HTMLElement, Spot>();
+    el.querySelectorAll<HTMLElement>(".mdw-line > *").forEach((part) => parts.set(part, spotOf(part, zero + left(part, el, page!))));
+    return { id, top: top + (holes.get(el) ?? 0), end, parts };
+  }
+  function wayOf({ id, top, parts }: Place): Way {
+    const now = placeOf(id);
+    const ways = new Map<HTMLElement, number>();
+    for (const [part, was] of parts) {
+      const is = now.parts.get(part);
+      if (is) ways.set(part, was.top - is.top);
+    }
+    return { top: top - now.top, parts: ways };
+  }
+
   /** Writes both rooms of a line. The one above its words comes on top of the height it keeps. */
   function dress(el: HTMLElement) {
     const [room, hole] = [rooms.get(el), holes.get(el) ?? 0];
@@ -104,16 +175,15 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     filled.forEach(dress);
   }
 
-  const isAbove = (line: HTMLElement, by = 0) => line.getBoundingClientRect().bottom + by <= box!.getBoundingClientRect().top;
   /** The lines that are seen, also those that are only on their way out. */
   function seen(): Place[] {
     const out: Place[] = [];
     for (let i = shown.ids.length - 1; i >= 0; i--) {
       const line = lines.get(shown.ids[i])?.el;
       if (!line) continue;
-      if (isAbove(line)) break;
-      const top = restOf(line);
-      if (top < box!.clientHeight) out.push({ id: shown.ids[i], top });
+      if (line.getBoundingClientRect().bottom <= box!.getBoundingClientRect().top) break;
+      const place = placeOf(shown.ids[i]);
+      if (place.top < box!.clientHeight) out.push(place);
     }
     return out;
   }
@@ -121,80 +191,99 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   const toEnd = () => void (box!.scrollTop = box!.scrollHeight);
   const toGo = () => box!.scrollHeight - box!.clientHeight - box!.scrollTop;
 
-  /** How far the reader has scrolled since we last knew: the browser tells it only with the next frame, and words may come
-   *  before that. A page that got shorter ends higher up, and other sizes change everything: that was not the reader. */
-  function unknownWay(): number {
-    const way = box!.scrollTop - scrollTop;
-    const isReader = !otherSizes && !sudden && (way < -1 ? toGo() > 1 : way > 1 && !!at);
-    return isReader ? way : 0;
-  }
+  /** Whether the reader has left the newest words. Only a hand does that. Any other way up was the browser's own: WebKit
+   *  moves the box when a line leaves the page, and a page that got shorter ends higher up. */
+  const hasLeft = (way: number) => way < 0 && toGo() > 1 && (isHeld || performance.now() < handUntil);
 
-  /** Each of these lies this much lower than its place and goes up to it. */
-  function goUp(ways: [HTMLElement, number][]) {
-    // More than half of what is seen is not a movement any more: the talk has jumped, and everything goes with it.
-    const isFar = ways.some(([el, by]) => Math.abs(by + left(el)) > box!.clientHeight / 2);
-    if (isFar || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return stop();
-    // What is on its way already starts anew from where it stands: page and lines go in step, or one would run ahead.
-    const since = performance.now();
-    rising.forEach(({ px }, el) => rising.set(el, { from: px, since, px }));
-    for (const [el, by] of ways) {
-      const from = by + left(el);
-      if (Math.abs(from) >= STILL) rising.set(el, { from, since, px: from });
-      put(el, Math.abs(from) >= STILL ? from : 0);
+  /** What was seen starts from where it stood and goes to its new place. What is new comes along with its neighbour. */
+  function move(before: readonly Place[], ways: readonly Way[]) {
+    const isWay = (px: number) => Math.abs(px) >= STILL;
+    if (!ways.some(({ top, parts }) => isWay(top) || Array.from(parts.values()).some(isWay))) return;
+    const next: typeof moving = new Map();
+    const start = (from: number, el: HTMLElement, ...inside: HTMLElement[]) => {
+      const along = inside.map((it) => next.get(it)?.from).find((px) => px !== undefined) ?? 0;
+      if (isWay(from - along)) next.set(el, { from, left: 0, inside });
+    };
+    const known = new Map(before.map(({ id }, i) => [id, ways[i]]));
+    const lowest = lines.get(before[0].id)!.el;
+    start(ways[0].top + left(lowest, page!), page!);
+    // A new line under them comes with the last row that was there.
+    const [row, by] = Array.from(ways[0].parts).filter(([part]) => isRow(part)).pop() ?? [lowest, ways[0].top];
+    let from = by + left(row, lowest, page!);
+    const under: HTMLElement[] = [];
+    for (let i = shown.ids.length - 1, open = known.size; i >= 0; i--) {
+      const line = lines.get(shown.ids[i])?.el;
+      if (!line) continue;
+      const way = known.get(shown.ids[i]);
+      if (way) {
+        open--;
+        from = way.top + left(line, page!);
+      } else if (!open && spotOf(line, box!.getBoundingClientRect().top + left(line, page!)).end + from <= 0) break;
+      start(from, line, page!);
+      let above = from;
+      way?.parts.forEach((px, part) => {
+        const own = px + left(part, line, page!);
+        start(own, part, line, page!);
+        if (above - own >= STILL) under.push(line);
+        above = own;
+      });
     }
-    if (rising.size && !frame) frame = requestAnimationFrame(rise);
+    stop();
+    // More than half of what is seen is not a movement any more: the talk has jumped, and everything goes with it.
+    const isFar = Array.from(next.values()).some(({ from }) => Math.abs(from) > box!.clientHeight / 2);
+    if (isFar || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    // What was on its way already starts anew from where it stands: all go in step, or one would run ahead.
+    next.forEach((it, el) => moving.set(el, it));
+    for (const line of under) covered.add(line).forEach((it) => it.setAttribute("data-covers", ""));
+    passed = 0;
+    drawnAt = performance.now();
+    draw(1);
+    if (moving.size && !frame) frame = requestAnimationFrame(step);
   }
 
   /** The newest words stand at the bottom, and the rest goes up with them. */
   function goOn() {
     const before = otherSizes || sudden ? [] : places.filter(({ id }) => lines.has(id));
-    /** By how much each line that was seen before goes up, the lowest first. */
-    let ways: number[] = [];
+    let ways: Way[] = [];
     const measure = () => {
       toEnd();
-      ways = before.map(({ id, top }) => top - restOf(lines.get(id)!.el));
+      ways = before.map(wayOf);
     };
     fill();
     measure();
     const newest = lines.get(list.ids()[list.ids().length - 1])?.el;
-    if (ways[0] <= -STILL && newest) {
-      keep(newest, heightOf(newest) - ways[0]);
+    if (newest && before.length && least(ways[0]) <= -STILL) {
+      keep(newest, heightOf(newest) - least(ways[0]));
       measure();
     }
     // A line between them was taken back. Its place closes only as far as the rest goes up: what stands above it stays.
     for (let i = 1; i < before.length; i++) {
-      const next = ways[i] <= -STILL && lines.get(shown.ids[shown.ids.indexOf(before[i].id) + 1])?.el;
+      const next = least(ways[i]) <= -STILL && lines.get(shown.ids[shown.ids.indexOf(before[i].id) + 1])?.el;
       if (!next) continue;
-      dig(next, -ways[i]);
+      dig(next, -least(ways[i]));
       measure();
     }
-    // The page goes as the lowest of them does. A line that goes another way goes the difference by itself, and those
-    // above it, which nobody has seen yet, go with it.
-    const own = new Map(before.map(({ id }, i) => [id, ways[i] - ways[0]]));
-    const moves: [HTMLElement, number][] = ways[0] >= STILL ? [[page!, ways[0]]] : [];
-    for (let i = shown.ids.length - 1, by = 0, open = own.size; i >= 0; i--) {
-      const line = lines.get(shown.ids[i])?.el;
-      if (!line) continue;
-      if (own.has(shown.ids[i])) open--;
-      else if (!open && isAbove(line, (ways[0] ?? 0) + by)) break;
-      by = own.get(shown.ids[i]) ?? by;
-      if (Math.abs(by) >= STILL) moves.push([line, by]);
-    }
-    if (moves.length) goUp(moves);
+    move(before, ways);
     places = seen();
   }
 
-  /** Nothing that is read moves, whatever comes above it or below. */
+  /** The first row that is seen stays where it is, whatever comes above it or below. */
   function stay() {
-    // From the first line that is seen on. It may have been pushed out of the box.
-    const before = otherSizes ? places.slice(-1) : [...places].reverse();
-    for (const [i, { id, top }] of before.filter(({ id }) => lines.has(id)).entries()) {
-      const { el } = lines.get(id)!;
-      const by = top - restOf(el);
-      if (Math.abs(by) < STILL) continue;
-      if (!i) box!.scrollTop -= by;
-      // A line above it was taken back: its place stays free.
-      else if (by > 0) dig(el, by);
+    const before = places.filter(({ id }) => lines.has(id));
+    const first = before[before.length - 1];
+    if (first) {
+      const way = wayOf(first);
+      const [row] = Array.from(first.parts).find(([part, { end }]) => isRow(part) && end > 0) ?? [];
+      const by = (row && way.parts.get(row)) ?? way.top;
+      if (Math.abs(by) >= STILL) box!.scrollTop -= by;
+    }
+    if (!otherSizes && first) {
+      // A line above one of them was taken back: its place stays free.
+      for (let i = before.length - 2; i >= 0; i--) {
+        const up = wayOf(before[i]).top;
+        if (up >= STILL) dig(lines.get(before[i].id)!.el, up);
+      }
+      move(before, before.map(wayOf));
     }
     scrollTop = box!.scrollTop;
     places = seen();
@@ -204,8 +293,10 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   function settle() {
     waiting = false;
     if (!box || !page) return;
-    const way = unknownWay();
+    const way = otherSizes || sudden ? 0 : ahead;
+    ahead = 0;
     if (otherSizes) {
+      stop();
       list.forgetHeights();
       lines.forEach(({ el }, id) => {
         free(el);
@@ -225,10 +316,10 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     for (const [row, height] of rows) keep(row, height);
     if (way) {
       // Their way counts, not the talk's: every line goes as far as they have scrolled, and not one more.
-      places = places.map(({ id, top }) => ({ id, top: top - way }));
+      const shifted = ({ top, end }: Spot): Spot => ({ top: top - way, end: end - way });
+      places = places.map((place) => ({ ...place, ...shifted(place), parts: new Map(Array.from(place.parts, ([part, spot]) => [part, shifted(spot)])) }));
       stay();
-      scrollTop -= way;
-      scrolled();
+      went(way);
     } else if (at) stay();
     else {
       goOn();
@@ -256,16 +347,12 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     at = undefined;
     places = [];
     // Whatever they scrolled before does not count any more.
-    scrollTop = 0;
+    scrollTop = handUntil = 0;
     look({});
   }
 
-  /** Somebody has scrolled: the reader, or this code. */
-  function scrolled() {
-    if (!box || !page) return;
-    const way = box.scrollTop - scrollTop;
-    scrollTop = box.scrollTop;
-    if (!at && (way >= 0 || toGo() <= 1)) return;
+  /** The reader has scrolled so far. */
+  function went(way: number) {
     if (at && toGo() <= (way > 0 ? NEAR : 1)) return toNow();
     const all = list.ids();
     const now: Look = at ?? { big: all[all.length - 1] };
@@ -283,28 +370,61 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     look(at);
   }
 
+  /** The box was scrolled: by the reader, by this code, or by the browser itself. */
+  function scrolled() {
+    if (!box || !page) return;
+    const way = box.scrollTop - scrollTop;
+    scrollTop = box.scrollTop;
+    ahead = 0;
+    if (at || hasLeft(way)) went(way);
+    // Nobody has: back to the newest words.
+    else if (toGo() > 1) later();
+  }
+
   return {
     /** The box that scrolls and the part of it that holds the lines. Call the answer when they leave. */
     attach(theBox: HTMLElement, thePage: HTMLElement): () => void {
       [box, page] = [theBox, thePage];
-      let width = theBox.clientWidth;
+      let [width, windowHeight] = [theBox.clientWidth, window.innerHeight];
       const watch = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => {
         if (theBox.clientWidth !== width) resized();
-        width = theBox.clientWidth;
-        sudden = true;
+        // When only the box has another height, what stands under it got lower or higher: that brings no row down.
+        sudden = window.innerHeight !== windowHeight;
+        [width, windowHeight] = [theBox.clientWidth, window.innerHeight];
         // Now, not later: the browser paints right after this.
         settle();
       });
       watch?.observe(theBox);
-      document.fonts?.addEventListener("loadingdone", resized);
+      const gone = new AbortController();
+      const { signal } = gone;
+      document.fonts?.addEventListener("loadingdone", resized, { signal });
+      theBox.addEventListener("wheel", ({ deltaY }) => deltaY < 0 && touched(), { signal, passive: true });
+      for (const type of ["touchstart", "touchmove", "touchend"] as const) theBox.addEventListener(type, touched, { signal, passive: true });
+      theBox.addEventListener("pointerdown", () => void (isHeld = true), { signal });
+      for (const type of ["pointerup", "pointercancel"] as const) window.addEventListener(type, () => isHeld && letGo(), { signal });
+      // After the bar was dragged, Chromium does not say that the pointer is up.
+      window.addEventListener("pointermove", ({ buttons }) => isHeld && !buttons && letGo(), { signal });
+      window.addEventListener("keydown", (event) => isKeyUp(event) && touched(), { signal });
+      // The browser would go to the last line of the page, and that is not always the newest one.
+      theBox.addEventListener("keydown", (event) => {
+        if (event.key !== "End" && !(event.key === "ArrowDown" && event.metaKey)) return;
+        event.preventDefault();
+        if (at) toNow();
+      }, { signal });
       return () => {
         watch?.disconnect();
-        document.fonts?.removeEventListener("loadingdone", resized);
+        gone.abort();
         cancelAnimationFrame(frame);
         stop();
         frame = 0;
         box = page = undefined;
       };
+    },
+    /** The page is about to change. What the reader scrolled until now is theirs; what the box does from here on is not. */
+    before() {
+      if (!box || waiting) return;
+      const way = box.scrollTop - scrollTop;
+      ahead = Math.abs(way) > 1 && (at || hasLeft(way)) ? way : 0;
     },
     /** The page was drawn with these lines. */
     holds(page: PageWindow) {
@@ -313,16 +433,14 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     },
     /** A line was drawn, or with nothing: it has left the page. */
     drawn(id: string, el: HTMLElement | null, isBig = false) {
+      const before = lines.get(id);
       if (el) {
-        const before = lines.get(id);
         // A line of another size takes only the room it needs.
         if (before && before.isBig !== isBig) free(el);
         lines.set(id, { el, isBig });
         fresh.add(id);
       } else {
-        const before = lines.get(id)?.el as HTMLElement;
-        rising.delete(before);
-        holes.delete(before);
+        if (before) holes.delete(before.el);
         lines.delete(id);
       }
       later();

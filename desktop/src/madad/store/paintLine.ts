@@ -2,7 +2,7 @@
 // what the record says of it; no word or number is read, made or changed here.
 import type { Look, Note, PaintedLine, Row, Segment } from "../CaptionLine";
 import type { WindowLang } from "../words";
-import type { CallState, Fact, FactState, TextRange } from "./events";
+import type { CallState, Fact, FactState, LineRecord, TextRange } from "./events";
 import { columnOf, RED, type StoredLine } from "./lineStore";
 
 /** What the window knows about a line that its record does not. */
@@ -55,6 +55,17 @@ function cut(text: string, places: Place[], grey: number): Segment[] {
   return out;
 }
 
+const langOf = (record: LineRecord, call?: CallState) => record.lang ?? call?.sides[columnOf(record)]?.lang ?? "";
+/** Empty and settled: the line is in the reader's own language. */
+const isOwnLang = ({ translation }: LineRecord) => translation?.state === "settled" && translation.text === "";
+/** Theirs is read in the translation, yours in your own words. */
+const readsSpoken = (record: LineRecord, rows?: Rows) => columnOf(record) === "me" || !record.translation || isOwnLang(record) || rows === "spoken";
+
+/** The words of the big row and their language, for whoever hears them. */
+export function bigWords(record: LineRecord, { call, rows }: Pick<LineView, "call" | "rows">): { lang: string; text: string } {
+  return readsSpoken(record, rows) ? { lang: langOf(record, call), text: record.shown.text } : record.translation!;
+}
+
 const made = new WeakMap<StoredLine, { key: string; painted: PaintedLine }>();
 
 /** The line to paint. The same object as long as neither the line nor the way it is seen changed, so memo skips it. */
@@ -69,11 +80,11 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
 
   // Of the view only what this line shows, so that no other change of the view draws it again.
   const old = view.old || undefined;
-  const lang = record.lang ?? view.call?.sides[side]?.lang ?? "";
+  const lang = langOf(record, view.call);
   const quiet = has("not_checked") && (view.call?.checks === "paused" || view.call?.checks === "off");
   const pointed = !old && view.pointed === true && has("unsure");
-  // Empty and settled: the line is in the reader's own language. Its words are big, and the second row keeps its place.
-  const ownLang = translation?.state === "settled" && translation.text === "";
+  // Its words are big, and the second row keeps its place.
+  const ownLang = isOwnLang(record);
   const hearsName = side === "me" && !old && !ownLang && rows === "both" ? view.hearsName : undefined;
   const key = JSON.stringify([uiLang, old, lang, quiet, pointed, hearsName, rows, smallFirst, localDigits]);
   const last = made.get(line);
@@ -112,11 +123,10 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
     lang: translation.lang,
     segments: cut(translation.text, [...doubts.map(({ at }): Place => ({ at, wears: { look: "unsure" } })), ...placesOf("translation", translatedGrey)], translatedGrey),
   };
-  /** Theirs is read in the translation, yours in your own words. */
-  const readsSpoken = side === "me" || !translated || ownLang || rows === "spoken";
+  const isSpoken = readsSpoken(record, rows);
   // An older line in the reader's own language keeps no place for a row that never comes.
   const hasSmall = rows === "both" && !(old && ownLang);
-  const seesTranslation = !readsSpoken || hasSmall;
+  const seesTranslation = !isSpoken || hasSmall;
 
   /** The small words under the newest line: what the user can do first, then what runs, then what to be careful with. */
   const noteOf = (): Note | undefined => {
@@ -135,9 +145,9 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
     if (!cleared || !fact) return undefined;
     if (!cleared.changed) return { kind: "clear" };
     // "Clear. Now 9,000": the new words of the big row. Nothing until that row has them, never the old ones.
-    const at = readsSpoken ? fact.in_shown : fact.in_translation;
-    if (!at || fact.missing?.includes(readsSpoken ? "shown" : "translation") || (!readsSpoken && translation?.state !== "settled")) return undefined;
-    return { kind: "clear", value: (readsSpoken ? shown.text : translation!.text).slice(...at) };
+    const at = isSpoken ? fact.in_shown : fact.in_translation;
+    if (!at || fact.missing?.includes(isSpoken ? "shown" : "translation") || (!isSpoken && translation?.state !== "settled")) return undefined;
+    return { kind: "clear", value: (isSpoken ? shown.text : translation!.text).slice(...at) };
   };
 
   const painted: PaintedLine = {
@@ -145,8 +155,8 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
     old,
     gone: line.gone,
     uiLang,
-    small: hasSmall ? (readsSpoken ? translated : spoken) : undefined,
-    big: readsSpoken ? spoken : translated,
+    small: hasSmall ? (isSpoken ? translated : spoken) : undefined,
+    big: isSpoken ? spoken : translated!,
     note: old ? undefined : noteOf(),
     hearsName,
     smallFirst,

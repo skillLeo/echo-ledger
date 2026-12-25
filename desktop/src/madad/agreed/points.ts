@@ -39,14 +39,14 @@ function dealDay(proofs: readonly Proof[], lang: WindowLang): string | undefined
   return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false });
 }
 
-/** As in the lists of the window: a whole date with its weekday and without its year, "Thu 14 Jan". What goes to the client has both in
- *  full (handover.ts). */
-export function shortValue(value: CardValue, lang: WindowLang): string | undefined {
+/** A value, and a whole date always with its weekday: "Thu 14 Jan" in the lists of the window, "Thursday 14 January 2027" for the client
+ *  (handover.ts). A wrong day is seen at once by its weekday. */
+export function pointValue(value: CardValue, lang: WindowLang, how: { short?: boolean; year?: boolean }): string | undefined {
   if (value.kind === "date" && typeof value.value === "object" && value.value !== null) {
     const { day, month, year } = value.value as { day?: unknown; month?: unknown; year?: unknown };
     if (typeof day === "number" && typeof month === "number" && typeof year === "number") {
       const two = (n: number) => String(n).padStart(2, "0");
-      const text = dayText(`${year}-${two(month)}-${two(day)}`, lang, { short: true });
+      const text = dayText(`${year}-${two(month)}-${two(day)}`, lang, how);
       if (text) return text;
     }
   }
@@ -59,7 +59,7 @@ export function pointOf(item: AgreedItem, lang: WindowLang, name?: string): Poin
   const part = (tone: PartOfPoint["tone"], state: string, given: { value: CardValue; proof: Proof[] }): PartOfPoint => ({
     tone,
     state,
-    value: shortValue(given.value, lang),
+    value: pointValue(given.value, lang, { short: true }),
     proof: given.proof[0] && proofText(given.proof[0], lang),
   });
   const parts: PartOfPoint[] = [];

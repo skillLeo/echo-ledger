@@ -27,6 +27,9 @@ export interface AskPanelProps {
   onOpen: ((proof: Proof) => void) | null;
 }
 
+/** An answer that leans on a rule goes together with its question: "Is 4,500 too low?" says as much as the rule does. */
+const heldBack = ({ say }: Question, privacy: PrivacyKind) => !!sayFor(say, "private") && !sayFor(say, privacy);
+
 export function AskPanel({ lang, digits, assistant, questions, privacy, text, onText, onAsk, onHear, onOpen }: AskPanelProps) {
   const list = useRef<HTMLDivElement>(null);
   const last = questions[questions.length - 1];
@@ -39,7 +42,9 @@ export function AskPanel({ lang, digits, assistant, questions, privacy, text, on
       <div ref={list} className="mdx-list" role="group" aria-label={word("side.questions", lang)} tabIndex={0}>
         {questions.length === 0 ? <p className="mdx-quiet"><Said own text={word("window.emptyAsk", lang)} lang={lang} /></p> : (
           <ol>
-            {questions.map((one) => (
+            {questions.map((one) => heldBack(one, privacy) ? (
+              <li key={one.id} className="mdx-question"><p className="mdx-quiet mdx-held"><FrameIcon name="lock" /><Said own text={word("side.privateOnly", lang)} lang={lang} /></p></li>
+            ) : (
               <li key={one.id} className="mdx-question">
                 {one.text !== undefined && <p className="mdx-asked"><span className="mdf-only-heard">{word("side.youAsked", lang)}: </span><Said own text={one.text} lang="" /></p>}
                 {one.state === "looking" && <p className="mdx-quiet mdx-looking" role="status"><FrameIcon name="again" /><Said own text={word("side.looking", lang)} lang={lang} /></p>}
