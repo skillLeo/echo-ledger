@@ -287,13 +287,17 @@ class CaptureHelperService internal constructor(base: Context, private val calle
     /**
      * Writes the call as interleaved stereo at [rate] (L = me, R = the other side; a mixed phone line fills L only).
      * The first side paces the loop (blocking reads of 10 ms), the other is read without blocking; both go through the
-     * [SlotPairer] by capture time. While the microphone is open it is checked often: if Android starts muting another
+     * [SlotPairer] by capture time. Where a side's sound is missing, that is said before the silence in its place is
+     * written ([SlotPairer.holeWord]). While the microphone is open it is checked often: if Android starts muting another
      * app's recorder because of it, it is given back at once; if it goes digitally silent while not muted, a new one is
      * opened beside it and used only once it gives sound (the working one is never released first).
      */
     private fun pump(sink: ParcelFileDescriptor, rate: Int, first: Side?, far: Side?, phone: Boolean) {
         val out = FileOutputStream(sink.fileDescriptor)
-        var pairer = SlotPairer(rate)
+        // One track has no second side that could be missing.
+        val paired = channels == 2
+        val onHole = { side: Int, from: Long, to: Long -> if (paired) state(SlotPairer.holeWord(side, from, to)) }
+        var pairer = SlotPairer(rate, onHole = onHole)
         val watch = SilenceWatch(rate)
         val retake = MicRetake(rate)
         var near = first
@@ -311,7 +315,11 @@ class CaptureHelperService internal constructor(base: Context, private val calle
                     val held = audioManager.mode == AudioManager.MODE_IN_CALL
                     if (held != suspended) {
                         suspended = held
-                        if (held) out.write(Pcm.toLittleEndianBytes(pairer.flush())) else pairer = SlotPairer(rate)
+                        if (held) {
+                            out.write(Pcm.toLittleEndianBytes(pairer.flush()))
+                        } else {
+                            pairer = SlotPairer(rate, before = pairer.writtenFrames, onHole = onHole)
+                        }
                         state(if (held) "suspended" else "resumed")
                     }
                 }
