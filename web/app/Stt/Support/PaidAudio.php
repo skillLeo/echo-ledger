@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Stt\Support;
 
 /**
- * What an engine answered, and so charges for, while one run of a final transcript goes on (BW-117). A driver that sends
+ * What an engine answered, and so charges for, while one run of a final transcript goes on (BW-122). A driver that sends
  * more than one request writes each answered one here; when a later one fails, TranscribeFinalJob counts these in the
  * usage ledger (UsageLedger::recordUnfinished). A finished run is counted from its result instead.
  */

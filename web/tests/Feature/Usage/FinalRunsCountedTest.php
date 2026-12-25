@@ -35,7 +35,7 @@ uses(InteractsWithDeviceApi::class);
 /*
  * Every run of a final transcript an engine was paid for is in the usage ledger once. Azure, Groq and Gemini answer in
  * the same call and give no job id, so a second run (the language forced, another engine, Retry) had the first one's id
- * and was dropped (BW-114); and a run that failed after its first request was not written at all (BW-117). A person pays
+ * and was dropped (BW-114); and a run that failed after its first request was not written at all (BW-122). A person pays
  * minutes for a transcript once: what the server runs again by itself is the server's cost alone.
  */
 
@@ -159,7 +159,7 @@ describe('a run after another', function () {
 });
 
 describe('the minutes of the person', function () {
-    it('are taken once by a transcript, and again by an Improve, on every engine', function (SttProviderKey $engine, ?string $job) {
+    it('takes them once for a transcript, and again for an Improve, on every engine', function (SttProviderKey $engine, ?string $job) {
         $paid = UsageLedger::isBillable($engine);
         $result = fn (string $text): NormalizedTranscript => new NormalizedTranscript($text, [new Segment(1, 'Me', 0, 1000, $text)], 'ur',
             ['audio_duration_s' => 60, 'billed_audio_ms' => 60_000, 'audio_channels' => 1]);
@@ -190,7 +190,7 @@ describe('the minutes of the person', function () {
         'whisper.cpp' => [SttProviderKey::WhisperCppLocal, null], 'Parakeet' => [SttProviderKey::ParakeetLocal, null],
     ]);
 
-    it('are not asked for again: the plan\'s limit does not stop the run the server starts by itself', function () {
+    it('does not let the plan\'s limit stop the run the server starts by itself', function () {
         app(PlanLimits::class)->plan($this->device->workspace_id)->forceFill(['monthly_minutes' => 1])->save();
         azureAnswers(HINDI_LETTERS, 'السلام علیکم آپ کیسے ہیں');
         $transcript = runCounted(countedFinal($this, 'azure_mai', language: 'ur'));
@@ -203,7 +203,7 @@ describe('the minutes of the person', function () {
         expect(runCounted(countedFinal($this, 'azure_mai'))->error_code)->toBe(TranscriptErrorCode::BudgetExceeded->value);
     });
 
-    it('are not taken by a Retry after the second run failed', function () {
+    it('takes none for a Retry after the second run failed', function () {
         azureAnswers(HINDI_LETTERS, 400, 'Hello there.');
         $transcript = runCounted(countedFinal($this, 'azure_mai', language: 'ur'));
         expect(runCounted($transcript)->status)->toBe(TranscriptStatus::Failed);
@@ -217,7 +217,24 @@ describe('the minutes of the person', function () {
             ->toBe([["final/{$transcript->id}/a1", 60_000, 0.009], ["final/{$transcript->id}/a3", 0, 0.009]]);
     });
 
-    it('still stop at the server\'s own limit in US dollars', function () {
+    it('takes none and counts the run when the second one was stopped before it began and a Retry makes it', function () {
+        app(SettingsRepository::class)->set('routing.final', ['en' => ['groq'], 'ur' => ['groq'], 'ar' => ['groq'], 'auto' => ['groq']]);
+        $transcript = countedFinal($this, 'groq', language: null);
+        $transcript->update(['status' => TranscriptStatus::Processing, 'attempts' => 1]);
+        $result = fn (string $text, string $language): NormalizedTranscript => new NormalizedTranscript($text, [new Segment(1, 'Me', 0, 1000, $text)], $language, ['billed_audio_ms' => 60_000]);
+        app(TranscriptStore::class)->complete($transcript, $result('Bonjour, comment allez-vous aujourd\'hui ?', 'fr'));
+        expect($transcript->refresh()->meta['forced_reason'])->toBe('not_allowed:fr');
+        app(TranscriptStore::class)->failWith($transcript, TranscriptErrorCode::TurnedOff);
+
+        app(FinalTranscriptCoordinator::class)->start($transcript->captureSession->refresh(), $transcript->refresh());
+        $transcript->refresh()->update(['status' => TranscriptStatus::Processing, 'attempts' => 1]);
+        app(TranscriptStore::class)->complete($transcript, $result('السلام علیکم آپ کیسے ہیں', 'ur'));
+
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)
+            ->and(countedRows($transcript)->map(fn (UsageLedgerEntry $r): array => [$r->report_id, $r->billed_ms])->all())->toBe([["final/{$transcript->id}/a1", 60_000], ["final/{$transcript->id}/a2", 0]]);
+    });
+
+    it('still stops the second run at the server\'s own limit in US dollars', function () {
         app(SettingsRepository::class)->set('budget.monthly_usd', 0.01);
         azureAnswers(HINDI_LETTERS);
         $transcript = runCounted(countedFinal($this, 'azure_mai', language: 'ur'));

@@ -296,7 +296,7 @@ final class TranscribeFinalJob implements ShouldQueue
         return null;
     }
 
-    /** The provider call itself; what the engine answered before a failure is counted (BW-117), whatever the failure is. */
+    /** The provider call itself; what the engine answered before a failure is counted (BW-122), whatever the failure is. */
     private function sent(SttProvider $driver, FinalJobRequest $request, Transcript $transcript): SubmitResult
     {
         try {
