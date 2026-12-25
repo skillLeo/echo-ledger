@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use super::{filing, hear, last_records};
 use crate::AppState;
 use crate::audio::RecordingMode;
+use crate::commands::NavigatePayload;
 use crate::error::{AppError, AppResult};
 use crate::my_account::safe_id;
 use crate::net::models::CallerDto;
@@ -100,6 +101,13 @@ fn place_of(state: &AppState, recording: &str) -> Place {
     place(recording, open, &waiting, &queue, sent)
 }
 
+/// Whether its recording has not left this computer yet.
+fn waits_here(state: &AppState, recording: &str) -> bool {
+    let _queues = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    PendingStore::load(&paths::pending(&state.data_dir)).find(recording).is_some()
+        || UploadQueue::load(&paths::uploads(&state.data_dir)).items.iter().any(|item| item.id() == recording)
+}
+
 /// The moments between Stop and the queue: the recording is here, and nobody has said yet what becomes of it.
 fn is_on_its_way(state: &AppState, recording: &str) -> bool {
     let folder = paths::recordings(&state.data_dir).join(recording);
@@ -127,6 +135,30 @@ pub async fn madad_after(window: WebviewWindow, call: String) -> AppResult<Value
     }
 }
 
+/// What the main window opens on: the recording on the server, the one that still waits here, or the recordings when neither is
+/// known yet.
+fn shows(place: Place, recording: String, waits: bool) -> NavigatePayload {
+    let (pending_id, recording_id) = match place {
+        Place::Session(session) if !waits => (None, Some(session)),
+        Place::Session(_) | Place::Here => (Some(recording), None),
+        Place::ByNumber => (None, None),
+    };
+    NavigatePayload { view: "library".into(), pending_id, rename: false, recording_id, link: None, section: None }
+}
+
+/// "Open recording" on the page after a call: the main window comes to the front with it. The page names the call, never a recording.
+#[tauri::command]
+pub async fn madad_open_recording(window: WebviewWindow, call: String) -> AppResult<()> {
+    asks(&window)?;
+    let recording = hear::recording_of(&call).ok_or_else(|| refused("not_found", "This call is over."))?;
+    let app = window.app_handle();
+    let state = app.state::<AppState>();
+    let payload = shows(place_of(&state, &recording), recording.clone(), waits_here(&state, &recording));
+    crate::tray::show_main(app);
+    crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", payload);
+    Ok(())
+}
+
 /// What our user says about something that was learned, as the server takes it. No `Debug`: it holds what was typed.
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
@@ -147,27 +179,45 @@ pub async fn madad_answer(window: WebviewWindow, fact: String, answer: Answer) -
 /// The file our user picked before a call. It waits for the start, and goes with the window: a call next week is not with
 /// the person somebody thought of today.
 #[derive(Debug, Default)]
-pub struct Picked(Option<String>);
+pub struct Picked {
+    waits: Option<String>,
+    /// Goes on with every pick, so a file that is on its way to a call knows that a newer one was picked.
+    turn: u32,
+}
 
 impl Picked {
     const fn new() -> Self {
-        Self(None)
+        Self { waits: None, turn: 0 }
+    }
+
+    fn change(&mut self, file: Option<String>) {
+        self.waits = file;
+        self.turn = self.turn.wrapping_add(1);
+    }
+
+    /// A call opens: the file that waits goes to it, as long as nobody picked again meanwhile ([`Self::is_newest`]).
+    pub fn take(&mut self) -> Option<(String, u32)> {
+        self.waits.take().map(|file| (file, self.turn))
+    }
+
+    pub fn is_newest(&self, turn: u32) -> bool {
+        self.turn == turn
     }
 
     /// The call that runs gets it at once; without one it waits.
     pub fn pick(&mut self, file: Option<String>, runs: Option<String>, give: impl FnOnce(String, Option<String>)) {
         match runs {
             Some(call) => {
-                self.0 = None;
+                self.change(None);
                 give(call, file);
             }
-            None => self.0 = file,
+            None => self.change(file),
         }
     }
 
     /// Whether our user picked this very file. Anything else about a file is asked for only then.
     pub fn is(&self, file: &str) -> bool {
-        self.0.as_deref() == Some(file)
+        self.waits.as_deref() == Some(file)
     }
 }
 
@@ -179,10 +229,16 @@ fn picked() -> MutexGuard<'static, Picked> {
 
 /// The record of a call opened under this name: the file that waits goes to it.
 pub fn opens(app: &AppHandle, call: &str) {
-    if let Some(file) = picked().0.take() {
+    let waits = picked().take();
+    if let Some((file, turn)) = waits {
         let (app, call) = (app.clone(), call.to_owned());
-        // Asked from the worker itself, while it opens the record.
-        tauri::async_runtime::spawn(async move { give(&app, call, Some(file)) });
+        // Asked from the worker itself, while it opens the record. Somebody picked in the call itself: the older one is not given any more.
+        tauri::async_runtime::spawn(async move {
+            let picked = picked();
+            if picked.is_newest(turn) {
+                give(&app, call, Some(file));
+            }
+        });
     }
 }
 
@@ -196,7 +252,7 @@ fn give(app: &AppHandle, call: String, file: Option<String>) {
 
 /// The window is closed with no call in it, or the sign-in ends.
 pub fn forget() {
-    picked().0 = None;
+    picked().change(None);
 }
 
 /// Who the call is with: `None` for nobody. `call` is the call the page shows, `None` on the page before one.
@@ -221,7 +277,7 @@ pub async fn madad_pick(window: WebviewWindow, call: Option<String>, file: Optio
 #[tauri::command]
 pub async fn madad_picked(window: WebviewWindow) -> AppResult<Option<String>> {
     asks(&window)?;
-    Ok(picked().0.clone())
+    Ok(picked().waits.clone())
 }
 
 fn only_picked(file: &str) -> AppResult<&str> {
@@ -346,7 +402,7 @@ mod tests {
         let source = include_str!("after.rs");
         let source = &source[..source.find("#[cfg(test)]").unwrap()];
         let commands: Vec<&str> = source.split("#[tauri::command]").skip(1).collect();
-        assert_eq!(commands.len(), 10);
+        assert_eq!(commands.len(), 11);
         for command in commands {
             let (head, body) = command.split_once("{\n").unwrap();
             assert!(head.contains("window: WebviewWindow") && body.trim_start().starts_with("asks(&window)?;"), "{head}");
@@ -391,6 +447,21 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_opens_where_it_is() {
+        let opens = |place: Place, waits: bool| {
+            let to = shows(place, "one".into(), waits);
+            assert!(to.view == "library" && !to.rename && to.link.is_none() && to.section.is_none());
+            (to.recording_id, to.pending_id)
+        };
+        let session = || Place::Session("s-1".into());
+        assert_eq!(opens(session(), false), (Some("s-1".into()), None));
+        // Its live captions opened a session, but the recording itself has not left: the list of this computer has it.
+        assert_eq!(opens(session(), true), (None, Some("one".into())));
+        assert_eq!(opens(Place::Here, true), (None, Some("one".into())));
+        assert_eq!(opens(Place::ByNumber, false), (None, None));
+    }
+
+    #[test]
     fn an_answer_goes_out_as_the_server_takes_it() {
         let answer = |page: Value| json!(serde_json::from_value::<Answer>(page).ok());
         for page in [json!({"answer": "right"}), json!({"answer": "fix", "text": "4,500"}), json!({"answer": "not_important"})] {
@@ -416,6 +487,17 @@ mod tests {
         picked.pick(Some("f-3".into()), Some("c-1".into()), |call, file| given.push((call, file)));
         assert_eq!(given, [("c-1".to_owned(), Some("f-3".to_owned()))]);
         assert!(!picked.is("f-3"));
+    }
+
+    #[test]
+    fn a_file_on_its_way_to_a_call_gives_way_to_a_newer_pick() {
+        let mut picked = Picked::default();
+        assert!(picked.take().is_none());
+        picked.pick(Some("f-1".into()), None, |_, _| ());
+        let (file, turn) = picked.take().unwrap();
+        assert!(file == "f-1" && picked.is_newest(turn) && picked.take().is_none());
+        picked.pick(Some("f-2".into()), Some("c-1".into()), |_, _| ());
+        assert!(!picked.is_newest(turn));
     }
 
     #[test]
