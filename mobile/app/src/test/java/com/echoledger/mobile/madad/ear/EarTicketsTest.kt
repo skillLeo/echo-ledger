@@ -12,7 +12,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Who is asked for a call's streams, with what, and what happens after a no. */
@@ -22,6 +24,7 @@ class EarTicketsTest {
     private var plain = 0
     private val unused = mutableListOf<String?>()
     private var answer: suspend () -> SttTokenResponse = { ticket("translated") }
+    private var plainIs: suspend () -> SttTokenResponse? = { ticket("plain") }
     private val languages = EarLanguages(me = SideLanguages("ur", true, "ar"), them = SideLanguages(null, false, "ur"))
 
     private fun TestScope.tickets() = EarTickets(
@@ -31,7 +34,7 @@ class EarTicketsTest {
         },
         plain = {
             plain++
-            ticket("plain")
+            plainIs()
         },
         unused = { unused += it.grantId },
         scope = this,
@@ -77,6 +80,36 @@ class EarTicketsTest {
         answer = { ticket("translated") }
         assertEquals("translated", tickets.ask(everybody = false, secondEngine = false)?.grantId)
         assertEquals(2, plain)
+    }
+
+    @Test
+    fun `turned off in the middle of a call ends what translates, and nobody asks for it again`() = runTest {
+        val tickets = tickets()
+        tickets.ask(everybody = false, secondEngine = false)
+        assertFalse(tickets.turnedOff)
+        answer = { throw ApiException(503, "full", retryAfterSeconds = 1) }
+        plainIs = { throw EarTickets.NotNow(0) }
+        assertTrue(runCatching { tickets.ask(everybody = false, secondEngine = false) }.isFailure)
+        assertFalse("only full", tickets.turnedOff)
+        testScheduler.advanceTimeBy(1_000)
+        answer = { throw ApiException(403, "off", code = "turned_off") }
+        plainIs = { ticket("plain") }
+        assertEquals("plain", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+        assertTrue(tickets.turnedOff)
+        testScheduler.advanceTimeBy(2 * EarTickets.ASK_AGAIN_MS)
+        answer = { ticket("translated") }
+        tickets.languages = languages.copy(them = SideLanguages("en", true, "ur"))
+        assertEquals("plain", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+        assertEquals("not once more in this call", 3, asked.size)
+        assertFalse("today's captions translate nothing", tickets.turnedOff)
+    }
+
+    @Test
+    fun `turned off before anything translated ends nothing`() = runTest {
+        val tickets = tickets()
+        answer = { throw ApiException(403, "off", code = "turned_off") }
+        assertEquals("plain", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+        assertFalse(tickets.turnedOff)
     }
 
     @Test

@@ -1,5 +1,5 @@
 // "Everybody said yes" in the call window (flag md_window), for its pictures.
-//   madadYes.html?show=ask|refused|two|read-only|live&lang=en|ar|ur&theme=dark|light&platform=macos|windows&their=en|ar|ur
+//   madadYes.html?show=ask|failed|refused|stopped|two|read-only|live&lang=en|ar|ur&theme=dark|light&platform=macos|windows&their=en|ar|ur
 // Before a call the step stands in picture 02, above what the page says about the other person; during a call its sign stands
 // beside the privacy sign. A press changes the step as the core would, so the keyboard walk of the picture script goes
 // through all of it.
@@ -15,7 +15,7 @@ import * as sample from "./madadPagesData";
 const params = new URLSearchParams(location.search);
 const pick = <T extends string>(name: string, all: readonly T[]): T => all.find((v) => v === params.get(name)) ?? all[0];
 const lang = pick<WindowLang>("lang", ["en", "ar", "ur"]);
-const show = pick("show", ["ask", "refused", "two", "read-only", "live"] as const);
+const show = pick("show", ["ask", "failed", "refused", "stopped", "two", "read-only", "live"] as const);
 const their = pick("their", ["en", "ar", "ur"] as const);
 const platform = pick("platform", ["windows", "macos"] as const);
 document.documentElement.dataset.theme = pick("theme", ["dark", "light"] as const);
@@ -26,7 +26,10 @@ const NAME = { en: "James", ar: "جيمس", ur: "جیمز" }[lang];
 const FIRST: YesStepState = {
   kind: show === "read-only" ? "read_only" : "recording",
   answers: show === "two" ? [{ question: "record", yes: true }, { question: "translate", yes: false }] : [{ question: show === "read-only" ? "translate" : "record_and_translate", yes: false }],
-  refused: show === "refused",
+  refused: show === "refused" || show === "stopped",
+  stopped: show === "stopped",
+  // As the core says it: in the app's language where it has the sentence, else in English.
+  why: show === "failed" ? "Audio error: the microphone is used by another app" : null,
 };
 /** What was pressed, for the keyboard walk. */
 const pressed: string[] = ((window as unknown as { __pressed: string[] }).__pressed = []);
@@ -37,9 +40,9 @@ function Board() {
   const live = show === "live";
   const own = (
     <YesStep lang={lang} step={step} theirLanguage={their} onNotYet={() => note("not_yet")}
-      onYes={(q) => { note(`yes:${q}`); setStep({ ...step, answers: step.answers.map((a) => (a.question === q ? { ...a, yes: true } : a)) }); }}
+      onYes={(q) => { note(`yes:${q}`); setStep({ ...step, why: null, answers: step.answers.map((a) => (a.question === q ? { ...a, yes: true } : a)) }); }}
       onNo={() => { note("no"); setStep({ ...step, refused: true }); }}
-      onAskAgain={() => { note("again"); setStep({ ...step, refused: false, answers: step.answers.map((a) => ({ ...a, yes: false })) }); }} />
+      onAskAgain={() => { note("again"); setStep({ ...step, refused: false, stopped: false, answers: step.answers.map((a) => ({ ...a, yes: false })) }); }} />
   );
   return (
     <FrameView lang={lang} moment={live ? "live" : "before"} time={{ ms: live ? 256_000 : 0, running: false }} assistant="Madad" file={{ name: `${NAME} · Harbor Foods` }} them={NAME} app="Google Meet"
