@@ -132,7 +132,7 @@ pub fn cut(words: &[HeardWord], settled: usize, closed: bool, lang: Option<&str>
 /// An engine doesn't say which words a translated word belongs to. What came before a later word was heard is `said`'s
 /// for sure. A line that ends with its sentence takes the translation up to the end of that sentence; one that ends
 /// inside a sentence takes its share by length, if it can up to a comma. What was answered once stays so.
-pub fn share(said: &[HeardWord], rest: &[HeardWord], ours: &[(&str, usize)], from: usize, whole: bool) -> Option<usize> {
+pub fn translation_share(said: &[HeardWord], rest: &[HeardWord], ours: &[(&str, usize)], from: usize, whole: bool) -> Option<usize> {
     let text = |words: &[(&str, usize)]| words.iter().map(|(word, _)| *word).collect::<Vec<_>>().join(" ");
     let all = |words: &[HeardWord]| words.iter().map(|word| letters(&word.text)).sum::<usize>() as f64;
     let sure = ours.iter().take_while(|(_, heard)| *heard <= from + said.len()).count();

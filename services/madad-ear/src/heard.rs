@@ -22,7 +22,7 @@ use madad_core::names::NameList;
 use madad_record::input::{Break, End, Gone, GoneReason, HeardWord as KeptWord, Input, Live, OwnTranslation, Words as LineSoFar};
 use madad_record::record::Side;
 
-use crate::cut::{self, share};
+use crate::cut::{self, translation_share};
 use crate::echo::{self, PartialShow};
 use crate::protocol::{HeardLine, HeardTranslation, HeardWord, SttEvent, TRANSLATION_WAIT};
 use crate::seam::{self, Treat};
@@ -195,7 +195,7 @@ impl Turn {
         let mut shares: Vec<(usize, Option<usize>)> = Vec::new();
         for (to, told) in ends.filter(|(to, _)| (begins + 1..begins + words.len()).contains(to)).map(|(to, told)| (to - begins, told)) {
             if to > from {
-                let shared = |taken: usize| Some(taken + share(&words[from..to], &words[to..], &ours_so_far[taken..], from, whole)?);
+                let shared = |taken: usize| Some(taken + translation_share(&words[from..to], &words[to..], &ours_so_far[taken..], from, whole)?);
                 taken = told.map(|told| told.min(ours_so_far.len())).or_else(|| taken.and_then(shared));
                 from = to;
             }

@@ -3,7 +3,7 @@
 
 mod speech;
 
-use madad_ear::cut::{LONGEST_MS, MOST_UNITS, NEAR_UNITS, cut, share};
+use madad_ear::cut::{LONGEST_MS, MOST_UNITS, NEAR_UNITS, cut, translation_share};
 use madad_ear::protocol::HeardWord;
 use madad_core::names::NameList;
 use speech::{ARABIC, Dice, ENGLISH, URDU, names, speech, text};
@@ -174,11 +174,11 @@ fn a_line_cut_at_the_end_of_a_sentence_takes_the_translation_of_that_sentence() 
     let words = bare("نقدر ندفع خمسة عشر بالمئة أولاً. والباقي عندما تجهز الصفحات كلها");
     let (said, rest) = words.split_at(6);
     let all = ours("We can pay / fifteen percent first. And / the rest when", &[5, 9, 11]);
-    assert_eq!(share(said, rest, &all[..3], 0, false), None, "its end has not come");
+    assert_eq!(translation_share(said, rest, &all[..3], 0, false), None, "its end has not come");
     for come in 6..=all.len() {
-        assert_eq!(share(said, rest, &all[..come], 0, false), Some(6), "{come} words have come");
+        assert_eq!(translation_share(said, rest, &all[..come], 0, false), Some(6), "{come} words have come");
     }
-    assert_eq!(share(said, rest, &all, 0, true), Some(6));
+    assert_eq!(translation_share(said, rest, &all, 0, true), Some(6));
 }
 
 #[test]
@@ -186,14 +186,14 @@ fn a_line_cut_inside_a_sentence_takes_its_share_and_what_came_before_later_words
     let words = bare("the first part of the work takes us about a month and the second part needs a little more time");
     let (said, rest) = words.split_at(10);
     let all = ours("الجزء الأول من العمل / يأخذ منا حوالي شهر، والجزء الثاني / يحتاج وقتا أطول قليلا", &[8, 16, 20]);
-    assert_eq!(share(said, rest, &all[..6], 0, false), None, "too little has come to see where it ends");
-    let at = share(said, rest, &all, 0, false).expect("enough has come");
+    assert_eq!(translation_share(said, rest, &all[..6], 0, false), None, "too little has come to see where it ends");
+    let at = translation_share(said, rest, &all, 0, false).expect("enough has come");
     assert_eq!(all[at - 1].0, "شهر،", "up to the comma");
-    assert_eq!(share(said, rest, &all, 0, true), Some(at));
+    assert_eq!(translation_share(said, rest, &all, 0, true), Some(at));
     // All of it came while only these words had been heard: all of it is theirs.
     let sure = ours("الجزء الأول من العمل يأخذ منا حوالي شهر كامل وأكثر", &[10]);
-    assert_eq!(share(said, rest, &sure, 0, true), Some(sure.len()));
+    assert_eq!(translation_share(said, rest, &sure, 0, true), Some(sure.len()));
     // Nothing has come, and nothing will.
-    assert_eq!(share(said, rest, &[], 0, true), Some(0));
-    assert_eq!(share(said, rest, &[], 0, false), None);
+    assert_eq!(translation_share(said, rest, &[], 0, true), Some(0));
+    assert_eq!(translation_share(said, rest, &[], 0, false), None);
 }
