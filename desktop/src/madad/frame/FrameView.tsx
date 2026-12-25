@@ -157,8 +157,8 @@ export function FrameView(props: FrameViewProps) {
   const beside = hasPanel && wide && !focus && props.panelShown !== false;
   const stacked = size.stacked && !size.side;
   const stripOpen = props.stripOpen !== false;
-  /** Beside the call the room is small: before it, the page needs what two empty places would take. */
-  const waits = moment === "before" && Boolean(size.side) && !strip;
+  /** Beside the call and in a low window the room is small: before it, the page needs what empty places would take. */
+  const waits = moment === "before" && (Boolean(size.side) || size.strip === "row") && !strip;
   const onAction = (action: FrameAction) => {
     if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
     props.onAction(action);
