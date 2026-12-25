@@ -61,6 +61,56 @@ test('a project page opened on its last tab shows that tab, also on a phone', as
     }
 });
 
+test('BW-98: a font that comes late leaves the open tab in sight, and a bar the person scrolled where it is', async ({ page }) => {
+    await openTimed(page, '/app/clients');
+    await page.locator('[data-project-card]').filter({ hasText: 'Acme Holdings' }).click();
+    await expect(page).toHaveURL(/\/app\/clients\/\d+/);
+    await settle(page);
+    const project = new URL(page.url()).pathname;
+    const bar = page.locator('.el-tabbar[role=tablist]');
+    const last = (await bar.locator('[role=tab]').last().getAttribute('id'))!.replace(/^tab-/, '');
+    const on = bar.locator('[role=tab][aria-selected=true]');
+    const inside = async (): Promise<boolean> => {
+        const [b, t] = await Promise.all([bar.boundingBox(), on.boundingBox()]);
+        return t!.x >= b!.x - 1 && t!.x + t!.width <= b!.x + b!.width + 1;
+    };
+
+    // The fonts wait until they are let go: the Urdu letters are wider than those drawn meanwhile, so the bar grows.
+    let hold = Promise.resolve();
+    await page.route('**/*.woff2', async (route) => {
+        await hold;
+        // The page may have moved on by then.
+        await route.continue().catch(() => {});
+    });
+    const openWithLateFonts = async (): Promise<() => Promise<void>> => {
+        let letGo = () => {};
+        hold = new Promise((resolve) => (letGo = resolve));
+        await page.goto(`${project}?tab=${last}`, { waitUntil: 'domcontentloaded' });
+        await expect(on).toHaveAttribute('id', `tab-${last}`);
+        await expect.poll(inside).toBe(true);
+
+        return async () => {
+            letGo();
+            await page.waitForLoadState('load');
+            // The fonts are there, and two frames have been drawn with them.
+            await page.evaluate(async () => {
+                await document.fonts.ready;
+                await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            });
+        };
+    };
+
+    let fontsCome = await openWithLateFonts();
+    await fontsCome();
+    await expect.poll(inside).toBe(true);
+
+    // Back at the first tab by the person's own hand: the bar stays there when the fonts come.
+    fontsCome = await openWithLateFonts();
+    await bar.evaluate((el) => el.scrollTo({ left: 0 }));
+    await fontsCome();
+    expect(await bar.evaluate((el) => el.scrollLeft)).toBe(0);
+});
+
 test('a recording moves into a project from its page', async ({ page, language }) => {
     await page.goto('/app/sessions');
     const href = await page.locator('.fi-ta-content a[href*="/app/sessions/"]').filter({ hasText: 'Weekly sync' }).first().getAttribute('href');
