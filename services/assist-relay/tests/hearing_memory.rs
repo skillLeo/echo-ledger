@@ -16,6 +16,7 @@ use std::time::Duration;
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::ears::{Ask, Ears, Listening};
 use assist_relay::hearing::lines::Answer;
+use assist_relay::hearing::ticket::CallClaims;
 use common::{SECRET, claims, receive, sign};
 use futures_util::stream;
 use hearing::{ALL, LINE, SECOND, heard_again, number, relay, result, second_ear, signed, ticket};
@@ -58,8 +59,13 @@ impl Ears for Forgets {
 #[tokio::test(start_paused = true)]
 async fn a_call_of_three_hours_needs_the_memory_of_ten_minutes() {
     let _alone = ALONE.lock().await;
-    let (_, early, late, _) = three_hours(&["ear2"]).await;
+    let (lines, early, late, counted) = three_hours(&["ear2"]).await;
     assert!(late <= early * MORE, "it grows: {early:.1} to {late:.1} MB");
+    // The relay's own count does not jump with the machine. Between two moments it differs by the sound of a line or two.
+    assert!(
+        counted < lines * LINE / 20,
+        "the relay counts {counted} more bytes after {lines} lines"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -132,7 +138,12 @@ async fn three_hours(rights: &[&str]) -> (usize, f64, f64, usize) {
             app.state("live", "on").await;
         }
         if second % (9 * MINUTE) == 5 * MINUTE {
-            claims = number(claims.n + 1, ticket("user-1", "ws-1", "c-1"));
+            // It has the rights of the first one: without the word it would have all of them.
+            let newer = CallClaims {
+                rights: claims.rights.clone(),
+                ..ticket("user-1", "ws-1", "c-1")
+            };
+            claims = number(claims.n + 1, newer);
             app.say("ticket", json!({"token": signed(&claims)})).await;
         }
         for message in app.stay(SECOND).await {
