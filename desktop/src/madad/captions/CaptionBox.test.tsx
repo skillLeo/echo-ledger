@@ -380,6 +380,17 @@ describe("people who listen to the screen", () => {
     expect(it.told()).toEqual(["أهلًا.", "مرحبًا."]);
   });
 
+  it("hear nothing of the last call when the next one begins with the same ids in the same moment", () => {
+    const it = open({}, talk);
+    it.lines(moving("them-5", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-5", 15));
+    expect(it.told()).toEqual(["يكلف 15%."]);
+    const next = (seq: number, type: string, data: unknown) => ({ v: 1, seq, type, call: "call-2", at_ms: seq, data }) as CallEvent;
+    // Nobody says that the old line went: a new one stands in its place already.
+    it.messages([next(1, "call.state", call), next(2, "line.words", { line: moving("them-5", "Hello", "مرحبًا") })]);
+    expect(it.told()).toEqual([]);
+  });
+
   it("hear nothing of a line that was taken back", () => {
     const it = open({}, talk);
     it.lines(moving("me-5", "صدى", "Echo"));

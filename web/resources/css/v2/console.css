@@ -98,6 +98,14 @@ html[dir='rtl'] .fi-body .filepond--root :is(.filepond--file-status-main, .filep
     unicode-bidi: plaintext;
 }
 
+/* A line that needs you ("6 days left in your free Pro trial · See plans") takes a second line on a phone; in Urdu the
+   two lines stand as far apart as Nastaliq needs, or the dots of one lie on the letters of the next. */
+@media (max-width: 720px) {
+    html[lang='ur'] .fi-body .fi-sc .el-waiting-chip-label {
+        line-height: var(--el-text-urdu-caption-line);
+    }
+}
+
 /* Notes and hints in the caption sizes wrap in Urdu: the Urdu caption's line keeps Nastaliq's lines from touching, and
    the settings panel's note (two lines, the rest hidden) from cutting its letters off. */
 html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-line, .el-drop-hint, .el-sugg-row, .el-row-meta-wraps, .el-empty,
@@ -106,8 +114,9 @@ html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-l
 }
 
 /* The same for the small words inside a page's cards: a project's notes, its Brief's date, an empty list's text, a
-   sentence without a class of its own ("… are not in your plan."), and where a row of Assistant works. */
-html[lang='ur'] .fi-body :is(.el-caption, .el-meta, .el-empty-text),
+   sentence without a class of its own ("… are not in your plan."), where a row of Assistant works, a line of help, and
+   what the line over a transcript says about improving it. */
+html[lang='ur'] .fi-body :is(.el-caption, .el-meta, .el-empty-text, .v2-help, .v2-improve-text),
 html[lang='ur'] .fi-body .el-card p:not([class]),
 html[lang='ur'] .v2-live .v2-row-value {
     line-height: var(--el-text-urdu-caption-line);

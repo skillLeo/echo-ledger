@@ -1,11 +1,15 @@
 package com.echoledger.mobile.core
 
 /**
- * No number is ever suggested to a speech engine: the server takes every word with a digit out of a name before an engine
- * gets it (KeytermPolicy::forEngines). Where a name is typed, a quiet line says what is listened for; the name is saved as
- * it was typed. The web (HintLine.php) and the desktop (hintWords.ts) say the same.
+ * While `gt_numbers` is on, no number is suggested to a speech engine: the server takes every word with a digit out of a
+ * name before an engine gets it (KeytermPolicy::toSend). Where a name is typed, a quiet line says what is listened for; the
+ * name is saved as it was typed. The web (HintLine.php) and the desktop (hintWords.ts) say the same. While it is off the
+ * engines get the names as they are, and nothing is said.
  */
 object HintWords {
+    /** The server's flag (`ui_flags`); one that doesn't send it has it off. */
+    const val FLAG = "gt_numbers"
+
     /** A digit of any script (½ and Ⅷ too), a percent sign or a currency sign. */
     private const val NUMBER = "\\p{N}%٪‰％﹪\\p{Sc}"
     private const val LETTER = "\\p{L}\\p{M}'’$NUMBER"

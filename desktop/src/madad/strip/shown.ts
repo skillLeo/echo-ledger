@@ -6,7 +6,7 @@ import type { PrivacyKind } from "../frame/privacy";
 import { cutAgreed } from "../rules";
 import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 
 export { answersOf } from "../cards";
 export type Card = CheckCard | HiddenCard;
@@ -46,6 +46,15 @@ export function callFor(call: CallView, privacy: PrivacyKind): CallView {
 
 /** The core says "after" or "ended". */
 export const isOver = (state: CallState | undefined) => state?.state === "after" || state?.state === "ended";
+
+/** What is not checked now, while the call runs: these words stand there and never "nothing to fix". `null`: all of it is checked. */
+export function notChecked(state: CallState | undefined): WordKey | null {
+  // Before the first message nobody knows anything of the call yet.
+  if (!state) return "strip.emptyCheck";
+  if (state.checks !== "on") return "strip.noChecks";
+  if (state.pack?.state !== "ready") return state.file_id ? "strip.fileNotRead" : "strip.noFile";
+  return state.looks === "off" ? "strip.notAll" : null;
+}
 
 /** This call has had as many suggested answers as it may, and it still runs. */
 export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);

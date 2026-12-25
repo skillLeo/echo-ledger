@@ -22,6 +22,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -277,6 +280,7 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
     val card = now.card
     val name = now.state?.sides?.them?.name
     val about = card?.why?.let { why -> now.lines.lastOrNull { it.line.id == why.lineId }?.line }
+    val told = remember(now.state?.usedUp) { mutableStateOf(false) }
     val text = remember(card, words, name, about, around.hidden) { card?.let { cardText(it, words, name, about, around.hidden) } }
     Edge()
     Column(
@@ -301,13 +305,42 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
             HelpHead(now, around)
             LevelSwitch(now.state?.level, actions)
             val ask = words.word("L.whatT")
-            SideBySide(listOfNotNull("ask".takeIf { now.state?.state == "live" }, "mark".takeIf { actions.mark != null })) { item, place ->
-                if (item == "ask") {
-                    CallButton(ask, EchoIcons.Ask, ButtonLook.SOFT, place) { actions.send(CallCommand.ask(ask)) }
-                } else {
-                    CallButton(words.word("bar.6"), EchoIcons.Moment, ButtonLook.LINED, place) { actions.mark?.invoke() }
+            val asks = now.state?.state == "live" && now.state.sentences != "off"
+            if (now.state?.usedUp == true) {
+                UsedUpRow(now.state, told, actions)
+            } else {
+                SideBySide(listOfNotNull("ask".takeIf { asks }, "mark".takeIf { actions.mark != null })) { item, place ->
+                    if (item == "ask") {
+                        CallButton(ask, EchoIcons.Ask, ButtonLook.SOFT, place) { actions.send(CallCommand.ask(ask)) }
+                    } else {
+                        MarkButton(actions, place)
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MarkButton(actions: CallActions, modifier: Modifier) =
+    CallButton(CallLook.words.word("bar.6"), EchoIcons.Moment, ButtonLook.LINED, modifier) { actions.mark?.invoke() }
+
+/** The words get all the room the mark leaves, so they need no more height than the two buttons did. */
+@Composable
+private fun UsedUpRow(state: CallState, told: MutableState<Boolean>, actions: CallActions) {
+    // It comes back after each card: a screen reader says it by itself only the first time.
+    val first = remember { !told.value }
+    LaunchedEffect(Unit) { told.value = true }
+    val gap = Arrangement.spacedBy(EchoTokens.Space.s8)
+    if (largeText()) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = gap) {
+            UsedUp(state, Modifier.fillMaxWidth(), first)
+            if (actions.mark != null) MarkButton(actions, Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+            UsedUp(state, Modifier.weight(1f), first)
+            if (actions.mark != null) MarkButton(actions, Modifier)
         }
     }
 }
@@ -327,10 +360,22 @@ private fun HelpHead(now: CallNow, around: CallAround) {
             Word(words.word("L.okQuiet"), EchoTokens.Phone.callNote, app.success)
         }
     }
+    now.state?.notChecked?.let { Word(words.word(it), EchoTokens.Phone.callNote, app.textSecondary) }
 }
 
 /**
- * Said only when the person's file is read, the captions come and every check runs, and nothing is open: no red word in the
+ * What is not checked now, while the call runs and the checks are on: that stands there, and never "nothing to fix".
+ */
+private val CallState.notChecked: String?
+    get() = when {
+        state != "live" || checks != "on" || level == "captions" -> null
+        pack?.state != "ready" -> if (fileId == null) "strip.noFile" else "strip.fileNotRead"
+        looks == "off" -> "strip.notAll"
+        else -> null
+    }
+
+/**
+ * Said only when the checks have the person's file, the captions come and every check runs, and nothing is open: no red word in the
  * newest line, no card this version cannot show. Silence alone is no promise.
  */
 private val CallNow.nothingToFix: Boolean
@@ -339,7 +384,7 @@ private val CallNow.nothingToFix: Boolean
         val runs = state.state == "live" && state.captions == "on" && state.checks == "on" && state.level != "captions"
         val newest = lines.lastOrNull { !it.gone }?.line
         val doubted = newest != null && (newest.facts.any { it.look.red } || newest.translation?.doubt.orEmpty().isNotEmpty())
-        return runs && state.pack?.state == "ready" && !unknownCard && !doubted
+        return runs && state.notChecked == null && !unknownCard && !doubted
     }
 
 private val LEVELS = listOf("captions" to "level.captionsOnly", "needed" to "level.whenNeeded", "every_line" to "level.everyLine")

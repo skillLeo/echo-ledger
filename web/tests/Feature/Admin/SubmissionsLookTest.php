@@ -61,6 +61,20 @@ it('marks the card a notice opened, also when the bell opens the page in place',
         ->toContain('.el-submission-list > .el-submission { scroll-margin-top: calc(56px + var(--space-4)); }');
 });
 
+it('keeps the dot of a list and its words on one line on an Urdu page', function () {
+    // A dot "inside" stands in the item's first line, and the editor's items begin with a paragraph: a block starts below it.
+    $css = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+    expect($css)->toContain("html[dir='rtl'] .el-message[dir='auto'] :is(ul, ol) { list-style-position: inside; }")
+        ->toContain("html[dir='rtl'] .el-message[dir='auto'] li > p:first-child { display: inline; }");
+});
+
+it('stands the words of an English table at the left of their cells on an Urdu page', function () {
+    // The console's rule for Urdu pages is one html[dir], one class, one more class in its list and one element; this one has to outweigh it.
+    $css = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+    expect($css)->toContain(".el-message :is(ul, ol, table):not([dir='rtl']) :is(li, td, th):not([dir='rtl']),\n.el-message :is(ul, ol, table):not([dir='rtl']) :is(li, td, th):not([dir='rtl']) > p { text-align: left; }")
+        ->and((string) file_get_contents(resource_path('css/v2/console.css')))->toContain("html[dir='rtl'] .fi-body :is(p, h1, h2, h3, h4, li, dt, dd, td, th, label,");
+});
+
 it('draws the Activity item of a request message as Request files, not as the plain bell', function () {
     app(RequestSubmissionNotices::class)->received($this->submission);
     $drawing = fn (string $icon): string => preg_match('/ d="([^"]+)"/', svg($icon)->toHtml(), $m) ? $m[1] : '';

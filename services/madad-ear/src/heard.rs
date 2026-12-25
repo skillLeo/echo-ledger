@@ -620,7 +620,7 @@ impl Ear {
     }
 
     /// The stream ended. `lost`: its run was the one that hears, and nothing hears this side until the next start.
-    pub fn ended(self, ears: &mut Ears, lost: bool) {
+    pub fn ended(&self, ears: &mut Ears, lost: bool) {
         let of = &self.of;
         let unfinished = ears.open.get(&(of.start, self.channel)).and_then(|open| open.now.as_ref()).is_some_and(|part| part.key.run == self.run);
         if lost || unfinished {

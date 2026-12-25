@@ -65,6 +65,56 @@ it('ties the own Groq key to a plan without included transcription, not to Free,
         ->not->toContain('on the Free plan');
 });
 
+it('names Freemius for card payments, and Hostinger for the server that carries live help', function () {
+    $page = preg_replace('/\s+/', ' ', (string) $this->get('/privacy')->getContent());
+
+    expect($page)->toContain('<tr><td>Freemius (card payments, when offered)</td><td>Your email, the plan, and the card and billing details you enter on its checkout.</td><td>It takes card payments as the seller.</td></tr>')
+        ->toContain('server: a virtual server we rent from Hostinger</td>')->not->toContain('a rented virtual server');
+});
+
+it('says how long recordings stay: as long as the plan keeps them, then 7 days in Trash', function () {
+    expect((string) $this->get('/privacy')->getContent())
+        ->toContain('<li>Recordings: for as long as your plan keeps them (shown on <a href="'.route('site.pricing').'">Pricing</a>), unless you keep them forever or delete them sooner. Deleted ones wait 7 days in Trash, then they are erased.')
+        ->not->toContain('undo bin')->not->toContain("the server's retention period ends");
+});
+
+it('says how long the companies keep a recording, one approved line each', function () {
+    $page = (string) $this->get('/privacy')->getContent();
+    preg_match('#<h3 id="how-long-companies">How long these companies keep it</h3>\s*<ul>(.*?)</ul>#s', $page, $list);
+    $lines = array_map(fn (string $line): string => trim(strip_tags($line)), array_filter(explode('</li>', $list[1] ?? ''), fn (string $line): bool => trim($line) !== ''));
+
+    // Exactly these: a line more or less is a change of the policy.
+    expect(array_values($lines))->toBe([
+        'Groq normally keeps nothing. To find a fault or look into misuse, it can keep a request for up to 30 days. It does not train on it.',
+        'Soniox keeps no live sound and no live text. We delete its copy of a recording as soon as the transcript is back. It never trains on it.',
+        'Microsoft Azure Speech keeps nothing after it has sent the transcript.',
+    ])->and(strpos($page, 'id="how-long-companies"'))->toBeGreaterThan((int) strpos($page, '<h2>Who processes recordings</h2>'))
+        ->toBeLessThan((int) strpos($page, '<h2>Screen help</h2>'));
+});
+
+it('names the cookie that recognises a browser you have signed in from', function () {
+    expect((string) $this->get('/privacy')->getContent())
+        ->toContain('the currency you chose on the website, and one that recognises browsers you have signed in from, so we can warn you of a sign-in from a new one.');
+});
+
+it('calls the menu Settings, as the app does, on the Terms, the Privacy Policy and Delete account', function () {
+    $terms = (string) $this->get('/terms')->getContent();
+    $privacy = (string) $this->get('/privacy')->getContent();
+    $delete = (string) $this->get('/account/delete')->getContent();
+
+    foreach ([$terms, $privacy, $delete] as $page) {
+        expect($page)->not->toContain('Account →');
+    }
+    expect($terms)->toContain('Settings → Devices')->toContain('Settings → Privacy & data')
+        ->and($privacy)->toContain('Settings → Devices')->toContain('Settings → Privacy & data → Export my data')->toContain('Settings → Privacy & data → Support access')
+        ->and($delete)->toContain('use Settings → Privacy & data → Export my data in the console.');
+});
+
+it('says in the Terms that a team sees the minutes and what they cost, never the recording', function () {
+    expect((string) $this->get('/terms')->getContent())
+        ->toContain('its owners and admins see how many minutes you used and what they cost, never what you recorded.');
+});
+
 it('names a storage company only when the files are in a bucket', function () {
     expect((string) $this->get('/privacy')->getContent())->not->toContain('storage company');
 
