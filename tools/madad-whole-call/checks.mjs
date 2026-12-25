@@ -157,7 +157,7 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
   const way = wayOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8'));
   const mute_ms = { me: mutes.reduce((sum, { from_ms, until_ms }) => sum + until_ms - from_ms, 0), them: 0 };
   const short = happens.length || !way ? [] : ['me', 'them'].filter((side) => Math.abs(way[side].sent - (call.duration_ms - mute_ms[side])) > 200).map((side) => `${way[side].sent} ms of ${side} went out`);
-  add('the sound of both sides is at the relay', [...strange, ...unheard, ...short, ...muted, ...(way ? [] : ['the app never said how its way to the relay ended'])], `lines ${[...new Set(clips.map(({ line }) => line?.n))].join(', ')} heard again`);
+  add('the sound of both sides is at the relay', [...strange, ...unheard, ...short, ...muted, ...(way ? [] : ['the app never said how its way to the relay ended'])], `lines ${clips.map(({ line, ms }) => `${line?.n} (${ms} ms)`).join(', ')} heard again`);
 
   if (!happens.length && !mutes.length) add('a line the relay could not hear again', way?.unheard ? [`${way.unheard} lines`] : [], 'none in this call');
   add('the recording is whole', Math.abs(report.recording_ms - call.duration_ms) > 100 ? [`${report.recording_ms} ms of ${call.duration_ms}`] : [], `${seconds(report.recording_ms)} s`);

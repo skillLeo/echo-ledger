@@ -68,7 +68,7 @@ async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn
 /// Groq with a paid plan, as server/start.php has it. The driver keeps to the limit of the free one, 4 clips a minute for us,
 /// whatever the server says: that is a fault of its own, and here it would leave the second half of the call with one ear.
 fn paid(info: &'static Info) -> &'static Info {
-    if info.vendor != "groq" {
+    if info.id != "groq-whisper" {
         return info;
     }
     let quota = Quota { a_minute: Some(400), a_day: Some(20_000), ..info.quota };
