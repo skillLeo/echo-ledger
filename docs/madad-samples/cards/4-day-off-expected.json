@@ -16,7 +16,7 @@
         "reason": "holiday",
         "holiday": {"en": "Eid al-Fitr", "ar": "عيد الفطر", "ur": "عید الفطر"},
         "expected": true,
-        "better": "2027-03-14",
+        "better": "2027-03-08",
         "days": [
           {"date": "2027-03-08", "off": false},
           {"date": "2027-03-09", "off": true},
@@ -24,7 +24,7 @@
           {"date": "2027-03-11", "off": true},
           {"date": "2027-03-12", "off": true},
           {"date": "2027-03-13", "off": true},
-          {"date": "2027-03-14", "off": false}
+          {"date": "2027-03-14", "off": true}
         ]
       },
       "proof": [

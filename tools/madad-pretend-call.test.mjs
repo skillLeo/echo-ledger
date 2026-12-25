@@ -428,7 +428,7 @@ describe('check of cards and the deal', () => {
     const { card } = sample('cards/4-day-off').data;
     const day = (date, words, values) => {
       const line = heardTwice('them-196', 20_000, words, values);
-      const about = { ...card, vars: { date, country: 'SA', reason: 'weekend' }, proof: [{ ...card.proof[0], date }], why: { line_id: line.id, fact_id: `${line.id}/f1` } };
+      const about = { ...card, vars: { date, country: 'SA', reason: 'holiday' }, proof: [{ ...card.proof[0], date }], why: { line_id: line.id, fact_id: `${line.id}/f1` } };
       return cardsAfter(line).open(about);
     };
     const [fifteenth, friday] = [{ date: { value: { day: 15, month: 1 } } }, { weekday: { value: 'friday' } }];
@@ -445,21 +445,32 @@ describe('check of cards and the deal', () => {
     assert.deepEqual(cardsAfter(line).open(about), ['card'], 'its proof is about 22 February');
   });
 
-  test('the better day is one they work on, and another one comes only from the week on the card', () => {
+  test('the week on a card is Monday to Sunday, and a day is good when both sides work on it', () => {
     const { card } = sample('cards/4-day-off').data;
     const line = heardTwice('them-196', 20_000, 'We start on {date:22 February}.', { date: { value: { day: 22, month: 2 } } });
-    const better = (day, days = card.vars.days) => ({ ...card, vars: { ...card.vars, better: `2027-02-${day}`, days }, why: { line_id: line.id, fact_id: `${line.id}/f1` } });
-    for (const [first, second, rules] of [
-      [better(23), better(24), []],
-      [better(23), better(26), ['card']], // a Friday
-      [better(23), better(28), ['card']], // not in the week
-      [better(28), better(28), []], // a long holiday: their first free day is after the week
-      [better(22), undefined, ['card']],
-      [better(22, undefined), undefined, ['card']],
-    ]) {
-      const { open } = cardsAfter(line);
-      const broke = open(first);
-      assert.deepEqual(second ? open(second) : broke, rules, JSON.stringify([first, second].map((one) => one?.vars.better)));
+    /** The rules the card breaks with these `vars`, one version of it after the other. Riyadh and London are on the phone. */
+    const broke = (...versions) => {
+      const { cards, open } = cardsAfter(line);
+      cards.sides = sample('call.state').data.sides;
+      return versions.map((vars) => open({ ...card, vars: { ...card.vars, ...vars }, why: { line_id: line.id, fact_id: `${line.id}/f1` } })).at(-1);
+    };
+    const week = (from, ...off) => [0, 1, 2, 3, 4, 5, 6].map((i) => ({ date: `2027-02-${from + i}`, off: off.includes(from + i) }));
+    assert.deepEqual(card.vars.days, week(22, 22, 26, 27, 28));
+    assert.deepEqual(broke({}, { better: '2027-02-24' }), [], 'our user takes Wednesday');
+    assert.deepEqual(broke({}, { better: '2027-02-26' }), ['card'], 'a Friday');
+    assert.deepEqual(broke({}, { better: '2027-03-01' }), ['card'], 'a day of the next week');
+    assert.deepEqual(broke({ better: '2027-03-01' }), [], 'the first card may offer it');
+    assert.deepEqual(broke({ better: '2027-02-21', days: undefined }), ['card'], 'Sunday is good in Riyadh and not in London');
+    assert.deepEqual(broke({ better: card.vars.date }), ['card'], 'the day itself');
+    assert.deepEqual(broke({ days: week(22, 22, 26, 27) }), ['card'], 'Sunday stands as a good day');
+    assert.deepEqual(broke({ days: week(22, 26, 27, 28) }), ['card'], 'the holiday stands as a good day');
+    assert.deepEqual(broke({ days: week(21, 21, 22, 26, 27) }), ['card'], 'a week that starts on Sunday');
+    assert.deepEqual(broke({ reason: 'weekend', holiday: undefined }), ['card'], 'Monday is no weekend');
+
+    for (const name of ['4-day-off', '4-day-off-expected']) {
+      const { cards, open } = cardsAfter();
+      cards.sides = sample('call.state').data.sides;
+      assert.deepEqual(open(sample(`cards/${name}`).data.card), ['used'], `${name}: only its line is not there`);
     }
   });
 
@@ -569,7 +580,7 @@ describe('made calls', () => {
 
     assert.deepEqual(all(rows.map(({ data }) => data.purpose)).filter(Boolean), ['missed', 'read_back', 'reply']);
     const better = rows.map(({ data }) => data.card).filter((card) => card?.check === 4).map(({ id, vars }) => `${id} ${vars.better}`);
-    assert.deepEqual(better, ['card-7 2027-01-18', 'card-7 2027-01-20'], 'our user takes another day');
+    assert.deepEqual(better, ['card-7 2027-01-14', 'card-7 2027-01-13'], 'our user takes another day');
     const deals = rows.filter(({ type }) => type === 'agreed.changed').map(({ data: { state, items } }) => ({ state, proof: items.flatMap(({ deal }) => deal?.proof ?? []) }));
     assert.ok(deals.some(({ state }, i) => state === 'reading_back' && deals[i + 1].state === 'draft'), 'a read back is stopped');
     assert.ok(deals.some(({ proof }) => proof.some(({ kind, said_by }) => kind === 'user' && said_by === 'them')), 'their yes is given by hand');

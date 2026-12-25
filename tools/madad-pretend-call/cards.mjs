@@ -2,7 +2,7 @@
 // when they have to go, and how a deal is made. `refuse(rule, text)` is called for everything that breaks a rule.
 
 import { isDeepStrictEqual } from 'node:util';
-import { datesOf, isTheDay } from './dates.mjs';
+import { datesOf, isTheDay, isWeekend, weekOf } from './dates.mjs';
 import { same } from './line.mjs';
 import { countSaid, isNumber, numbersIn } from './numbers.mjs';
 
@@ -82,13 +82,23 @@ export class Cards {
     if (days.length > 0 && !days.includes(vars.date)) this.refuse('card', `${where}: its proof from the calendar is about another day`);
   }
 
-  /** The better day is one they work on. Our user may choose another one, and only from the week on the card. */
-  #fitsItsWeek(where, { id, vars: { date, better, days = [] } = {} }) {
+  /**
+   * The week on the card is the one of its date, and a day is off when one of the two sides does not work on it. The better
+   * day is good for both. Our user may choose another one, and only from this week.
+   */
+  #fitsItsWeek(where, { id, vars }) {
+    if (!vars) return;
+    const { date, country, reason, better, days } = vars;
+    const off = (day) => day === date || Object.values(this.sides).some((side) => isWeekend(day, side.country));
+    if (reason === 'weekend' && isWeekend(date, country) === false) this.refuse('card', `${where} says weekend, and its date is none there`);
+    if (days && !isDeepStrictEqual(days.map((day) => day.date), weekOf(date))) this.refuse('card', `${where}: its week is not the one of its date, Monday to Sunday`);
+    const free = (days ?? []).findIndex((day) => !day.off && off(day.date));
+    if (free >= 0) this.refuse('card', `${where}: day ${free + 1} of its week is not off, and one of the sides does not work on it`);
     if (!better) return;
-    const day = days.find((one) => one.date === better);
+    const chosen = days?.find((day) => day.date === better);
     const before = this.card?.id === id ? this.card.vars : undefined;
-    if (day?.off || better === date) this.refuse('card', `${where}: its better day is off`);
-    else if (!day && before && before.better !== better) this.refuse('card', `${where} comes again with a better day that is not in its week`);
+    if (chosen?.off || off(better)) this.refuse('card', `${where}: its better day is off`);
+    else if (!chosen && before && before.better !== better) this.refuse('card', `${where} comes again with a better day that is not in its week`);
   }
 
   /** check.gone */

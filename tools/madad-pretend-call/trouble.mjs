@@ -211,19 +211,19 @@ export function* everythingGoesWrong(app) {
   yield app.time + 3000;
 
   // The other office is closed on that day. Our user takes Wednesday from the week on the card: the same card comes again,
-  // and then another sentence. After that he does not mind.
-  const days = [16, 17, 18, 19, 20, 21, 22].map((day) => ({ date: `2027-01-${day}`, off: day < 18 }));
+  // and then another sentence. After that he does not mind. In this week Riyadh works until Thursday, London until Friday.
+  const days = [11, 12, 13, 14, 15, 16, 17].map((day) => ({ date: `2027-01-${day}`, off: day > 14 }));
   const suggests = (one, words) => app.say({ purpose: 'reply', ...toSay(app, words), card_id: app.card.id, why: one.why(one.facts[0]) });
   const dayOff = (one) => {
     app.show({
-      check: 4, level: 'amber', title_key: 'check.day_off', vars: { date: '2027-01-17', country: 'GB', reason: 'weekend', better: '2027-01-18', days },
+      check: 4, level: 'amber', title_key: 'check.day_off', vars: { date: '2027-01-17', country: 'GB', reason: 'weekend', better: '2027-01-14', days },
       proof: [{ kind: 'calendar', country: 'GB', date: '2027-01-17', source: 'weekend' }], why: one.why(one.facts[0]),
     });
-    app.in(900, () => suggests(one, CLOSED('Monday', 'الاثنين', 'پیر')));
+    app.in(900, () => suggests(one, CLOSED('Thursday', 'الخميس', 'جمعرات')));
   };
   line = says('them', the('weekday', 'time'), { heard: { weekday: pair('weekday', 1) }, on: { settled: dayOff } });
   yield line.settledAt + 3800;
-  app.showAgain({ better: '2027-01-20' });
+  app.showAgain({ better: '2027-01-13' });
   yield app.time + 1100;
   suggests(line, CLOSED('Wednesday', 'الأربعاء', 'بدھ'));
   yield app.time + 3500;

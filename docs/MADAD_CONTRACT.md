@@ -371,8 +371,10 @@ becomes `ask`, or `unsure` for a `word`; `held` becomes `not_checked`; an open c
   drops every `check.card`, `say.text` and `agreed.changed` whose `file_id` is not the one of the last `call.state`.
 - **`why`** always has `line_id`. `fact_id` is missing when the whole line is the reason.
 - **Not certain yet:** `expected` stands on the card for Eid and every other holiday that follows the moon or is not announced.
-- **Another day of the week on the card:** after `card.day` the same card comes again, with the same `id` and `better` = that day, and then a new sentence
-  for it. When that day is off, or is none of the seven in `days`, nothing happens. So `better` is never a day that is off.
+- **The week on the card:** `days` is the week of `date`, Monday to Sunday everywhere. A day is `off` when one of the two sides does not work on it: with
+  London and Riyadh that is Friday, Saturday, Sunday and the holidays of both. `better` is a day that is good for both.
+- **Another day of this week:** after `card.day` the same card comes again, with the same `id` and `better` = that day, and then a new sentence for it.
+  When that day is off, or is none of the seven in `days`, nothing happens.
 - **One card at a time.** The recording app decides the order and sends `check.gone` for the old one before the `check.card` of the next. The fact in
   `why` wears the colour of the open card.
 
@@ -546,7 +548,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 | 1.3.0 | 2026-12-25 | `waiting_me`: the text did not say that nobody sends it yet |
 | 1.3.0 | 2026-12-25 | `expected` on a day off: Eid is certain only on the evening before |
 | 1.3.0 | 2026-12-25 | `city` of both sides: in one time zone the sun does not set at the same time |
-| 1.3.0 | 2026-12-25 | `card.day`: our user chooses from the week on the card |
+| 1.3.0 | 2026-12-25 | `card.day`: our user chooses from the week on the card. The text did not say on which day this week starts, nor that a day is off when only one side is closed |
 | 1.3.0 | 2026-12-25 | `say.missed`, and `points` in a sentence with the purpose `missed`: each point opens its line |
 | 1.3.0 | 2026-12-25 | Jobs for the relay are named: they look like messages and are none |
 | 1.2.1 | 2026-12-25 | The schema refuses what section 6 already forbade: a settled line with a fact that has two readings and is `clear`. `checking` may end as `not_checked` when the fact has only one reading: Listen again heard nothing new |
