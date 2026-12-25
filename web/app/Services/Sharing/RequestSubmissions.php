@@ -61,6 +61,10 @@ final class RequestSubmissions
             }
             [$clean, $text, $chars] = $this->message($link, (string) ($data['message_html'] ?? ''));
             $uploads = $this->uploads($link, $send, $ids);
+            // The link's number of files, again now that this send's files count for everyone (held, they counted only for it).
+            if ($uploads !== [] && app(RequestLinks::class)->filesTaken($link) + count($uploads) > $link->max_files) {
+                throw RequestLinks::tooManyFiles($link);
+            }
             if (trim($text) === '' && $uploads === []) {
                 throw new ApiError(422, 'empty_submission', 'Write a message or add a file to send.');
             }

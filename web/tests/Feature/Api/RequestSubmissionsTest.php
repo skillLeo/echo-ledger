@@ -210,3 +210,20 @@ it('keeps counting a sent voice note in the maker\'s recordings a day until it i
         ->postJson($this->path.'/files', ['name' => 'again.wav', 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), 'part' => 'voice_note'])
         ->assertForbidden()->assertJsonPath('limit', 'uploads_per_day');
 });
+
+it('sends a send\'s files only while they still fit the link\'s number, since sends not sent yet hold none of it', function () {
+    RequestLink::query()->update(['max_files' => 2]);
+    $first = $this->sendToken;
+    $mine = [submitUpload($this, 'Order one', 'one.txt'), submitUpload($this, 'Order two', 'two.txt')];
+    // The first send is not sent yet, so the second can hold the link's two files too.
+    $this->sendToken = submitNewSend($this);
+    $theirs = [submitUpload($this, 'Order three', 'three.txt'), submitUpload($this, 'Order four', 'four.txt')];
+
+    submitPost($this, ['upload_ids' => $mine], $first)->assertCreated();
+    submitPost($this, ['upload_ids' => $theirs])->assertUnprocessable()->assertJsonPath('code', 'too_many_files');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(1)
+        ->and(RequestUpload::query()->whereIn('id', $theirs)->whereNotNull('request_submission_id')->count())->toBe(0)
+        ->and(RequestLink::query()->value('received'))->toBe(2);
+    // A message alone still goes.
+    submitPost($this, ['message_html' => '<p>The other two are in the post.</p>'])->assertCreated();
+});
