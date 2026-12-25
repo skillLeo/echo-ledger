@@ -1018,6 +1018,7 @@ async fn a_server_that_says_no_ends_it_and_one_that_cannot_say_is_asked_again() 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_ticket_of_a_call_is_asked_for_and_read() {
     use desktop_lib::hearing::app::ticket;
+    use desktop_lib::madad::call::Person;
     use desktop_lib::net::api::ApiClient;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -1039,7 +1040,7 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
         });
         common::init_tls();
         let api = ApiClient::new(&base, &[], Some("device-token".into())).unwrap();
-        let answer = ticket(&api, "s-1", vec!["pin".into()]).await;
+        let answer = ticket(&api, "s-1", &Person::AsBefore, vec!["pin".into()]).await;
         (served.await.unwrap(), answer)
     }
     let (request, answer) = asked(200, r#"{"url": "wss://relay.example.com/v1/call", "token": "t1", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2"]}"#).await;
@@ -1054,5 +1055,5 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
         assert_eq!(asked(status, body).await.1, Err(NoTicket::Later), "{status}");
     }
     let nobody = ApiClient::new("http://127.0.0.1:1", &[], Some("t".into())).unwrap();
-    assert_eq!(ticket(&nobody, "s-1", vec![]).await, Err(NoTicket::Later));
+    assert_eq!(ticket(&nobody, "s-1", &Person::AsBefore, vec![]).await, Err(NoTicket::Later));
 }
