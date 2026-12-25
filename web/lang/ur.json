@@ -3840,5 +3840,7 @@
     "“:name” already has this rule.": "“:name” میں یہ قاعدہ پہلے سے موجود ہے۔",
     "Another project already has this rule.": "ایک اور پروجیکٹ میں یہ قاعدہ پہلے سے موجود ہے۔",
     "A browser": "ایک براؤزر",
-    ":browser on :os": ":os پر :browser"
+    ":browser on :os": ":os پر :browser",
+    "Members: :names": "ممبرز: :names",
+    ":count more": ":count مزید"
 }
