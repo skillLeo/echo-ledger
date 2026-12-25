@@ -12,10 +12,11 @@ import { SideOf } from "../side";
 import { callFor, CallStrip, stripOpen } from "../strip";
 import { word, type WindowLang } from "../words";
 import { LiveTheirYes, LiveYesStep, startWhy, useYes } from "../yes";
-import { FrameView, type FrameAction } from "./FrameView";
+import { FrameView, type FrameAction, type FrameViewProps } from "./FrameView";
 import { privacyOfCards } from "./privacy";
 import { isRecorder, RECORDER, RecorderOf, type Recorder } from "./Recorder";
 import { SmallBarView } from "./SmallBarView";
+import { ToolsOf } from "./tools";
 import { useCallCore } from "./useCallCore";
 import { useCallZoom } from "./useCallZoom";
 
@@ -33,7 +34,7 @@ export interface SmallBarProps {
 
 
 /** What is connected so far. Everything else is grey and says so. */
-const WORKS: readonly FrameAction[] = ["file", "adjust", "small_bar", "bigger", "whole_window", "close", "read_back", "open_recording", "done", ...RECORDER];
+const WORKS: readonly FrameAction[] = ["file", "adjust", "small_bar", "bigger", "whole_window", "close", "languages", "look_at_screen", "read_back", "open_recording", "done", ...RECORDER];
 
 /** For the side view, whose bar has no room for them. A pause ends the captions, and going on brings them back. A call that is only read
  *  is nothing without them. */
@@ -47,6 +48,9 @@ function switches(lang: WindowLang, { moment, them, captionsOn }: Pick<LiveView,
 
 /** A Mac has the system's own three buttons above the page. */
 const drawsButtons = () => document.documentElement.dataset.platform !== "macos";
+
+/** What is opened in the panel's place. A mistake in it takes only that away. */
+const opened = (proof: FrameViewProps["proof"]) => proof && { ...proof, body: <Guard of={proof.id} instead={null}>{proof.body}</Guard> };
 
 export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const lang: WindowLang = useLanguage();
@@ -80,13 +84,14 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
         <AfterOf lang={lang} assistant={assistant} call={call} them={who.file?.called ?? calledName({ name: live.them, kind: null })} over={live.moment === "after"} privacy={forCards}>{(after, openRecording) => (
         <SideOf lang={lang} digits={choices.digits} assistant={assistant} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} privacy={forCards}
           send={send} ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
+        <ToolsOf lang={lang} assistant={assistant} them={live.them} live={(live.moment === "live" || live.moment === "paused") && !keepsNothing} sides={call.state && { me: call.state.sides.me.lang, them: call.state.sides.them.lang }} privacy={forCards} other={side.proof?.id}>{(tools) => (
         <RecorderOf lang={lang} moment={live.moment} waits={waits} captionsOn={live.captionsOn} read={keepsNothing ? read : null}>{(recorder) => (
         <FrameView {...live} lang={lang} assistant={assistant} file={who.file && { name: who.file.name ?? (live.them || word("before.they", lang)) }} picker={who.picker} fileFixed={live.moment === "after" || (keepsNothing && !isBefore)} keepsNothing={keepsNothing} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
           signs={keepsNothing ? <LiveReadOnlyYes lang={lang} read={read} onFailed={recorder.failed} /> : <LiveTheirYes lang={lang} yes={yes} />} startReason={keepsNothing ? readWaits(read, lang) : startWhy(yes.step, lang)}
-          noRecording={!openRecording} works={WORKS} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff}
+          noRecording={!openRecording} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff}
           onAction={(action) => (action === "read_back" ? side.readBack?.() : action === "open_recording" ? openRecording?.() : isRecorder(action) ? recorder.press(action) : act(action))} ownButtons={drawsButtons()} panelShown={choices.panel}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
-          proof={side.proof && { ...side.proof, body: <Guard of={side.proof.id} instead={null}>{side.proof.body}</Guard> }}
+          proof={opened(tools.proof ?? side.proof)} news={tools.news}
           stripHead={after ? after.head : live.moment !== "after" && !keepsNothing && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           // Before the first word nothing is checked, so nothing is called right either: its places say what will stand there.
           stripOpen={isBefore || keepsNothing || (after ? after.hasStrip : stripOpen(call, choices))}
@@ -102,6 +107,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
             : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
         </FrameView>
         )}</RecorderOf>
+        )}</ToolsOf>
         )}</SideOf>
         )}</AfterOf>
         )}</FileOf>

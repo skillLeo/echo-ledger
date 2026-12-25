@@ -12,6 +12,7 @@
 //! | A long line is cut where a person would stop, never inside a price, a date or a name | [`cut`] |
 //! | How a line sounded: good, too quiet, clipped, or with a piece missing | [`line_sound`] |
 //! | Which words are which line, the late translation, a line that is taken back | [`heard`] |
+//! | They go on in another language than the one we think | [`speaks`] |
 //! | All of it for one call | [`FirstEar`] |
 //!
 //! No clock, no thread, no network, no logging: the app says what time it is and what came. What people said never has a
@@ -28,6 +29,7 @@ pub mod levels;
 pub mod line_sound;
 pub mod protocol;
 pub mod seam;
+pub mod speaks;
 pub mod turns;
 
 pub use first_ear::{Engine, FirstEar};

@@ -2485,29 +2485,54 @@ pub async fn set_recording_language(app: &AppHandle, language: Option<String>) -
     let Some(info) = state.capture.info() else {
         return Err(AppError::msg("No recording is running."));
     };
-    let language = crate::settings::language_or_none(language.as_deref());
-    // A timestamped mark: the server cuts the audio here and transcribes each piece in its language. The first change
-    // also records the language the recording started with.
-    let before = state.recording_language(&info.client_ref);
-    if before != language {
-        let at_ms = state.capture.elapsed_ms();
-        let mut marks = state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner());
-        let list = match marks.as_mut() {
-            Some((client_ref, list)) if *client_ref == info.client_ref => list,
-            _ => {
-                *marks = Some((info.client_ref.clone(), vec![crate::net::models::LanguageMarkDto { at_ms: 0, language: before.clone() }]));
-                &mut marks.as_mut().expect("just set").1
-            }
-        };
-        list.retain(|m| m.at_ms < at_ms || m.at_ms == 0);
-        list.push(crate::net::models::LanguageMarkDto { at_ms, language: language.clone() });
-    }
-    *state.recording_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((info.client_ref.clone(), language));
+    speaks_from(&state, &info.client_ref, crate::settings::language_or_none(language.as_deref()), state.capture.elapsed_ms());
     // The stream reopens in the new language once the chip has rested (a few clicks through the languages reopen it
     // once), within its start window.
     state.stream.language_changed(app);
     emit_recording_state(app);
     Ok(())
+}
+
+/// Our user says that the recording `client_ref` is in `language` from `at_ms` on. That counts more than what was heard.
+pub fn speaks_from(state: &crate::AppState, client_ref: &str, language: Option<String>, at_ms: u64) {
+    let was_heard = state.heard_language.lock().unwrap_or_else(|p| p.into_inner()).take_if(|(of, _)| of == client_ref).is_some();
+    let before = state.recording_language(client_ref);
+    if was_heard || before != language {
+        mark_language(&mut state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner()), client_ref, before, language.clone(), at_ms);
+    }
+    *state.recording_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), language));
+}
+
+/// They were heard to speak `language` in the recording `client_ref`, since `from_ms`.
+pub fn heard_from(state: &crate::AppState, client_ref: &str, language: &str, from_ms: u64) {
+    let picked = state.recording_language(client_ref);
+    let before = state.heard_language(client_ref);
+    mark_heard(&mut state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner()), client_ref, picked, before.as_deref(), language, from_ms);
+    *state.heard_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), language.to_string()));
+}
+
+/// The mark of a heard language (pure). A mark is an order for the transcript, on both sides of the call. This language is
+/// true of one side, and nobody said it: so from there on nothing is ordered, and the server finds what each side speaks.
+/// Once is enough, and without an order there is none to take back.
+fn mark_heard(marks: &mut Option<(String, Vec<crate::net::models::LanguageMarkDto>)>, client_ref: &str, picked: Option<String>, before: Option<&str>, language: &str, from_ms: u64) {
+    let Some(order) = picked.as_deref() else { return };
+    if order != language && before.is_none_or(|before| before == order) {
+        mark_language(marks, client_ref, picked, None, from_ms);
+    }
+}
+
+/// A timestamped mark (pure): the server cuts the audio here and transcribes each piece in its language. The first change
+/// also records the language the recording started with.
+fn mark_language(marks: &mut Option<(String, Vec<crate::net::models::LanguageMarkDto>)>, client_ref: &str, before: Option<String>, language: Option<String>, at_ms: u64) {
+    let list = match marks.as_mut() {
+        Some((of, list)) if of == client_ref => list,
+        _ => {
+            *marks = Some((client_ref.to_string(), vec![crate::net::models::LanguageMarkDto { at_ms: 0, language: before }]));
+            &mut marks.as_mut().expect("just set").1
+        }
+    };
+    list.retain(|m| m.at_ms < at_ms || m.at_ms == 0);
+    list.push(crate::net::models::LanguageMarkDto { at_ms, language });
 }
 
 pub async fn pending_assign_client(app: &AppHandle, id: &str, client_id: Option<String>) -> AppResult<pending::PendingItem> {
@@ -4774,6 +4799,42 @@ mod pill_tests {
         assert!(now.contains("switching: info.is_none() && state.recording_switch.load("), "pill_check and recording_state say so");
         assert!(body(code(), "pub fn close_orphan_pill(").contains("state.recording_switch.load("), "its pill is no orphan meanwhile");
         assert!(body(code(), "pub fn emit_recording_state(").contains("recording_switch.load("), "no \"nothing records\" is sent");
+    }
+
+    #[test]
+    fn a_language_that_changes_in_a_recording_is_marked_where_it_begins_with_the_one_before_it() {
+        let mark = |at_ms: u64, language: Option<&str>| crate::net::models::LanguageMarkDto { at_ms, language: language.map(str::to_string) };
+        let of = |language: &str| Some(language.to_string());
+        let mut marks = Some(("another".to_string(), vec![mark(0, None)]));
+        // The captions moved to Arabic at 61.5 s; that was only known some seconds later.
+        super::mark_language(&mut marks, "rec", of("en"), of("ar"), 61_500);
+        assert_eq!(marks, Some(("rec".into(), vec![mark(0, Some("en")), mark(61_500, Some("ar"))])));
+        super::mark_language(&mut marks, "rec", of("ar"), None, 90_000);
+        assert_eq!(marks.as_ref().unwrap().1[2..], [mark(90_000, None)]);
+        // One that begins before a mark takes its place: the marks only go forward.
+        super::mark_language(&mut marks, "rec", None, of("ur"), 80_000);
+        assert_eq!(marks.unwrap().1, [mark(0, Some("en")), mark(61_500, Some("ar")), mark(80_000, Some("ur"))]);
+    }
+
+    #[test]
+    fn a_heard_language_is_no_order_for_the_transcript_and_ends_the_one_that_was_not_true_any_more() {
+        let mark = |at_ms: u64, language: Option<&str>| crate::net::models::LanguageMarkDto { at_ms, language: language.map(str::to_string) };
+        let of = |language: &str| Some(language.to_string());
+        let mut marks = None;
+        // Nobody ordered a language: there is nothing to end.
+        super::mark_heard(&mut marks, "rec", None, None, "ar", 48_200);
+        assert_eq!(marks, None);
+        // The picked one is heard badly, but no other one was heard yet.
+        super::mark_heard(&mut marks, "rec", of("en"), None, "en", 20_000);
+        assert_eq!(marks, None);
+        // Arabic, since their first line in it. The server finds the language of each side from there on.
+        super::mark_heard(&mut marks, "rec", of("en"), Some("en"), "ar", 48_200);
+        let ends = Some(("rec".to_string(), vec![mark(0, Some("en")), mark(48_200, None)]));
+        assert_eq!(marks, ends);
+        // Then Urdu, and English again: it is ended once.
+        super::mark_heard(&mut marks, "rec", of("en"), Some("ar"), "ur", 90_000);
+        super::mark_heard(&mut marks, "rec", of("en"), Some("ur"), "en", 120_000);
+        assert_eq!(marks, ends);
     }
 
     #[test]

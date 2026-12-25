@@ -204,12 +204,17 @@ impl Recording {
     pub fn translated(&self, channels: &[Channel], now: Instant) -> Option<Vec<(&'static str, EarSide)>> {
         let state = self.ears.lock();
         let languages = state.languages.as_ref().filter(|_| state.ask_after.is_none_or(|at| at <= now))?;
+        Some(self.sides(languages, channels))
+    }
+
+    /// The same with `languages`, whatever the call has now.
+    pub fn sides(&self, languages: &Languages, channels: &[Channel]) -> Vec<(&'static str, EarSide)> {
         let side = |channel: &Channel| match channel {
             _ if self.everybody => EarSide { language: None, chosen: false, into: languages.them.into.clone() },
             Channel::Mic => languages.me.clone(),
             Channel::System => languages.them.clone(),
         };
-        Some(channels.iter().map(|channel| (channel.grant_name(), side(channel))).collect())
+        channels.iter().map(|channel| (channel.grant_name(), side(channel))).collect()
     }
 
     /// The translated streams were refused with `error`.

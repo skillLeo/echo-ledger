@@ -705,7 +705,7 @@ impl Record {
                 let _ = told.send(one);
             }
         });
-        RUNTIME.spawn(pass_on(on, door.clone()));
+        RUNTIME.spawn(pass_on(on, door.clone(), |_| {}));
         Self { calls, door, is_open: Arc::default() }
     }
 

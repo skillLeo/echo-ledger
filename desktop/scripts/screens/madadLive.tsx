@@ -4,6 +4,7 @@
 //     hand: the call of window.__story goes on to where window.madadTo(ms) says; window.madadAsked: the lines that were asked for again
 //     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
 //     read=offered,before,refused,opening,live,paused,asks,over: how "Read only" stands (left out: it is not offered)
+//     look=1: Look at screen is offered, with made-up windows and a made-up answer · line=visible: what the privacy sign says
 //     side=1: the narrow window beside the call · around=picked,shared: what is known before and after the call (madadAround.ts)
 //   window.madadLive: show(on) as the core opens and closes the window · follow(address, from) the next call on the same channel, or the
 //     same one from this message on · told: the commands of its buttons · does: what it asked of the window · state() what the page
@@ -58,7 +59,26 @@ let goal = "";
 let card: SavedCard | null = null;
 /** The voices that are switched off. The core keeps them with the recording. */
 const voicesOff = { me: false, them: false };
-const facts = { side: params.get("side") === "1", onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true };
+const facts = { side: params.get("side") === "1", onTop: false, shown: false, line: params.get("line") ?? "private", lineWords: "", staysPrivate: true };
+/** The languages of the call, as they were picked. */
+let languages = { me: lang, them: "en", choices: ["ar", "ur", "en"] };
+/** Look at screen, as the core has it. No window here is anybody's. */
+const windows = [
+  { id: 11, app: "Zoom", title: "Zoom Meeting", meeting: true }, { id: 42, app: "Excel", title: "Offer for Omar.xlsx", meeting: false },
+  { id: 40, app: "Excel", title: "Salaries 2026.xlsx", meeting: false }, { id: 57, app: "Mail", title: "Re: your open invoice", meeting: false },
+];
+let help = {
+  session_id: "as-1", on: true, supported: true, window: { kind: "window", app: "Excel", title: "Offer for Omar.xlsx" }, busy: false, system_picker: false, secret_pending: false, unread: false, looks_left: null,
+  notice: null, permission: true,
+};
+const looks = () => {
+  help = { ...help, busy: true };
+  const answers = [
+    { type: "say_delta", suggestion_id: "s-1", text: "The second price is for the site alone.", n: 1 },
+    { type: "screen_answer", suggestion_id: "s-1", say: "The second price is for the site alone. The app is on the next page.", where: "Row 14, under Total", code: [], looked_at: help.window },
+  ];
+  answers.forEach((answer, n) => setTimeout(() => { help = { ...help, busy: n === 0 }; void emit("assist:message", answer); }, 400 * (n + 1)));
+  return help;
 /** "Read only" as its core has it. */
 const READ: Record<string, Partial<ReadOnlyFacts>> = {
   offered: {}, over: { says: "over" }, before: { moment: "before" }, refused: { moment: "before", refused: true }, opening: { moment: "before", says: "opening" },
@@ -83,8 +103,16 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   call_facts: () => facts,
   privacy_concealed: () => false,
   window_appearance: () => ({ platform, material: "none" }),
-  ui_flags: () => ({ ui_flags: {} }),
+  ui_flags: () => ({ ui_flags: { ca_screen_help: params.get("look") === "1" } }),
+  // Everybody was asked before.
   call_yes: () => ({ step: null, given: null }),
+  madad_languages: () => languages,
+  madad_languages_set: ({ me, them }) => new Promise<void>((done) => setTimeout(() => { languages = { ...languages, me: me as "en", them: them as string }; done(); }, 400)),
+  screen_help_state: () => help,
+  screen_help_windows: () => windows,
+  screen_help_pick: ({ id }) => (help = { ...help, window: windows.filter((one) => one.id === id).map(({ app, title, meeting }) => ({ kind: meeting ? "meeting" : "window", app, title }))[0] }),
+  screen_help_set: ({ on }) => (help = { ...help, on: on as boolean }),
+  screen_help_look: looks,
   call_goal: () => goal,
   call_goal_set: ({ text }) => void (goal = text as string),
   // The recording is not played here: the script reads what was asked for, and says itself how the call goes on.

@@ -1293,7 +1293,7 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
     let Some(info) = info else { return Err(AppError::msg(STALE_RUN).into()) };
     let channels = sides(info.mode, &state.server_caption_channels());
     let session_id = if state.server_is_v1_1() { Some(crate::actions::ensure_server_session(app, &info).await?) } else { None };
-    let language = state.recording_language(&info.client_ref);
+    let language = state.call_language(&info.client_ref);
     let base_offset_ms = state.capture.elapsed_ms();
     let (generation, listens) = (hooks.generation, hooks.audio.clone());
     let senders = state.live.start_shared(app, "live_captions", &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;

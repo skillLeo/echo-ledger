@@ -175,7 +175,8 @@ describe("a call that is read only", () => {
     // No help, no checks, no other person and no line heard again: nobody is there to answer.
     expect(screen.queryByRole("textbox", { name: /^Write in/ })).toBeNull();
     expect(document.querySelectorAll(".mdg-again")).toHaveLength(0);
-    expect([why("Captions"), why("Mark")]).toEqual([w("readOnly.captions"), w("readOnly.offHere")]);
+    expect([why("Captions"), why("Mark"), why("Languages"), why("Look at screen")]).toEqual([w("readOnly.captions"), w("readOnly.offHere"), w("readOnly.offHere"), w("readOnly.offHere")]);
+    expect(callsOf("madad_languages").filter((a) => a?.call === "c_read")).toEqual([]);
     await press("Captions");
 
     await press("Pause");
