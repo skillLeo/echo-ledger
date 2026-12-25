@@ -43,7 +43,7 @@ class RequestSubmission extends Model
 
     protected $fillable = [
         'request_link_id', 'request_send_id', 'workspace_id', 'user_id', 'client_id', 'sender_name', 'sender_email',
-        'message_html', 'message_text', 'message_chars', 'voice_notes', 'recordings', 'screenshots', 'files',
+        'message_html', 'message_text', 'message_chars', 'message_file_id', 'message_removed_at', 'voice_notes', 'recordings', 'screenshots', 'files',
     ];
 
     /** @return BelongsTo<RequestLink, $this> */

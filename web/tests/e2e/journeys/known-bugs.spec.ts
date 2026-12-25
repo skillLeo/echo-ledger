@@ -307,6 +307,32 @@ for (const touch of [false, true]) {
     });
 }
 
+// With the row menu on, a right-click in the bottom few pixels of the last row, at the end of the list, opened the menu
+// and closed it at once: the browser sent a scroll event that moved nothing, and any scroll closed the menu. Here that
+// event is made by the page itself (up a pixel and back, in one go). E2E_ROW_MENU=1 runs it; classic is as before.
+test('BW-85: with the row menu on, a scroll event that moves nothing leaves the row\'s menu open, a real scroll closes it', async ({ page, language }) => {
+    test.skip(process.env.E2E_ROW_MENU !== '1', 'with the row menu only (E2E_ROW_MENU=1)');
+    await page.goto('/app/sessions');
+    await settle(page);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const box = (await page.locator('.v2-library .fi-ta-record').last().boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 3, { button: 'right' });
+    const menu = page.locator('.v2-ctx').filter({ hasText: say(language, 'Select') });
+    await expect(menu).toBeVisible();
+    const scrolled = await page.evaluate(() => new Promise<{ events: number; moved: number }>((resolve) => {
+        let events = 0;
+        const y = window.scrollY;
+        document.addEventListener('scroll', () => { events++; }, { capture: true });
+        window.scrollBy(0, -1);
+        window.scrollBy(0, 1);
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve({ events, moved: window.scrollY - y })));
+    }));
+    expect(scrolled, 'one scroll event, and the page where it was').toEqual({ events: 1, moved: 0 });
+    await expect(menu).toBeVisible();
+    await page.mouse.wheel(0, -200);
+    await expect(menu).toHaveCount(0);
+});
+
 test.describe('admin', () => {
     test.use({ who: 'admin' });
 

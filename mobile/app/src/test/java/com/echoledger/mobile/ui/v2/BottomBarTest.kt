@@ -201,4 +201,15 @@ class BottomBarTest : AppTest() {
         assertNull("the last account's tabs are not kept", store.current().phoneTabs)
         assertNull(store.current().sidebarVersion)
     }
+
+    @Test
+    fun `a config read before a sign-out or another sign-in is left alone`() = runBlocking {
+        serve()
+        val store = app.graph.settings
+        val readFor = store.current().signIns
+        store.clearPairing()
+        BottomBarSync.follow(store, api(), config(true, sidebar = 5), readFor)
+        assertEquals("nothing read for the last account", 0, server.requestsTo("GET", path).size)
+        assertNull(store.current().phoneTabs)
+    }
 }

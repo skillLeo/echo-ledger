@@ -13,6 +13,6 @@
     </nav>
 
     <div role="tabpanel" id="panel-{{ $tab }}" aria-labelledby="tab-{{ $tab }}" wire:key="client-panel-{{ $tab }}">
-        @include('filament.clients.tab-'.$tab)
+        @include('filament.clients.tab-'.($tabView ?? $tab))
     </div>
 </div>

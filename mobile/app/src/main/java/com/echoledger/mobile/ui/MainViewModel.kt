@@ -330,10 +330,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 deviceId = response.device.id,
                 deviceName = response.device.name,
                 serverApiVersion = response.config.apiVersion,
-                // The last account's language, colour and bottom bar go: this one's are read below (no flash of the old
-                // one), and a bar choice the last account didn't send yet is never sent for this one.
+                // The last account's language, colour, private-calls switch and bottom bar go: this one's are read below
+                // (no flash of the old one), and a switch or bar choice the last account didn't send yet is never sent for
+                // this one.
                 accountLanguage = null,
                 avatarColor = null,
+                accountPrivateCalls = null,
+                privateCallsPending = null,
+                privateCallsMigrated = false,
+                privateCallsNotice = false,
                 phoneTabs = null,
                 phoneTabsPending = null,
                 sidebarVersion = null,
@@ -856,9 +861,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         // V23-12: the account's "During calls, keep EchoLedger windows private" (ca_privacy_v2).
                         graph.api()?.let { api ->
-                            runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config) }
+                            runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config, readFor.second) }
                             // 2.0.0-cg: the bottom bar's tabs, as the account keeps them (sidebar_custom).
-                            runCatching { com.echoledger.mobile.ui.v2.shell.BottomBarSync.follow(graph.settings, api, config) }
+                            runCatching {
+                                com.echoledger.mobile.ui.v2.shell.BottomBarSync.follow(graph.settings, api, config, readFor.second)
+                            }
                         }
                     }
                 } catch (e: ApiException) {

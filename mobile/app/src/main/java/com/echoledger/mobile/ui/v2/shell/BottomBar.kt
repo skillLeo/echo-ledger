@@ -61,10 +61,14 @@ object BottomBar {
  * when it failed). The flag off forgets them, so the bar is the default one again.
  */
 object BottomBarSync {
-    /** After `GET /api/config`. */
-    suspend fun follow(store: SettingsStore, api: ApiClient, config: ServerConfig) {
+    /**
+     * After `GET /api/config`. [readFor] is the sign-in the config was read for ([AppSettings.signIns]): one that lands
+     * after another sign-in (or a sign-out) is the last account's, and is left alone.
+     */
+    suspend fun follow(store: SettingsStore, api: ApiClient, config: ServerConfig, readFor: Long? = null) {
         val local = store.current()
         val signIn = local.signIns
+        if (readFor != null && signIn != readFor) return
         if (config.uiFlags[BottomBar.FLAG] != true) {
             if (local.phoneTabs != null || local.phoneTabsPending != null || local.sidebarVersion != null) {
                 store.update { it.copy(phoneTabs = null, phoneTabsPending = null, sidebarVersion = null) }

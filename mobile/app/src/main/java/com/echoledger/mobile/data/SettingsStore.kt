@@ -432,13 +432,21 @@ class SettingsStore(
         var write = 0L
         context.dataStore.edit {
             it.remove(Keys.TOKEN)
-            // Signed out: the account's language, colour and bottom bar go with it (the next account brings its own), and
-            // a bar choice not sent yet is never sent for another account.
-            val next = it.toSettings().copy(
+            // Signed out: the account's language, colour, private-calls switch and bottom bar go with it (the next account
+            // brings its own; every window starts Private until then), and a switch or bar choice not sent yet is never
+            // sent for another account. The sign-in count moves on too: a read begun before the sign-out changes nothing
+            // after it.
+            val before = it.toSettings()
+            val next = before.copy(
+                signIns = before.signIns + 1,
                 deviceId = null,
                 deviceName = null,
                 accountLanguage = null,
                 avatarColor = null,
+                accountPrivateCalls = null,
+                privateCallsPending = null,
+                privateCallsMigrated = false,
+                privateCallsNotice = false,
                 phoneTabs = null,
                 phoneTabsPending = null,
                 sidebarVersion = null
