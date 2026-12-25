@@ -263,8 +263,9 @@ pub struct App<S> {
     pub seq: u64,
     /// Where the recording is.
     pub at_ms: u64,
-    /// What came about the file, one after the other. It is kept apart, for it can come between any two other messages.
-    pub file: Vec<Value>,
+    /// What came about the file, one after the other: the word, and which file. It is kept apart, for it can come between any
+    /// two other messages.
+    pub file: Vec<String>,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
@@ -319,9 +320,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
 
     /// A message of the relay, when it is not about the file.
     fn read(&mut self, text: &str) -> Option<Value> {
-        let mut message: Value = serde_json::from_str(text).expect("JSON");
+        let message: Value = serde_json::from_str(text).expect("JSON");
         if message["type"] == "pack" {
-            self.file.push(message["state"].take());
+            let word = |field: &str| message[field].as_str().unwrap_or("-");
+            self.file
+                .push(format!("{} {}", word("state"), word("file_id")));
             return None;
         }
         Some(message)

@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use madad_checks::{Checks, Out, Said, Step, Tap};
 use madad_record::input::{Away, Command, Reason};
-use madad_record::record::{self, Agreed, CallState, Level, Line, Purpose, Side, State};
+use madad_record::record::{self, Agreed, CallState, Level, Line, Purpose, State};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -39,12 +39,12 @@ use serde_json::value::RawValue;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
-use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
+use super::look::{self, Answered, Costs, FirstLook, LogCosts, Looks};
 use super::missed::Minute;
 use super::pack::{self, Brought, Whose};
 use super::say::{self, Answer, Facts, SayId, SayModel, Sayings};
 use super::try_it::TRIES_AT_ONCE;
-use super::used::{Asker, Asks, COMPANY, Door, Kinds, WRITERS};
+use super::used::{Asker, Asks, COMPANY, Door, Kind, Kinds, WRITERS};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -201,8 +201,9 @@ pub(crate) struct CallChecks {
     may_write: bool,
     /// What the app believes: whether somebody can write a sentence.
     told_can_write: bool,
+    told_can_look: bool,
     /// The same for the file: [`CallChecks::file_state`].
-    told_file: &'static str,
+    told_file: FileState,
     /// The newest `call.state`, and where the recording was.
     state: Option<(CallState, u64)>,
     /// Where the recording is.
@@ -250,6 +251,15 @@ pub(crate) struct CallChecks {
     unread: u32,
 }
 
+/// What the checks have of the file that our user picked, and which one that is.
+#[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
+pub struct FileState {
+    pub file_id: Option<String>,
+    /// `reading`, `ready` or `none`.
+    pub state: &'static str,
+}
+
 /// The way of the pack of the open file.
 #[derive(Default)]
 struct AskedPack {
@@ -292,7 +302,8 @@ impl CallChecks {
             allowed: false,
             may_write: false,
             told_can_write: true,
-            told_file: NO_FILE,
+            told_can_look: true,
+            told_file: FileState { file_id: None, state: NO_FILE },
             state: None,
             at_ms: 0,
             left_ms: 0,
@@ -596,8 +607,8 @@ impl CallChecks {
 
     /// What the checks have of the file that our user picked: only with `ready` does a line without a card mean that it fits.
     /// `none` also when the server cannot give it now, and while no file is open here.
-    fn file_state(&self) -> &'static str {
-        if self.file_id.is_none() || !self.allowed || self.kit.server.get().is_none() {
+    fn file_state(&self) -> FileState {
+        let state = if self.file_id.is_none() || !self.allowed || self.kit.server.get().is_none() {
             NO_FILE
         } else if self.pack.version.is_some() {
             "ready"
@@ -605,19 +616,20 @@ impl CallChecks {
             NO_FILE
         } else {
             "reading"
-        }
+        };
+        FileState { file_id: self.file_id.clone(), state }
     }
 
     /// For the first message of a connection. `None`: there is no file here.
-    pub fn file_now(&mut self) -> Option<&'static str> {
+    pub fn file_now(&mut self) -> Option<FileState> {
         self.told_file = self.file_state();
-        Some(self.told_file).filter(|state| *state != NO_FILE)
+        Some(self.told_file.clone()).filter(|now| now.state != NO_FILE)
     }
 
-    /// The same, only when it is not what the app was told last.
-    pub fn file_changed(&mut self) -> Option<&'static str> {
-        let state = self.file_state();
-        (mem::replace(&mut self.told_file, state) != state).then_some(state)
+    /// The same, only when it is not what the app was told last. Another file is told also when the word stays the same.
+    pub fn file_changed(&mut self) -> Option<FileState> {
+        let now = self.file_state();
+        (mem::replace(&mut self.told_file, now.clone()) != now).then_some(now)
     }
 
     /// The next answer of the model. It may be dropped and called again at any time; without a question it waits for ever.
@@ -875,6 +887,24 @@ impl CallChecks {
         })
     }
 
+    /// The same for the first look at a line: with it every line with a number, a day or a question is understood. Without it only
+    /// the plainest prices are compared, so a window that says "Nothing to fix" then says more than anybody knows.
+    fn can_look(&self) -> bool {
+        let is_away = self.looks.as_ref().is_some_and(Looks::is_away);
+        self.allowed && !is_away && self.kit.key.get().is_some() && !self.money.is_used_up() && self.door.closed(Kind::FirstLook, look::MODEL).is_none()
+    }
+
+    /// For the first message of a connection: whether the lines are looked at.
+    pub fn looks(&mut self) -> bool {
+        self.told_can_look = self.can_look();
+        self.told_can_look
+    }
+
+    /// The same, only when it is not what the app was told last.
+    pub fn looks_changed(&mut self) -> Option<bool> {
+        (self.can_look() != self.told_can_look).then(|| self.looks())
+    }
+
     /// `true` once in a call: a question to a model found no money. The rules go on without one.
     pub fn tells_no_money(&self) -> bool {
         self.door.tells_no_money()
@@ -1097,17 +1127,18 @@ mod tests {
     fn a_file_that_does_not_come_is_told_and_asked_for_again() {
         let mut checks = with_james();
         checks.kit.packs_from(Arc::new(InternalApi::new("http://127.0.0.1:9", vec![Secret::new("made-up")]).expect("a server")));
-        assert_eq!((checks.file_now(), checks.file_changed()), (Some("ready"), None));
+        let of = |file_id: &str, state| Some(FileState { file_id: Some(file_id.into()), state });
+        assert_eq!((checks.file_now(), checks.file_changed()), (of("p_james", "ready"), None));
         checks.file(None);
         checks.file(Some("p_sara"));
-        assert_eq!((checks.file_changed(), checks.file_changed()), (Some("reading"), None));
+        assert_eq!((checks.file_changed(), checks.file_changed()), (of("p_sara", "reading"), None));
         for (brought, waits) in [(Brought::Failed, 1), (Brought::Failed, 2), (Brought::Unreadable, 30), (Brought::Failed, 8)] {
             let now = Instant::now();
             drop(checks.wants_pack(now).expect("the pack"));
             assert!(checks.wants_pack(now).is_none(), "one at a time");
             let is_first = checks.pack.failed == 0;
             assert!(checks.brought(brought));
-            assert_eq!(checks.file_changed(), is_first.then_some("none"));
+            assert_eq!(checks.file_changed(), of("p_sara", "none").filter(|_| is_first));
             let until = checks.pack.again_at.expect("a next time").saturating_duration_since(now);
             assert!(until >= Duration::from_secs(waits) && until < Duration::from_secs(waits + 1), "{until:?} and not {waits} s");
         }
@@ -1115,7 +1146,16 @@ mod tests {
         let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_sara", "topics": []});
         let pack = Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")), None);
         assert!(checks.brought(pack));
-        assert_eq!((checks.file_changed(), checks.pack.failed), (Some("ready"), 0));
+        assert_eq!((checks.file_changed(), checks.pack.failed), (of("p_sara", "ready"), 0));
+
+        // The next file is there before the app was told that this one is gone: the word is the same, and the file is not.
+        checks.file(None);
+        checks.file(Some("p_james"));
+        let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_james", "topics": []});
+        assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")), None)));
+        assert_eq!((checks.file_changed(), checks.file_changed()), (of("p_james", "ready"), None));
+        checks.file(None);
+        assert_eq!((checks.file_changed(), checks.file_changed(), checks.file_now()), (Some(FileState { file_id: None, state: NO_FILE }), None, None));
     }
 
     #[test]

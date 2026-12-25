@@ -143,8 +143,8 @@ async fn a_rule_of_our_user_says_so_and_nothing_of_the_try_stays() {
 #[tokio::test]
 async fn without_an_answer_of_the_model_it_never_says_that_there_is_nothing() {
     let door = Door::of(World::simple().await).await;
-    // Only the model can say what this price is for.
-    let ask = asks("It is 6000 riyals now.", &pack("p_james", 5_000));
+    // Only the model can say what this price is for: no rule of the checks knows what a fridge has to do with it.
+    let ask = asks("It is 6000 riyals now with the fridge.", &pack("p_james", 5_000));
     door.world.model.takes_ms.store(4_000, Ordering::SeqCst);
     let slow = door.ask(&ask).await.expect("an answer");
     assert_eq!((&slow["answer"], door.world.model.times()), (&json!("not_checked"), 2), "it asks a second time, and then says so");

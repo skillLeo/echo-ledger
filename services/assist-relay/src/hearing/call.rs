@@ -516,6 +516,7 @@ impl Call {
         self.agreed.say_again();
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
         let sentences = (!self.checks.sentences()).then_some("off");
+        let looks = (!self.checks.looks()).then_some("off");
         let pack = self.checks.file_now();
         self.send(
             Reply::Ready {
@@ -525,7 +526,9 @@ impl Call {
                 sound,
                 piece: self.config.again.enabled,
                 sentences,
-                pack,
+                looks,
+                pack: pack.as_ref().map(|now| now.state),
+                file_id: pack.as_ref().and_then(|now| now.file_id.as_deref()),
             }
             .text(),
         )
@@ -658,10 +661,21 @@ impl Call {
             self.send(reply).await;
         }
         if self.wire.is_some()
-            && let Some(state) = self.checks.file_changed()
+            && let Some(can_look) = self.checks.looks_changed()
         {
-            let call = self.record.as_deref();
-            self.send(Reply::Pack { call, state }.text()).await;
+            let (call, state) = (self.record.as_deref(), if can_look { "on" } else { "off" });
+            let reply = Reply::Looks { call, state }.text();
+            self.send(reply).await;
+        }
+        if self.wire.is_some()
+            && let Some(now) = self.checks.file_changed()
+        {
+            let reply = Reply::Pack {
+                call: self.record.as_deref(),
+                state: now.state,
+                file_id: now.file_id.as_deref(),
+            };
+            self.send(reply.text()).await;
         }
         self.go_on_agreeing();
         // Nobody knows yet which record this connection is about.

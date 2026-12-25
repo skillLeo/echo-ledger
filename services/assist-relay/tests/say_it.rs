@@ -1388,7 +1388,8 @@ async fn a_stopped_question_costs_what_is_known_of_it() {
         let costs = call.purse.lines();
         assert_eq!((costs[0].input, costs[0].written, costs[0].cached, costs[0].output, costs[0].how), (420, 1_900, 0, output, "estimated"), "{mood:?}");
         assert_eq!((costs.len(), costs[0].micro_usd), (1, 420 * 8 + 1_900 * 10 + u64::from(output) * 40), "{mood:?}");
-        assert!(call.money.used() == costs[0].micro_usd && costs[0].micro_usd < most, "{mood:?}: {most} was set aside");
+        // Who may have thought as much as it is allowed to has saved nothing.
+        assert!(call.money.used() == costs[0].micro_usd && (costs[0].micro_usd < most || output == MOST_TOKENS), "{mood:?}: {most} was set aside");
         assert!(costs[0].micro_usd >= claude.takes(), "{mood:?}");
     }
     // Nothing came, not even its beginning.
@@ -1401,20 +1402,20 @@ async fn a_stopped_question_costs_what_is_known_of_it() {
     call.until_asked(&claude, 1).await;
     call.sayings.stop(&id);
     assert_eq!((call.purse.lines()[0].output, call.money.used()), (MOST_TOKENS, most));
-    assert!(most > 70_000, "{most}");
+    assert!(most > u64::from(MOST_TOKENS) * 40 + 15_000, "{most}");
 }
 
 /// The limits of the server for the sentences of a call: 75 questions and 130 cents. In a lively call many of them are stopped, and the
 /// suggestions must not end with them. The company never takes more than what the call has counted.
 #[tokio::test]
-async fn twenty_stopped_questions_leave_money_for_the_next() {
+async fn many_stopped_questions_leave_money_for_the_next() {
     let claude = Claude::says(KEEP).await;
     let mut call = Call::new(&claude);
     let limits = json!({"sentence": {"models": [MODEL], "timeout_ms": 1_500, "most_asks": 75, "most_cents": 130, "fast": true}});
     call.sayings = Sayings::new(model(&claude, key(), call.purse.clone()), door(&call.money, &limits), "c_1", Instant::now());
     let moods = [Mood::Stuck, Mood::Thinks, Mood::HasThought(211), Mood::HasThought(40)];
     let mut most = 0;
-    for n in 0..20 {
+    for n in 0..24 {
         claude.mood(moods[n % moods.len()]);
         call.price(4_000 - u32::try_from(n).unwrap());
         let before = call.money.used();
@@ -1424,7 +1425,7 @@ async fn twenty_stopped_questions_leave_money_for_the_next() {
         call.sayings.stop(&id);
         assert!(call.money.used() >= claude.takes(), "after {} questions", n + 1);
     }
-    assert_eq!((claude.times(), call.counts().stopped, call.purse.lines().len()), (20, 20, 20));
+    assert_eq!((claude.times(), call.counts().stopped, call.purse.lines().len()), (24, 24, 24));
     assert!(most > 1_300_000, "at their highest price they would have ended the suggestions: {most}");
     claude.mood(Mood::Well);
     call.price(4_000);
@@ -1797,7 +1798,8 @@ async fn every_question_has_its_line_about_the_money() {
         assert_eq!((costs.len(), costs[0].kind, costs[0].how), (1, "sentence", how), "{mood:?}");
         assert_eq!(costs[0].micro_usd, call.money.used(), "{mood:?}: the line and the money of the call say the same");
         let is_right = match (cost, how) {
-            (None, _) => costs[0].micro_usd > 70_000,
+            // All it may write, and every word of the question at the price of a new one.
+            (None, _) => costs[0].micro_usd > u64::from(MOST_TOKENS) * 40 + 15_000,
             (Some(cost), "measured") => costs[0].micro_usd == cost,
             // And what had come of the words.
             (Some(least), _) => (least..least + 100 * 40).contains(&costs[0].micro_usd),

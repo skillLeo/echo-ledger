@@ -1310,15 +1310,23 @@ the call: the names of languages, engines and jobs are the relay's own, and a la
 Each has the `call` of its record, once the app has named one, and none has `seq`, `at_ms` or `rev`: the app numbers what
 it passes on.
 
-- `ready` `{"resumed", "rights", "sound", "piece"?, "sentences"?, "pack"?}`: `rights` are the ones that count, `sound` whether sound is
+- `ready` `{"resumed", "rights", "sound", "piece"?, "sentences"?, "looks"?, "pack"?, "file_id"?}`: `rights` are the ones that count, `sound` whether sound is
   wanted at all. `piece: true`: this relay takes the sound of an older line with its job ("An older line", above). Without it the
   app sends none. `sentences: "off"`: nobody can write a sentence now; missing means on, so each `ready` begins it anew.
 - `sentences` `{"state": "off" | "on"}`: the same when it changes after `ready`, once each way. `off` while the ticket has no
   right `sentences`, the server gives no key for the models or has every kind that writes switched off (`sentence`,
   `short_reply`, `answer` in `asks`), or their money or that of the call or of the month is used up. A company that is busy for
   a moment does not count. The app puts it into `call.state.sentences`, so no window sends a question that nobody can answer.
-- `pack` `{"state": "none" | "reading" | "ready"}`: what the checks have of the file of this call, whenever it changes; the first
-  one stands in `ready`, and missing there means `none`. `reading`: the server was asked for it. `ready`: every price is compared
+- `looks` `{"state": "off" | "on"}`: whether a model looks at the lines, told like `sentences`: `looks: "off"` in `ready`, and once
+  each way when it changes. `off` while the ticket has no right `checks`, the server gives no key for the models or has
+  `first_look` switched off, its money or that of the call is used up, or five questions in a row had no answer that can be
+  used, until one has. The captions go on, and only the plainest prices are still compared, by code. So without a card nobody
+  knows whether a line fits, and no window says "Nothing to fix" (contract, section 6.4).
+- `pack` `{"state": "none" | "reading" | "ready", "file_id"?}`: what the checks have of the file of this call, whenever it changes.
+  `file_id` says which file it is about; our user may have picked another one meanwhile, and then the app drops it. Another file
+  is told also when the word stays the same. A connection that comes back has both in `ready`; missing there means `none`, and so
+  it is with the first one of a call, for a file is open only when `call.state` names the one of the ticket. `reading`: the server
+  was asked for it. `ready`: every price is compared
   with it. `none`: no file is open here, the server cannot be reached, or nobody can read what it gives; the relay asks again,
   after 1 second and then after twice as long each time, 30 seconds at most. An old pack counts while a newer one is on its way.
   The app says in `call.state.pack` never more than this: without `ready` no window says "Nothing to fix" (contract, section 6.4).
