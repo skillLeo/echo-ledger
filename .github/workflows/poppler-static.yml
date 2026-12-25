@@ -54,12 +54,12 @@ jobs:
         if: steps.built.outputs.cache-hit != 'true'
         timeout-minutes: 10
         run: bash .github/scripts/apt-install.sh libreoffice-writer-nogui python3-pil qpdf fonts-noto-core fonts-hosny-amiri fonts-sil-scheherazade fonts-dejavu-core fonts-liberation
-          fc-list : family | grep -E 'Naskh Arabic|Nastaliq|Amiri|Scheherazade|DejaVu Sans$|Liberation S' | sort -u
 
       - name: Print the invented pages
         if: steps.built.outputs.cache-hit != 'true'
         run: |
           soffice --version | tee -a "$GITHUB_STEP_SUMMARY"
+          fc-list : family | grep -E 'Naskh Arabic|Nastaliq|Amiri|Scheherazade|DejaVu Sans$|Liberation S' | sort -u
           python3 deploy/poppler/samples.py web/tests/Fixtures/madad/pages/texts.json out/samples "$(ls "$PWD"/out/poppler-*/bin/pdftoppm)"
 
       - name: Take their text, under the server's limits
