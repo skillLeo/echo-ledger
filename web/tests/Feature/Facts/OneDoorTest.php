@@ -29,8 +29,12 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 const ONE_DOOR_CALLERS = [
     // The app's addresses for the client's link: which agreement is the asking person's own, and that it was sent (MM-13b).
     'app/Http/Controllers/Api/Madad/AgreementLinkController.php',
+    // What both sides agreed in a call, with the ids of the call's own row.
+    'app/Http/Controllers/Api/Madad/CallAgreementController.php',
     // The person's answers to a fact: Right, Fix, Not important, and which of two values is right.
     'app/Http/Controllers/Api/Madad/FactAnswerController.php',
+    // A call that is moved: what it agreed is taken back, with the ids of its own row.
+    'app/Models/CaptureSession.php',
     // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
     'app/Services/Deletions/DeletedKinds.php',
     // Their own page after a call, and what they typed in place of a value.
@@ -167,6 +171,7 @@ it('refuses every id of another file, also of the same person and workspace', fu
                 fn () => $door->changeRule($o['rules'][0], ['kind' => 'price', 'op' => 'at_least', 'text' => 'x']),
                 fn () => $door->changeRule($w['rules'][0], ['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
                 fn () => $door->markSent($o['agreements'][0]),
+                fn () => $door->takeBack($o['agreements'][0]),
                 fn () => $door->addRule(['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
                 fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $o['session']->id]),
                 fn () => $door->addAgreement(factsShown(), [], ['root_id' => $o['agreements'][0], 'version' => 3]),
