@@ -9,7 +9,9 @@ use madad_engines::{EngineError, registry};
 use madad_sound::Side;
 use serde_json::{Value, json};
 
-use stage::{AGAIN, App, CALL, EAR2, RECORD, Relay, Says, fails, relay, relay_with, says, voice};
+use stage::{
+    AGAIN, App, CALL, EAR2, RECORD, Relay, Says, fails, relay, relay_with, says, voice, voice_of,
+};
 
 /// The live engine heard this in every test, unless it says something else.
 const FOUR: &str = "We can deliver 4000 pieces in March.";
@@ -270,6 +272,42 @@ async fn an_ordinary_word_gets_no_red_line_while_it_is_heard_again() {
         let end = last_after(&app);
         let seen = |(after, state): &(u64, String)| state == "checking" && *after < end;
         assert!(!app.states().iter().any(seen), "{:?}", app.states());
+    }
+}
+
+/// Too quiet, or with its loudest parts cut off: two ears can then write the same wrong number, so a third one listens. Our user
+/// sees it only when that one heard another number.
+#[tokio::test(start_paused = true)]
+async fn a_fact_in_a_line_that_is_hard_to_hear_is_never_clear_by_two_ears() {
+    for (loud, third, wanted) in [
+        (9_000.0, None, "clear"),
+        (60.0, Some(FOUR), "clear"),
+        (60.0, Some(SIX), "ask"),
+        (60_000.0, Some(FOUR), "clear"),
+        (60_000.0, Some(SIX), "ask"),
+    ] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(600, FOUR));
+        relay
+            .stage
+            .does("gpt-transcribe", says(700, third.unwrap_or(FOUR)));
+        let mut app = App::new(&relay, AGAIN).await;
+        app.voice = voice_of(loud);
+        app.line(FOUR, "en", "").await;
+        app.pass(10_000).await;
+        let states = names(&app);
+        assert_eq!(states.last().unwrap(), wanted, "{loud}: {states:?}");
+        let who = relay.stage.who();
+        assert_eq!(
+            who.contains(&"gpt-transcribe"),
+            third.is_some(),
+            "{loud}: {who:?}"
+        );
+        assert_eq!(
+            states.contains(&"checking".to_owned()),
+            wanted == "ask",
+            "{loud}: {states:?}"
+        );
     }
 }
 
