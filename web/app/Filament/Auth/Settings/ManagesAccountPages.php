@@ -11,8 +11,8 @@ use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\InitialsAvatarProvider;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\UpgradeFlow;
@@ -230,7 +230,7 @@ trait ManagesAccountPages
                 try {
                     app(Avatars::class)->store($this->account(), $file);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -342,7 +342,7 @@ trait ManagesAccountPages
         try {
             $code = $deviceId === null ? $pairing->createCode($this->account()) : $pairing->createBoundCode($this->account(), $deviceId);
         } catch (ApiError|ValidationException $e) {
-            return ['pairing' => ['error' => $e->getMessage()]];
+            return ['pairing' => ['error' => Refusal::words($e)]];
         }
         $this->watchPairing($code);
 

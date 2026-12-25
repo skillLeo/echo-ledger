@@ -6,7 +6,7 @@ namespace App\Filament\Pages;
 
 use App\Exceptions\ApiError;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\Refusal;
 use App\Http\Controllers\Api\HelpController;
 use App\Models\User;
 use App\Services\Help\Guides;
@@ -95,7 +95,7 @@ class Help extends Page
                     try {
                         app(SupportMessages::class)->send($user, (string) $data['subject'], (string) $data['message'], (bool) ($data['include_device_report'] ?? false));
                     } catch (ApiError $e) {
-                        Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                        Refusal::notice($e)->send();
 
                         throw new Halt;
                     }

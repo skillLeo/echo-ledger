@@ -316,6 +316,24 @@ it('says so instead of a second ZIP while one is being made, and lets a refused 
     expect(RequestSubmissionZip::lock($this->admin->id)->get())->toBeTrue();
 });
 
+it('says why there is no ZIP in the reader\'s language', function () {
+    $submission = consoleSubmission($this, $this->project);
+    $this->admin->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    // As a real request to the route starts: outside the console's panel, in English.
+    Filament::setCurrentPanel(null);
+    app()->setLocale('en');
+    $turn = RequestSubmissionZip::lock($this->admin->id);
+    expect($turn->get())->toBeTrue();
+    $this->actingAs($this->admin->fresh(), 'web')->get(route('admin.submissions.zip', $submission->id))->assertRedirect();
+    Notification::assertNotified(json_decode((string) file_get_contents(lang_path('ur.json')), true)['A ZIP of yours is being made already. Try again once it is done.']);
+    $turn->release();
+
+    RequestUpload::query()->where('request_submission_id', $submission->id)->update(['path' => 'request-held/x.elr', 'size_bytes' => RequestSubmissionZip::MAX_BYTES + 1]);
+    app()->setLocale('en');
+    $this->get(route('admin.submissions.zip', $submission->id))->assertRedirect();
+    Notification::assertNotified(json_decode((string) file_get_contents(lang_path('ur.json')), true)['This submission is too large to download as one ZIP.']);
+});
+
 it('gives no ZIP of a submission that is not the person\'s own, nor while the flag is off', function () {
     $mine = consoleSubmission($this, null);
     $theirs = consoleSubmission($this, null);
