@@ -88,10 +88,11 @@ class ViewClient extends ViewRecord
     public const TABS = ['overview' => 'Overview', 'recordings' => 'Recordings', 'screens' => 'Screens', 'files' => 'Files', 'ask' => 'Ask', 'rules' => 'Rules'];
 
     /**
-     * projects_v2 (PROJECTS_REDESIGN.md 3): a new Overview first; the old one (the brief, AI notes, memory and call notes)
-     * is Memory & instructions; the filing rules and keeping move to Settings. Members joins for the person's own.
+     * projects_v2 (PROJECTS_REDESIGN.md 3, the apps' seven tabs): a new Overview first; the old one (the brief, AI notes,
+     * memory and call notes) is Memory & instructions; the filing rules and keeping move to Settings. Members joins for
+     * the person's own. Screens is not one of them: a recording's screens are on its own page.
      */
-    public const TABS_V2 = ['overview' => 'Overview', 'recordings' => 'Recordings', 'screens' => 'Screens', 'files' => 'Files', 'ask' => 'Ask',
+    public const TABS_V2 = ['overview' => 'Overview', 'recordings' => 'Recordings', 'files' => 'Files', 'ask' => 'Ask',
         'memory' => 'Memory & instructions'];
 
     /** The Screens tab (v1.5) shows the screens of this many recordings, newest first. */
@@ -179,9 +180,10 @@ class ViewClient extends ViewRecord
     public function mount(int|string $record): void
     {
         parent::mount($record);
-        // projects_v2: the filing rules are in Settings now; an old link to Rules opens them there.
-        if ($this->tab === 'rules' && ConsoleV2::projectsV2()) {
-            $this->tab = 'settings';
+        // projects_v2: the filing rules are in Settings now, so an old link to Rules opens them there; one to Screens opens
+        // Recordings, whose recordings show their screens on their own pages.
+        if (ConsoleV2::projectsV2() && in_array($this->tab, ['rules', 'screens'], true)) {
+            $this->tab = $this->tab === 'rules' ? 'settings' : 'recordings';
         }
         if (! array_key_exists($this->tab, $this->tabs())) {
             $this->tab = 'overview';

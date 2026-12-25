@@ -20,8 +20,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 /*
  * A project's page in the redesigned Projects (projects_v2, PROJECTS_REDESIGN.md 3; the apps' ProjectOverview and
  * ProjectSettings) on the web console: its mark and name (a button that renames it), the card's line, Request files,
- * Share and Record here; the tabs Overview, Recordings, Screens, Files, Ask, Memory & instructions, Members and
- * Settings, where the filing rules and keeping now are. The Overview lists its newest recordings with View all, an Ask
+ * Share and Record here; the tabs Overview, Recordings, Files, Ask, Memory & instructions, Members and Settings,
+ * where the filing rules and keeping now are. The Overview lists its newest recordings with View all, an Ask
  * box, its summary while its AI is on, and three first steps while it holds nothing.
  */
 
@@ -77,10 +77,11 @@ it('draws the mark, the name to rename, the card\'s line and Request files, Shar
         ->toContain('/app/upload?record=1&project='.$this->acme->id);
 });
 
-it('has Overview, Recordings, Screens, Files, Ask, Memory & instructions, Members and Settings; Rules opens Settings', function () {
+it('has the apps\' seven tabs, Overview, Recordings, Files, Ask, Memory & instructions, Members and Settings; Rules opens Settings, Screens Recordings', function () {
     expect(projectPageTabs(($this->page)('/app/clients/'.$this->acme->id)))
-        ->toBe(['overview', 'recordings', 'screens', 'files', 'ask', 'memory', 'members', 'settings'])
+        ->toBe(['overview', 'recordings', 'files', 'ask', 'memory', 'members', 'settings'])
         ->and(($this->page)('/app/clients/'.$this->acme->id.'?tab=rules'))->toContain('data-project-settings')->toContain('Filing rules')
+        ->and(($this->page)('/app/clients/'.$this->acme->id.'?tab=screens'))->toContain('aria-selected="true"')->toContain('id="panel-recordings"')
         ->and(($this->page)('/app/clients/'.$this->acme->id.'?tab=memory'))->toContain('AI notes')->toContain('Copy for AI');
 });
 
