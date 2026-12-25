@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Jobs\FileRequestSubmissionJob;
 use App\Models\Plan;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
@@ -139,8 +140,11 @@ it('answers a retry of the same send with the first submission, and anything els
     $doc = submitUpload($this, 'Scope of work', 'scope.txt');
     $first = submitPost($this, ['message_html' => '<p>Once</p>', 'upload_ids' => [$doc]])->assertCreated();
 
+    // Sent again once its filing is long done, nothing is filed again: a part its maker moved back stays where it is.
+    $this->travel(2)->hours();
     submitPost($this, ['message_html' => '<p>Once</p>', 'upload_ids' => [$doc]])->assertOk()->assertJsonPath('data.id', $first->json('data.id'))
         ->assertJsonPath('data.files', 1);
+    Queue::assertPushed(FileRequestSubmissionJob::class, 1);
     submitPost($this, ['message_html' => '<p>Twice</p>'])->assertStatus(409)->assertJsonPath('code', 'already_sent');
     expect(RequestSubmission::acrossPeople()->count())->toBe(1)->and(RequestLink::acrossPeople()->sole()->submissions)->toBe(1);
 
