@@ -1,9 +1,10 @@
 // The call in which everything goes wrong that can go wrong, one thing after the other: a buyer who speaks Arabic and an
 // invented supplier who speaks English. Each part says what happens and what a reader has to do with it.
 
-import { AGAIN, BROKEN_OFF, FACTS, keysOf, NOISE, READ_BACK, SENTENCES, the, YES, YES_BUT } from './sentences.mjs';
+import { AGAIN, BROKEN_OFF, FACTS, keysOf, NOISE, READ_DAYS, READ_PRICE, SENTENCES, the, YES, YES_BUT } from './sentences.mjs';
 
 const SHELVES = { id: 't-shelves', names: { en: 'Shelves', ar: 'الرفوف', ur: 'شیلفیں' } };
+const WORK = { id: 't-work', names: { en: 'Time for the work', ar: 'مدة العمل', ur: 'کام کی مدت' } };
 const riyals = (value) => ({ kind: 'amount', value, unit: 'SAR' });
 /** What both sides said a week before this call. */
 const EARLIER = { kind: 'call', recording_id: 'r_4jan', quote_lang: 'en', at: '2027-01-04T10:20:00+03:00', playable: true };
@@ -15,6 +16,13 @@ const REPLY = {
   ar: 'اتفقنا على 15,000 ريال للرفوف. ما الذي تغيّر؟',
   ur: 'شیلفوں کے لیے 15,000 ریال طے ہوئے تھے۔ کیا بدلا ہے؟',
 };
+
+/** The other office is closed, and this day is a better one. */
+const CLOSED = (en, ar, ur) => ({
+  en: `Your office is closed that day. Does ${en} suit you?`,
+  ar: `مكتبكم مغلق في ذلك اليوم. هل يناسبكم يوم ${ar}؟`,
+  ur: `اس دن آپ کا دفتر بند ہے۔ کیا ${ur} ٹھیک رہے گا؟`,
+});
 
 /** A sentence for our user to say, in the language of the other side, with its meaning. */
 const toSay = ({ state: { sides: { me, them } } }, words) => ({ lang: them.lang, text: words[them.lang], meaning: { lang: me.lang, text: words[me.lang] } });
@@ -45,11 +53,36 @@ export function* everythingGoesWrong(app) {
     const line = app.line({ side, sentence, heard: { ...Object.fromEntries(known), ...heard }, ...more }).speak(speak);
     return speak?.gone ? line : line.settle(settle);
   };
-  /** What they offer now, beside the deal. */
-  const offers = (line, fact = line.facts[0]) => {
-    const value = riyals(fact.readings[fact.best].of.value);
-    const offer = { value, by: line.side, state: 'proposed', proof: [line.proof(fact)] };
-    app.agree('draft', app.deal.items.map((item) => ({ ...item, offer })));
+  /** What a side offers now for a topic, beside the deal. A topic without a deal is a new item. */
+  const offers = (line, { fact = line.facts[0], topic = SHELVES } = {}) => {
+    const { value, unit } = fact.readings[fact.best].of;
+    const { items } = app.deal;
+    const item = items.find((one) => one.topic.id === topic.id) ?? { id: `ag-${items.length + 1}`, version: 0, topic };
+    const now = { kind: fact.kind, value, unit: unit === 'riyal' ? 'SAR' : unit };
+    const offer = { value: now, by: line.side, state: 'proposed', proof: [line.proof(fact)] };
+    app.agree('draft', [...items.filter((one) => one !== item), { ...item, offer }]);
+  };
+  /** Every offer goes to the next step of the read back, or back to `proposed`. */
+  const goesTo = (state, offered) => {
+    const step = (item) => (item.offer ? { ...item, offer: { ...item.offer, state: offered } } : item);
+    app.agree(state, app.deal.items.map(step));
+  };
+  /** The read back begins: the values are frozen, and our user gets a sentence with the one of this line. */
+  const readsBack = (sentence, line, fact = line.facts[0]) => {
+    goesTo('reading_back', 'read_back');
+    const { said } = fact.readings[fact.best].of;
+    const words = Object.fromEntries(Object.entries(sentence).map(([lang, text]) => [lang, text.replace(/\{\w+\}/, said[lang])]));
+    app.say({ purpose: 'read_back', ...toSay(app, words), ...app.file, why: line.why(fact) });
+  };
+  /** Our user says it by hand: that it was read aloud, or that the other side said yes. */
+  const byHand = (said_by, text) => ({ kind: 'user', text, at: app.wall, said_by });
+  /** Both said yes: what was read back is the deal now, with the yes of each side, and a green card says so. */
+  const bothSaidYes = (mine, theirs, why) => {
+    const now = app.deal.items.filter(({ offer }) => offer);
+    const deal = ({ offer: { value, proof }, ...item }) => ({ ...item, version: item.version + 1, deal: { value, proof: [...proof, mine, theirs] } });
+    app.agree('agreed', app.deal.items.map((item) => (item.offer ? deal(item) : item)), { agreed_at: app.wall });
+    app.show({ check: 9, level: 'green', title_key: 'check.both_yes', vars: { item_ids: now.map(({ id }) => id) }, proof: [theirs], ...app.file, why });
+    app.say({ purpose: 'reply', note: { lang: app.state.sides.me.lang, text: 'وافق الطرف الآخر. يمكنك المتابعة.' }, ...app.file, why });
   };
 
   app.change({ file_id: 'p_adam', pack: { state: 'reading', read: 2, of: 7 } });
@@ -163,7 +196,7 @@ export function* everythingGoesWrong(app) {
   // They name a price, and it stands beside the deal and on a card. Then a late ear hears another one: both go before the
   // doubt comes, and return with the right price.
   const newPrice = (one, fact) => {
-    offers(one, fact);
+    offers(one, { fact });
     priceChanged(app, one, fact);
   };
   line = says('them', SENTENCES.at(-1), { heard: { amount: pair('amount', 1) }, on: { settled: newPrice, clear: newPrice } });
@@ -177,14 +210,45 @@ export function* everythingGoesWrong(app) {
   settledLate.listenAgain(settledLate.facts[0], 'first', { by: 'user', tries: 2 });
   yield app.time + 3000;
 
-  // The other office is closed on that day. Our user does not mind.
-  const dayOff = (one) => app.show({
-    check: 4, level: 'amber', title_key: 'check.day_off', vars: { date: '2027-01-17', country: 'GB', reason: 'weekend', better: '2027-01-18' },
-    proof: [{ kind: 'calendar', country: 'GB', date: '2027-01-17', source: 'weekend' }], why: one.why(one.facts[0]),
-  });
+  // The other office is closed on that day. Our user takes Wednesday from the week on the card: the same card comes again,
+  // and then another sentence. After that he does not mind. In this week Riyadh works until Thursday, London until Friday.
+  const days = [11, 12, 13, 14, 15, 16, 17].map((day) => ({ date: `2027-01-${day}`, off: day > 14 }));
+  const suggests = (one, words) => app.say({ purpose: 'reply', ...toSay(app, words), card_id: app.card.id, why: one.why(one.facts[0]) });
+  const dayOff = (one) => {
+    app.show({
+      check: 4, level: 'amber', title_key: 'check.day_off', vars: { date: '2027-01-17', country: 'GB', reason: 'weekend', better: '2027-01-14', days },
+      proof: [{ kind: 'calendar', country: 'GB', date: '2027-01-17', source: 'weekend' }], why: one.why(one.facts[0]),
+    });
+    app.in(900, () => suggests(one, CLOSED('Thursday', 'الخميس', 'جمعرات')));
+  };
   line = says('them', the('weekday', 'time'), { heard: { weekday: pair('weekday', 1) }, on: { settled: dayOff } });
-  yield line.settledAt + 4000;
+  yield line.settledAt + 3800;
+  app.showAgain({ better: '2027-01-13' });
+  yield app.time + 1100;
+  suggests(line, CLOSED('Wednesday', 'الأربعاء', 'بدھ'));
+  yield app.time + 3500;
   app.close('not_important');
+  yield app.time + 500;
+
+  // Our user looked away and asks what was said: three points, each from its line. Then a late ear doubts one of these
+  // lines, so the points go first. It was heard well, and our user asks again.
+  const missed = [says('me', the('month'))];
+  yield missed[0].finalAt + 400;
+  missed.push(says('them', SENTENCES[9]));
+  yield missed[1].finalAt + 400;
+  line = says('them', the('event'));
+  missed.push(line);
+  yield line.settledAt + 1200;
+  const texts = ['قلت إن المحل الجديد يفتح في يونيو.', 'يطلب القائمة ليراجع كل بند.', 'سينقلون الرفوف القديمة بعد العيد.'];
+  const points = missed.map(({ id: line_id }, i) => ({ line_id, text: texts[i] }));
+  const lookBack = () => app.say({ purpose: 'missed', lang: app.state.sides.me.lang, points, why: line.why() });
+  lookBack();
+  yield line.end + 4800;
+  line.doubt(line.facts[0], 'first');
+  yield app.time + 4500;
+  lookBack();
+  yield app.time + 4000;
+  app.unsay('closed');
   yield app.time + 500;
 
   // It was the file of the wrong person: the card, the sentence and the deal go, and another file is read.
@@ -208,36 +272,56 @@ export function* everythingGoesWrong(app) {
   line = says('both', the('yes'));
   yield line.settledAt + 1800;
 
-  // The deal is read back. "Yes, but" is no yes, and the echo of one is none either.
+  // The deal is read back. Our user stops it, so nothing is agreed, and starts once more.
   const price = pair('amount', 2).slice(0, 1);
-  line = says('them', the('amount'), { heard: { amount: price }, on: { settled: offers } });
+  line = says('them', the('amount'), { heard: { amount: price }, on: { settled: (one) => offers(one) } });
   yield line.settledAt + 2500;
-  const [{ offer, ...item }] = app.deal.items;
-  const goesTo = (state, offered) => app.agree(state, [{ ...item, offer: { ...offer, state: offered } }]);
-  goesTo('reading_back', 'read_back');
-  const readBack = Object.fromEntries(Object.entries(READ_BACK).map(([lang, words]) => [lang, words.replace('{amount}', price[0].said[lang])]));
-  app.say({ purpose: 'read_back', ...toSay(app, readBack), ...app.file, why: line.why(line.facts[0]) });
+  readsBack(READ_PRICE, line);
+  yield app.time + 2400;
+  app.unsay('closed');
+  goesTo('draft', 'proposed');
+  yield app.time + 1800;
+  readsBack(READ_PRICE, line);
+
+  // "Yes, but" is no yes, and the echo of one is none either.
   yield app.time + 1500;
-  const read = says('me', READ_BACK, { heard: { amount: price } });
+  const read = says('me', READ_PRICE, { heard: { amount: price } });
   yield read.settledAt + 200;
   goesTo('waiting_them', 'yes_me');
   yield app.time + 500;
   other = says('them', YES_BUT);
   yield other.settledAt + 1500;
-  other = says('me', READ_BACK, { heard: { amount: price } });
+  other = says('me', READ_PRICE, { heard: { amount: price } });
   yield app.time + 1200;
   says('them', YES, { echo: true });
   yield other.settledAt + 900;
   const agreed = says('them', the('yes'));
   yield agreed.settledAt + 300;
-  const deal = { value: offer.value, proof: [...offer.proof, read.proof(read.facts[0]), agreed.proof(agreed.facts[0])] };
-  app.agree('agreed', [{ ...item, version: item.version + 1, deal }], { agreed_at: '2027-01-11T09:05:00+03:00' });
-  const why = agreed.why(agreed.facts[0]);
-  app.show({ check: 9, level: 'green', title_key: 'check.both_yes', vars: { item_ids: [item.id] }, proof: [agreed.proof(agreed.facts[0])], ...app.file, why });
-  app.say({ purpose: 'reply', note: { lang: app.state.sides.me.lang, text: 'وافق الطرف الآخر. يمكنك المتابعة.' }, ...app.file, why });
+  bothSaidYes(read.proof(read.facts[0]), agreed.proof(agreed.facts[0]), agreed.why(agreed.facts[0]));
   yield app.time + 5000;
   app.close('expired');
   yield app.time + 400;
+
+  // One more point is agreed while the second ear cannot be asked. Nobody may use what they say now, so our user says by
+  // hand that the point was read aloud, and then that they said yes.
+  line = says('them', the('duration'), { on: { settled: (one) => offers(one, { topic: WORK }) } });
+  yield line.settledAt + 1500;
+  app.change({ checks: 'paused' });
+  yield app.time + 600;
+  readsBack(READ_DAYS, line);
+  yield app.time + 1500;
+  other = says('me', READ_DAYS, { settle: { ear2: 'never' } });
+  yield other.finalAt + 900;
+  const mine = byHand('me', 'I said it');
+  goesTo('waiting_them', 'yes_me');
+  yield app.time + 500;
+  other = says('them', the('yes'), { settle: { ear2: 'never' } });
+  yield other.finalAt + 1500;
+  bothSaidYes(mine, byHand('them', 'I heard their yes'), line.why(line.facts[0]));
+  yield app.time + 5500;
+  app.close('expired');
+  app.change({ checks: 'on' });
+  yield app.time + 600;
 
   // The recording ends when a line has just ended. Its last results still come, also a question, and then the call is over.
   line = says('them', the('duration'), { settle: { ways: { duration: 'open' } }, on: { ask: asks } });
