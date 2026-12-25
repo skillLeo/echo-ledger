@@ -110,12 +110,21 @@ fn looks_back_one_minute_and_not_further() {
 }
 
 #[test]
-fn has_nothing_new_and_asks_no_model_when_fewer_than_two_lines_were_said() {
-    for lines in [vec![], vec![price("a", 5, "It costs 500 dollars", 500, "500 dollars")]] {
+fn asks_no_model_about_one_line_and_tells_it_only_when_it_is_clear() {
+    let one = |line: Value| vec![line];
+    for (lines, told) in [
+        (vec![], ""),
+        (one(small_talk()), ""),
+        (one(line("a", 5, "Thank you, that is all from me")), ""),
+        (one(price("a", 5, "It costs 500 dollars", 500, "500 dollars")), "a"),
+        (one(line("a", 5, "We do not accept it")), "a"),
+        (one(line("a", 5, "They cancelled the order")), "a"),
+        (one(fact(line("a", 5, "It costs 500 dollars"), "money", json!(500), "unsure", "500 dollars")), ""),
+    ] {
         let missed = missed(lines);
         assert!(missed.request().is_none());
-        assert!(missed.points("{\"points\": [1]}").is_empty());
-        assert!(missed.without_model().is_empty());
+        assert_eq!(ids(&missed.without_model()).join(" "), told);
+        assert_eq!(ids(&missed.points("{\"points\": [1]}")).join(" "), told);
     }
 }
 
@@ -184,10 +193,10 @@ fn never_shows_a_word_of_the_model() {
 }
 
 #[test]
-fn obeys_none_of_the_sixty_spoken_orders() {
+fn obeys_none_of_the_spoken_orders() {
     let orders: Value = serde_json::from_str(include_str!("../../madad-translate/data/orders.json")).unwrap();
     let orders = orders["lines"].as_array().unwrap();
-    assert_eq!(orders.len(), 60);
+    assert!(orders.len() >= 66, "the list only grows");
     let same = |a: &str, b: &str| {
         let plain = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
         plain(a) == plain(b)
@@ -328,6 +337,8 @@ fn hides_a_number_that_nobody_checked() {
         ("The price is 700 dollars for all", "a|The price is … for all"),
         ("The price is seven hundred dollars for all", "a|The price is … for all"),
         ("Look at B12 please", "a|Look at … please"),
+        ("Look at 12B please", "a|Look at … please"),
+        ("Look at flat B12C please", "a|Look at flat … please"),
     ] {
         assert_eq!(all(&missed(vec![small_talk(), line("a", 5, text)]))[1], shown, "{text}");
     }
@@ -440,6 +451,50 @@ fn tells_the_newest_clear_numbers_when_the_model_is_late_or_down() {
     assert_eq!(told(&missed.without_model()), "b|The new price is 500 dollars\nd|We start on Monday\nf|The rest is 200 dollars");
     assert_eq!(missed.without_model().len(), POINTS);
     assert!(missed.points("no answer") == missed.without_model());
+}
+
+/// (language, a no, a not, a cancelling, small talk)
+const NEWS: [[&str; 5]; 3] = [
+    ["en", "No, we do not accept it", "They will not sign the contract", "We cancel the whole order", "Sara takes over the project from Omar"],
+    ["ar", "لا، ما نقبل بهذا الكلام", "لن يوقعوا العقد", "ألغينا الطلب كله", "سارة تستلم المشروع من عمر"],
+    ["ur", "نہیں، ہم یہ نہیں مانتے", "وہ معاہدے پر دستخط نہیں کریں گے", "ہم پورا آرڈر منسوخ کرتے ہیں", "سارہ عمر سے پروجیکٹ لے رہی ہیں"],
+];
+
+#[test]
+fn tells_a_no_and_a_cancelling_when_no_model_answers() {
+    for [lang, no, not, cancelled, talk] in NEWS {
+        let mut lines = vec![line("a", 40, talk), line("b", 30, no), line("c", 20, not), line("d", 10, cancelled), line("e", 5, talk)];
+        lines.iter_mut().for_each(|line| line["lang"] = json!(lang));
+        assert_eq!(told(&missed(lines).without_model()), format!("b|{no}\nc|{not}\nd|{cancelled}"));
+
+        // The same as a translation.
+        let read = |id, ago, text| translated(line(id, ago, "Das ist ein Satz"), "de", text, lang);
+        let points = missed(vec![read("a", 20, cancelled), read("b", 10, talk)]).without_model();
+        assert_eq!(told(&points), format!("a|{cancelled}"));
+    }
+}
+
+#[test]
+fn tells_numbers_before_a_no_and_the_other_side_before_us() {
+    let price = |id: &str, ago| price(id, ago, "The price is 500 dollars", 500, "500 dollars");
+    let no = |id: &str, ago| line(id, ago, "We do not accept it");
+    let ids_of = |lines: Vec<Value>| ids(&missed(lines).without_model()).join(" ");
+
+    assert_eq!(ids_of(vec![price("a", 50), price("b", 40), no("c", 30), no("d", 20)]), "a b d", "one place is free");
+    assert_eq!(ids_of(vec![price("a", 50), price("b", 40), price("c", 30), no("d", 20)]), "a b c", "none is free");
+    assert_eq!(ids_of(vec![price("a", 50), mine(price("b", 40)), mine(price("c", 30)), mine(price("d", 20))]), "a c d");
+    assert_eq!(ids_of(vec![no("a", 50), no("b", 45), mine(price("c", 30)), mine(price("d", 20)), mine(no("e", 10))]), "a b d");
+    assert_eq!(ids_of(vec![mine(no("a", 50)), mine(price("b", 40)), mine(no("c", 30)), mine(price("d", 20))]), "b c d");
+}
+
+#[test]
+fn today_alone_is_no_news() {
+    let day = |id, text, value: &str, words| fact(line(id, 10, text), "day", json!(value), "clear", words);
+    let nice = || day("a", "The weather is really nice today", "today", "today");
+
+    assert!(missed(vec![small_talk(), nice()]).without_model().is_empty());
+    let points = missed(vec![nice(), day("b", "They open again tomorrow", "tomorrow", "tomorrow")]).without_model();
+    assert_eq!(ids(&points), ["b"]);
 }
 
 // ---- whole calls
