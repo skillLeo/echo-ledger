@@ -213,3 +213,11 @@ test('the desktop rail breakpoint is the same width in tokens, lib/shell.ts and 
   assert.ok(sidebarRule, 'the v2 sidebar media query');
   assert.equal(sidebarRule[1], rail);
 });
+
+test('the red wave is drawn in the red of its theme, in light, dark by the system and dark by choice', async () => {
+  const desktop = (await render())[OUTPUTS.desktop];
+  const reds = [...desktop.matchAll(/--el-role-danger-default: #([0-9A-F]{6});/gi)].map((m) => m[1]);
+  const waves = [...desktop.matchAll(/--el-call-mark-wave-picture: url\("[^"]*stroke='%23([0-9A-F]{6})'/gi)].map((m) => m[1]);
+  assert.equal(waves.length, 3);
+  assert.deepEqual(waves, reds);
+});
