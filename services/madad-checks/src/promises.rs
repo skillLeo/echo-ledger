@@ -467,8 +467,7 @@ impl<'a> Beside<'a> {
         // "The next invoice"; in Arabic الفاتورة الجاية.
         let lang = self.marks.seen.lang;
         let is_another = |at: &Range<usize>| if lang == "ar" { at.start == name.end } else { at.end == name.start } && !self.marks.is_a_day(at.start);
-        let is_one_of = |word: usize, list: Word| self.marks.of(list).any(|at| at.contains(&word));
-        let is_open = |word: usize| self.marks.are_known(word..word + 1, true) || is_one_of(word, Word::Follows) || self.says_it_is_open(word);
+        let is_open = |word: usize| self.is_open(word);
         let (words, table) = (&self.marks.seen.words, NameWords::of(lang));
         let is_link = |word: usize| table.links.contains(&words[word].word);
         let is_small = |word: &usize| table.small.contains(&words[*word].word);
@@ -486,7 +485,23 @@ impl<'a> Beside<'a> {
                 _ => true,
             }
         });
-        !self.marks.of(Word::Another).any(is_another) && is_open_before && is_open_behind && (self.is_whole || self.marks.are_known(name.clone(), false))
+        // "Page three of the contract", "the logo on the contract": what is spoken of is only something in it.
+        let is_in_it = |word: usize| is_link(word) || (lang == "en" && matches!(words[word].word.as_str(), "on" | "in"));
+        let is_a_part = (clause.start..name.start).rev().find(|word| is_in_it(*word) || !is_small(word)).filter(|word| is_in_it(*word));
+        let is_a_part = is_a_part.is_some_and(|link| (clause.start..link).rev().find(|word| !is_small(word)).is_some_and(|word| !is_open(word)));
+        !self.marks.of(Word::Another).any(is_another) && !is_a_part && is_open_before && is_open_behind && (self.is_whole || self.marks.are_known(name.clone(), false))
+    }
+
+    /// A word that may stand beside the name without making another thing of it.
+    fn is_open(&self, word: usize) -> bool {
+        self.marks.are_known(word..word + 1, true) || self.marks.of(Word::Follows).any(|at| at.contains(&word)) || self.says_it_is_open(word)
+    }
+
+    /// "Where are the photos from?", الصور من وين, تصویریں کہاں کی ہیں: they are there.
+    fn asks_from_where(&self, at: &Range<usize>) -> bool {
+        let word = |at: Option<usize>| at.filter(|word| self.clause.contains(word)).map(|word| self.marks.seen.words[word].word.as_str());
+        let is_link = |word: Option<&str>| self.marks.seen.lang.starts_with("ur") && word.is_some_and(|word| NameWords::of(self.marks.seen.lang).links.contains(word));
+        word(self.clause.end.checked_sub(1)) == Some("from") || word(at.start.checked_sub(1)) == Some("من") || is_link(word(Some(at.end)))
     }
 
     fn says_it_is_open(&self, word: usize) -> bool {
@@ -513,7 +528,10 @@ impl<'a> Beside<'a> {
 
     /// What the one who waits says of it.
     fn is_waited_for(&self, is_asked: bool) -> Option<Open> {
-        if !self.is_itself() {
+        // "I don't have the contract in front of me", "where can I see the photos on your site?": with a word that nobody knows
+        // behind it, the line may be about something else.
+        let is_promised = self.marks.of(Word::Promised).any(|at| self.is_beside(at));
+        if !self.is_itself() || !(is_promised || (self.name.end..self.clause.end).all(|word| self.is_open(word))) {
             return None;
         }
         let is_english = self.marks.seen.lang == "en";
@@ -521,7 +539,7 @@ impl<'a> Beside<'a> {
         if is_asked {
             let from_the_start = |at: &Range<usize>| self.is_beside(at) && self.marks.are_known(self.clause.start..at.start.min(self.name.start), true);
             let done = [Word::Does, Word::Gets, Word::Comes, Word::Kept, Word::PerhapsKept].into_iter().flat_map(|word| self.marks.of(word));
-            let when = self.marks.of(Word::Asks).any(|at| self.is_beside(at)) && (is_english || self.marks.are_known(self.name.end..self.clause.end, true) || self.says_it_comes());
+            let when = self.marks.of(Word::Asks).any(|at| self.is_beside(at) && !self.asks_from_where(at)) && (is_english || self.marks.are_known(self.name.end..self.clause.end, true) || self.says_it_comes());
             let whether = done.into_iter().any(from_the_start).then_some(Open::Whether);
             return (when || any(Word::News)).then_some(Open::Asked).or(whether);
         }

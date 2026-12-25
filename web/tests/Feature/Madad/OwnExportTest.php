@@ -80,6 +80,25 @@ it('has the facts, the own rules, the agreements and the answers of every projec
         ->not->toMatch('/MARK[A-Z]+B[12][XY]/');
 });
 
+it('has nothing that somebody else keeps about the same project', function (): void {
+    $w = factsWorld();
+    factsFill($w, 'OTHER');
+    app(AgreementLinks::class)->make(factsAgreement($w, ['status' => 'sent', 'sent_at' => now()])->id, $w['client']->id, (int) $w['client']->workspace_id, $w['user']->id);
+    $other = User::factory()->create();
+    foreach (['client_topics', 'client_facts', 'client_rules', 'client_agreements', 'client_agreement_links'] as $table) {
+        expect(DB::table($table)->where('client_id', $w['client']->id)->update(['user_id' => $other->id]))->toBeGreaterThan(0, $table);
+    }
+    $own = factsDocumentFact($w, ['quote' => 'MARKOWN on paper']);
+
+    $files = ownExport($w['user']);
+    $folder = ownExportEntry($files, $w['client'])['folder'];
+    $facts = json_decode($files[$folder.'/facts.json'], true);
+
+    expect([$facts['topics'], array_column($facts['facts'], 'id')])->toBe([[], [$own->id]])
+        ->and($files)->not->toHaveKey($folder.'/rules.json')->not->toHaveKey($folder.'/agreements.json')
+        ->and(implode("\n", $files))->toContain('MARKOWN')->not->toMatch('/MARK[A-Z]+OTHER/');
+});
+
 it('shows each of them as the person knows it: the words, the value, where it is from and what came of it', function (): void {
     $w = factsWorld();
     $all = factsTopic($w, 'everything', 'scope', 'All of it');

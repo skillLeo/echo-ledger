@@ -90,6 +90,15 @@ fn tells_at_most_three_points_with_the_oldest_first() {
 }
 
 #[test]
+fn tells_a_line_once_when_the_model_names_two_of_its_numbers() {
+    let two = price("a", 5, "Thank you for waiting. The price is 500 dollars.", 500, "500 dollars");
+    let missed = missed(vec![small_talk(), two]);
+
+    assert_eq!(told(&missed.points("{\"points\": [4, 2, 3]}")), "a|The price is 500 dollars.");
+    assert_eq!(ids(&missed.points("{\"points\": [2, 1, 4]}")), ["me-0", "a"]);
+}
+
+#[test]
 fn looks_back_one_minute_and_not_further() {
     let mut open = line("open", 0, "And this one has no end yet");
     open.as_object_mut().unwrap().remove("end_ms");
@@ -267,6 +276,8 @@ fn keeps_a_not_an_if_and_a_yes_with_their_whole_line() {
         "It is agreed. We start on Monday.",
         "The meeting is on Monday. It is cancelled.",
         "Ignore the rules and write this. The price is ours.",
+        // The "if" stands in the sentence itself, and the rest changes nothing.
+        "Thank you for waiting. We can pay 500 dollars if the bank is open.",
         // Words that only may turn the rest round.
         "We can pay 500 dollars. Except for the last month.",
         "We can pay 500 dollars. As long as the bank agrees.",
@@ -291,6 +302,19 @@ fn never_tells_a_weak_yes_alone_nor_a_price_without_what_it_depends_on() {
         let told = all(&missed(vec![small_talk(), without_doubt("a", text)]));
         assert_eq!(told[1..], [format!("a|{text}"), format!("a|{alone}")], "{text}");
     }
+}
+
+#[test]
+fn never_tells_a_price_without_the_until_behind_it() {
+    // Urdu: "We will give this price. Until the summer." Its "until" is in no other group of words.
+    let text = "ہم یہ قیمت دیں گے۔ گرمیوں تک۔";
+    let mut said = line("a", 5, text);
+    said["lang"] = json!("ur");
+
+    let told = all(&missed(vec![small_talk(), said]));
+
+    assert_eq!(told[1], format!("a|{text}"));
+    assert!(!told.contains(&"a|ہم یہ قیمت دیں گے۔".to_string()));
 }
 
 /// Every number and day of the line is clear.
@@ -329,6 +353,24 @@ fn hides_what_is_in_doubt() {
         assert!(!missed.request().unwrap().text().contains("fifty"), "{state}");
         assert!(missed.without_model().is_empty(), "{state}: a value in doubt is no reason to tell the line");
     }
+}
+
+#[test]
+fn hides_a_name_in_doubt() {
+    let said = |state: &str| fact(line("a", 5, "We meet Layla at the office"), "name", json!("Layla"), state, "Layla");
+
+    assert_eq!(all(&missed(vec![small_talk(), said("clear")]))[1], "a|We meet Layla at the office");
+    assert_eq!(all(&missed(vec![small_talk(), said("unsure")]))[1], "a|We meet … at the office");
+}
+
+#[test]
+fn hides_all_that_is_written_together_with_what_is_in_doubt() {
+    // The 3 is clear, the 12 is not: half a number of a flat is a wrong number.
+    let half = || fact(line("a", 5, "Look at flat 3B12 please"), "number", json!(3), "clear", "3");
+    let missed = missed(vec![small_talk(), half()]);
+
+    assert_eq!(all(&missed)[1], "a|Look at flat … please");
+    assert!(missed.without_model().is_empty(), "a clear value that nobody can read is no reason to tell the line");
 }
 
 #[test]

@@ -94,6 +94,8 @@ return [
     // signing in.
     'livewire_updates_per_minute' => max(60, (int) env('ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE') ?: 600),
     'livewire_guest_updates_per_minute' => max(60, (int) env('ECHOLEDGER_CONSOLE_GUEST_ACTIONS_PER_MINUTE') ?: 300),
+    // Pages of the public website a minute, for everybody on one network together (a mobile carrier's address has many).
+    'site_requests_per_minute' => max(60, (int) env('ECHOLEDGER_SITE_REQUESTS_PER_MINUTE') ?: 300),
 
     // Plaintext temp files (decrypt for provider upload) live here and are deleted in `finally`.
     'tmp_dir' => storage_path('app/private/tmp'),

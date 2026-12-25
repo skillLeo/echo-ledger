@@ -34,6 +34,16 @@ async fn an_official_page_that_says_the_value_is_enough() {
     assert_eq!(outcome.spent, Spent { requests: 1, searches: 1, input_tokens: 6039, output_tokens: 93, ..Spent::default() });
 }
 
+/// The company counts such a request too, so the caller has to count the most that one can cost.
+#[tokio::test]
+async fn an_answer_that_does_not_say_what_it_used_is_counted_as_unknown() {
+    let mut silent = answer(SAID, &[ZATCA]);
+    silent["usage"] = json!({ "input_tokens": 6039 });
+    let outcome = ask(VAT, "PK", &silent).await;
+    assert!(outcome.answer.is_ok());
+    assert_eq!(outcome.spent, Spent { requests: 1, unknown: 1, ..Spent::default() });
+}
+
 /// Question, home, the model's sentence, the page, and what is read from it.
 #[tokio::test]
 async fn every_kind_of_value_is_read_from_the_page() {
@@ -89,6 +99,26 @@ async fn a_value_that_the_page_does_not_say_about_the_question_is_not_shown() {
     }
     // The model says nothing of it: the number on the page may be about anything.
     assert_eq!(one(VAT, "PK", "NOT FOUND", ZATCA).await, Err(Why::NoValue));
+}
+
+/// The model says each value of the page, or the page's own sentence, so that only the page's words can be the reason.
+#[tokio::test]
+async fn a_page_with_two_values_another_case_in_its_title_or_two_bounds_is_not_shown() {
+    let labour = Page { url: "https://hrsd.gov.sa/a", title: "Labour law", cited: "" };
+    let probation = "How long is probation?";
+    for (question, home, page) in [
+        (VAT, "PK", Page { cited: "The VAT rate in Saudi Arabia is 15%. The VAT rate in Saudi Arabia is 5%.", ..ZATCA }),
+        (VAT, "PK", Page { cited: "The VAT rate in Saudi Arabia is 15% or 5%.", ..ZATCA }),
+        (VAT, "PK", Page { title: "VAT: exempt supplies", ..ZATCA }),
+        (probation, "SA", Page { cited: "The probation period is at least 90 days, up to 90 days.", ..labour }),
+        ("dollar rate today", "PK", Page { url: "https://pakistan.gov.pk/a", title: "Rates", cited: "2 USD = 280.5 PKR" }),
+        (VAT, "PK", Page { cited: "The standard VAT rate in Saudi Arabia is 15%. ابھی فارم جمع کریں", ..ZATCA }),
+    ] {
+        assert_eq!(one(question, home, page.cited, page).await, Err(Why::NoValue), "{}: {}", page.title, page.cited);
+    }
+    // Each of them is shown without what is wrong with it.
+    assert!(one(probation, "SA", "90 days.", Page { cited: "The probation period is up to 90 days.", ..labour }).await.is_ok());
+    assert!(one(VAT, "PK", SAID, Page { cited: "The standard VAT rate in Saudi Arabia is 15%. فارم", ..ZATCA }).await.is_ok());
 }
 
 #[tokio::test]
@@ -296,6 +326,10 @@ async fn other_sites_must_be_two_and_two_values_are_none() {
     let shown = |pages: &[Page]| answer(SAID, pages);
     assert_eq!(ask(VAT, "PK", &shown(&[a])).await.answer, Err(Why::NoValue));
     assert_eq!(ask(VAT, "PK", &shown(&[a, same])).await.answer, Err(Why::NoValue), "one owner");
+    let (above, under) = (blog("https://com.sa/a", "VAT in Saudi Arabia is 15%."), blog("https://tax-news.com.sa/b", "The Saudi VAT rate is 15 percent."));
+    assert_eq!(ask(VAT, "PK", &shown(&[above, under])).await.answer, Err(Why::NoValue), "one owner under another");
+    let written = blog("https://xn--mny-1na.co.uk/b", "The Saudi VAT rate is 15 percent.");
+    assert_eq!(ask(VAT, "PK", &shown(&[a, written])).await.answer, Err(Why::NoValue), "an address that looks like another one");
     let found = ask(VAT, "PK", &shown(&[a, b])).await.answer.unwrap();
     assert_eq!((found.site.as_str(), found.official), ("tax-news.com", false));
     // One site under two names is one, wherever its country's names begin; under an ending for everybody they are two.

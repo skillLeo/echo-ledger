@@ -11,10 +11,10 @@ use crate::{Clip, PACKET_MS, PACKET_SAMPLES, SAMPLES_PER_MS};
 
 /// How long sound is kept. Older sound cannot be read any more, and its memory is zero.
 pub const KEEP_MS: u64 = 90_000;
-/// A new decoder needs about this long until it sounds as it should: so much more is decoded and thrown away. Measured with
-/// 230 clips of spoken English and Arabic, how alike their first 300 ms are to the same place decoded from the beginning,
-/// at worst: 0.92 with 80 ms, 0.97 with 120 ms, 0.99 with 200 ms. A held tone needs up to a second.
-const SETTLE_MS: u64 = 200;
+/// A new decoder must hear this much before it says what one says that heard everything: so much more is decoded and thrown
+/// away. Measured on two hours of speech in four languages, 71,000 beginnings: with 80 ms the first 200 ms were wrong by more
+/// than half in one of 180, up to 14 times too loud; with 160 ms in one of 9,000; from 320 ms on in none, by 5 % at most.
+const SETTLE_MS: u64 = 320;
 
 /// The last [`KEEP_MS`] of both sides, in the packets they came in. Dropping it, or [`Ring::clear`], leaves zeros behind.
 ///
@@ -216,8 +216,9 @@ fn decode<'a>(pieces: impl Iterator<Item = &'a Message>, start: u64, end: u64) -
             // the packet on that holds the start.
             let ahead = (start * SAMPLES_PER_MS as u64 + delay(piece.format()) as u64).saturating_sub(at_ms * SAMPLES_PER_MS as u64);
             if unpack(piece.format(), &mut decoder, packet, &mut out).is_err() {
-                // Ahead of the clip a packet only settles the decoder: a broken one there takes nothing from the clip.
+                // Nothing of it is in the clip: a new decoder runs in on the packets behind it.
                 if ahead >= PACKET_SAMPLES as u64 {
+                    decoder = None;
                     continue;
                 }
                 broken = Some(NoClip::Gap { from_ms: at_ms, to_ms: at_ms + PACKET_MS });

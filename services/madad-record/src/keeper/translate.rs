@@ -649,6 +649,12 @@ impl Keeper {
         let is_done = entry.trust == Trust::Right && entry.line.translation.as_ref().is_some_and(|now| now.state == TranslationState::Settled && !now.text.is_empty());
         let pending = entry.work.as_ref().and_then(|work| work.translating.pending.as_ref());
         if pending.is_some_and(|pending| pending.made_from == made_from) {
+            if by == Translator::Model
+                && let Some(work) = &mut self.lines[i].work
+            {
+                // It has answered, so somebody else can be asked for the same words.
+                work.translating.asked.take_if(|(asked, _)| asked.text == made_from);
+            }
             self.release(i, Some((text, by)));
             return;
         }
@@ -796,21 +802,36 @@ impl Keeper {
             translating.start_again();
         }
         translating.until = Some(until);
-        if text.is_some_and(|(text, by)| self.offer(i, line, asked, &text, by)) {
+        if text.as_ref().is_some_and(|(text, by)| self.offer(i, line, asked, text, *by)) {
             return;
         }
         let (old, mut fit) = self.compare_old(i, &plain, &before.lang);
-        if !fit.sees(&plain, fact_id) {
+        let is_seen = fit.sees(&plain, fact_id);
+        if !is_seen {
             // The old words may still stand there, and nobody can find them.
             fit.doubts.push(TranslationDoubt { at: [0, units(&old)], fact_id: Some(fact_id.to_string()) });
-            self.lines[i].work_from(ended_at).translating.changed.push(fact_id.to_string());
         }
+        // Somebody else is asked because no check is certain about the new one. Until then it stands here all the same when it has
+        // fewer mistakes than the old one, which is about other words: nobody reads the old number beside the new one.
+        let new = text.and_then(|(text, by)| {
+            let live = self.lines[i].work.as_ref().and_then(|work| work.translating.live_for(by));
+            let new = self.compare(&plain, &text, &before.lang, live);
+            (new.words != Words::Wrong && (fit.is_doubted || new.mistakes() < fit.mistakes())).then_some((text, new))
+        });
+        let is_new = new.is_some();
+        let (text, fit) = new.unwrap_or((old, fit));
         let is_right = fit.is_right() && before.state == TranslationState::Settled;
         let state = if is_right || !can_ask { TranslationState::Settled } else { TranslationState::Moving };
         let entry = &mut self.lines[i];
-        entry.plain = Self::write_translation(line, asked, &old, fit, state, false);
-        if !is_right && entry.trust == Trust::Right {
+        entry.plain = Self::write_translation(line, asked, &text, fit, state, is_new);
+        if is_new || (!is_right && entry.trust == Trust::Right) {
             entry.trust = Trust::Replaceable;
+        }
+        let changed = &mut entry.work_from(ended_at).translating.changed;
+        if is_new {
+            changed.clear();
+        } else if !is_seen {
+            changed.push(fact_id.to_string());
         }
     }
 
@@ -1094,6 +1115,28 @@ mod tests {
         (word["value"], word["state"], word["ears"]) = (json!("brass"), json!("clear"), json!(2));
         call.put(3_500, "fact", json!({"line_id": "them-1", "made_from": GLASS, "round": 2, "by": "listen_again", "words": "brass", "fact": word}));
         call
+    }
+
+    #[test]
+    fn the_translation_of_corrected_words_comes_with_them_also_when_a_second_engine_is_asked() {
+        let mut call = translated(GLASS, json!([amount(5_000, "clear")]), OF_GLASS);
+        // No check is certain about a translation of this line, so nobody can write the number into the old one either.
+        call.keeper.trust_with(no, yes);
+        news(&mut call, 3_000, GLASS, None, &amount(9_000, "checking"));
+        news(&mut call, 3_200, GLASS, Some("9,000 riyals"), &amount(9_000, "clear"));
+        let (words, right) = ("The glass costs 9,000 riyals.", "الزجاج يكلف 9,000 ريال.");
+        let last = |call: &Call| asked(call).last().map(|job| (job.text.clone(), job.again));
+        assert_eq!((last(&call), &now(&call)["shown"]["text"]), (Some((words.to_string(), false)), &json!(GLASS)), "the words wait for their translation");
+        let answer = |call: &mut Call, at: u64| call.put(at, "translation", json!({"line_id": "them-1", "made_from": words, "text": right}));
+
+        answer(&mut call, 3_900);
+        let line = now(&call);
+        assert_eq!((&line["shown"]["text"], &line["translation"]["text"]), (&json!(words), &json!(right)), "never the old number beside the new one");
+        assert_eq!((&line["translation"]["state"], last(&call)), (&json!("moving"), Some((words.to_string(), true))), "somebody else is asked at once");
+
+        answer(&mut call, 4_600);
+        let line = now(&call);
+        assert_eq!((&line["translation"]["text"], &line["translation"]["state"], line["translation"].get("doubt")), (&json!(right), &json!("settled"), None));
     }
 
     #[test]

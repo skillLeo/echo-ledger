@@ -71,6 +71,21 @@ final class Words
     /** @var array<string, int|float> ڈیر, دیر: "one and a half" written like an ordinary word, only before a hundred or a thousand */
     public readonly array $beforeScale;
 
+    /** @var array<string, int|float> ساتھ is "with", and right before a lakh or a thousand سات, seven: nobody says "with lakh" */
+    public readonly array $withBeforeScale;
+
+    /** @var array<string, true> not behind these: کے ساتھ لاکھ روپے is "with it a lakh rupees" */
+    public readonly array $withNotBehind;
+
+    /** @var array<string, true> سارے is ساڑھے as it sounds, and "all": before 6,000 in digits it is "all" */
+    public readonly array $partOrAll;
+
+    /** @var array<string, true> only behind a number or before money: "the LAC unit" is the AC unit */
+    public readonly array $scaleBehind;
+
+    /** @var array<string, true> الفان is "the van" too: two thousand only with its hamza or before money */
+    public readonly array $dualOrThing;
+
     /** @var array<string, int|float> عرب is "Arab", and a billion between a number and money */
     public readonly array $scaleBeforeMoney;
 
@@ -165,6 +180,11 @@ final class Words
         $this->prefixPart = $map('prefix_part');
         $this->prefixAlone = $map('prefix_alone');
         $this->beforeScale = $map('before_scale');
+        $this->withBeforeScale = $map('with_before_scale');
+        $this->withNotBehind = $set('with_not_behind');
+        $this->partOrAll = $set('part_or_all');
+        $this->scaleBehind = $set('scale_behind');
+        $this->dualOrThing = $set('dual_or_thing');
         $this->scaleBeforeMoney = $map('scale_before_money');
         $this->scaleAfter = $map('scale_after');
         $this->scalePlural = $set('scale_plural');

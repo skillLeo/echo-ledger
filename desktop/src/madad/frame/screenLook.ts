@@ -2,6 +2,7 @@
 // window that is looked at, the picture and every refusal; nothing here starts a look but `look`, which is a press. This file is what the
 // page knows of it: how it stands, why it cannot look now in the window's own words, and the answer to the look that was asked for here.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { assistantName } from "../../lib/assistantName";
 import { api, errorMessage, listenTo, type UiFlagsAnswer } from "../../lib/ipc";
 import type { WordKey } from "../words";
 
@@ -41,16 +42,14 @@ const read = (raw: unknown): HelpState => (raw && typeof raw === "object" && !Ar
 
 /** Every sentence the core can say about it (a test reads them from its source). Null: it is about what this window does not have, or the
  *  page says it already in its own place. */
-export const NOTICES: Readonly<Record<string, WordKey | null>> = {
+const SENTENCES: Readonly<Record<string, WordKey | null>> = {
   "Screen help isn't available yet.": "look.unavailable",
-  "Live Assist isn't running.": "look.noAssistant",
   "Call Assistant isn't running.": "look.noAssistant",
   "Pick a window first.": null,
   "Still looking at the last one.": "look.busy",
   "This screen seems to show a password or key. Send it anyway?": null,
   "Couldn't check this screen for passwords or keys. Send it anyway?": null,
   "Help me now keys are taken. Pick others in Settings.": null,
-  "Live Assist is reconnecting. Try again in a moment.": "look.connecting",
   "Call Assistant is reconnecting. Try again in a moment.": "look.connecting",
   "That window closed. Pick it again.": "look.gone",
   "Couldn't capture that window. Try again.": "look.noPicture",
@@ -69,6 +68,8 @@ export const NOTICES: Readonly<Record<string, WordKey | null>> = {
   "That app is kept out of screens, so screen help can't look at it.": "look.keptOut",
   "Screen help can't use that window. Pick another one.": "look.otherWindow",
 };
+/** The same, and each under the name the core says while `ca_names` is off: it is only looked up by it, never shown. */
+export const NOTICES: Readonly<Record<string, WordKey | null>> = Object.fromEntries(Object.entries(SENTENCES).flatMap(([s, key]) => [[s, key], [assistantName(s, false), key]]));
 
 /** The server's reasons (services/assist-relay/PROTOCOL.md, "Screen help"). */
 export const CODES: Readonly<Record<string, WordKey>> = {
