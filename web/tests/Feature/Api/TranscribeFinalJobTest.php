@@ -173,7 +173,7 @@ describe('AssemblyAI submission', function () {
         $client = Client::factory()->create(['user_id' => $this->device->user_id]);
         $terms = ['Acme Holdings', 'acme holdings', '  Farah   Khan ', 'X<b>Y', str_repeat('x', 60), 'one two three four five six seven'];
         foreach (range(1, 120) as $i) {
-            $terms[] = "Term {$i}";
+            $terms[] = 'Term '.chr(97 + intdiv($i, 26)).chr(97 + $i % 26);
         }
         foreach ($terms as $term) {
             ClientKeyterm::query()->firstOrCreate(['client_id' => $client->id, 'term' => mb_substr($term, 0, 100)]);
