@@ -4,7 +4,8 @@ Version 1.0. What the server knows about one person or project, prepared before 
 The server makes it, the checks in the relay read it. It never goes to an app, a window or a page: they get cards, sentences and the deal
 ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)).
 
-This page also holds the question to the model that takes the first look at a line, and what "the same value" means, because both stand on the pack.
+This page also holds the question to the model that takes the first look at a line, and what "the same value" means, because both stand on the pack. What the checks do with it:
+[MADAD_CHECKS.md](MADAD_CHECKS.md).
 
 ## 1. Rules
 
@@ -112,7 +113,7 @@ facts (`f1`, `f2`, as in the call record). Never anything of `private`, never th
 | `facts[].is` | what the number is for this topic: `total` (its whole value), `part` (a deposit, an instalment, what is sent today), `change` (so much less or more), `tax`, `unit` (the price of one piece), `other`. Only `total` is ever compared |
 | `facts[].covers` | the topics this one number pays for, when the line says so ("for everything"); otherwise empty |
 | `includes` | topics that the line puts inside the price or gives for free ("and the app is included, right?") |
-| `new_topics` | `[{"key": "n1", "kind": "price", "names": {"en": "Logo"}}]`, at most 2, named only in the language that was spoken |
+| `new_topics` | `[{"key": "n1", "kind": "price", "names": {"en": "Logo"}}]`, at most 2, named only in the language that was spoken. On a card this name stands for all three languages |
 | `asks_me` | they wait for an answer from our user |
 | `answer_from` | `file`, `web`, `user`, `none` |
 
