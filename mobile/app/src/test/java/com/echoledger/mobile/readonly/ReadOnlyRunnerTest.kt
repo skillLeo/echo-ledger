@@ -165,7 +165,9 @@ class ReadOnlyRunnerTest {
             runner.does { choose(Running()) }
             runner.does { yes(1) }
             throws(step)
-            fails("$step", note, captions, State.OPENING_CAPTIONS, *closes, Step.Say(why), State.OFF) { callOpened(1, "c1", keepsNothing = true) }
+            fails("$step", note, captions, State.OPENING_CAPTIONS, *closes, Step.Say(why), State.OFF) {
+                callOpened(1, "c1", keepsNothing = true)
+            }
         }
 
         // It says that it is open and throws then: the start is over first, and the late sound closes.
