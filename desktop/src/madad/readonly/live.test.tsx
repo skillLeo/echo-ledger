@@ -15,6 +15,8 @@ const OFF: ReadOnlyFacts = { moment: "off", run: 0, says: null, asks: false, bac
 const NO_YES: CallYes = { step: null, given: null };
 const RECORD_ASKS: CallYes = { step: { kind: "recording", answers: [{ question: "record_and_translate", yes: false }], refused: false, stopped: false, why: null }, given: null };
 const w = (key: WordKey) => word(key, "en");
+/** What the assistant reads: nothing of a call that is read only. */
+const READS = word("L.reads", "en", { assistant: w("brand.assistant") });
 
 let core: ReadOnlyFacts;
 const DOES: Partial<Record<ReadOnlyDoes, (now: ReadOnlyFacts) => ReadOnlyFacts>> = {
@@ -175,6 +177,7 @@ describe("a call that is read only", () => {
     // No help, no checks, no other person and no line heard again: nobody is there to answer.
     expect(screen.queryByRole("textbox", { name: /^Write in/ })).toBeNull();
     expect(document.querySelectorAll(".mdg-again")).toHaveLength(0);
+    expect(text()).not.toContain(READS);
     expect([why("Captions"), why("Mark"), why("Languages"), why("Look at screen")]).toEqual([w("readOnly.captions"), w("readOnly.offHere"), w("readOnly.offHere"), w("readOnly.offHere")]);
     expect(callsOf("madad_languages").filter((a) => a?.call === "c_read")).toEqual([]);
     await press("Captions");

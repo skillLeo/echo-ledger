@@ -82,7 +82,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
         return (
         <FileOf lang={lang} assistant={assistant} state={call.state} runs={live.moment === "live" || live.moment === "paused"}>{(who) => (
         <AfterOf lang={lang} assistant={assistant} call={call} them={who.file?.called ?? calledName({ name: live.them, kind: null })} over={live.moment === "after"} privacy={forCards}>{(after, openRecording) => (
-        <SideOf lang={lang} digits={choices.digits} assistant={assistant} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} privacy={forCards}
+        <SideOf lang={lang} digits={choices.digits} assistant={assistant} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} keepsNothing={keepsNothing} privacy={forCards}
           send={send} ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
         <ToolsOf lang={lang} assistant={assistant} them={live.them} live={(live.moment === "live" || live.moment === "paused") && !keepsNothing} sides={call.state && { me: call.state.sides.me.lang, them: call.state.sides.them.lang }} privacy={forCards} other={side.proof?.id}>{(tools) => (
         <RecorderOf lang={lang} moment={live.moment} waits={waits} captionsOn={live.captionsOn} read={keepsNothing ? read : null}>{(recorder) => (
