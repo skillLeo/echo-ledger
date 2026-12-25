@@ -41,7 +41,7 @@
         .el-old .el-old-voice[disabled] { opacity: .6; cursor: default; }
         .el-old .el-old-said { display: block; width: 100%; font-size: .9375rem; line-height: 1.6; overflow-wrap: anywhere; text-align: start; }
         .el-old .el-old-said:lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); font-size: 1.0625rem; line-height: 1.8; }
-        .el-old .el-old-said:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); line-height: 2.2; }
+        .el-old .el-old-said:lang(ur) { font-family: "EL Nastaliq", var(--font-sans-stack); line-height: 2.2; }
         .el-old .el-old-me { font-size: .8125rem; font-weight: 600; color: var(--accent-text); }
         @media (max-width: 560px) {
             .el-old > section { padding: var(--space-4); }
