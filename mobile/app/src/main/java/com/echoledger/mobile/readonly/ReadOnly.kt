@@ -151,12 +151,10 @@ data class ReadOnly(
     }
 
     /** Everybody said yes, in the step of start [run]. */
-    fun yes(run: Long): Next =
-        if (this.run != run || state != State.WAITING_FOR_YES) {
-            Next(this)
-        } else {
-            Next(copy(state = State.OPENING_CALL), listOf(Step.OpenCall(run)))
-        }
+    fun yes(run: Long): Next {
+        if (this.run != run || state != State.WAITING_FOR_YES) return Next(this)
+        return Next(copy(state = State.OPENING_CALL), listOf(Step.OpenCall(run)))
+    }
 
     /**
      * The server opened [call]; [keepsNothing]: its answer says so (`keep: "nothing"`). A server that does not know it
