@@ -1045,7 +1045,7 @@
     },
     "before.reading": {
       "en": "{assistant} has read {read} of {of} calls",
-      "ar": "قرأ {assistant} {read} من {of} مكالمات",
+      "ar": "قرأ {assistant} من المكالمات: {read} من {of}",
       "ur": "{assistant} نے {of} میں سے {read} کالیں پڑھ لیں",
       "note": "New text, not in the design"
     },
@@ -1420,6 +1420,17 @@
       "ar": "ضغطتَ «وافق الجميع»",
       "ur": "آپ نے «سب نے ہاں کہا» دبایا",
       "note": "Draft for Hassam and the lawyer: the mark at 0:00 of a recording, at most 40 letters"
+    },
+    "web.seen": {
+      "en": "Seen if you share this screen",
+      "ar": "تظهر إذا شاركت هذه الشاشة",
+      "ur": "اسکرین شیئر کریں تو نظر آئے گا"
+    },
+    "web.seen.more": {
+      "en": "A web page cannot be hidden. When you share this screen or this window, others see it. The call window on your computer can be hidden.",
+      "ar": "لا يمكن إخفاء صفحة ويب. إذا شاركت هذه الشاشة أو هذه النافذة فسيراها الآخرون. أما نافذة المكالمة على جهازك فيمكن إخفاؤها.",
+      "ur": "ویب صفحہ چھپایا نہیں جا سکتا۔ یہ اسکرین یا یہ ونڈو شیئر کریں تو دوسرے اسے دیکھتے ہیں۔ کمپیوٹر کی کال ونڈو چھپائی جا سکتی ہے۔",
+      "note": "New text, not in the design"
     }
   }
 }

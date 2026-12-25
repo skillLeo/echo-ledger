@@ -23,7 +23,7 @@ import { menuProps } from "../../src/madad/frame/menuText";
 import { PRIVACY } from "../../src/madad/frame/privacy";
 import { word, type WindowLang } from "../../src/madad/words";
 import * as sample from "./madadPagesData";
-import { storyLines, type Story } from "./madadStory";
+import { readStory, type Saved } from "./madadStory";
 import "./madadFrame.css";
 
 const params = new URLSearchParams(location.search);
@@ -46,8 +46,9 @@ const MINE = {
   en: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ar: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ur: { lang: "ur", segments: [{ text: "پہلے پچاس فیصد ٹھیک ہے۔" }] },
 } satisfies Record<WindowLang, PaintedLine["big"]>;
 
-const story = params.has("story") ? (window as unknown as { __story: Story }).__story : null;
-const told = story && storyLines(story, lang);
+const story = params.has("story") ? readStory((window as unknown as { __story: Saved }).__story) : null;
+/** The other side as the call names it. */
+const other = story?.state.sides.them.name ?? FILE[lang].them;
 
 const theirs: PaintedLine = { side: "them", uiLang: lang, small: { lang: "en", segments: [{ text: "I can pay 50% first, the rest on delivery." }] }, big: FILE[lang].line };
 const mine: PaintedLine = { side: "me", uiLang: lang, big: MINE[lang], small: { lang: "en", segments: [{ text: "Fifty percent first is fine." }] } };
@@ -68,10 +69,12 @@ function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; 
   const two = choices.layout === "split" && width >= 560;
   const sideHead = (side: "me" | "them") => side === "me"
     ? <SideHead lang={lang} side="me" name={story?.me ?? sample.before(lang, "ready").me.initial} speaks={story?.state.sides.me.lang ?? MINE[lang].lang} talking={false} />
-    : <SideHead lang={lang} side="them" name={story?.state.sides.them.name ?? FILE[lang].them} speaks={story?.state.sides.them.lang ?? "en"} talking={talks} />;
+    : <SideHead lang={lang} side="them" name={other} speaks={story?.state.sides.them.lang ?? "en"} talking={talks} />;
   const lines = (side: "me" | "them") => {
-    const all = told ?? [mine, theirs];
-    const here = all.filter((l) => (two || !told ? l.side === side : true));
+    const { original, translation, digits } = choices;
+    const here = story
+      ? story.lines(two ? side : "all", { uiLang: lang, hearsName: other, smallFirst: !two, localDigits: digits === "local", rows: original && translation ? "both" : translation ? "yours" : "spoken" })
+      : [mine, theirs].filter((l) => l.side === side);
     return <div className="plain-lines"><div className={`mdw-lines${side === "me" ? " mdw-lines--me" : ""}`}>{here.map((line, n) => <CaptionLine key={n} line={line} />)}</div></div>;
   };
   const size = choices.letters === null ? undefined : { "--mdw-size": `${choices.letters}px` } as React.CSSProperties;
@@ -104,7 +107,7 @@ function WindowBoard() {
     ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} />
     : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={() => {}} onWhatsApp={() => {}} onCopy={() => {}} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
   return (
-    <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={story ? { name: story.state.sides.them.name } : moment === "before" && params.get("file") === "none" ? null : FILE[lang]} them={story?.state.sides.them.name ?? FILE[lang].them}
+    <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={story ? { name: other } : moment === "before" && params.get("file") === "none" ? null : FILE[lang]} them={other}
       app={story?.state.app ?? "Google Meet"} privacy={pick("privacy", KINDS)} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => {}} captionsOn talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
       picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}

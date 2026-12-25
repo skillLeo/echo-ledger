@@ -1,4 +1,4 @@
-// Pictures and measures of the call window's frame (MC-03) and its Adjust panel, sizes and drag line (MC-07): scripts/screens/madadFrame.html in the Mac engine (WebKit) and
+// Pictures and measures of the call window's frame and its Adjust panel, sizes and drag line: scripts/screens/madadFrame.html in the Mac engine (WebKit) and
 // the Windows engine (Chromium, as WebView2). For every picture: page errors, sideways or page scrolling, buttons that
 // leave their bar or lie on each other, words cut off, and the height the captions keep. "moves" compares the places of
 // everything with the strip and the panel empty and full: it must be 0. With --axe, axe-core runs on each window too.
@@ -25,20 +25,11 @@ const jobs = Number(arg("jobs", "4")[0]);
 const [storyFile] = arg("story", "");
 await mkdir(out, { recursive: true });
 
-/** The newest record of each line at a moment of a saved call, in the order they were said. */
+/** Every message of a saved call up to a moment, for the window's own store. */
 async function readStory(file, at) {
-  const lines = new Map();
-  let state = null;
-  for (const text of (await readFile(file, "utf8")).split("\n").filter(Boolean)) {
-    const { type, at_ms, data } = JSON.parse(text);
-    if (type === undefined || at_ms > at) continue;
-    if (type === "call.state") state = data;
-    else if (type === "line.gone") lines.delete(data.line_id);
-    else if (data.line) lines.set(data.line.id, data.line);
-  }
-  const all = [...lines.values()].sort((a, b) => a.start_ms - b.start_ms);
-  const me = all.filter((l) => l.side === "them").flatMap((l) => l.facts).find((f) => f.kind === "name")?.value ?? "";
-  return { at_ms: at, state, me, lines: all };
+  const events = (await readFile(file, "utf8")).split("\n").filter(Boolean).map((text) => JSON.parse(text)).filter(({ type, at_ms }) => type !== undefined && at_ms <= at);
+  const me = events.filter(({ data }) => data.line?.side === "them").flatMap(({ data }) => data.line.facts).find((f) => f.kind === "name")?.value ?? "";
+  return { at_ms: at, me, events };
 }
 const story = storyFile ? await readStory(storyFile, Number(arg("at", "0")[0])) : null;
 

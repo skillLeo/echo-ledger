@@ -6,6 +6,8 @@ import { AdjustPanel, useCallTheme, useChoices } from "../adjust";
 import type { WindowLang } from "../words";
 import { FrameView, type FrameAction } from "./FrameView";
 import { SmallBarView } from "./SmallBarView";
+import { useCallCore } from "./useCallCore";
+import { useCallZoom } from "./useCallZoom";
 
 export interface CallFrameProps {
   /** The X closes the window, never the recording: during a call the small bar stays. */
@@ -19,6 +21,9 @@ export interface SmallBarProps {
   onOpen: () => void;
 }
 
+/** What is connected so far. Everything else is grey and says so. */
+const WORKS: readonly FrameAction[] = ["adjust", "small_bar", "bigger", "whole_window", "close"];
+
 /** A Mac has the system's own three buttons above the page. */
 const drawsButtons = () => document.documentElement.dataset.platform !== "macos";
 
@@ -26,14 +31,19 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const lang: WindowLang = useLanguage();
   const [choices, change] = useChoices();
   useCallTheme(choices.theme);
+  useCallZoom();
+  const core = useCallCore();
+  const { facts } = core;
   const act = (action: FrameAction) => {
     if (action === "close" || action === "small_bar") onClose();
     if (action === "bigger") onEnlarge();
+    if (action === "whole_window") core.bigWindow();
   };
   return (
-    <FrameView lang={lang} moment="before" time={{ ms: 0, running: false }} assistant="EchoLedger" file={null} them="" privacy="not_checked" layout={choices.layout} onLayout={(layout) => change({ layout })}
-      onAction={act} captionsOn={false} ownButtons={drawsButtons()} panel={() => null} panelShown={choices.panel}
-      adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={lang} choices={choices} onChange={change} hidden={null} onTop={null} onSideView={null} />}>
+    <FrameView lang={lang} moment="before" time={{ ms: 0, running: false }} assistant="EchoLedger" file={null} them="" privacy={facts?.line ?? "not_checked"} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
+      onAction={act} works={WORKS} captionsOn={false} ownButtons={drawsButtons()} panel={() => null} panelShown={choices.panel}
+      adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
+        hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} />}>
       {null}
     </FrameView>
   );
@@ -41,6 +51,9 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
 
 export function SmallBar({ news, onOpen }: SmallBarProps) {
   const lang: WindowLang = useLanguage();
+  const { facts } = useCallCore();
+  const [{ theme }] = useChoices();
+  useCallTheme(theme);
   // Paused goes first: "Recording continues" would not be true.
-  return <SmallBarView lang={lang} state={news.paused ? "paused" : news.why === "failed" ? "crashed" : "recording"} privacy="not_checked" onOpen={onOpen} />;
+  return <SmallBarView lang={lang} state={news.paused ? "paused" : news.why === "failed" ? "crashed" : "recording"} privacy={facts?.line ?? "not_checked"} onOpen={onOpen} />;
 }

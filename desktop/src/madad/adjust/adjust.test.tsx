@@ -87,6 +87,15 @@ describe("Adjust", () => {
     expect(screen.queryByText(word("adjust.notYet", "en"))).toBeNull();
   });
 
+  it("leaves out what a window never has, and gives the reason only for a row that is there", () => {
+    draw({ hidden: undefined, onTop: undefined, onSideView: undefined });
+    expect(screen.getAllByRole("radiogroup").map((g) => g.getAttribute("aria-label"))).toEqual(["Layout", "Theme", "Numbers", "Side panel"]);
+    expect(screen.queryByRole("button", { name: /Side view/ })).toBeNull();
+    expect(screen.queryByText(word("adjust.notYet", "en"))).toBeNull();
+    draw({ hidden: undefined, onTop: null, onSideView: undefined });
+    expect(group("Keep on top").getAttribute("aria-describedby")).toBe(screen.getByText(word("adjust.notYet", "en")).id);
+  });
+
   it("has nothing about the big window's layout in the side view", () => {
     draw({ side: true });
     expect(screen.getAllByRole("radiogroup").map((g) => g.getAttribute("aria-label"))).toEqual(["Theme", "Numbers", "In screen sharing", "Keep on top"]);

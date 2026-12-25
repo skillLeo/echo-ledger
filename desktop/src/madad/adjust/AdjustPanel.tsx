@@ -22,10 +22,11 @@ export interface AdjustPanelProps {
   captionLang: string;
   choices: CallChoices;
   onChange: ChangeChoices;
-  /** Hidden in screen sharing. Null while the core cannot do it; so are the next two. */
-  hidden: CoreChoice | null;
-  onTop: CoreChoice | null;
-  onSideView: (() => void) | null;
+  /** Hidden in screen sharing. Null: the core cannot do it now, so it is grey with the reason. Left out: this window never has
+   *  it, so its row is not there. The same goes for the next two. */
+  hidden?: CoreChoice | null;
+  onTop?: CoreChoice | null;
+  onSideView?: (() => void) | null;
   /** In the side view itself, which is always one column: the choices about the big window's layout are not there. */
   side: boolean;
   /** Given when the panel covers the page. */
@@ -41,6 +42,7 @@ export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTo
   const why = useId();
   const w = (key: WordKey) => word(key, lang);
   const letters = choices.letters ?? normalLetters(captionLang);
+  const missing = hidden === null || onTop === null || (!side && onSideView === null);
   /** Two answers; the first one means yes. */
   const yesNo = (name: WordKey, yes: WordKey, no: WordKey, now: CoreChoice | null) => (
     <Row name={w(name)}>
@@ -57,7 +59,7 @@ export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTo
         <>
           <Pick label={w("L.layout")} look="tiles" value={choices.layout} onPick={(layout) => onChange({ layout })}
             options={LAYOUTS.map(([value, name]) => ({ value, label: w(name), icon: <FrameIcon name={value} turns /> }))} />
-          <button type="button" className="mda-side" aria-disabled={onSideView ? undefined : true} aria-describedby={onSideView ? undefined : why} onClick={() => onSideView?.()}><FrameIcon name="side" turns /><span>{w("side.open")}</span></button>
+          {onSideView !== undefined && <button type="button" className="mda-side" aria-disabled={onSideView ? undefined : true} aria-describedby={onSideView ? undefined : why} onClick={() => onSideView?.()}><FrameIcon name="side" turns /><span>{w("side.open")}</span></button>}
         </>
       )}
       <label className="mda-size">
@@ -73,10 +75,10 @@ export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTo
       <Row name={w("adjust.numbers")}>
         <Pick label={w("adjust.numbers")} value={choices.digits} onPick={(digits) => onChange({ digits })} options={[{ value: "latin", label: "123" }, { value: "local", label: captionLang === "ur" ? "۱۲۳" : "١٢٣" }]} />
       </Row>
-      {yesNo("adjust.inScreenSharing", "value.hidden", "value.shown", hidden)}
+      {hidden !== undefined && yesNo("adjust.inScreenSharing", "value.hidden", "value.shown", hidden)}
       {!side && yesNo("adjust.sidePanel", "value.shown", "value.hidden", { on: choices.panel, set: (panel) => onChange({ panel }) })}
-      {yesNo("adjust.keepOnTop", "value.on", "value.off", onTop)}
-      {!(hidden && onTop && (side || onSideView)) && <p id={why} className="mda-why">{w("adjust.notYet")}</p>}
+      {onTop !== undefined && yesNo("adjust.keepOnTop", "value.on", "value.off", onTop)}
+      {missing && <p id={why} className="mda-why">{w("adjust.notYet")}</p>}
     </div>
   );
 }

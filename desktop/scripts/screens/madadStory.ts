@@ -1,45 +1,37 @@
-// A saved pretend call (docs/MADAD_CONTRACT.md) at one moment, as the caption lines paint it: for pictures only. The picture script gives
-// it the newest record of each line; nothing here adds a word of its own.
-import type { Look, PaintedLine, Row, Segment } from "../../src/madad/CaptionLine";
-import type { WindowLang } from "../../src/madad/words";
+// A saved pretend call (docs/MADAD_CONTRACT.md) at one moment, for pictures only: its messages go through the window's own store and its lines
+// through the window's own painting. Nothing here adds a word.
+import type { PaintedLine } from "../../src/madad/CaptionLine";
+import type { CallEvent, CallState } from "../../src/madad/store/events";
+import { createLineStore, type ListName } from "../../src/madad/store/lineStore";
+import { paintLine, type LineView } from "../../src/madad/store/paintLine";
 
-type Place = [number, number];
-interface Fact { state: string; in_shown?: Place; in_translation?: Place; question?: { lang: string; text: string } }
-interface SavedLine { id: string; side: "me" | "them"; state: string; start_ms: number; lang: string; shown: { text: string }; translation?: { lang: string; text: string; state: string }; facts: Fact[] }
-export interface Story {
+export interface Saved {
   at_ms: number;
-  state: { app: string; level: string; sides: { me: { lang: string }; them: { lang: string; name: string } } };
   /** The user's name as the other side says it in the call. */
   me: string;
-  lines: SavedLine[];
+  /** Every message up to that moment. */
+  events: CallEvent[];
+}
+export interface Story extends Omit<Saved, "events"> {
+  state: CallState;
+  lines: (list: ListName, view: Omit<LineView, "call" | "old">) => PaintedLine[];
 }
 
-/** What a fact in doubt looks like; a settled one is plain text. */
-const LOOKS: Record<string, Look | undefined> = { checking: "checking", ask: "ask", unsure: "unsure", not_checked: "not_checked" };
-
-function row(lang: string, text: string, facts: Fact[], where: "in_shown" | "in_translation"): Row {
-  const marks = facts.flatMap((f) => (f[where] && LOOKS[f.state] ? [{ at: f[where], look: LOOKS[f.state] }] : [])).sort((a, b) => a.at[0] - b.at[0]);
-  const segments: Segment[] = [];
-  let done = 0;
-  for (const { at: [from, to], look } of marks) {
-    if (from > done) segments.push({ text: text.slice(done, from) });
-    segments.push({ text: text.slice(from, to), look });
-    done = to;
-  }
-  if (done < text.length) segments.push({ text: text.slice(done) });
-  return { lang, segments };
-}
-
-export function storyLines(story: Story, lang: WindowLang): PaintedLine[] {
-  const newest = new Map(story.lines.map((l) => [l.side, l.id]));
-  return story.lines.map((l) => {
-    const said = row(l.lang, l.shown.text, l.facts, "in_shown");
-    const other = l.translation ? row(l.translation.lang, l.translation.text, l.facts, "in_translation") : undefined;
-    const asked = l.facts.find((f) => f.state === "ask" && f.question)?.question;
-    const old = newest.get(l.side) !== l.id;
-    return {
-      side: l.side, old, uiLang: lang, big: l.side === "me" ? said : (other ?? said), small: l.side === "me" ? other : said, hearsName: l.side === "me" ? story.state.sides.them.name : undefined,
-      note: asked ? { kind: "ask", question: asked.text } : l.facts.some((f) => f.state === "checking") ? { kind: "listening" } : undefined,
-    };
-  });
+export function readStory({ events, ...given }: Saved): Story {
+  // One paint, at the moment itself: what was seen only for a moment before it is over.
+  let paint = (_now: number) => {};
+  const store = createLineStore({ clock: { now: () => given.at_ms, later: () => {}, frame: (run) => { paint = run; } } });
+  for (const event of events) store.push(event);
+  paint(given.at_ms);
+  const { state } = store.call();
+  if (!state || store.skipped()) throw new Error(`the saved call cannot be read: ${store.skipped()} messages skipped`);
+  return {
+    ...given, state,
+    lines: (list, view) => {
+      const ids = store.lists[list].ids();
+      // The newest line of each side is big; the ones above it are not.
+      const newest = new Set((["me", "them"] as const).map((side) => store.lists[side].ids().slice(-1)[0]));
+      return ids.map((id) => paintLine(store.line(id)!, { ...view, call: state, old: !newest.has(id) }));
+    },
+  };
 }
