@@ -1,0 +1,7 @@
+com.echoledger.mobile.madad.*
+com.echoledger.mobile.captions.*
+com.echoledger.mobile.recording.CaptureEarTest
+com.echoledger.mobile.recording.RecordingServiceTest
+com.echoledger.mobile.recording.ConnectGateTest
+com.echoledger.mobile.overlay.PickInWindowTest
+com.echoledger.mobile.readonly.*
