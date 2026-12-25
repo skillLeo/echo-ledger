@@ -621,6 +621,17 @@ mod echoes {
     }
 
     #[test]
+    fn a_call_that_keeps_nothing_has_only_the_lines_an_echo_can_still_be_of() {
+        let mut buf = CaptionBuffer::default();
+        buf.push_heard("call", turn(10_000, Channel::System, "Can you send me the report before Friday?", 1_000, 3_000), |_| CLIENT_LOUDER);
+        buf.push_heard("call", turn(40_000, Channel::System, "And the invoice as well please by Monday.", 30_000, 32_000), |_| CLIENT_LOUDER);
+        buf.forget_before(40_500 - CaptionBuffer::ECHO_MS);
+        assert_eq!(texts(&buf, "call"), [("Client".to_string(), "And the invoice as well please by Monday.".to_string())]);
+        let echo = turn(40_600, Channel::Mic, "and the invoice as well please by Monday", 30_100, 32_100);
+        assert!(matches!(buf.push_heard("call", echo, |_| CLIENT_LOUDER), Heard::Echo { .. }), "still found out");
+    }
+
+    #[test]
     fn your_sentence_played_back_by_the_other_side_is_kept_once_as_me() {
         let mut buf = CaptionBuffer::default();
         buf.push_heard("call", turn(30_000, Channel::Mic, "I'll send the invoice tomorrow morning.", 5_000, 7_000), |_| MIC_LOUDER);

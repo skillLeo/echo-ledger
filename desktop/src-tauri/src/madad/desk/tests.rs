@@ -293,17 +293,11 @@ impl Rig {
     }
 
     fn record(&mut self, at: u64, recording: &str) {
+        self.begin(at, recorded(recording));
+    }
+
+    fn begin(&mut self, at: u64, recorded: Recorded) {
         self.until(at);
-        let recorded = Recorded {
-            recording: recording.into(),
-            paused: false,
-            elapsed_ms: 0,
-            captions: Captions::On,
-            app: Some("Zoom".into()),
-            reads: "ar".into(),
-            speaks: Some("en".into()),
-            with: None,
-        };
         {
             let mut app = lock(&self.app);
             (app.recording, app.since) = (Some(recorded), at);
@@ -361,6 +355,20 @@ impl Rig {
         }
         let end = start + words.len() as u64 * 200;
         self.hear(end + 50, "r1", ended(start, end, text));
+    }
+}
+
+fn recorded(recording: &str) -> Recorded {
+    Recorded {
+        recording: recording.into(),
+        paused: false,
+        elapsed_ms: 0,
+        captions: Captions::On,
+        app: Some("Zoom".into()),
+        reads: "ar".into(),
+        speaks: Some("en".into()),
+        with: None,
+        keeps_nothing: false,
     }
 }
 
@@ -606,6 +614,50 @@ fn a_new_recording_ends_the_call_before_it() {
         ),
     );
     assert_eq!(window.calls(), calls);
+}
+
+#[test]
+fn a_call_that_keeps_nothing_goes_to_no_relay_and_is_nowhere_once_it_is_over() {
+    let mut rig = Rig::new();
+    let window = rig.follow(0, "call", None);
+    let name = "read-only:1";
+    rig.begin(
+        100,
+        Recorded {
+            keeps_nothing: true,
+            ..recorded(name)
+        },
+    );
+    assert_eq!(window.kinds(0), ["live"]);
+    assert_eq!(window.state()["checks"], "off", "nobody checks it");
+    rig.hear(1_300, name, so_far(1_100, &["Good"]));
+    rig.hear(1_900, name, ended(1_100, 1_500, "Good morning"));
+    rig.until(8_000);
+    assert_eq!(window.lines()[0].1["heard"], "Good morning");
+    assert_eq!(window.state()["checks"], "off");
+    assert!(
+        lock(&rig.far).calls.is_empty() && lock(&rig.far).got.is_empty(),
+        "not one word leaves this computer"
+    );
+
+    let before = window.count();
+    rig.end(9_000);
+    let kinds = window.kinds(before);
+    assert_eq!(kinds.last().map(String::as_str), Some("ended"), "{kinds:?}");
+    assert!(!kinds.contains(&"after".to_string()), "{kinds:?}");
+    // What still comes of it is nobody's, and who comes later finds nothing.
+    let over = window.count();
+    rig.hear(9_100, name, so_far(8_900, &["late"]));
+    let late = rig.follow(9_200, "late", None);
+    rig.until(60_000);
+    assert_eq!((window.count(), late.count()), (over, 0));
+
+    // The next call is recorded: as every recording, with its relay and its time after the call.
+    rig.record(70_000, "r1");
+    assert_eq!(window.state()["checks"], "on");
+    assert_eq!(lock(&rig.far).calls.len(), 1);
+    rig.end(75_000);
+    assert_eq!(window.state()["state"], "after");
 }
 
 #[test]
@@ -1161,6 +1213,7 @@ fn ten_times_as_many_words_as_two_people_can_say_all_arrive_in_order() {
         reads: "en".into(),
         speaks: None,
         with: None,
+        keeps_nothing: false,
     };
     lock(&app).recording = Some(recorded.clone());
     door.put(Order::Recorded(Some(recorded), real_time(base)));
@@ -1226,6 +1279,7 @@ fn a_worker_that_is_held_up_holds_up_nobody() {
         reads: "en".into(),
         speaks: None,
         with: None,
+        keeps_nothing: false,
     };
     lock(&app).recording = Some(recorded.clone());
     door.put(Order::Recorded(Some(recorded), real_time(base)));

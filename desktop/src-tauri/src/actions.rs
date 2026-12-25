@@ -328,6 +328,10 @@ pub async fn start_call_recording(app: &AppHandle, source_app: &str, auto: bool)
 
 /// Starts a two-channel recording from a clean slate; `captions` decides whether live captions open with it.
 pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: bool, captions: bool) -> AppResult<()> {
+    // A call that is read only is not recorded: the call window asks whether it is to be (`read_only`).
+    if !crate::read_only::app::may_record(app) {
+        return Ok(());
+    }
     let state = app.state::<crate::AppState>();
     // One recording at a time: a call during a voice note saves the note and carries on in its pill.
     let switch = match crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode)) {
@@ -375,6 +379,8 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     // A practice hears on the microphone alone (V23-08): a recording's start ends it. After the capture has started,
     // so a practice starting meanwhile either finds the recording (and refuses) or is ended here.
     crate::assist::live::end_practice(app);
+    // The same for "Read only": a call is never both.
+    crate::read_only::app::end(app);
     bind_recording(&state, &info.client_ref);
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
@@ -595,6 +601,10 @@ async fn toggle_note(app: &AppHandle, mode: RecordingMode) -> AppResult<()> {
 /// Starts a recording of one side, as `source_app`: a voice note (the microphone, or the sound playing here), or Record
 /// now's recording in the room (the microphone, `call_guard::IN_PERSON_SOURCE`).
 fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &str) -> AppResult<()> {
+    // Nor while a call is read only (`start_call_recording_with`).
+    if !crate::read_only::app::may_record(app) {
+        return Ok(());
+    }
     let state = app.state::<crate::AppState>();
     if !state.is_paired() {
         return Err(AppError::NotPaired);
@@ -612,8 +622,9 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     let missing = checked_permissions(&state, mode)?;
     clear_captions(app);
     let info = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state))?;
-    // A recording's start ends a practice (as a call's does).
+    // A recording's start ends a practice and a call that is read only (as a call's does).
     crate::assist::live::end_practice(app);
+    crate::read_only::app::end(app);
     bind_recording(&state, &info.client_ref);
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
@@ -670,8 +681,9 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
         // No message pops up (REC-03): the pill says Recording, the window's status line Recording · in person.
         RecordNow::InPerson => start_microphone_or_sound(app, RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE)?,
     }
-    // REC-03: only a call's start pops up; otherwise the pill, and the window's live status line, say it records.
-    if let Some(notice) = notice {
+    // REC-03: only a call's start pops up; otherwise the pill, and the window's live status line, say it records. Nothing
+    // does when the call is read only and the call window asks first (`read_only`).
+    if let Some(notice) = notice.filter(|_| state.capture.is_recording()) {
         toast_to(app, notice, Target::Page("record"));
     }
     Ok(())
@@ -685,6 +697,8 @@ pub async fn start_backup(app: &AppHandle, source: crate::detect::classify::Sour
         return;
     }
     match start_call_recording(app, source.as_str(), true).await {
+        // The call is read only: nothing started, and nothing says it did.
+        Ok(()) if !state.capture.is_recording() => {}
         Ok(()) => {
             toast_to(app, BACKUP_TITLE, Target::Page("record"));
             crate::notifications::send(app, crate::notifications::Category::CallCapture, BACKUP_TITLE, BACKUP_BODY);
@@ -993,6 +1007,7 @@ pub async fn save_before_quit(app: &AppHandle) {
     crate::app_life::quit_save()
         .run(|| async {
             let started = Instant::now();
+            crate::read_only::app::end(app);
             if app.state::<crate::AppState>().capture.is_recording() {
                 let _ = stop_recording_for_quit(app).await;
             }
@@ -2266,7 +2281,7 @@ fn recording_owner_locked(state: &crate::AppState, started: Option<&crate::owner
 
 /// Who the server sessions of a recording that started in sign-in `started` are deleted for, read under the queue lock
 /// the caller holds (`owner::delete_for`): with the token here only while it is the recording's account's.
-fn delete_for_locked(state: &crate::AppState, started: Option<&crate::owner::SignIn>) -> crate::owner::DeleteFor {
+pub(crate) fn delete_for_locked(state: &crate::AppState, started: Option<&crate::owner::SignIn>) -> crate::owner::DeleteFor {
     let ended_as = started.and_then(|s| state.ended_as(s.number));
     crate::owner::delete_for(started, &state.signed_in_locked(), ended_as.as_ref(), state.owner().as_ref())
 }
@@ -4273,6 +4288,41 @@ mod pill_tests {
         }
         // Its end leaves the recording that ended it alone (assist::live::at_end_of).
         assert!(include_str!("assist/live.rs").contains("let plan = at_end_of(&taken, running.as_deref());"));
+    }
+
+    #[test]
+    fn nothing_records_a_call_that_is_read_only_and_whatever_records_ends_one() {
+        // Before anything else of the start: a call that is read only is not recorded, whoever asks (`read_only`).
+        let code = code();
+        for name in ["pub async fn start_call_recording_with(", "fn start_microphone_or_sound("] {
+            let start = body(code, name);
+            let gate = start.find("if !crate::read_only::app::may_record(app) {\n        return Ok(());\n    }").unwrap_or_else(|| panic!("{name} asks"));
+            assert!(gate < start.find("let state = app.state::<crate::AppState>();").unwrap(), "{name}: first");
+            // One chosen at the same moment has either seen the capture or is ended here.
+            let capture = start.find("state.capture.start(").unwrap();
+            let ends = start.find("crate::read_only::app::end(app);").unwrap_or_else(|| panic!("{name} ends it"));
+            assert!(capture < ends && ends < start.find("bind_recording(").unwrap(), "{name}: once the capture runs");
+        }
+        assert_eq!(code.matches("state.capture.start(").count(), 2, "no other way to record");
+        // Nothing says "recording" when nothing records.
+        assert!(body(code, "pub async fn record_now(").contains("notice.filter(|_| state.capture.is_recording())"));
+        assert!(body(code, "pub async fn start_backup(").contains("Ok(()) if !state.capture.is_recording() => {}"));
+        assert!(include_str!("assist/live.rs").contains("if !state.capture.is_recording() && crate::read_only::app::is_on(app) {\n            return Err(start_stopped());"));
+        // It ends with the app, the sign-in, the switch and its window.
+        let quit = body(code, "pub async fn save_before_quit(");
+        assert!(quit.contains("crate::read_only::app::end(app);"));
+        let commands = include_str!("commands.rs");
+        let out = body(commands, "pub async fn unpair(");
+        assert!(out.find("crate::read_only::app::end(&app);").unwrap() < out.find("state.token_store.forget()").unwrap(), "with the token it was opened with");
+        let new = body(commands, "async fn adopt_registration(");
+        assert!(new.find("crate::read_only::app::end(app);").unwrap() < new.find("*state.token.lock().unwrap() = Some(registered.token);").unwrap());
+        assert!(include_str!("ui_flags.rs").contains("crate::read_only::app::follow_flag(app, flags.is_on(crate::read_only::app::FLAG));"));
+        assert!(include_str!("overlay/call/mod.rs").contains("            if !stands() {\n                crate::read_only::app::end(&app);"));
+        // What the last run left is known before anything can record, also from the Jump List.
+        let lib = include_str!("lib.rs");
+        let set_up = lib.find("read_only::app::set_up(&handle);").expect("set up");
+        assert!(set_up < lib.find("taskbar::run_jump_task(").unwrap() && set_up < lib.find("detect::spawn_auto_mode(").unwrap());
+        assert!(lib.contains("read_only::app::read_only,"), "the window's command");
     }
 
     #[test]

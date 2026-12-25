@@ -399,6 +399,8 @@ struct State {
     ended: VecDeque<Turn>,
     /// A timer sends the translations that are due.
     watched: bool,
+    /// The recording that was forgotten last ([`Ears::forget`]): its last words may still come.
+    over: Option<Arc<str>>,
 }
 
 /// The ears of this computer: every recording's lines, one reader.
@@ -444,6 +446,14 @@ impl Ears {
         let left: Vec<Turn> = state.open.drain().map(|(_, turn)| turn).filter(|turn| !turn.lines.is_empty()).collect();
         state.ended.extend(left);
         Recording { ears: self.clone(), start: state.starts, name: recording.into(), everybody, other_side: None }
+    }
+
+    /// Every word of `recording` goes now, and those that still come are nobody's ("Read only": the call is over).
+    pub fn forget(&self, recording: &str) {
+        let mut state = self.lock();
+        state.open.retain(|_, turn| *turn.recording != *recording);
+        state.ended.retain(|turn| *turn.recording != *recording);
+        state.over = Some(recording.into());
     }
 
     /// From here on the streams of a call translate what is said (`None`: they don't, as today). The streams that are
@@ -724,6 +734,11 @@ fn sureness(words: &[&HeardWord]) -> Option<f64> {
 }
 
 impl State {
+    /// The recording was forgotten: what still comes of it is nobody's.
+    fn is_over(&self, of: &Recording) -> bool {
+        self.over.as_ref() == Some(&of.name)
+    }
+
     fn tell(&mut self, recording: &Arc<str>, told: impl IntoIterator<Item = Input>) {
         for input in told {
             if let Some(reader) = &self.reader
@@ -775,6 +790,9 @@ impl State {
     /// More of the turn being spoken. One held back as an echo is told nothing of; one that was told of before goes.
     #[allow(clippy::too_many_arguments)]
     fn so_far(&mut self, of: &Recording, channel: Channel, part: Part, joins: bool, shown: Option<&PartialShow>, now: Instant) {
+        if self.is_over(of) {
+            return;
+        }
         match shown {
             Some(PartialShow::Nothing) => {}
             Some(PartialShow::Clear) => self.taken_back(channel, part.key, GoneReason::Echo),
@@ -797,6 +815,9 @@ impl State {
 
     /// A half a hand-over cut: its turn goes on in the next run.
     fn half(&mut self, of: &Recording, channel: Channel, part: Part, now: Instant) {
+        if self.is_over(of) {
+            return;
+        }
         self.hears(of, channel, part, false, now);
         if let Some(turn) = self.open.get_mut(&(of.start, channel)) {
             let half = turn.now.take();
@@ -831,6 +852,9 @@ impl State {
     /// The turn `words` is finished. An echo is taken back; the echo it takes the place of goes first. `echo`: few words,
     /// and the other side was the louder one.
     fn end(&mut self, of: &Recording, channel: Channel, words: &seam::Words, heard: &Heard, echo: bool, now: Instant) {
+        if self.is_over(of) {
+            return;
+        }
         let at = (of.start, channel);
         let is_open = self.open.get(&at).is_some_and(|turn| words.parts.iter().any(|part| turn.has(part.key)));
         let mut turn = if is_open { self.open.remove(&at) } else { None }.unwrap_or_else(|| Turn::new(of, channel, now));

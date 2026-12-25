@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::levels::LevelHistory;
 use super::platform::{self, CaptureBackend, Streams};
 use super::sleep::{SleepClock, SystemClock};
 use super::timeline::{frames_to_nanos, nanos_to_frames, place_packet};
@@ -49,6 +50,8 @@ pub struct Link {
     version: AtomicU64,
     /// Each side's level (RMS 0-1, as `f32` bits), index [`Channel::index`].
     levels: [AtomicU32; 2],
+    /// How loud each side was a moment ago: it tells on which side a sentence was said that both heard (`stt::echo`).
+    were: Mutex<LevelHistory>,
 }
 
 impl Link {
@@ -74,6 +77,15 @@ impl Link {
     /// How loud each side is now ([the microphone, the computer]), for a meter.
     pub fn levels(&self) -> [f32; 2] {
         [0, 1].map(|side: usize| f32::from_bits(self.levels[side].load(Ordering::Relaxed)))
+    }
+
+    /// How loud each side was from `from_ms` to `to_ms` (Unix time in ms); none where a side sent nothing.
+    pub fn levels_between(&self, from_ms: u64, to_ms: u64) -> [Option<f32>; 2] {
+        self.were().levels(from_ms, to_ms)
+    }
+
+    fn were(&self) -> MutexGuard<'_, LevelHistory> {
+        self.were.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn set_level(&self, side: usize, level: f32) {
@@ -165,7 +177,9 @@ impl BothSides {
         let place = place_packet(given, target, len, TOLERANCE);
         let sound = &chunk.samples[place.skip..place.skip + place.take];
         link.send(side, place.pad as u64, sound);
-        link.set_level(side, health::rms(sound));
+        let level = health::rms(sound);
+        link.set_level(side, level);
+        link.were().push(chunk.channel, crate::stt::now_ms(), level);
         self.given[side] = given + (place.pad + place.take) as u64;
         if self.given[side] >= self.front {
             self.front = self.given[side];

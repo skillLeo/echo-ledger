@@ -552,6 +552,8 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     let detect = &state.detect;
     *lock(&detect.looked) = Some(Instant::now());
     let recording = state.capture.is_recording();
+    // How long the rest of a call that was read only stays unrecorded: until no app has the microphone.
+    crate::read_only::app::calls_seen(app, trees.iter().any(|t| t.capture_active), now_ms);
     let rules = &settings.site_rules;
     // A viewer records nothing (v1.5): no automatic start and no "Record?" chip, as if auto-record were off.
     let can_record = state.viewer_refusal().is_none();

@@ -768,6 +768,8 @@ pub fn run() {
                 words::set(kept);
             }
             let handle = app.handle().clone();
+            // Before anything can record: what the last run knew of a call that was read only.
+            read_only::app::set_up(&handle);
             // The smoke test opens the windows and quits (smoke.rs): nothing below this runs in it.
             if smoke_test {
                 tray::create(&handle)?;
@@ -949,6 +951,7 @@ pub fn run() {
             commands::translate_toggle_lock,
             madad::madad_follow,
             madad::madad_command,
+            read_only::app::read_only,
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,

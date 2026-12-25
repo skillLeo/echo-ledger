@@ -15,8 +15,8 @@ pub trait Hands {
     /// [`super::left::keep_quiet`]; false when it could not be kept.
     fn keep_quiet(&self, on: bool) -> bool;
     fn step(&self, step: Step);
-    /// Where it stands now, for the window.
-    fn shows(&self, state: State);
+    /// Where it stands now, and in which start, for the window.
+    fn shows(&self, state: State, run: u64);
 }
 
 struct Now {
@@ -76,7 +76,7 @@ impl<H: Hands> Runner<H> {
         }
         let state = now.rules.state();
         if state != before {
-            self.hands.shows(state);
+            self.hands.shows(state, now.rules.run());
         }
         answer
     }
@@ -106,7 +106,7 @@ mod tests {
         fn step(&self, step: Step) {
             self.did.lock().unwrap().push(format!("{step:?}"));
         }
-        fn shows(&self, state: State) {
+        fn shows(&self, state: State, _: u64) {
             self.did.lock().unwrap().push(format!("shows {state:?}"));
         }
     }

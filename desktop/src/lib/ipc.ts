@@ -1,5 +1,6 @@
 // Typed wrappers around the Rust commands (src-tauri/src/commands.rs). Tokens never reach the webview.
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { ReadOnlySays } from "../madad/readonly/said";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while their feature runs and never shown in Settings; `help_now` and `look_at_screen` are chosen in Settings and held only during a call with screen help on; `small_window`, `medium_window` and `large_window` (RD-1) are held only while the captions or the card small by default are on the screen. */
@@ -2594,6 +2595,27 @@ export interface CallBarNews {
   why: "closed" | "failed";
 }
 
+/** "Read only, keep nothing" (read_only/shown.rs `Facts`). No word of the call and nothing about who it is with. */
+export interface ReadOnlyFacts {
+  /** off: not chosen, or over. before: chosen, and nobody was heard yet. */
+  moment: "off" | "before" | "live" | "paused";
+  /** The number of this start: "Everybody said yes" is said for one start alone. */
+  run: number;
+  says: ReadOnlySays | null;
+  /** Somebody pressed Record: "Record this call instead?" stands there until it is answered. */
+  asks: boolean;
+  /** The captions connect again. */
+  back: boolean;
+  /** Somebody said no; it can be asked again. */
+  refused: boolean;
+  /** When the person pressed that everybody said yes (Unix time in ms). */
+  yesAt: number | null;
+  elapsedMs: number;
+}
+
+/** read_only/app.rs `Does`. */
+export type ReadOnlyDoes = "look" | "choose" | "yes" | "no" | "ask_again" | "pause" | "go_on" | "end" | "keep_reading" | "stop_and_record";
+
 /** Events the core emits to the webviews and the payload each one carries (none = `null`). */
 export interface EventPayloads {
   /** The call window, the small bar: draw, or draw nothing (the window lets clicks through then). */
@@ -2603,6 +2625,8 @@ export interface EventPayloads {
   "call:ask": null;
   /** Something in CallFacts may have changed: read them again. */
   "call:changed": null;
+  /** Only to the call window: "Read only, keep nothing" stands otherwise now. */
+  "read-only:changed": ReadOnlyFacts;
   "app:status": AppStatus;
   /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
   "floating:size": FloatingSizeNews;
@@ -3503,6 +3527,8 @@ export const api = {
    */
   callWindow: (does: CallWindowDoes, zoom?: number) => invoke<void>("call_window", { does, zoom }),
   callFacts: () => invoke<CallFacts>("call_facts"),
+  /** "Read only, keep nothing": the call window's buttons for it, and how it stands after one. `run` goes with "yes". */
+  readOnly: (does: ReadOnlyDoes, run?: number) => invoke<ReadOnlyFacts>("read_only", { does, run }),
   /** The call window and its small bar in screen shares, or left out; the facts after it. */
   callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
   /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording. */

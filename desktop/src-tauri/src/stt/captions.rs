@@ -173,6 +173,8 @@ pub struct CaptionBuffer {
 
 impl CaptionBuffer {
     const MAX_TURNS: usize = 5_000;
+    /// How far back a line's echo is looked for.
+    pub const ECHO_MS: u64 = 30_000;
 
     /// A turn of no recording in particular.
     pub fn push(&mut self, turn: FinalTurn) {
@@ -204,7 +206,7 @@ impl CaptionBuffer {
     /// lines (`levels`, index [`Channel::index`]) points to one side, and that side's line covers the other's, only that
     /// side's stays. Anything else is kept.
     pub fn push_heard(&mut self, recording: &str, turn: FinalTurn, levels: impl Fn(&FinalTurn) -> [Option<f32>; 2]) -> Heard {
-        let horizon = turn.wall_ms.saturating_sub(30_000);
+        let horizon = turn.wall_ms.saturating_sub(Self::ECHO_MS);
         let found = self
             .turns
             .iter()
@@ -253,6 +255,12 @@ impl CaptionBuffer {
     /// The recording `recording`'s turns go (it was kept); another's stay.
     pub fn forget(&mut self, recording: &str) {
         self.turns.retain(|(r, _)| r != recording);
+    }
+
+    /// The turns heard before `wall_ms` go: for a call that keeps nothing, only those stay that a line of the other side can
+    /// still be the echo of.
+    pub fn forget_before(&mut self, wall_ms: u64) {
+        self.turns.retain(|(_, turn)| turn.wall_ms >= wall_ms);
     }
 
     /// A new recording starts: only the turns of `recordings` stay (voice notes calls took over, still being kept, read

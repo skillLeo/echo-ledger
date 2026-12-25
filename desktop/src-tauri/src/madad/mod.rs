@@ -37,7 +37,6 @@ use crate::stt::one_stream::{Feature, Shown};
 use desk::Desk;
 use door::{Door, Order, Reader, Told};
 use recorded::{Recorded, Time};
-use relay::Unreachable;
 
 /// The switch of the call window: its record is there exactly as long as the window can be.
 pub const FLAG: &str = "md_window";
@@ -68,7 +67,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     }
     let looks = app.clone();
     let desk = Desk::new(
-        Arc::new(|_| Box::new(Unreachable)),
+        relay::none(),
         Box::new(move || recorded_now(&looks)),
         wall,
     );
@@ -118,7 +117,7 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
         .zip(state.capture.moment())
         .filter(|(info, moment)| info.client_ref == moment.recording)
     else {
-        return Some(None);
+        return Some(read_now(app));
     };
     let with = crate::pending::running_caller_name(
         state
@@ -137,7 +136,41 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
         speaks: state.recording_language(&info.client_ref),
         with,
         recording: info.client_ref.into(),
+        keeps_nothing: false,
     }))
+}
+
+/// The call that is read only now (`read_only`), while nothing is recorded.
+fn read_now(app: &AppHandle) -> Option<Recorded> {
+    let read = crate::read_only::app::now(app)?;
+    Some(Recorded {
+        recording: read.name.into(),
+        paused: read.paused,
+        elapsed_ms: read.elapsed_ms,
+        captions: if read.captions {
+            Captions::On
+        } else {
+            Captions::Reconnecting
+        },
+        app: None,
+        reads: crate::words::language(),
+        speaks: app
+            .state::<crate::AppState>()
+            .settings()
+            .transcription_language,
+        with: None,
+        keeps_nothing: true,
+    })
+}
+
+/// Something about the call that is read only changed: no `recording:state` tells of it.
+pub fn look_again(app: &AppHandle) {
+    let Some(door) = runs().as_ref().map(|runs| runs.door.clone()) else {
+        return;
+    };
+    if let Some(recorded) = recorded_now(app) {
+        door.put(Order::Recorded(recorded, time()));
+    }
 }
 
 /// How the captions are, in the contract's words. The first moments, while they connect, are not a fault.

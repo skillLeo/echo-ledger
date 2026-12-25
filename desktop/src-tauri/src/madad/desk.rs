@@ -30,7 +30,7 @@ use serde::Deserialize;
 use super::apart::{Apart, Broke};
 use super::door::{Door, FromRelay, Next, Order, Orders, Reader, Told, queue};
 use super::recorded::{Place, Recorded, Time, changed};
-use super::relay::{Link, Links};
+use super::relay::{self, Link, Links};
 
 /// How often the record of one recording begins again with words.
 const BEGINNINGS: u32 = 3;
@@ -358,8 +358,14 @@ impl Desk {
                 return self.tell(time);
             }
             call.place.stop(at);
-            call.phase = Phase::After(time.steady_ms);
-            self.tell(time);
+            if call.recorded.keeps_nothing {
+                // Its last message, and then it is nowhere: no late word and no late window finds anything of it.
+                self.close(time);
+                self.call = None;
+            } else {
+                call.phase = Phase::After(time.steady_ms);
+                self.tell(time);
+            }
         }
         // A recording that has ended does not go on.
         if let Some(now) = recorded.filter(|_| !same) {
@@ -401,7 +407,13 @@ impl Desk {
                 (state.level, state.file_id, state.pack) =
                     (before.level, before.file_id, before.pack);
             }
-            let (id, now, links) = (call.id.clone(), call.now(time), self.links.clone());
+            // Of a call that keeps nothing no word goes to the relay, whatever joins it later.
+            let links = if call.recorded.keeps_nothing {
+                relay::none()
+            } else {
+                self.links.clone()
+            };
+            let (id, now) = (call.id.clone(), call.now(time));
             match Apart::start("el-call-record", move || {
                 Record::new(&id, now, state, links(&id))
             }) {

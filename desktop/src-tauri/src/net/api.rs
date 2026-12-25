@@ -1271,6 +1271,12 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `POST /api/sessions` with `keep: "nothing"` (`read_only::server`): a call the server keeps nothing of but its minutes.
+    pub async fn open_read_only(&self, request: &serde_json::Value) -> AppResult<crate::read_only::server::Opened> {
+        let resp = self.authed(self.http.post(self.url("sessions")))?.json(request).send().await?;
+        Self::parse(resp).await
+    }
+
     /// `POST /api/sessions/{id}/finish` (since v1.1): attaches the artifacts to an open session and returns the
     /// upload slots. Idempotent; `404 session_not_found` when the session is gone.
     pub async fn finish_session(&self, id: &str, req: &FinishSessionRequest) -> AppResult<CreateSessionResponse> {

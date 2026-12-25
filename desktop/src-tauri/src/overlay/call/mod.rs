@@ -325,6 +325,10 @@ async fn follow(app: AppHandle) {
         let _ = tauri::async_runtime::spawn_blocking(move || {
             look_at_page(&app);
             carry_out(&app);
+            // Nobody reads a call whose window is gone.
+            if !stands() {
+                crate::read_only::app::end(&app);
+            }
             keep_place(&app);
             if look {
                 keep_on_a_display(&app);

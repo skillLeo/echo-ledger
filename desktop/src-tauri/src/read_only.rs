@@ -9,11 +9,17 @@
 //! Answers come late. Each start has a number ([`ReadOnly::run`]) and each answer says which start it is for; one that
 //! nobody waits for any more is undone, never used.
 
-use crate::start_log::StartedBy;
+use serde::Serialize;
 
+use crate::start_log::StartedBy;
+use crate::stt::one_stream::Reads;
+
+pub mod app;
 pub mod left;
 pub mod run;
 pub mod server;
+pub mod shown;
+pub mod words;
 
 /// Where it stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -69,7 +75,8 @@ pub enum Step {
 }
 
 /// Why it did not start, or ended by itself. The words are the window's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Why {
     /// A call that is recorded cannot become one that keeps nothing.
     Recording,
@@ -234,6 +241,18 @@ impl ReadOnly {
         if self.run == run && self.call.is_some() { self.end_for(Why::NoCaptions) } else { Vec::new() }
     }
 
+    /// How the captions stand now, looked at after each change of theirs: what of it is news for this call. Looked at once too
+    /// often it does nothing.
+    pub fn captions_stand(&mut self, reads: Reads) -> Vec<Step> {
+        let run = self.run;
+        match (self.state, reads) {
+            (State::Opening(Opening::Captions), Reads::Live) => self.captions_open(run),
+            // A start does not wait for captions that connect again and again in vain; a call that is read does.
+            (State::Opening(Opening::Captions), Reads::Failing | Reads::Gone) | (State::Opening(Opening::Sound) | State::Reading, Reads::Gone) => self.captions_refused(run),
+            _ => Vec::new(),
+        }
+    }
+
     /// The devices are open. Were it over meanwhile, or a pause pressed, they close again.
     pub fn sound_open(&mut self, run: u64) -> Vec<Step> {
         if !self.wants_sound(run) {
@@ -381,6 +400,35 @@ mod tests {
     #[test]
     fn the_end_closes_the_sound_first_and_the_server_s_call_last() {
         assert_eq!(reading().end(), [Step::CloseSound { run: 1 }, Step::CloseCaptions { run: 1 }, Step::ForgetWords, Step::EndCall { call: "c1".into() }]);
+    }
+
+    #[test]
+    fn a_start_waits_for_captions_that_come_and_a_call_that_is_read_only_ends_when_they_are_gone() {
+        let mut opening = ReadOnly::default();
+        opening.choose(Running::default());
+        opening.yes(1);
+        assert!([Reads::Live, Reads::Coming, Reads::Failing, Reads::Gone].into_iter().all(|reads| opening.clone().captions_stand(reads).is_empty()), "there is no call yet");
+        opening.call_opened(1, "c1".into(), true);
+        assert!(opening.captions_stand(Reads::Coming).is_empty());
+        assert_eq!(opening.clone().captions_stand(Reads::Live), [Step::OpenSound { run: 1 }]);
+        for reads in [Reads::Failing, Reads::Gone] {
+            let mut vain = opening.clone();
+            assert_eq!(vain.captions_stand(reads).last(), Some(&Step::Say(Why::NoCaptions)), "{reads:?}");
+            assert_eq!(vain.state(), State::Off);
+        }
+        // While it is read they may take as long as they need to come back.
+        let mut it = reading();
+        for reads in [Reads::Live, Reads::Coming, Reads::Failing] {
+            assert!(it.captions_stand(reads).is_empty(), "{reads:?}");
+        }
+        let mut paused = it.clone();
+        assert_eq!(it.captions_stand(Reads::Gone).first(), Some(&Step::CloseSound { run: 1 }));
+        assert_eq!(it.state(), State::Off);
+        assert!(it.captions_stand(Reads::Gone).is_empty(), "once");
+        // In a pause nothing waits for them.
+        paused.pause();
+        assert!(paused.captions_stand(Reads::Gone).is_empty());
+        assert_eq!(paused.state(), State::Paused);
     }
 
     #[test]

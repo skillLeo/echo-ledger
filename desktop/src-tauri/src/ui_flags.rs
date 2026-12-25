@@ -303,6 +303,8 @@ pub fn announce(app: &AppHandle) {
         }
         // The record of the call is there only while the call window's switch is on (madad).
         crate::madad::follow_flag(app, flags.is_on(crate::madad::FLAG));
+        // "Read only" turned off: a call that is read ends.
+        crate::read_only::app::follow_flag(app, flags.is_on(crate::read_only::app::FLAG));
         let _ = app.emit(EVENT, flags);
     }
 }

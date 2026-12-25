@@ -812,10 +812,11 @@ impl LiveCaptions {
         heard::wanted(&crate::ui_flags::cached(&state)).then(|| {
             let everybody = state.capture.info().is_some_and(|info| info.mode == crate::audio::RecordingMode::MicNote);
             // A line of one or two words is too short to be found out as an echo: the levels over it say which side spoke.
-            let app = app.clone();
+            let (app, read_only) = (app.clone(), shared::read_only_run(recording).is_some());
             heard::ears().start(recording, everybody).with_other_side(Arc::new(move |channel: Channel, length_ms: u64| {
                 let (from, to) = echo::heard_span(&FinalTurn { wall_ms: now_ms(), channel, text: String::new(), start_ms: 0, end_ms: length_ms });
-                heard::is_the_other_side(channel, app.state::<crate::AppState>().capture.levels_between(from, to))
+                let levels = if read_only { crate::read_only::app::levels(&app, from, to) } else { app.state::<crate::AppState>().capture.levels_between(from, to) };
+                heard::is_the_other_side(channel, levels)
             }))
         })
     }
@@ -1140,6 +1141,9 @@ fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording:
         practice_heard(app, channel, Some(&seam::Said::Final(words)));
         return Heard::Kept;
     }
+    if let Some(run) = shared::read_only_run(recording) {
+        return crate::read_only::app::cut_half(app, run, channel, &words);
+    }
     let state = app.state::<crate::AppState>();
     state.screens.heard(&words.text);
     let heard = push_kept(&mut state.captions.lock().unwrap(), &state, recording, channel, &words);
@@ -1171,6 +1175,11 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     if recording == Some(shared::PRACTICE_RUN) {
         practice_heard(app, channel, kept.as_ref());
         return heard::Became::default();
+    }
+    // A call that is read only: its words go to its own window (`heard`), and nowhere else either. Nothing of them is kept
+    // to copy, to send or to answer.
+    if let Some(run) = recording.and_then(shared::read_only_run) {
+        return crate::read_only::app::heard(app, run, channel, &caption, kept.as_ref());
     }
     let hub = app.state::<CaptionHub>();
     let state = app.state::<crate::AppState>();

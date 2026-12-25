@@ -35,6 +35,8 @@ pub struct Recorded {
     pub speaks: Option<String>,
     /// Who the call is with, once that is known.
     pub with: Option<String>,
+    /// "Read only" (`read_only`): nothing records it, nothing is checked, and nothing of it stays once it is over.
+    pub keeps_nothing: bool,
 }
 
 impl Recorded {
@@ -56,7 +58,11 @@ impl Recorded {
                 Moment::Live
             },
             captions: self.captions,
-            checks: Checks::On,
+            checks: if self.keeps_nothing {
+                Checks::Off
+            } else {
+                Checks::On
+            },
             wall,
             level: Level::Needed,
             // Without a chosen language each line says its own, and it is translated when that is not our user's.
