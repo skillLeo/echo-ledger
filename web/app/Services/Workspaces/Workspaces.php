@@ -294,7 +294,10 @@ final class Workspaces
             $first = DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', '!=', $leaving->getKey())
                 ->orderBy('created_at')->orderBy('user_id')->lockForUpdate()->value('user_id');
             if ($first !== null) {
-                DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', $first)->update(['role' => WorkspaceRole::Owner->value]);
+                $members = DB::table('workspace_user')->where('workspace_id', $workspace->id);
+                $members->clone()->where('user_id', $first)->update(['role' => WorkspaceRole::Owner->value]);
+                // With two owners the new one could still leave, and nobody would own the team once the other is gone.
+                $members->clone()->where('user_id', $leaving->getKey())->update(['role' => WorkspaceRole::Member->value]);
             }
 
             return $first === null ? null : (int) $first;

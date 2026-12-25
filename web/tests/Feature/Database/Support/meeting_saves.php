@@ -28,7 +28,8 @@ function saveForEverybody(object $test): void
         return;
     }
     DB::rollBack(0);
-    config(['database.connections.somebody_else' => DB::connection()->getConfig()]);
+    // With a name of its own: a model remembers the name of the connection it came from and saves itself there.
+    config(['database.connections.somebody_else' => [...DB::connection()->getConfig(), 'name' => 'somebody_else']]);
     // A test that waits for itself fails soon, and somebody who has to wait for us (hasToWait()) gives up sooner.
     DB::statement('set session innodb_lock_wait_timeout = 3');
     DB::connection('somebody_else')->statement('set session innodb_lock_wait_timeout = 1');
