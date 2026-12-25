@@ -50,7 +50,7 @@ struct Side {
 }
 
 impl Side {
-    fn from_ms(&self) -> u64 {
+    fn starts_ms(&self) -> u64 {
         self.from as u64 / BYTES_PER_MS
     }
 
@@ -168,14 +168,14 @@ impl Kept {
             let _ = to.send(chunk.clone());
         }
         side.to = Some(to);
-        side.from_ms()
+        side.starts_ms()
     }
 
     /// The words of the run that has `channel` since [`Self::hand`] are timed by `clock`.
     pub fn timed_by(&self, channel: Channel, clock: Arc<Timeline>) {
         let side = &mut self.sides()[channel.index()];
         let (now, kept) = (Instant::now(), Duration::from_millis(side.bytes as u64 / BYTES_PER_MS));
-        clock.set(side.from_ms(), now.checked_sub(kept).unwrap_or(now));
+        clock.set(side.starts_ms(), now.checked_sub(kept).unwrap_or(now));
         side.clock = Some(clock);
     }
 
