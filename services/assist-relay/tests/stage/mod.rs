@@ -572,6 +572,20 @@ impl App {
         }
     }
 
+    /// The same while the keeper's clock stands still: it hears what the relay says, and ends nothing by itself.
+    pub async fn stands_still(&mut self, ms: u64) {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while let Ok(Some(Ok(message))) = timeout_at(until, self.socket.next()).await {
+            let Message::Text(text) = message else {
+                continue;
+            };
+            let message: Value = serde_json::from_str(text.as_str()).unwrap();
+            if message["type"] != "ticket" {
+                self.on_result(&message).await;
+            }
+        }
+    }
+
     /// The same without the keeper: how many messages the relay sent.
     pub async fn quiet(&mut self, ms: u64) -> usize {
         let until = Instant::now() + Duration::from_millis(ms);

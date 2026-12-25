@@ -19,8 +19,9 @@ use tokio_tungstenite::tungstenite::Message;
 use stage::{AGAIN, App, CALL, EAR2, RECORD, Relay, claims, fails, relay, relay_with, says, voice};
 
 const FOUR: &str = "We can deliver 4000 pieces in March.";
-const EIGHT: &str = "We can deliver 8000 pieces in March.";
-const NOW_EIGHT: &str = "We can deliver 8,000 pieces in March.";
+/// It sounds like no other number, so two that heard it are enough.
+const SIX: &str = "We can deliver 6000 pieces in March.";
+const NOW_SIX: &str = "We can deliver 6,000 pieces in March.";
 /// What the relay takes around a line to listen again.
 const AROUND_MS: u64 = 1_800;
 
@@ -156,15 +157,15 @@ impl App {
     }
 }
 
-/// A call with one line that nobody could hear a second time, and `ms` later. Its number sounds like no other one, so one
-/// ear was enough for it.
+/// A call with one line whose number was never checked, and `ms` later: ear 1 was not sure of it, and nobody could hear the
+/// line a second time.
 async fn a_line_and_then(relay: &Relay, ms: u64) -> (App, Old) {
     let mut app = App::new(relay, AGAIN).await;
     app.goes_on(3_000).await;
-    app.line(FOUR, "en", "").await;
+    app.line(FOUR, "en", "4000").await;
     app.goes_on(8_000).await;
     let line = app.line_now();
-    assert_eq!(app.state_of(&line).await["state"], "clear");
+    assert_eq!(app.state_of(&line).await["state"], "not_checked");
     app.goes_on(ms).await;
     relay.stage.who();
     app.no_clip.clear();
@@ -178,15 +179,24 @@ fn two_hear(relay: &Relay, words: &'static str) {
 
 // ---- What comes of it ----
 
-/// The same line, tapped after a few seconds and after ten minutes.
+/// The same line, tapped after a minute, when the relay still has its sound, and after ten minutes.
 #[tokio::test(start_paused = true)]
 async fn an_older_line_gets_the_same_answer_as_a_young_one_for_the_same_price() {
-    for words in [EIGHT, FOUR] {
+    for words in [SIX, FOUR] {
         let mut both = Vec::new();
         for is_older in [false, true] {
             let relay = relay();
             let (mut app, line) =
-                a_line_and_then(&relay, if is_older { 600_000 } else { 1_000 }).await;
+                a_line_and_then(&relay, if is_older { 300_000 } else { 55_000 }).await;
+            if is_older {
+                // A ticket lasts for ten minutes, and the app brings the next one in time.
+                app.renew(&assist_relay::hearing::ticket::CallClaims {
+                    n: 2,
+                    ..claims(AGAIN, CALL, "user-1")
+                })
+                .await;
+                app.goes_on(300_000).await;
+            }
             two_hear(&relay, words);
             let tapped = Instant::now();
             if is_older {
@@ -201,7 +211,8 @@ async fn an_older_line_gets_the_same_answer_as_a_young_one_for_the_same_price() 
             }
             assert!(tapped.elapsed().as_millis() <= 6_000);
             let fact = app.state_of(&line).await;
-            assert_eq!(fact["state"], "clear", "{fact}");
+            let how = format!("{words} older {is_older} {:?} {fact}", app.no_clip);
+            assert_eq!(fact["state"], "clear", "{how}");
             let asked: Vec<(&str, u64)> = relay
                 .stage
                 .asked()
@@ -218,7 +229,7 @@ async fn an_older_line_gets_the_same_answer_as_a_young_one_for_the_same_price() 
             assert_eq!(app.no_clip, Vec::<String>::new());
         }
         assert_eq!(both[0], both[1]);
-        let shown = if words == EIGHT { NOW_EIGHT } else { FOUR };
+        let shown = if words == SIX { NOW_SIX } else { FOUR };
         assert_eq!(both[1].3, shown);
     }
 }
@@ -287,7 +298,7 @@ async fn one_more_fact_of_the_line_joins_the_sound_that_is_there() {
 async fn sound_of_an_older_line_without_a_job_is_thrown_away() {
     let relay = relay();
     let (mut app, line) = a_line_and_then(&relay, 100_000).await;
-    two_hear(&relay, EIGHT);
+    two_hear(&relay, SIX);
     let before = relay.calls.held_bytes();
     app.hands_over(line.sound()).await;
     app.pass(50).await;
@@ -304,11 +315,12 @@ async fn sound_of_an_older_line_without_a_job_is_thrown_away() {
     assert!(relay.calls.held_bytes() <= before, "once, and no more");
     assert_eq!(relay.stage.who(), Vec::<&str>::new());
 
-    // The sound that runs has none of it: without its own sound the line is as unheard as before.
+    // The sound that runs has none of it, and the relay does not know the line any more: without its own sound nobody hears
+    // it, and the app's record ends the job by itself.
     let job = app.taps(&line).await;
     app.gives_job(job).await;
-    app.pass(3_000).await;
-    assert_eq!(app.state_of(&line).await["state"], "ask");
+    app.pass(7_000).await;
+    assert_eq!(app.state_of(&line).await["state"], "clear", "as it was");
     assert_eq!(relay.stage.who(), Vec::<&str>::new());
     assert_eq!(app.told, [], "and the checks are on");
 }
@@ -327,7 +339,7 @@ async fn sound_that_is_not_what_the_job_said_ends_it() {
     for (what, change, why) in announced {
         let relay = relay();
         let (mut app, line) = a_line_and_then(&relay, 100_000).await;
-        two_hear(&relay, EIGHT);
+        two_hear(&relay, SIX);
         let before = relay.calls.held_bytes();
         let mut sound = line.sound();
         change(&mut sound);
@@ -335,7 +347,7 @@ async fn sound_that_is_not_what_the_job_said_ends_it() {
         app.hands_over(sound).await;
         app.pass(100).await;
         assert_eq!(app.no_clip, [why], "{what}");
-        assert_eq!(app.state_of(&line).await["state"], "ask", "{what}");
+        assert_eq!(app.state_of(&line).await["state"], "not_checked", "{what}");
         assert!(relay.calls.held_bytes() <= before, "{what}");
         app.pass(3_000).await;
         assert_eq!(relay.stage.who(), Vec::<&str>::new(), "{what}");
@@ -344,7 +356,7 @@ async fn sound_that_is_not_what_the_job_said_ends_it() {
     for what in ["another side", "a hole", "again", "broken", "plain"] {
         let relay = relay();
         let (mut app, line) = a_line_and_then(&relay, 100_000).await;
-        two_hear(&relay, EIGHT);
+        two_hear(&relay, SIX);
         let before = relay.calls.held_bytes();
         let sound = line.sound();
         app.announces(&line, sound).await;
@@ -367,7 +379,7 @@ async fn sound_that_is_not_what_the_job_said_ends_it() {
         assert_eq!(app.no_clip, ["gap"], "{what}");
         assert!(relay.calls.held_bytes() <= before, "{what}");
         app.pass(3_000).await;
-        assert_eq!(app.state_of(&line).await["state"], "ask", "{what}");
+        assert_eq!(app.state_of(&line).await["state"], "not_checked", "{what}");
         assert_eq!(relay.stage.who(), Vec::<&str>::new(), "{what}");
     }
 }
@@ -377,7 +389,7 @@ async fn sound_that_is_not_what_the_job_said_ends_it() {
 async fn one_message_too_many_ends_the_listens() {
     let relay = relay();
     let (mut app, line) = a_line_and_then(&relay, 100_000).await;
-    two_hear(&relay, EIGHT);
+    two_hear(&relay, SIX);
     let sound = line.sound();
     app.announces(&line, sound).await;
     app.hands_over(sound).await;
@@ -387,7 +399,7 @@ async fn one_message_too_many_ends_the_listens() {
         .await;
     app.pass(5_000).await;
     assert_eq!(app.no_clip, ["gap"]);
-    assert_eq!(app.state_of(&line).await["state"], "ask");
+    assert_eq!(app.state_of(&line).await["state"], "not_checked");
 }
 
 /// Our user taps a second line while the first one is on its way. The first one is heard, and the second one says why not.
@@ -396,14 +408,14 @@ async fn one_older_line_at_a_time() {
     let relay = relay();
     let mut app = App::new(&relay, AGAIN).await;
     app.goes_on(3_000).await;
-    app.line(FOUR, "en", "").await;
+    app.line(FOUR, "en", "4000").await;
     app.goes_on(8_000).await;
     let first = app.line_now();
-    app.line(FOUR, "en", "").await;
+    app.line(FOUR, "en", "4000").await;
     app.goes_on(100_000).await;
     let second = app.line_now();
     assert_ne!(first.id, second.id);
-    two_hear(&relay, EIGHT);
+    two_hear(&relay, SIX);
     app.no_clip.clear();
     relay.stage.who();
     let sound = first.sound();
@@ -419,7 +431,7 @@ async fn one_older_line_at_a_time() {
     app.pass(5_000).await;
     assert_eq!(app.no_clip, ["busy"]);
     assert_eq!(app.state_of(&first).await["state"], "clear");
-    assert_eq!(app.state_of(&second).await["state"], "ask");
+    assert_eq!(app.state_of(&second).await["state"], "not_checked");
     assert_eq!(relay.stage.who().len(), 2);
 
     app.announces(&second, second.sound()).await;
@@ -446,7 +458,7 @@ async fn the_sound_is_gone_with_the_answer_and_at_every_end() {
     for what in ends {
         let relay = relay();
         let (mut app, line) = a_line_and_then(&relay, 100_000).await;
-        two_hear(&relay, EIGHT);
+        two_hear(&relay, SIX);
         let sound = line.sound();
         app.announces(&line, sound).await;
         // From here on no other sound comes, so what is held can only grow by the older line.
@@ -485,7 +497,7 @@ async fn the_sound_is_gone_with_the_answer_and_at_every_end() {
                 before
             }
             "no last message" => {
-                app.pass(10_000).await;
+                app.stands_still(10_000).await;
                 assert_eq!(app.no_clip, ["gap"]);
                 before
             }
@@ -535,32 +547,33 @@ async fn the_sound_is_gone_with_the_answer_and_at_every_end() {
     }
 }
 
-/// The ten seconds count from the first message, not from the last one: whoever sends slowly leaves less time to listen.
+/// The app's record gives a job six seconds. The relay does not count on that: ten seconds after the first message everything
+/// is gone, and whoever sends slowly leaves less time to listen.
 #[tokio::test(start_paused = true)]
 async fn it_ends_after_ten_seconds_while_an_engine_still_listens() {
     let relay = relay();
     let (mut app, line) = a_line_and_then(&relay, 100_000).await;
-    relay.stage.does("mai-2.5", says(2_000, EIGHT));
-    relay.stage.does("gpt-transcribe", says(2_000, EIGHT));
+    relay.stage.does("mai-2.5", says(2_000, SIX));
+    relay.stage.does("gpt-transcribe", says(2_000, SIX));
     let sound = line.sound();
     app.announces(&line, sound).await;
     let held = relay.calls.held_bytes();
     app.frame(sound.side, sound.start_ms).await;
-    app.pass(9_000).await;
+    app.stands_still(9_000).await;
     for n in 1..sound.frames {
         app.frame(sound.side, sound.start_ms + n * 100).await;
     }
-    app.pass(900).await;
+    app.stands_still(900).await;
     assert_eq!(app.no_clip, Vec::<String>::new());
     assert!(!relay.stage.who().is_empty(), "it is being heard");
-    app.pass(200).await;
+    app.stands_still(200).await;
     assert_eq!(app.no_clip, ["no_ear"], "the sound was there");
-    assert_eq!(app.state_of(&line).await["state"], "ask");
+    assert_eq!(app.state_of(&line).await["state"], "not_checked");
     assert!(relay.calls.held_bytes() <= held);
     app.pass(5_000).await;
     assert_eq!(
         app.state_of(&line).await["state"],
-        "ask",
+        "not_checked",
         "nothing more comes"
     );
 }
@@ -572,7 +585,7 @@ async fn it_ends_after_ten_seconds_while_an_engine_still_listens() {
 async fn a_full_call_refuses_the_older_line_and_keeps_its_checks() {
     let relay = relay_with(|config| config.calls.call_bytes = 60_000);
     let (mut app, line) = a_line_and_then(&relay, 100_000).await;
-    two_hear(&relay, EIGHT);
+    two_hear(&relay, SIX);
     let before = relay.calls.held_bytes();
     app.announces(&line, line.sound()).await;
     app.pass(10).await;
@@ -581,7 +594,7 @@ async fn a_full_call_refuses_the_older_line_and_keeps_its_checks() {
     app.hands_over(line.sound()).await;
     app.pass(3_000).await;
     assert_eq!(app.no_clip, ["busy"]);
-    assert_eq!(app.state_of(&line).await["state"], "ask");
+    assert_eq!(app.state_of(&line).await["state"], "not_checked");
     assert_eq!(app.told, [], "the checks never paused");
 }
 
@@ -590,7 +603,7 @@ async fn a_full_call_refuses_the_older_line_and_keeps_its_checks() {
 async fn a_hundred_taps_stay_inside_the_limits_and_the_call_goes_on() {
     let relay = relay_with(|config| config.again.usd_per_call = 0.05);
     let (mut app, line) = a_line_and_then(&relay, 100_000).await;
-    relay.stage.does("mai-2.5", says(300, EIGHT));
+    relay.stage.does("mai-2.5", says(300, SIX));
     relay.stage.does(
         "gpt-transcribe",
         fails(300, madad_engines::EngineError::Network),
@@ -630,15 +643,18 @@ async fn a_hundred_taps_stay_inside_the_limits_and_the_call_goes_on() {
 async fn the_sound_that_runs_goes_on_beside_it() {
     let relay = relay();
     let (mut app, line) = a_line_and_then(&relay, 100_000).await;
-    two_hear(&relay, EIGHT);
+    two_hear(&relay, SIX);
     let sound = line.sound();
     app.announces(&line, sound).await;
     for n in 0..sound.frames {
-        let at = app.at_ms().next_multiple_of(100);
-        let runs = write(Side::Them, at, &packets()).unwrap();
-        app.binary(runs.as_ref().to_vec()).await;
+        // Ten messages of the older line for each one of the call: an app has all of it, and does not wait.
+        if n % 10 == 0 {
+            app.pass(100).await;
+            let at = app.at_ms().next_multiple_of(100);
+            let runs = write(Side::Them, at, &packets()).unwrap();
+            app.binary(runs.as_ref().to_vec()).await;
+        }
         app.frame(sound.side, sound.start_ms + n * 100).await;
-        app.pass(100).await;
     }
     app.pass(5_000).await;
     assert_eq!(app.state_of(&line).await["state"], "clear");

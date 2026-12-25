@@ -966,7 +966,9 @@ impl Call {
             }
             Err(why) => {
                 self.older.goes_on(older);
-                self.end_older(why.code()).await;
+                // Nothing more comes of a line whose sound was handed over.
+                let why = Some(why.code()).filter(|why| *why != "not_yet");
+                self.end_older(why.unwrap_or("gap")).await;
             }
         }
     }
