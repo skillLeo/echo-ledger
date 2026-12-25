@@ -104,14 +104,15 @@ final class Entitlements
 
     /**
      * Since PR-H06: the plan the workspace is on without the free trial, which plan changes start from (a trial
-     * user's Upgrade to Pro is a move up from Free, and a plan bought ends the trial).
+     * user's Upgrade to Pro is a move up from Free, and a plan bought ends the trial). With [$lock] (the caller holds the
+     * workspace's row, and called forget()) as it is now, whatever the transaction has read before.
      */
-    public function paidPlan(int $workspaceId): Plan
+    public function paidPlan(int $workspaceId, bool $lock = false): Plan
     {
         if (isset($this->paid[$workspaceId])) {
             return $this->paid[$workspaceId];
         }
-        $workspace = Workspace::query()->with('plan')->find($workspaceId);
+        $workspace = Workspace::query()->with('plan')->when($lock, fn ($q) => $q->lockForUpdate())->find($workspaceId);
         $this->workspaces[$workspaceId] = $workspace;
 
         return $this->paid[$workspaceId] = match (true) {

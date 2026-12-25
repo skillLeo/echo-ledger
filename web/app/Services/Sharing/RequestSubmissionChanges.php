@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Sharing;
 
 use App\Exceptions\ApiError;
+use App\Exceptions\RecordingUndecryptable;
 use App\Jobs\FileRequestSubmissionJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -35,7 +36,8 @@ final class RequestSubmissionChanges
     /**
      * Takes one part out to Trash: a recording as DELETE /api/sessions/{id} sends it; the message, a screenshot or a
      * document leaves the project's Files and stays with the submission, marked removed, until Trash's time is over
-     * (TempFileSweeper erases it then). A part already out stays as it is.
+     * (TempFileSweeper erases it then). A part already out stays as it is; one whose stored original is gone or cannot be
+     * read goes for good, as nothing of it can be put back.
      */
     public function removePart(RequestSubmission $submission, string $part, User $maker): void
     {
@@ -46,7 +48,7 @@ final class RequestSubmissionChanges
                 if ($part === RequestSubmissionView::MESSAGE_PART) {
                     $this->message($submission);
                     if ($submission->message_removed_at === null) {
-                        $file = $submission->message_file_id !== null ? ClientFile::query()->withoutGlobalScopes()->find($submission->message_file_id) : null;
+                        $file = self::fileOf($submission->message_file_id);
                         $submission->forceFill(['message_removed_at' => now(), 'message_file_id' => null])->save();
                         if ($file instanceof ClientFile) {
                             $this->workspace->deleteFile($file);
@@ -63,9 +65,16 @@ final class RequestSubmissionChanges
                         $session->delete();
                     }
                 } elseif ($upload->removed_at === null) {
-                    $file = $upload->client_file_id !== null ? ClientFile::query()->withoutGlobalScopes()->find($upload->client_file_id) : null;
+                    $file = self::fileOf($upload->client_file_id);
                     if ($file instanceof ClientFile) {
-                        return $this->rehold($upload, $file, removed: true);
+                        $erase = $this->rehold($upload, $file, removed: true);
+                        if ($erase !== false) {
+                            return $erase;
+                        }
+                        $file->delete();
+                        $upload->forceFill(['client_file_id' => null, 'removed_at' => now()])->save();
+
+                        return $file->path;
                     }
                     $upload->forceFill(['removed_at' => now()])->save();
                 }
@@ -137,7 +146,8 @@ final class RequestSubmissionChanges
      * whole submission, its project and every part that is where it is; with them only those parts, and the submission
      * stays. Recordings change project; the message, screenshots and documents go to that project's Files (each the same
      * file, not read again) or back to the submission. A part in Trash is `409 part_removed`, checked before anything
-     * changes; a recording still being filed lands where the submission is.
+     * changes; a recording still being filed lands where the submission is. A file whose stored original is gone or cannot
+     * be read goes from project to project as it is, and stays in its project when the rest goes back to the submission.
      *
      * @param  list<string>|null  $partIds
      */
@@ -167,15 +177,21 @@ final class RequestSubmissionChanges
                         if ($place['session'] instanceof CaptureSession) {
                             $place['session']->forceFill(['client_id' => $to?->id])->save();
                         } elseif ($file instanceof ClientFile && $to !== null) {
-                            $erase[] = $this->rekey($file, $to);
-                            $written[] = $file->path;
+                            $old = $this->rekey($file, $to);
+                            if ($old !== false) {
+                                $erase[] = $old;
+                                $written[] = $file->path;
+                            }
                         } elseif ($file instanceof ClientFile && $id === RequestSubmissionView::MESSAGE_PART) {
                             $submission->forceFill(['message_file_id' => null])->save();
                             $file->delete();
                             $erase[] = $file->path;
                         } elseif ($file instanceof ClientFile) {
-                            $erase[] = $this->rehold($uploads[$id], $file, removed: false);
-                            $written[] = $uploads[$id]->path;
+                            $old = $this->rehold($uploads[$id], $file, removed: false);
+                            if ($old !== false) {
+                                $erase[] = $old;
+                                $written[] = $uploads[$id]->path;
+                            }
                         } elseif ($to !== null && ($id === RequestSubmissionView::MESSAGE_PART || $uploads[$id]->kind !== 'recording')) {
                             // Kept with the submission until now: filed into the project once this is saved.
                             $then[] = $id;
@@ -207,12 +223,12 @@ final class RequestSubmissionChanges
     {
         if ($upload === null) {
             $this->message($submission);
-            $file = $submission->message_file_id !== null ? ClientFile::query()->withoutGlobalScopes()->find($submission->message_file_id) : null;
+            $file = self::fileOf($submission->message_file_id);
 
             return ['session' => null, 'file' => $file, 'at' => $file?->client_id, 'removed' => $submission->message_removed_at !== null];
         }
         $session = self::sessionOf($upload);
-        $file = $session === null && $upload->client_file_id !== null ? ClientFile::query()->withoutGlobalScopes()->find($upload->client_file_id) : null;
+        $file = $session === null ? self::fileOf($upload->client_file_id) : null;
 
         return ['session' => $session, 'file' => $file, 'at' => $session !== null ? $session->client_id : $file?->client_id,
             'removed' => $upload->removed_at !== null || ($session?->trashed() ?? false)];
@@ -238,26 +254,29 @@ final class RequestSubmissionChanges
      * documents are erased at once. Parts moved to another project than the submission's stay there and leave it.
      * Allowed or not is decided before anything changes; the row goes first, locked, so a filing run waits for it and
      * files nothing after; the stored files go once that is saved. Nothing of the sender's stays behind: the bell's item
-     * (its title has their name) goes with it, and its uploads keep no name, sum or type of what they sent (each row
+     * (its title has their name) goes with it, and its uploads keep no name, size, sum or type of what they sent (each row
      * stays, so a link's files and a day's voice notes count as they did).
      */
     public function delete(RequestSubmission $submission, User $maker): void
     {
         $erase = CurrentWorkspace::runAs($submission->workspace_id, function () use ($submission, $maker): array {
-            foreach ($this->toTrash($submission) as $session) {
-                app(Workspaces::class)->assertCanDeleteSession($maker, $session);
-            }
-
-            return DB::transaction(function () use ($submission): array {
-                if (RequestSubmission::acrossPeople()->whereKey($submission->id)->lockForUpdate()->value('id') === null) {
+            return DB::transaction(function () use ($submission, $maker): array {
+                // As it is now: moved to another project a moment ago, its parts are there and go with it.
+                $submission = RequestSubmissionFiling::held($submission);
+                if ($submission === null) {
                     return [];
                 }
                 // Read again under the lock: a part filed a moment ago is here too.
-                $sessions = CaptureSession::acrossPeople()->withTrashed()->where('request_submission_id', $submission->id)->get();
-                $files = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->get();
-                $kept = RequestUpload::query()->where('request_submission_id', $submission->id)->whereNotNull('path')->get();
+                $kept = RequestUpload::query()->where('request_submission_id', $submission->id)->whereNotNull('path')->orderBy('id')->lockForUpdate()->get();
+                $sessions = CaptureSession::acrossPeople()->withTrashed()->where('request_submission_id', $submission->id)->orderBy('id')->lockForUpdate()->get();
+                $files = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->orderBy('id')->lockForUpdate()->get();
+                foreach ($sessions as $session) {
+                    if ($session->client_id === $submission->client_id && ! $session->trashed()) {
+                        app(Workspaces::class)->assertCanDeleteSession($maker, $session);
+                    }
+                }
                 // Before the row goes: its uploads lose their link to it then (request_submission_id null on delete).
-                RequestUpload::query()->where('request_submission_id', $submission->id)->update(['name' => '', 'sha256' => '', 'mime' => null, 'error' => null]);
+                RequestUpload::query()->where('request_submission_id', $submission->id)->update(['name' => '', 'sha256' => '', 'size_bytes' => 0, 'mime' => null, 'error' => null]);
                 User::query()->find($submission->user_id)?->notifications()->where('dedupe_key', ActivityFeed::REQUEST_RECEIVED.':'.$submission->id)->delete();
                 $submission->delete();
 
@@ -291,18 +310,46 @@ final class RequestSubmissionChanges
     }
 
     /**
-     * A file in a project back with its submission (taken out when [$removed]): its original kept again on the upload,
-     * the project's copy gone. Gives that copy's stored file, to erase once the hold ends.
+     * A project's [$file] that is a screenshot or document of a submission, deleted from the project: it goes back to its
+     * submission, which alone deletes it. False for any other file (the message's text file too: the submission has the
+     * words), and when its stored original is gone or cannot be read: nothing is left to give back, so it is deleted as
+     * any other. A storage that does not answer throws, and nothing changes.
      */
-    private function rehold(RequestUpload $upload, ClientFile $file, bool $removed): ?string
+    public function backToMessage(ClientFile $file): bool
+    {
+        $sent = RequestUpload::query()->where('client_file_id', $file->id)->whereNotNull('request_submission_id')->first(['id', 'request_submission_id']);
+        $submission = $sent === null ? null : RequestSubmission::acrossPeople()->find($sent->request_submission_id);
+        if ($sent === null || ! $submission instanceof RequestSubmission) {
+            return false;
+        }
+        [$back, $erase] = DB::transaction(function () use ($submission, $sent, $file): array {
+            // Read again under the lock: moved, taken out or deleted a moment ago, it is no longer this file's to give back.
+            $held = RequestSubmissionFiling::held($submission);
+            $upload = $held === null ? null : RequestUpload::query()->lockForUpdate()->find($sent->id);
+            $now = self::fileOf($file->id);
+
+            if (! $now instanceof ClientFile || $upload?->client_file_id !== $file->id) {
+                return [$now === null, null];
+            }
+            $old = $this->rehold($upload, $now, removed: false);
+
+            return $old === false ? [false, null] : [true, $old];
+        });
+        $this->files->erase($erase);
+
+        return $back;
+    }
+
+    /**
+     * A file in a project, read under its lock (fileOf), back with its submission (taken out when [$removed]): its original kept again on the upload,
+     * the project's copy gone. Gives that copy's stored file, to erase once the hold ends; false, and nothing changed,
+     * when it cannot be read (storedAgain).
+     */
+    private function rehold(RequestUpload $upload, ClientFile $file, bool $removed): string|false|null
     {
         $held = self::freshKey('request-held/'.$upload->request_link_id, $upload->id);
-        $plain = RecordingFiles::tempPath('request');
-        try {
-            $this->files->decryptToFile((string) $file->path, $plain, $file->id);
-            $this->files->encryptInto($plain, $held, $upload->id);
-        } finally {
-            @unlink($plain);
+        if (! $this->storedAgain($file, $held, $upload->id)) {
+            return false;
         }
         $upload->forceFill(['path' => $held, 'client_file_id' => null, 'removed_at' => $removed ? now() : null])->save();
         $file->delete();
@@ -311,23 +358,39 @@ final class RequestSubmissionChanges
     }
 
     /**
-     * [$file] in [$to]'s Files: the same file (its id, words and readiness kept), stored again under that project. Gives
-     * the old stored file, to erase once the hold ends.
+     * [$file], read under its lock (fileOf), in [$to]'s Files: the same file (its id, words and readiness kept), stored again under that project. Gives
+     * the old stored file, to erase once the hold ends; false when it cannot be read (storedAgain): then only its row
+     * moves, with what was read from it, and what is stored stays where it is.
      */
-    private function rekey(ClientFile $file, Client $to): ?string
+    private function rekey(ClientFile $file, Client $to): string|false|null
     {
         $path = self::freshKey('client-files/'.$to->id, $file->id);
+        $old = $this->storedAgain($file, $path, $file->id) ? $file->path : false;
+        $file->forceFill(['client_id' => $to->id, ...($old === false ? [] : ['path' => $path])])->save();
+
+        return $old;
+    }
+
+    /**
+     * [$file]'s original stored once more as [$path], sealed for [$id]. False when the original is gone or cannot be read:
+     * it is read whole before anything is written, so nothing has changed then. A storage that does not answer throws.
+     */
+    private function storedAgain(ClientFile $file, string $path, string $id): bool
+    {
+        if (! $this->files->exists((string) $file->path)) {
+            return false;
+        }
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile((string) $file->path, $plain, $file->id);
-            $this->files->encryptInto($plain, $path, $file->id);
+            $this->files->encryptInto($plain, $path, $id);
+        } catch (RecordingUndecryptable) {
+            return false;
         } finally {
             @unlink($plain);
         }
-        $old = $file->path;
-        $file->forceFill(['client_id' => $to->id, 'path' => $path])->save();
 
-        return $old;
+        return true;
     }
 
     /**
@@ -366,27 +429,22 @@ final class RequestSubmissionChanges
         return new ApiError(404, 'not_found', 'Part not found.');
     }
 
-    /** The recording an upload became, in Trash or not; null while it is not one (yet). */
+    /** A project's file as it is now, its row locked until the transaction ends; null once it is deleted. */
+    private static function fileOf(?string $id): ?ClientFile
+    {
+        return $id === null ? null : ClientFile::query()->withoutGlobalScopes()->lockForUpdate()->find($id);
+    }
+
+    /** The recording an upload became, in Trash or not, its row locked as fileOf()'s; null while it is not one (yet). */
     private static function sessionOf(RequestUpload $upload): ?CaptureSession
     {
         $sessionId = $upload->recording_id !== null ? Recording::query()->withoutGlobalScopes()->whereKey($upload->recording_id)->value('capture_session_id') : null;
 
-        return is_string($sessionId) ? CaptureSession::acrossPeople()->withTrashed()->find($sessionId) : null;
+        return is_string($sessionId) ? CaptureSession::acrossPeople()->withTrashed()->lockForUpdate()->find($sessionId) : null;
     }
 
     private static function expired(): ApiError
     {
         return new ApiError(410, 'restore_expired', 'This part can no longer be restored.');
-    }
-
-    /**
-     * The recordings a delete sends to Trash: in the submission's place, not there already.
-     *
-     * @return list<CaptureSession>
-     */
-    private function toTrash(RequestSubmission $submission): array
-    {
-        return CaptureSession::acrossPeople()->where('request_submission_id', $submission->id)->get()
-            ->filter(fn (CaptureSession $session): bool => $session->client_id === $submission->client_id)->values()->all();
     }
 }

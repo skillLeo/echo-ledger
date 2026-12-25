@@ -11,6 +11,7 @@ use App\Enums\SourceDevice;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Enums\UploadStatus;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\OwnedByMaker;
 use App\Models\Scopes\WorkspaceScope;
@@ -18,6 +19,7 @@ use App\Services\ProviderCopyEraser;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Titles\GenericTitles;
+use App\Services\Usage\UsageLedger;
 use Database\Factories\CaptureSessionFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -431,6 +433,7 @@ class CaptureSession extends Model
     /** End of the undo bin: the audio, text and screens go for good; the tombstone stays for syncing. */
     public function purgeMedia(): void
     {
+        $this->countRunning();
         $this->recordings()->get()->each(fn (Recording $r) => $r->delete());
         app(ScreenStore::class)->eraseFor($this);
         // The session is already loaded: hand it to each transcript instead of one query per transcript (C9, N+1).
@@ -439,16 +442,49 @@ class CaptureSession extends Model
     }
 
     /**
+     * In Trash while it was still recording or uploading: nothing finished to restore, so the partial audio goes at once.
+     * Asked of the row as it is now, not as it was read: an upload that ended just before the delete waits in Trash as any
+     * recording does, and so does one whose files are all there while the session does not say so yet.
+     */
+    private function purgeUnfinished(): void
+    {
+        DB::transaction(function (): void {
+            $now = self::query()->withoutGlobalScopes()->whereKey($this->id)->whereNotNull('deleted_at')->whereNull('media_erased_at')->lockForUpdate()->first();
+            if ($now === null || ! in_array($now->status, [SessionStatus::Recording, SessionStatus::Uploading], true)) {
+                return;
+            }
+            $files = $now->recordings()->get();
+            if ($files->isNotEmpty() && $files->every(fn (Recording $r): bool => $r->upload_status === UploadStatus::Ready)) {
+                return;
+            }
+            $now->purgeMedia();
+            $this->setAttribute('media_erased_at', $now->media_erased_at)->syncOriginalAttribute('media_erased_at');
+        });
+    }
+
+    /**
      * Delete recordings + transcripts through Eloquent so their file-cleanup events fire. The provider's own copy
      * (uploaded audio and transcript, also of a job still running) is deleted first, or queued for stt:reconcile.
      */
     public function eraseMedia(): void
     {
+        $this->countRunning();
         app(ProviderCopyEraser::class)->eraseFor($this);
         $this->recordings()->get()->each(fn (Recording $r) => $r->delete());
         app(ScreenStore::class)->eraseFor($this);
         // The session is already loaded: hand it to each transcript instead of one query per transcript (C9, N+1).
         $this->allTranscripts()->get()->each(fn (Transcript $t) => $t->setRelation('captureSession', $this)->delete());
+    }
+
+    /**
+     * What an engine still works on when the recording goes for good is charged all the same, and its answer finds no
+     * transcript any more: its cost is counted while the files that say how long it is are still there. Counting never
+     * stops an erasure.
+     */
+    private function countRunning(): void
+    {
+        $this->allTranscripts()->where('status', TranscriptStatus::Submitted->value)->get()
+            ->each(fn (Transcript $run) => rescue(fn () => app(UsageLedger::class)->recordStopped($run)));
     }
 
     protected static function booted(): void
@@ -468,16 +504,14 @@ class CaptureSession extends Model
             }
         });
         // A delete (tombstone) erases the provider's copy at once; our own encrypted copy waits 48 hours in the undo
-        // bin (B17), then RetentionPolicy::emptyBin() erases it.
-        static::deleting(function (CaptureSession $session): void {
-            if (! $session->isForceDeleting()) {
-                app(ProviderCopyEraser::class)->eraseFor($session);
-            }
-        });
-        // Still recording or uploading: nothing finished to restore, so the partial audio goes at once.
+        // bin (B17), then RetentionPolicy::emptyBin() erases it. Both once the delete is saved: nobody waits at a locked row
+        // for a speech company's answer, and a delete that is taken back has erased nothing.
         static::deleted(function (CaptureSession $session): void {
-            if (! $session->isForceDeleting() && in_array($session->status, [SessionStatus::Recording, SessionStatus::Uploading], true)) {
-                $session->purgeMedia();
+            if (! $session->isForceDeleting()) {
+                DB::afterCommit(function () use ($session): void {
+                    app(ProviderCopyEraser::class)->eraseFor($session);
+                    $session->purgeUnfinished();
+                });
             }
         });
     }

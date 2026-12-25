@@ -106,10 +106,10 @@ final class PlanLimits
      * The devices that count against the limit: since v1.6 a person's own in the workspace ([$userId]), the whole
      * workspace's when no person is named. Signed-out devices and those 90 days without a call (P3) do not count.
      */
-    public function devicesUsed(int $workspaceId, ?int $userId = null): int
+    public function devicesUsed(int $workspaceId, ?int $userId = null, bool $lock = false): int
     {
         return Device::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->counting()
-            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->count();
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->when($lock, fn ($q) => $q->lockForUpdate())->count();
     }
 
     /**
@@ -217,6 +217,12 @@ final class PlanLimits
      */
     public static function estimatedMinutes(CaptureSession $session, SttProviderKey $provider): int
     {
+        return (int) ceil(self::recordingMs($session) / 60000) * self::billedChannels($session, $provider);
+    }
+
+    /** The channels [$provider] charges for when it is sent [$session]: the same for the check before a run and for one that was stopped. */
+    public static function billedChannels(CaptureSession $session, SttProviderKey $provider): int
+    {
         $files = self::files($session);
         $file = fn (RecordingRole $role): ?Recording => $files->first(fn (Recording $r): bool => $r->role === $role);
         $channels = max(1, (int) ($file(RecordingRole::Primary)->channels ?? 1));
@@ -224,7 +230,7 @@ final class PlanLimits
             $channels = max(2, $channels);
         }
 
-        return (int) ceil(self::recordingMs($session) / 60000) * UsageLedger::estimatedChannels($provider, $channels);
+        return UsageLedger::estimatedChannels($provider, $channels);
     }
 
     /**
@@ -294,10 +300,10 @@ final class PlanLimits
     }
 
     /** Since v1.6 the person's own devices count: [$userId] is the person signing a device in. */
-    public function assertDevices(int $workspaceId, ?int $userId = null): void
+    public function assertDevices(int $workspaceId, ?int $userId = null, bool $lock = false): void
     {
         $limit = $this->limit($workspaceId, 'devices', $userId);
-        if ($limit !== null && $this->devicesUsed($workspaceId, $userId) >= $limit) {
+        if ($limit !== null && $this->devicesUsed($workspaceId, $userId, $lock) >= $limit) {
             throw new ApiError(403, 'device_limit_reached', $userId !== null ? self::devicesSentence((int) $limit) : self::DEVICES_MESSAGE, ['limit' => 'devices'], values: ['count' => (int) $limit]);
         }
     }
@@ -335,24 +341,29 @@ final class PlanLimits
         }
     }
 
-    /** People in the workspace and invitations still open (since v1.5): each takes a seat until it is used or ends. */
-    public function seatsUsed(int $workspaceId, ?int $exceptInvitation = null): int
+    /**
+     * People in the workspace and invitations still open (since v1.5): each takes a seat until it is used or ends. With
+     * [$lock] (the caller holds the workspace's row) they are counted as they are now: a plain read inside a transaction
+     * that has read before shows the seats as they were then.
+     */
+    public function seatsUsed(int $workspaceId, ?int $exceptInvitation = null, bool $lock = false): int
     {
-        $members = DB::table('workspace_user')->where('workspace_id', $workspaceId)->count();
+        $members = DB::table('workspace_user')->where('workspace_id', $workspaceId)->when($lock, fn ($q) => $q->lockForUpdate())->count();
         $open = WorkspaceInvitation::query()->where('workspace_id', $workspaceId)->whereNull('accepted_at')
-            ->where('expires_at', '>', now())->when($exceptInvitation !== null, fn ($q) => $q->whereKeyNot($exceptInvitation))->count();
+            ->where('expires_at', '>', now())->when($exceptInvitation !== null, fn ($q) => $q->whereKeyNot($exceptInvitation))
+            ->when($lock, fn ($q) => $q->lockForUpdate())->count();
 
         return $members + $open;
     }
 
     /**
      * `403 seat_limit_reached` when one more person would pass the plan's seats: a new invitation, or accepting one
-     * (which then no longer counts itself).
+     * (which then no longer counts itself). Always asked with the workspace's row locked.
      */
     public function assertSeat(int $workspaceId, ?int $acceptingInvitation = null, ?int $userId = null): void
     {
         $seats = $this->limit($workspaceId, 'seats', $userId);
-        if ($seats !== null && $this->seatsUsed($workspaceId, $acceptingInvitation) + 1 > $seats) {
+        if ($seats !== null && $this->seatsUsed($workspaceId, $acceptingInvitation, lock: true) + 1 > $seats) {
             throw new ApiError(403, 'seat_limit_reached', self::SEATS_MESSAGE, ['limit' => 'seats']);
         }
     }

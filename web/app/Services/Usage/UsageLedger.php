@@ -65,17 +65,30 @@ final class UsageLedger
     }
 
     /**
+     * How much of a report not stored yet counts (StreamingGrants::take), for a caller that stores it inside a transaction
+     * of its own; null when it is stored already, so a repeat takes nothing.
+     *
+     * @param  array{report_id: string, streamed_ms: int|string}  $data
+     */
+    public function countStreaming(Device $device, array $data): ?int
+    {
+        return UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $device->user_id)->where('report_id', $data['report_id'])->exists()
+            ? null : $this->grants->take($device, (int) $data['streamed_ms']);
+    }
+
+    /**
      * Stores one streaming report, idempotent on (owner, report_id): a repeat returns the stored row unchanged. Since v1.5
      * it counts only for streaming the device was granted (StreamingGrants): past that, with what was left, down to 0.
      *
      * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-ax) is priced as dictation on one channel and kept as
      * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
-     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
+     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes. [$counted] is
+     * what countStreaming() took for it already.
      *
      * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null, grant_id?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
      */
-    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null): array
+    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null, ?int $counted = null): array
     {
         $provider = SttProviderKey::from($data['provider']);
         $useCase = $practice !== null || $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);
@@ -87,8 +100,8 @@ final class UsageLedger
         $entry = UsageLedgerEntry::query()->firstOrCreate(
             ['user_id' => $device->user_id, 'report_id' => $data['report_id']],
             // A function: a repeat of a report is stored already and takes nothing from what the device has left.
-            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data): array {
-                $counted = $this->grants->take($device, $streamed);
+            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data, $counted): array {
+                $counted ??= $this->grants->take($device, $streamed);
                 // Since launch (2.3): the grant it came under is marked; under one charged already, what goes beyond.
                 $counted = app(SttGrants::class)->report($device, self::grantKinds($data['use_case'], $practice), $provider->value, $streamed, $counted,
                     $this->clampedEnd($data['ended_at'] ?? null), is_string($data['grant_id'] ?? null) ? $data['grant_id'] : null);
@@ -202,9 +215,10 @@ final class UsageLedger
     /**
      * Stores the provider minutes of a completed final transcript. Returns the existing row when the same provider
      * job was recorded before (a webhook and the reconciler may both complete it). A transcript takes the person's
-     * minutes once (minutesTaken): a run after that has its cost and no billed minutes.
+     * minutes once (minutesTaken): a run after that has its cost and no billed minutes, and so has one whose words came too
+     * late to be kept ([$kept] false).
      */
-    public function recordFinal(Transcript $transcript, NormalizedTranscript $result): ?UsageLedgerEntry
+    public function recordFinal(Transcript $transcript, NormalizedTranscript $result, bool $kept = true): ?UsageLedgerEntry
     {
         $provider = $transcript->providerKey();
         // The session may already be soft-deleted when a late webhook completes the job.
@@ -258,7 +272,7 @@ final class UsageLedger
                 'transcript_id' => $transcript->id,
                 'source' => $ownKey ? UsageLedgerEntry::SOURCE_OWN_KEY : UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable, $this->tokensCost($provider, $useCase, $meta)),
-                ...(self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
+                ...(! $kept || self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
                 'model' => is_string($model) ? mb_substr($model, 0, 64) : null,
                 'occurred_at' => now(),
             ],
@@ -298,6 +312,27 @@ final class UsageLedger
         }
         [$duration, $channels] = $paid->sides() > 0 ? [PlanLimits::recordingMs($session), $paid->sides()] : [$paid->ms(), 1];
 
+        return $this->recordUnread($transcript, $session, $provider, $duration, $channels, $paid->model());
+    }
+
+    /**
+     * A run that was stopped after the engine had taken the whole recording. The engine works on and charges for it, and
+     * nobody asks for its answer: counted as BudgetGuard expected it before the run, with no minutes of the person's plan.
+     */
+    public function recordStopped(Transcript $transcript): ?UsageLedgerEntry
+    {
+        $provider = $transcript->providerKey();
+        $session = CaptureSession::withTrashed()->find($transcript->capture_session_id);
+        if ($provider === null || $session === null || ! self::isBillable($provider) || (bool) (($transcript->meta ?? [])['own_key'] ?? false)) {
+            return null;
+        }
+
+        return $this->recordUnread($transcript, $session, $provider, PlanLimits::recordingMs($session), PlanLimits::billedChannels($session, $provider));
+    }
+
+    /** One run whose words nobody got: its cost, and no minutes. Once for a run, as a finished one (finalReportId). */
+    private function recordUnread(Transcript $transcript, CaptureSession $session, SttProviderKey $provider, int $duration, int $channels, ?string $model = null): UsageLedgerEntry
+    {
         return UsageLedgerEntry::query()->firstOrCreate(
             ['user_id' => $session->user_id, 'report_id' => self::finalReportId($transcript)],
             [
@@ -308,7 +343,7 @@ final class UsageLedger
                 'source' => UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, FinalTranscriptCoordinator::useCaseFor($session), $duration, $channels),
                 'billed_ms' => 0,
-                'model' => $paid->model() !== null ? mb_substr($paid->model(), 0, 64) : null,
+                'model' => $model !== null ? mb_substr($model, 0, 64) : null,
                 'occurred_at' => now(),
             ],
         );

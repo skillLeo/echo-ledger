@@ -272,9 +272,10 @@ final class TranscribeFinalJob implements ShouldQueue
             'provider_transcript_id' => $result->transcriptId,
             'submitted_at' => now(),
         ]), $result->result ?? throw new \LogicException('Completed result without transcript.'));
-        $stored = $transcript->refresh();
-        // A forced re-run (wrong language) has already scheduled the copy's deletion and cleared the job.
-        if ($stored->status === TranscriptStatus::Completed && $stored->provider_transcript_id !== null && $stored->provider_job_id !== null
+        // A forced re-run (wrong language) has already scheduled the copy's deletion and cleared the job, and so has a result
+        // that came too late (TranscriptStore); a run that was stopped meanwhile has no row any more.
+        $stored = Transcript::query()->find($transcript->id);
+        if ($stored instanceof Transcript && $stored->status === TranscriptStatus::Completed && $stored->provider_transcript_id !== null && $stored->provider_job_id !== null
             && app(ProviderCopyEraser::class)->erase($stored)) {
             $stored->update(['provider_deleted_at' => now()]);
         }
@@ -372,13 +373,18 @@ final class TranscribeFinalJob implements ShouldQueue
     }
 
     /**
-     * The session was deleted while the provider worked: erase the provider's copy (or queue it), and keep the
-     * provider minutes of a finished job in the usage ledger, since they were billed.
+     * The run was stopped, or its recording erased, while the provider worked: erase the provider's copy (or queue it).
+     * What a finished job cost stays in the usage ledger. A person whose recording is gone got no transcript from it, so it
+     * takes none of the plan's minutes; an Improve that was stopped takes the minutes its sheet named.
      */
     private function orphaned(Transcript $transcript, SubmitResult $result): void
     {
+        $transcript->forceFill(['provider_job_id' => $result->jobId ?: null]);
         if ($result->state === 'completed' && $result->result !== null) {
-            app(UsageLedger::class)->recordFinal($transcript->forceFill(['provider_job_id' => $result->jobId ?: null]), $result->result);
+            app(UsageLedger::class)->recordFinal($transcript, $result->result, kept: $transcript->kind !== TranscriptKind::Final);
+        } elseif ($result->state === 'submitted') {
+            // The engine took it in the same moment and answers later: nobody asks for that answer any more.
+            app(UsageLedger::class)->recordStopped($transcript);
         }
         if ($result->jobId !== null && $result->jobId !== '') {
             app(ProviderCopyEraser::class)->erase($transcript->forceFill([

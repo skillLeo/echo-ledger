@@ -55,6 +55,14 @@ describe('what the server never keeps', function () {
             .'<table><tbody><tr><td colspan="2">d</td></tr></tbody></table>');
     });
 
+    it('keeps a run of white space as one space, and leaves no-break spaces, tags and link addresses as they are', function () {
+        $clean = $this->message->clean("<p dir=\"rtl\">a   b<br>\r\n\t c</p>\n\n<p>d&nbsp;&nbsp;e</p><p><a href=\"https://e.test/x%20%20y\">f  g</a></p>");
+
+        expect($clean)->toBe('<p dir="rtl">a b<br> c</p> <p>d&nbsp;&nbsp;e</p><p><a href="https://e.test/x%20%20y" rel="noopener nofollow" target="_blank">f g</a></p>')
+            ->and($this->message->shown($clean))->toBe($clean)
+            ->and($this->message->length($clean))->toBe($this->message->length(str_replace(' ', '    ', '<p>a b<br> c</p> <p>d&nbsp;&nbsp;e</p><p>f g</p>')));
+    });
+
     it('takes out the characters that make text read as something else, written out or as references', function (string $html) {
         expect($this->message->clean($html))->toBe('<p>invoicefdp.exe</p>');
     })->with([
