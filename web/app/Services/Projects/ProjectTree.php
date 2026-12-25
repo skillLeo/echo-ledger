@@ -361,8 +361,10 @@ final class ProjectTree
         }
         if ($actor !== null) {
             // What came with a request message goes back to it first (an account or workspace that ends keeps nothing).
-            ClientFile::query()->withoutGlobalScopes()->where('client_id', $project->id)->whereNotNull('request_submission_id')->get()
-                ->each(fn (ClientFile $file) => app(RequestSubmissionChanges::class)->backToMessage($file));
+            // Every one of them: each() would stop at the first that cannot go back, and lose the others with the project.
+            foreach (ClientFile::query()->withoutGlobalScopes()->where('client_id', $project->id)->whereNotNull('request_submission_id')->get() as $file) {
+                app(RequestSubmissionChanges::class)->backToMessage($file);
+            }
         }
         $paths = [];
 
