@@ -39,7 +39,7 @@ final class TranscriptEditor
         $segments = $transcript->segments ?? [];
         foreach ($edits as $index => $text) {
             if (! array_key_exists($index, $segments)) {
-                throw new ApiError(422, 'segment_not_found', "There is no segment {$index} in this transcript.");
+                throw new ApiError(422, 'segment_not_found', 'There is no segment :index in this transcript.', values: ['index' => $index]);
             }
             $clean = self::cleanText($text);
             if ($clean === '') {

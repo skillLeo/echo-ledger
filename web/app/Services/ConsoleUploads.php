@@ -79,10 +79,13 @@ final class ConsoleUploads
 
     public const DUPLICATE_MESSAGE = 'Already in your Library';
 
-    /** What a file that is no sound or video gets (the product's name in it). */
+    /** What a file that is no sound or video gets, with the product's name as `:brand`. */
+    public const NOT_MEDIA = 'This is not a sound or video file :brand can read.';
+
+    /** The same in English, as the device API says it. */
     public static function notMediaMessage(): string
     {
-        return 'This is not a sound or video file '.Brand::name().' can read.';
+        return ApiError::fill(self::NOT_MEDIA, ['brand' => Brand::name()]);
     }
 
     public function __construct(private readonly ChunkedUploadService $uploads) {}
@@ -153,7 +156,7 @@ final class ConsoleUploads
     {
         $mime = self::storedMime($file['name'], $file['type'] ?? null);
         if ($mime === null) {
-            throw new ApiError(422, 'unsupported_type', self::notMediaMessage());
+            throw new ApiError(422, 'unsupported_type', self::NOT_MEDIA, values: ['brand' => Brand::name()]);
         }
         $sha = strtolower($file['sha256']);
         $size = (int) $file['size'];
@@ -398,6 +401,6 @@ final class ConsoleUploads
         }
         $recording->captureSession->delete();
 
-        throw new ApiError(422, 'not_audio', self::notMediaMessage());
+        throw new ApiError(422, 'not_audio', self::NOT_MEDIA, values: ['brand' => Brand::name()]);
     }
 }

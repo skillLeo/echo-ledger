@@ -269,7 +269,7 @@ final class CallRules
             }
             $new = $rule === null;
             if ($new && CallRule::query()->where('user_id', $user->id)->count() >= self::MAX_RULES) {
-                throw new ApiError(409, 'too_many_rules', 'You have '.self::MAX_RULES.' call rules, the most there can be. Remove one first.');
+                throw new ApiError(409, 'too_many_rules', 'You have :count call rules, the most there can be. Remove one first.', values: ['count' => self::MAX_RULES]);
             }
             $rule ??= new CallRule(['user_id' => $user->id]);
             $rule->fill($fields)->save();

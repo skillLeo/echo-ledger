@@ -55,7 +55,7 @@ final class AccountPageController extends Controller
             'password' => ['nullable', 'string', 'max:4096'],
             'code' => ['nullable', 'string', 'max:64'],
             'understood' => ['accepted'],
-        ], ['understood.accepted' => 'Tick the box to confirm that you understand.']);
+        ], ['understood.accepted' => __('Tick the box to confirm that you understand.')]);
         // An account linked to Google that just chose that Google account again needs no password (one made with
         // Google has none it knows); two-step sign-in still asks for its code, as Google never stands in for it.
         $google = $this->google($request, $user);
@@ -67,7 +67,7 @@ final class AccountPageController extends Controller
         } catch (ApiError $e) {
             $team = $e->apiCode() === 'owner_of_team';
 
-            return response()->view('account.delete', ['user' => $user, 'date' => null, 'error' => $e->getMessage(), 'workspaceUrl' => $team ? WorkspaceSettings::getUrl(panel: 'app') : null, ...$google], $e->getStatusCode() === 429 ? 429 : 422);
+            return response()->view('account.delete', ['user' => $user, 'date' => null, 'error' => $e->said(), 'workspaceUrl' => $team ? WorkspaceSettings::getUrl(panel: 'app') : null, ...$google], $e->getStatusCode() === 429 ? 429 : 422);
         }
         GoogleSignIn::forgetConfirmed($request->session());
         $date = $this->date($user->fresh() ?? $user);
@@ -114,6 +114,6 @@ final class AccountPageController extends Controller
 
     private function date(User $user): ?string
     {
-        return $user->deletes_at?->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone())->format('F j, Y');
+        return $user->deletes_at?->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone())->locale(app()->getLocale())->translatedFormat(app()->getLocale() === 'ur' ? 'j F Y' : 'F j, Y');
     }
 }

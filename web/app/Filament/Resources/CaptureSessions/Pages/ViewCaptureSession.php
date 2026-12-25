@@ -18,11 +18,11 @@ use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\RecordingProgress;
 use App\Filament\Support\RecordingRow;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SendsToWhatsApp;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -300,7 +300,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(TranscriptEditor::class)->edit($final, [$index => $text], $this->author());
         } catch (ApiError $e) {
-            return ['error' => $e->getMessage()];
+            return ['error' => $e->said()];
         }
         // For a client's recording, the words changed are offered as a rule for that client (as the apps do).
         $client = $this->session()->client;
@@ -402,7 +402,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(ClientWorkspace::class)->decideFix($final, $suggestion, $accept, $this->author());
         } catch (ApiError $e) {
-            return ['error' => $e->getMessage()];
+            return ['error' => $e->said()];
         }
 
         return TranscriptPlayerEntry::payload($this->session()->refresh());
@@ -429,7 +429,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             $state = app(TranscriptViews::class)->request($transcript);
         } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
             $state = app(TranscriptViews::class)->state($transcript);
         }
         $this->viewsMaking = $state['status'] === 'making';
@@ -467,7 +467,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(TranscriptViews::class)->request($transcript);
         } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }
@@ -508,7 +508,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(ClientWorkspace::class)->assertCanWriteNotes($session->workspace_id);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
 
             return;
         }
@@ -610,7 +610,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(RetentionPolicy::class)->restore($session);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
 
             return;
         }
@@ -665,7 +665,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     app(LibraryOrganiser::class)->update($this->session(), ['labels' => array_values((array) ($data['labels'] ?? []))]);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -954,7 +954,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     $state = app(TranscriptViews::class)->request($transcript);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1139,7 +1139,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     app(Retranscriber::class)->start($record, $next, $record->finalTranscript?->language);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1188,7 +1188,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): SttProviderKey => SttProviderKey::from($v), (array) $data['engines']), (string) $data['language']);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1232,7 +1232,7 @@ class ViewCaptureSession extends ViewRecord
                         is_string($data['category'] ?? null) ? $data['category'] : null,
                     );
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1301,7 +1301,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(EngineComparison::class)->pick($run);
         } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }
@@ -1322,7 +1322,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(EngineComparison::class)->useAsTranscript($run);
         } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }
@@ -1353,7 +1353,7 @@ class ViewCaptureSession extends ViewRecord
                     } catch (ApiError $e) {
                         $record->update(['language' => $before]);
                         // The glossary's words (docs/PLAN_V2_1_POLISH.md section 1): the recording stays Audio only.
-                        Notification::make()->title(__('Still audio only'))->body($e->getMessage())->danger()->send();
+                        Notification::make()->title(__('Still audio only'))->body($e->said())->danger()->send();
 
                         return;
                     }
@@ -1389,7 +1389,7 @@ class ViewCaptureSession extends ViewRecord
                     $person = auth()->user();
                     $run = app(Retranscriber::class)->startAs($record, $data['language'] ?? null, $person instanceof User ? $person : null);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1416,7 +1416,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     $run = app(Retranscriber::class)->startAs($session, LanguageChoice::normalize($session->language));
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1444,7 +1444,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     app(Retranscriber::class)->start($record, SttProviderKey::from((string) $data['provider']), $data['language'] ?? null);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
