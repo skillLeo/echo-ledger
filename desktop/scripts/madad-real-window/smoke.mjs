@@ -6,9 +6,8 @@ import { performance } from "node:perf_hooks";
 export const now = () => Math.round(performance.timeOrigin + performance.now());
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-const LIMIT_MS = 180_000;
-
-export function smoke(program, more = []) {
+/** `limit`: a test that keeps the window open, or the computer busy, needs longer than the app's own one. */
+export function smoke(program, more = [], limit = 180_000) {
   const child = spawn(program, ["--smoke-test", "--call-window", ...more], { stdio: ["ignore", "pipe", "pipe"] });
   const lines = [];
   const waiting = new Set();
@@ -27,7 +26,7 @@ export function smoke(program, more = []) {
   hear(child.stdout);
   hear(child.stderr);
   const ended = new Promise((done) => {
-    const late = setTimeout(() => { lines.push({ at: now(), text: `failed: still running after ${LIMIT_MS / 1000} s` }); child.kill("SIGKILL"); }, LIMIT_MS);
+    const late = setTimeout(() => { lines.push({ at: now(), text: `failed: still running after ${limit / 1000} s` }); child.kill("SIGKILL"); }, limit);
     child.on("error", (error) => { clearTimeout(late); lines.push({ at: now(), text: `failed: it did not start (${error.code})` }); done({ code: null, lines }); });
     child.on("close", (code) => { clearTimeout(late); done({ code, lines }); });
   });
@@ -40,5 +39,5 @@ export function smoke(program, more = []) {
     }),
     ended.then(() => null)
   ]);
-  return { ended, said };
+  return { ended, said, pid: child.pid };
 }

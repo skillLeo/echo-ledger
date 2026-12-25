@@ -1,6 +1,7 @@
 # The window tests in the real call window (desktop/scripts/madad-real-window): the built "EchoLedger Test" of a finished
 # test build is installed on each machine, its own test of the call window runs, and meanwhile somebody types into another
-# program, or the computer's clock jumps. Then one Mac and one Windows record for real, as the hour-long run does (desktop-soak.yml),
+# program, the computer's clock jumps, the page's process ends, the screen gets smaller, every processor is busy, or the whole
+# screen is shared (counted in memory, never kept). Then one Mac and one Windows record for real, as the hour-long run does (desktop-soak.yml),
 # while the microphone goes, the app stands still, or the server is away. Nothing is built here. The page's tests are "Madad window"
 # (madad-window-tests).
 #
@@ -19,7 +20,7 @@ on:
       only:
         description: Which tests of the window
         required: false
-        default: plain,typing,clock
+        default: plain,typing,clock,killed,screen,busy,shared
       calls:
         description: Which real recordings (headset, held, server; long takes three hours)
         required: false
@@ -81,7 +82,7 @@ jobs:
     needs: build
     if: needs.build.outputs.mac != ''
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -99,7 +100,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Run them
         env:
-          ONLY: ${{ inputs.only || 'plain,typing,clock' }}
+          ONLY: ${{ inputs.only || 'plain,typing,clock,killed,screen,busy,shared' }}
         run: |
           hdiutil attach "$(find downloaded -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-dmg
           cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
@@ -118,7 +119,7 @@ jobs:
     needs: build
     if: needs.build.outputs.windows != ''
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -138,7 +139,7 @@ jobs:
       - name: Install it and run them
         shell: pwsh
         env:
-          ONLY: ${{ inputs.only || 'plain,typing,clock' }}
+          ONLY: ${{ inputs.only || 'plain,typing,clock,killed,screen,busy,shared' }}
         run: |
           $installer = Get-ChildItem installer -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
           if (-not $installer) { throw 'No installer in the artifact.' }

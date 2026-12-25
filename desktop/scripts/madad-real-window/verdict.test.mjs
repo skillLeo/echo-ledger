@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { arrived, call, callWindow, clock, FIRST, moments, typing } from "./verdict.mjs";
+import { fileURLToPath } from "node:url";
+import { arrived, busy, call, callWindow, clock, FIRST, killed, moments, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -97,4 +100,91 @@ test("call: what was not done or not looked at is not a pass", () => {
   assert.equal(call(recorded, { words: "so", needs: ["headset out", "headset in"] }).result, "not measured");
   assert.equal(call({ ...recorded, seen: [] }, { words: "so" }).result, "not measured");
   assert.equal(call({ ...recorded, summary: null }, { words: "so" }).result, "not measured");
+});
+
+/** A window that stands for 20 s from second 2 on, with one more line every second. `change` may alter one of its reports. */
+function stands(change = () => ({})) {
+  const seen = Array.from({ length: 20 }, (_, i) => {
+    const at = 2_000 + i * 1_000;
+    const one = { shows: "window", pages: 1, visible: true, place: [1000, 400], size: [900, 640], display: [0, 0, 1920, 1080], left_out: "Hidden", page: { lines: i + 1 } };
+    return { at, text: `[echoledger] smoke test: stands ${JSON.stringify({ ...one, ...change(at, one) })}` };
+  });
+  return { code: 0, lines: [{ at: 100, text: "smoke test: starting" }, ...seen, { at: 30_000, text: "[echoledger] smoke test: ok" }] };
+}
+
+test("standing: only whole reports are read", () => {
+  assert.equal(standing(stands().lines).length, 20);
+  assert.deepEqual(standing([{ at: 1, text: "stands {half" }, { at: 2, text: "it stands for 20 s" }]), []);
+});
+
+test("killed: the lines are back at once, late, or never", () => {
+  const at = 10_500;
+  const after = (ms, lines) => stands((t, one) => (t < at ? {} : t < at + ms ? { page: null } : { pages: 2, page: { lines: lines ?? one.page.lines } }));
+  assert.equal(killed(after(1_000), at).result, "passed");
+  assert.match(killed(after(6_000), at).words, /only after 6500 ms/);
+  assert.match(killed(after(1_000, 3), at).words, /never came back/);
+});
+
+test("killed: a page that is still the same one proves nothing", () => {
+  assert.equal(killed(stands(), 10_500).result, "not measured");
+  assert.equal(killed(stands(() => ({ page: { lines: 0 } })), 10_500).result, "not measured");
+});
+
+test("smaller: the window moves, stays outside, or is gone", () => {
+  const at = 10_500;
+  const small = { display: [0, 0, 1280, 720] };
+  assert.equal(smaller(stands((t) => (t < at ? {} : { ...small, place: [380, 80] })), at).result, "passed");
+  assert.match(smaller(stands((t) => (t < at ? {} : small)), at).words, /still stood partly outside/);
+  assert.match(smaller(stands((t) => (t < at ? {} : { ...small, place: [380, 80], visible: t < 18_000 })), at).words, /was gone/);
+});
+
+test("smaller: a screen that did not change, and a window that never had to move, prove nothing", () => {
+  assert.equal(smaller(stands(), 10_500).result, "not measured");
+  assert.equal(smaller(stands((t) => ({ place: [0, 0], display: t < 10_500 ? [0, 0, 1920, 1080] : [0, 0, 1280, 720] })), 10_500).result, "not measured");
+});
+
+test("busy: only a build that knows the longer limits counts", () => {
+  assert.equal(busy(good, { workers: 8, slow: 4 }).result, "not measured");
+  const slow = { code: 0, lines: [{ at: 1, text: "  every limit is 4 times as long: this computer is kept busy on purpose" }, ...lines] };
+  assert.equal(busy(slow, { workers: 8, slow: 4 }).result, "passed");
+});
+
+test("shared: the window keeps its promise, or stands in the picture", () => {
+  const picture = (more) => ({ way: "the new way", control: 1, around: 1, paper: 1, one: 1, ...more });
+  assert.equal(shared(stands(), [picture()]).result, "passed");
+  assert.equal(shared(stands(), [picture({ paper: 0 })]).result, "passed", "a black box shows nothing of it either");
+  const seen = shared(stands(), [picture(), picture({ way: "the old way", paper: 0.02, one: 0.6 })]);
+  assert.equal(seen.result, "FAILED");
+  assert.match(seen.words, /taken with the old way$/);
+  const honest = stands(() => ({ left_out: "Shown" }));
+  assert.equal(shared(honest, [picture({ paper: 0, one: 0.6 })]).result, "passed");
+  assert.equal(shared(honest, [picture()]).result, "FAILED");
+});
+
+test("shared: a picture without the control window is none", () => {
+  assert.equal(shared(stands(), [{ way: "a", control: 0, around: 1, paper: 1, one: 1 }]).result, "not measured");
+  assert.equal(shared(stands(), [{ way: "a", why: "not allowed" }]).result, "not measured");
+  assert.equal(shared(good, [{ way: "a", control: 1, around: 1, paper: 1, one: 1 }]).result, "not measured");
+});
+
+test("the app without --stands runs its own test, and that is no pass for these", () => {
+  for (const run of [killed(good, 5_000), smaller(good, 5_000)]) assert.match(run.words, /does not keep its window open/);
+});
+
+test("nothing of this starts on anybody's own computer", () => {
+  const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, ...own } = process.env;
+  for (const script of ["run.mjs", "call.mjs"]) {
+    for (const env of [own, { ...own, GITHUB_ACTIONS: "true" }, { ...own, GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" }]) {
+      const ran = spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url)), "--app", "none", "--out", "none"], { env, encoding: "utf8" });
+      assert.equal(ran.status, 2, script);
+      assert.match(ran.stderr, /on a machine of GitHub's only/);
+    }
+  }
+  // The two that read the screen ask for themselves, before anything else they do.
+  for (const [script, first] of [["screen-mac.swift", "CGMainDisplayID"], ["screen-windows.ps1", "Add-Type"]]) {
+    const text = readFileSync(new URL(script, import.meta.url), "utf8");
+    const asks = text.indexOf("github-hosted");
+    assert.ok(asks > 0 && asks < text.indexOf(first), script);
+    assert.match(text.replaceAll(/\n(#|\/\/) /g, " "), /The screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
+  }
 });

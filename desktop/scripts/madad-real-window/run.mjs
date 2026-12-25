@@ -2,30 +2,34 @@
 // GitHub's, its own test of the call window running (smoke.mjs), and this script doing to the computer what a person or bad
 // luck would. MQ-06a's tests (../madad-window-tests) look at the page in a browser; these look at the app.
 //
-//   node run.mjs --app <EchoLedger Test.app | echoledger-test.exe> --out <folder> [--only plain,typing,clock]
+//   node run.mjs --app <EchoLedger Test.app | echoledger-test.exe> --out <folder> [--only plain,typing,clock,killed,screen,busy,shared]
 //
 // - plain   nothing is done to it: tests 1, 2, 11 (the flag) and 13 (the keyboard) as the app itself measures them
 // - typing  test 13: somebody types into another program during all of it, and every number has to arrive
 // - clock   test 14: the computer's clock is put an hour on and back during the recording
+// - killed  test 2: the process that draws the page is ended, and every line has to come back
+// - screen  test 4: the screen gets smaller while the window stands in its far corner
+// - busy    test 12: every processor is kept busy
+// - shared  test 11: the whole screen is shared, and nobody sees a window that says it is left out
 //
-// Made-up sound only, no account and no call. It types and changes the clock, so it runs on a machine of GitHub's and nowhere
-// else. Plain Node, no packages.
+// Made-up sound only, no account and no call. It types, changes the clock and the screen's size, and counts the screen's colours
+// in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Plain Node, no packages.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { release } from "node:os";
+import { availableParallelism, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { now, sleep, smoke } from "./smoke.mjs";
-import { app as appHeld, clock, OPEN, typing } from "./verdict.mjs";
+import { app as appHeld, busy, clock, killed, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
-  console.error("This types into whatever is in front and changes the clock: it runs on a machine of GitHub's only.");
+  console.error("This types into whatever is in front, changes the clock and reads the screen: it runs on a machine of GitHub's only.");
   process.exit(2);
 }
 
-const options = { only: "plain,typing,clock" };
+const options = { only: "plain,typing,clock,killed,screen,busy,shared" };
 for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, "")] = process.argv[i + 1];
 const out = resolve(options.out);
 mkdirSync(out, { recursive: true });
@@ -105,7 +109,90 @@ function clockIsOurs(ours) {
   } catch { /* It is read back below, and that decides. */ }
 }
 
+/** One of the two programs that see and change the screen. It answers in JSON. */
+let screenTool = null;
+function screen(what, ...values) {
+  if (!mac) return JSON.parse(powershell("-File", join(here, "screen-windows.ps1"), `-${what[0].toUpperCase()}${what.slice(1)}`, ...(what === "set" ? [values.join("x")] : values.map(String))));
+  if (!screenTool) run("swiftc", ["-O", "-o", (screenTool = join(out, "screen-mac")), join(here, "screen-mac.swift")]);
+  return JSON.parse(run(screenTool, [what, ...values.map(String)]));
+}
+
+/** Waits until the window was seen standing `times` times with a line in it. False when the app ended before. */
+async function stands(call, times) {
+  let over = false;
+  call.ended.then(() => (over = true));
+  while (!over) {
+    if (standing(call.lines).filter((one) => one.page?.lines).length >= times) return true;
+    await sleep(100);
+  }
+  return false;
+}
+
+/** The window goes to the far corner of the screen. Its own program sees that as somebody dragging it. */
+function toCorner(pid) {
+  if (!mac) return void screen("corner", pid);
+  run("osascript", ["-e", `tell application "System Events" to tell (first process whose unix id is ${pid})
+    repeat with one in windows
+      set {wide, high} to size of one
+      if wide ≥ 800 and high ≥ 500 then set position of one to {4000, 4000}
+    end repeat
+  end tell`]);
+}
+
 const tests = {
+  async killed() {
+    const call = smoke(program, ["--stands", "20"]);
+    let at = 0;
+    if (await stands(call, 3)) {
+      at = now();
+      // This machine is ours alone, so every page's process of the system is the app's or nobody's.
+      if (mac) run("sh", ["-c", "pkill -9 -f 'com[.]apple[.]WebKit[.]WebContent' || true"]);
+      else powershell("-File", join(here, "computer-windows.ps1"), "-KillPages", String(call.pid));
+    }
+    return killed(await call.ended, at);
+  },
+
+  async screen() {
+    const sizes = screen("modes").filter(([wide, high]) => wide >= 1024 && high >= 700).sort((a, b) => a[0] * a[1] - b[0] * b[1]);
+    const small = sizes[0];
+    const large = sizes.findLast(([wide, high]) => wide > small[0] && high > small[1]);
+    if (!large) return { result: "not measured", words: `this screen has no two sizes to go between (${sizes.map((s) => s.join("×")).join(", ") || "none"})` };
+    screen("set", ...large);
+    await sleep(2000);
+    const call = smoke(program, ["--stands", "30"]);
+    let at = 0;
+    try {
+      if (await stands(call, 2)) {
+        toCorner(call.pid);
+        await sleep(3000);
+        at = now();
+        screen("set", ...small);
+      }
+      return smaller(await call.ended, at);
+    } finally {
+      screen("set", ...large);
+    }
+  },
+
+  async busy() {
+    const [workers, slow] = [availableParallelism() * 2, 4];
+    const burners = Array.from({ length: workers }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" }));
+    try {
+      return busy(await smoke(program, ["--slow", String(slow)], 600_000).ended, { workers, slow });
+    } finally {
+      burners.forEach((one) => one.kill("SIGKILL"));
+    }
+  },
+
+  async shared() {
+    if (mac) screen("modes"); // Compiled before the window stands: that takes longer than the window does.
+    const call = smoke(program, ["--stands", "20"]);
+    const pictures = (await stands(call, 2)) ? screen("shared", call.pid) : [];
+    const ran = await call.ended;
+    writeFileSync(join(out, "shared.json"), JSON.stringify(pictures));
+    return shared(ran, pictures);
+  },
+
   async plain() {
     const ran = await smoke(program).ended;
     return appHeld(ran) ?? { result: "passed", words: "the app's own test of its call window" };

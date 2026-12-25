@@ -2,7 +2,8 @@
 #   -Windows <process id>            the windows of that program that are on the screen
 #   -Hold <process id>, -Let <id>    a program and all it started stand still, and go on
 #   -Microphone off|on               the virtual cable's microphone is pulled out, and plugged in again
-param([int]$Windows, [int]$Hold, [int]$Let, [string]$Microphone)
+#   -KillPages <process id>          the processes that draw that program's pages are ended
+param([int]$Windows, [int]$Hold, [int]$Let, [string]$Microphone, [int]$KillPages)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -45,4 +46,10 @@ if ($Microphone) {
   if (-not $ends) { throw 'There is no microphone of the virtual cable.' }
   if ($Microphone -eq 'off') { $ends | Disable-PnpDevice -Confirm:$false } else { $ends | Enable-PnpDevice -Confirm:$false }
   'ok'
+}
+if ($KillPages) {
+  $family = Family $KillPages
+  $pages = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { [int]$_.ProcessId -in $family -and $_.CommandLine -like '*--type=renderer*' })
+  $pages | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  $pages.Count
 }
