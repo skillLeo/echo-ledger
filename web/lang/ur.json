@@ -543,7 +543,6 @@
     "Open until :date.": ":date تک کھلا ہے۔",
     "optional": "اختیاری",
     "Add instructions or details (optional)": "ہدایات یا تفصیل لکھیں (اختیاری)",
-    "Draft saved in this browser": "ڈرافٹ اسی براؤزر میں محفوظ ہے",
     "Your draft is back": "آپ کا ڈرافٹ واپس آ گیا",
     ":left characters left.": ":left حروف باقی ہیں۔",
     "1 character left.": "1 حرف باقی ہے۔",
@@ -3843,5 +3842,6 @@
     "Link not available": "لنک دستیاب نہیں",
     "This link is no longer available": "یہ لنک اب دستیاب نہیں",
     "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔",
-    "Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔"
+    "Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔",
+    "Draft saved in this browser for 7 days": "ڈرافٹ اسی براؤزر میں 7 دن تک محفوظ ہے"
 }
