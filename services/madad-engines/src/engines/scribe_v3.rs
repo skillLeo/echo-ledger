@@ -34,12 +34,25 @@ use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part, path_id};
 use crate::info::{Build, Info, Kind, Region, Setup};
 use crate::price::{Price, Rate};
+use crate::privacy::{Deletes, Keeps, Privacy};
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub static INFO: Info = Info {
     id: "scribe-v3",
     kind: Kind::Engine,
     vendor: "ElevenLabs",
+    // It trains on what it gets until that is switched off in the account.
+    privacy: Privacy {
+        keeps: Some(Keeps::UntilDeleted { then_days: 30 }),
+        trains: Some(false),
+        deletes: Some(Deletes::AfterUse),
+        on_our_page: true,
+    },
+    trains_unless_opted_out: true,
+    // Without a paid plan, for speech to text; more with one: https://elevenlabs.io/docs/overview/models
+    quota: Quota { at_once: Some(8), ..Quota::UNKNOWN },
+    previews: &[],
     family: "elevenlabs",
     models: &["scribe_v3"],
     regions: &[

@@ -6,15 +6,17 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 /// Samples a second of every clip.
 pub const SAMPLE_RATE: u32 = 16_000;
 
 const WAV_HEADER: usize = 44;
 
-/// A short piece of one side of a call. Cheap to clone: the samples are shared.
+/// A short piece of one side of a call. Cheap to clone: the samples are shared, and overwritten with zeros when the last
+/// one that shares them is dropped. What [`Clip::wav`] and its like give out is the caller's.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Clip(Arc<[i16]>);
+pub struct Clip(Arc<Zeroizing<Vec<i16>>>);
 
 impl fmt::Debug for Clip {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -34,9 +36,9 @@ pub enum WavError {
 }
 
 impl Clip {
-    /// 16 kHz mono samples.
-    pub fn new(samples: impl Into<Arc<[i16]>>) -> Self {
-        Clip(samples.into())
+    /// 16 kHz mono samples. A `Vec` is taken as it is, so no copy of it stays behind.
+    pub fn new(samples: impl Into<Vec<i16>>) -> Self {
+        Clip(Arc::new(Zeroizing::new(samples.into())))
     }
 
     /// Reads a WAV file's bytes. A file in another format is refused, never converted.
@@ -57,7 +59,7 @@ impl Clip {
                     format_ok = true;
                 }
                 b"data" if format_ok => {
-                    return Ok(Clip(body.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect()));
+                    return Ok(Clip::new(body.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect::<Vec<_>>()));
                 }
                 _ => {}
             }
@@ -143,6 +145,17 @@ mod tests {
         assert_eq!(STANDARD.decode(clip.wav_base64()).unwrap(), wav);
         assert_eq!(Clip::new(vec![0; 16_000]).ms(), 1000);
         assert_eq!(format!("{:?}", Clip::new(vec![0; 8_000])), "Clip(500 ms)");
+    }
+
+    #[test]
+    fn the_samples_are_overwritten_when_the_last_copy_goes() {
+        /// Does not compile for anything that keeps its content when it is dropped.
+        fn overwritten(_: &impl zeroize::ZeroizeOnDrop) {}
+        let clip = Clip::new(vec![7; 10]);
+        overwritten(&*clip.0);
+        let shared = clip.clone();
+        drop(clip);
+        assert_eq!(shared.samples(), [7; 10], "not before the last one");
     }
 
     #[test]

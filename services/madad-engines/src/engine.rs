@@ -14,17 +14,19 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::clip::Clip;
-use crate::copies::{Copies, Eraser};
+use crate::copies::{CleanUp, Copies, Eraser, Pace};
 use crate::error::EngineError;
 use crate::http::Http;
-use crate::info::Info;
+use crate::info::{Info, Settings};
 use crate::language::Language;
+use crate::quota::{Gate, Pass};
 use crate::terms;
+use crate::{answer, copies};
 
 /// An answer that is still on its way.
 pub type Pending<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// How long a call whose copy must be deleted goes on in the background to learn the vendor's id.
+/// The usual [`Driver::linger`].
 const LINGER: Duration = Duration::from_secs(60);
 
 /// What the caller knows of a clip.
@@ -115,9 +117,17 @@ pub trait ClipEngine: Send + Sync + fmt::Debug {
     /// nothing.
     fn set_enabled(&self, enabled: bool);
 
-    /// Waits until the vendor's copies are deleted, at most `limit`; false when some may be left. For a program that
-    /// is about to end.
+    /// Waits until no call and no delete is under way any more, at most `limit`. True only when every copy is known to be
+    /// gone: false when something is still under way, or when one may be left ([`ClipEngine::copies_left`]). For a program
+    /// that is about to end.
     fn copies_gone(&self, limit: Duration) -> Pending<'_, bool>;
+
+    /// How many copies may be left at the vendor since the engine was made: their delete failed, or their id never came.
+    fn copies_left(&self) -> u64;
+
+    /// Sends nothing for this long, at most five minutes: a transcript of a customer has met the company's limit. Every
+    /// clip is answered with `RateLimited` meanwhile. A 429 to a clip does the same by itself.
+    fn give_way(&self, wait: Duration);
 }
 
 /// What a driver gets: everything in it is checked already.
@@ -161,6 +171,26 @@ pub trait Driver: Send + Sync {
         true
     }
 
+    /// For a vendor that keeps a copy: how long a call goes on in the background when nobody waits for its answer any
+    /// more, to learn the id of the copy. As long as the vendor may work on a clip.
+    fn linger(&self) -> Duration {
+        LINGER
+    }
+
+    /// For a vendor that keeps a copy: whether a delete can also end well without a success. 410 is then "gone", and so is
+    /// a 404 after a try of ours whose answer was lost; any other 404 never is. False where only a success counts: the
+    /// address is a guess, or the vendor says 404 for other reasons too.
+    fn missing_is_gone(&self) -> bool {
+        true
+    }
+
+    /// For a vendor that can list what it keeps: the paths that delete the copies with our mark
+    /// ([`crate::copies::OURS`]), all that are there now, in the order they must go. Never one without the mark: our
+    /// customers' recordings may lie in the same account. `None` when the vendor has no such call.
+    fn kept_copies(&self) -> Option<Pending<'_, Result<Vec<String>, EngineError>>> {
+        None
+    }
+
     fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>>;
 }
 
@@ -179,12 +209,16 @@ pub fn millis(value: f64) -> u64 {
 pub(crate) struct FrontDoor {
     pub(crate) info: &'static Info,
     pub(crate) model: &'static str,
-    /// None when it is not built.
-    driver: Option<Arc<dyn Driver>>,
+    /// Or why there is none.
+    pub(crate) driver: Result<Arc<dyn Driver>, EngineError>,
     pub(crate) has_key: bool,
     enabled: AtomicBool,
     pub(crate) time_limit: Duration,
+    gate: Gate,
+    /// Wait for a place at the gate instead of answering that the engine is busy.
+    pub(crate) waits: bool,
     eraser: Eraser,
+    clean_up: CleanUp,
 }
 
 impl fmt::Debug for FrontDoor {
@@ -192,7 +226,7 @@ impl fmt::Debug for FrontDoor {
         f.debug_struct("ClipEngine")
             .field("id", &self.info.id)
             .field("model", &self.model)
-            .field("built", &self.driver.is_some())
+            .field("built", &self.driver.is_ok())
             .field("enabled", &self.enabled.load(Ordering::Relaxed))
             .field("time_limit", &self.time_limit)
             .finish()
@@ -203,24 +237,57 @@ impl FrontDoor {
     pub(crate) fn new(
         info: &'static Info,
         model: &'static str,
-        driver: Option<Arc<dyn Driver>>,
+        driver: Result<Arc<dyn Driver>, EngineError>,
         http: Http,
-        enabled: bool,
-        time_limit: Duration,
+        settings: &Settings,
     ) -> Self {
         let has_key = http.has_key();
-        let eraser = Eraser::new(info.id, http);
-        FrontDoor { info, model, driver, has_key, enabled: AtomicBool::new(enabled), time_limit, eraser }
+        let eraser = Eraser::new(info.id, http, driver.as_ref().is_ok_and(|driver| driver.missing_is_gone()));
+        FrontDoor {
+            info,
+            model,
+            driver,
+            has_key,
+            enabled: AtomicBool::new(settings.enabled),
+            time_limit: settings.time_limit(info.kind),
+            gate: Gate::new(&info.quota, settings.relays, 1),
+            waits: false,
+            eraser,
+            clean_up: CleanUp::default(),
+        }
+    }
+
+    /// Finds and deletes the copies that an earlier run forgot, now and again and again. Also while the engine is off: the
+    /// switch stops the clips, not the deletes.
+    pub(crate) fn keep_clean(&mut self, pace: Pace) {
+        self.clean_up = CleanUp::at(pace);
+        self.start_clean_up();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn lists_copies(&self) -> bool {
+        self.driver.as_ref().is_ok_and(|driver| driver.kept_copies().is_some())
+    }
+
+    fn start_clean_up(&self) {
+        if let (Ok(driver), true) = (&self.driver, self.has_key) {
+            self.clean_up.start(driver, &self.eraser);
+        }
     }
 
     /// The languages the chosen model hears; none without a driver.
     pub(crate) fn languages(&self) -> Vec<&'static str> {
-        let hears = |code: &&str| self.driver.as_ref().is_some_and(|driver| driver.hears(&Language::new(code, false)));
+        let hears = |code: &&str| self.driver.as_ref().is_ok_and(|driver| driver.hears(&Language::new(code, false)));
         self.info.languages.iter().copied().filter(hears).collect()
     }
 
+    /// How long a call may still be under way after its answer, or the time limit.
+    pub(crate) fn linger(&self) -> Duration {
+        self.driver.as_ref().map_or(Duration::ZERO, |driver| driver.linger())
+    }
+
     async fn checked(&self, clip: &Clip, ask: &Ask<'_>) -> Result<Heard, EngineError> {
-        let driver = self.driver.as_ref().ok_or(EngineError::NotBuilt)?;
+        let driver = self.driver.as_ref().map_err(|closed| *closed)?;
         if !self.enabled.load(Ordering::Relaxed) {
             return Err(EngineError::Off);
         }
@@ -240,10 +307,12 @@ impl FrontDoor {
         }
         let checked = terms::check(ask.terms, &self.info.terms);
         let sent = checked.terms.len();
+        let pass = if self.waits { self.gate.wait().await } else { self.gate.enter()? };
 
         let started = Instant::now();
+        let code = language.code.clone();
         let call = Call { clip: clip.clone(), language, terms: Terms(checked.terms), copies: self.eraser.copies() };
-        let answer = self.in_time(Arc::clone(driver), call).await?;
+        let answer = answer::checked(self.in_time(Arc::clone(driver), call, pass).await?, clip_ms, &code)?;
         Ok(Heard {
             engine: self.info.id,
             model: self.model,
@@ -257,16 +326,23 @@ impl FrontDoor {
         })
     }
 
-    async fn in_time(&self, driver: Arc<dyn Driver>, call: Call) -> Result<Answer, EngineError> {
+    async fn in_time(&self, driver: Arc<dyn Driver>, call: Call, pass: Pass) -> Result<Answer, EngineError> {
+        let (busy, counter, gate) = (self.eraser.busy(), call.copies.counter(), self.gate.clone());
+        let linger = driver.linger();
+        let call = async move {
+            let _busy = busy;
+            // The call has its place until it is over, also when nobody waits for it any more.
+            let _pass = pass;
+            let answer = driver.send(call).await;
+            gate.watch(&answer);
+            answer
+        };
         if !self.info.keeps_copy {
             // Nothing to clean up: at the time limit the call stops, and so does its cost.
-            return tokio::time::timeout(self.time_limit, driver.send(call)).await.unwrap_or(Err(EngineError::Timeout));
+            return tokio::time::timeout(self.time_limit, call).await.unwrap_or(Err(EngineError::Timeout));
         }
-        let busy = self.eraser.busy();
-        let call = tokio::spawn(async move {
-            let _busy = busy;
-            tokio::time::timeout(LINGER, driver.send(call)).await.unwrap_or(Err(EngineError::Timeout))
-        });
+        let call = async move { tokio::time::timeout(linger, call).await.unwrap_or(Err(EngineError::Timeout)) };
+        let call = tokio::spawn(copies::counting(counter, call));
         match tokio::time::timeout(self.time_limit, call).await {
             Ok(Ok(answer)) => answer,
             // The driver stopped badly: no answer from it.
@@ -288,6 +364,7 @@ impl ClipEngine for FrontDoor {
     fn hear<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Result<Heard, EngineError>> {
         Box::pin(async move {
             let started = Instant::now();
+            self.start_clean_up();
             let result = self.checked(clip, ask).await;
             let status = result.as_ref().map_or_else(|error| error.name(), |_| "ok");
             tracing::debug!(event = "engine_heard", engine = self.info.id, status, ms = elapsed_ms(started));
@@ -300,7 +377,15 @@ impl ClipEngine for FrontDoor {
     }
 
     fn copies_gone(&self, limit: Duration) -> Pending<'_, bool> {
-        Box::pin(self.eraser.done(limit))
+        Box::pin(self.eraser.gone(limit))
+    }
+
+    fn copies_left(&self) -> u64 {
+        self.eraser.left()
+    }
+
+    fn give_way(&self, wait: Duration) {
+        self.gate.give_way(wait);
     }
 }
 

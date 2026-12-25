@@ -38,7 +38,7 @@ struct Ear {
 
 impl Ear {
     fn start(port: u16, options: &[&str]) -> Ear {
-        let mut program = program(&["--engine", "assemblyai-sync"]);
+        let mut program = program(&["--engine", "assemblyai-sync", "--opted-out"]);
         program.args(options).env("ASSEMBLYAI_API_KEY", KEY).env(cli::TEST_PORT, port.to_string());
         let mut program = program.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let output = BufReader::new(program.stdout.take().unwrap());
@@ -238,7 +238,8 @@ fn refused(output: &Output) -> (Value, String, u8) {
 
 #[test]
 fn what_cannot_start_says_why_and_ends() {
-    let clip = ["--engine", "assemblyai-sync"];
+    let not_told = ["--engine", "assemblyai-sync"];
+    let clip = [&not_told[..], &["--opted-out"]].concat();
     let mut cases = vec![
         (vec![], cli::BAD_OPTION, "bad_option", "--engine is missing"),
         (vec!["--engine"], cli::BAD_OPTION, "bad_option", "--engine needs a value"),
@@ -249,7 +250,8 @@ fn what_cannot_start_says_why_and_ends() {
         ([&clip[..], &["--timeout-ms", "0"]].concat(), cli::BAD_OPTION, "bad_option", "a number from 1 to 600000"),
         ([&clip[..], &["--parallel", "33"]].concat(), cli::BAD_OPTION, "bad_option", "a number from 1 to 32"),
         ([&clip[..], &[KEY]].concat(), cli::BAD_OPTION, "bad_option", "an option it does not know"),
-        (clip.to_vec(), cli::NO_KEY, "no_key", "set ASSEMBLYAI_API_KEY"),
+        (not_told.to_vec(), cli::NOT_BUILT, "not_opted_out", "start it with --opted-out"),
+        (clip.clone(), cli::NO_KEY, "no_key", "set ASSEMBLYAI_API_KEY"),
     ];
     // Until the last engine has its driver.
     if let Some(info) = registry::ALL.iter().find(|info| info.kind == Kind::Engine && !info.is_built()) {
@@ -273,6 +275,11 @@ fn it_lists_every_engine_and_explains_itself() {
     let row = rows.iter().find(|row| row["id"] == "assemblyai-sync").unwrap();
     assert_eq!((&row["built"], &row["key_env"]), (&json!(true), &json!("ASSEMBLYAI_API_KEY")));
     assert_eq!(row["price"]["rate"]["sound"]["per_hour"], 300_000);
+    assert_eq!(row["privacy"], json!({"keeps": "nothing", "trains": false, "deletes": "nothing", "on_our_page": true}));
+    assert_eq!(row["needs"], json!(["the vendor's opt-out from training, then --opted-out"]));
+    for (row, info) in rows.iter().zip(registry::ALL) {
+        assert_eq!(row["needs"] == json!([]), info.is_built() && !info.trains_unless_opted_out, "{row}");
+    }
     let help = program(&["--help"]).output().unwrap();
     assert!(help.status.success());
     assert_eq!(String::from_utf8(help.stdout).unwrap(), cli::HELP);
