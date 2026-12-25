@@ -809,6 +809,19 @@ class ApiClient(
         return call(request("transcripts/$id/suggestions/$suggestion").post(body).build(), TranscriptDto.serializer())!!
     }
 
+    /**
+     * `PATCH /api/transcripts/{id}` (since v1.1): line [index]'s new words; the transcript as it is now, with `learn` for a
+     * recording in a project (since v1.4).
+     */
+    suspend fun editLine(id: String, index: Int, text: String): TranscriptDto {
+        val edit = buildJsonObject {
+            put("index", index)
+            put("text", text)
+        }
+        val body = buildJsonObject { put("edits", kotlinx.serialization.json.JsonArray(listOf(edit))) }.toString().toRequestBody(jsonType)
+        return call(request("transcripts/$id").patch(body).build(), TranscriptDto.serializer())!!
+    }
+
     suspend fun sessionDetail(id: String): SessionDetailDto = call(request("sessions/$id").get().build(), SessionDetailDto.serializer())!!
 
     suspend fun deleteSession(id: String) {
@@ -1222,10 +1235,15 @@ class ApiClient(
         return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
     }
 
-    /** `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali"); the names it now has. */
-    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>): Map<String, String> {
+    /**
+     * `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali", "" takes a name away; one
+     * that is left out stays as it is); with [rememberForProject] they also become the names of its project's next
+     * recordings. At least one name. The names it now has.
+     */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>, rememberForProject: Boolean = false): Map<String, String> {
         val body = buildJsonObject {
             put("names", buildJsonObject { names.forEach { (key, name) -> put(key, name) } })
+            if (rememberForProject) put("remember_for_client", true)
         }.toString().toRequestBody(jsonType)
         return call(request("sessions/$sessionId/speakers").put(body).build(), SpeakerNamesResponse.serializer())!!.speakerNames
     }
@@ -1991,6 +2009,18 @@ class ApiClient(
             clientId?.let { put("client_id", it) }
         }.toString().toRequestBody(jsonType)
         call(request("vocabulary/keyterms").post(body).build(), null as KSerializer<Unit>?)
+    }
+
+    /** `POST /api/vocabulary/replacements` (since v1.1): "Always write [from] as [to]" as whole words, for the project. */
+    suspend fun addReplacement(from: String, to: String, clientId: String?) {
+        val body = buildJsonObject {
+            put("from", from)
+            put("to", to)
+            put("match_case", false)
+            put("whole_word", true)
+            clientId?.let { put("client_id", it) }
+        }.toString().toRequestBody(jsonType)
+        call(request("vocabulary/replacements").post(body).build(), null as KSerializer<Unit>?)
     }
 
     // ---- Account and security from the apps (contract 2.0.0-l) -------------------------------------------------
