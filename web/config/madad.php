@@ -61,6 +61,12 @@ return [
     'MC-13' => [
     ],
 
+    // The text of a PDF, page by page: the folder of the PDF programs (deploy/poppler), which holds bin/ and fonts.conf.
+    // Empty: the ones on the PATH.
+    'MM-03c' => [
+        'poppler' => env('MADAD_POPPLER_DIR'),
+    ],
+
     // The checks and their steps.
     'MM-06c' => [
     ],

@@ -484,6 +484,11 @@ export class App {
     return (this.stopped ?? this.time) - this.waited;
   }
 
+  /** The time of day. */
+  get wall() {
+    return later(MORNING, this.time);
+  }
+
   /** Does something at this moment of the steady clock; what was planned first for one moment comes first. */
   at(time, todo) {
     this.#planned += 1;
@@ -534,7 +539,7 @@ export class App {
 
   /** call.state with these changes. The recording stands still while the call is paused, and after it. */
   change(more) {
-    this.state = { ...this.state, ...more, wall: later(MORNING, this.time) };
+    this.state = { ...this.state, ...more, wall: this.wall };
     this.send('call.state', this.state);
     if (['paused', 'after'].includes(this.state.state)) this.stopped ??= this.time;
     else if (this.stopped !== null && this.state.state === 'live') {
@@ -594,6 +599,12 @@ export class App {
     return this.card.id;
   }
 
+  /** The same card again, with something else in its `vars`. */
+  showAgain(vars) {
+    this.card = { ...this.card, vars: { ...this.card.vars, ...vars } };
+    this.send('check.card', { card: this.card });
+  }
+
   close(reason) {
     if (this.card) this.send('check.gone', { card_id: this.card.id, reason });
     this.card = null;
@@ -620,7 +631,7 @@ export class App {
     const stands = (list = []) => list.some(({ line_id, fact_id }) => line_id === id && (!fact || !fact_id || fact_id === fact.id));
     const reason = fact ? 'fact_changed' : 'line_gone';
     if (this.card && stands([this.card.why, ...(this.card.proof ?? [])])) this.close(reason);
-    if (this.sentence && stands([this.sentence.why])) this.unsay(reason);
+    if (this.sentence && stands([this.sentence.why, ...(this.sentence.points ?? [])])) this.unsay(reason);
     const { items } = this.deal;
     if (items.some(({ offer }) => stands(offer?.proof))) {
       this.agree('draft', items.map(({ offer, ...item }) => (stands(offer?.proof) ? item : { ...item, offer })));

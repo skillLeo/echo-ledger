@@ -12,6 +12,7 @@ use App\Models\Client;
 use App\Models\FilingRule;
 use App\Models\Workspace;
 use App\Services\InterfaceFlags;
+use App\Services\Projects\ProjectLooks as Looks;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
@@ -78,6 +79,38 @@ it('keeps the colour picked and the line on what it is, cleaned as the API keeps
     expect(Client::query()->where('name', 'Foxtrot')->exists())->toBeFalse();
 });
 
+it('offers the 30 icons of the shared list after No icon, a search over their words, and draws the one picked', function () {
+    $dialog = Livewire::test(ListClients::class)->mountAction('newProject')->set('mountedActions.0.data.name', 'Delta Traders')
+        ->assertMountedActionModalSee(['Icon', 'No icon', 'Matches', 'No icon matches'])
+        ->assertMountedActionModalSeeHtml(['data-project-icons', 'placeholder="Search icons"', '$wire.$entangle(&#039;mountedActions.0.data.icon&#039;)',
+            // No icon is the one picked until another is.
+            'data-icon-choice=""', 'data-icon-choice="briefcase"', 'data-icon-choice="flag"', 'aria-label="shop" title="shop"']);
+    $html = $dialog->getMountedActionModalHtml();
+    expect(preg_match_all('~class="v2-project-icon-choice"~', $html))->toBe(count(Looks::ICONS))
+        // No icon sets an empty choice, never null: a typed property of the page would lose its value over it.
+        ->and($html)->toContain('x-on:click="icon = \'\'"')->not->toContain('icon = null');
+
+    // Picked: the mark and the six swatches draw it.
+    $dialog->set('mountedActions.0.data.icon', 'rocket')
+        ->assertMountedActionModalSeeHtml(['data-icon="rocket"', "aria-checked=\"true\" x-bind:aria-checked=\"icon === 'rocket'"]);
+});
+
+it('keeps the icon picked, or none, and takes only one of the 30', function () {
+    Livewire::test(Sidebar::class)->callAction('newProject', ['name' => 'Delta', 'icon' => 'building-store'])->assertHasNoErrors();
+    expect(Client::query()->where('name', 'Delta')->sole()->icon)->toBe('building-store');
+
+    // No icon, as the picker sets it, and a dialog where nobody touched it.
+    Livewire::test(Sidebar::class)->callAction('newProject', ['name' => 'Echo', 'icon' => ''])->assertHasNoErrors();
+    Livewire::test(Sidebar::class)->callAction('newProject', ['name' => 'Golf'])->assertHasNoErrors();
+    expect(Client::query()->whereIn('name', ['Echo', 'Golf'])->whereNotNull('icon')->exists())->toBeFalse();
+
+    // One of the labels' icons that no project takes, and one that isn't an icon.
+    foreach (['cat', 'not-an-icon'] as $icon) {
+        Livewire::test(Sidebar::class)->callAction('newProject', ['name' => 'Foxtrot', 'icon' => $icon])->assertHasFormErrors(['icon']);
+    }
+    expect(Client::query()->where('name', 'Foxtrot')->exists())->toBeFalse();
+});
+
 it('says what is missing under the field: no name, a name taken or a contact that is not one', function () {
     Livewire::test(Sidebar::class)->callAction('newProject', ['name' => ''])->assertHasFormErrors(['name' => 'required']);
     Livewire::test(ListClients::class)->callAction('newProject', ['name' => ''])->assertMountedActionModalSee('Give the project a name.')
@@ -126,6 +159,9 @@ it('says the dialog in Urdu', function () {
     Livewire::test(ListClients::class)->mountAction('newProject')
         ->assertMountedActionModalSee(['نیا پروجیکٹ', 'پروجیکٹ بنائیں', 'ان کی کالز خود یہاں آئیں', 'یہ پروجیکٹ کیا ہے؟', 'چاہیں تو ایک سطر۔'])
         ->assertMountedActionModalSeeHtml(['aria-label="رنگ"', 'aria-label="فیروزی"'])
+        // The icon picker's words, and each icon's own first Urdu word.
+        ->assertMountedActionModalSee(['آئیکن', 'کوئی آئیکن نہیں', 'کوئی آئیکن نہیں ملا'])
+        ->assertMountedActionModalSeeHtml(['placeholder="آئیکن تلاش کریں"', 'data-icon-choice="building-store"', 'aria-label="دکان" title="دکان"'])
         // The Name field's required mark, as a screen reader says it (BW-92).
         ->assertMountedActionModalSee('(ضروری)')->assertMountedActionModalDontSee('(required)');
 });
