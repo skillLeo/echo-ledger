@@ -780,6 +780,7 @@ async fn after_five_faults_in_a_row_nobody_is_asked_for_half_a_minute() {
         for _ in round..FAULTS_IN_A_ROW - 1 + round {
             assert_eq!(call.ask(&next()).await.0, Some(WhyNot::Down));
         }
+        assert!(!call.looks.is_away(), "one more is needed");
         claude.mood(Mood::Well);
         assert_eq!(call.ask(&next()).await.0, None);
     }
@@ -787,6 +788,7 @@ async fn after_five_faults_in_a_row_nobody_is_asked_for_half_a_minute() {
     for _ in 0..FAULTS_IN_A_ROW {
         assert_eq!(call.ask(&next()).await.0, Some(WhyNot::Down));
     }
+    assert!(call.looks.is_away());
     claude.mood(Mood::Well);
     let asked = claude.times();
     later(PAUSE - Duration::from_secs(5)).await;
@@ -803,8 +805,10 @@ async fn after_five_faults_in_a_row_nobody_is_asked_for_half_a_minute() {
     call.say(&next());
     assert_eq!((claude.times(), call.looks.counts().paused), (asked + 1, 4));
     later(PAUSE).await;
+    assert!(call.looks.is_away(), "until somebody has answered");
     for _ in 0..3 {
         assert_eq!(call.ask(&next()).await.0, None);
+        assert!(!call.looks.is_away());
     }
 }
 

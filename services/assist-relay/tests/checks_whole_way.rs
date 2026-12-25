@@ -6,10 +6,11 @@ mod checks;
 mod common;
 mod hearing;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use assist_relay::checks::look::FAULTS_IN_A_ROW;
 use assist_relay::config::Secret;
 use assist_relay::hearing::Until;
 use assist_relay::hearing::ticket::CallClaims;
@@ -237,9 +238,13 @@ fn with_writer(rows: &mut Value) {
 
 /// What the app is told of it until the relay has done all that was sent before.
 async fn told(app: &mut App<DuplexStream>) -> Vec<Value> {
+    told_of(app, "sentences").await
+}
+
+async fn told_of(app: &mut App<DuplexStream>, what: &str) -> Vec<Value> {
     let mut messages = app.has_read().await;
     messages.extend(app.has_read().await);
-    messages.into_iter().filter(|message| message["type"] == "sentences").map(|message| message["state"].clone()).collect()
+    messages.into_iter().filter(|message| message["type"] == what).map(|message| message["state"].clone()).collect()
 }
 
 #[tokio::test]
@@ -272,6 +277,51 @@ async fn the_app_is_told_once_each_way_whether_somebody_can_write_a_sentence() {
     // The server takes the right away.
     world.relay.calls.take_right("c-1", Until::now(9), "sentences");
     assert_eq!(told(&mut app).await, off);
+}
+
+/// While no model looks at the lines, a line without a card means nothing. So the app hears it: once when it begins, whatever the
+/// reason is, and once when it is over.
+#[tokio::test]
+async fn the_app_is_told_once_each_way_whether_the_lines_are_looked_at() {
+    let is_broken = Arc::new(AtomicBool::new(false));
+    let breaks = is_broken.clone();
+    let world = World::with(move |_| if breaks.load(Ordering::SeqCst) { json!({"act": 7}) } else { total_of("t-website") }).await;
+    world.files.has(&pack("p_james", 5_000));
+    let mut app = world.relay.open(&james()).await.expect("a place");
+    assert_eq!(app.next().await["looks"], Value::Null, "missing means on");
+    assert_eq!(told_of(&mut app, "looks").await, Vec::<Value>::new());
+    let (off, on) = ([json!("off")], [json!("on")]);
+    // Switched off by an admin, and the key is gone.
+    world.switch(|rows| rows["asks"] = json!({}));
+    assert_eq!(told_of(&mut app, "looks").await, off);
+    assert_eq!(told_of(&mut app, "looks").await, Vec::<Value>::new(), "once");
+    world.switch(|_| ());
+    assert_eq!(told_of(&mut app, "looks").await, on);
+    world.kit.take_key(None);
+    assert_eq!(told_of(&mut app, "looks").await, off);
+    world.kit.take_key(Some(Secret::new(KEY)));
+    assert_eq!(told_of(&mut app, "looks").await, on);
+
+    // The company answers, and nobody can use it. One such answer is nothing yet; so many in a row, and the call asks no more.
+    app.say("call.state", state(Some("p_james"))).await;
+    app.stay(A_MOMENT).await;
+    is_broken.store(true, Ordering::SeqCst);
+    let mut heard = Vec::new();
+    for n in 1..=FAULTS_IN_A_ROW {
+        assert_eq!(heard, Vec::<Value>::new(), "after {} of them", n - 1);
+        say_price(&mut app, n, 7_000 + n).await;
+        heard = app.stay(A_MOMENT).await.into_iter().filter(|message| message["type"] == "looks").map(|message| message["state"].clone()).collect();
+    }
+    assert_eq!((heard, world.model.times()), (off.to_vec(), FAULTS_IN_A_ROW as usize));
+    // Who connects meanwhile hears it in the first message.
+    drop(app);
+    sleep(Duration::from_millis(1_100)).await;
+    let mut app = world.relay.open(&number(2, james())).await.expect("its place");
+    assert_eq!(app.next().await["looks"], "off");
+    // The next record begins anew.
+    app.call = record("c-9");
+    app.say("call.state", state(Some("p_james"))).await;
+    assert_eq!(told_of(&mut app, "looks").await, on);
 }
 
 #[tokio::test]

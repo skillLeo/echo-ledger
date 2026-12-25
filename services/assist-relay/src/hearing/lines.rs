@@ -809,6 +809,9 @@ pub(super) enum Reply<'a> {
         /// `off`: nobody can write a sentence now. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         sentences: Option<&'static str>,
+        /// `off`: no model looks at the lines now. Missing means on.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        looks: Option<&'static str>,
         /// What the checks have of the file of this call. Missing means that no file is open here.
         #[serde(skip_serializing_if = "Option::is_none")]
         pack: Option<&'static str>,
@@ -818,6 +821,12 @@ pub(super) enum Reply<'a> {
     },
     /// Whether somebody can write a sentence, when that changes in the middle of a connection.
     Sentences {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        state: &'static str,
+    },
+    /// The same for the first look at every line.
+    Looks {
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<&'a str>,
         state: &'static str,

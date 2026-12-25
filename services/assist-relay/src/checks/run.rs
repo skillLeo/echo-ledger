@@ -39,12 +39,12 @@ use serde_json::value::RawValue;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
-use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
+use super::look::{self, Answered, Costs, FirstLook, LogCosts, Looks};
 use super::missed::Minute;
 use super::pack::{self, Brought, Whose};
 use super::say::{self, Answer, Facts, SayId, SayModel, Sayings};
 use super::try_it::TRIES_AT_ONCE;
-use super::used::{Asker, Asks, COMPANY, Door, Kinds, WRITERS};
+use super::used::{Asker, Asks, COMPANY, Door, Kind, Kinds, WRITERS};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -201,6 +201,7 @@ pub(crate) struct CallChecks {
     may_write: bool,
     /// What the app believes: whether somebody can write a sentence.
     told_can_write: bool,
+    told_can_look: bool,
     /// The same for the file: [`CallChecks::file_state`].
     told_file: FileState,
     /// The newest `call.state`, and where the recording was.
@@ -301,6 +302,7 @@ impl CallChecks {
             allowed: false,
             may_write: false,
             told_can_write: true,
+            told_can_look: true,
             told_file: FileState { file_id: None, state: NO_FILE },
             state: None,
             at_ms: 0,
@@ -883,6 +885,24 @@ impl CallChecks {
         WRITERS.into_iter().any(|kind| {
             asks.get(kind.name()).is_some_and(|row| row.models.iter().any(|model| self.door.closed(kind, model).is_none()))
         })
+    }
+
+    /// The same for the first look at a line: with it every line with a number, a day or a question is understood. Without it only
+    /// the plainest prices are compared, so a window that says "Nothing to fix" then says more than anybody knows.
+    fn can_look(&self) -> bool {
+        let is_away = self.looks.as_ref().is_some_and(Looks::is_away);
+        self.allowed && !is_away && self.kit.key.get().is_some() && !self.money.is_used_up() && self.door.closed(Kind::FirstLook, look::MODEL).is_none()
+    }
+
+    /// For the first message of a connection: whether the lines are looked at.
+    pub fn looks(&mut self) -> bool {
+        self.told_can_look = self.can_look();
+        self.told_can_look
+    }
+
+    /// The same, only when it is not what the app was told last.
+    pub fn looks_changed(&mut self) -> Option<bool> {
+        (self.can_look() != self.told_can_look).then(|| self.looks())
     }
 
     /// `true` once in a call: a question to a model found no money. The rules go on without one.
