@@ -244,6 +244,9 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote
         if fact.kind == "yesno" && !said.is_empty() {
             // Another word for it is another line when the line is nothing but this word.
             let is_other = near < TOO_DIFFERENT;
+            // "No problem" is one answer, and a yes: the ear's "no" alone is not cut out of it.
+            let around = with_whole_answers(&piece, &all, &said);
+            let own = slice(&chars, around.start, around.end);
             let words = if is_other { all.clone() } else { between(ear, fact, &own, lang).ok_or(NoVote::Elsewhere)?.1 };
             return yes_or_no_in(place, &words, is_other, lang).map(Some).ok_or(NoVote::Elsewhere);
         }
@@ -320,6 +323,18 @@ fn answers(words: &[Token], lang: &str) -> Vec<(&'static str, Range<usize>)> {
         at += many;
     }
     said
+}
+
+/// The piece, longer where an answer of several words begins before it or ends after it.
+fn with_whole_answers(piece: &Range<usize>, words: &[Token], said: &[(&'static str, Range<usize>)]) -> Range<usize> {
+    let mut whole = piece.clone();
+    for (_, at) in said {
+        let (Some(first), Some(last)) = (words.get(at.start), at.end.checked_sub(1).and_then(|last| words.get(last))) else { continue };
+        if first.start < piece.end && last.end > piece.start {
+            whole = whole.start.min(first.start)..whole.end.max(last.end);
+        }
+    }
+    whole
 }
 
 /// The yes or the no among these words, also in another word than the ear's ("yeah"). `alone`: there may be no other word.
