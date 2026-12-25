@@ -29,6 +29,7 @@ import com.echoledger.mobile.data.RegisterResponse
 import com.echoledger.mobile.data.RequestLinkDto
 import com.echoledger.mobile.data.RequestLinkResponse
 import com.echoledger.mobile.data.RequestLinksResponse
+import com.echoledger.mobile.data.RequestSettings
 import com.echoledger.mobile.data.SavedSharedAnswer
 import com.echoledger.mobile.data.SearchResponse
 import com.echoledger.mobile.data.SecurityResponse
@@ -614,6 +615,8 @@ class ApiClient(
             put("language_hints", buildJsonArray { languageHints.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
             // API 2.0.0-bx: every key is reported, as every speech token's grant is (sttToken).
             put("reports_all", true)
+            // API 2.0.0-ck: the key goes with the connection (SttCapacity.SONIOX_HEADER).
+            put("protocols", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(SttCapacity.SONIOX_HEADER)) })
         }.toString().toRequestBody(jsonType)
         return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!.copy(account = account)
     }
@@ -804,6 +807,19 @@ class ApiClient(
     suspend fun decideSuggestion(id: String, suggestion: Int, accept: Boolean): TranscriptDto {
         val body = buildJsonObject { put("accept", accept) }.toString().toRequestBody(jsonType)
         return call(request("transcripts/$id/suggestions/$suggestion").post(body).build(), TranscriptDto.serializer())!!
+    }
+
+    /**
+     * `PATCH /api/transcripts/{id}` (since v1.1): line [index]'s new words; the transcript as it is now, with `learn` for a
+     * recording in a project (since v1.4).
+     */
+    suspend fun editLine(id: String, index: Int, text: String): TranscriptDto {
+        val edit = buildJsonObject {
+            put("index", index)
+            put("text", text)
+        }
+        val body = buildJsonObject { put("edits", kotlinx.serialization.json.JsonArray(listOf(edit))) }.toString().toRequestBody(jsonType)
+        return call(request("transcripts/$id").patch(body).build(), TranscriptDto.serializer())!!
     }
 
     suspend fun sessionDetail(id: String): SessionDetailDto = call(request("sessions/$id").get().build(), SessionDetailDto.serializer())!!
@@ -1219,10 +1235,15 @@ class ApiClient(
         return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
     }
 
-    /** `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali"); the names it now has. */
-    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>): Map<String, String> {
+    /**
+     * `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali", "" takes a name away; one
+     * that is left out stays as it is); with [rememberForProject] they also become the names of its project's next
+     * recordings. At least one name. The names it now has.
+     */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>, rememberForProject: Boolean = false): Map<String, String> {
         val body = buildJsonObject {
             put("names", buildJsonObject { names.forEach { (key, name) -> put(key, name) } })
+            if (rememberForProject) put("remember_for_client", true)
         }.toString().toRequestBody(jsonType)
         return call(request("sessions/$sessionId/speakers").put(body).build(), SpeakerNamesResponse.serializer())!!.speakerNames
     }
@@ -1277,6 +1298,9 @@ class ApiClient(
     suspend fun projectMembers(clientId: String): ProjectMembersResponse =
         call(request("clients/$clientId/members").get().build(), ProjectMembersResponse.serializer())!!
 
+    /** `GET /api/shares`: every link the person made, a recording's or a project's, newest first (Shared › My links). */
+    suspend fun allShares(): ShareListResponse = call(request("shares").get().build(), ShareListResponse.serializer())!!
+
     /** `GET /api/shares?client_id=`: a project's links. */
     suspend fun projectShares(clientId: String): ShareListResponse =
         call(request("shares?client_id=$clientId").get().build(), ShareListResponse.serializer())!!
@@ -1314,13 +1338,28 @@ class ApiClient(
     suspend fun requestLinks(): List<RequestLinkDto> =
         call(request("request-links").get().build(), RequestLinksResponse.serializer())!!.data
 
-    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?): RequestLinkDto {
+    /** [settings] only while request_messages is on (2.0.0-cc); without them the server keeps its defaults. */
+    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?, settings: RequestSettings? = null): RequestLinkDto {
         val body = buildJsonObject {
             put("title", title)
             put("client_id", clientId?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
             expiresAt?.let { put("expires_at", it) }
+            settings?.let { putRequestSettings(it) }
         }.toString().toRequestBody(jsonType)
         return call(request("request-links").post(body).build(), RequestLinkResponse.serializer())!!.data
+    }
+
+    /** `PATCH /api/request-links/{id}` (2.0.0-cc): a link's message settings. */
+    suspend fun updateRequestLink(id: String, settings: RequestSettings): RequestLinkDto {
+        val body = buildJsonObject { putRequestSettings(settings) }.toString().toRequestBody(jsonType)
+        return call(request("request-links/$id").patch(body).build(), RequestLinkResponse.serializer())!!.data
+    }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putRequestSettings(settings: RequestSettings) {
+        put("message_max_chars", settings.messageMaxChars)
+        put("voice_note_max_minutes", settings.voiceNoteMaxMinutes)
+        put("name_required", settings.nameRequired)
+        put("email_required", settings.emailRequired)
     }
 
     suspend fun revokeRequestLink(id: String) {
@@ -1389,6 +1428,10 @@ class ApiClient(
     /** `GET /api/clients/{id}/workspace`: brief, memory, call notes, files and the AI budget. */
     suspend fun workspace(id: String): com.echoledger.mobile.data.WorkspaceDto =
         call(request("clients/$id/workspace").get().build(), com.echoledger.mobile.data.WorkspaceResponse.serializer())!!.data
+
+    /** `GET /api/clients/{id}/overview` (2.0.0-cd): a project's summary from its brief and memory, and its counts. */
+    suspend fun projectOverview(id: String): com.echoledger.mobile.data.ProjectOverviewDto =
+        call(request("clients/$id/overview").get().build(), com.echoledger.mobile.data.ProjectOverviewResponse.serializer())!!.data
 
     /** `PATCH /api/clients/{id}` with `keep_forever` (STO-A): retention never deletes the project's recordings. */
     suspend fun setProjectKeepForever(id: String, on: Boolean): ClientDto {
@@ -1975,6 +2018,18 @@ class ApiClient(
         call(request("vocabulary/keyterms").post(body).build(), null as KSerializer<Unit>?)
     }
 
+    /** `POST /api/vocabulary/replacements` (since v1.1): "Always write [from] as [to]" as whole words, for the project. */
+    suspend fun addReplacement(from: String, to: String, clientId: String?) {
+        val body = buildJsonObject {
+            put("from", from)
+            put("to", to)
+            put("match_case", false)
+            put("whole_word", true)
+            clientId?.let { put("client_id", it) }
+        }.toString().toRequestBody(jsonType)
+        call(request("vocabulary/replacements").post(body).build(), null as KSerializer<Unit>?)
+    }
+
     // ---- Account and security from the apps (contract 2.0.0-l) -------------------------------------------------
 
     private fun jsonBody(build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) =
@@ -2016,6 +2071,18 @@ class ApiClient(
     suspend fun setRetentionScope(scope: String): com.echoledger.mobile.data.RetentionDto = call(
         request("settings/retention").put(jsonBody { put("scope", scope) }).build(),
         com.echoledger.mobile.data.RetentionDto.serializer()
+    )!!
+
+    /** `GET /api/settings/sidebar` (contract 2.0.0-cg, while `sidebar_custom` is on): the bottom bar's tabs. */
+    suspend fun sidebar(): com.echoledger.mobile.data.SidebarDto =
+        call(request("settings/sidebar").get().build(), com.echoledger.mobile.data.SidebarDto.serializer())!!
+
+    /** `PUT /api/settings/sidebar {phone_tabs}`: only the bottom bar's tabs; the computer's sidebar stays as it is. */
+    suspend fun setPhoneTabs(tabs: List<String>): com.echoledger.mobile.data.SidebarDto = call(
+        request("settings/sidebar").put(
+            jsonBody { put("phone_tabs", kotlinx.serialization.json.JsonArray(tabs.map { kotlinx.serialization.json.JsonPrimitive(it) })) }
+        ).build(),
+        com.echoledger.mobile.data.SidebarDto.serializer()
     )!!
 
     /** `GET /api/settings/retention/preview?days&scope`: what [days] and [scope] would move to Trash at the next run. */
