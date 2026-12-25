@@ -1,0 +1,31 @@
+{
+  "wrong": "data.card.level: amber for check 2",
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 552300,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 2,
+      "level": "red",
+      "title_key": "check.changed_in_call",
+      "vars": {"before": {"kind": "percent", "value": 50}, "now": {"kind": "percent", "value": 30}},
+      "proof": [
+        {
+          "kind": "this_call",
+          "line_id": "them-201",
+          "fact_id": "them-201/f1",
+          "start_ms": 320900,
+          "end_ms": 324000,
+          "said_by": "them",
+          "quote": "أستطيع دفع 50% أولًا.",
+          "quote_lang": "ar"
+        }
+      ],
+      "why": {"line_id": "them-240", "fact_id": "them-240/f1"},
+      "since_ms": 552300
+    }
+  }
+}
