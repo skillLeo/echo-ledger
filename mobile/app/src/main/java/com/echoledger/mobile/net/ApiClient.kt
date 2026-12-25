@@ -1180,10 +1180,14 @@ class ApiClient(
     // ---- Projects, filing rules and sharing (since v1.5) ----------------------------------------------------------
 
     /** `POST /api/clients` with a parent: a new project, inside [parentId] when given. */
-    suspend fun createProject(name: String, parentId: String?): ClientDto {
+    suspend fun createProject(name: String, parentId: String?, look: com.echoledger.mobile.data.ProjectLookEdit? = null): ClientDto {
         val body = buildJsonObject {
             put("name", name)
             parentId?.let { put("parent_id", it) }
+            // The redesigned New project (2.0.0-cd): its icon, colour and line, each only when chosen.
+            look?.icon?.let { put("icon", it) }
+            look?.colorToken?.let { put("color_token", it) }
+            look?.description?.trim()?.takeIf { it.isNotEmpty() }?.let { put("description", it) }
         }.toString().toRequestBody(jsonType)
         return call(request("clients").post(body).build(), ClientResponse.serializer())!!.data
     }

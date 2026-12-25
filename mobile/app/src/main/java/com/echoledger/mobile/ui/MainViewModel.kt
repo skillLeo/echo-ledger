@@ -1541,8 +1541,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /** A new project, inside [parentId] when given; the list is reloaded so the counts and paths are the server's. */
-    suspend fun createProject(name: String, parentId: String?): ClientDto? =
-        workspaceCall("The project could not be created.") { it.createProject(name.trim(), parentId) }?.also { reloadClients() }
+    suspend fun createProject(name: String, parentId: String?, look: com.echoledger.mobile.data.ProjectLookEdit? = null): ClientDto? =
+        workspaceCall("The project could not be created.") { it.createProject(name.trim(), parentId, look) }?.also { reloadClients() }
 
     suspend fun renameProject(id: String, name: String): Boolean = (
         workspaceCall("The project could not be renamed.") {
