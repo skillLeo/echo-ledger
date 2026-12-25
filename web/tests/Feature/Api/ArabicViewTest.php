@@ -270,11 +270,10 @@ it('shares the Arabic view in Naskh, its lines right to left, and puts it in the
         ->toContain('<p class="line" dir="rtl">')
         ->toContain('سأرسل الفاتورة غدا: Thank you very much')
         ->toContain('العربية view, written by AI from the transcript.')
-        // A font list with `inherit` in it is dropped whole: Naskh comes first, then real faces.
         ->toContain('[lang="ar"] .line { font-family: "Noto Naskh Arabic", system-ui');
-    // The same call shared in its own words has no such rule.
+    // The same call shared in its own words is not set as Arabic.
     $own = $this->postJson("/api/sessions/{$session->id}/shares", ['expires_in' => 3600])->assertCreated();
-    expect((string) $this->get($own->json('url'))->assertOk()->getContent())->not->toContain('"Noto Naskh Arabic", system-ui')->not->toContain('dir="rtl"');
+    expect((string) $this->get($own->json('url'))->assertOk()->getContent())->not->toContain('lang="ar" >')->not->toContain('dir="rtl"');
 
     $pack = $this->get("/api/sessions/{$session->id}/pack?format=html&view=arabic")->assertOk();
     $html = $pack->streamedContent() ?: (string) $pack->getContent();

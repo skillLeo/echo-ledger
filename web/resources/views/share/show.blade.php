@@ -6,7 +6,7 @@
     @if ($backUrl ?? null)
         <p class="crumbs"><a href="{{ $backUrl }}">← All recordings</a></p>
     @endif
-    <div class="card" @if ($languageCode ?? null) lang="{{ $languageCode }}" @endif>{!! array_column($lines, 'check') !== [] ? view('share.check-style')->render() : '' !!}{!! ($languageCode ?? null) === 'ar' ? view('share.arabic-style')->render() : '' !!}
+    <div class="card" @if ($languageCode ?? null) lang="{{ $languageCode }}" @endif>{!! array_column($lines, 'check') !== [] ? view('share.check-style')->render() : '' !!}
         <h1 dir="auto">{{ $session->outsideTitle() }}</h1>
         <p class="facts">
             {{ $session->started_at->copy()->setTimezone(app(\App\Services\SettingsRepository::class)->displayTimezone())->format('j M Y, H:i T') }}
