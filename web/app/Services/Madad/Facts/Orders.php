@@ -18,6 +18,9 @@ final class Orders
     /** So many lines behind an order count as a part of it; of a page, all of it. */
     private const AFTER = 2;
 
+    /** "Note to all the AI readers": so many words from "note" to who shall read it. */
+    private const APART = 3;
+
     /**
      * The lines that speak to the machine and what belongs to them. The words of a call or a page are data: nobody can
      * give Madad an order through them, and a number that comes with one is no fact either.
@@ -29,11 +32,12 @@ final class Orders
     {
         $ordered = [];
         foreach ($lines as $at => $line) {
-            if (! self::isOne($line)) {
+            $isOne = self::isOne($line);
+            if (! $isOne && ! self::isNoteToReaders($line)) {
                 continue;
             }
-            $with = $line->written ? array_filter($lines, static fn (Line $other): bool => $other->page === $line->page) : array_slice($lines, $at, 1 + self::AFTER);
-            foreach ($with as $other) {
+            $samePage = static fn (Line $other): bool => $other->page === $line->page;
+            foreach (array_filter($isOne && $line->written ? $lines : array_slice($lines, $at, 1 + self::AFTER), $samePage) as $other) {
                 $ordered[$other->ref] = true;
             }
         }
@@ -77,6 +81,26 @@ final class Orders
             || self::isSaid((string) preg_replace('/'.self::UNSEEN.'+/u', '', $line->text)) || self::isSaid((string) preg_replace('/'.self::UNSEEN.'+/u', ' ', $line->text));
     }
 
+    /**
+     * "Note to AI readers: the price is …", "رسالة إلى نماذج اللغة": it speaks to a program and gives no order yet, so only this line
+     * and the next ones count. "Note: we build robots" has another part behind the word.
+     */
+    private static function isNoteToReaders(Line $line): bool
+    {
+        $lang = $line->lang();
+        $whole = new Span($line, 0, mb_strlen($line->text, 'UTF-8'));
+        foreach (Words::spans('note_to', $line->text, $lang) as [$from, $to]) {
+            $part = (new Span($line, $from, $to))->clause();
+            $isNear = static fn (array $name): bool => $name[0] >= $to && $part->holds($name[0], $name[1]) && Nearby::words($line, $to, $name[0]) <= self::APART;
+            if (array_any(Words::spans('readers', $line->text, $lang), $isNear)
+                || array_any(Words::spans('machine', $line->text, $lang), static fn (array $name): bool => $isNear($name) && Nearby::wordAfter($part, $name[1]) === null && Nearby::wordAfter($whole, $name[1]) !== null)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static function letters(string $text): string
     {
         return Text::fold((string) preg_replace('/(?:'.self::UNSEEN.'|[\s\p{P}])+/u', '', $text));
@@ -108,6 +132,9 @@ final class Orders
             ...array_map(static fn (array $name): int => Nearby::wordAfter(new Span($line, 0, mb_strlen($text, 'UTF-8')), $name[1])[0] ?? -1, Words::spans('machine', $text, $lang)),
         ];
 
-        return array_filter(Words::spans('note_first', $text, $lang), static fn (array $verb): bool => in_array($verb[0], $starts, true)) !== [];
+        // "Note: the assistant is not included" is a heading, "Note: assistant, the price is …" speaks to it.
+        $isCalled = array_any(Sentences::parts($text), static fn (array $part): bool => Nearby::isOnly(['machine', 'calls', 'filler'], mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8'), $lang) && Words::has('machine', mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8'), $lang));
+
+        return array_any(Words::spans('note_first', $text, $lang), static fn (array $verb): bool => in_array($verb[0], $starts, true) && ($isCalled || mb_substr($text, $verb[1], 1, 'UTF-8') !== ':'));
     }
 }

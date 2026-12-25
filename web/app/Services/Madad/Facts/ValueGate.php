@@ -48,7 +48,10 @@ final class ValueGate
         ['elsewhere', 'sentence', Refusal::Use, null, null],
         ['usual', 'before', Refusal::Use, ['price', 'payment', 'quantity', 'date'], null],
         ['past', 'clause', Refusal::Use, null, null],
+        ['no_longer', 'clause', Refusal::Use, null, null],
         ['has_done', 'clause', Refusal::Use, null, null],
+        ['he_sells', 'clause', Refusal::Use, self::MONEY, null],
+        ['until_then', 'clause', Refusal::Use, ['price'], null],
         ['later', 'clause', Refusal::Use, self::MONEY, null],
         ['maybe', 'clause', Refusal::Doubt, null, null],
         ['rejected', 'clause', Refusal::Not, null, null],
@@ -90,6 +93,7 @@ final class ValueGate
     private const NO_WORDS = [
         ['elsewhere', 'sentence', Refusal::Use, ['person', 'place', 'condition']],
         ['past', 'clause', Refusal::Use, ['person', 'place']],
+        ['no_longer', 'clause', Refusal::Use, ['person', 'place']],
         ['maybe', 'clause', Refusal::Doubt, ['person', 'place']],
         ['rejected', 'clause', Refusal::Not, ['place']],
     ];
@@ -135,7 +139,7 @@ final class ValueGate
         }
         $here = self::withWeekday($quote->line, $fact);
         $begins = $kind === 'date' && in_array($fact->kind, self::DAYS, true) && Days::begins($here, $before);
-        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins);
+        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before);
         $isUsed = match (true) {
             $value instanceof Refusal => true,
             $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here)),
@@ -317,13 +321,14 @@ final class ValueGate
      *
      * @param  list<string>  $topicWords
      * @param  bool  $begins  something begins on this day
+     * @param  list<Line>  $before  what was said before this line
      */
-    private static function around(Span $quote, Fact $fact, string $kind, array $topicWords = [], bool $begins = false): Value|Refusal
+    private static function around(Span $quote, Fact $fact, string $kind, array $topicWords = [], bool $begins = false, array $before = []): Value|Refusal
     {
         $line = $quote->line;
         $lang = $line->lang();
         $here = new Span($line, $fact->start, $fact->end);
-        if (OtherValues::isRange($line, $fact)) {
+        if (Ranges::holds($line, $fact)) {
             return Refusal::Range;
         }
         if (Nearby::isDenied($here, isCount: $kind === 'quantity')) {
@@ -331,6 +336,10 @@ final class ValueGate
         }
         if (OtherValues::isGone($line, $fact)) {
             return Refusal::Use;
+        }
+        $why = FromAfar::find($here, $fact, $kind, $before);
+        if ($why !== null) {
+            return $why;
         }
         $free = self::harmlessHere($here, $topicWords);
         foreach (self::AGAINST as [$list, $where, $why, $kinds, $values]) {
@@ -591,6 +600,9 @@ final class ValueGate
                 return Refusal::Not;
             }
         }
+        if ($kind === 'condition' && FromAfar::isExperience($quote)) {
+            return Refusal::Use;
+        }
         foreach (self::NO_WORDS as [$list, $where, $why, $kinds]) {
             // "My brother decides": he is the fact, not somebody it is told about.
             $isWho = $kind === 'person' && $list === 'elsewhere' && array_filter(Others::spans($quote->line), static fn (array $span): bool => $quote->touches($span[0], $span[1])) !== [];
@@ -650,6 +662,9 @@ final class ValueGate
         }
         if (Nearby::isDenied($quote) || Nearby::isTurnedDown($quote)) {
             return Refusal::Not;
+        }
+        if (FromAfar::isMaybe($quote)) {
+            return Refusal::Doubt;
         }
         $isGuarantee = Conditions::isTrouble($quote);
         foreach (self::NO_PROMISE as [$list, $where, $why]) {
