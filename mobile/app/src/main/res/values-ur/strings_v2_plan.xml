@@ -12,6 +12,10 @@
         <item quantity="one">%1$d دن میں ختم، %2$s کو۔</item>
         <item quantity="other">%1$d دن میں ختم، %2$s کو۔</item>
     </plurals>
+    <plurals name="v2_pl_trial_minutes">
+        <item quantity="one">آزمائش کا %1$d منٹ باقی</item>
+        <item quantity="other">آزمائش کے %1$d منٹ باقی</item>
+    </plurals>
     <string name="v2_pl_paid_until">%1$s تک ادا شدہ</string>
     <string name="v2_pl_stops_on">آپ کا پلان %1$s کو رک جائے گا۔ خود بخود کوئی رقم نہیں کٹتی۔</string>
     <string name="v2_pl_upgrade">اپ گریڈ کریں</string>
@@ -21,7 +25,7 @@
     <string name="v2_pl_open_request">درخواست کھولیں</string>
     <string name="v2_pl_rq_requested">%1$s کی درخواست کی گئی</string>
     <string name="v2_pl_rq_waiting">ادائیگی کا انتظار</string>
-    <string name="v2_pl_rq_send">%1$s ہمارے بینک اکاؤنٹ میں بھیجیں، پھر رسید کا اسکرین شاٹ لگائیں۔</string>
+    <string name="v2_pl_rq_send">%1$s ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ لگائیں۔</string>
     <string name="v2_pl_rq_reference">حوالہ %1$s۔</string>
     <string name="v2_pl_rq_the_amount">رقم</string>
     <string name="v2_pl_rq_checking">آپ کی ادائیگی دیکھی جا رہی ہے</string>
@@ -78,10 +82,11 @@
     <string name="v2_pl_plans">پلانز</string>
     <string name="v2_pl_everything_in">%1$s میں سب کچھ، اور:</string>
     <string name="v2_pl_choose">%1$s چنیں</string>
-    <string name="v2_pl_bank">ادائیگی بینک ٹرانسفر سے ہوتی ہے۔ ہمارے اکاؤنٹ میں رقم آنے کے بعد ہم آپ کا پلان چالو کر دیتے ہیں۔</string>
+    <string name="v2_pl_bank">ادائیگی بینک ٹرانسفر یا JazzCash سے ہوتی ہے۔ ہمارے اکاؤنٹ میں رقم آنے کے بعد ہم آپ کا پلان چالو کر دیتے ہیں۔</string>
     <string name="v2_pl_no_limit">کوئی حد نہیں</string>
     <string name="v2_pl_of">%2$s میں سے %1$s</string>
     <string name="v2_pl_min">%1$s منٹ</string>
+    <string name="v2_pl_min_left">%2$s میں سے %1$s منٹ باقی</string>
     <plurals name="v2_pl_days">
         <item quantity="one">%1$d دن</item>
         <item quantity="other">%1$d دن</item>

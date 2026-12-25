@@ -1,0 +1,54 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-62",
+      "side": "them",
+      "n": 62,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "en",
+      "ears": 2,
+      "heard": {"text": "We need 3 pages, and nine fifty is our limit."},
+      "shown": {"text": "We need 3 pages, and nine fifty is our limit.", "from": "ear1"},
+      "translation": {"lang": "ur", "text": "ہمیں 3 صفحات چاہئیں، اور 950 ہماری حد ہے۔", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-62/f1",
+          "kind": "number",
+          "value": 3,
+          "unit": "pages",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [8, 15],
+          "in_shown": [8, 15],
+          "in_translation": [5, 12],
+          "sound": [40400, 40900],
+          "readings": [{"value": 3, "unit": "pages", "text": "3 pages", "ears": 2}]
+        },
+        {
+          "id": "them-62/f2",
+          "kind": "number",
+          "value": 950,
+          "also": [{"kind": "time", "value": {"min": 590}}],
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [21, 31],
+          "in_shown": [21, 31],
+          "in_translation": [25, 28],
+          "sound": [41100, 41600],
+          "readings": [{"value": 950, "text": "nine fifty", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

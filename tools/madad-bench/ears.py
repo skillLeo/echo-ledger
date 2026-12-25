@@ -1,0 +1,224 @@
+"""Every engine is a process of its own that speaks JSON lines, so a local model with its own Python, a cloud engine and a stand-in for
+tests all run the same way.
+
+    at start          {"ready": true, "engine": "...", "family": "...", "langs": [...], "settings": {...}}
+    in, one a line    {"id": "7", "wav": "/abs/x.wav", "lang": "ar", "names": []}
+    out, one a line   {"id": "7", "text": "...", "words": [{"text": "...", "conf": 0.61}], "ms": 640, "cost_usd": 0.0004}
+                      {"id": "7", "error": "...", "ms": 1500}
+
+Which engines there are stands in ears.json in the work folder: {"<name>": {"cmd": ["...", "..."], "nominal_ms": 500, "jobs": 4}}.
+nominal_ms is for engines on this computer only: how fast it is while it is busy with other work says nothing about the product, and would
+change the result. jobs: so many processes at a time, for engines that are not on this computer.
+
+An Ear does not answer at once. hear() gives an answer it has, or writes the question down and raises Wanted; answer_all() then starts
+the process, works off the list and ends it. So only one large model is in memory at a time, and nobody pays for a question nobody needs.
+Answers are kept by engine, settings, sound and language: the same clip is never paid twice. Errors are not kept."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import queue
+import select
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import wave
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+
+from common import BENCH, WORK
+
+BUILT_IN = {"whisper-large-v3-mlx": {"cmd": [os.environ.get("MADAD_PYTHON", sys.executable), str(BENCH / "ear_whisper.py")], "nominal_ms": 500}}
+WAIT_S = 180          # a local model may need a minute to load, and a busy computer longer
+GIVE_UP_AFTER = 3     # errors in a row
+A_DAY_USD = 5.0       # half of what all test runs together may cost in a day
+
+
+class Wanted(Exception):
+    """The answer is not there yet: it stands on the engine's list."""
+
+
+class TimeOver(Exception):
+    pass
+
+
+class MoneyOver(Exception):
+    pass
+
+
+def known() -> dict:
+    p = WORK / "ears.json"
+    return {**BUILT_IN, **(json.loads(p.read_text(encoding="utf-8")) if p.exists() else {})}
+
+
+class Purse:
+    """What this run may still spend. The day's sum stands in a file, so ten small runs cannot spend ten times the limit."""
+
+    def __init__(self, usd: float, file: Path | None = None):
+        self.limit, self.spent, self.file, self.lock = usd, 0.0, file or WORK / "money.json", threading.Lock()
+
+    def day(self) -> float:
+        return json.loads(self.file.read_text()).get(date.today().isoformat(), 0.0) if self.file.exists() else 0.0
+
+    def check(self) -> None:
+        if self.spent >= self.limit:
+            raise MoneyOver(f"this run has spent US${self.spent:.2f}, its limit")
+        if self.day() >= A_DAY_USD:
+            raise MoneyOver(f"the bench has spent US${self.day():.2f} today, its limit for a day")
+
+    def pay(self, usd: float) -> None:
+        if not usd:
+            return
+        with self.lock:
+            self.spent += usd
+            days = json.loads(self.file.read_text()) if self.file.exists() else {}
+            days[date.today().isoformat()] = round(days.get(date.today().isoformat(), 0.0) + usd, 6)
+            tmp = self.file.with_name(f".{self.file.name}.{os.getpid()}")
+            tmp.write_text(json.dumps(days, indent=1))
+            os.replace(tmp, self.file)
+
+
+class Process:
+    def __init__(self, name: str, cmd: list[str]):
+        self.name = name
+        self.log = open((WORK / "logs" if (WORK / "logs").is_dir() else Path(tempfile.gettempdir())) / f"ear-{name}.log", "ab")
+        self.p = subprocess.Popen([os.path.expandvars(os.path.expanduser(x)) for x in cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log)
+        self.buffer = b""
+        self.hello = self.read()
+        if not self.hello.get("ready"):
+            self.close()
+            raise RuntimeError(f"{name} did not start: see {self.log.name}")
+
+    def read(self) -> dict:
+        while b"\n" not in self.buffer:
+            ready, _, _ = select.select([self.p.stdout], [], [], WAIT_S)
+            piece = os.read(self.p.stdout.fileno(), 65536) if ready else b""
+            if not piece:
+                self.close()
+                raise RuntimeError(f"{self.name} {'stopped' if ready else 'gave no answer in time'}: see {self.log.name}")
+            self.buffer += piece
+        line, self.buffer = self.buffer.split(b"\n", 1)
+        return json.loads(line)
+
+    def ask(self, pcm: bytes, lang: str, names: tuple[str, ...], i: str) -> dict:
+        with tempfile.NamedTemporaryFile(suffix=".wav") as t:
+            with wave.open(t.name, "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(pcm)
+            self.p.stdin.write((json.dumps({"id": i, "wav": t.name, "lang": lang, "names": list(names)}, ensure_ascii=False) + "\n").encode())
+            self.p.stdin.flush()
+            got = self.read()
+        if got.get("id") != i:
+            raise RuntimeError(f"{self.name} answered another clip")
+        return got
+
+    def close(self) -> None:
+        try:
+            self.p.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            self.p.wait(20)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
+        self.p.stdout.close()
+        self.log.close()
+
+
+class Ear:
+    def __init__(self, name: str, spec: dict | None = None, keep: Path | None = None, purse: Purse | None = None):
+        self.spec = spec or known().get(name)
+        if self.spec is None:
+            sys.exit(f"unknown engine {name}; known: {', '.join(sorted(known()))}")
+        self.engine, self.nominal_ms, self.keep = name, self.spec.get("nominal_ms"), (keep or WORK / "answers") / name
+        self.purse = purse if self.nominal_ms is None else None        # an engine on this computer costs nothing
+        self.wanted: dict[str, tuple] = {}
+        self.got: dict[str, dict] = {}
+        self.hello, self.asked, self.reused, self.failed, self.errors_in_a_row, self.usd = None, 0, 0, 0, 0, 0.0
+
+    @staticmethod
+    def question(sound: np.ndarray, lang: str, names: tuple[str, ...]) -> str:
+        return hashlib.sha256(json.dumps([lang, list(names)], ensure_ascii=False).encode() + sound.astype("<i2").tobytes()).hexdigest()
+
+    def hear(self, sound: np.ndarray, lang: str, names: tuple[str, ...] = ()) -> dict:
+        q = self.question(sound, lang, tuple(names))
+        if q not in self.got:
+            self.wanted.setdefault(q, (sound, lang, tuple(names)))
+            raise Wanted(self.engine)
+        got = self.got[q]
+        # ms is what the path counts with, real_ms what it took on this computer
+        return {**got, "real_ms": got.get("ms"), "ms": self.nominal_ms if self.nominal_ms is not None else got.get("ms", 0)}
+
+    def answer_all(self, stop_at: float = float("inf")) -> None:
+        todo, stop, broken = queue.SimpleQueue(), threading.Event(), []
+        for q in self.wanted:
+            todo.put(q)
+
+        def work() -> None:
+            p = None
+            try:
+                p = Process(self.engine, self.spec["cmd"])
+                self.hello = p.hello
+                while not stop.is_set():
+                    try:
+                        q = todo.get_nowait()
+                    except queue.Empty:
+                        return
+                    self.one(p, q, stop_at)
+            except BaseException as e:  # noqa: BLE001  handed to the caller, below
+                broken.append(e)
+                stop.set()
+            finally:
+                if p is not None and p.p.returncode is None:
+                    p.close()
+        jobs = [threading.Thread(target=work) for _ in range(min(self.spec.get("jobs", 1), max(1, len(self.wanted))))]
+        for j in jobs:
+            j.start()
+        for j in jobs:
+            j.join()
+        for q in [q for q in self.wanted if q in self.got]:
+            del self.wanted[q]
+        if broken:
+            raise broken[0]
+
+    def one(self, p: Process, q: str, stop_at: float) -> None:
+        sound, lang, names = self.wanted[q]
+        pcm = sound.astype("<i2").tobytes()
+        key = hashlib.sha256(json.dumps([p.hello["engine"], p.hello["settings"], lang, list(names)], sort_keys=True, ensure_ascii=False).encode() + pcm).hexdigest()
+        kept = self.keep / key[:2] / f"{key}.json"
+        if kept.exists():
+            self.reused += 1
+            self.got[q] = json.loads(kept.read_text(encoding="utf-8"))
+            return
+        if time.monotonic() > stop_at:
+            raise TimeOver
+        if self.purse:
+            self.purse.check()
+        self.asked += 1
+        got = p.ask(pcm, lang, names, key[:12])
+        self.usd += got.get("cost_usd", 0.0)
+        if self.purse:
+            self.purse.pay(got.get("cost_usd", 0.0))
+        got.pop("id")
+        self.got[q] = got                       # an error counts as this run's answer, but the next run asks again
+        if "error" in got:
+            self.failed += 1
+            self.errors_in_a_row += 1
+            if self.errors_in_a_row >= GIVE_UP_AFTER:
+                raise RuntimeError(f"{self.engine}: {self.errors_in_a_row} errors in a row, last: {got['error']}")
+            return
+        self.errors_in_a_row = 0
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        tmp = kept.with_name(f".{kept.name}.{os.getpid()}.{threading.get_ident()}")
+        tmp.write_text(json.dumps(got, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, kept)
+
+    def about(self) -> dict:
+        ms = sorted(g["ms"] for g in self.got.values() if g.get("ms") is not None and "error" not in g)
+        return {**{k: v for k, v in (self.hello or {}).items() if k != "ready"}, "asked now": self.asked, "from kept answers": self.reused, "failed": self.failed,
+                "usd": round(self.usd, 4), "ms on this computer (middle)": ms[len(ms) // 2] if ms else None, **({"ms counted": self.nominal_ms} if self.nominal_ms is not None else {})}

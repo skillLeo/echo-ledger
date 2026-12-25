@@ -22,18 +22,20 @@ use App\Filament\Support\AllProjectsV2;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\LiveList;
+use App\Filament\Support\MemberAvatars;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\ProjectLookField;
 use App\Filament\Support\ProjectMembers;
 use App\Filament\Support\ProjectPageV2;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StopsSharing;
 use App\Jobs\RefreshClientBriefJob;
 use App\Livewire\Shell\Sidebar;
+use App\Livewire\Submissions;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -43,6 +45,7 @@ use App\Models\ClientMemoryItem;
 use App\Models\FilingRule;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
+use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Projects\FilingRules;
@@ -140,12 +143,17 @@ class ViewClient extends ViewRecord
     /** Recordings: also those of the project's subfolders, at every level (the apps' "Include its folders"). */
     public bool $withFolders = false;
 
-    /** projects_v2 Settings, as the desktop's: the project's name, its line and its colour ('' = the one its name gives). */
+    /**
+     * projects_v2 Settings, as the desktop's: the project's name, its line, its colour ('' = the one its name gives) and
+     * its icon ('' = its initials).
+     */
     public string $settingsName = '';
 
     public string $settingsDescription = '';
 
     public string $settingsColour = '';
+
+    public string $settingsIcon = '';
 
     /**
      * The rows the Recordings or Files tab drew last, by that list's shape (tab, search, order, folders): a row that is
@@ -188,6 +196,13 @@ class ViewClient extends ViewRecord
      */
     private array $trees = [];
 
+    /**
+     * members() as this request read it (a private property is read afresh at every request).
+     *
+     * @var array{people: list<array{who: string, name: string|null, email: string|null, person: User|null, how: string}>, anyone: array{who: string, how: string}|null, links: list<array{id: string, who: string, about: string}>, shared: bool}|null
+     */
+    private ?array $memberRows = null;
+
     public function mount(int|string $record): void
     {
         parent::mount($record);
@@ -225,16 +240,18 @@ class ViewClient extends ViewRecord
     public function getSubheading(): string|Htmlable
     {
         // projects_v2, as the desktop's header: the project's line (its description, 2.0.0-cd) when it has one, then the
-        // card's line on All projects, its folders' recordings and files included.
+        // card's line on All projects, its folders' recordings and files included, and beside it the member avatars.
         if (ConsoleV2::projectsV2()) {
             $ids = $this->withDescendants();
             $recordings = $this->folderRecordings($ids);
             $line = AllProjectsV2::line((clone $recordings)->count(), ClientFile::query()->whereIn('client_id', $ids)->count(),
                 ($last = (clone $recordings)->max('started_at')) !== null ? (string) $last : null);
             $description = Looks::description($this->client()->description);
+            $line = '<span class="v2-pp-line" data-project-line>'.e($line).'</span>';
+            $stack = $this->memberAvatars();
 
             return new HtmlString(($description !== null ? '<span class="v2-pp-desc" dir="auto" data-project-description>'.e($description).'</span>' : '')
-                .'<span class="v2-pp-line" data-project-line>'.e($line).'</span>');
+                .($stack === null ? $line : '<span class="v2-pp-meta">'.$line.trim(Blade::render('<x-el.v2.avatar-stack :stack="$stack" size="md" />', ['stack' => $stack])).'</span>'));
         }
         $count = $this->client()->captureSessions()->count();
         $last = $this->client()->captureSessions()->max('started_at');
@@ -297,13 +314,15 @@ class ViewClient extends ViewRecord
                     ->tooltip(__('The brief, the memory and the latest call notes, to paste into a chat.'))
                     ->alpineClickHandler('(async () => { let ok = true; try { await navigator.clipboard.writeText(await $wire.bundle()) } catch (e) { ok = false } $wire.copiedForAi(ok) })()')
                     ->extraAttributes(['data-project-copy-ai' => true]),
-                // Its mark's colour (the 6 the apps draw); the icons come with the shared icon list, in every app at once.
+                // Its mark: the colour (the 6 the apps draw) and the icon (the 30 of the shared list, or its initials).
                 Action::make('changeLook')->label(__('Change icon'))->icon(Heroicon::OutlinedSwatch)
                     ->modalHeading(__('Change icon'))->modalWidth('md')
-                    ->fillForm(fn (): array => ['color_token' => in_array($this->client()->color_token, Looks::COLOR_TOKENS, true) ? $this->client()->color_token : null])
-                    ->schema([ProjectLookField::make('color_token')->label(__('Colour'))->projectName(fn (): string => (string) $this->client()->name)])
+                    ->fillForm(fn (): array => ['color_token' => in_array($this->client()->color_token, Looks::COLOR_TOKENS, true) ? $this->client()->color_token : null,
+                        'icon' => in_array($this->client()->icon, Looks::ICONS, true) ? $this->client()->icon : null])
+                    ->schema([ProjectLookField::make('color_token')->label(__('Colour'))->iconField('icon')->projectName(fn (): string => (string) $this->client()->name),
+                        ProjectLookField::icon()])
                     ->modalSubmitActionLabel(__('Save'))
-                    ->action(fn (array $data) => $this->saveLook($data['color_token'] ?? null))
+                    ->action(fn (array $data) => $this->saveLook($data['color_token'] ?? null, $data['icon'] ?? null))
                     ->visible($open)->extraAttributes(['data-project-change-look' => true]),
                 Action::make('newSubfolder')->label(__('New subfolder'))->icon(Heroicon::OutlinedFolderPlus)
                     ->url(fn (): string => ClientResource::getUrl('create', ['parent' => $this->client()->id]))
@@ -357,11 +376,12 @@ class ViewClient extends ViewRecord
         $this->settingsName = (string) $client->name;
         $this->settingsDescription = (string) $client->description;
         $this->settingsColour = in_array($client->color_token, Looks::COLOR_TOKENS, true) ? (string) $client->color_token : '';
-        $this->resetValidation(['settingsName', 'settingsDescription', 'settingsColour']);
+        $this->settingsIcon = in_array($client->icon, Looks::ICONS, true) ? (string) $client->icon : '';
+        $this->resetValidation(['settingsName', 'settingsDescription', 'settingsColour', 'settingsIcon']);
     }
 
     /**
-     * projects_v2 Settings, as the desktop's: the name, the line and the colour in one change. An empty name says so
+     * projects_v2 Settings, as the desktop's: the name, the line, the colour and the icon in one change. An empty name says so
      * under it; a name another of the person's projects there has too, the same. A colour never chosen stays unchosen,
      * so it still follows the name.
      */
@@ -374,9 +394,11 @@ class ViewClient extends ViewRecord
             'settingsName' => ['required', 'string', 'max:120'],
             'settingsDescription' => Looks::descriptionRules(),
             'settingsColour' => ['nullable', 'string', 'in:'.implode(',', Looks::COLOR_TOKENS)],
-        ], [], self::fieldNames(['settingsName' => 'name', 'settingsDescription' => 'description', 'settingsColour' => 'colour']));
+            'settingsIcon' => ['nullable', 'string', 'in:'.implode(',', Looks::ICONS)],
+        ], [], self::fieldNames(['settingsName' => 'name', 'settingsDescription' => 'description', 'settingsColour' => 'colour', 'settingsIcon' => 'icon']));
         $name = trim($this->settingsName);
-        $changes = ['name' => $name, 'description' => Looks::description($this->settingsDescription), 'color_token' => $this->settingsColour !== '' ? $this->settingsColour : null];
+        $changes = ['name' => $name, 'description' => Looks::description($this->settingsDescription), 'color_token' => $this->settingsColour !== '' ? $this->settingsColour : null,
+            'icon' => $this->settingsIcon !== '' ? $this->settingsIcon : null];
         if (! $this->placeProject($changes, 'settingsName')) {
             return;
         }
@@ -384,13 +406,14 @@ class ViewClient extends ViewRecord
         Notification::make()->title(__('Saved'))->success()->send();
     }
 
-    /** projects_v2: the menu's Change icon, its colour alone; null is the one its name gives. */
-    public function saveLook(?string $token): void
+    /** projects_v2: the menu's Change icon, its colour (null: the one its name gives) and its icon (null: its initials). */
+    public function saveLook(?string $token, ?string $icon = null): void
     {
-        if (ConsoleAccess::readOnly() || ! ConsoleV2::projectsV2() || ($token !== null && ! in_array($token, Looks::COLOR_TOKENS, true))) {
+        if (ConsoleAccess::readOnly() || ! ConsoleV2::projectsV2() || ($token !== null && ! in_array($token, Looks::COLOR_TOKENS, true))
+            || ($icon !== null && ! in_array($icon, Looks::ICONS, true))) {
             return;
         }
-        if ($this->placeProject(['color_token' => $token], null)) {
+        if ($this->placeProject(['color_token' => $token, 'icon' => $icon], null)) {
             $this->fillSettings();
             Notification::make()->title(__('Saved'))->success()->send();
         }
@@ -418,9 +441,9 @@ class ViewClient extends ViewRecord
             });
         } catch (ApiError $e) {
             if ($field !== null) {
-                $this->addError($field, $e->getMessage());
+                $this->addError($field, $e->said());
             } else {
-                Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                Refusal::notice($e)->send();
             }
 
             return false;
@@ -464,11 +487,38 @@ class ViewClient extends ViewRecord
      */
     private function tabs(): array
     {
+        $mine = $this->client()->user_id === auth()->id();
+        // Since 2.0.0-cc: what came through the project's request links, for its maker while request_messages is on.
+        $submissions = $mine && Submissions::shownTo() ? ['submissions' => 'Submissions'] : [];
         if (ConsoleV2::projectsV2()) {
-            return self::TABS_V2 + ($this->client()->user_id === auth()->id() ? ['members' => 'Members'] : []) + ['settings' => 'Settings'];
+            return self::TABS_V2 + $submissions + ($mine ? ['members' => 'Members'] : []) + ['settings' => 'Settings'];
         }
 
-        return self::TABS + (ConsoleV2::library() && $this->client()->user_id === auth()->id() ? ['members' => 'Members'] : []);
+        return self::TABS + $submissions + (ConsoleV2::library() && $mine ? ['members' => 'Members'] : []);
+    }
+
+    /**
+     * projects_v2: the header's member avatars (MemberAvatars), the people its Members tab shows: so only on the
+     * person's own project, as that tab, and only while someone else can open it.
+     *
+     * @return array{faces: list<array{name: string, look: array{photo: string|null, initials: string, color: int}}>, more: int, moreLabel: string|null, label: string}|null
+     */
+    private function memberAvatars(): ?array
+    {
+        $me = auth()->user();
+
+        return $me instanceof User && $this->client()->user_id === $me->id ? MemberAvatars::of($this->members(), $me) : null;
+    }
+
+    /**
+     * Who can open the project, as the Members tab lists them (ProjectMembers), read once a request: the header's
+     * avatars and the tab draw the same rows.
+     *
+     * @return array{people: list<array{who: string, name: string|null, email: string|null, person: User|null, how: string}>, anyone: array{who: string, how: string}|null, links: list<array{id: string, who: string, about: string}>, shared: bool}
+     */
+    private function members(): array
+    {
+        return $this->memberRows ??= ProjectMembers::of($this->client(), self::person());
     }
 
     // ---- Overview ----------------------------------------------------------------------------------------------
@@ -555,7 +605,7 @@ class ViewClient extends ViewRecord
         try {
             app(ClientWorkspace::class)->assertCanWriteNotes($client->workspace_id);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
 
             return;
         }
@@ -622,7 +672,7 @@ class ViewClient extends ViewRecord
             $file = app(ClientWorkspace::class)->addFile($this->client(), $upload, (int) auth()->id());
             Notification::make()->title(__('Added :name', ['name' => $file->name]))->body(__('Its text is being read for the brief and Ask.'))->success()->send();
         } catch (ApiError $e) {
-            $this->addError('upload', $e->getMessage());
+            $this->addError('upload', $e->said());
         } finally {
             $upload->delete();
             $this->upload = null;
@@ -677,7 +727,7 @@ class ViewClient extends ViewRecord
                 fn (): array => app(ClientWorkspace::class)->ask($client, trim($this->question), $this->askLanguage));
         } catch (ApiError $e) {
             $this->answer = null;
-            $this->askError = $e->getMessage();
+            $this->askError = $e->said();
         }
     }
 
@@ -692,7 +742,7 @@ class ViewClient extends ViewRecord
         try {
             ['created' => $created] = app(FilingRules::class)->add($this->client(), $this->ruleKind, $this->ruleValue);
         } catch (ApiError $e) {
-            $this->addError('ruleValue', $e->getMessage());
+            $this->addError('ruleValue', $e->said());
 
             return;
         }
@@ -802,6 +852,7 @@ class ViewClient extends ViewRecord
                 'recordings' => ConsoleV2::projectsV2() ? $this->folderRecordings($this->withDescendants())->count() : $client->captureSessions()->count(),
                 'files' => ClientFile::query()->where('client_id', $client->id)->count(),
                 'rules' => FilingRule::query()->where('client_id', $client->id)->count(),
+                'submissions' => isset($this->tabs()['submissions']) ? Submissions::query($client->id)->count() : 0,
             ],
             'pending' => $this->hasPending(),
             'poll' => self::POLL,
@@ -849,7 +900,8 @@ class ViewClient extends ViewRecord
                 'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all()],
             'files' => ['files' => $files = ClientFile::query()->where('client_id', $client->id)->latest()->get(),
                 'fresh' => $this->freshRows($files->map(fn (ClientFile $f): string => (string) $f->id)->all())],
-            'members' => ['members' => ProjectMembers::of($client, self::person())],
+            'members' => ['members' => $this->members()],
+            'submissions' => [],
             'screens' => ['groups' => $this->screenGroups($client, $zone), 'limit' => self::SCREEN_RECORDINGS],
             // Copy, Clear, the thumbs and Report under an answer (RatesAnswers) in the new look, whose styles they use.
             'ask' => ['configured' => $service->configured(), 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null,
