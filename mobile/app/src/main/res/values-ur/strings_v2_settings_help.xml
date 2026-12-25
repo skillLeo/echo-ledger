@@ -2,7 +2,7 @@
 <resources>
     <string name="v2_set_help_answers">مدد</string>
     <string name="v2_set_help_q_pay">Pro یا Business کی ادائیگی کیسے کروں؟</string>
-    <string name="v2_set_help_a_pay">اپ گریڈ دبائیں، کوئی پلان چنیں اور رقم ہمارے بینک اکاؤنٹ میں بھیجیں۔ پھر رسید کا اسکرین شاٹ لگائیں۔</string>
+    <string name="v2_set_help_a_pay">اپ گریڈ دبائیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ لگائیں۔</string>
     <string name="v2_set_help_q_approval">منظوری میں کتنا وقت لگتا ہے؟</string>
     <string name="v2_set_help_a_approval">ہم ہر روز رسیدیں دیکھتے ہیں۔ زیادہ تر چند گھنٹوں میں ہو جاتی ہیں۔</string>
     <string name="v2_set_help_q_receipt">ادائیگی کا اسکرین شاٹ کیسے بھیجوں؟</string>
