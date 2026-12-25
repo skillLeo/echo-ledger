@@ -1,6 +1,7 @@
 """Tests of layer 3 with an invented call: tones instead of voices, invented words and prices, a stand-in for the ear.
     MADAD_STARTER=... python3 -m unittest test_layer3   (from this folder)"""
 import contextlib
+import csv
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import zipfile
 from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
+from xml.etree import ElementTree
 
 import numpy as np
 
@@ -213,6 +215,179 @@ class TheWholeWay(Folder):
         first = self.table()[0]
         (self.work / "a.json").write_text("{}")                  # a second question to the ear would break now
         self.assertEqual(self.table()[0], first)
+
+
+class TalkWithoutALine(Folder):
+    """The cut misses quiet talk. Only the natives, who hear the whole call, can say so: in the empty rows at the end of their sheets."""
+    MISSED, NOT_IN = "somebody speaks and there is no line: places the natives wrote down", "is not in these numbers, and nobody has counted it"
+
+    def native(self, folder, role, missed=(), old=False, x_everywhere=False):
+        """What a native does: opens the sheet the program made, fills it in, saves it as a table and sends it back. old: a sheet from before these rows."""
+        table = [r + [""] * (7 - len(r)) for r in layer3.excel_tables((folder / f"{role}.xlsx").read_bytes())[0]]
+        head = next(i for i, r in enumerate(table) if r[4])
+        lines, rest = [r for r in table[head + 1:] if r[0].isdigit()], [r for r in table[head + 1:] if not r[0].isdigit()]
+        for r in lines:
+            r[1:7] = [layer3.SIDES[TALK[int(r[0]) - 1][0]], r[2], *TALK[int(r[0]) - 1][1:], "", "x"]
+        free = [r for r in rest if r[0] and len(r[0]) < 5 and not any(r[1:])]
+        if not old:
+            self.assertGreaterEqual(len(free), max(5, len(missed)), "no empty rows at the end of the sheet")
+        for r, cells in zip(free, missed):
+            r[1:1 + len(cells)] = cells
+        for r in free if x_everywhere else ():
+            r[6] = "x"
+        back = self.work / f"{SECRET} back.csv"
+        with open(back, "w", encoding="utf-8-sig", newline="") as f:
+            csv.writer(f).writerows([r[:6 + (role == "checker")] for r in table[:head + 1] + lines + ([] if old else rest)])
+        code, text = self.run_("sheet", folder.name, f"--{role}", back)
+        self.assertNotIn("left out", text)
+        return text
+
+    def both(self, first=(), second=(), code="CALL-AE-01", people="AR-AE-03,AR-AE-04", **how):
+        self.ear(TALK)
+        folder = self.take(code, people=people)
+        return folder, self.native(folder, "writer", first, **how), self.native(folder, "checker", second, **how)
+
+    def test_what_both_natives_heard_without_a_line_is_counted_and_said(self):
+        folder, first, second = self.both([("A", "1:05", "ما أبغي"), ("B", "٢:١٠", "سبعة آلاف درهم", "7000")], [("A+B", "3:40", "", "", "x")])
+        self.assertIn("somebody speaks and there is no line: W1, W2\n", first)
+        self.assertIn("somebody speaks and there is no line: C1, W1, W2\n", second)
+        opened, _, text = self.table()
+        self.assertEqual((opened["AE"].get(self.MISSED), opened["AE"]["lines that count"], opened["AE"]["words wrong"]), (3, 10, 0))
+        self.assertIn(f"| {self.MISSED} | 3 |", text)
+        self.assertIn("The natives wrote down 3 places where somebody speaks and there is no line", text.split("## Open calls")[0])
+        self.assertNotIn(self.NOT_IN, text)
+        self.assertEqual({w for w in ("أبغي", "سبعة", "7000", "1:05", "3:40") if w in first + second + text}, set())
+        kept = read_sheet(folder / "words.checked.xlsx").extra
+        self.assertEqual(kept, {"W1": Row("A", "ما أبغي", time="1:05"), "W2": Row("B", "سبعة آلاف درهم", "7000", time="٢:١٠"), "C1": Row("A+B", "", "", "x", time="3:40")})
+
+    def test_when_nobody_filled_it_in_the_page_says_that_it_is_missing(self):
+        for how in ({}, {"old": True}, {"x_everywhere": True}):                          # an x behind an empty row says nothing about the call
+            folder, first, second = self.both(**how)
+            self.assertIn("nobody has written down yet where somebody speaks and there is no line", first)
+            opened, _, text = self.table()
+            self.assertEqual((opened["AE"].get(self.MISSED), opened["AE"]["lines that count"]), ("nobody filled this in", 10), how)
+            self.assertIn(self.NOT_IN, text.split("## Open calls")[0])
+            shutil.rmtree(folder)
+
+    def test_a_dash_says_that_there_is_none(self):
+        self.both([("", "", "-")])
+        opened, _, text = self.table()
+        self.assertEqual(opened["AE"].get(self.MISSED), 0)
+        self.assertIn("found none", text)
+        self.assertNotIn(self.NOT_IN, text)
+
+    def test_what_one_native_takes_away_still_counts(self):
+        folder, *_ = self.both([("A", "1:05", "لا")])
+        sheet = read_sheet(folder / "words.checked.xlsx")
+        write_sheet(folder / "words.checked.xlsx", folder.name, "ar", json.loads((folder / "lines.json").read_text()), "checker", sheet.rows, {"W1": Row("", "-")})
+        self.assertEqual(self.table()[0]["AE"][self.MISSED], 1)
+
+    def test_what_the_second_native_added_stays_when_the_first_sheet_comes_again(self):
+        folder, *_ = self.both([("A", "1:05", "لا")], [("B", "3:40", "تمام")])
+        self.native(folder, "writer", [("A", "1:05", "لا"), ("A", "2:20", "نعم")])                  # they did not agree, so both look again
+        self.assertEqual(read_sheet(folder / "checker.xlsx").extra, {"C1": Row("B", "تمام", time="3:40"), "W1": Row("A", "لا", time="1:05"), "W2": Row("A", "نعم", time="2:20")})
+        self.native(folder, "checker")
+        self.assertEqual(self.table()[0]["AE"][self.MISSED], 3)
+
+    def test_two_calls_and_only_one_was_looked_through(self):
+        self.both([("A", "1:05", "لا")])
+        self.both(code="CALL-AE-02")
+        opened, _, text = self.table()
+        self.assertEqual((opened["AE"].get(self.MISSED), opened["AE"].get("calls in which nobody filled that in")), (1, 1))
+        self.assertIn("The natives wrote down 1 place where", text)
+        self.assertIn("In 1 of 2 calls nobody", text)
+
+    def test_when_the_empty_rows_are_all_full_it_is_said_and_there_are_new_ones(self):
+        self.ear(TALK)
+        folder = self.take()
+        free = sum(bool(re.fullmatch("W[0-9]+", (r or [""])[0])) for r in layer3.excel_tables((folder / "writer.xlsx").read_bytes())[0])
+        self.assertIn("there may be more", self.native(folder, "writer", [("A", f"{n}:00", "لا") for n in range(free)]))
+        self.assertEqual((len(read_sheet(folder / "words.xlsx").extra), read_sheet(folder / "words.xlsx").free), (free, free))
+
+    def test_the_rows_can_be_filled_in_a_sheet_that_is_locked(self):
+        folder = self.take()
+        with zipfile.ZipFile(folder / "writer.xlsx") as z:
+            body, styles, texts = (z.read(f"xl/{n}.xml").decode() for n in ("worksheets/sheet1", "styles", "sharedStrings"))
+        open_ = [x.find("{*}protection") is not None and x.find("{*}protection").get("locked") == "0" for x in ElementTree.fromstring(styles.split("?>")[1]).find("{*}cellXfs")]
+        at = re.findall("<t[^>]*>([^<]*)</t>", texts).index("W1")
+        row = next(r for r in re.findall("<row .*?</row>", body) if f"<v>{at}</v>" in r)
+        self.assertEqual([open_[int(s)] for s in re.findall(r' s="(\d+)"', row)], [False, True, True, True, True, True])      # the label stays, everything else is theirs
+
+
+class WhereTheSoundMayGo(Folder):
+    """An engine of a company gets the sound of the call. Whether it may, stands in the call's file, and it is asked before anything is sent."""
+    def company(self, name, company=None, **more):
+        self.ear(TALK, name)
+        every = json.loads((self.work / "ears.json").read_text())
+        every[name] = {"cmd": every[name]["cmd"], **({"company": company} if company else {}), **more}
+        (self.work / "ears.json").write_text(json.dumps(every))
+
+    def filled(self, code="CALL-AE-01", companies=None, part="open"):
+        self.ear(TALK)
+        folder = self.take(code, part, more=() if companies is None else ("--companies", companies))
+        right = {n: Row(layer3.SIDES[s], t, d, "", "x") for n, (s, t, d) in enumerate(TALK, 1)}
+        self.bring(folder, right)
+        self.bring(folder, right, "checker")
+        return folder
+
+    def refused(self, *args):
+        code, text = self.run_("count", *args)
+        self.assertEqual((code, text.startswith("refused: "), "Nothing was sent" in text), (2, True, True), text)
+        self.assertEqual([p for p in self.root.rglob("*") if p.name in ("answers", "logs", "rows.jsonl", ".between")], [])      # no engine was even started
+        self.assertEqual({w for w in (*SECRET.split(), "vaultqq", "Soniox", "Microsoft") if w in text}, set())
+        return text
+
+    def test_nothing_given_is_this_computer_only(self):
+        folder = self.filled()
+        self.company("cloud", "Soniox")
+        self.assertEqual(json.loads((folder / "meta.json").read_text()).get("may_go_to"), [])
+        text = self.refused("--ear1", "cloud")
+        self.assertIn("cloud", text)
+        self.assertIn("CALL-AE-01", text)
+        self.refused("--ear1", "a", "--ear2", "cloud")
+        self.refused("--ear1", "a", "--ear2", "", "--others", "cloud")
+        self.assertEqual(self.table()[0]["AE"]["lines that count"], 10)                      # the engine on this computer may
+
+    def test_only_the_companies_that_the_permission_names(self):
+        folder = self.filled(companies="soniox, Eleven Labs")
+        self.assertEqual(json.loads((folder / "meta.json").read_text()).get("may_go_to"), ["soniox", "Eleven Labs"])
+        self.company("other", "Microsoft")
+        self.company("nameless")                                                             # nobody knows who gets the sound
+        self.company("both", "Microsoft", nominal_ms=400)                                    # a company stays a company, also with an assumed time
+        for name in ("other", "nameless", "both"):
+            self.assertIn(name, self.refused("--ear1", "a", "--ear2", name))
+        self.company("cloud", "Soniox")
+        self.assertEqual(self.table("--ear2", "cloud")[0]["AE"]["lines that count"], 10)
+
+    def test_an_old_file_or_a_broken_field_is_this_computer_only(self):
+        folder = self.filled(companies="Soniox")
+        self.company("cloud", "Soniox")
+        self.company("nameless")
+        meta = json.loads((folder / "meta.json").read_text())
+        meta.pop("may_go_to", None)
+        for more in ({}, *({"may_go_to": x} for x in (None, "Soniox", {"Soniox": True}, True, ["Soniox", 1], [""], [["Soniox"]]))):
+            (folder / "meta.json").write_text(json.dumps({**meta, **more}))
+            self.refused("--ear1", "nameless" if more == {"may_go_to": [""]} else "cloud")
+        self.assertEqual(self.table()[0]["AE"]["calls"], 1)
+
+    def test_one_call_that_may_not_go_stops_all_before_the_first(self):
+        self.filled(companies="Soniox")
+        self.filled("CALL-AE-02")
+        self.filled("CALL-AE-03", part="locked")
+        self.company("cloud", "Soniox")
+        text = self.refused("--ear1", "cloud")
+        self.assertEqual([c in text for c in ("CALL-AE-01", "CALL-AE-02", "CALL-AE-03")], [False, True, False])                  # the locked one stays closed anyway
+        self.assertIn("CALL-AE-03", self.refused("CALL-AE-01", "CALL-AE-03", "--ear1", "cloud", "--locked"))
+        code, text = self.run_("count", "CALL-AE-01", "--ear1", "cloud")
+        self.assertEqual((code, "| calls | 1 |" in text), (0, True), text)
+
+    def test_what_is_no_name_of_a_company_is_refused_and_never_repeated(self):
+        for wrong in ("/Users/x", "Soniox,,", "", " ", "x" * 60, "a@b.c", "Soniox;Microsoft"):
+            code, text = self.run_("take", "CALL-AE-01", "--part", "open", "--people", "AR-AE-03,AR-AE-04", "--companies", wrong, "--sound", *self.sound())
+            self.assertEqual((code, "--companies needs" in text, list(self.root.glob("*/*"))), (2, True, []), wrong)
+        code, text = self.run_("take", "CALL-AE-01", "--part", "open", "--people", "AR-AE-03,AR-AE-04", "--companies", SECRET, "--sound", *self.sound())
+        self.assertEqual((code, "the sound may go to 1 company" in text, "Khalfan" in text), (0, True, False), text)
+        self.assertIn("the sound stays on this computer", self.run_("take", "CALL-AE-02", "--part", "open", "--people", "AR-AE-03,AR-AE-04", "--sound", *self.sound())[1])
 
 
 class NothingLeaksOut(Folder):

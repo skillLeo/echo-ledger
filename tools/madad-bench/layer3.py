@@ -3,6 +3,7 @@ a second one checks every line. This program hears the call the way the app does
 the locked calls apart, and beside every number how many calls, people, lines and facts it stands on.
 
     python3 layer3.py take CALL-AE-01 --part open --people AR-AE-03,AR-AE-04 --sound a.wav b.wav     (or one file with two channels: left A, right B)
+                           [--companies Soniox,Microsoft]     who may get the sound, as the permission says. Without it: nobody, only this computer
     python3 layer3.py sheet CALL-AE-01 --writer back.xlsx       the first native's sheet comes in, and the sheet for the second one is made
     python3 layer3.py sheet CALL-AE-01 --checker back.xlsx      the second native's sheet comes in
     python3 layer3.py sheet CALL-AE-01                          which lines are still open
@@ -18,6 +19,7 @@ import argparse
 import csv
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -31,7 +33,7 @@ import zipfile
 import zlib
 from collections import Counter, defaultdict
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from xml.etree import ElementTree
@@ -56,6 +58,7 @@ TALKS = {"AE": ("Emirati", "ar"), "SA": ("Saudi", "ar"), "QA": ("Qatari", "ar"),
          "AR-EN": ("Gulf Arabic mixed with English", "ar"), "UR-EN": ("Urdu mixed with English", "ur")}
 CALL = re.compile(rf"CALL-({'|'.join(TALKS)})-\d{{2,3}}")
 PERSON = re.compile(r"(AR-(AE|SA|QA|KW|OM|BH)|UR|EN-PK|EN-GULF)-\d{2,3}")
+COMPANY = re.compile(r"[^\W_][\w .&-]{0,38}[\w.]")
 SIDES = {"me": "A", "them": "B"}
 SOUND = {"me": "a.wav", "them": "b.wav"}
 
@@ -86,6 +89,12 @@ HOW = {
                     "اگر ایک لفظ بھی سمجھ نہ آئے تو «سمجھ نہیں آیا» کے خانے میں x لکھیں۔ اندازہ نہ لگائیں۔",
                     "اگر سطر میں کوئی بات نہیں (صرف ہنسی یا شور)، تو «الفاظ» کے خانے میں - لکھیں۔",
                     "A نے کال کی، B دوسرا شخص ہے۔ اگر سطر میں کوئی اور آواز ہو یا دونوں ایک ساتھ بولیں، تو «کون بول رہا ہے» میں A+B لکھیں۔"]}}
+MISSED = {"ar": "اسمع المكالمة كاملة مرة أخرى. هل يتكلم أحد في مكان ليس له سطر؟ اكتب هنا الوقت ومن يتكلم والكلام. إذا لم تجد شيئاً، اكتب - في خانة «الكلام».",
+          "ur": "پوری کال ایک بار پھر سنیں۔ کیا کہیں کوئی بولتا ہے اور اس کی کوئی سطر نہیں؟ یہاں وقت، کون بول رہا ہے اور الفاظ لکھیں۔ اگر ایسا کچھ نہیں، تو «الفاظ» کے خانے میں - لکھیں۔"}
+MISSED_EN = "Listen to the whole call again. Somebody speaks and there is no line? Write the time, who speaks and the words here. If there is nothing, write - under “The words”."
+FREE = 12                                # empty rows for that at the end of every sheet
+ADDED = {"writer": "W", "checker": "C"}  # W1 was added by the first native, C1 by the second one
+NOTHING = ("-", "–", "—", "_", "ـ")
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE = "http://schemas.openxmlformats.org/package/2006"
@@ -101,6 +110,7 @@ class Row:
     numbers: str = ""
     cannot: str = ""
     checked: str = ""
+    time: str = ""                                      # only in the rows for talk that has no line: there the native writes it
 
 
 @dataclass
@@ -108,6 +118,8 @@ class Sheet:
     rows: dict[int, Row] = field(default_factory=dict)
     double: set[int] = field(default_factory=set)       # the same line twice, with something else in it
     unknown: int = 0                                    # rows without a line number
+    extra: dict[str, Row] = field(default_factory=dict) # somebody speaks and there is no line: only the rows that are filled in
+    free: int = 0                                       # and how many of these rows are still empty
 
 
 def clean(cell: str) -> str:
@@ -122,9 +134,10 @@ def digits(text: str) -> str:
     return "".join(str(int(c)) if c.isdecimal() else c for c in text).translate(str.maketrans("٬٫،", ",.,"))
 
 
-def write_sheet(place: Path, code: str, lang: str, lines: list[dict], role: str, filled: dict[int, Row] | None = None) -> None:
+def write_sheet(place: Path, code: str, lang: str, lines: list[dict], role: str, filled: dict[int, Row] | None = None, extra: dict[str, Row] | None = None) -> None:
     """A table file from right to left. Every cell to fill is text: otherwise Excel turns 15/1 into a day and 30% into 0.3. The file is always
-    written here, also when a filled one comes in: table programs write the name of their user into a file."""
+    written here, also when a filled one comes in: table programs write the name of their user into a file. At the end stand the rows for talk that
+    has no line: the filled ones (extra), and new empty ones."""
     keys = [k for k in COLUMNS if role == "checker" or k != "checked"]
     top = [f"{TITLE[lang][role == 'checker']} · {code}", *HOW[lang][role], *HOW[lang]["both"], f"{NOT_READ[lang]} · The wording has not been checked by a native speaker yet"]
     head, last, texts = len(top) + 1, "ABCDEFG"[len(keys) - 1], {}
@@ -137,6 +150,11 @@ def write_sheet(place: Path, code: str, lang: str, lines: list[dict], role: str,
         value = {"line": str(line["n"]), "who": x.who or SIDES[line["side"]], "time": f"{line['start_ms'] // 60000:02}:{line['start_ms'] // 1000 % 60:02}", "words": x.words, "numbers": x.numbers,
                  "cannot": x.cannot, "checked": x.checked}
         rows.append(f'<row r="{r}">' + "".join(cell("ABCDEFG"[i], r, value[k], (6 if k in FILLED else 5) + shade) for i, k in enumerate(keys)) + "</row>")
+    more, below = dict(extra or {}), head + len(lines) + 1
+    more |= dict.fromkeys(itertools.islice((x for n in itertools.count(1) if (x := f"{ADDED[role]}{n}") not in more), FREE), Row())
+    rows.append(f'<row r="{below}" ht="60" customHeight="1">{cell("A", below, f"{MISSED[lang]}\n{MISSED_EN}", 4)}</row>')
+    for r, (label, x) in enumerate(more.items(), below + 1):
+        rows.append(f'<row r="{r}">' + "".join(cell("ABCDEFG"[i], r, label if k == "line" else getattr(x, k), 5 if k == "line" else 6) for i, k in enumerate(keys)) + "</row>")
     side = '<alignment horizontal="right" vertical="center" wrapText="{}" readingOrder="2"/>'
     style = lambda font, fill, border, wrap, open_=False: (f'<xf numFmtId="49" fontId="{font}" fillId="{fill}" borderId="{border}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" '
                                                            f'applyAlignment="1" applyProtection="1">{side.format(wrap)}<protection locked="{int(not open_)}"/></xf>')
@@ -154,7 +172,7 @@ def write_sheet(place: Path, code: str, lang: str, lines: list[dict], role: str,
         f'<cellXfs count="9"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>{style(1, 0, 0, 0)}{style(0, 0, 0, 0)}{style(2, 0, 0, 0)}{style(3, 2, 1, 1)}{style(0, 0, 1, 1)}{style(0, 0, 1, 1, True)}{style(0, 3, 1, 1)}{style(0, 3, 1, 1, True)}</cellXfs></styleSheet>',
         "xl/worksheets/sheet1.xml": f'<worksheet xmlns="{MAIN}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="{head}" topLeftCell="A{head + 1}" activePane="bottomLeft" state="frozen"/>'
         f'<selection pane="bottomLeft" activeCell="D{head + 1}" sqref="D{head + 1}"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="19"/><cols>' + "".join(f'<col min="{i}" max="{i}" width="{WIDTH[k]}" customWidth="1"/>' for i, k in enumerate(keys, 1))
-        + f'</cols><sheetData>{"".join(rows)}</sheetData><sheetProtection sheet="1" formatCells="0" formatColumns="0" formatRows="0"/><mergeCells count="{len(top)}">' + "".join(f'<mergeCell ref="A{n}:{last}{n}"/>' for n in range(1, len(top) + 1))
+        + f'</cols><sheetData>{"".join(rows)}</sheetData><sheetProtection sheet="1" formatCells="0" formatColumns="0" formatRows="0"/><mergeCells count="{len(top) + 1}">' + "".join(f'<mergeCell ref="A{n}:{last}{n}"/>' for n in (*range(1, len(top) + 1), below))
         + '</mergeCells><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>'}
     parts["xl/sharedStrings.xml"] = f'<sst xmlns="{MAIN}" uniqueCount="{len(texts)}">' + "".join(f'<si><t xml:space="preserve">{escape(t)}</t></si>' for t in texts) + "</sst>"
     tmp = place.with_name(f".{place.name}.part")
@@ -281,8 +299,19 @@ def filled_rows(table: list[list[str]], where: dict[str, int]) -> Sheet:
         value = {k: clean(cells[i]) if i < len(cells) else "" for k, i in where.items()}
         if not any(value.values()):
             continue
-        n = re.fullmatch(r"(\d{1,5})(\.0+)?", digits(value.pop("line")))
-        value.pop("time", None)
+        line, time_ = digits(value.pop("line")), value.pop("time", "")
+        n, label = re.fullmatch(r"(\d{1,5})(\.0+)?", line), re.fullmatch(r"([WC])(\d{1,4})", line.upper())
+        if label:
+            row, at = Row(**value, time=time_), int(label[2])
+            if not (any((row.who, row.words, row.numbers, row.time)) or marked(row.cannot)):         # an x behind an empty row says nothing about the call
+                out.free += 1
+                continue
+            while out.extra.get(f"{label[1]}{at}", row) != row:                                          # the same label twice: both stay
+                at += 1
+            out.extra[f"{label[1]}{at}"] = row
+            continue
+        if not n and not time_ and not any(value.values()):                                             # the text above these rows
+            continue
         if not n:
             out.unknown += 1
             continue
@@ -291,6 +320,14 @@ def filled_rows(table: list[list[str]], where: dict[str, int]) -> Sheet:
             out.double.add(n)
         out.rows.setdefault(n, row)
     return out
+
+
+def without_a_line(*sheets: Sheet | None) -> list[str] | None:
+    """Where somebody speaks and the cut made no line. None: nobody filled this in, so nobody knows. What one native heard counts, also when the
+    other one took it away: the table must not look better than the call was."""
+    rows = [x for s in sheets if s for x in s.extra.items()]
+    speaks = lambda r: r.words not in NOTHING and (marked(r.cannot) or any(c and c not in NOTHING for c in (r.words, r.numbers, r.who, r.time)))
+    return sorted({label for label, row in rows if speaks(row)}, key=lambda x: (x[0], int(x[1:]))) if rows else None
 
 
 # ---------------------------------------------------------------- what was said in a line
@@ -382,7 +419,7 @@ def one_opinion(row: Row, side: str) -> tuple[str, str]:
         return "voice", ""
     if marked(row.cannot):
         return "cannot", ""
-    if row.words in ("-", "–", "—", "_", "ـ"):
+    if row.words in NOTHING:
         return "words", ""
     if not row.words:
         return "empty", ""
@@ -520,8 +557,21 @@ class Call:
     def lang(self) -> str:
         return TALKS[self.talk][1]
 
+    @property
+    def may_go_to(self) -> set[str]:
+        """The companies that may get the sound. An old file without the field, or a field that is not as "take" writes it: nobody."""
+        got = self.about.get("may_go_to")
+        return {clean(x).casefold() for x in got} - {""} if isinstance(got, list) and all(isinstance(x, str) for x in got) else set()
+
     def lines(self) -> list[dict]:
         return json.loads((self.folder / "lines.json").read_text(encoding="utf-8"))
+
+
+def company_of(spec: dict) -> str | None:
+    """Who gets the sound when this engine is asked. None: nobody, it runs on this computer. The list of engines says that already: only those have a
+    nominal_ms (see ears.py), and "company" names the others. An engine that says neither may get no call at all: ""."""
+    name = spec.get("company")
+    return None if name is None and spec.get("nominal_ms") is not None else clean(name).casefold() if isinstance(name, str) else ""
 
 
 def about(folder: Path) -> dict | None:
@@ -573,6 +623,9 @@ def take(a) -> int:
     day = day_of(a.delete_on)
     if day is None or day <= date.today() or day > day_of(LAST_DAY):
         raise Refused(f"--delete-on needs a day after today and not after {LAST_DAY}, written like {LAST_DAY}")
+    companies = [] if a.companies is None else [clean(c) for c in a.companies.split(",")]
+    if not all(COMPANY.fullmatch(c) for c in companies):
+        raise Refused("--companies needs the names of the companies that the permission allows, like Soniox,Microsoft. Leave it out when the sound has to stay on this computer")
     if len(a.sound) > 2 or not all(Path(f).is_file() for f in a.sound):
         raise Refused("--sound needs the call: one file with two tracks, or two files")
     if any(f.name == code for f in folders(root)):
@@ -593,7 +646,7 @@ def take(a) -> int:
         ff("ffmpeg", "-y", "-v", "error", "-i", str(half / "a.wav"), "-i", str(half / "b.wav"), "-filter_complex", "[0:a][1:a]amerge=inputs=2", "-ac", "2", "-c:a", "aac", "-b:a", "96k", "-map_metadata", "-1", str(half / "listen.m4a"))
         talk, seconds = CALL.fullmatch(code)[1], len(sides["me"]) / RATE / 1000
         (half / "lines.json").write_text(json.dumps(lines), encoding="utf-8")
-        (half / "meta.json").write_text(json.dumps({"code": code, "talk": TALKS[talk][0], "language": TALKS[talk][1], "locked": a.part == "locked", "people": people, "received": date.today().isoformat(), "delete_on": day.isoformat(),
+        (half / "meta.json").write_text(json.dumps({"code": code, "talk": TALKS[talk][0], "language": TALKS[talk][1], "locked": a.part == "locked", "people": people, "may_go_to": companies, "received": date.today().isoformat(), "delete_on": day.isoformat(),
                                                     "seconds": round(seconds, 1), "sha256": [hashlib.sha256(f.read_bytes()).hexdigest() for f in files], "invented": a.invented}, indent=1), encoding="utf-8")
         write_sheet(half / "writer.xlsx", code, TALKS[talk][1], lines, "writer")
         os.replace(half, folder)
@@ -605,6 +658,7 @@ def take(a) -> int:
     for side, name in SIDES.items():
         if not each[side]:
             print(f"  look again: {name} says nothing in the whole call")
+    print("  the sound stays on this computer" if not companies else f"  the sound may go to {len(companies)} {'company' if len(companies) == 1 else 'companies'}, and to nobody else")
     print("  for the first native: writer.xlsx and listen.m4a in the folder of the call")
     return 0
 
@@ -636,10 +690,14 @@ def sheet(a) -> int:
         if got.double:
             raise Refused(f"these lines stand twice in the sheet: {numbers_of_lines(list(got.double))}. Nothing was taken in")
         kept = [line for line in lines if line["n"] in got.rows]
-        write_sheet(call.folder / name, call.code, call.lang, kept, role, got.rows)
+        write_sheet(call.folder / name, call.code, call.lang, kept, role, got.rows, got.extra)
         if role == "writer":
-            write_sheet(call.folder / "checker.xlsx", call.code, call.lang, kept, "checker", {n: Row(r.who, r.words, r.numbers, r.cannot) for n, r in got.rows.items()})
+            second = read_sheet(call.folder / "words.checked.xlsx").extra if (call.folder / "words.checked.xlsx").exists() else {}
+            extra = {label: r for label, r in second.items() if label.startswith(ADDED["checker"])} | got.extra       # what the second native added before must not get lost
+            write_sheet(call.folder / "checker.xlsx", call.code, call.lang, kept, "checker", {n: Row(r.who, r.words, r.numbers, r.cannot) for n, r in got.rows.items()}, {label: replace(r, checked="") for label, r in extra.items()})
         print(f"{call.code}: the {'first' if role == 'writer' else 'second'} native's sheet is in" + (f". {strange} rows have no line of this call and were left out" if strange else ""))
+        if got.extra and not got.free:
+            print(f"  its rows for talk without a line are all full, so there may be more. New empty ones are in {name} in the folder of the call")
     writer, checker = sheets_of(call)
     if not writer:
         print(f"{call.code}: {len(lines)} lines, nothing is written down yet")
@@ -653,6 +711,8 @@ def sheet(a) -> int:
     for why, what in WHY.items():
         if ns := [n for n, s in found.items() if s.why == why]:
             print(f"  {what}: {numbers_of_lines(ns)}")
+    places = without_a_line(writer, checker)
+    print("  nobody has written down yet where somebody speaks and there is no line" if places is None else f"  somebody speaks and there is no line: {', '.join(places) or 'nowhere'}")
     for what, ns in (("the digits do not fit the words, please look again", [n for n, s in found.items() if s.by_hand]), ("a number of the words is not written in digits, please look again", [n for n, s in found.items() if s.not_in_digits])):
         if ns:
             print(f"  {what}: {numbers_of_lines(ns)}")
@@ -664,7 +724,7 @@ def hear(call: Call, names: list[str], specs: dict, purse, stop_at: float, one_n
     writer, checker = sheets_of(call, one_native)
     if not writer or not checker and not one_native:
         raise Refused(WHY["empty"] if not writer else WHY["unchecked"])
-    lines, tally = call.lines(), Counter()
+    lines, tally, places = call.lines(), Counter(), without_a_line(writer, checker)
     sound = {side: load(call.folder / name) for side, name in SOUND.items() if (call.folder / name).exists()}
     truth, speaks = defaultdict(list), Counter()
     for line in lines:
@@ -690,7 +750,7 @@ def hear(call: Call, names: list[str], specs: dict, purse, stop_at: float, one_n
         (call.folder / "rows.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     whole = max((len(x) for x in sound.values()), default=0) / RATE / 60000
     # red lines a minute: the share of the call that counted, because in the other lines no engine was asked
-    return {"rows": rows, "reds": reds, "minutes": whole * speaks[False] / max(1, speaks[False] + speaks[True]), "whole": whole, "tally": tally}
+    return {"rows": rows, "reds": reds, "minutes": whole * speaks[False] / max(1, speaks[False] + speaks[True]), "whole": whole, "tally": tally, "without a line": None if places is None else len(places)}
 
 
 def replies(rows: list[dict]) -> Counter:
@@ -707,11 +767,16 @@ def replies(rows: list[dict]) -> Counter:
     return out
 
 
+NO_LINE, NOT_LOOKED = "somebody speaks and there is no line: places the natives wrote down", "calls in which nobody filled that in"
+
+
 def talk_table(done: list[dict]) -> dict:
     """The table of one kind of talk: first what it stands on, then what is new here, then the rows of layers 1 and 2."""
     rows, reds, tally = [r for d in done for r in d["rows"]], [x for d in done for x in d["reds"]], sum((d["tally"] for d in done), Counter())
     out = {"calls": len(done), "people": len({p for d in done for p in d["people"]}), "minutes of sound": round(sum(d["whole"] for d in done), 1), "lines in the calls": tally["lines"], "lines that count": tally["lines"] - sum(tally[w] for w in WHY)}
     out |= {f"does not count: {what}": tally[why] for why, what in WHY.items() if tally[why]}
+    places = [d["without a line"] for d in done if d["without a line"] is not None]
+    out |= {NO_LINE: sum(places) if places else "nobody filled this in"} | ({NOT_LOOKED: len(done) - len(places)} if len(places) < len(done) else {})
     out |= {"lines said while the other side spoke": tally["at once"]}
     out |= {"numbers that count as the natives wrote them, the reader reads them differently": tally["by hand"], "numbers that no native wrote in digits": tally["not in digits"]}
     if not rows:
@@ -733,11 +798,23 @@ def talk_table(done: list[dict]) -> dict:
     return out | {k: v for k, v in made.items() if k not in not_here}
 
 
+def cut_missed(tables: list[dict]) -> list[str]:
+    """Talk that has no line is in no percentage: no engine was asked there. The page says how much of it there is, or that nobody knows."""
+    told, blind, calls = [t[NO_LINE] for t in tables if isinstance(t[NO_LINE], int)], sum(t.get(NOT_LOOKED, 0) for t in tables), sum(t["calls"] for t in tables)
+    out, n = [], sum(told)
+    if told:
+        out.append(f"The natives wrote down {n} place{'s' * (n != 1)} where somebody speaks and there is no line. No engine was asked there, so the percentages do not know about it, and the real result can be worse." if n else
+                   "A native looked for talk that has no line and found none.")
+    if blind:
+        out.append(f"**In {blind} of {calls} call{'s' * (calls != 1)} nobody filled in where somebody speaks and there is no line. Talk that the cut missed there is not in these numbers, and nobody has counted it.**")
+    return out
+
+
 def page(parts: dict[str, dict[str, dict]], names: list[str], invented: bool, one_native: bool, notes: list[str]) -> str:
     out = ["# Layer 3 · calls", "", "Invented sound: it shows that the counting works, and says nothing about people." if invented else "Real calls. A few voices say something about these people, not yet about everybody who talks like them.",
            f"The way of a line: {', then '.join(names)}. Times are assumed for engines on this computer. Rules: {'as the app ships them' if RULES else 'the Python reference'}.",
            "Behind every percentage: its 95% range, and the number of facts, words or red lines it rests on. One table for each kind of talk, never one average.",
-           "Lines that do not count are often the hard ones, so the real result can be worse. Names are not counted."]
+           "Lines that do not count are often the hard ones, so the real result can be worse. Names are not counted.", *cut_missed([t for tables in parts.values() for t in tables.values()])]
     if one_native:
         out += ["**Only one native has written this down. Nobody has checked it: no number here is a result yet.**"]
     for part, title in (("open", "Open calls"), ("locked", "Locked calls, for a release decision only")):
@@ -760,6 +837,10 @@ def count(a) -> int:
     for c in wanted:
         if c not in {x.code for x in calls}:
             raise Refused(f"{c} is not there")
+    far = {n: company for n in names if (company := company_of(known[n])) is not None}
+    if against := [(n, c.code) for c in calls if a.locked or not c.locked for n, company in far.items() if company not in c.may_go_to]:      # asked for every call before the first one is heard
+        engines, codes = (", ".join(sorted(set(x))) for x in zip(*against))
+        raise Refused(f"the sound would go to a company that the call's file does not allow. Engines: {engines}. Calls: {codes}. Nothing was sent. Take an engine on this computer, or name only the calls that may go there")
     notes, done, closed, bad = [], {"open": defaultdict(list), "locked": defaultdict(list)}, 0, False
     for c in calls:
         if c.unsure:
@@ -859,6 +940,7 @@ def commands() -> Quiet:
     p.add_argument("--part", required=True, choices=("open", "locked"), help="decided before anybody has listened")
     p.add_argument("--people", required=True, help="the codes of A and B: AR-AE-03,AR-AE-04")
     p.add_argument("--sound", required=True, nargs="+", help="one file with two channels (left A, right B), or two files")
+    p.add_argument("--companies", help="the companies that may get the sound, as the permission says: Soniox,Microsoft. Without it the sound stays on this computer")
     p.add_argument("--delete-on", default=LAST_DAY, help=f"default {LAST_DAY}")
     p = add("sheet", sheet, "takes a filled sheet in, and says which lines are still open")
     p.add_argument("code")
