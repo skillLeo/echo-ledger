@@ -1,9 +1,11 @@
 {{--
     Details (v2.0): the recording's facts as label and value rows, in the console's language. Names, numbers and the
-    device keep their own direction (<bdi>). Which engine wrote the transcript is for the server's operator only.
+    device keep their own direction (<bdi>), and a caller's number after an Urdu name its own too (PhoneText). Which
+    engine wrote the transcript is for the server's operator only.
 --}}
 @php
     use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
+    use App\Filament\Support\PhoneText;
     use App\Filament\Support\V2RecordingRow;
     use App\Services\Workspaces\ConsoleAccess;
 
@@ -11,7 +13,7 @@
     $final = $record->finalTranscript;
     $zone = app(\App\Services\SettingsRepository::class)->displayTimezone();
     $at = $record->started_at->copy()->setTimezone($zone)->locale(app()->getLocale());
-    $with = trim(($record->caller_name ?? '').' '.($record->caller_number !== null ? '('.$record->caller_number.')' : ''));
+    $with = PhoneText::caller($record->caller_name, $record->caller_number);
     $rows = array_filter([
         [__('Source'), __($record->source_device->getLabel())],
         [__('App'), V2RecordingRow::source($record->source_app)],

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Clients\RelationManagers;
 
+use App\Filament\Support\PhoneText;
 use App\Stt\LanguageChoice;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -16,6 +17,7 @@ use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
 
 /**
  * The people at a client (since v1.2): a recording whose caller has one of these names or phone numbers is filed under
@@ -46,7 +48,8 @@ class ContactsRelationManager extends RelationManager
             ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')->searchable()->weight('medium'),
-                TextColumn::make('phone')->searchable()->placeholder('—'),
+                TextColumn::make('phone')->searchable()->placeholder('—')
+                    ->formatStateUsing(fn (string $state): Htmlable => PhoneText::html($state)),
                 TextColumn::make('email')->searchable()->placeholder('—'),
                 TextColumn::make('language')->formatStateUsing(fn (?string $state): string => $state === null ? '—' : LanguageChoice::label($state))->placeholder('—'),
             ])

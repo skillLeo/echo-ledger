@@ -8,6 +8,7 @@ use App\Enums\SttProviderKey;
 use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\PhoneText;
 use App\Models\CaptureSession;
 use App\Services\Projects\FilingRules;
 use App\Services\Workspaces\ConsoleAccess;
@@ -20,6 +21,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\Support\Htmlable;
 
 /**
  * The recording page, laid out like the phone's session screen: the Client, Language and Labels chips, then the
@@ -100,7 +102,7 @@ final class CaptureSessionInfolist
                 TextEntry::make('client.name')->label(__('Project'))->placeholder('—'),
                 // Caller names (since v1.2): who the recording was with, and where the device saw the name.
                 TextEntry::make('caller_name')->label(__('recording_context.with_person'))->placeholder('—')->columnSpan(2)
-                    ->formatStateUsing(fn (?string $state, CaptureSession $record): string => trim(($state ?? '').' '.($record->caller_number !== null ? '('.$record->caller_number.')' : '')))
+                    ->formatStateUsing(fn (?string $state, CaptureSession $record): Htmlable|string => PhoneText::caller($state, $record->caller_number))
                     ->helperText(fn (CaptureSession $record): ?string => match ($record->caller_source) {
                         'whatsapp_notification' => __('From the WhatsApp call notification'),
                         'window_title' => __('From the meeting window'),
