@@ -5,11 +5,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AppSettings
+import com.echoledger.mobile.notify.AppWords
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pairLocally
@@ -17,6 +20,8 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.LabelLook
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.settings.SettingHit
+import com.echoledger.mobile.ui.v2.settings.SettingsSearch
 import com.echoledger.mobile.ui.v2.settings.V2SettingsScreen
 import com.echoledger.mobile.ui.v2.settings.labelsOffered
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
@@ -98,6 +103,23 @@ class SettingsLabelsTest : ScreenTest() {
         assertTrue(labelsOffered(on, signedIn = true))
         assertFalse(labelsOffered(on, signedIn = false))
         assertFalse(labelsOffered(AppSettings(), signedIn = true))
+    }
+
+    @Test
+    fun settingsSearchFindsLabelsOnlyWhileTheyAreOfferedAndOpensTheirPage() {
+        fun found(query: String, labels: Boolean, res: android.content.res.Resources = app.resources) =
+            SettingsSearch.search(res, query, labels = labels).filter { it.item.id == "labels.restore" }
+        for (query in listOf("labels", "Restore default labels", "tags")) {
+            assertEquals(query, emptyList<SettingHit>(), found(query, labels = false))
+            assertEquals(query, "Labels", found(query, labels = true).single().path)
+        }
+        assertEquals("لیبلز", found("لیبل", labels = true, res = AppWords.resources(app, "ur")).single().path)
+
+        labelsOn()
+        showSettings()
+        compose.onNode(hasSetTextAction()).performTextInput("restore default")
+        press("Restore default labels")
+        pumpUntil("the Labels page") { count("where you don't have them. Labels you already have stay as they are.") > 0 }
     }
 
     @Test

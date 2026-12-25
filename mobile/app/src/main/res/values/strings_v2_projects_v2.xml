@@ -40,7 +40,7 @@
     <string name="v2_po_rule">Add a filing rule</string>
     <string name="v2_po_rule_body">Calls that match a rule go into this project by themselves.</string>
     <string name="v2_po_summary">Summary</string>
-    <string name="v2_po_working">Writing the summary…</string>
+    <string name="v2_po_working">Writing the summary. This updates by itself.</string>
     <string name="v2_po_open_q">Open questions</string>
     <string name="v2_po_decisions">Decisions</string>
     <string name="v2_po_ask_label">Ask anything about this project</string>
