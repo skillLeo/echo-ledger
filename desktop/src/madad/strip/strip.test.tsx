@@ -65,17 +65,22 @@ describe("a rule of the user", () => {
     }
   });
 
-  it("never stands among the sources of a sentence, and the others keep their own buttons", () => {
+  it("never stands among the sources of a sentence, and takes the sentence with it where somebody else may see the window", () => {
     const [rule] = inProof.proof!;
     const heard = cardOf(1).proof!.find((proof) => proof.kind === "call")!;
     const onHear = vi.fn();
     for (const privacy of KINDS) {
       for (const as of ["cards", "row", "stack"] as const) {
         draw({ privacy, as, actions: { ...NO_ACTIONS, onHear }, call: { state, say: { ...say, sources: [rule, heard] } } });
-        if (as === "row") fireEvent.click(button(/keep fifty percent/));
+        const isMine = privacy === "private";
+        // Its words may say the rule, so for others there is no sentence at all, also not for a screen reader.
+        expect(/fifty percent/i.test(text()), `${privacy} ${as}`).toBe(isMine);
+        if (isMine && as === "row") fireEvent.click(button(/keep fifty percent/));
         expect(text(), `${privacy} ${as}`).not.toMatch(/4,?500|Never under/);
-        fireEvent.click(button(/^Hear it: /));
-        expect(onHear).toHaveBeenLastCalledWith(heard);
+        if (isMine) {
+          fireEvent.click(button(/^Hear it: /));
+          expect(onHear).toHaveBeenLastCalledWith(heard);
+        }
         cleanup();
       }
     }
@@ -121,7 +126,22 @@ describe("while no card is open", () => {
     cleanup();
     draw({ lang: "ar", choices: { ...base.choices, digits: "local" }, call: { state, agreed: { state: "draft", items: items.slice(0, 1) } } });
     expect(screen.getByRole("listitem").textContent).toContain("٥٬٠٠٠");
+    cleanup();
+    // Nobody has said the name yet, or it came empty.
+    for (const name of [undefined, ""]) {
+      const nameless: CallState = { ...state, sides: { ...state.sides, them: { lang: "en", name } } };
+      const said: AgreedItem = { id: "6", version: 1, topic: topic("Logo"), offer: { value: sar(900), by: "them", state: "proposed", proof: [] } };
+      draw({ call: { state: nameless, agreed: { state: "draft", items: [items[1], said] } } });
+      expect(screen.getAllByRole("listitem").map((tile) => tile.lastElementChild!.textContent)).toEqual(["The other side: 2,000 SAR", "The other side said"]);
+      cleanup();
+    }
   });
+});
+
+it("calls a point that only stands in a document by its document, not by who wrote it", () => {
+  const items: AgreedItem[] = [{ id: "1", version: 0, topic: { id: "app", names: { en: "Mobile app", ar: "التطبيق", ur: "موبائل ایپ" } }, offer: { value: { kind: "text", names: { en: "Separate price", ar: "سعر منفصل", ur: "الگ قیمت" } }, by: "me", state: "proposed", proof: [{ kind: "document", file_id: "f", name: "Quotation-v2.pdf", page: 2, quote: "Mobile app: separate price.", quote_lang: "en" }] } }];
+  draw({ call: { state, agreed: { state: "draft", items } } });
+  expect(screen.getByRole("listitem").textContent).toBe("Mobile appSeparate priceDocument");
 });
 
 it("writes a day in a tile short enough to be read whole, without its year", () => {
@@ -238,6 +258,35 @@ describe("the level and the switches", () => {
     expect([places({ call: call("needed") }), places({ call: call("every_line") }), places({ call: call("captions") })]).toEqual([["check", "say"], ["check", "say"], []]);
     expect([places({ choices: { ...base.choices, check: false } }), places({ choices: { ...base.choices, say: false } })]).toEqual([["say"], ["check"]]);
     expect([stripOpen(call("captions"), base.choices), stripOpen(call("needed"), { check: false, say: false }), stripOpen(call("needed"), { check: false, say: true }), stripOpen({}, base.choices)]).toEqual([false, false, true, true]);
+  });
+
+  it("after the call leave only what still holds something, and never say that the captions go on", () => {
+    const deal = { state: "agreed", items: [{ id: "a", version: 1, topic: { id: "a", names: { en: "Website", ar: "a", ur: "a" } }, deal: { value: { kind: "percent", value: 50 }, proof: [] } }] } as CallView["agreed"];
+    for (const over of ["after", "ended"] as const) {
+      for (const checks of ["on", "off"] as const) {
+        const call = (more: Partial<CallView> = {}): CallView => ({ state: { ...state, state: over, checks, pack: undefined }, ...more });
+        const kept: [CallView, string[]][] = [[call(), []], [call({ agreed: deal }), ["check"]], [call({ card: cardOf(1) }), ["check"]], [call({ say }), ["say"]], [call({ agreed: deal, say }), ["check", "say"]]];
+        for (const [view, names] of kept) expect([places({ call: view }), stripOpen(view, base.choices)]).toEqual([names, names.length > 0]);
+        for (const as of ["cards", "row", "stack"] as const) {
+          draw({ as, call: call({ agreed: deal }) });
+          expect(text()).toContain("The deal so far");
+          if (as === "row") fireEvent.click(screen.getByRole("button"));
+          expect(text()).toContain("Website");
+          expect(text()).not.toMatch(/captions go on|Nothing to fix|during the call/);
+          expect(screen.queryByRole("textbox")).toBeNull();
+          cleanup();
+        }
+      }
+    }
+  });
+
+  it("after the call a low window ticks only a deal that both sides said yes to", () => {
+    const items = [{ id: "a", version: 1, topic: { id: "a", names: { en: "Website", ar: "a", ur: "a" } }, offer: { value: { kind: "percent", value: 50 }, by: "me", state: "proposed", proof: [] } }] as unknown as AgreedItem[];
+    for (const said of ["draft", "waiting_them", "agreed"] as const) {
+      const { container, unmount } = draw({ as: "row", call: { state: { ...state, state: "ended" }, agreed: { state: said, items } } });
+      expect(container.querySelector(".mds-line")!.hasAttribute("data-good"), said).toBe(said === "agreed");
+      unmount();
+    }
   });
 
   it("closed, the captions get the room and the level can still be changed", () => {

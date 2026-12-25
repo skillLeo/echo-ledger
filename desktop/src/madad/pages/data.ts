@@ -30,15 +30,38 @@ export interface Sentence {
   meaning?: Said;
 }
 
+export interface Place {
+  id: string;
+  /** With its country, as it is read in the window's language: "Karachi, Pakistan". */
+  name: string;
+}
+/** Where the other side is. Known is only what our user said with a tap; a guess is a question. */
+export type Where = { state: "known"; /** "Karachi" */ place: string; /** Left out: a country with several clocks. Then no time stands there. */ tz?: string } | { state: "ask"; guess?: Place };
+
+/** Two values that both stand for one topic. Asked once, before the next call; "later" brings it again before the one after. */
+export interface Which {
+  /** The topic's id. */
+  id: string;
+  topic: string;
+  about: "price" | "date" | "other";
+  /** Each a value and where it was said. */
+  options: Known[];
+}
+
 export interface BeforeData {
   me: { initial: string };
   checks: Check[];
   /** Nobody picked: null. */
   them: { name: string; initial: string } | null;
+  /** Left out: not known, and not to be asked (again). */
+  where?: Where;
   /** How much of the file is read. What is read already can be used. */
   file: { state: "reading" | "ready"; read: number; of: number };
   lastAgreed: Known | null;
   open: Known[];
+  /** What the other side said yes to in an earlier call and nobody confirmed yet. Each stands in `open` too, under the same id. */
+  confirm?: Learned[];
+  which?: Which[];
   sentences: Sentence[];
 }
 
@@ -61,12 +84,16 @@ export interface CardSide {
 export interface Learned extends Known {
   topic: string;
   answer?: "right" | "fixed" | "not_important";
+  /** The answer was not saved: the card asks again, and Fix begins with what was typed. `why`: it arrived, but no clear number or day was in it. */
+  failed?: { typed?: string; why?: "value" | "day" };
 }
 
 export interface AfterData {
   them: { name: string } | null;
   /** The call is still being read, for some minutes after it ended. What is there already is shown. */
   reading: boolean;
+  /** "Read only, keep nothing": there is nothing to show and never will be. */
+  keptNothing?: boolean;
   steps: Step[];
   open: OpenPoint[];
   /** `said`: there are points, and not both sides said yes. Only `agreed` is ever called agreed. */

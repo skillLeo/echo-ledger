@@ -45,29 +45,46 @@ const CARD: Record<"en" | "ar" | "ur", CardSide> = {
 };
 const HELLO = { ar: "مرحبًا جيمس. هذا ما اتفقنا عليه اليوم. افتح البطاقة واضغط «نعم، هذا صحيح».", ur: "ہیلو جیمز۔ یہ وہ باتیں ہیں جو آج طے ہوئیں۔ کارڈ کھول کر «ہاں، یہ درست ہے» دبا دیں۔" };
 
-/** `state`: everything there · the file half read · nobody picked · a microphone without sound. */
-export function before(lang: WindowLang, state: "ready" | "reading" | "nobody" | "no-sound"): BeforeData {
+const PLACES: Record<WindowLang, [known: string, guess: string, ...found: string[]]> = {
+  en: ["London", "London, United Kingdom", "Dubai, United Arab Emirates", "Karachi, Pakistan"], ar: ["لندن", "لندن، المملكة المتحدة", "دبي، الإمارات", "كراتشي، باكستان"], ur: ["لندن", "لندن، برطانیہ", "دبئی، متحدہ عرب امارات", "کراچی، پاکستان"],
+};
+export const places = (lang: WindowLang) => PLACES[lang].slice(1).map((name, n) => ({ id: ["london", "dubai", "karachi"][n], name }));
+
+/** Two prices for one thing, and a yes nobody confirmed. */
+const ASKED: Record<WindowLang, { topic: string; two: [Pair, Pair]; yes: [topic: string, text: string, from: string]; open: string }> = {
+  en: { topic: "Website", two: [["5,000 SAR", "James · 1 Dec, minute 14:32"], ["4,500 SAR", "James · 15 Dec, minute 3:10"]], yes: ["First payment: James said yes. Is that right?", "50%", "James · 1 Dec, minute 9:31"], open: "First payment: 50%. James said yes. Right?" },
+  ar: { topic: "الموقع", two: [["5,000 ريال", "جيمس · 1 ديسمبر، الدقيقة 14:32"], ["4,500 ريال", "جيمس · 15 ديسمبر، الدقيقة 3:10"]], yes: ["الدفعة الأولى: قال جيمس نعم. هل هذا صحيح؟", "50%", "جيمس · 1 ديسمبر، الدقيقة 9:31"], open: "الدفعة الأولى: 50%. قال جيمس نعم. صحيح؟" },
+  ur: { topic: "ویب سائٹ", two: [["5,000 ریال", "جیمز · 1 دسمبر، منٹ 14:32"], ["4,500 ریال", "جیمز · 15 دسمبر، منٹ 3:10"]], yes: ["پہلی ادائیگی: جیمز نے ہاں کہا۔ کیا یہ درست ہے؟", "50%", "جیمز · 1 دسمبر، منٹ 9:31"], open: "پہلی ادائیگی: 50%۔ جیمز نے ہاں کہا۔ درست ہے؟" },
+};
+
+export type BeforeState = "ready" | "reading" | "nobody" | "no-sound" | "where" | "where-none" | "which" | "confirm";
+/** `state`: everything there · the file half read · nobody picked · a microphone without sound · asked where they are, with a guess and
+ *  without one · asked which of two prices is right · asked whether a yes is right. */
+export function before(lang: WindowLang, state: BeforeState): BeforeData {
   const w = W[lang];
   const kinds = ["my_voice", "their_voice", "my_language", "their_language"] as const;
   const mine = lang === "ur" ? 2 : 1;
   const half = state === "reading";
+  const asked = ASKED[lang];
+  const waits = state === "confirm" ? [{ id: "y1", topic: asked.yes[0], text: asked.yes[1], from: asked.yes[2] }] : [];
   return {
-    me: { initial: w.me }, them: state === "nobody" ? null : { name: w.them, initial: w.initial }, file: half ? { state: "reading", read: 3, of: 7 } : { state: "ready", read: 7, of: 7 },
+    me: { initial: w.me }, them: state === "nobody" ? null : { name: w.them, initial: w.initial }, where: state === "where" ? { state: "ask", guess: places(lang)[0] } : state === "where-none" ? { state: "ask" } : state === "ready" ? { state: "known", place: PLACES[lang][0], tz: "Europe/London" } : undefined, file: half ? { state: "reading", read: 3, of: 7 } : { state: "ready", read: 7, of: 7 },
     checks: kinds.map((kind, n) => (n === 0 && state === "no-sound" ? { kind, value: w.checks[n], state: "wrong", help: w.noSound } : { kind, value: w.checks[n], state: "ok" })),
-    lastAgreed: { id: "a1", text: w.last[0], from: w.last[1] }, open: half ? [] : [{ id: "o1", text: w.open[0], from: w.open[1] }],
+    lastAgreed: { id: "a1", text: w.last[0], from: w.last[1] }, open: half ? [] : [...waits.map(({ id, from }) => ({ id, text: asked.open, from })), { id: "o1", text: w.open[0], from: w.open[1] }], confirm: waits,
+    which: state === "which" ? [{ id: "website", topic: asked.topic, about: "price", options: asked.two.map(([text, from], n) => ({ id: `f${n}`, text, from })) }] : [],
     sentences: half ? [] : SENTENCES.map((s, n) => ({ id: `s${n}`, text: { lang: "en", text: s[0] }, meaning: { lang: lang === "ur" ? "ur" : "ar", text: s[mine] } })),
   };
 }
 export const goal = (lang: WindowLang) => W[lang].goal;
 
-/** `state`: everything there · still being read · points that not both sides said yes to · nothing at all. */
-export function after(lang: WindowLang, state: "agreed" | "reading" | "said" | "nothing"): AfterData {
+/** `state`: everything there · still being read · points that not both sides said yes to · nothing at all · a call that was only read. */
+export function after(lang: WindowLang, state: "agreed" | "reading" | "said" | "nothing" | "kept-nothing"): AfterData {
   const w = W[lang];
   const second = lang === "ur" ? "ur" : "ar";
-  const none = state === "nothing" || state === "reading";
+  const none = state === "nothing" || state === "reading" || state === "kept-nothing";
   const sides = [CARD.en, CARD[second]].map((side) => (state === "said" ? { ...side, yes: undefined } : side));
   return {
-    them: { name: w.them }, reading: state === "reading", steps: none ? [] : w.steps.map(([text, from], n) => ({ id: `t${n}`, text, from, done: false })), open: none ? [] : [{ id: "o1", text: w.openAfter[0], from: w.openAfter[1] }],
+    them: { name: w.them }, reading: state === "reading", keptNothing: state === "kept-nothing", steps: none ? [] : w.steps.map(([text, from], n) => ({ id: `t${n}`, text, from, done: false })), open: none ? [] : [{ id: "o1", text: w.openAfter[0], from: w.openAfter[1] }],
     card: none ? { state: "none", sides: [] } : { state: state === "said" ? "said" : "agreed", sides },
     message: state === "agreed" ? { text: { lang: "en", text: "Hi James. This is what we agreed today. Please open it and tap “Yes, this is right”." }, meaning: { lang: second, text: HELLO[second] } } : null,
     learned: none ? [] : w.learned.map(([topic, text, from], n) => ({ id: `l${n}`, topic, text, from })),

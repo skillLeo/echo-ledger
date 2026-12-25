@@ -14,7 +14,7 @@ export interface SideHeadProps {
 }
 
 /** The first letter of a name, as a person writes it: a letter with its marks is one. */
-const initial = (name: string) => name.trim().match(/^\P{M}\p{M}*/u)?.[0].toLocaleUpperCase() ?? "";
+export const initial = (name: string) => name.trim().match(/^\P{M}\p{M}*/u)?.[0].toLocaleUpperCase() ?? "";
 
 /** The name of a language in the window's language. */
 export function languageName(code: string, lang: WindowLang): string {

@@ -3,6 +3,7 @@
 // own words change, never because another line did.
 import { Fragment, memo, type ComponentProps, type ReactNode } from "react";
 import { bidiRuns, langProps, localDigits, rowPieces } from "./bidi";
+import { CaptionIcon } from "./captions/icons";
 import { word, type WindowLang } from "./words";
 
 /** How a piece of text looks. The states of docs/MADAD_CONTRACT.md, section 5; without one it is settled and white. */
@@ -57,10 +58,6 @@ export interface PaintedLine {
   localDigits?: boolean;
 }
 
-const ICON_CHECK = "M5 12.500l4.500 4.500L19 7.500";
-const ICON_AGREED = "M2.500 12.500 7 17l8.500-8.500M12.500 16l1 1L22 8.500";
-const ICON_ASK = "M4 5.500h16v11h-9L6.500 20v-3.500H4zM8 11h8";
-
 /** Some words with one look. `inside`: they stand in a <bdi> already. */
 function Worn({ text, wears: s, rtl, inside }: { text: string; wears: Segment; rtl: boolean; inside?: boolean }) {
   const runs = inside ? [{ text, isolate: false }] : bidiRuns(text, rtl);
@@ -71,11 +68,7 @@ function Worn({ text, wears: s, rtl, inside }: { text: string; wears: Segment; r
   if (runs.length === 1 && runs[0].isolate && s.mark !== "agreed") return <bdi {...look}>{runs[0].text}</bdi>;
   return (
     <span {...look}>
-      {s.mark === "agreed" && (
-        <svg className="mdw-tick" viewBox="0 0 24 24" aria-hidden="true">
-          <path d={ICON_AGREED} />
-        </svg>
-      )}
+      {s.mark === "agreed" && <CaptionIcon name="agreed" className="mdw-tick" />}
       {words}
     </span>
   );
@@ -89,14 +82,6 @@ function Words({ row, local }: { row: Row; local?: boolean }) {
     const words = pieces.map(({ text, of }, j) => <Worn key={j} text={text} wears={row.segments[of]} rtl={rtl} inside={isolate} />);
     return isolate ? <bdi key={i}>{words}</bdi> : <Fragment key={i}>{words}</Fragment>;
   });
-}
-
-function Icon({ d }: { d: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d={d} />
-    </svg>
-  );
 }
 
 /** The class of the note's colour, its small picture, and its words. */
@@ -122,11 +107,11 @@ function noteParts(note: Note, lang: WindowLang, local?: boolean): { tone: strin
     case "translation":
       return { tone: "doubt", words: said(note.value === undefined ? word("line.translationUnsure", lang) : word("line.translationDoubt", lang, { value: note.value })) };
     case "clear":
-      return { tone: "clear", sign: <Icon d={ICON_CHECK} />, words: said(note.value === undefined ? word("line.clear", lang) : word("line.clearNow", lang, { value: note.value })) };
+      return { tone: "clear", sign: <CaptionIcon name="check" />, words: said(note.value === undefined ? word("line.clear", lang) : word("line.clearNow", lang, { value: note.value })) };
     case "ask":
       return {
         tone: "ask",
-        sign: <Icon d={ICON_ASK} />,
+        sign: <CaptionIcon name="ask" />,
         words: (
           <>
             <b>{word("line.ask", lang)}</b> <bdi className="mdw-ask-q">{said(note.question)}</bdi>
