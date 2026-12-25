@@ -17,7 +17,7 @@ from bench import complete
 from common import facts_of, key_facts
 from ears import Ear, MoneyOver, Purse, TimeOver, Wanted
 from lineup import change, only_the_line
-from path_full import Path
+from path_full import Path, settle as path_full_settle
 from record import from_u16, read_call, score_rows, to_u16
 from settle import Settled
 
@@ -105,6 +105,24 @@ class TheWay(unittest.TestCase):
             m, _ = call([first], Pretend("a", {1: first}), Pretend("b", {1: second}), lang="ar")
         text, asked = end(m)["shown"]["text"], [f for f in end(m)["facts"] if f["state"] == "ask"]
         self.assertEqual([text[slice(*from_u16(text, f["in_shown"]))] for f in asked], ["المائة أو 1؟"])
+
+    def test_ear_2_heard_nothing_so_the_whole_line_waits(self):
+        line, price = "the price is nine thousand riyals", "nine thousand riyals"
+        whole = key_facts.Fact("word", line, None, line, 0, len(line))
+        rules = lambda first, second, *more: Settled(first, "ear1", [], key_facts.Doubt("word", whole, None, ""), key_facts.read(first, "en"), [], "") if second == "" else path_full_settle(first, second, *more)
+        with mock.patch("path_full.settle", rules), mock.patch("path_full.silence_counts", lambda: True):
+            m, items = call([line], Pretend("a", {1: line}), Pretend("b", {1: ""}))                          # nothing in the longer clip either
+            self.assertEqual((end(m)["state"], end(m)["shown"]["text"], end(m)["ears"]), ("unsure", line, 2))
+            f = next(f for f in end(m)["facts"] if f["kind"] == "amount")
+            self.assertEqual((f["state"], f["ears"]), ("not_checked", 1))
+            self.assertEqual((count(m, items)[0]["right"], count(m, items)[0]["right, still red"]), (0, 1))
+            m, items = call([line], Pretend("a", {1: line}), Pretend("b", {1: ""}, longer={1: line}))        # the longer clip has the words
+            self.assertEqual((kinds(m)[-1], end(m)["state"], [f["ears"] for f in end(m)["facts"] if f["kind"] == "amount"]), ("fact.clear", "clear", [2]))
+            self.assertNotIn("checking", [f["state"] for x in m if "line" in x["data"] for f in x["data"]["line"]["facts"]], "nobody sees the check")
+            self.assertEqual(count(m, items)[0]["right"], 1)
+            m, items = call([""], Pretend("a", {1: line}), Pretend("b", {1: ""}), [Pretend("c", {1: ""})])   # ear 1 made it up: two others hear nothing
+            self.assertEqual((end(m)["shown"]["text"], end(m)["state"]), ("", "clear"))
+            self.assertEqual(count(m, items)[0]["never said"], 0)
 
     def test_a_lost_no_comes_back(self):
         for lang, truth, heard in (("en", "we can't deliver in 5 days", "we can deliver in 5 days"), ("ar", "ما نقدر نسلم الأحد", "نقدر نسلم الأحد"),

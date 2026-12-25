@@ -134,14 +134,22 @@ NUMBERS = {w for t in ("value", "hundred", "scale") for w in DATA["numbers"]["en
 
 @lru_cache(maxsize=50_000)
 def spelled(word: str, shown: str) -> bool:
-    """Is it this English word in Arabic or Urdu letters? A plural may stand there without its s, hundred and thousand without their d."""
+    """Is it this English word in Arabic or Urdu letters? A plural may stand there without its s, hundred and thousand without their d or with a t."""
     if word in SHORT:
         return shown in SHORT[word]
     if shown in KNOWN or not re.fullmatch("[\u0600-\u06ff]+", shown):
         return False
-    short = word[:-1] if word[-1] == "s" or word in NUMBERS and word[-1] == "d" else ""
-    return any(len(x) >= least and x == y and e == f and (a is None or b is None or a == b)
-               for w, least in ((word, 3 if word in NUMBERS else 2), (short, 3)) if w for a, x, e in frames(w) for b, y, f in frames(shown))
+    ways = [(word, 3 if word in NUMBERS else 2)] + [(word[:-1], 3)] * (word[-1] == "s") + [(word[:-1], 3), (word[:-1] + "t", 3)] * (word in NUMBERS and word[-1] == "d")
+    return any(len(x) >= least and x == y and e == f and (a is None or b is None or a == b) for w, least in ways for a, x, e in frames(w) for b, y, f in frames(shown))
+
+
+LOANS = {letters(w) for lang in ("ar", "ur") for t in ("english", "english_beside") for w in DATA["numbers"].get(lang, {}).get(t, ())}
+
+
+@lru_cache(maxsize=50_000)
+def english_number(shown: str) -> bool:
+    """An English number word in Arabic or Urdu letters: ففٹی, سيفنتي."""
+    return shown in LOANS or any(spelled(w, shown) for w in NUMBERS)
 
 
 @lru_cache(maxsize=50_000)
@@ -415,6 +423,15 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str) -> 
             for x, a2, b2 in G:
                 if x.kind in COUNT and not x.soft and (b2 == b or a2 == j) and not set(range(a2, b2)) & (said_words | answers) and not heard[H[min(b2, j) - 1].end:H[max(a2, b)].start].strip(" -"):
                     result, g, b, j = "wrong" if result in ("right", "part lost") else result, g if result == "lost" or result == "wrong" else x, min(a2, b), max(b2, j)
+        if f.kind in COUNT and result in ("right", "part lost"):
+            # "eight dollars" is a piece of "سیکسٹی ایٹ ڈالرز" (68 dollars): the rules read a longer number here, or an English number word that nobody
+            # said touches it, whether the rules know that word or not
+            whole = next(((x, p, q) for x, p, q in on_heard[0] if x.kind in COUNT and not x.soft and p < j and b < q and (p < b or q > j) and not same(f, x)), None)
+            goes_on = lambda k, gap: 0 <= k < m and k not in said_words | answers and (english_number(H[k].word) or number_of(H[k].word, lang) is not None) and not heard[H[gap].end:H[gap + 1].start].strip(" -")
+            if whole:
+                result, g, b, j = "wrong", whole[0], min(b, whole[1]), max(j, whole[2])
+            elif goes_on(b - 1, b - 1) or goes_on(j, j - 1):
+                result, b, j = "wrong", b - goes_on(b - 1, b - 1), j + goes_on(j, j - 1)
         used |= set(range(b, j))
         place = (H[b].start, H[j - 1].end) if j > b else (H[max(0, b - 1)].start, H[min(b, m - 1)].end) if m else None
         red, kind = bool(place and red_at(*place)), f.kind

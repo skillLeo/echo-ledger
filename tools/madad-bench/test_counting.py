@@ -40,6 +40,19 @@ class Lines(unittest.TestCase):
                 ("ar", "السعر خمسمية ألف ريال", ("amount", 500000, "riyal", "خمسمية ألف ريال"), "السعر مليون خمسمية ألف ريال")):
             self.assertEqual(self.verdicts(lang, truth, [fact], heard), [(fact[0], "wrong")], heard)
 
+    def test_a_price_inside_a_longer_one_in_other_letters_is_wrong(self):
+        dollars = lambda n, w: ("amount", n, "dollar", w)
+        for lang, truth, fact, heard in (
+                ("ur", "قیمت eight dollars ہے", dollars(8, "eight dollars"), "قیمت سیکسٹی ایٹ ڈالرز ہے"),                                    # 68
+                ("ar", "السعر nine thousand three hundred dollars", dollars(9300, "nine thousand three hundred dollars"), "السعر سيفنتي ناين تاوزن ثري هندريد دولار"),      # 79,300
+                ("ur", "قیمت ninety thousand dollars ہے", dollars(90000, "ninety thousand dollars"), "قیمت ہنڈرڈ نائنٹی تھاؤزنڈ ڈالرز ہے"),            # 190,000
+                ("ur", "قیمت fifty روپے ہے", ("amount", 50, "rupee", "fifty روپے"), "قیمت نائن ففٹی روپے ہے"),                                 # 950
+                ("ur", "قیمت پچاس روپے ہے", ("amount", 50, "rupee", "پچاس روپے"), "قیمت ون ففٹی روپے ہے")):                                    # 150
+            self.assertEqual([v for _, v in self.verdicts(lang, truth, [fact], heard)], ["wrong"], heard)
+        # the number before it was said, or is another fact: nothing is wrong
+        self.assertEqual(self.verdicts("ur", "room three eight dollars", [("number", 3, None, "three"), dollars(8, "eight dollars")], "روم تھری ایٹ ڈالرز")[1], ("amount", "right"))
+        self.assertEqual(self.verdicts("ur", "eight dollars, nine dollars", [dollars(8, "eight dollars"), dollars(9, "nine dollars")], "ایٹ ڈالرز، نائن ڈالرز"), [("amount", "right")] * 2)
+
     def test_one_not_cannot_stand_for_two(self):
         self.assertEqual(self.verdicts("en", "we can't come and we can't pay", [NOT(), NOT()], "we can't come and we can pay"), [("not", "right"), ("not", "wrong")])
         self.assertEqual(self.verdicts("ar", "ما نقدر نجي وما نقدر ندفع", [NOT("ما"), NOT("ما")], "ما نقدر نجي ونقدر ندفع"), [("not", "right"), ("not", "wrong")])
@@ -213,6 +226,17 @@ class Engines(unittest.TestCase):
             self.assertFalse(got["1 in 100"].startswith("inside"), group)
         got = self.numbers(lambda s, r: s.text(ns.written, lost=True, r=r), "ar")
         self.assertEqual(got["wrong"], sum(f[0] == "not" for s in sentences("ar", 60, "engines")[0] for f in s.facts))
+
+    def test_the_kinds_of_fact_add_up_to_the_whole_table(self):
+        some, r = sentences("ur-en", 60, "engines")
+        for engine in (perfect, adds_a_not, swaps_every_price, lambda s, r: ""):
+            rows = [{**row(s, engine(s, r), str(i)), "marked": s.text(ns.written, r=r).split()[:3] if i % 3 == 0 else []} for i, s in enumerate(some)]
+            whole, kinds = bench_score.numbers(rows), bench_score.by_kind(rows)
+            add = lambda k: sum(x[k] for x in kinds.values())
+            self.assertEqual((add("said"), add("right"), add("wrong"), add("gone"), add("with a red line")), (whole["key facts said"], whole["right"], whole["wrong"] + whole["never said"], whole["lost"] + whole["part lost"], whole["with a red line"]))
+            self.assertEqual(add("on the screen"), whole[B]["good"])
+            self.assertLessEqual(set(kinds), set(bench_score.KINDS), "every kind has its place")
+            self.assertGreaterEqual(len(kinds), 6)
 
     def test_two_prices_in_two_coins_have_a_line_of_their_own(self):
         """When the two change places, every number and every coin is still there. Not one of these lines is right then."""

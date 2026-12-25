@@ -90,13 +90,26 @@ def short(case: dict) -> str:
     return f"{NAMES[case['talk']]}, {case['kind']}: {said}{shows} ({case['cause']}; {case['how often']}x)"
 
 
-def page(number: int, tables: dict, five: list[dict], about: list[str]) -> str:
+def kinds_table(kinds: dict[str, dict], talks: list[str]) -> list[str]:
+    every = list(dict.fromkeys(k for t in talks for k in kinds.get(t, {})))
+
+    def cell(x: dict | None) -> str:
+        if not x or not x["said"]:
+            return ""
+        shown = x["right"] + x["wrong"]
+        return (f"{x['right']} of {shown} right" if shown else "all with a red line") + "".join(f", {x[k]} {k}" for k in ("wrong", "gone") if x[k]) + f"; {round(100 * x['on the screen'] / x['said'])}% of {x['said']}"
+    return ["| |" + "".join(f" {NAMES[t]} |" for t in talks), "|---|" + "---|" * len(talks), *(f"| {k} |" + "".join(f" {cell(kinds.get(t, {}).get(k))} |" for t in talks) for k in every), ""]
+
+
+def page(number: int, tables: dict, five: list[dict], about: list[str], kinds: dict[str, dict]) -> str:
     from bench_score import text
     out = [f"# Round {number}", "", *about, ""]
     for talks in ([t for t in OPEN if t in tables], [t for t in TALKS if t.startswith("locked") and t in tables]):
         if talks:
             out += ["| |" + "".join(f" {NAMES[t]} |" for t in talks) + " goal |", "|---|" + "---|" * (len(talks) + 1)]
             out += [f"| {k} |" + "".join(f" {text(tables[t].get(k))} |" for t in talks) + f" {GOALS.get(k, '')} |" for k in tables[talks[0]] if k not in ("lang", "engine", "condition")] + [""]
+    out += ["## By kind of fact", "", "First what stands on the screen without a red line: how many are right, how many are wrong, and what is gone without a sign. Then: right on the screen, of all that were said. Names are not in it yet.", ""]
+    out += [x for talks in (OPEN, TALKS[len(OPEN):]) if (some := [t for t in talks if t in tables]) for x in kinds_table(kinds, some)]
     out += ["## The next five", "", *(f"{i}. {short(c)}\n   - said: {c['truth']}\n   - screen: {c['on the screen']}\n   - ear 1: {c['ear 1']}\n   - ear 2: {c['ear 2']}" for i, c in enumerate(five, 1))]
     return "\n".join(out) + "\n"
 
@@ -169,8 +182,10 @@ def main() -> int:
              "Translations: not measured, no translator can be called yet. Two prices that change places would be seen in the lines with two prices in two coins.",
              "The sound is denser with facts than a real call, so the red lines a minute are only for comparing rounds.",
              "“Locked”: sentences in a wording that no builder of the rules has seen."]
-    (out / "round.md").write_text(page(a.number, tables, five, about), encoding="utf-8")
-    (out / "round.json").write_text(json.dumps({"round": a.number, "rules": commit, "again": again, "tables": tables, "five": five, "mistakes": every}, ensure_ascii=False, indent=1), encoding="utf-8")
+    import bench_score
+    kinds = {t: bench_score.by_kind([r for r in rows if r["voice"] == t]) for t in tables}
+    (out / "round.md").write_text(page(a.number, tables, five, about, kinds), encoding="utf-8")
+    (out / "round.json").write_text(json.dumps({"round": a.number, "rules": commit, "again": again, "tables": tables, "kinds": kinds, "five": five, "mistakes": every}, ensure_ascii=False, indent=1), encoding="utf-8")
     if any(map(hidden, rows)):
         (out / "locked.json").write_text(json.dumps(worst([r for r in rows if hidden(r)], folder, 20)[1], ensure_ascii=False, indent=1), encoding="utf-8")
     print((out / "round.md").read_text(encoding="utf-8"), f"\n-> {out}")

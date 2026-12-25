@@ -7,6 +7,7 @@ Time is counted, not waited for: an engine's measured milliseconds move a clock,
 Not in it yet: the translation, the judge, the names of a call, live words (ear 1 answers for the finished line)."""
 from __future__ import annotations
 
+import functools
 import heapq
 import itertools
 from dataclasses import dataclass, field
@@ -147,6 +148,13 @@ def quiet_alone(doubt) -> bool:
     return doubt.quiet and len(doubt.votes) < 2
 
 
+@functools.lru_cache(maxsize=1)
+def silence_counts() -> bool:
+    """Do the rules know an ear 2 that listened and heard nothing? Then the line waits as a whole, because an engine can invent a sentence. Older
+    rules take it for an ear that did not answer."""
+    return settle("we will come on Monday", "", "en", {}).word is not None
+
+
 class Path:
     def __init__(self, sound: np.ndarray, lines: list[dict], ear1, ear2=None, others=(), call: str = "c_bench", side: str = "them"):
         self.sound, self.side, self.call = sound, side, call
@@ -240,12 +248,14 @@ class Path:
             return
         ear = self.row[k]
         got = got or self.hear(ear, line)
-        good = "error" not in got and got["text"].strip() != "" and not wrong_script(got["text"], line.item["lang"])
+        good = "error" not in got and (got["text"].strip() != "" or silence_counts()) and not wrong_script(got["text"], line.item["lang"])
         line.waiting += 1
         self.at(self.now + int(got["ms"]), line, lambda: self.answered(line, ear, k, got["text"] if good else None))
 
     def answered(self, line: Line, ear, k: int, text: str | None) -> None:
         line.waiting -= 1
+        if text is not None and (line.settled or line.second_text is not None) and not key_facts.tokens(text, line.item["lang"]):
+            text = None                              # nothing heard, and too late for the line to wait: it says nothing about a single fact
         if line.second_text is not None:             # another engine of the row was faster
             if text is not None and self.now <= line.item["end_ms"] + HELD_MS:
                 self.third(line, text, ear.engine)
@@ -271,6 +281,7 @@ class Path:
         lang = line.item["lang"]
         s = settle(line.first, text, lang, line.sure)
         line.settled = True
+        silent = text is not None and not key_facts.tokens(text, lang)
         if text is not None:
             line.ears = 2
             line.second = {"ms": self.now - line.item["end_ms"], "agrees": not s.doubts and s.word is None and like(line.first, text) > 0.95, "text": text}
@@ -291,7 +302,7 @@ class Path:
                     kept.append(line.new(b.kind, [Reading(b, b.text, text, {name})], (b.start, b.end), where))
                     mine[spot(b)] = kept[-1]
             line.points = kept
-        elif text is not None:
+        elif text is not None and not silent:
             for p in line.points:
                 p.readings[0].ears = {self.ear1.engine, name}
         for f in s.clear:
@@ -350,7 +361,7 @@ class Path:
         return new if a < b else new + here if a <= place[0] else here + new
 
     def word(self, line: Line, d, text: str, name: str):
-        p = line.new("word", [Reading(d.first, d.first.text, line.first, {self.ear1.engine}), Reading(d.second, d.second.text, text, {name})], (d.first.start, d.first.end), (d.first.start, d.first.end))
+        p = line.new("word", [Reading(d.first, d.first.text, line.first, {self.ear1.engine}), Reading(d.second, d.second.text if d.second else "", text, {name})], (d.first.start, d.first.end), (d.first.start, d.first.end))
         return p, False, True
 
     def nobody(self, line: Line) -> None:
@@ -403,16 +414,19 @@ class Path:
         alike = bool(not quiet and not ordinary and a and b and sounds_like_another(a, lang) and sounds_like_another(b, lang))
         doubt = listen_again.Doubt(p.id, lang, (self.ear1.engine, vote(0)), (second, vote(0 if quiet else 1)), self.now, sounds_alike=alike, not_sure=quiet, off=agreed, ordinary=ordinary)
         doubt.votes.update({e: vote(0) for e in agreed})
-        if quiet and self.ear1.engine not in p.readings[0].ears:      # ear 1 wrote in the wrong letters: only one ear has heard this
-            del doubt.votes[self.ear1.engine]
+        if quiet and (deaf := {self.ear1.engine, second} - p.readings[0].ears):      # one ear wrote in the wrong letters or heard nothing: only the other one has a vote
+            for e in deaf:
+                del doubt.votes[e]
             doubt.need_votes = 2
+            if second in deaf:                       # the longer clip that is asked for the whole line answers for its facts too
+                doubt.plan.insert(0, {"engine": second, "clip": "longer"})
         p.looping = True
         begin = doubt.start(self.now) if not agreed else doubt.show_red() + [a for _ in range(min(2, len(doubt.plan) - 1)) for a in doubt.next_try(self.now)]
         self.act(line, p, doubt, begin)
         self.at(doubt.born + listen_again.LIMIT_MS, line, lambda: self.act(line, p, doubt, doubt.tick(self.now)))
 
     def act(self, line: Line, p: Point, doubt, actions) -> None:
-        if not actions:
+        if not actions or p.gone:
             return
         for k, r in enumerate(p.readings):
             r.ears = {e for e, v in doubt.votes.items() if v == (None if r.fact is None else k)} or r.ears
@@ -433,6 +447,9 @@ class Path:
                 self.change_to(line, p, a.data["to"])
             elif a.do == "clear":
                 p.gone = p.readings[p.now].fact is None
+                for q in line.points if p.gone and p.kind == "word" else ():
+                    if p.place[0] <= q.place[0] and q.place[1] <= p.place[1]:
+                        q.gone, q.state = True, "clear"          # nobody said the words, so nobody said what stands in them
                 p.state = "clear" if p.gone or len(p.readings[p.now].ears) > 1 or not quiet_alone(doubt) else "not_checked"
                 kind = {"clear": "fact.clear", "not_checked": "fact.not_checked"}[p.state]
                 self.tell(line, kind, fact_id=p.id, **({"changed": p.now != 0, "by": "listen_again"} if p.state == "clear" else {}))
@@ -457,8 +474,9 @@ class Path:
         longer = step["clip"] == "longer"
         begin = max(self.now, line.item["end_ms"] + EDGE_MS + LONGER_MS) if longer else self.now     # the longer clip must have been spoken first
         got = self.hear(ear, line, longer)
-        ok = "error" not in got and got["text"].strip() != "" and not wrong_script(got["text"], line.item["lang"])
-        vote = self.vote(line, p, got["text"], longer) if ok else None
+        words = "error" not in got and got["text"].strip() != "" and not wrong_script(got["text"], line.item["lang"])
+        ok = words or "error" not in got and got["text"].strip() == "" and p.kind == "word" and p.readings[1].text == ""       # it heard nothing either
+        vote = self.vote(line, p, got["text"], longer) if words else None
         self.at(begin + int(got["ms"]), line, lambda: self.act(line, p, doubt, doubt.heard(name, vote, self.now, ok)))
 
     def vote(self, line: Line, p: Point, text: str, longer: bool) -> int | None:
