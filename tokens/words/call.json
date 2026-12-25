@@ -785,6 +785,18 @@
       "ur": "تازہ ترین",
       "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
     },
+    "line.corrected": {
+      "en": "Correction:",
+      "ar": "تصحيح:",
+      "ur": "تصحیح:",
+      "note": "New text, not in the design: only for people who listen to the screen. After it the whole sentence is read again with the right words"
+    },
+    "line.correctedOf": {
+      "en": "Correction, {name}:",
+      "ar": "تصحيح، {name}:",
+      "ur": "تصحیح، {name}:",
+      "note": "The same for a sentence of the other side: {name} said it"
+    },
     "line.clear": {
       "en": "Clear",
       "ar": "واضح",

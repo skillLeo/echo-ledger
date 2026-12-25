@@ -41,6 +41,7 @@ function open(props: Partial<CaptionBoxProps> = {}, before: LineRecord[] = [], s
     lines: (...records: LineRecord[]) => paint(() => records.forEach(line)),
     gone: (line_id: string) => paint(() => send("line.gone", { line_id, reason: "echo" })),
     corrected: (record: FinishedLine) => paint(() => send("fact.clear", { line: record, fact_id: record.facts[0].id, changed: true, by: "listen_again" })),
+    correctedAs: (seq: number, record: FinishedLine) => paint(() => store.push({ v: 1, seq, type: "fact.clear", call: CALL, at_ms: 1e7, data: { line: record, fact_id: record.facts[0].id, changed: true, by: "listen_again" } } as CallEvent)),
     messages: (events: CallEvent[]) => paint(() => events.forEach(store.push)),
     now: (more: Partial<CaptionBoxProps>) => rerender(box(more)),
     /** The big words of every line that is drawn, with a star for the ones in big letters. */
@@ -183,6 +184,7 @@ describe("a long and fast call", () => {
     // The page is put in its place right after it was drawn.
     await act(async () => {});
     expect(it.queryByRole("button")).toBeNull();
+    fireEvent.wheel(box, { deltaY: -100 });
     box.scrollTop = 700;
     fireEvent.scroll(box);
     it.lines(finished("me-9", "نعم.", "Yes."));
@@ -208,15 +210,80 @@ describe("people who listen to the screen", () => {
     expect([said.lang, said.dir]).toEqual(["ar", "rtl"]);
   });
 
-  it("hear it again when a price was corrected", () => {
-    const red = (state: "checking" | "clear", value: number) => ({
-      id: "them-5/f1", kind: "percent" as const, value, state, ears: 2, tries: 1, in_heard: [9, 12] as [number, number], in_shown: [9, 12] as [number, number], in_translation: [5, 8] as [number, number], sound: [0, 1] as [number, number], readings: [],
+  /** A line with a price in doubt that costs 15%, and the same line when it is clear that it costs 50%. */
+  const priced = (id: string, value: number, more: Partial<FinishedLine> = {}): FinishedLine => {
+    const isMine = id.startsWith("me");
+    const [ar, en] = [`يكلف ${value}%.`, `It costs ${value}%.`];
+    const at = { ar: [5, 8] as [number, number], en: [9, 12] as [number, number] };
+    const [said, meant] = isMine ? [ar, en] : [en, ar];
+    const isRight = value === 50;
+    return finished(id, said, meant, {
+      state: isRight ? "clear" : "checking", rev: isRight ? 9 : 5, shown: { text: said, from: "ear1", ...(isRight && { corrected: true }) },
+      facts: [{ id: `${id}/f1`, kind: "percent", value, state: isRight ? "clear" : "checking", ears: 2, tries: 1, in_heard: at[isMine ? "ar" : "en"], in_shown: at[isMine ? "ar" : "en"], in_translation: at[isMine ? "en" : "ar"], sound: [0, 1], readings: [] }],
+      ...more,
     });
+  };
+
+  it("hear the whole sentence again when a price in it was corrected, and who said it: once", () => {
     const it = open({}, talk);
     it.lines(moving("them-5", "It costs 15%", "يكلف 15%"));
-    it.lines(finished("them-5", "It costs 15%.", "يكلف 15%.", { state: "checking", facts: [red("checking", 15)] }));
-    it.corrected(finished("them-5", "It costs 50%.", "يكلف 50%.", { rev: 6, facts: [red("clear", 50)], shown: { text: "It costs 50%.", from: "ear1", corrected: true } }));
-    expect(it.told()).toEqual(["يكلف 15%.", "يكلف 50%."]);
+    it.lines(priced("them-5", 15));
+    it.corrected(priced("them-5", 50));
+    it.lines(priced("them-5", 50, { rev: 10 }));
+    expect(it.told()).toEqual(["يكلف 15%.", "تصحيح، James: يكلف 50%."]);
+    const again = it.container.querySelector<HTMLElement>("[role=log] p:last-child span")!;
+    expect([again.textContent, again.lang, again.dir]).toEqual(["يكلف 50%.", "ar", "rtl"]);
+  });
+
+  it("hear a correction in the window's language, and none of their names before their own words", () => {
+    const it = open({ uiLang: "en" }, talk);
+    it.lines(moving("me-5", "يكلف 15%", "It costs 15%"));
+    it.lines(priced("me-5", 15));
+    it.corrected(priced("me-5", 50));
+    expect(it.told()).toEqual(["يكلف 15%.", "Correction: يكلف 50%."]);
+  });
+
+  it.each(["split", "column", "focus"] as const)("hear a correction of a line that left the page long ago (%s)", (layout) => {
+    const it = open({ layout });
+    it.lines(moving("them-1", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-1", 15));
+    it.messages(fastCall({ minutes: 12, linesOnly: true }).filter(({ type }) => type !== "call.state").map((event, i) => ({ ...event, seq: it.store.last() + 1 + i })));
+    const before = it.told().length;
+    expect([it.big().some((words) => words.includes("%")), before > 0]).toEqual([false, true]);
+    it.correctedAs(it.store.last() + 1, priced("them-1", 50));
+    expect(it.told()[it.told().length - 1]).toBe("تصحيح، James: يكلف 50%.");
+  });
+
+  it("hear a correction only when its translation is there, too, and never the old number", () => {
+    const it = open({}, talk);
+    it.lines(moving("them-5", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-5", 15));
+    const late = priced("them-5", 50);
+    it.corrected({ ...late, translation: { lang: "ar", text: "يكلف 15%.", state: "moving", stable: 5 } });
+    expect(it.told()).toEqual(["يكلف 15%."]);
+    it.lines({ ...late, rev: 10 });
+    expect(it.told()).toEqual(["يكلف 15%.", "تصحيح، James: يكلف 50%."]);
+    // No right translation came: then it is what was said.
+    it.lines(moving("them-6", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-6", 15));
+    it.corrected(priced("them-6", 50, { translation: { lang: "ar", text: "يكلف 15%.", state: "settled", doubt: [{ at: [5, 8], fact_id: "them-6/f1" }] } }));
+    expect(it.told()[3]).toBe("تصحيح، James: It costs 50%.");
+  });
+
+  it("hear a line once, with the right price, when it was corrected before it was told", () => {
+    const it = open({}, talk);
+    it.lines(moving("them-5", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-5", 15, { translation: { lang: "ar", text: "يكلف", state: "moving", stable: 0 } }));
+    it.corrected(priced("them-5", 50));
+    expect(it.told()).toEqual(["يكلف 50%."]);
+  });
+
+  it("hear a short line that comes finished, and only the correction of one that was said before the window opened", () => {
+    const it = open({}, [...talk, priced("them-5", 15)]);
+    it.lines(finished("me-6", "نعم.", "Yes."));
+    expect(it.told()).toEqual(["نعم."]);
+    it.corrected(priced("them-5", 50));
+    expect(it.told()).toEqual(["نعم.", "تصحيح، James: يكلف 50%."]);
   });
 
   it("hear nothing of a line that was taken back", () => {
