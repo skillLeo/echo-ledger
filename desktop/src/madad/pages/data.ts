@@ -36,7 +36,7 @@ export interface Place {
   name: string;
 }
 /** Where the other side is. Known is only what our user said with a tap; a guess is a question. */
-export type Where = { state: "known"; /** "Karachi" */ place: string; tz: string } | { state: "ask"; guess?: Place };
+export type Where = { state: "known"; /** "Karachi" */ place: string; /** Left out: a country with several clocks. Then no time stands there. */ tz?: string } | { state: "ask"; guess?: Place };
 
 export interface BeforeData {
   me: { initial: string };
