@@ -2769,6 +2769,9 @@ show the settings and Submissions only while it is `true`.
   `span` (`small` | `large`); `data-color` on `span` (`gray` | `red` | `amber` | `green` | `blue` | `purple`); `dir`
   on `p`, `h2`, `h3`, `li`, `blockquote`, `td` and `th` (`auto` | `ltr` | `rtl`); `colspan` and `rowspan` on `td` and
   `th` (1 to 20). Every other attribute goes: `style`, `class`, `id`, `on…`, `src`, `srcset`, other `data-…`.
+- A list, table or quote whose first letter reads right to left (Urdu, Arabic, Hebrew) comes with `dir="rtl"`, also on
+  `ul`, `ol` and `table`, and so do its items, its cells and its paragraphs with such letters. The server sets it: a
+  browser's `auto` looks past parts with a `dir` of their own, so numbers and columns would stand on the left.
 - The plain-text copy has one line per paragraph, heading, list item (`- ` or `1. `), quote line and table row (cells
   separated by a tab), and a link as `words (address)` when its words are not its address. Ask, AI notes, Copy for
   AI, search, the bell and the email read this copy, never the HTML.
