@@ -215,7 +215,7 @@ fn a_price_of_this_call_is_told_with_its_line_and_goes_with_it() {
 fn a_price_they_refused_is_not_told_as_their_offer() {
     let mut talk = Talk::new();
     talk.names_a_price("them-1", "4,000 is too little for us.", 4_000, "refuse");
-    talk.asks("What did they say for the website?");
+    talk.asks(PRICE);
     let say = talk.answer();
     assert!(!say.to_string().contains("They said"), "{say:#}");
     assert!(!note(&say).contains("4,000"), "{say:#}");
@@ -322,7 +322,7 @@ fn a_word_of_our_own_side_ends_the_price_of_the_file() {
     }
 }
 
-/// The hosting stands in a paper of the file, the website was priced in this call. The app holds an answer against its line and
+/// The hosting stands in a paper of the file, the website was agreed in this call. The app holds an answer against its line and
 /// value only when `why` names both, and here it goes as well when the line says something else.
 #[test]
 fn a_paper_and_a_price_of_this_call_in_one_answer_go_with_the_price() {
@@ -336,16 +336,27 @@ fn a_paper_and_a_price_of_this_call_in_one_answer_go_with_the_price() {
     let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_james", "kind": "client", "topics": topics, "names": [], "private": {"rules": []}});
     let mut talk = Talk::new();
     talk.answers.pack(&pack.to_string());
-    talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
-    talk.asks("What did we agree for the website and the hosting?");
+    let text = "The website is 5,000 riyals, agreed.";
+    talk.hears_a_line("them-1", Side::Them, text);
+    let line = json!({"kind": "this_call", "line_id": "them-1", "fact_id": "them-1/f1", "start_ms": talk.ms - 2_000, "end_ms": talk.ms,
+        "said_by": "them", "quote": text, "quote_lang": "en"});
+    let website =
+        json!({"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}});
+    let deal = json!({"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "proof": [line]});
+    let item = json!({"id": "ag-1", "version": 1, "topic": website, "deal": deal});
+    let now = json!({"state": "agreed", "file_id": "p_james", "items": [item]});
+    talk.answers.deal(&serde_json::from_value(now).unwrap());
+    talk.asks("How much is the website and the hosting?");
     let say = talk.answer();
     let note = note(&say);
     assert!(note.contains("5,000") && note.contains("300"), "{note}");
     let why = json!({"line_id": "them-1", "fact_id": "them-1/f1"});
     assert_eq!(say["item"]["why"], why);
     assert_eq!(say["item"]["sources"], json!([paper]));
-    let line = json!([{"line_id": "them-1", "text": "The website is 5,000 riyals."}]);
-    assert_eq!(say["made_from"], line);
+    assert_eq!(
+        say["made_from"],
+        json!([{"line_id": "them-1", "text": text}])
+    );
 
     talk.hears_a_line("them-1", Side::Them, "The website is 4,000 riyals.");
     let gone = json!({"id": say["item"]["id"], "reason": "fact_changed"});
@@ -416,6 +427,31 @@ fn a_price_from_the_beginning_of_a_long_call_is_still_known() {
 }
 
 /// The call goes on without memory for it. An answer then says that it does not know, never half of it.
+/// The relay is nearly full: the talk goes, and the price stays with its proof.
+#[test]
+fn what_no_answer_needs_makes_room_for_the_others() {
+    let mut talk = Talk::new();
+    talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
+    for n in 2..=100 {
+        talk.hears_a_line(&format!("them-{n}"), Side::Them, "How are you today?");
+    }
+    let before = talk.answers.kept_bytes();
+    assert_eq!(before, talk.answers.held.held(), "all that is counted");
+    talk.answers.make_room();
+    let after = talk.answers.kept_bytes();
+    assert_eq!(after, talk.answers.held.held(), "it is given back");
+    assert!(after < before / 2, "{before} and then {after}");
+    let newest = u64::try_from(talk.answers.lines.len()).unwrap();
+    assert!(
+        newest * 3_000 >= KEPT_MS,
+        "the last two minutes stay: {newest}"
+    );
+    talk.asks(PRICE);
+    let say = talk.answer();
+    assert!(note(&say).contains("5,000"), "{say}");
+    assert_eq!(say["item"]["why"]["line_id"], "them-1");
+}
+
 #[test]
 fn without_memory_an_answer_knows_nothing_of_the_call() {
     for (most, knows) in [(0, false), (LINE_COST, false), (20 * LINE_COST, true)] {

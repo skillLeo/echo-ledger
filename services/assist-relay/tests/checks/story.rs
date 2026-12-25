@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use madad_checks::without_the_rule;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 
 use super::{A_MOMENT, World, james};
 
@@ -47,6 +48,22 @@ fn shown(card: &Value) -> Value {
         proof.as_object_mut().expect("a proof").remove("fact_id");
     }
     card
+}
+
+/// Whether this is the card that the story plans. The story knows when each word was said, the checks only when the facts of a line
+/// were. So a quote from this call may play a little more of its line than planned, and never less.
+pub fn is_the_planned(card: &Value, planned: &Value) -> bool {
+    let times = |proof: &Value| if proof["kind"] == "this_call" { proof["start_ms"].as_u64().zip(proof["end_ms"].as_u64()) } else { None };
+    let (mut card, proofs) = (card.clone(), planned["proof"].as_array().into_iter().flatten());
+    for (proof, planned) in card["proof"].as_array_mut().into_iter().flatten().zip(proofs) {
+        if let Some(((starts, ends), (from, to))) = times(proof).zip(times(planned))
+            && starts <= from
+            && to <= ends
+        {
+            (proof["start_ms"], proof["end_ms"]) = (json!(from), json!(to));
+        }
+    }
+    card == *planned
 }
 
 /// One call of the story, as it was planned and as the relay made it.
@@ -102,6 +119,8 @@ pub async fn play(lang: &str, state: impl Fn(&mut Value)) -> Played {
     let messages: Vec<Value> = call.lines().skip(1).map(|line| serde_json::from_str(line).expect("a message")).collect();
     let lines = Arc::<Mutex<HashMap<String, Value>>>::default();
     let world = World::with(teller(&data, lines.clone())).await;
+    // How fast the relay is has its own tests. Here an answer counts however busy this machine is.
+    world.switch(|rows| rows["asks"]["first_look"]["timeout_ms"] = json!(30_000));
     let mut pack = data["pack"].clone();
     for (topic, proof, quote) in [(0, "deal", 0), (1, "apart", 1)] {
         let proof = &mut pack["topics"][topic][proof]["proof"][0];
@@ -129,7 +148,14 @@ pub async fn play(lang: &str, state: impl Fn(&mut Value)) -> Played {
         }
         app.say(kind, said).await;
         let wait = if kind == "call.state" { A_MOMENT } else { Duration::from_millis(60) };
-        for said in app.stay(wait).await {
+        let mut heard = app.has_read().await;
+        heard.extend(app.stay(wait).await);
+        // Between two lines of this story are seconds: the next one is said when each question of this one has its answer.
+        let until = Instant::now() + Duration::from_secs(5);
+        while world.is_asked() && Instant::now() < until {
+            heard.extend(app.stay(Duration::from_millis(20)).await);
+        }
+        for said in heard {
             // The keeper shows it: it comes back in the stream.
             if said["of"] == "card" {
                 app.say("check.card", json!({"card": said["data"]["item"]})).await;

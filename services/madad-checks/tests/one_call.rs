@@ -421,7 +421,8 @@ fn what_was_said_before_the_pack_came_is_compared_with_it() {
     let topics: Vec<&Value> = came.iter().filter_map(|out| out.get("said")).map(|said| &said["topic"]["id"]).collect();
     assert_eq!(topics, ["t-website"; 4]);
     let id = asked(checks.line(&line("them-7", 8_000, "The website is 5,000 riyals.")).0);
-    assert_eq!(question(&checks, &id).1["in_this_call"], json!([{"id": "t-website", "value": riyals(4_600)}]));
+    // Nothing stands beside the file any more: the topic is the file's own, and its agreed price counts until another one is agreed.
+    assert_eq!(question(&checks, &id).1["in_this_call"], json!([]));
 }
 
 /// Without the first look too: it may be late or switched off.
