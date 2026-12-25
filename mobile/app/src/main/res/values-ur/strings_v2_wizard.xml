@@ -19,6 +19,6 @@
     <string name="v2_wiz_done_title">آپ تیار ہیں</string>
     <string name="v2_wiz_done_body">ریکارڈنگ کے قوانین ہر ملک میں مختلف ہیں۔ جہاں قانون کہے، اپنی میٹنگ کے لوگوں کو بتائیں کہ آپ ریکارڈ کر رہے ہیں۔ ریکارڈنگ کی اطلاع ہمیشہ دکھائی دیتی ہے۔</string>
     <string name="v2_wiz_start_using">EchoLedger استعمال کرنا شروع کریں</string>
-    <string name="v2_wiz_consent">میں سمجھتا ہوں اور جہاں ضروری ہو اجازت لوں گا</string>
+    <string name="v2_wiz_consent">مجھے سمجھ آ گئی، جہاں ضروری ہو وہاں اجازت لی جائے گی</string>
     <string name="v2_wiz_one_moment">ایک لمحہ…</string>
 </resources>
