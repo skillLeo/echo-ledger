@@ -1445,7 +1445,8 @@ impl Call {
         if let Some((why, until)) = self.paused
             && until <= now
             && (why != Why::RelayFull || self.place.calls.held.has_room())
-            && !(self.claims.allows_sound() && self.place.money.is_used_up())
+            && self.claims.allows_sound()
+            && !self.place.money.is_used_up()
             && (!self.had_engine || ears.anybody())
         {
             self.paused = None;
