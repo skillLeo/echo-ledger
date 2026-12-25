@@ -49,6 +49,7 @@ Then a line in, and its line out:
   --region <name>    one of the engine's regions from --list (the first one when left out)
   --model <name>     one of the engine's models from --list (the first one when left out)
   --with-english     the speakers mix English words in (for one line: "lang":"ar-mixed")
+  --opted-out        our account at the vendor has opted out of training; some engines do not start without it (--list)
   --timeout-ms <n>   the time limit of one clip (4000 when left out)
   --parallel <n>     how many clips at once, 1 to 32 (1 when left out); the answers may then come in another order
   --list             every engine with its languages, regions, limits and price, one line of JSON each
@@ -61,7 +62,7 @@ Errors of a line: timeout, busy, refused, bad_sound, network, vendor_error, unsu
 language), bad_line (the line itself cannot be read).
 
 Exit codes: 0 the input ended and every line has its answer, 1 the input or the output broke, 2 wrong option, 3 no key,
-4 this engine has no driver yet.
+4 this engine has no driver yet, or its vendor trains on what it gets and --opted-out is missing.
 "#;
 
 /// Exit codes other than 0.
@@ -78,8 +79,8 @@ pub const TEST_PORT: &str = "MADAD_CLIP_TEST_PORT";
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_PARALLEL: u64 = 32;
 const MAX_TIMEOUT_MS: u64 = 600_000;
-/// How long it stays for the last deletes at a vendor after the last answer.
-const LAST_DELETES: Duration = Duration::from_secs(50);
+/// How long it stays for the last deletes at a vendor, once the last call is over.
+const LAST_DELETES: Duration = Duration::from_secs(80);
 
 struct Options {
     engine: Option<String>,
@@ -110,6 +111,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "--region" => options.settings.region = Some(value()?),
             "--model" => options.settings.model = Some(value()?),
             "--with-english" => options.with_english = true,
+            "--opted-out" => options.settings.opted_out = true,
             "--timeout-ms" => options.settings.timeout_ms = Some(number(value()?, MAX_TIMEOUT_MS)?),
             "--parallel" => options.parallel = number(value()?, MAX_PARALLEL)? as usize,
             // The text itself is not repeated: someone may have put a key there.
@@ -173,6 +175,8 @@ fn row(info: &Info) -> Value {
         "kind": match info.kind { Kind::Engine => "engine", Kind::Judge => "judge" },
         "built": info.is_built(),
         "vendor": info.vendor,
+        "privacy": info.privacy,
+        "needs": needs(info),
         "family": info.family,
         "models": info.models,
         "languages": info.languages,
@@ -183,6 +187,13 @@ fn row(info: &Info) -> Value {
         "key_env": info.key_env,
         "price": info.price,
     })
+}
+
+/// What is still missing before it can be asked about test sound.
+fn needs(info: &Info) -> Vec<&'static str> {
+    let driver = (!info.is_built()).then_some("a driver");
+    let opt_out = info.trains_unless_opted_out.then_some("the vendor's opt-out from training, then --opted-out");
+    driver.into_iter().chain(opt_out).collect()
 }
 
 fn options_of(info: &Info) -> BTreeMap<&'static str, &'static str> {
@@ -258,9 +269,12 @@ impl Ear {
         let id = options.engine.as_deref().ok_or_else(|| NotReady::option("--engine is missing; see --help".to_owned()))?;
         let info = registry::info(id).ok_or_else(|| wrong(SetupError::UnknownEngine))?;
         let key = Key::new(&std::env::var(info.key_env).unwrap_or_default());
-        let engine = registry::front_door(info, &key, &options.settings, test_host()).map_err(wrong)?;
-        if !info.is_built() {
-            return Err(NotReady { code: NOT_BUILT, error: "not_built", note: EngineError::NotBuilt.to_string() });
+        let mut engine = registry::front_door(info, &key, &options.settings, test_host()).map_err(wrong)?;
+        // A test bench has time, and a line that says "busy" is of no use to it.
+        engine.waits = true;
+        if let Err(closed) = engine.driver {
+            let hint = if closed == EngineError::NotOptedOut { "; once that is done, start it with --opted-out" } else { "" };
+            return Err(NotReady { code: NOT_BUILT, error: closed.name(), note: format!("{closed}{hint}") });
         }
         if !engine.has_key {
             return Err(NotReady { code: NO_KEY, error: "no_key", note: format!("no key: set {}", info.key_env) });
@@ -293,7 +307,7 @@ impl Ear {
         let ear = Arc::new(self);
         print_line(&ear.ready())?;
         let done = Arc::clone(&ear).answer_all(parallel).await;
-        if !ear.engine.copies_gone(LAST_DELETES).await {
+        if !ear.engine.copies_gone(ear.engine.linger() + LAST_DELETES).await {
             note("the vendor may still have a copy of a clip");
         }
         match ear.names_left_out.load(Ordering::Relaxed) {
@@ -392,7 +406,11 @@ fn word_for(error: EngineError, too_long: bool) -> &'static str {
         EngineError::Auth | EngineError::Refused(..500) => "refused",
         EngineError::Refused(_) | EngineError::TooLarge | EngineError::BadAnswer => "vendor_error",
         // Never for a clip: seen before the first line.
-        EngineError::Off | EngineError::NotBuilt | EngineError::BadAsk => "refused",
+        EngineError::Off
+        | EngineError::NotBuilt
+        | EngineError::NotOptedOut
+        | EngineError::NotForCustomers
+        | EngineError::BadAsk => "refused",
     }
 }
 

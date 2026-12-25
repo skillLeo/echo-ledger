@@ -197,6 +197,12 @@ impl ClipEngine for Pretend {
     fn copies_gone(&self, _: Duration) -> Pending<'_, bool> {
         Box::pin(std::future::ready(true))
     }
+
+    fn copies_left(&self) -> u64 {
+        0
+    }
+
+    fn give_way(&self, _: Duration) {}
 }
 
 /// What a judge that hears `text` says to two readings. `!not`: it hears no "not".
@@ -235,6 +241,8 @@ impl Judge for Pretend {
     }
 
     fn set_enabled(&self, _: bool) {}
+
+    fn give_way(&self, _: Duration) {}
 }
 
 /// The call's sound: silence of the asked length, or gone.

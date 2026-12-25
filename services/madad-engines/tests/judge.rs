@@ -10,6 +10,8 @@ use madad_engines::http::{Auth, Http};
 use madad_engines::info::{Build, Info, Kind, Region, Settings};
 use madad_engines::judge::{JudgeDriver, JudgeReply, Question};
 use madad_engines::price::{Price, Rate};
+use madad_engines::privacy::Privacy;
+use madad_engines::quota::Quota;
 use madad_engines::terms::TermRules;
 use madad_engines::testing::{KEY, PretendVendor, Reply, clip};
 use madad_engines::{Choice, JudgeAsk, Verdict, engine::Pending};
@@ -19,6 +21,10 @@ static MADE_UP: Info = Info {
     id: "made-up",
     kind: Kind::Judge,
     vendor: "Made Up",
+    privacy: Privacy::UNKNOWN,
+    trains_unless_opted_out: false,
+    quota: Quota::UNKNOWN,
+    previews: &[],
     family: "made-up",
     models: &["hears-seven", "likes-the-first", "hears-eight", "changes-its-mind", "chats", "fails-once", "fails-and-is-slow", "slow"],
     regions: &[Region { name: "global", base: "https://judge.example" }],
@@ -108,10 +114,13 @@ async fn only_two_answers_that_agree_are_a_vote() {
         ("changes-its-mind", Choice::CannotTell),
         ("chats", Choice::CannotTell),
     ] {
-        assert_eq!(decide(model, &ASK).await.0.unwrap().choice, choice, "{model}");
+        let heard = decide(model, &ASK).await.0.unwrap().choice;
+        assert!(!heard.settles(), "{model}: another word that both answers wrote is no vote either");
+        assert_eq!(heard, choice, "{model}");
     }
     let changed = JudgeAsk { a: "nine", b: "seven", ..ASK };
-    assert_eq!(decide("hears-seven", &changed).await.0.unwrap().choice, Choice::B);
+    let choice = decide("hears-seven", &changed).await.0.unwrap().choice;
+    assert!(choice.settles() && choice == Choice::B);
 }
 
 #[tokio::test]
@@ -130,15 +139,38 @@ async fn a_question_that_cannot_be_asked_is_not_sent() {
         (JudgeAsk { sentence: "___ or ___", ..ASK }, EngineError::BadAsk),
         (JudgeAsk { b: " seven ", ..ASK }, EngineError::BadAsk),
         (JudgeAsk { a: "", ..ASK }, EngineError::BadAsk),
+        (JudgeAsk { sentence: &format!("{}___", "س".repeat(398)), ..ASK }, EngineError::BadAsk),
+        (JudgeAsk { a: &"س".repeat(81), ..ASK }, EngineError::BadAsk),
+        (JudgeAsk { b: &"س".repeat(81), ..ASK }, EngineError::BadAsk),
     ] {
         let (verdict, vendor) = decide("hears-seven", &ask).await;
         assert_eq!(verdict.err(), Some(error));
         assert!(vendor.requests().is_empty());
     }
+    let longest = JudgeAsk { sentence: &format!("{}___", "س".repeat(397)), a: &"س".repeat(80), ..ASK };
+    assert!(decide("hears-seven", &longest).await.0.is_ok(), "400 and 80 characters are fine, whatever their bytes");
     let vendor = PretendVendor::start().await;
-    let judge = vendor.judge_of(&MADE_UP, KEY, &Settings::default());
+    let judge = vendor.judge_of(&MADE_UP, KEY, &Settings { enabled: false, ..Settings::on() });
     assert_eq!(judge.decide(&clip(800), &ASK).await.err(), Some(EngineError::Off));
     let judge = vendor.judge_of(&MADE_UP, "", &Settings::on());
     assert_eq!(judge.decide(&clip(800), &ASK).await.err(), Some(EngineError::Auth));
     assert!(vendor.requests().is_empty());
+}
+
+#[tokio::test]
+async fn a_judge_whose_company_is_busy_is_left_alone() {
+    let vendor = PretendVendor::start().await;
+    vendor.on("POST /ask", Reply::status(429).with("retry-after", "60"));
+    vendor.always("POST /ask", Reply::status(200));
+    let judge = vendor.judge_of(&MADE_UP, KEY, &Settings { model: Some("hears-seven".into()), timeout_ms: Some(30_000), ..Settings::on() });
+    for _ in 0..2 {
+        assert!(matches!(judge.decide(&clip(800), &ASK).await.err(), Some(EngineError::RateLimited { retry_after: Some(_) })));
+    }
+    assert!(vendor.requests().len() <= 2, "the second time nothing is asked");
+
+    let judge = vendor.judge_of(&MADE_UP, KEY, &Settings { model: Some("hears-seven".into()), ..Settings::on() });
+    judge.give_way(Duration::from_secs(60));
+    let so_far = vendor.requests().len();
+    assert!(judge.decide(&clip(800), &ASK).await.is_err());
+    assert_eq!(vendor.requests().len(), so_far);
 }
