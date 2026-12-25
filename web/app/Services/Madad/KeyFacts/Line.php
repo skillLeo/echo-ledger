@@ -93,4 +93,13 @@ final class Line
 
         return new Fact($kind, $text, text: $text, start: $start, end: $end);
     }
+
+    /** The same as [words], with the folded words as its value: a limit or a day that a translation turns round. */
+    public function said(int $from, int $to): Fact
+    {
+        $said = $this->words('word', $from, $to);
+        $said->value = implode(' ', array_column(array_slice($this->toks, $from, $to - $from), 'word'));
+
+        return $said;
+    }
 }
