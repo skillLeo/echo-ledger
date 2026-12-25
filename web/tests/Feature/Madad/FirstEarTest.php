@@ -193,12 +193,13 @@ describe('what the engine is told', function (): void {
         Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$said): void {
             $said .= $event->message.json_encode($event->context, JSON_PARTIAL_OUTPUT_ON_ERROR);
         });
-        $file = ear1File($this->device, ['Marker Nameson', 'ماركر نيمسون']);
+        $file = ear1File($this->device, ['Marker Nameson', 'ماركر نيمسون', 'Studio 54', 'SAR 9,750']);
         $call = ear1Call($this->device);
         $answer = ear1Ask($this->device, $call, ['file_id' => $file->id])->assertOk();
         foreach ([0, 1] as $side) {
             $context = $answer->json("grants.{$side}.init_messages.0.context");
-            expect($context['terms'])->toContain('Marker Nameson', 'ماركر نيمسون')
+            // Never a number, also while the server's own switch for that (gt_numbers) is off.
+            expect($context['terms'])->toContain('Marker Nameson', 'ماركر نيمسون', 'Studio')->and(implode(' ', $context['terms']))->not->toMatch('/\d/')
                 ->and($context['translation_terms'])->toBe(array_map(fn (string $name): array => ['source' => $name, 'target' => $name], $context['terms']));
         }
         // Every way in which the engine or a limit says no writes a line of its own.

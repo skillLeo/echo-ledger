@@ -2,6 +2,7 @@ package com.echoledger.mobile.madad.call
 
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.KeptCall
+import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.Leaves
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.madad.keeper.ToRelay
@@ -67,6 +68,9 @@ internal interface Way {
     /** The next thing for the relay. The call's thread: it must not wait. False: the relay can't be reached now. */
     fun give(at: CallTime, leaves: Leaves): Boolean
 
+    /** The whole call as it is now, which [FromRelay.whole] asked for. The call's thread: it must not wait. */
+    fun whole(parts: List<KeptMessage>)
+
     /** New sound waits in the tap. The recorder's thread: it must not wait. */
     fun wake()
 
@@ -90,6 +94,9 @@ internal interface FromRelay {
 
     /** The relay is `on`, `away`, or back without this call (`new`). */
     fun relayIs(now: String)
+
+    /** Somebody follows the call on a web page and has nothing of it yet. */
+    fun whole()
 }
 
 /** The parts of a call, each made by its own hands. A test gives its own. */

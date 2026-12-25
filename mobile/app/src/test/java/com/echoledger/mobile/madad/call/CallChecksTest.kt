@@ -276,6 +276,8 @@ class CallChecksTest {
 
         override fun give(at: CallTime, leaves: Leaves) = true
 
+        override fun whole(parts: List<KeptMessage>) = Unit
+
         override fun wake() = Unit
 
         override fun hole(word: String) {

@@ -415,20 +415,22 @@ fn counted(lang: &str, tokens: &[Token], i: usize) -> bool {
     word.is_some_and(|t| joins(lang, "counted", &t.word))
 }
 
-/// "11 to 15 January", "January 11-15": the date in these tokens is one end of more days.
+/// "11 to 15 January", "January 11-15", "January 11, 15 and 20": the date in these tokens is one end of more days.
 fn is_range(said: &Said, tokens: &[Token], cover: &[Option<&Found>], date: Range<usize>) -> bool {
     let day = |i: usize| {
         let f = (*cover.get(i)?)?;
         whole(&f.value).filter(|n| f.kind == "number" && (1..=31).contains(n))
     };
     let joins = |word: &str| joins(said.lang, "to", word) || joins(said.lang, "and", word);
-    let sign = |i: usize| {
+    let between = |i: usize, signs: &[&str]| {
         let (Some(one), Some(next)) = (tokens.get(i), tokens.get(i + 1)) else {
             return false;
         };
-        let between = said.text.chars().skip(one.end).take(next.start - one.end);
-        matches!(between.collect::<String>().trim(), "-" | "–" | "—" | "&")
+        let text = said.text.chars().skip(one.end).take(next.start - one.end);
+        signs.contains(&text.collect::<String>().trim())
     };
+    let sign = |i: usize| between(i, &["-", "–", "—", "&"]);
+    let comma = |i: usize| between(i, &[",", "،"]);
     let word = |i: usize| cover.get(i).is_some_and(Option::is_none) && joins(&tokens[i].word);
     // Arabic writes the word on to the number: "من 11 ل15 يناير".
     let glued = |i: usize| {
@@ -440,7 +442,9 @@ fn is_range(said: &Said, tokens: &[Token], cover: &[Option<&Found>], date: Range
     };
 
     if let Some(before) = date.start.checked_sub(1) {
-        if (glued(date.start) || sign(before)) && day(before).is_some() {
+        // "11, 15 January" is two days; the 11 of "Room 11, 15 January" is none.
+        let list = comma(before) && (before == 0 || tokens[before].gap > 0);
+        if (glued(date.start) || sign(before) || list) && day(before).is_some() {
             return true;
         }
         if word(before) && before.checked_sub(1).and_then(day).is_some() {
@@ -448,7 +452,7 @@ fn is_range(said: &Said, tokens: &[Token], cover: &[Option<&Found>], date: Range
         }
     }
     let at = date.end + usize::from(word(date.end));
-    let joined = at > date.end || sign(date.end - 1) || glued(date.end);
+    let joined = at > date.end || sign(date.end - 1) || comma(date.end - 1) || glued(date.end);
     let last = day(at).filter(|_| joined && !counted(said.lang, tokens, at + 1));
     // "On 11 January to 3 people" and "on January 11 and 15 people come" are one day.
     let first = cover[date.start]

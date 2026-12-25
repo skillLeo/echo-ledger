@@ -6,7 +6,7 @@ import type { PrivacyKind } from "../frame/privacy";
 import { cutAgreed } from "../rules";
 import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
-import type { WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 
 export { answersOf } from "../cards";
 export type Card = CheckCard | HiddenCard;
@@ -22,8 +22,10 @@ export function cardFor(card: Card | undefined, privacy: PrivacyKind): Card | un
   return { id, check, level, title_key, private: true };
 }
 
-/** What a sentence says, for its own window and for somebody who listens: the words to say, else the note, else what was missed. */
-export const toldOf = (say: Say): string | undefined => (say.text === undefined ? say.note?.text ?? pointsOf(say)?.map((point) => point.text).join(" ") : say.text) || undefined;
+/** What a sentence says, for its own window and for somebody who listens: the words to say, else the note, else what was missed, each point
+ *  after `who` said it. */
+export const toldOf = (say: Say, who?: (line_id: string) => string): string | undefined =>
+  (say.text === undefined ? say.note?.text ?? pointsOf(say)?.map(({ line_id, text }) => (who ? `${who(line_id)}: ${text}` : text)).join(" ") : say.text) || undefined;
 
 /** A sentence is never about a rule of the user, so a rule among its sources is a mistake somewhere. Its words may say the rule, so only a
  *  window nobody else sees has the sentence, without that source; every other one has none of it, as the web page that follows a call. One
@@ -44,6 +46,22 @@ export function callFor(call: CallView, privacy: PrivacyKind): CallView {
 
 /** The core says "after" or "ended". */
 export const isOver = (state: CallState | undefined) => state?.state === "after" || state?.state === "ended";
+
+/** What is not checked now, while the call runs: these words stand there and never "nothing to fix". `null`: all of it is checked. */
+export function notChecked(state: CallState | undefined): WordKey | null {
+  // Before the first message nobody knows anything of the call yet.
+  if (!state) return "strip.emptyCheck";
+  if (state.checks !== "on") return "strip.noChecks";
+  if (state.pack?.state !== "ready") return state.file_id ? "strip.fileNotRead" : "strip.noFile";
+  return state.looks === "off" ? "strip.notAll" : null;
+}
+
+/** This call has had as many suggested answers as it may, and it still runs. */
+export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
+
+/** The words for it. That the rest goes on stands there only while it does. */
+export const usedUpWords = (state: CallState, lang: WindowLang) =>
+  [word("strip.usedUp", lang), ...(state.state === "live" && state.captions !== "off" && state.checks === "on" ? [word("strip.goOn", lang)] : [])].join(" ");
 
 /** The places the user wants. With "Captions only" there is none. After the call nothing is checked and nobody waits for an answer, so only
  *  a place that still holds something stays: a card, what both sides said yes to, a sentence. */

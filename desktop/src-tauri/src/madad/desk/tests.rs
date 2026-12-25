@@ -1029,6 +1029,7 @@ fn the_relay_gets_everything_in_order_and_its_results_come_back() {
 
     let mut facts = job["facts"].clone();
     (facts[0]["state"], facts[0]["ears"]) = (json!("clear"), json!(2));
+    facts[0]["readings"][0]["ears"] = json!(2);
     let shown = json!({"text": job["heard"], "from": "ear1"});
     let data = json!({"line_id": job["line_id"], "made_from": job["heard"], "shown": shown, "ears": 2, "ear2": {"ms": 900, "agrees": true}, "facts": facts});
     let result = json!({"in": "settled", "data": data}).to_string();
@@ -1081,14 +1082,16 @@ fn a_web_page_gets_the_whole_call_as_it_is_now() {
     rig.line(1_100, "I can pay fifteen percent now");
     rig.line(3_100, "Good morning");
     let call = lock(&rig.far).calls[0].clone();
+    // What the lines still say by themselves comes first. From here on the time stands still.
+    rig.until(10_000);
     let (before, got) = (window.count(), lock(&rig.far).got.len());
-    for (at, call) in [(5_000, "c_other".into()), (5_100, call)] {
+    for call in ["c_other".into(), call] {
         let says = FromRelay::Whole;
-        rig.put(at, Order::Relay { call, says });
+        rig.put(10_000, Order::Relay { call, says });
     }
     let whole = lock(&rig.far).whole.clone();
     assert_eq!(whole.len(), 1, "another call's page gets nothing");
-    let late = rig.follow(5_200, "side", None);
+    let late = rig.follow(10_000, "side", None);
     let of = |parts: &[Value]| -> Vec<[Value; 3]> {
         let one = |part: &Value| ["type", "seq", "data"].map(|field| part[field].clone());
         parts.iter().map(one).collect()
@@ -1275,6 +1278,31 @@ fn a_record_that_breaks_begins_again_as_a_new_call_without_the_lines_that_had_be
         );
         assert_eq!(window.count(), before);
     }
+}
+
+/// The relay says it once in a call, and would not say it again to the record that comes after the broken one.
+#[test]
+fn a_record_that_begins_again_knows_that_the_answers_are_used_up() {
+    let (mut rig, window) = Rig::with_call();
+    let used_up = json!({"in": "sentences", "data": {"state": "off", "why": "used_up"}}).to_string();
+    let call = window.calls()[0].clone();
+    rig.put(
+        500,
+        Order::Relay {
+            call: call.into(),
+            says: FromRelay::Result(used_up),
+        },
+    );
+    let says = |state: Value| (state["sentences"].clone(), state["sentences_why"].clone());
+    assert_eq!(says(window.state()), (json!("off"), json!("used_up")));
+    lock(&rig.far).breaks_on = Some(("Poison".into(), 1));
+    rig.line(3_100, "Poison is the first word here");
+    assert_eq!(window.calls().len(), 2);
+    assert_eq!(says(window.state()), (json!("off"), json!("used_up")));
+    // The next recording is another call and has its own.
+    rig.end(5_000);
+    rig.record(60_000, "r2");
+    assert_eq!(says(window.state()), (json!(null), json!(null)));
 }
 
 #[test]

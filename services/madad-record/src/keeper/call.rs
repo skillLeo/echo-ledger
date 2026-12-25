@@ -3,10 +3,10 @@
 use serde_json::{Map, Value};
 
 use super::{Keeper, Phase};
-use crate::input::{By, Command, Reason, Relay};
+use crate::input::{By, CanLook, CanWrite, Command, HasPack, Reason, Relay};
 use crate::json;
 use crate::output::Job;
-use crate::record::{CallState, Checks, Level, Moment};
+use crate::record::{CallState, Checks, Level, Looks, Moment, Pack, PackState, Sentences, SentencesWhy};
 
 impl Keeper {
     /// Something about the call changed: only the fields that are in `change`, and `null` takes one away.
@@ -32,9 +32,9 @@ impl Keeper {
         if has_checks {
             self.checks = next.checks;
         }
-        if next.file_id != self.state.file_id && !has_pack {
+        if has_pack || next.file_id != self.state.file_id {
             // How much was read of the old file says nothing about the new one.
-            next.pack = None;
+            self.pack = next.pack.take().filter(|_| has_pack);
         }
         self.go_on(next, has_wall);
     }
@@ -42,6 +42,16 @@ impl Keeper {
     /// The state that follows. `has_wall`: the app said what time it is.
     fn go_on(&mut self, mut next: CallState, has_wall: bool) {
         next.checks = self.checks_now();
+        if next.file_id != self.state.file_id {
+            // The checks have the old file until the relay says otherwise. The new one is at most on its way.
+            let is_open = next.file_id.is_some();
+            self.relay_pack = self.relay_pack.map(|had| if is_open && had != PackState::None { PackState::Reading } else { PackState::None });
+        }
+        next.pack = self.pack_now();
+        if self.state.sentences_why == Some(SentencesWhy::UsedUp) {
+            // For the whole call: a relay that comes back, or a later word of it, gives nobody new ones.
+            (next.sentences, next.sentences_why) = (self.state.sentences, self.state.sentences_why);
+        }
         if !has_wall {
             next.wall = self.wall();
         }
@@ -93,6 +103,21 @@ impl Keeper {
         }
     }
 
+    /// The less of what the app and the relay say about the file: "nothing to fix" stands on it.
+    fn pack_now(&self) -> Option<Pack> {
+        let Some(there) = self.relay_pack else { return self.pack.clone() };
+        let much = |state| match state {
+            PackState::Ready => 2,
+            PackState::Reading => 1,
+            PackState::None | PackState::Unknown => 0,
+        };
+        match &self.pack {
+            Some(own) if much(own.state) <= much(there) => Some(own.clone()),
+            Some(own) => Some(Pack { state: there, ..own.clone() }),
+            None => (there != PackState::None).then_some(Pack { state: there, read: None, of: None }),
+        }
+    }
+
     /// The time of day now.
     pub(super) fn wall(&self) -> String {
         later(&self.state.wall, self.now.steady_ms.saturating_sub(self.wall_at)).unwrap_or_else(|| self.state.wall.clone())
@@ -105,6 +130,8 @@ impl Keeper {
             self.relay = Relay::Away;
             self.end_open(false);
             self.drop_card();
+            // Nor has it the file.
+            self.relay_pack = self.relay_pack.map(|_| PackState::None);
         }
         self.relay = if relay == Relay::Away { Relay::Away } else { Relay::On };
         if relay == Relay::Away {
@@ -123,6 +150,29 @@ impl Keeper {
                 self.ask_model_again(i);
             }
         }
+    }
+
+    /// Whether anybody can write a sentence now.
+    pub(super) fn sentences(&mut self, said: CanWrite) {
+        let is_off = said.state == Sentences::Off;
+        // While they were never off, nobody has to be told that they are on.
+        let sentences = if is_off { Some(Sentences::Off) } else { self.state.sentences.map(|_| Sentences::On) };
+        self.go_on(CallState { sentences, sentences_why: said.why.filter(|_| is_off), ..self.state.clone() }, false);
+    }
+
+    /// Whether a model looks at the lines now. `checks` stays as it is: the second ear needs none, and goes on.
+    pub(super) fn looks(&mut self, said: CanLook) {
+        let looks = if said.state == Looks::Off { Some(Looks::Off) } else { self.state.looks.map(|_| Looks::On) };
+        self.go_on(CallState { looks, ..self.state.clone() }, false);
+    }
+
+    /// What the checks have of the person's file.
+    pub(super) fn has_pack(&mut self, has: &HasPack) {
+        if has.file_id.is_some() && has.file_id != self.state.file_id {
+            return;
+        }
+        self.relay_pack = Some(has.state);
+        self.go_on(self.state.clone(), false);
     }
 
     // ---- commands
@@ -164,7 +214,8 @@ impl Keeper {
             "file.pick" => {
                 let file_id = command.data.get("file_id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string);
                 if file_id != self.state.file_id {
-                    self.go_on(CallState { file_id, pack: None, ..self.state.clone() }, false);
+                    self.pack = None;
+                    self.go_on(CallState { file_id, ..self.state.clone() }, false);
                 }
                 true
             }
@@ -175,6 +226,8 @@ impl Keeper {
                 self.start_reading_back();
                 true
             }
+            // Nobody can answer, and the state of the call has said so already: nothing goes out that would be waited for.
+            "say.another" | "say.ask" if self.state.sentences == Some(Sentences::Off) => false,
             "say.another" | "say.ask" | "say.missed" | "agreed.i_said_it" | "agreed.send_card" | "agreed.remove" => true,
             _ => {
                 self.counts.unreadable += 1;

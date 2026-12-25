@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Stt;
 
+use App\Services\Madad\KeyFacts\AsHeard;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
@@ -41,6 +42,9 @@ final class HintNumbers
      * @var array<string, true>|null
      */
     private static ?array $clues = null;
+
+    /** @var list<string>|null */
+    private static ?array $ends = null;
 
     /** [$term] without its amounts, shares, lengths of time, times, dates, codes and numbers over ten. */
     public static function without(string $term): string
@@ -80,6 +84,25 @@ final class HintNumbers
 
         // Arabic writes "and", "the" and "for" onto the word.
         return isset($words[$word]) || array_any(Text::arabicPrefixes($word), fn (array $cut): bool => isset($words[$cut[1]]));
+    }
+
+    /**
+     * The list, and every way an engine writes one of its words by ear: انتیز is انتیس.
+     *
+     * @param  array<string, true>  $words
+     * @return array<string, true>
+     */
+    private static function withHeard(array $words): array
+    {
+        foreach (['ar', 'ur'] as $lang) {
+            foreach (AsHeard::all($lang) as $heard => $usual) {
+                if (isset($words[Text::fold($usual)])) {
+                    $words[Text::fold($heard)] = true;
+                }
+            }
+        }
+
+        return $words;
     }
 
     /** @return list<array{0: int, 1: int}> where the numbers stand, in characters */
@@ -128,7 +151,9 @@ final class HintNumbers
     {
         preg_match_all('/[\p{L}\p{M}]+/u', $term, $found);
 
-        return array_any($found[0], fn (string $word): bool => self::isWord($word) || self::isClue($word));
+        // An engine cuts a number word in two ("for ty", "پچ پن"): the reader joins them, so a pair counts as one word here.
+        return array_any($found[0], fn (string $word, int $i): bool => self::isWord($word) || self::isClue($word)
+            || (isset($found[0][$i + 1]) && self::isWord($word.$found[0][$i + 1])));
     }
 
     private static function isClue(string $word): bool
@@ -139,9 +164,9 @@ final class HintNumbers
             return true;
         }
         // اکیسویں, "ikkiswen": the twenty-first.
-        $ends = [...Book::data()['numbers']['ur']['ordinal_end'], ...Book::data()['numbers']['ur-Latn']['ordinal_end']];
+        self::$ends ??= array_map(Text::fold(...), [...Book::data()['numbers']['ur']['ordinal_end'], ...Book::data()['numbers']['ur-Latn']['ordinal_end']]);
 
-        return array_any($ends, fn (string $end): bool => str_ends_with($word, Text::fold($end)) && isset($clues[substr($word, 0, -strlen(Text::fold($end)))]));
+        return array_any(self::$ends, fn (string $end): bool => str_ends_with($word, $end) && isset($clues[substr($word, 0, -strlen($end))]));
     }
 
     /** @return array<string, true> */
@@ -154,7 +179,7 @@ final class HintNumbers
         $found = [...array_keys($data['units']['clock_named']), ...array_keys($data['units']['clock_hours']),
             ...array_keys($data['meaning']['part_of_payment']['parts']), ...$data['when']['first_day']['always'], ...$data['when']['first_day']['before_month']];
         foreach (self::LANGS as $lang) {
-            foreach (['value', 'joined_scale', 'before_scale', 'prefix_alone', 'part_after', 'ordinal', 'loan_ordinal', 'times'] as $name) {
+            foreach (['value', 'joined_scale', 'before_scale', 'prefix_alone', 'part_after', 'ordinal', 'loan_ordinal', 'times', 'scale_after'] as $name) {
                 array_push($found, ...array_keys($data['numbers'][$lang][$name] ?? []));
             }
         }
@@ -168,7 +193,7 @@ final class HintNumbers
         // "A third", but every "a" would go to the reader.
         unset($clues['a']);
 
-        return self::$clues = $clues;
+        return self::$clues = self::withHeard($clues);
     }
 
     /** @return array{latin: array<string, true>, arabic: array<string, true>} */
@@ -181,7 +206,7 @@ final class HintNumbers
         // "Two weeks" and "two riyals" are one word in Arabic.
         $tables = [$data['units']['duration_dual'], $data['units']['currency_dual']];
         foreach (self::LANGS as $lang) {
-            foreach (['value', 'hundreds', 'scale', 'dual_scale', 'prefix_part'] as $name) {
+            foreach (['value', 'hundreds', 'scale', 'scale_after', 'dual_scale', 'prefix_part'] as $name) {
                 $tables[] = $data['numbers'][$lang][$name] ?? [];
             }
             foreach (['hundred', 'half', 'quarter'] as $name) {
@@ -199,6 +224,8 @@ final class HintNumbers
                 }
             }
         }
+
+        $words['arabic'] = self::withHeard($words['arabic']);
 
         return self::$words = $words;
     }

@@ -54,8 +54,16 @@ class CallAiSteps extends Page
     /** The first row: its name, what stops when it is off and what goes on, and what its switch says. */
     public const IN_CALLS = [
         'name' => 'Madad in calls',
-        'about' => 'This switch stops more than the ones below: everything Madad does in calls, also the translated captions and the checks by code. Off: no call gets any of it. Running calls lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.',
+        'about' => 'This switch stops more than the ones below: the translated captions and the checks by code too. Off: no call starts with them, and none of the questions below is asked. Calls that run now lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.',
         'help' => 'While it is off, the switches below do nothing. They stay as they are.',
+    ];
+
+    /** The second row: what a limit does and what all of them together can cost; and why a kind that was saved as on is off. */
+    public const LIMITS = [
+        'name' => 'The limits of one call',
+        'reached' => 'When a kind has used up its questions or its money, it is quiet for the rest of that call. The other kinds, the captions and the checks by code go on.',
+        'cost' => 'All the limits below together: :all for one call at the most. The kinds that are on now: :on. What the engines that listen cost is not in it.',
+        'range' => 'It was saved as on, but calls do not ask it, because what is saved is out of its range (:fields): the usual number stands there now.',
     ];
 
     /** The fields of a row, as the form and the log name them. */
@@ -106,7 +114,7 @@ class CallAiSteps extends Page
     public function form(Schema $schema): Schema
     {
         // "Confirm it's you" before a switch changes (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
-        return $schema->statePath('data')->components([$this->inCallsRow(), ...array_map($this->rowOf(...), app(AiSteps::class)->ids()), ConfirmItsYou::field()]);
+        return $schema->statePath('data')->components([$this->inCallsRow(), $this->limitsRow(), ...array_map($this->rowOf(...), app(AiSteps::class)->ids()), ConfirmItsYou::field()]);
     }
 
     public function content(Schema $schema): Schema
@@ -173,6 +181,20 @@ class CallAiSteps extends Page
         ]);
     }
 
+    private function limitsRow(): Section
+    {
+        return Section::make(__(self::LIMITS['name']))->schema([
+            Text::make(__(self::LIMITS['reached'])),
+            Text::make(fn (): string => __(self::LIMITS['cost'], ['all' => self::money($this->shown), 'on' => self::money(array_filter($this->shown, fn (array $row): bool => $row['on']))])),
+        ]);
+    }
+
+    /** @param  array<string, array{on: bool, seconds: float|null, asks: int|null, cents: int|null}>  $rows */
+    private static function money(array $rows): string
+    {
+        return 'US$'.number_format(array_sum(array_column($rows, 'cents')) / 100, 2);
+    }
+
     private function rowOf(string $id): Section
     {
         $row = (array) app(AiSteps::class)->row($id);
@@ -185,13 +207,35 @@ class CallAiSteps extends Page
                 // Off and with something missing: it cannot be switched on. One that is on can always be switched off.
                 ->disabled(fn (AiSteps $steps): bool => ! ($this->shown[$id]['on'] ?? false) && self::needs($id, $steps) !== null)
                 ->helperText(fn (AiSteps $steps): string => self::needs($id, $steps) ?? self::asks($id, $steps->openModels($row['models']))),
-            TextInput::make("asks.{$id}.seconds")->label(in_array($id, AiSteps::FIRST_WORDS, true) ? 'Time to the first words' : 'Time limit')
+            Text::make(fn (AiSteps $steps): string => __(self::LIMITS['range'], ['fields' => implode(', ', self::outOfRange($id, $steps))]))
+                ->visible(fn (AiSteps $steps): bool => self::outOfRange($id, $steps) !== [])->columnSpanFull(),
+            TextInput::make("asks.{$id}.seconds")->label(self::labels($id)['timeout_ms'])
                 ->suffix('seconds')->numeric()->step(0.1)->required()->minValue(AiSteps::MIN_MS / 1000)->maxValue(AiSteps::longest($id) / 1000),
-            TextInput::make("asks.{$id}.asks")->label('Most questions in one call')->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_ASKS),
-            TextInput::make("asks.{$id}.cents")->label('Most money in one call')->suffix('US cents')->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_CENTS),
+            TextInput::make("asks.{$id}.asks")->label(self::labels($id)['most_asks'])->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_ASKS),
+            TextInput::make("asks.{$id}.cents")->label(self::labels($id)['most_cents'])->suffix('US cents')->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_CENTS),
             Text::make(fn (AiSteps $steps): string => self::changed($steps->row($id) ?? []))
                 ->visible(fn (AiSteps $steps): bool => ($steps->row($id)['at'] ?? null) !== null)->columnSpanFull(),
         ]);
+    }
+
+    /** @return array{timeout_ms: string, most_asks: string, most_cents: string} */
+    private static function labels(string $id): array
+    {
+        return [
+            'timeout_ms' => in_array($id, AiSteps::FIRST_WORDS, true) ? 'Time to the first words' : 'Time limit',
+            'most_asks' => 'Most questions in one call',
+            'most_cents' => 'Most money in one call',
+        ];
+    }
+
+    /**
+     * The limits of a kind saved as on that cannot be used, by their names on the page: with one of them calls get nothing of it.
+     *
+     * @return list<string>
+     */
+    private static function outOfRange(string $id, AiSteps $steps): array
+    {
+        return ($steps->row($id)['on'] ?? false) ? array_values(array_intersect_key(self::labels($id), array_flip($steps->missing($id)))) : [];
     }
 
     /**
@@ -259,7 +303,7 @@ class CallAiSteps extends Page
     }
 
     /**
-     * The row [$id] as it is saved now, with the usual numbers where it has none.
+     * The row [$id] as it is saved now, with the usual numbers where it has none. With one out of its range it is off, as for calls.
      *
      * @return array{on: bool, seconds: float|null, asks: int|null, cents: int|null}
      */
@@ -269,7 +313,7 @@ class CallAiSteps extends Page
         $usual = $steps->usual($id);
         $ms = $row['timeout_ms'] ?? $usual['timeout_ms'];
 
-        return self::typed(['on' => $row['on'], 'seconds' => $ms === null ? null : $ms / 1000, 'asks' => $row['most_asks'] ?? $usual['most_asks'], 'cents' => $row['most_cents'] ?? $usual['most_cents']]);
+        return self::typed(['on' => $row['on'] && self::outOfRange($id, $steps) === [], 'seconds' => $ms === null ? null : $ms / 1000, 'asks' => $row['most_asks'] ?? $usual['most_asks'], 'cents' => $row['most_cents'] ?? $usual['most_cents']]);
     }
 
     private function fillForm(AiSteps $steps): void

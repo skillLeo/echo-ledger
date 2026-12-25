@@ -17,7 +17,13 @@ enum class Next {
     Text,
 
     /** It says that the recording stands still or is over: the sound from before that goes first. */
-    AfterSound
+    AfterSound,
+
+    /**
+     * Another part of the whole call, for a web page; the first one is a [Text]. It is long, and nothing in the call waits for it: every sound and every
+     * other text goes first, and one part at a time is on its way, or a slow line would be full of them.
+     */
+    Part
 }
 
 /**

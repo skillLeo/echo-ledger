@@ -3,7 +3,7 @@
 
 mod common;
 
-use desktop_lib::error::AppError;
+use desktop_lib::error::{AppError, Connection, NetworkFailure};
 use desktop_lib::net::api::ApiClient;
 use desktop_lib::people::{fact_body, path, place_body, project_path, refusal, rule_body};
 use reqwest::Method;
@@ -58,7 +58,7 @@ async fn a_refusal_is_its_code_and_repeats_no_word() {
 
 #[test]
 fn no_connection_is_offline_and_what_has_no_code_is_failed() {
-    assert_eq!(refusal(AppError::Network("timed out".into())).code(), Some("offline"));
+    assert_eq!(refusal(AppError::Network(NetworkFailure { kind: Connection::TimedOut, detail: "timed out".into() })).code(), Some("offline"));
     assert_eq!(refusal(AppError::msg("marker words")).code(), Some("failed"));
     assert!(matches!(refusal(AppError::NotPaired), AppError::NotPaired), "the app's own sign-in answers this one");
 }
@@ -91,7 +91,7 @@ fn nothing_is_read_or_changed_while_the_app_is_locked() {
     let lock = ask.find("ensure_unlocked(state)?").expect("ask looks at the lock");
     assert!(lock < ask.find("state.api()").expect("ask asks the server"), "first the lock, then the server");
     let commands: Vec<String> = source.split("#[tauri::command]\n").skip(1).map(end).collect();
-    assert_eq!(commands.len(), 11);
+    assert_eq!(commands.len(), 16);
     for command in commands {
         assert!(command.contains("ask(&state, ") && !command.contains(".api()"), "goes past the lock: {command}");
     }

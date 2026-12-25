@@ -21,7 +21,16 @@
 .mda-size { display: flex; flex-direction: column; gap: var(--el-space-4); }
 .mda-size-words { display: flex; justify-content: space-between; gap: var(--el-space-12); }
 .mda-size-words > bdi { color: var(--el-role-text-secondary); font-variant-numeric: tabular-nums; }
-.mda-size > input { inline-size: 100%; block-size: var(--el-space-24); margin: 0; accent-color: var(--el-role-accent-default); cursor: pointer; }
+/* Drawn by us: the Mac's own knob is white on a white panel. The part up to the knob is a bar behind it, whose end always lies under it;
+   it stands after the slider, or the words of the label would be its name and not the slider's. */
+.mda-slider { display: grid; align-items: center; }
+.mda-slider > * { grid-area: 1 / 1; inline-size: 100%; margin: 0; appearance: none; }
+.mda-slider > progress { block-size: var(--el-space-4); border: 0; border-radius: var(--el-radius-full); overflow: hidden; background: var(--el-role-border-strong); }
+.mda-slider > progress::-webkit-progress-bar { background: var(--el-role-border-strong); }
+.mda-slider > progress::-webkit-progress-value { background: var(--el-role-accent-default); }
+.mda-slider > input { position: relative; block-size: var(--el-space-24); background: none; cursor: pointer; }
+.mda-slider > input::-webkit-slider-runnable-track { block-size: var(--el-space-20); background: none; }
+.mda-slider > input::-webkit-slider-thumb { appearance: none; inline-size: var(--el-space-20); block-size: var(--el-space-20); border: var(--el-border-strong) solid var(--el-role-bg-call-raised); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); }
 
 .mda-switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--el-space-4) var(--el-space-8); padding-block: var(--el-space-8); border-block: var(--mdf-line); }
 .mda-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); min-block-size: var(--mdf-press); padding-inline: var(--el-space-8); border-radius: var(--el-radius-md); }
@@ -40,7 +49,7 @@
 .mdf-strip-head .mda-pick--row > button { block-size: var(--el-space-24); }
 
 .mda-switch:hover, .mda-side:not([aria-disabled="true"]):hover, .mda-pick:not([aria-disabled="true"]) > button:not([aria-checked="true"]):hover { background: var(--el-role-state-hover); }
-.mda-size > input:focus-visible, .mda-line:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); border-radius: var(--el-radius-sm); }
+.mda-slider > input:focus-visible, .mda-line:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); border-radius: var(--el-radius-sm); }
 
 /* The line's place is the border itself, with no width; the part to take hold of is wider and lies half on each side. */
 .mda-line { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 1; display: grid; place-items: center; inline-size: var(--el-space-16); translate: -50% 0; cursor: col-resize; touch-action: none; }

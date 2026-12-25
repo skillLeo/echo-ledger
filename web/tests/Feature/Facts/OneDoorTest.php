@@ -30,6 +30,8 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 const ONE_DOOR_CALLERS = [
     // The app's addresses for the client's link: which agreement is the asking person's own, and that it was sent (MM-13b).
     'app/Http/Controllers/Api/Madad/AgreementLinkController.php',
+    // Which saved agreement is the one of the asking person's own call: its id, its versions and the moment of the yes (MM-12b).
+    'app/Http/Controllers/Api/Madad/AgreementOfCallController.php',
     // What both sides agreed in a call, with the ids of the call's own row.
     'app/Http/Controllers/Api/Madad/CallAgreementController.php',
     // The person's answers to a fact: Right, Fix, Not important, and which of two values is right.
@@ -42,10 +44,13 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
     'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    // The names an engine is told before it hears a call, and how they are written in the other alphabets.
+    'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
     // The person's own list of people, and the page of one of them.
     'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
     // What reads a finished call or a paper of the file, and saves what it found there.
-    'app/Services/Madad/Reading/FactModel.php', 'app/Services/Madad/Reading/NamedTopic.php', 'app/Services/Madad/Reading/Saver.php',
+    'app/Services/Madad/Reading/CallReader.php', 'app/Services/Madad/Reading/FactModel.php', 'app/Services/Madad/Reading/NamedTopic.php',
+    'app/Services/Madad/Reading/ReadForFacts.php', 'app/Services/Madad/Reading/Saver.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
     // "Teach Madad": how far each call and file of the person's own project is read; no fact's words.

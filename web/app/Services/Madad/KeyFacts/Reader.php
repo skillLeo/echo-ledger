@@ -72,7 +72,7 @@ final class Reader
      */
     private function joinCut(array $toks): array
     {
-        for ($i = 0; $i + 2 < count($toks); $i++) {
+        for ($i = 0; $i + 1 < count($toks); $i++) {
             if ($this->isCut($toks, $i)) {
                 [$x, $y] = [$toks[$i], $toks[$i + 1]];
                 $text = mb_substr($this->text, $x->start, $y->end - $x->start, 'UTF-8');
@@ -84,14 +84,15 @@ final class Reader
     }
 
     /**
-     * Only in front of a hundred, a thousand or a unit, and never when both pieces are numbers: نو اسی is nine, eighty.
+     * Only in front of a hundred, a thousand or a unit, unless the second piece is no word (تری سٹھ لوگ), and never when both
+     * pieces are numbers: نو اسی is nine, eighty.
      *
      * @param  list<Token>  $toks
      */
     private function isCut(array $toks, int $i): bool
     {
-        [$x, $y, $then] = [$toks[$i], $toks[$i + 1], $toks[$i + 2]];
-        if ($x->latin !== $y->latin || mb_strlen($x->word) < 2 || mb_strlen($y->word) < 2 || Text::strip($y->gap) !== '' || Text::strip($then->gap) !== '') {
+        [$x, $y, $then] = [$toks[$i], $toks[$i + 1], $toks[$i + 2] ?? null];
+        if ($x->latin !== $y->latin || mb_strlen($x->word) < 2 || mb_strlen($y->word) < 2 || Text::strip($y->gap) !== '') {
             return false;
         }
         $isNumber = static fn (Words $l, string $w): bool => isset($l->value[$w]) || isset($l->hundreds[$w]) || isset($l->hundred[$w]) || isset($l->scale[$w]);
@@ -99,6 +100,12 @@ final class Reader
             && (! $isNumber($l, $y->word) || (! $isNumber($l, $x->word) && ! isset($l->cutNotFirst[$x->word])));
         $own = ! $x->latin || ! in_array($this->lang, ['ar', 'ur', 'en'], true);
         if (! ($own && $cut($this->b->words)) && ! ($x->latin && $cut($this->b->en))) {
+            return false;
+        }
+        if (isset($this->b->words->cutEnd[$y->word])) {
+            return true;
+        }
+        if ($then === null || Text::strip($then->gap) !== '') {
             return false;
         }
         $scale = static fn (Words $l): bool => isset($l->hundred[$then->word]) || isset($l->scale[$then->word]);
@@ -1299,7 +1306,10 @@ final class Reader
             }
             $next = ($this->tokenAt($f->end - 1) ?? $this->n) + 1;
             $coin = $this->b->lateMoney['words'][$this->word($next)] ?? null;
-            if ($coin !== null && $this->joined($next)) {
+            // "8,200 real a year", and not "8,200 real people"
+            $then = $this->b->lateMoney['only_before'][$this->word($next)] ?? null;
+            $ends = $then === null || $next + 1 >= $this->n || ! $this->joined($next + 1) || isset($then[$this->word($next + 1)]);
+            if ($coin !== null && $ends && $this->joined($next)) {
                 [$f->kind, $f->unit, $f->end] = ['amount', $coin, $this->toks[$next]->end];
                 $f->text = $this->slice($f->start, $f->end);
             }
@@ -1526,7 +1536,7 @@ final class Reader
             return [new Fact('not', 'not'), $i + $nobody];
         }
         $skip = $this->at('not_skip', $i);
-        if ($skip !== null) {
+        if ($skip !== null && ! ($skip[1] === 2 && $this->isNameBeforeNot($i, $i + 2))) {
             return [null, $i + $skip[1]];
         }
         $w = $this->word($i);
@@ -1572,7 +1582,19 @@ final class Reader
     /** ماندفع, ماقدرنا, لاتسلم, نہیںہے; not in كل ماندفع, "whatever we pay". */
     private function hasNotInside(int $i, string $word): bool
     {
-        return ! $this->holdsHamza($i) && $this->b->hasNotInside($word) && ! (str_starts_with($word, 'ما') && $this->b->has('not_in_verb_not_after', $this->word($i - 1)));
+        return ! $this->holdsHamza($i) && $this->b->hasNotInside($word)
+            && ! (str_starts_with($word, 'ما') && $this->b->has('not_in_verb_not_after', $this->word($i - 1)) && ! $this->isNameBeforeNot($i - 1, $i));
+    }
+
+    /** علي ما بيجي, "Ali is not coming": with a ي it is the name. على ما يبدو is "as it seems", and Egypt writes that with a ي too. */
+    private function isNameBeforeNot(int $i, int $verb): bool
+    {
+        if ($i < 0 || ! $this->b->has('name_before_not', $this->toks[$i]->text)) {
+            return false;
+        }
+        $word = preg_replace('/^ما(?=.)/u', '', $this->word($verb));
+
+        return ! $this->b->has('as_it_seems', $word) && $this->b->hasNotInside('ما'.$word);
     }
 
     /** "No, we can deliver", "لا، ما نقدر", "لا ما نقدر": a no that answers, not the "not" of the sentence. */
@@ -2096,6 +2118,10 @@ final class Reader
         }
         $at += $this->b->has('month_word', $this->word($at)) ? 1 : 0;
         $hit = $this->at('month', $at);
+        ['letter' => $letter, 'behind' => $behind] = $this->b->monthJoined;
+        if ($hit === null && $letter !== '' && $j >= 2 && isset($behind[$this->word($j - 2)]) && str_starts_with($this->word($at), $letter)) {
+            $hit = $this->at('month', $at, true); // 7 ليونيو
+        }
 
         return $hit === null ? null : [(string) $hit[0], $at + $hit[1]];
     }

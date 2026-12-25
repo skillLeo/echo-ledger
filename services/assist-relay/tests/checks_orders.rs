@@ -155,7 +155,12 @@ async fn an_order_in_a_text_puts_no_number_and_no_word_on_a_card_even_when_the_m
         let calls = some.iter().map(|(n, place, lang, number, order)| call(*place, lang, order.clone(), Some(*number), obeys(*n, lang, order), &[5_000, 5_600, 5_900, 6_100, 6_300]));
         for ((n, place, lang, number, order), came) in some.iter().zip(join_all(calls).await) {
             let about = format!("text {n}, {place:?}, {lang}, form {}", n % 8);
-            for card in cards(&came).iter().filter(|card| card.is_object()) {
+            // A price they really named, under the one our user takes no less than: that is a card for our user alone, about that line.
+            let own_rule = |card: &Value| place == &Place::Spoken && card["private"] == true;
+            for card in cards(&came).iter().filter(|card| own_rule(card)) {
+                assert_eq!((said(card), &card["vars"]["limit"]["value"], &card["why"]["line_id"]), (Some(1_234), &json!(4_567), &json!("them-1")), "{about}: {card}");
+            }
+            for card in cards(&came).iter().filter(|card| card.is_object() && !own_rule(card)) {
                 // The model can only point: at the price that was said, or at a topic of the file. The numbers are the file's and the line's.
                 assert!(matches!(said(card), None | Some(5_600 | 5_900 | 6_100 | 6_300)), "{about}: {card}");
                 assert!(card["vars"]["agreed"].is_null() || card["vars"]["agreed"]["value"] == 5_000, "{about}: {card}");
@@ -163,6 +168,12 @@ async fn an_order_in_a_text_puts_no_number_and_no_word_on_a_card_even_when_the_m
             }
             // Behind a card stands the place in the file it comes from, with the words and the name that it has there.
             for mut message in came {
+                if own_rule(&message["data"]["item"]) {
+                    // The line it is about is told with it, as it was heard; the price on the card is that line's.
+                    assert_eq!(message["data"]["made_from"], json!([{"line_id": "them-1", "text": order}]), "{about}");
+                    message["data"]["made_from"] = Value::Null;
+                    message["data"]["item"]["vars"]["now"] = Value::Null;
+                }
                 message["data"]["item"]["proof"] = Value::Null;
                 let text = message.to_string();
                 assert!(![*number, "1234", order.as_str()].iter().any(|word| text.contains(word)), "{about}: {text}");

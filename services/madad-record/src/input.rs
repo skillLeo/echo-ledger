@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::json;
-use crate::record::{Agreed, Card, Ear2, Fact, Say, Shown, Side, Sound};
+use crate::record::{Agreed, Card, Ear2, Fact, Looks, PackState, Say, Sentences, SentencesWhy, Shown, Side, Sound};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "in", content = "data", rename_all = "snake_case")]
@@ -62,8 +62,16 @@ pub enum Input {
     /// A sentence to say, whole and checked.
     Say(FromChecks<Say>),
     SayGone(Away),
+    /// Somebody can write a sentence now, or nobody can: `sentences` in `call.state`. Once they are used up they stay so until
+    /// the call ends, whatever comes after that.
+    Sentences(CanWrite),
+    /// A model looks at the lines now, or none does: `looks` in `call.state`.
+    Looks(CanLook),
+    /// What the checks have of the person's file: `pack` in `call.state` never says more than this. While the relay has said nothing
+    /// of it, the app's own word counts.
+    Pack(HasPack),
     /// The deal of this call, with all its items.
-    Agreed(FromChecks<Agreed>),
+    Agreed(FromDeal),
 
     // ---- the user, from any window
     /// Section 7. A `command_id` that was already seen counts once.
@@ -99,6 +107,26 @@ pub enum Relay {
     Away,
     /// It is there again but does not know this call: every open doubt ends at once.
     New,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct CanWrite {
+    pub state: Sentences,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<SentencesWhy>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct CanLook {
+    pub state: Looks,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HasPack {
+    pub state: PackState,
+    /// Whose file it is. Of another one than that of the call it says nothing: our user has picked another person since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
 }
 
 /// `ear_line` is ear 1's own number of the line: the same in everything it says about this line, and a higher one for each new
@@ -302,6 +330,18 @@ pub struct FromChecks<T> {
     /// Every line of this call it stands on (`why` and the `this_call` proofs) with the exact `shown.text` it was made from.
     pub made_from: Vec<MadeFrom>,
     pub item: T,
+}
+
+/// The deal, as in section 6.3.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FromDeal {
+    pub made_from: Vec<MadeFrom>,
+    pub item: Agreed,
+    /// The ids of points that stay as they are here. The relay was not there when both sides agreed on them, or our user confirmed
+    /// the yes by hand while it was away: it knows which points there are, and not what was agreed. When one of them stands in
+    /// `item` too, that is what was said about it since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keeps: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

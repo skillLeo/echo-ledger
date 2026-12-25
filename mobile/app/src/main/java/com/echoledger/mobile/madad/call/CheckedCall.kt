@@ -4,8 +4,10 @@ import android.util.Log
 import com.echoledger.mobile.madad.CallCommand
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.Follower
+import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.Leaves
 import com.echoledger.mobile.madad.keeper.Recorded
+import com.echoledger.mobile.madad.keeper.ToRelay
 import com.echoledger.mobile.madad.keeper.Watcher
 import com.echoledger.mobile.madad.sound.CallSound
 import com.echoledger.mobile.madad.sound.SoundTap
@@ -128,7 +130,7 @@ internal class CheckedCall(
         if (noRelay) missing += NoChecks.LET_GO
         whyNot.value = missing.firstOrNull()
         recorded = changed()
-        parts.record(recorded, recordedMs, ::give, watcher)
+        parts.record(recorded, recordedMs, Forth(), watcher)
     }
 
     init {
@@ -424,6 +426,17 @@ internal class CheckedCall(
         override fun result(result: String) = record.result(call, result)
 
         override fun relayIs(now: String) = record.relayIs(call, now)
+
+        override fun whole() = record.whole(call)
+    }
+
+    /** What the record gives out for the relay. */
+    private inner class Forth : ToRelay {
+        override fun give(call: String, at: CallTime, leaves: Leaves): Boolean = this@CheckedCall.give(call, at, leaves)
+
+        override fun whole(call: String, parts: List<KeptMessage>) {
+            synchronized(lock) { link?.takeIf { stage != Stage.OVER && it.call == call } }?.way?.whole(parts)
+        }
     }
 
     /** A part that fails never takes the call or the recording with it. */

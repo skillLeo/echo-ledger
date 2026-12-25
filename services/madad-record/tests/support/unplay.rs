@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use madad_core::settle::NOT_SURE;
 use madad_record::input::{
-    Away, By, Command, End, FactNews, FromChecks, Gone, GoneReason, HeardWord, Input, Live, MadeFrom, Name, Reason, Relay as Link, Settled,
+    Away, By, Command, End, FactNews, FromChecks, FromDeal, Gone, GoneReason, HeardWord, Input, Live, MadeFrom, Name, Reason, Relay as Link, Settled,
     Translated, Words,
 };
 use madad_record::output::Job;
@@ -362,7 +362,7 @@ impl Unplay<'_> {
                 }
                 let proofs: Vec<Proof> = proofs_of(&deal).cloned().collect();
                 let from = self.made_from(None, &proofs);
-                self.push(at, Input::Agreed(FromChecks { made_from: from, item: deal }));
+                self.push(at, Input::Agreed(FromDeal { made_from: from, item: deal, keeps: Vec::new() }));
             }
             _ => self.line(at, message),
         }

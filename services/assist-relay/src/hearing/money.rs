@@ -51,8 +51,8 @@ struct Purse {
     until: u64,
     /// The most a ticket of this call gave: what the whole call may cost.
     most: u64,
-    /// Not even a clip fits any more.
-    used_up: bool,
+    /// Not even a clip fits any more: the price of the first one that did not.
+    short_of: Option<u64>,
     /// What the server has booked of it, each time with the second of its answer.
     booked: Vec<(i64, u64)>,
     /// What it does not know yet.
@@ -70,7 +70,12 @@ impl Purse {
 
     /// What would be left if everything that is set aside came back.
     fn with_aside(&self) -> u64 {
-        self.left().saturating_add(self.aside)
+        let sure = self.used.saturating_sub(self.aside);
+        self.limit().saturating_sub(sure)
+    }
+
+    fn is_used_up(&self) -> bool {
+        self.limit() == 0 || self.short_of.is_some()
     }
 
     /// Takes `price` when it fits. A price nobody knows never does.
@@ -104,14 +109,14 @@ impl Money {
     pub(super) fn ticket(&self, cents: Option<u64>, at: i64) {
         let given = cents.unwrap_or(0).saturating_mul(CENT);
         let mut purse = self.purse();
-        let before = purse.limit();
         let sure = |(booked, _): &&(i64, u64)| *booked < at.saturating_sub(LEEWAY_SECS);
         let paid: u64 = purse.booked.iter().filter(sure).map(|(_, cost)| cost).sum();
         purse.until = given.saturating_add(paid);
         purse.most = purse.most.max(given);
-        // A call whose money is gone stays so until there is more of it, not until the next ticket of ten minutes.
-        let more = purse.limit() > before;
-        purse.used_up = purse.limit() == 0 || (purse.used_up && !more);
+        // A call whose money is gone stays so until the clip that did not fit would fit, not until the next ticket of ten
+        // minutes. The ticket before may have given less than this one and brought nothing.
+        let left = purse.with_aside();
+        purse.short_of = purse.short_of.filter(|price| *price > left);
     }
 
     /// What is spent or set aside, in millionths of a US dollar.
@@ -121,13 +126,14 @@ impl Money {
 
     /// No clip leaves any more, until a ticket brings more.
     pub fn is_used_up(&self) -> bool {
-        self.purse().used_up
+        self.purse().is_used_up()
     }
 
-    /// What is left goes to the lines with a fact.
+    /// What is left goes to the lines with a fact. Most of what is set aside comes back, and a line that is sent away now does
+    /// not.
     pub(super) fn is_little(&self) -> bool {
         let purse = self.purse();
-        purse.used_up || purse.left() < purse.most / LITTLE
+        purse.is_used_up() || purse.with_aside() < purse.most / LITTLE
     }
 
     /// Sets the highest `price` of a question aside, in millionths of a US dollar; it counts in `row`. `None`: it does not fit,
@@ -141,11 +147,11 @@ impl Money {
     /// cheapest thing there is to buy.
     fn hold_for_a_clip(&self, row: Row, price: u64) -> Option<Held> {
         let mut purse = self.purse();
-        if purse.used_up {
+        if purse.is_used_up() {
             return None;
         }
         let fits = purse.take(price);
-        purse.used_up = !fits && price > purse.with_aside();
+        purse.short_of = (!fits && price > purse.with_aside()).then_some(price);
         drop(purse);
         fits.then(|| self.held(row, price))
     }
@@ -583,6 +589,35 @@ mod tests {
         assert_eq!(money.used(), 600_000);
     }
 
+    #[test]
+    fn the_same_money_again_after_a_ticket_with_less_is_not_more() {
+        let money = Money::of(50);
+        drop(money.hold(ROW, 500_000));
+        assert!(money.hold_for_a_clip(ROW, CLIP).is_none());
+        for (cents, is_used_up) in [(5, true), (50, true), (0, true), (50, true), (51, false)] {
+            money.ticket(Some(cents), 0);
+            assert_eq!(money.is_used_up(), is_used_up, "{cents}");
+        }
+
+        // The server has booked 48 of the 50, and of the last eight the relay is not sure yet.
+        let money = Money::of(50);
+        drop(money.hold(ROW, 500_000));
+        assert!(money.hold_for_a_clip(ROW, CLIP).is_none());
+        money.purse().booked = vec![(1_000, 400_000), (1_060, 80_000)];
+        for at in [1_060 + LEEWAY_SECS, 1_061 + LEEWAY_SECS] {
+            money.ticket(Some(2), at);
+            assert!(money.is_used_up(), "{at}");
+        }
+
+        // Less than what is spent is nothing, however much is set aside.
+        let money = Money::of(50);
+        money.hold(ROW, 300_000).expect("it fits").answered(300_000);
+        let judge = money.hold(ROW, 100_000).expect("it fits");
+        money.ticket(Some(20), 0);
+        assert!(!money.could_pay(1));
+        drop(judge);
+    }
+
     /// The person's month is nearly over: a newer ticket names only what is left after the part that is booked.
     #[test]
     fn what_the_server_has_booked_is_not_taken_off_twice() {
@@ -646,6 +681,19 @@ mod tests {
         assert!(!money.is_little());
         drop(money.hold(ROW, CLIP));
         assert!(money.is_little() && !money.is_used_up());
+    }
+
+    #[test]
+    fn what_a_judge_gives_back_is_not_missing_while_he_is_asked() {
+        let money = Money::of(50);
+        drop(money.hold(ROW, 370_000));
+        let judge = money.hold(ROW, 35_000).expect("it fits");
+        assert!(!money.is_little(), "13 cents, and 3.5 of them come back");
+        judge.answered(2_000);
+        assert!(!money.is_little());
+        let judge = money.hold(ROW, 35_000).expect("it fits");
+        judge.answered(35_000);
+        assert!(money.is_little(), "9.3 cents");
     }
 
     #[test]
@@ -748,6 +796,7 @@ mod tests {
                 cached_input_tokens: 7 * n,
                 cache_write_tokens: n,
                 output_tokens: n / 2,
+                ..Usage::default()
             };
             match n % 5 {
                 0 => {

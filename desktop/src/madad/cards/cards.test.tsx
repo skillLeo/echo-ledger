@@ -199,18 +199,38 @@ describe("words of another language inside a sentence", () => {
       unmount();
       return found;
     };
-    expect(whole("We agreed 5,000 riyals, not $5k. That is 15% at 5:10 PM.", "en")).toEqual(["5,000", "$5k", "15%", "5:10 PM"]);
+    expect(whole("We agreed 5,000 riyals, not $5k. That is 15% at 5:10 PM.", "en")).toEqual(["5,000 riyals", "$5k", "15%", "5:10 PM"]);
     expect(whole("From 5,000–6,000 or 4,500.50.", "en")).toEqual(["5,000", "6,000", "4,500.50"]);
     expect(whole("کال · منگل 1 دسمبر 2026، 3:12 PM", "ur")).toEqual(["1", "2026", "3:12 PM"]);
     expect(whole("+2 more, −3 degrees", "en")).toEqual(["+2", "−3"]);
-    expect(whole("ہاں کہنے کا مطلب: 4,000 ریال", "ur")).toEqual(["4,000"]);
-    expect(whole("اتفقنا على 5,000 ريال", "ar", "local")).toEqual(["٥٬٠٠٠"]);
+    expect(whole("ہاں کہنے کا مطلب: 4,000 ریال", "ur")).toEqual(["4,000 ریال"]);
+    expect(whole("اتفقنا على 5,000 ريال", "ar", "local")).toEqual(["٥٬٠٠٠ ريال"]);
+    // A number alone at the end of a row could be anything; one that counts people may stand there.
+    expect(whole("5,000 SAR at 5:10 م for 15 people", "en")).toEqual(["5,000 SAR", "5:10 م", "15"]);
+    expect(whole("الساعة 2:10 م بتوقيت لندن", "ar")).toEqual(["2:10 م"]);
+    // A unit is a whole word: this one only begins like it.
+    expect(whole("5 PMs and 3 SARs", "en")).toEqual(["5", "3"]);
   });
 
   it("have the face of their own letters in a row of Latin ones", () => {
     const { container } = render(<><Said text="“بعد المغرب” is 5:10 PM" lang="en" /><Said text="“کل ملتے ہیں” is tomorrow" lang="en" /><Said text="Five thousand." lang="en" /></>);
     expect([...container.querySelectorAll("bdi")].map((words) => [words.textContent, words.dataset.face])).toEqual([["بعد المغرب", "ar"], ["کل ملتے ہیں", "ur"]]);
     expect(container.textContent).toBe("“بعد المغرب” is 5:10 PM“کل ملتے ہیں” is tomorrowFive thousand.");
+  });
+});
+
+describe("the voice that reads a text aloud", () => {
+  it("is that of its letters when nobody knows the language", () => {
+    render(<><Said text="VAT in short" lang="" /><Said text="«موعد جديد»" lang="" /><Said text="کل ملتے ہیں" lang="" /></>);
+    expect(["VAT in short", "«موعد جديد»", "کل ملتے ہیں"].map((text) => screen.getByText(text).lang)).toEqual(["en", "ar", "ur"]);
+  });
+
+  it("changes for a name or words in other letters inside a sentence, and not for a number", () => {
+    const { container } = render(<><Said text="اتفقنا مع James على 5,000 ريال" lang="ar" /><Said text="“کل ملتے ہیں” is tomorrow" lang="en" /></>);
+    const inside = [...container.querySelectorAll("bdi")].map((words) => [words.textContent, words.lang]);
+    expect(inside).toContainEqual(["James", "en"]);
+    expect(inside).toContainEqual(["کل ملتے ہیں", "ur"]);
+    expect(inside.filter(([, lang]) => lang)).toHaveLength(2);
   });
 });
 
@@ -348,12 +368,19 @@ describe("what did I miss", () => {
     ]);
   });
 
-  it("shows the newest point where there is one line, and nothing when there is no point", () => {
-    const { container, rerender } = render(<SayCard say={missed} lang="ar" row />);
-    expect(container).toHaveTextContent(missed.points[2].text);
-    expect(container).not.toHaveTextContent(missed.points[0].text);
-    rerender(<SayCard say={{ ...missed, points: [] }} lang="ar" />);
+  it("shows only its title where there is one line, never a point without who said it, and nothing when there is no point", () => {
+    const { container, rerender } = render(<SayCard say={missed} lang="ar" name="James" row />);
+    expect(plain(container.textContent)).toBe(word("phone.missed", "ar"));
+    rerender(<SayCard say={{ ...missed, points: [] }} lang="ar" row />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("names the other side also while nobody knows their name", () => {
+    for (const [lang, line_id, says] of [["ar", "them-236", "قالها الطرف الآخر"], ["en", "them-236", "The other side said"], ["ur", "me-128", "آپ نے کہا"]] as const) {
+      const { container, unmount } = render(<SayCard say={{ ...missed, points: [{ line_id, text: "OK" }] }} lang={lang} />);
+      expect(plain(container.querySelector(".mdc-point .mdc-small")?.textContent)).toBe(says);
+      unmount();
+    }
   });
 
   it("never shows more than three", () => {

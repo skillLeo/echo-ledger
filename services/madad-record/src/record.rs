@@ -529,6 +529,15 @@ pub struct CallState {
     pub state: Moment,
     pub captions: Captions,
     pub checks: Checks,
+    /// Whether anybody can write a sentence to say now. Missing means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentences: Option<Sentences>,
+    /// Why not, when our user is told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentences_why: Option<SentencesWhy>,
+    /// Whether a model looks at the lines now. Missing means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looks: Option<Looks>,
     /// The time of day at this message's `at_ms`, with offset.
     pub wall: String,
     pub level: Level,
@@ -578,6 +587,34 @@ pub enum Captions {
 pub enum Checks {
     On,
     Paused,
+    Off,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sentences {
+    On,
+    Off,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SentencesWhy {
+    /// This call has had as many as it may. It stays so until the call ends.
+    UsedUp,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Looks {
+    On,
+    /// The second ear goes on, so this is not `checks: paused`. Only the plainest prices are compared.
     Off,
     #[serde(other, skip_serializing)]
     Unknown,

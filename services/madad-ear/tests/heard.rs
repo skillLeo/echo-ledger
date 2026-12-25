@@ -562,7 +562,8 @@ struct Speech {
 
 /// `ms` of speech without a pause as Soniox streams it: a reply every 300 ms, the newest two to five words still
 /// changing, words in pieces of a few letters, and each sentence's translation in two chunks a moment after its words.
-fn long_speech(sentences: &[&str], ms: u64, seed: u64, marks: bool) -> Speech {
+/// `letters`: how long the translation of a sentence is.
+fn long_speech(sentences: &[&str], ms: u64, seed: u64, marks: bool, letters: fn(&str) -> f64) -> Speech {
     let (words, together) = speech(sentences, ms, seed, |dice| dice.roll(40), marks);
     let mut dice = Dice(seed + 7);
     let starts: std::collections::HashSet<String> = sentences.iter().map(|s| s.split(' ').next().unwrap().trim_matches(['[', ']']).to_string()).collect();
@@ -585,9 +586,8 @@ fn long_speech(sentences: &[&str], ms: u64, seed: u64, marks: bool) -> Speech {
     let mut ours = Vec::new();
     for n in 0..at {
         let said: Vec<&HeardWord> = words.iter().zip(&sentence).filter(|(_, s)| **s == n).map(|(word, _)| word).collect();
-        // About as long as a real translation into English is: longer than the Arabic or Urdu it comes from.
         let said: Vec<&str> = said.iter().map(|word| word.text.as_str()).collect();
-        let count = (translated_letters(&said.join(" "), "to") / 5.0).ceil().max(2.0) as usize;
+        let count = (letters(&said.join(" ")) / 5.0).ceil().max(2.0) as usize;
         for i in 0..count {
             let stop = if marks && i + 1 == count { "." } else { "" };
             ours.push((format!("{}{n:03}{stop}", ["to", "of", "in", "at"][i % 4]), n));
@@ -630,6 +630,16 @@ fn long_speech(sentences: &[&str], ms: u64, seed: u64, marks: bool) -> Speech {
     tokens.push(json!({"text": "<end>", "is_final": true}));
     replies.push((now, json!({"tokens": tokens}).to_string()));
     Speech { words, together, ours, sentence, replies }
+}
+
+/// A translation as long as what was said. From Arabic or Urdu into English that is shorter than the rule expects.
+fn as_long(said: &str) -> f64 {
+    said.chars().filter(|c| *c != ' ').count() as f64
+}
+
+/// One as long as the rule expects: into English longer than the Arabic or Urdu it comes from.
+fn as_expected(said: &str) -> f64 {
+    translated_letters(said, "to")
 }
 
 fn pieces(word: &HeardWord, settled: bool, space: bool) -> Vec<Value> {
@@ -680,10 +690,19 @@ fn check_long(name: &str, record: &Record, said: &Speech) {
 
 #[test]
 fn five_minutes_of_speech_are_cut_into_lines_and_every_word_and_translated_word_is_in_one_of_them() {
+    five_minutes(as_long);
+}
+
+#[test]
+fn five_minutes_with_a_translation_as_long_as_expected_are_shared_out_as_well() {
+    five_minutes(as_expected);
+}
+
+fn five_minutes(letters: fn(&str) -> f64) {
     for (name, sentences) in [("English", &ENGLISH[..]), ("Arabic", &ARABIC[..]), ("Urdu", &URDU[..])] {
         // The hard case for five minutes: nothing says where a sentence ends.
         for (marks, ms) in [(true, 120_000), (false, 300_000)] {
-            let said = long_speech(sentences, ms, 3, marks);
+            let said = long_speech(sentences, ms, 3, marks, letters);
             let mut call = Call::new();
             call.ear.names(names());
             let socket = call.socket(Channel::System, 0, 0);
@@ -723,7 +742,7 @@ fn a_long_line_that_was_an_echo_goes_with_all_it_was_cut_into() {
         let sentences: Vec<String> = (0..=*said.sentence.last().unwrap()).map(|n| said.words.iter().zip(&said.sentence).filter(|(_, s)| **s == n).map(|(w, _)| w.text.as_str()).collect::<Vec<_>>().join(" ")).collect();
         sentences.iter().enumerate().all(|(at, sentence)| !sentences[..at].contains(sentence))
     };
-    let said = (1..).map(|seed| long_speech(&ENGLISH, 30_000, seed, true)).find(once).unwrap();
+    let said = (1..).map(|seed| long_speech(&ENGLISH, 30_000, seed, true, as_long)).find(once).unwrap();
     let mut call = Call::new();
     call.levels = Some([0.02, 0.09]);
     let (theirs, mine) = (call.socket(Channel::System, 0, 0), call.socket(Channel::Mic, 0, 300));
@@ -741,7 +760,7 @@ fn a_long_line_that_was_an_echo_goes_with_all_it_was_cut_into() {
 
 #[test]
 fn a_hand_over_in_the_middle_of_a_long_line_loses_nothing() {
-    let said = long_speech(&ENGLISH, 60_000, 9, true);
+    let said = long_speech(&ENGLISH, 60_000, 9, true, as_long);
     for ms in [9_000, 21_000, 33_300] {
         let mut call = Call::new();
         let (old, new) = (call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, ms));
@@ -768,11 +787,28 @@ fn a_hand_over_in_the_middle_of_a_long_line_loses_nothing() {
 
 #[test]
 fn a_second_hand_over_in_one_long_line_says_no_word_twice() {
+    second_hand_over(|at| vec![format!("ours{at:02}")]);
+}
+
+#[test]
+fn a_second_hand_over_shares_out_a_translation_of_another_length_only_once() {
+    // How much of it goes with the words before the hand-over comes out differently once all of it is there.
+    second_hand_over(|at| if at % 2 == 0 { vec![format!("ours{at:02}")] } else { vec![] });
+    second_hand_over(|at| vec![format!("ours{at:02}"), format!("more{at:02}")]);
+}
+
+/// 40 words in three runs, each with the words that `translate` gives for its number.
+fn second_hand_over(translate: fn(u64) -> Vec<String>) {
     // The half of the first run waits, the second run speaks on past a cut, and then its audio moves on as well.
     let mut call = Call::new();
     let runs: Vec<Socket> = [0, 6_000, 21_600].into_iter().zip(0..).map(|(base_ms, run)| call.socket(Channel::System, run, base_ms)).collect();
-    let word = |at: u64, base: u64, is_final: bool| json!({"text": format!(" word{at:02}"), "start_ms": at * 600 - base, "end_ms": at * 600 + 560 - base, "is_final": is_final});
-    let reply = |tokens: &[Value]| json!({"tokens": tokens}).to_string();
+    let word = |at: u64, base: u64, is_final: bool| json!({"text": format!(" word{at:02}"), "start_ms": at * 600 - base, "end_ms": at * 600 + 560 - base, "is_final": is_final, "translation_status": "original"});
+    // Each word comes with its translation.
+    let reply = |tokens: &[Value]| {
+        let said = tokens.iter().filter_map(|token| token["text"].as_str()?.strip_prefix(" word")?.parse().ok());
+        let ours = said.flat_map(translate).map(|text| json!({"text": format!(" {text}"), "is_final": true, "translation_status": "translation"}));
+        json!({"tokens": tokens.iter().cloned().chain(ours).collect::<Vec<_>>()}).to_string()
+    };
     let end = json!({"text": "<end>", "is_final": true});
     for at in 0..10 {
         call.hear(&runs[0], at * 600 + 600, &reply(&[word(at, 0, true)]));
@@ -788,10 +824,13 @@ fn a_second_hand_over_in_one_long_line_says_no_word_twice() {
         call.hear(&runs[2], at * 600 + 600, &reply(&[word(at, 21_600, true)]));
     }
     call.hear(&runs[2], 24_700, &reply(&[end]));
+    call.tick(3_600_000);
     let record = Record::of(&call.told());
     let words: Vec<&str> = record.ends.iter().flat_map(|end| end.text.split(' ')).collect();
     assert_eq!(words, (0..40).map(|at| format!("word{at:02}")).collect::<Vec<_>>());
     assert!(record.ends.len() >= 2 && record.ends.iter().all(|end| end.end_ms - end.start_ms <= 18_000));
+    let ours: Vec<&str> = record.ends.iter().flat_map(|end| record.translations.get(&end.ear_line).map_or("", String::as_str).split_whitespace()).collect();
+    assert_eq!(ours, (0..40).flat_map(translate).collect::<Vec<_>>(), "and no translated word is lost");
 }
 
 // ---- Hindi letters -----------------------------------------------------------------------------------------------------

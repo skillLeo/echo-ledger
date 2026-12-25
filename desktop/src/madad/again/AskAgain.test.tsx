@@ -30,7 +30,7 @@ function Drawn({ id, old, lang, pointed }: { id: string; old: boolean; lang: Win
   return line && painted ? <CaptionLine line={painted} under={<AskAgain line={line} painted={painted} />} /> : null;
 }
 
-function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true, pointed }: { state?: Partial<CallState>; lang?: WindowLang; provider?: boolean; pointed?: boolean } = {}) {
+function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true, pointed, older }: { state?: Partial<CallState>; lang?: WindowLang; provider?: boolean; pointed?: boolean; older?: boolean } = {}) {
   const store = createLineStore();
   let seq = 0;
   const send = (type: CallEvent["type"], data: unknown) => act(() => {
@@ -40,7 +40,7 @@ function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true,
   send("call.state", { ...callState, state: "live", checks: "on", ...state });
   for (const line of lines) send("line.settled", { line, changed: false });
   const all = <div className="mdb-box">{lines.map(({ id }, n) => <Drawn key={id} id={id} old={n < lines.length - 1} lang={lang} pointed={pointed} />)}</div>;
-  render(<LineStoreProvider value={store}>{provider ? <AgainProvider value={again}>{all}</AgainProvider> : all}</LineStoreProvider>);
+  render(<LineStoreProvider value={store}>{provider ? <AgainProvider value={older === undefined ? again : { ...again, older }}>{all}</AgainProvider> : all}</LineStoreProvider>);
   return { send };
 }
 const buttons = () => screen.queryAllByRole("button");
@@ -108,6 +108,22 @@ describe("the button that asks for a line again", () => {
     expect(buttons()).toHaveLength(1);
     now = 1000 + STILL_HEARD_MS + 100;
     act(() => void vi.advanceTimersByTime(700));
+    expect(buttons()).toEqual([]);
+  });
+
+  it("stays on every line when the app can hand older ones over", () => {
+    now = 3_600_000;
+    show([lineOf(1), lineOf(2), lineOf(3)], { older: true });
+    expect(buttons()).toHaveLength(3);
+    act(() => void vi.advanceTimersByTime(120_000));
+    expect(buttons()).toHaveLength(3);
+    fireEvent.click(buttons()[0]);
+    expect(ask).toHaveBeenCalledExactlyOnceWith("them-1", undefined);
+  });
+
+  it("stands on no older line when the app cannot", () => {
+    now = 3_600_000;
+    show([lineOf(1), lineOf(2)], { older: false });
     expect(buttons()).toEqual([]);
   });
 

@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use madad_engines::engine::Pending;
+use madad_engines::engine::{Held, Pending};
 use madad_engines::judge::{Bill, NoVerdict};
 use madad_engines::{
     Ask, Clip, ClipEngine, EngineError, Heard, Info, Judge, JudgeAsk, Told, Verdict,
@@ -217,7 +217,8 @@ impl Rooms {
     }
 }
 
-/// A question's place at a company. It is free again when this is dropped.
+/// A question's place at a company. It is free again when this is dropped. A company that keeps a copy may go on with a clip
+/// long after its time limit: the engine holds this until then, too.
 #[derive(Debug)]
 pub(crate) struct Pass {
     rooms: Arc<Rooms>,
@@ -242,7 +243,7 @@ impl Pass {
 
     /// There is an answer. When the question never left, the company knows nothing of it; and one that is busy is left alone
     /// by all its engines.
-    fn over(self, sent: bool, error: Option<EngineError>) {
+    fn over(&self, sent: bool, error: Option<EngineError>) {
         if !sent {
             if let Some(room) = self.rooms.all().get_mut(self.vendor) {
                 let first = room.began.partition_point(|began| *began < self.began);
@@ -307,7 +308,7 @@ impl ClipEngine for InRoom<dyn ClipEngine> {
     fn hear_and_tell<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Told> {
         Box::pin(async move {
             let pass = match self.enter(self.info(), CLIP) {
-                Ok(pass) => pass,
+                Ok(pass) => Arc::new(pass),
                 Err(error) => {
                     return Told {
                         sent: false,
@@ -315,7 +316,8 @@ impl ClipEngine for InRoom<dyn ClipEngine> {
                     };
                 }
             };
-            let told = self.asks.hear_and_tell(clip, ask).await;
+            let held: Held = pass.clone();
+            let told = self.asks.hear_and_tell(clip, &ask.held_by(&held)).await;
             pass.over(told.sent, told.answer.as_ref().err().copied());
             told
         })

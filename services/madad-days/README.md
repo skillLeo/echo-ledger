@@ -72,7 +72,7 @@ speaker is and the speaker's country. The server does the same in `web/app/Servi
   of the past ("Monday ko bhej diya tha"), which the reader's `which_day` knows.
 - **The caller keeps finished sentences away in English and Arabic.** No verb is read here: "I sent it on Friday" gives the
   coming Friday, like "I send it on Friday". Ask only about a promise or a plan.
-- "11 to 15 January", "11 & 15 January", "January 11 and 15" and "every other Friday" are more than one day: `Unclear`. A
+- "11 to 15 January", "11 & 15 January", "January 11 and 15", "January 11, 15 and 20" and "every other Friday" are more than one day: `Unclear`. A
   number with a counted word behind it is no day ("on January 11 and 15 people come"): the list is `counted`, and a word
   that is not in it costs the day, never gives a wrong one.
 - "We start on Monday" is Monday; "start" and "end" say a part of a month only with their "of". "Early" is a part of a
