@@ -13,6 +13,7 @@ use App\Models\AssistTurn;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
+use App\Models\ClientFile;
 use App\Models\LabelList;
 use App\Models\MissedRecording;
 use App\Models\Passkey;
@@ -39,6 +40,8 @@ use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+require_once __DIR__.'/../../Facts/Support/fact_world.php';
 
 /*
 | The isolation cases, shared by WorkspaceIsolationTest (workspace A against workspace B, B20) and PrivacyTest (an owner
@@ -155,7 +158,9 @@ const ISO_WEB_BYPASS = [
 
 const ISO_MISSING_EXPORT = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
-const ISO_SECRETS = ['BOB-SECRET-TITLE', 'BOBSECRETTRANSCRIPT', 'BOB-SECRET-CLIENT', 'BOB-SECRET-DEVICE', 'BOBSECRETTERM', 'bobsecretlabel', 'BOBSECRETNOTE'];
+const ISO_SECRETS = ['BOB-SECRET-TITLE', 'BOBSECRETTRANSCRIPT', 'BOB-SECRET-CLIENT', 'BOB-SECRET-DEVICE', 'BOBSECRETTERM', 'bobsecretlabel', 'BOBSECRETNOTE',
+    // What Bob's project knows (factsFill): its topics, its facts with their quotes, his own rule and its agreements.
+    'MARKTOPICBOB', 'MARKFACTBOB', 'MARKRULEBOB', 'MARKDEALBOB'];
 
 /**
  * Alice (a super admin, so every console page opens) and Bob with everything a person can have. Bob has his own workspace,
@@ -243,15 +248,20 @@ function isoWorld(bool $sameWorkspace = false): array
     $aiExport = AiExport::query()->create(['user_id' => $bob->id, 'workspace_id' => $session->workspace_id, 'capture_session_id' => $session->id,
         'transcript_id' => $transcript->id, 'format' => 'ai_zip', 'status' => 'ready', 'filename' => 'BOB-SECRET-TITLE (for AI).zip',
         'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
+    // Since the facts with proof: Bob's project knows topics, facts, his own rule, agreements and the sources read.
+    $file = ClientFile::query()->create(['workspace_id' => $client->workspace_id, 'user_id' => $bob->id, 'client_id' => $client->id, 'name' => 'Quotation.pdf',
+        'mime' => 'application/pdf', 'size_bytes' => 1200, 'status' => 'ready', 'pages' => 1, 'text' => "=== Page 1 ===\nBOBSECRETNOTE on paper"]);
+    $facts = factsFill(['user' => $bob, 'client' => $client, 'session' => $session, 'transcript' => $transcript, 'file' => $file], 'BOB');
     app('auth')->forgetGuards();
 
-    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('file', 'facts', 'aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
 function isoIds(array $b): array
 {
-    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, ...($b['bobWaiting'] !== null ? [$b['bobWaiting']->id] : []), $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
+    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, ...($b['bobWaiting'] !== null ? [$b['bobWaiting']->id] : []), $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id,
+        $b['file']->id, ...array_merge(...array_values($b['facts']))];
 }
 
 /**
