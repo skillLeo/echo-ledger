@@ -23,6 +23,8 @@ export interface FrameSize {
   strip: "cards" | "row" | "stack";
   stacked: boolean;
   side: "words" | "icons" | null;
+  /** The strip's one row has no room for more than its two places: the smallest window at 200% text. */
+  tight?: true;
 }
 
 /** `sideView`: what the core says about the window. Until it has said it, the width decides; at 67% text a narrow window has
@@ -31,7 +33,7 @@ export function frameSize(width: number, height: number, sideView: boolean | nul
   const stacked = sideView === true || width < STACK_BELOW || height < STACK_BELOW_HEIGHT;
   const side = !(sideView ?? width < SIDE_BELOW) || height < STACK_BELOW_HEIGHT ? null : width < SIDE_ICONS_BELOW ? "icons" : "words";
   const strip = side ? "stack" : stacked || height < STRIP_ROW_BELOW ? "row" : "cards";
-  return { panel: width >= PANEL_BESIDE_FROM && !stacked ? "beside" : "over", strip, stacked, side };
+  return { panel: width >= PANEL_BESIDE_FROM && !stacked ? "beside" : "over", strip, stacked, side, ...(strip === "row" && width < SIDE_BELOW && { tight: true as const }) };
 }
 
-export const sameSize = (a: FrameSize, b: FrameSize) => a.panel === b.panel && a.strip === b.strip && a.stacked === b.stacked && a.side === b.side;
+export const sameSize = (a: FrameSize, b: FrameSize) => a.panel === b.panel && a.strip === b.strip && a.stacked === b.stacked && a.side === b.side && a.tight === b.tight;

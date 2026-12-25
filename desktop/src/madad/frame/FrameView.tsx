@@ -179,7 +179,7 @@ export function FrameView(props: FrameViewProps) {
     </>
   );
   return (
-    <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-panel={size.panel}>
+    <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-tight={size.tight} data-panel={size.panel}>
       {size.side ? <SideTopBar {...shared} words={size.side === "words"} /> : (
         <TopBar {...shared} stacked={stacked} wide={wide} panelButton={beside || !hasPanel ? null : (
           <span ref={panelButton}>
@@ -208,7 +208,7 @@ export function FrameView(props: FrameViewProps) {
           )}
         </div>
         {beside && <aside className="mdf-panel" aria-label={w("adjust.sidePanel")}>{body}</aside>}
-        {!beside && overOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => (proof ? proof.onClose() : setPanelOpen(false))} className="mdf-panel mdf-panel--over">{body}</PopUp>}
+        {!beside && overOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => (proof ? proof.onClose() : setPanelOpen(false))} onLeave={() => { proof?.onClose(); setPanelOpen(false); }} className="mdf-panel mdf-panel--over">{body}</PopUp>}
         {!beside && !overOpen && proof && <PopUp id={panelId} label={proof.label} from={proofFrom} onClose={proof.onClose} className="mdf-panel mdf-panel--over">{body}</PopUp>}
       </div>
       {props.foot === undefined ? <BottomBar {...shared} stacked={stacked} side={size.side !== null} /> : <footer className="mdf-bottom">{props.foot}</footer>}
