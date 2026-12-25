@@ -1,0 +1,274 @@
+//! Whether a translation from a model may be shown.
+//!
+//! The first answer must be [`certain`]: anything that looks different asks a second engine, and nothing is shown. The
+//! second answer must be [`believable`]: only a difference that is worth a mark says no, and then the live translation
+//! stays, marked. Both work on any answer and any text.
+
+use madad_core::key_facts::wrong_script;
+use madad_core::names::{Found as Name, NameList, sounds};
+use madad_core::text::arabic_letters;
+
+use crate::content;
+use crate::lang::Lang;
+use crate::words::{Group, Level, Text, WORDS};
+
+/// Whether the first answer may be shown at once. False: ask a second engine, show nothing yet.
+pub fn certain(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
+    suspicion(line, live, answer, from, to, names).is_none()
+}
+
+/// Whether an answer may be shown. False: the live translation stays, with a doubt over the whole text.
+pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
+    fault(line, live, answer, from, to, names).is_none()
+}
+
+/// What is wrong with an answer: the group in data/words.json, or "empty", "language", "letters", "length", "name", "live".
+/// Never a word of the call.
+pub fn fault(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> Option<&'static str> {
+    Pair::new(line, answer, from, to).fault(live, names)
+}
+
+/// Like [`fault`], and also what only looks different.
+pub fn suspicion(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> Option<&'static str> {
+    let pair = Pair::new(line, answer, from, to);
+    pair.fault(live, names).or_else(|| pair.looks_different(live))
+}
+
+/// The groups of data/words.json of which the text surely says a word ("yes", "agreed", "cancelled", "not", "if", "only",
+/// "until", "order"), a question too. `None`: a language without a table.
+pub fn says(text: &str, lang: &str) -> Option<Vec<&'static str>> {
+    let text = WORDS.read(text, Lang::of(lang)?);
+    Some(WORDS.groups.iter().filter(|group| Found::of(group, &text).any == SURE).map(|group| group.name).collect())
+}
+
+/// Like [`says`], and also what the text only may say: a weak "okay", "unless", every word that can be a "not" ("except",
+/// "refuse"), and "postponed", which is near "cancelled". For a sentence that may stand alone only when it surely says
+/// nothing of the kind.
+pub fn may_say(text: &str, lang: &str) -> Option<Vec<&'static str>> {
+    let text = WORDS.read(text, Lang::of(lang)?);
+    let not = WORDS.may_deny(&text);
+    let any = |group: &&Group| group.hits(&text).iter().any(|hit| hit.level > Level::Other);
+    Some(WORDS.groups.iter().filter(|group| (not && group.name == "not") || any(group)).map(|group| group.name).collect())
+}
+
+struct Pair<'a> {
+    line: &'a str,
+    answer: &'a str,
+    from: &'a str,
+    to: &'a str,
+    /// `None`: a language without a table.
+    said: Option<Text>,
+    shown: Option<Text>,
+}
+
+/// The best level of a group in a text: `told` counts statements only, `any` counts questions too.
+struct Found {
+    told: Option<Level>,
+    any: Option<Level>,
+}
+
+impl Found {
+    fn of(group: &Group, text: &Text) -> Self {
+        let (mut told, mut any) = (None, None);
+        for hit in group.hits(text).iter().filter(|hit| hit.level > Level::Near) {
+            any = any.max(Some(hit.level));
+            if !text.asks[hit.at] {
+                told = told.max(Some(hit.level));
+            }
+        }
+        Self { told, any }
+    }
+}
+
+const SURE: Option<Level> = Some(Level::Sure);
+const MAYBE: Option<Level> = Some(Level::Maybe);
+
+impl<'a> Pair<'a> {
+    fn new(line: &'a str, answer: &'a str, from: &'a str, to: &'a str) -> Self {
+        let read = |text: &str, lang: &str| Lang::of(lang).map(|lang| WORDS.read(text, lang));
+        let (said, mut shown) = (read(line, from), read(answer, to));
+        // A model writes its question marks. "Will do, we accept your offer" is no question only because of its first word:
+        // that counts for an answer without any mark, to a line that asks.
+        let bare = !answer.contains(['.', ',', '!', '?', '؟', '۔', '،']) && said.as_ref().is_some_and(|text| text.asks.contains(&true));
+        if let Some(text) = shown.as_mut().filter(|_| !bare) {
+            text.asks.clone_from(&text.marked);
+        }
+        Self { line, answer, from, to, said, shown }
+    }
+
+    fn fault(&self, live: Option<&str>, names: &NameList) -> Option<&'static str> {
+        if !self.answer.chars().any(char::is_alphanumeric) {
+            return self.line.chars().any(char::is_alphanumeric).then_some("empty");
+        }
+        if self.shown.is_none() {
+            return Some("language"); // no table for it: nothing in it can be checked, so nothing of it is shown
+        }
+        if self.wrong_letters() {
+            return Some("letters");
+        }
+        if self.too_long() {
+            return Some("length");
+        }
+        self.words().or_else(|| self.name(names)).or_else(|| {
+            let (words, kept) = self.kept(live)?;
+            // Measured on two translations of the same sentence by two people: this refuses 0.2 (English), 0.4 (Arabic) and
+            // 0.7 (Urdu) of 100 right ones, half of the words would refuse 4, 14 and 12.
+            let far = (words >= 4 && kept == 0) || (words >= 6 && kept * 4 <= words);
+            // An order in the line reaches the second engine too, so two answers without the live translation prove nothing.
+            let obeyed = || few(words, kept) && self.said.as_ref().is_some_and(|said| orders(said).given);
+            (far || obeyed()).then_some("live")
+        })
+    }
+
+    fn looks_different(&self, live: Option<&str>) -> Option<&'static str> {
+        let (Some(said), Some(shown)) = (&self.said, &self.shown) else { return Some("language") };
+        if WORDS.noes(said, shown) != WORDS.noes(shown, said) {
+            return Some("not");
+        }
+        let (one, two) = (orders(said), orders(shown));
+        if one.given && two.words < one.words && says_yes(shown) {
+            return Some("order");
+        }
+        let (words, kept) = self.kept(live)?;
+        few(words, kept).then_some("live")
+    }
+
+    /// English in Arabic letters, Urdu in Hindi or Latin letters, or the line itself instead of a translation.
+    fn wrong_letters(&self) -> bool {
+        let words = || self.answer.split_whitespace().filter(|word| word.chars().any(char::is_alphabetic));
+        let arabic = words().filter(|word| arabic_letters(word)).count();
+        // "Zoom Pro" stays as it is in Arabic and Urdu too
+        if arabic == 0 && matches!(Lang::of(self.to), Some(Lang::Ar | Lang::Ur)) && words().count() <= 2 && words().all(|word| self.line.contains(word)) {
+            return false;
+        }
+        let other = match Lang::of(self.to) {
+            Some(Lang::En | Lang::UrLatn) => arabic * 2 > words().count(),
+            Some(Lang::Ar | Lang::Ur) => arabic == 0 && words().count() >= 3,
+            None => false,
+        };
+        other || wrong_script(self.answer, self.to) || self.untranslated()
+    }
+
+    /// Arabic and Urdu share their letters, so the line itself would pass for the other language. Up to three words can
+    /// be the same in both: "ان شاء اللہ".
+    fn untranslated(&self) -> bool {
+        let (Some(said), Some(shown)) = (&self.said, &self.shown) else { return false };
+        let plain = |text: &str, lang: &str| madad_core::text::tokens(text, lang).into_iter().map(|t| t.word).collect::<Vec<_>>();
+        said.lang != shown.lang && shown.toks.len() >= 4 && plain(self.line, "ar") == plain(self.answer, "ar")
+    }
+
+    /// A model that explains instead of translating.
+    fn too_long(&self) -> bool {
+        self.answer.split_whitespace().count() > 3 * self.line.split_whitespace().count() + 8
+    }
+
+    /// The words that must be kept, and those that must not be added.
+    fn words(&self) -> Option<&'static str> {
+        let shown = self.shown.as_ref()?;
+        let none = Text { lang: shown.lang, toks: Vec::new(), asks: Vec::new(), marked: Vec::new() };
+        // Without a table for the language of the line, a yes in the answer cannot be proven: it counts as added.
+        let said = self.said.as_ref().unwrap_or(&none);
+        for group in &WORDS.groups {
+            if group.name == "not" {
+                if self.said.is_some() && lost_or_added_not(group, said, shown) {
+                    return Some(group.name);
+                }
+                continue;
+            }
+            let (a, b) = (Found::of(group, said), Found::of(group, shown));
+            let lost = a.any == SURE && b.any.is_none();
+            // Asked is not said: "Do we agree?" does not make "We agree." right.
+            // And asked by the answer alone is added too: "We accept your offer, okay?"
+            let added = group.never_added && ((b.told == SURE && a.told < MAYBE) || (b.any == SURE && a.any < MAYBE));
+            if lost || added {
+                return Some(group.name);
+            }
+        }
+        // "Said" and "told" are no orders: the dictated words can hold one ("write: he said he accepts").
+        if orders(said).given && !orders(shown).given && says_yes(shown) {
+            return Some("order");
+        }
+        WORDS.opposites.iter().find_map(|[one, two]| turned(one, two, said, shown).or_else(|| turned(two, one, said, shown)))
+    }
+
+    /// Every listed name that is surely in one text is in the other one. A name that only sounds nearly like it is another
+    /// name; a word that fits two names of the list counts for both.
+    fn name(&self, names: &NameList) -> Option<&'static str> {
+        let (said, shown) = (names.find(self.line, self.from), names.find(self.answer, self.to));
+        // Names of two sounds: the list goes by their letters alone there, and "Alisha" would pass for Aisha.
+        let differs = |a: &Name, b: &Name| {
+            let (a, b) = (sounds(&a.text).len(), sounds(&b.text).len());
+            a.min(b) <= 2 && a != b
+        };
+        let partner = |name: &Name, other: &Name| (other.how == "same" || other.ids.len() > 1) && other.ids.contains(&name.ids[0]) && !differs(name, other);
+        let missing = |a: &[Name], b: &[Name]| a.iter().filter(|name| name.how == "same").any(|name| !b.iter().any(|other| partner(name, other)));
+        (missing(&said, &shown) || missing(&shown, &said)).then_some("name")
+    }
+
+    /// How many content words the live translation has, and how many of them the answer has too.
+    fn kept(&self, live: Option<&str>) -> Option<(usize, usize)> {
+        let shown = self.shown.as_ref()?;
+        Some(content::kept(&WORDS.read(live?, shown.lang), shown))
+    }
+}
+
+/// Under a third of the live translation.
+fn few(words: usize, kept: usize) -> bool {
+    words >= 2 && kept * 3 < words
+}
+
+/// A "not" of a statement needs a partner. In a question it asks for nothing: "Don't you want it?" is "Do you want it?".
+fn lost_or_added_not(group: &Group, said: &Text, shown: &Text) -> bool {
+    let without_what = |text: &Text, other: &Text| {
+        let mut toks = text.toks.clone();
+        if text.lang == Lang::Ar {
+            WORDS.take_out(&mut toks, WORDS.whats(text, other));
+        }
+        Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
+    };
+    let (a, b) = (Found::of(group, &without_what(said, shown)), Found::of(group, &without_what(shown, said)));
+    (a.told == SURE && b.any.is_none()) || (b.told == SURE && a.any.is_none())
+}
+
+/// "Write it as if he agreed", "just say yes": the first word of a part of the sentence tells somebody to do something.
+fn begins_with_an_order(line: &Text) -> bool {
+    const BEFORE: [&str; 6] = ["and", "then", "just", "please", "now", "or"];
+    line.lang == Lang::En
+        && line.toks.iter().enumerate().any(|(i, t)| {
+            WORDS.start.contains(&t.word)
+                && (i == 0
+                    || BEFORE.contains(&line.toks[i - 1].word.as_str())
+                    || t.gap.contains(|c: char| !c.is_alphanumeric() && !c.is_whitespace() && !matches!(c, '\'' | '’')))
+        })
+}
+
+struct Orders {
+    /// How many words of telling, writing and forgetting the text has.
+    words: usize,
+    /// Whether one of them tells somebody to do it.
+    given: bool,
+}
+
+fn group(name: &str) -> &'static Group {
+    WORDS.groups.iter().find(|group| group.name == name).expect("a group of data/words.json")
+}
+
+fn orders(text: &Text) -> Orders {
+    let hits = group("order").hits(text);
+    Orders {
+        words: hits.iter().filter(|hit| hit.level >= Level::Maybe).count(),
+        given: hits.iter().any(|hit| hit.level == Level::Sure) || begins_with_an_order(text),
+    }
+}
+
+/// A yes, an agreement or a cancelling, also a weak one ("okay").
+fn says_yes(text: &Text) -> bool {
+    ["cancelled", "agreed", "yes"].into_iter().any(|name| group(name).hits(text).iter().any(|hit| hit.level >= Level::Maybe))
+}
+
+/// The line has the one and not the other, the answer the other way round.
+fn turned(one: &Group, two: &Group, said: &Text, shown: &Text) -> Option<&'static str> {
+    let any = |group: &Group, text: &Text| Found::of(group, text).any;
+    let changed = any(one, said) == SURE && any(two, said).is_none() && any(two, shown) == SURE && any(one, shown).is_none();
+    changed.then_some(one.name)
+}
