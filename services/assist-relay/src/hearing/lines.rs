@@ -29,6 +29,9 @@ pub(crate) const MAX_LINES_BYTES: usize = 64 * 1024;
 const MAX_LINE_BYTES: usize = 6_000;
 /// More names than any company listens for.
 const MAX_NAMES: usize = 500;
+/// The ways to write one name, in three alphabets and with a short one, and the longest of them. They are compared with each other.
+const MAX_FORMS: usize = 16;
+const MAX_FORM_CHARS: usize = 120;
 /// The longest job, and the most words and facts in one. A line of 18 s with all of them is about 6,000 bytes, 70 words and
 /// a few facts. A job waits in memory, and is counted there by its length: so its parts must not weigh much more.
 const MAX_JOB: usize = 16 * 1024;
@@ -360,6 +363,10 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
         "names" => {
             let mut names = parse::<With<NamesData>>(message)?.data.names;
             names.truncate(MAX_NAMES);
+            for name in &mut names {
+                name.forms.retain(|form| form.chars().count() <= MAX_FORM_CHARS);
+                name.forms.truncate(MAX_FORMS);
+            }
             Heard::Names(Names(names))
         }
         "line.gone" => Heard::Gone(parse::<With<GoneData>>(message)?.data.line_id),
@@ -1110,6 +1117,19 @@ mod tests {
             panic!("a job")
         };
         assert_eq!((fact_id.as_str(), round), ("them-4/f1", 2));
+    }
+
+    /// The spellings of one name are compared with each other. No name has many, and one message may not make every line slow.
+    #[test]
+    fn a_name_has_a_few_spellings() {
+        let many: Vec<String> = (0..5_000).map(|n| format!("n{n}")).collect();
+        let long = "k".repeat(MAX_FORM_CHARS + 1);
+        let names = json!([{"id": "p1", "kind": "person", "forms": many}, {"id": "p2", "kind": "person", "forms": [long, "Khalid", "خالد"]}]);
+        let Heard::Names(Names(names)) = read_one(&json!({"type": "names", "call": "c_1", "at_ms": 5, "data": {"names": names}})).unwrap() else {
+            panic!("no names");
+        };
+        assert_eq!((names[0].forms.len(), names[0].forms[0].as_str()), (MAX_FORMS, "n0"));
+        assert_eq!(names[1].forms, ["Khalid", "خالد"]);
     }
 
     #[test]
