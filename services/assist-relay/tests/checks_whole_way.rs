@@ -10,7 +10,6 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use assist_relay::checks::used::NO_MORE_ANSWERS;
 use assist_relay::config::Secret;
 use assist_relay::hearing::Until;
 use assist_relay::hearing::ticket::CallClaims;
@@ -151,7 +150,10 @@ async fn without_the_right_there_are_no_checks_and_when_it_is_taken_away_the_car
 #[tokio::test]
 async fn a_call_never_asks_more_than_its_money_and_its_limits_let_it() {
     let world = World::simple().await;
-    world.switch(|rows| rows["asks"]["first_look"]["most_asks"] = json!(3));
+    world.switch(|rows| {
+        with_writer(rows);
+        rows["asks"]["first_look"]["most_asks"] = json!(3);
+    });
     let mut app = world.call(&james()).await;
     let mut told = Vec::new();
     for n in 1..=6 {
@@ -159,8 +161,12 @@ async fn a_call_never_asks_more_than_its_money_and_its_limits_let_it() {
         told.extend(app.stay(Duration::from_millis(60)).await.into_iter().filter(|message| message["type"] == "checks"));
     }
     assert_eq!(world.model.times(), 3);
-    // Our user hears it once, and the rules go on without a model.
-    assert_eq!(told.iter().map(|told| (told["state"].clone(), told["code"].clone(), told["message"].clone())).collect::<Vec<_>>(), [(json!("on"), json!("no_more_answers"), json!(NO_MORE_ANSWERS))]);
+    // Nobody waits for a first look, so our user hears nothing of it: only suggestions are told as used up. The rules go on alone.
+    assert_eq!(told, Vec::<Value>::new());
+    say_price(&mut app, 7, 7_500).await;
+    let came = cards(&app.stay(A_MOMENT).await);
+    assert!(came.iter().any(|card| said(card) == Some(7_500)), "{came:?}");
+    assert_eq!(world.model.times(), 3);
     assert!(world.bills.0.lock().unwrap().iter().all(|bill| bill.call == "c-1" && bill.kind == "first_look" && bill.how == "measured"));
 }
 
@@ -189,7 +195,7 @@ async fn a_call_that_comes_back_does_not_begin_to_count_again() {
     assert_eq!(world.model.times(), 2, "both questions of this call were sent before");
 }
 
-/// A switch that an admin turned off while the server is away may not stay on for ever: 15 minutes without an answer, and
+/// A switch that an admin turned off while the server is away stays on for a minute at most: without an answer for so long
 /// nothing is asked any more.
 #[tokio::test]
 async fn a_server_that_is_silent_for_long_switches_the_questions_off() {
@@ -207,9 +213,9 @@ async fn a_server_that_is_silent_for_long_switches_the_questions_off() {
     };
     assert_eq!(sentences("c-1").await, Value::Null, "missing means on");
     server.says(Says::Fault);
-    server.after(Duration::from_secs(13 * 60)).await;
+    server.after(Duration::from_secs(40)).await;
     assert_eq!(sentences("c-2").await, Value::Null, "a short break changes nothing");
-    server.after(Duration::from_secs(2 * 60)).await;
+    server.after(Duration::from_secs(21)).await;
     assert_eq!(sentences("c-3").await, "off");
     let mut app = world.call(&CallClaims { sid: "c-4".into(), ..james() }).await;
     say_price(&mut app, 1, 7_000).await;
