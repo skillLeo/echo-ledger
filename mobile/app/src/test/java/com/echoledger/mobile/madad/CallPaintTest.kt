@@ -202,6 +202,8 @@ class CallPaintTest {
             val painted = paint(half, call = call(checks))
             assertEquals(checks, listOf(Piece("9,000", Look.NOT_CHECKED)), painted.big.worn())
             assertEquals(checks, LineNote.NotChecked, painted.note)
+            // "The price works for us" has no value to be grey, and may have gone on all the same.
+            assertEquals(checks, LineNote.NotChecked, paint(half.copy(facts = emptyList()), call = call(checks)).note)
         }
     }
 

@@ -296,7 +296,7 @@ enum Counts {
     /// that is over.
     NotYet,
     Yes,
-    /// Nobody knows whether it says yes or no, or it is our own loudspeaker.
+    /// Nobody knows whether it says yes or no, it was cut off, or it is our own loudspeaker.
     No,
 }
 
@@ -304,7 +304,7 @@ impl Counts {
     fn of(line: &Line, is_settled: bool) -> Counts {
         let turns: Vec<LineState> = line.facts.iter().filter(|fact| matches!(fact.kind.as_str(), "not" | "yesno")).map(|fact| fact.state).collect();
         let is_open = |state: &LineState| matches!(state, LineState::Moving | LineState::Held | LineState::Checking);
-        if line.echo || turns.iter().any(|state| *state != LineState::Clear && !is_open(state)) {
+        if line.echo || line.cut || turns.iter().any(|state| *state != LineState::Clear && !is_open(state)) {
             Counts::No
         } else if is_settled && !turns.iter().any(is_open) {
             Counts::Yes

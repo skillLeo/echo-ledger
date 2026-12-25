@@ -127,7 +127,7 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
             val guess = facts.firstOrNull { it.look == FactState.UNSURE && it.inTranslation.place() == null }
             guess?.inShown.place()?.let { return LineNote.NotHeard(shown.text.words(it)) }
         }
-        if (has(FactState.NOT_CHECKED) && !quiet) return LineNote.NotChecked
+        if ((line.cut || has(FactState.NOT_CHECKED)) && !quiet) return LineNote.NotChecked
         val cleared = stored.moments.filterIsInstance<Moment.Cleared>().lastOrNull() ?: return null
         val fact = facts.firstOrNull { it.id == cleared.factId && it.look == FactState.CLEAR } ?: return null
         if (!cleared.changed) return LineNote.Clear(null)

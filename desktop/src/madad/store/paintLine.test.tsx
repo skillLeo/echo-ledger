@@ -193,6 +193,9 @@ describe("how the words look", () => {
     for (const checks of ["on", "paused", "off"] as const) {
       const { big, note } = paintLine({ ...rest, record: { ...record, cut: true } as FinishedLine }, { ...ar, call: { ...callState, checks } });
       expect([worn(big)?.[0][1], note], checks).toEqual([{ look: "not_checked" }, { kind: "notChecked" }]);
+      // "The price works for us" has no value to be grey, and may have gone on all the same.
+      const bare = { ...record, facts: [], cut: true } as FinishedLine;
+      expect(paintLine({ ...rest, record: bare }, { ...ar, call: { ...callState, checks } }).note, checks).toEqual({ kind: "notChecked" });
     }
   });
 
