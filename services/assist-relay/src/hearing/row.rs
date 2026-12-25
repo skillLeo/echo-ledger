@@ -721,7 +721,7 @@ mod tests {
             EngineError::BadAnswer,
             EngineError::Refused(400),
         ] {
-            for _ in 0..3 {
+            for _ in 0..10 {
                 stage.fails("mai-2.5", error).hear(line("ar")).await;
             }
             assert_eq!(stage.who(&line("ar"))[0], "mai-2.5", "{error:?}");
