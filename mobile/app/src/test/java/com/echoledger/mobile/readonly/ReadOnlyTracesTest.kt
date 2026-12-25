@@ -145,4 +145,14 @@ class ReadOnlyTracesTest : AppTest() {
         ReadOnlyTraces.appStarts(app)
         assertFalse("nothing was read", ReadOnlyTraces.quiet)
     }
+
+    @Test
+    fun `it ends only when it is told, so no call is missed that nobody saw the end of`() {
+        assertTrue(ReadOnlyTraces.begin(app, System.currentTimeMillis() - ReadOnlyTraces.MOST_MS - min))
+        assertTrue("the end was not told yet", ReadOnlyTraces.quiet)
+        assertEquals(0L, CallJournal.book(app).quietUntil)
+        ReadOnlyTraces.over(app, t)
+        assertFalse(ReadOnlyTraces.quiet)
+        assertEquals(t, CallJournal.book(app).quietUntil)
+    }
 }

@@ -40,8 +40,9 @@ pub(crate) struct Seen {
     pub kept_quiet: Vec<&'static str>,
     /// The rules of section 8 that kept a card of it back, each once.
     pub held_back: Vec<&'static str>,
-    /// How many cards it had, for their ids.
+    /// How many cards it had, for their ids. The private ones are counted for themselves: the id of another card would tell of them.
     pub cards: u32,
+    pub private_cards: u32,
     /// About the memory it takes.
     pub bytes: usize,
 }
@@ -140,6 +141,7 @@ impl Seen {
             kept_quiet: Vec::new(),
             held_back: Vec::new(),
             cards: 0,
+            private_cards: 0,
         }
     }
 
@@ -234,6 +236,20 @@ impl Seen {
     /// The signs between two words that follow each other: what stands before word `at`.
     fn has_sign_before(&self, at: usize, signs: &[char]) -> bool {
         self.words.get(at).is_some_and(|word| word.gap.contains(signs))
+    }
+
+    /// The words around these without a sign between them.
+    pub fn clause(&self, at: &Range<usize>) -> Range<usize> {
+        let breaks = |word: usize| self.words[word].gap.contains([',', '،', ';', '؛', '.', '!', '?', '؟', '۔', '…', '\n', ':']);
+        let start = (1..=at.start).rev().find(|word| breaks(*word)).unwrap_or(0);
+        let end = (at.end..self.words.len()).find(|word| breaks(*word)).unwrap_or(self.words.len());
+        start..end
+    }
+
+    /// Every "not" and "no" of the line.
+    pub fn every_not(&self) -> impl Iterator<Item = &Range<usize>> {
+        let is_not = |fact: &Fact| fact.kind == "not" || (fact.kind == "yesno" && fact.value.as_ref().is_some_and(|value| value == "no"));
+        self.line.facts.iter().zip(&self.places).filter(move |(fact, place)| is_not(fact) && !place.is_empty()).map(|(_, place)| place)
     }
 
     /// The numbers that a "not" or a "no" takes away, as places in `line.facts`. The word itself says which side it looks at,

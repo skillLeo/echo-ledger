@@ -217,7 +217,6 @@ impl Recorder {
         let body = &chunk.samples[placement.skip..placement.skip + placement.take];
         let start = wav.frames();
         wav.write(body)?;
-        let place = timeline.cursor() - body.len() as u64;
         let level = rms(body);
         self.levels[chunk.channel.index()] = level;
         if level >= HEARD_LEVEL {
@@ -226,6 +225,8 @@ impl Recorder {
                 self.rests_until = start + body.len() as u64 + IN_THE_ROOM;
             }
         }
+
+        let at = timeline.cursor() - body.len() as u64;
 
         // From here on it is for others: a voice that is off is silence for every one of them.
         let silence;
@@ -236,7 +237,7 @@ impl Recorder {
             body
         };
         // The caption streams are given every moment of the recording, its quiet ones as they pass (`live_feed`).
-        self.live.sound(chunk.channel, place, body);
+        self.live.sound(chunk.channel, at, body);
         self.live.reached(self.mic_tl.cursor().max(self.sys_tl.cursor()), now.awake_ns);
         self.pass_on(chunk.channel, start, chunk.discontinuity, body);
         Ok(())

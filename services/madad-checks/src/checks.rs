@@ -187,17 +187,38 @@ impl Checks {
         let is_first = self.known.pack.is_none();
         let is_newer = self.known.pack.as_ref().is_none_or(|old| old.version() < pack.version());
         if pick == self.pick && self.known.file_id() == Some(pack.file_id()) && is_newer {
+            let has_same_rules = self.known.pack.as_ref().is_some_and(|old| old.rules == pack.rules);
             self.known.take_pack(pack);
-            // An open card stands on a deal and its proof. They may be other ones now.
-            for open in &self.cards {
+            // An open card stands on a deal and its proof. They may be other ones now. A private one stands on its rule alone, and
+            // a line that is checked again because of it would tell of it.
+            let (of_rules, others): (Vec<&Open>, Vec<&Open>) = self.cards.iter().partition(|open| has_same_rules && open.finding.is_private());
+            for open in others {
                 self.known.check_again(&open.line_id);
             }
+            let of_rules: Vec<String> = of_rules.into_iter().map(|open| open.line_id.clone()).collect();
             if is_first {
                 looks = self.ask_with_the_file();
             }
             self.go_on(&mut out);
+            for line_id in of_rules {
+                self.add_to_the_rule(&line_id, &mut out);
+            }
         }
         (looks, self.one_for_a_number(out))
+    }
+
+    /// A newer file may know what was agreed for the number of an open private card, and that card says it too. Nothing else of its
+    /// line is looked at once more: without the rule nobody would do it, so whatever came of it would tell that there is one.
+    fn add_to_the_rule(&mut self, line_id: &str, out: &mut Vec<Out>) {
+        let known = &self.known;
+        let Some(at) = known.position(line_id).filter(|_| known.may_speak()) else { return };
+        let (numbers, _) = said::counted(known, at);
+        let mut values = deals::check(&Case { known, at, seen: &known.lines[at], numbers: &numbers, cards: &self.cards }).cards;
+        let is_of_a_rule = |value: &Finding| self.cards.iter().any(|open| open.is_of_a_rule() && value.fact_id.is_some() && open.is_about_the_number(line_id, value));
+        values.retain(|value| value.what.is_a_value_before() && is_of_a_rule(value) && !quiet::is_only_asked(known, at, value));
+        for value in values {
+            self.give(at, value, true, out);
+        }
     }
 
     /// The first pack of the file is there: the newest lines are checked again, and the first look sees them with its topics.
@@ -336,7 +357,7 @@ impl Checks {
             seen.kept_quiet = std::mem::take(&mut old.kept_quiet);
             seen.held_back = std::mem::take(&mut old.held_back);
         }
-        seen.cards = old.cards;
+        (seen.cards, seen.private_cards) = (old.cards, old.private_cards);
         *old = seen;
         self.make_room(at, out)
     }
@@ -544,33 +565,48 @@ impl Checks {
         let line_id = self.known.lines[at].line.id.clone();
         self.close(Reason::FactChanged, None, |open| open.line_id == line_id && !findings.contains(&open.finding), out);
         for finding in findings {
-            if self.cards.iter().any(|open| open.line_id == line_id && open.finding == finding) {
-                continue;
-            }
-            let seen = &self.known.lines[at];
-            let (is_new, id) = match self.quiet.speaks(&self.known, seen, &finding) {
-                Ok(instead_of) => (instead_of.is_none(), instead_of.unwrap_or_else(|| format!("card-{line_id}-{}", seen.cards + 1))),
-                Err(rule) => {
-                    let held_back = &mut self.known.lines[at].held_back;
-                    if !held_back.contains(&rule) {
-                        held_back.push(rule);
-                        self.counts.kept_quiet(rule);
-                    }
-                    continue;
-                }
-            };
-            let Some(card) = finding.card(&id, seen, &self.known) else { continue };
-            self.cards.retain(|open| open.id != id);
-            // One thing, one card: what our own yes raised goes when the next value comes.
-            self.close(Reason::Answered, Some(at), |open| quiet::is_about_the_same(&open.finding, &finding), out);
-            self.counts.cards += u32::from(is_new);
-            self.quiet.given(&id, &self.known.lines[at], &finding);
-            self.known.lines[at].cards += u32::from(is_new);
-            let stands_on = card.made_from.iter().map(|from| from.line_id.clone()).collect();
-            let facts = finding.facts();
-            self.cards.push(Open { id, line_id: line_id.clone(), finding, stands_on, facts });
-            out.push(Out::Card(card));
+            let is_private = finding.is_private();
+            self.give(at, finding, is_private, out);
         }
+    }
+
+    /// Gives out one card of the line. `by_a_rule`: without a rule of our user it would not come, so its id has a number of its own,
+    /// and it is in no count.
+    fn give(&mut self, at: usize, finding: Finding, by_a_rule: bool, out: &mut Vec<Out>) {
+        let seen = &self.known.lines[at];
+        let line_id = seen.line.id.clone();
+        if self.cards.iter().any(|open| open.line_id == line_id && open.finding == finding) {
+            return;
+        }
+        let (is_new, id) = match self.quiet.speaks(&self.known, seen, &finding) {
+            Ok(Some(instead_of)) => (false, instead_of),
+            Ok(None) if by_a_rule => (true, format!("card-{line_id}-own-{}", seen.private_cards + 1)),
+            Ok(None) => (true, format!("card-{line_id}-{}", seen.cards + 1)),
+            Err(rule) => {
+                // The counts go into the log of the server: nothing of a rule is in them.
+                let held_back = &mut self.known.lines[at].held_back;
+                if !by_a_rule && !held_back.contains(&rule) {
+                    held_back.push(rule);
+                    self.counts.kept_quiet(rule);
+                }
+                return;
+            }
+        };
+        let Some(card) = finding.card(&id, seen, &self.known) else { return };
+        self.cards.retain(|open| open.id != id);
+        // One thing, one card: what our own yes raised goes when the next value comes.
+        self.close(Reason::Answered, Some(at), |open| quiet::is_about_the_same(&open.finding, &finding), out);
+        self.quiet.given(&id, &self.known.lines[at], &finding);
+        if by_a_rule {
+            self.known.lines[at].private_cards += u32::from(is_new);
+        } else {
+            self.counts.cards += u32::from(is_new);
+            self.known.lines[at].cards += u32::from(is_new);
+        }
+        let stands_on = card.made_from.iter().map(|from| from.line_id.clone()).collect();
+        let facts = finding.facts();
+        self.cards.push(Open { id, line_id, finding, stands_on, facts });
+        out.push(Out::Card(card));
     }
 
     // ---- taking back
@@ -654,6 +690,21 @@ impl Checks {
                 sent.extend(self.as_seen(id).map(Out::Card));
             }
         }
+        // One that came and went in the same step was on no screen: of a price that was put right a moment later nobody hears.
+        let mut at = 0;
+        while at < sent.len() {
+            let came = match &sent[at] {
+                Out::Gone(away) if !had.contains(&away.id) => sent[..at].iter().rposition(|out| matches!(out, Out::Card(card) if card.item.id == away.id)),
+                _ => None,
+            };
+            if let Some(came) = came {
+                sent.remove(at);
+                sent.remove(came);
+                at -= 1;
+            } else {
+                at += 1;
+            }
+        }
         sent
     }
 
@@ -676,8 +727,11 @@ impl Open {
 
     /// Whether it speaks about the number that this card of a rule is about: another rule, or the value before.
     fn is_of_the_number(&self, rule: &Open) -> bool {
-        let is_one = matches!(self.finding.what, What::YourRule { .. } | What::Deal { .. } | What::SameCall { .. });
-        is_one && self.line_id == rule.line_id && self.finding.fact_id == rule.finding.fact_id
+        (self.is_of_a_rule() || self.finding.what.is_a_value_before()) && self.is_about_the_number(&rule.line_id, &rule.finding)
+    }
+
+    fn is_about_the_number(&self, line_id: &str, other: &Finding) -> bool {
+        self.line_id == line_id && self.finding.fact_id == other.fact_id
     }
 }
 
