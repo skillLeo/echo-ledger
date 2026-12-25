@@ -156,11 +156,12 @@ fun stepLine(res: Resources, item: LibraryItem, transcript: TranscriptDto?, step
     }
 }
 
-/** A view's name in the screen's language: Roman Urdu, Urdu, English. */
+/** A view's name in the screen's language: Roman Urdu, Urdu, English, Arabic. */
 fun viewWords(res: Resources, key: String?): String = when (key) {
     "roman" -> res.getString(R.string.v2_rec_view_roman)
     "urdu" -> res.getString(R.string.v2_rec_view_urdu)
     "english" -> res.getString(R.string.v2_rec_view_english)
+    "arabic" -> res.getString(R.string.v2_rec_view_arabic)
     else -> key.orEmpty()
 }
 
