@@ -74,8 +74,7 @@ final class CallAgreementController extends Controller
         $sent = self::read(json_decode($request->getContent(), true, 12));
         [$call, $person] = $this->call($sent['call']);
         $saved = DB::transaction(fn (): array|Closure => $this->save($call, $person, $sent), attempts: 3);
-        // Once more for the locks, and once more when what it kept was taken back in between: never more than three times.
-        while ($saved instanceof Closure) {
+        if ($saved instanceof Closure) {
             $saved = DB::transaction($saved, attempts: 3);
         }
 
