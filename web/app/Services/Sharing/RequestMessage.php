@@ -158,7 +158,9 @@ final class RequestMessage implements AttributeSanitizerInterface
             self::shape($body);
         }
         if ($sided) {
-            self::begins($body, $begins = new \SplObjectStorage);
+            /** @var \SplObjectStorage<Element, null> $begins the elements whose first letter reads right to left */
+            $begins = new \SplObjectStorage;
+            self::begins($body, $begins);
             self::sided($body, $begins);
         }
 
