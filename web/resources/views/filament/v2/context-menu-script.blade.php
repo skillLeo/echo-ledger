@@ -38,11 +38,14 @@
             if (was.onClose) was.onClose();
             window.removeEventListener('resize', onAway, true);
             window.removeEventListener('blur', onAway);
-            document.removeEventListener('scroll', onAway, true);
+            document.removeEventListener('scroll', onScroll, true);
             document.removeEventListener('pointerdown', onPointer, true);
             if (back && was.back && was.back.isConnected) was.back.focus({ preventScroll: true });
         }
         const onAway = () => close(false);
+        // A scroll closes it too; with row_menu_v2 only one that moved the page from where it stood as the menu opened
+        // (BW-85): a scroll event that moved nothing, as at the end of the list, or one in the menu itself leaves it open.
+        const onScroll = (e) => { if (open && (! rowMenu || core.scrolledAway(open.seen, e.target, window, open.layer))) close(false); };
         const onPointer = (e) => { if (open && ! open.layer.contains(e.target)) close(false); };
 
         const itemsOf = (list) => Array.from(list.querySelectorAll(':scope > [role^="menuitem"]'));
@@ -245,10 +248,13 @@
             const data = dataOf();
             if (! data || ! wire || ! rows.length) return false;
             return show(core.recordingMenu(data, rows.map(rowOf)), (data.words || {}).menu || 'Recording actions', at, byKeyboard,
-                { wire, selection, glyph: (name) => core.glyph(document, 'recording', name) });
+                { wire, selection, glyph: (name) => core.glyph(document, 'recording', name), origin: rows[0] });
         }
 
-        /** Shows a menu made by the core ({items, title, targets}) at x, y; `extra` says where its picks go and draws its glyphs. */
+        /**
+         * Shows a menu made by the core ({items, title, targets}) at x, y; `extra` says where its picks go, draws its glyphs
+         * and names what it was opened on (origin: a row, an object).
+         */
         function show(made, label, at, byKeyboard, extra) {
             if (! made.items.length) return false;
             const back = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -280,10 +286,12 @@
             layer.addEventListener('contextmenu', (e) => e.preventDefault());
             window.addEventListener('resize', onAway, true);
             window.addEventListener('blur', onAway);
-            document.addEventListener('scroll', onAway, true);
+            document.addEventListener('scroll', onScroll, true);
             document.addEventListener('pointerdown', onPointer, true);
             if (byKeyboard) focusAt(menu, 0);
             else menu.focus({ preventScroll: true });
+            // Where the page stands now that the menu is placed and has the focus: what onScroll compares with (BW-85).
+            if (rowMenu) open.seen = core.scrollsAt(window, extra.origin || null);
             return true;
         }
 
@@ -317,7 +325,7 @@
                 if (['place.open', 'label.showRecordings', 'project.open'].includes(item.action) && link) { window.location.href = link.href; return; }
                 wire.objectAction(kind, item.action, String(d.v2ObjectId), item.choice === undefined ? null : item.choice);
             };
-            return show(made, (data.words || {}).menu || 'Actions', at, byKeyboard, { wire, send, glyph: (name) => core.glyph(host, 'object', name) });
+            return show(made, (data.words || {}).menu || 'Actions', at, byKeyboard, { wire, send, glyph: (name) => core.glyph(host, 'object', name), origin: el });
         }
         document.addEventListener('contextmenu', (e) => {
             const el = objectOf(e.target);
