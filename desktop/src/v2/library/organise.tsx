@@ -5,7 +5,8 @@
 // the account's language (src/i18n); what goes to the clipboard for an assistant (Copy for AI's header) stays English,
 // as the web's.
 import { useEffect, useId, useRef, useState } from "react";
-import { api, errorMessage, type BulkExportFormat, type ClientFolder, type ExportView, type LibraryItem, type ExportFormat, type AiExportFormat, type MeetingPackFormat, type TranscribeEstimate, type TranscriptDetail, type TranscriptView, type WhatsAppVoiceOutcome } from "../../lib/ipc";
+import { api, errorMessage, type BulkExportFormat, type ClientFolder, type ExportView, type LibraryItem, type ExportFormat, type AiExportFormat, type MeetingPackFormat, type TranscribeEstimate, type TranscriptDetail, type TranscriptView, type TranscriptViewsState, type ViewCheck, type WhatsAppVoiceOutcome } from "../../lib/ipc";
+import { checksOf, checkText } from "../../lib/checkMarks";
 import { defaultViewOf, viewName } from "../../lib/progress";
 export { shownExportView } from "../../lib/progress";
 import { transcriptText, copiedTranscript, DEFAULT_UNSURE, formatDuration, formatTime, recordingSourceLabel, sourceAppLabel } from "../../lib/format";
@@ -128,16 +129,19 @@ export type CopyLine = { speaker: string; start_ms: number; text: string; words?
  * written (Roman Urdu for an Urdu call), else none, the original words. Its lines are aligned with the segments; a
  * missing line reads as that line's own words.
  */
-export async function defaultViewLines(transcript: Pick<TranscriptDetail, "id" | "kind" | "views">): Promise<{ view: TranscriptView; lines: readonly (string | null)[] } | null> {
+export async function defaultViewLines(transcript: Pick<TranscriptDetail, "id" | "kind" | "views">): Promise<{ view: TranscriptView; lines: readonly (string | null)[]; state: TranscriptViewsState } | null> {
   const view = defaultViewOf(transcript.views);
   if (!view || transcript.kind !== "final" || transcript.views?.status !== "ready") return null;
   const state = await api.transcriptViews(transcript.id).catch(() => null);
   const lines = state?.status === "ready" ? state[view] : null;
-  return lines ? { view, lines } : null;
+  return state && lines ? { view, lines, state } : null;
 }
 
-/** A recording's lines with the speakers' names and the view its copies are in (`inView(i)`: the view's words of line i, null for its own). */
-export async function recordingCopy(item: LibraryItem): Promise<{ lines: CopyLine[]; view: TranscriptView | null; inView: (i: number) => string | null } | null> {
+/**
+ * A recording's lines with the speakers' names and the view its copies are in (`inView(i)`: the view's words of line i,
+ * null for its own; `checks(i)`: what to check in them, GT-02).
+ */
+export async function recordingCopy(item: LibraryItem): Promise<{ lines: CopyLine[]; view: TranscriptView | null; inView: (i: number) => string | null; checks: (i: number) => ViewCheck[] } | null> {
   const id = item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null;
   if (!id) return null;
   const [detail, transcript] = await Promise.all([api.session(item.id).catch(() => ({} as Record<string, unknown>)), api.transcript(id)]);
@@ -145,7 +149,7 @@ export async function recordingCopy(item: LibraryItem): Promise<{ lines: CopyLin
   const names = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
   const lines = transcript.segments.map((s) => ({ ...s, speaker: speakerName(names, s.speaker) }));
   const shown = lines.length ? await defaultViewLines(transcript) : null;
-  return { lines, view: shown?.view ?? null, inView: (i) => shown?.lines[i] ?? null };
+  return { lines, view: shown?.view ?? null, inView: (i) => shown?.lines[i] ?? null, checks: (i) => (shown?.lines[i] != null ? checksOf(shown.state, shown.view, i) : []) };
 }
 
 /** A date in the header, in English whatever the window's language ("9 December 2026", as sentenceDate in English). */
@@ -207,7 +211,7 @@ export async function copyForAi(items: readonly LibraryItem[]): Promise<{ text: 
       continue;
     }
     const people = [...new Set(copy.lines.map((l) => l.speaker))];
-    const body = copiedTranscript(copy.lines, copy.inView, true, { ...DEFAULT_UNSURE, note: false }, false);
+    const body = copiedTranscript(copy.lines, copy.inView, true, { ...DEFAULT_UNSURE, note: false }, false, undefined, (i) => checkText(copy.checks(i), true));
     parts.push(`${aiHeader(item, people, copy.view)}\n\n${body}`);
   }
   const text = parts.length ? `${DEFAULT_UNSURE.note_text}\n\n${parts.join("\n\n---\n\n")}` : "";
@@ -461,7 +465,7 @@ export function WhatsAppDialog({ item, text: given, hasAudio: givenAudio, onClos
   useEffect(() => {
     // From a row: the text in the recording's default view once it is written, as the page would show it.
     if (given === undefined) {
-      recordingCopy(item).then((c) => setText(c?.lines.length ? transcriptText(c.lines.map((l, i) => ({ ...l, text: c.inView(i) ?? l.text })), false) : null))
+      recordingCopy(item).then((c) => setText(c?.lines.length ? transcriptText(c.lines.map((l, i) => ({ ...l, text: (c.inView(i) ?? l.text) + checkText(c.checks(i)) })), false) : null))
         .catch(() => setText(null));
     }
     if (givenAudio === undefined) api.session(item.id).then((d) => setHasAudio(typeof d.playback_url === "string")).catch(() => setHasAudio(false));
