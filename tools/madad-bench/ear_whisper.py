@@ -4,10 +4,17 @@ one extra pass over the finished words, so asking for it never changes a word.
 
 Several questions in one language can be answered together ("more": true, README). Then the first 30 seconds of all of them are written side by side,
 and the program waits for the chip after every eighth piece of a word, not after each one: on a busy computer every wait costs up to a second. The words
-stay the same: same_words.py proves it with answers that were heard one by one."""
+stay the same: same_words.py proves it with answers that were heard one by one.
+
+    --turbo   the small, fast model of the same family (large-v3-turbo) in place of large-v3
+    --names   the names of the call as the prompt, the way the product's driver for Whisper sends them (assist-relay to_listen_for, madad-engines
+              TermRules): those in the letters of the line first, 20 names and 300 letters at most. They stand in the file $MADAD_NAMES"""
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -16,7 +23,8 @@ from functools import lru_cache
 from itertools import groupby
 from pathlib import Path
 
-REPO = "mlx-community/whisper-large-v3-mlx"
+REPO, TURBO = "mlx-community/whisper-large-v3-mlx", "mlx-community/whisper-large-v3-turbo"
+MOST_NAMES, MOST_LETTERS = 20, 300
 SETTINGS = {"model": REPO, "temperature": 0.0, "decoding": "greedy", "condition_on_previous_text": False, "fp16": True,
             "conf": "lowest token probability of the word, one extra pass over the finished text"}
 
@@ -24,10 +32,25 @@ SETTINGS = {"model": REPO, "temperature": 0.0, "decoding": "greedy", "condition_
 class Whisper:
     name, family = "whisper-large-v3-mlx", "whisper"
 
-    def __init__(self) -> None:
+    def __init__(self, turbo: bool = False, names: list[dict] | None = None) -> None:
         from huggingface_hub import snapshot_download
-        self.path, self.model = snapshot_download(REPO), None
-        self.settings = {**SETTINGS, "revision": Path(self.path).name}
+        repo = TURBO if turbo else REPO
+        self.path, self.model, self.names = snapshot_download(repo), None, names
+        self.settings = {**SETTINGS, "model": repo, "revision": Path(self.path).name}
+        if turbo:
+            self.name = "whisper-large-v3-turbo-mlx"
+        if names is not None:
+            self.settings["names"] = f"{len(names)}, {hashlib.sha256(json.dumps(names, sort_keys=True).encode()).hexdigest()[:12]}"
+
+    def prompt(self, lang: str) -> str | None:
+        return the_names(self.names, lang) if self.names else None
+
+    def tokens(self, lang: str) -> list[int]:
+        """The prompt as transcribe() makes it."""
+        from mlx_whisper.tokenizer import get_tokenizer
+        text = self.prompt(lang)
+        tk = get_tokenizer(self.model.is_multilingual, num_languages=self.model.num_languages, language=lang, task="transcribe")
+        return tk.encode(" " + text.strip()) if text else []
 
     def load(self) -> None:
         import mlx.core as mx
@@ -69,14 +92,14 @@ class Whisper:
             mel = log_mel_spectrogram(self.samples(wav), n_mels=self.model.dims.n_mels, padding=N_SAMPLES)
             sounds.append(self.encoder(pad_or_trim(mel[: min(N_FRAMES, mel.shape[-2] - N_FRAMES)], N_FRAMES, axis=-2).astype(mx.float16)[None]))
         mx.eval(sounds)
-        written = side_by_side()(self.model, DecodingOptions(language=lang, temperature=0.0, prompt=[], fp16=True)).run(mx.concatenate(sounds))
+        written = side_by_side()(self.model, DecodingOptions(language=lang, temperature=0.0, prompt=self.tokens(lang), fp16=True)).run(mx.concatenate(sounds))
         texts, segments = zip(*(self.transcribe(wav, lang, sound, first) for wav, sound, first in zip(wavs, sounds, written)))
         return [{"text": t, "words": w} for t, w in zip(texts, self.confidence(segments, sounds, lang))]
 
     def transcribe(self, wav: Path, lang: str, sound=None, written=None) -> tuple[str, list[dict]]:
         self.sound, self.written = sound, written
         r = self.lib.transcribe(self.samples(wav), path_or_hf_repo=self.path, language=lang, temperature=0.0, condition_on_previous_text=False,
-                                fp16=True, verbose=None)
+                                fp16=True, verbose=None, initial_prompt=self.prompt(lang))
         return r["text"].strip(), r["segments"]
 
     def hear(self, wav: Path, lang: str, words: bool = True) -> dict:
@@ -93,7 +116,8 @@ class Whisper:
         ask = [i for i, tokens in enumerate(every) if tokens and sounds[i] is not None]
         if not ask:
             return [[] for _ in clips]
-        start, longest = list(tk.sot_sequence_including_notimestamps), max(len(every[i]) for i in ask)
+        told = self.tokens(lang)[-(self.model.dims.n_text_ctx // 2 - 1):]            # as the model saw them when it wrote the words
+        start, longest = ([tk.sot_prev, *told] if told else []) + list(tk.sot_sequence_including_notimestamps), max(len(every[i]) for i in ask)
         # what stands behind the end of a shorter line changes nothing before it: the model only looks back
         logits = self.model.logits(mx.array([start + every[i] + [tk.eot] * (longest - len(every[i])) for i in ask]), mx.concatenate([sounds[i] for i in ask])).astype(mx.float32)
         p = mx.softmax(logits[:, len(start) - 1: -1], axis=-1)
@@ -106,6 +130,17 @@ class Whisper:
                 if re.search(r"\w", text):
                     out[i].append({"text": text.strip(), "conf": round(low, 3)})
         return out
+
+
+def the_names(names: list[dict], lang: str) -> str:
+    """The prompt of the product: every way a name is written, those in the letters of the line first."""
+    latin = lambda text: not any("\u0600" <= c <= "\u06ff" for c in text)
+    out, letters = [], 0
+    for form in sorted((form for name in names for form in name["forms"]), key=lambda form: latin(form) != (lang == "en")):
+        if len(out) < MOST_NAMES and form not in out and letters + len(form) <= MOST_LETTERS:
+            out.append(form)
+            letters += len(form)
+    return ", ".join(out) + "."
 
 
 @lru_cache(maxsize=1)
@@ -193,5 +228,10 @@ def serve(ear, out=sys.stdout, lines=sys.stdin) -> None:
 
 
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--turbo", action="store_true")
+    ap.add_argument("--names", action="store_true")
+    a = ap.parse_args()
+    told = json.loads(Path(os.environ["MADAD_NAMES"]).read_text(encoding="utf-8"))["names"] if a.names else None
     real, sys.stdout = sys.stdout, sys.stderr      # libraries may chatter: only answers go to stdout
-    serve(Whisper(), real)
+    serve(Whisper(a.turbo, told), real)

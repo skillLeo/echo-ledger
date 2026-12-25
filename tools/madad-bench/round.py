@@ -49,13 +49,14 @@ def vendors(names: list[str]) -> list[str]:
 
 
 def can_they_start(names: list[str], again: bool = False) -> None:
-    """A key that is missing is said now, and not after the voices have spoken for half an hour. A round that was heard before can be counted without."""
-    from ears import Process, known
+    """A key that is missing is said now, and not after the voices have spoken for half an hour. A round that was heard before can be counted without,
+    and so can one whose sentences this very engine has heard already: the count stops at once when one of its answers is missing."""
+    from ears import Ear, Process, known
     for n in names:
         try:
             Process(n, known()[n]["cmd"]).close()
         except RuntimeError as e:
-            if not again:
+            if not again and Ear(n).last_hello() is None:
                 raise
             print(f"{e}. Only the answers that are kept can be counted", file=sys.stderr, flush=True)
 
@@ -167,6 +168,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("number", type=int)
     ap.add_argument("--rules", required=True, help="the commit whose rules are measured")
+    ap.add_argument("--way", help="every line goes through the product's own code of this commit with these rules (real_way.py), and not through the bench's model of it")
     ap.add_argument("--ear1", default="whisper-large-v3-mlx")
     ap.add_argument("--ear2", default="")
     ap.add_argument("--others", default="")
@@ -188,6 +190,9 @@ def main() -> int:
     work = Path(os.environ["MADAD_BENCH_WORK"]).expanduser()
     os.environ["MADAD_RULES"] = str(rules.build(a.rules, HERE.parents[1], work / "rules"))
     from common import SOUND, WORK          # from here on everything reads with these rules
+    if a.way and not a.count:
+        import real_way
+        os.environ["MADAD_WAY"] = str(real_way.build(a.way, a.rules, HERE.parents[1], work / "way"))
     import bench
     import new_sentences
     import round_sound
@@ -232,7 +237,7 @@ def main() -> int:
     tables = {t: {**x, F: two.get(t), **on_screen(t)} for t in TALKS for x in made if x["lang"] == t}
     folder, hidden = SOUND / f"clean/round-{a.number:03}", lambda r: r["voice"].startswith("locked")
     five, every = worst([r for r in rows if not hidden(r)], folder)
-    about = [f"Rules of {commit}; ear 1 {a.ear1}, ear 2 {a.ear2}{', then ' + a.others if a.others else ''}; sound: {a.sound}. {a.note[:1].upper()}{a.note[1:]}." + (" **Heard before: shows only whether something got worse.**" if again else " First hearing of new sentences."),
+    about = [f"Rules of {commit}; the way of a line: {manifest.get('way', 'the bench’s model')}; ear 1 {a.ear1}, ear 2 {a.ear2}{', then ' + a.others if a.others else ''}; sound: {a.sound}. {a.note[:1].upper()}{a.note[1:]}." + (" **Heard before: shows only whether something got worse.**" if again else " First hearing of new sentences."),
              "Behind every percentage: its 95% range, and the number of facts, words or red lines it rests on. " +
              (f"Names are key facts here: {len(new_sentences.names_list())} of the {len(new_sentences.NAMES)} invented ones stand on the list of the call. Talking over one another is not in it yet." if with_names else "Names and talking over one another are not in it yet."),
              "Translations are not in it: judges read them, see translations/. Two prices that change places would be seen in the lines with two prices in two coins.",

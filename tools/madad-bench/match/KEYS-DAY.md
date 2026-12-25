@@ -39,6 +39,7 @@ el-secret --env SONIOX_API_KEY=soniox-test-api-key -- \
 | Engine | Key | Also needed | 20 clips | All 1149 clips |
 |---|---|---|---|---|
 | `soniox-live` | `SONIOX_API_KEY=soniox-test-api-key` | | US$0.002 | US$0.15 |
+| `soniox-live-names` | the same | `MADAD_NAMES=$DIR/rounds/<round>.names` | US$0.002 | US$0.15 |
 | `soniox-async-v6` | the same | | US$0.001 | US$0.09 |
 | `mai-2`, `mai-2.5` | `AZURE_SPEECH_KEY=azure-test-api-key` | | US$0.009 each | US$0.56 each |
 | `gpt-transcribe` | `OPENAI_API_KEY=openai-test-api-key` | | US$0.004 | US$0.24 |
@@ -52,9 +53,9 @@ el-secret --env SONIOX_API_KEY=soniox-test-api-key -- \
   nobody has looked, leave it out. The engine is then not asked.
 - The test key of Munsit works only at the global address. The driver's first one is in the Emirates.
 - The price list has one price for both models of Microsoft, that of `mai-2`. The bill for `mai-2.5` is lower.
-- Groq's test key may ask `whisper-large-v3` 20 times a day, because its limit is shared with the customers. Twenty clips
-  are a whole day. It cannot hear the whole list with this key, so it cannot win or lose here. Leave
-  `groq-whisper-turbo` out: it shares the same account.
+- Groq's test key has a free plan of its own: 100 clips a day for each of the two models, and one comes back every 14 minutes and
+  24 seconds (its answers say so: `x-ratelimit-limit-requests`). A whole round does not fit into a week of that, so take about 50
+  lines of a language, the same ones for both models. The customers' account may have the same limit: look before a release.
 
 Then look:
 
@@ -139,6 +140,9 @@ el-secret --env AZURE_SPEECH_KEY=azure-test-api-key -- \
 - Only the first hearing of a round counts, so take one that nobody has heard. Its sentences are made, and its sound is spoken, before the day.
 - A round of 1,194 clips is 85 minutes of sound. With what is heard a second time it costs about US$1 for both engines together. `--usd` stops the
   run, and the same command goes on.
+- `soniox-live-names` is told the names of the call as the app tells them (`LikelyNames`): in the letters of the language that is spoken, and how they
+  are written in the reader's. A round made with names keeps them in `rounds/<round>.names`. This is the ear 1 of the product.
+- `--way <commit>` sends every line through the product's own code (`real_way.py`). The number that counts for a gate is that one.
 - **Other rules on the same round:** the same command with another `--rules`. It takes no key and no money, because every answer is kept.
 - The table is one for each kind of talk, and never one for all. It is about computer voices until people have spoken.
 

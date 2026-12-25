@@ -251,12 +251,15 @@ class Ear:
         with turn() if self.nominal_ms is not None else contextlib.nullcontext():
             self.start_and_ask(stop_at)
 
+    def last_hello(self) -> dict | None:
+        """What this very engine said at its last start. Its kept answers count without a new start."""
+        file = self.keep / HELLO
+        last = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+        return last["hello"] if last and last["from outside"] == from_outside(self.spec["cmd"]) else None
+
     def all_kept(self) -> bool:
         """Takes the answers without starting the engine, when all of them are there."""
-        hello, file = self.hello, self.keep / HELLO
-        if hello is None and file.exists():
-            last = json.loads(file.read_text(encoding="utf-8"))
-            hello = last["hello"] if last["from outside"] == from_outside(self.spec["cmd"]) else None
+        hello = self.hello or self.last_hello()
         files = {q: self.file_of(hello, q) for q in self.wanted} if hello else {}
         if not files or not all(file.exists() for file in files.values()):
             return False

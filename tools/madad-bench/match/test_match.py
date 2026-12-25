@@ -526,8 +526,8 @@ class TheLiveEar(unittest.TestCase):
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
                 w.writeframes(array("h", sound).tobytes())
 
-    def ask(self, url, *lines, key="pretend-test-key", more=()):
-        env = {k: v for k, v in os.environ.items() if k != "SONIOX_API_KEY"} | ({"SONIOX_API_KEY": key} if key else {})
+    def ask(self, url, *lines, key="pretend-test-key", more=(), names=None):
+        env = {k: v for k, v in os.environ.items() if k not in ("SONIOX_API_KEY", "MADAD_NAMES")} | ({"SONIOX_API_KEY": key} if key else {}) | ({"MADAD_NAMES": names} if names else {})
         r = subprocess.run([sys.executable, str(HERE / "live_ear.py"), "--url", url, *more], input="".join(json.dumps(x) + "\n" for x in lines), text=True, capture_output=True, env=env, timeout=60)
         self.assertNotIn("pretend-test-key", r.stdout + r.stderr)
         return r.returncode, [json.loads(x) for x in r.stdout.splitlines()]
@@ -567,6 +567,22 @@ class TheLiveEar(unittest.TestCase):
         self.assertEqual(line((n, "The remaining 39,000"), (o, " ريال ندفعها."), (t, " We'll pay the remaining 39,000 riyals.")), "We'll pay the remaining 39,000 riyals.")      # not twice
         self.assertEqual(line((o, "يوم"), (t, " On"), (n, " Thursday the 8th")), "On Thursday the 8th")                                                                       # nor lost at the end
         self.assertEqual(line((n, "We leave today.")), "")                                                                                                                # nothing had to be translated
+
+    def test_the_names_of_the_call_go_along_as_the_app_tells_them(self):
+        file, line = self.wav + ".names", {"id": "7", "wav": self.wav}
+        Path(file).write_text(json.dumps({"names": [{"id": n, "kind": "person", "forms": f} for n, f in (("fahad", ["Fahad", "فهد", "فہد"]), ("hassan", ["Hassan", "حسن"]), ("kite", ["Desert Kite"]))]}), encoding="utf-8")
+        live = PretendLive("x")
+        for lang, terms in (("ar", ["فهد", "حسن", "Desert Kite"]), ("ur-en", ["فہد", "حسن", "Desert Kite"]), ("en", ["Fahad", "Hassan", "Desert Kite"])):
+            with self.subTest(lang):
+                _, (hello, _) = self.ask(live.url, {**line, "lang": lang}, more=("--names",), names=file)
+                self.assertEqual(live.start["context"], {"terms": terms})
+        self.assertRegex(hello["settings"]["names"], r"^3, [0-9a-f]{12}$")                                             # other names are another ear: no old answer counts for them
+        self.ask(live.url, {**line, "lang": "ur"}, more=("--names", "--into", "ar"), names=file)
+        self.assertEqual(live.start["context"], {"terms": ["فہد", "حسن", "Desert Kite"], "translation_terms": [{"source": s, "target": t} for s, t in (("فہد", "فهد"), ("حسن", "حسن"), ("Desert Kite", "Desert Kite"))]})
+        _, (hello, _) = self.ask(live.url, {**line, "lang": "ar"}, names=file)                                         # only who asks for it
+        self.assertEqual(("context" in live.start, "names" in hello["settings"]), (False, False))
+        for nothing in (None, "/no/such.names"):
+            self.assertEqual(self.ask(live.url, more=("--names",), names=nothing), (3, [{"ready": False, "error": "no_names"}]))
 
     def test_an_error_is_one_word_without_the_vendors_text(self):
         for status, word in ((401, "refused"), (402, "refused"), (429, "busy"), (503, "vendor_error")):
