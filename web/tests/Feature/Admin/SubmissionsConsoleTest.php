@@ -12,6 +12,7 @@ use App\Models\RequestUpload;
 use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestLinks;
 use Filament\Facades\Filament;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 uses(AdminTestHelpers::class);
@@ -91,6 +92,14 @@ it('shows nothing of submissions while the flag is off', function () {
     expect(SubmissionsPage::canAccess())->toBeFalse()
         ->and(collect(Shell::libraryPlaces())->firstWhere('key', 'submissions'))->toBeNull()
         ->and($this->panelComponent(ViewClient::class, ['record' => $this->project->id])->html())->not->toContain('client-tab-submissions');
+});
+
+it('shows 30 cards more with each Show more, and never takes how many from the page', function () {
+    $component = $this->panelComponent(Submissions::class, ['clientId' => null]);
+
+    expect($component->call('showMore')->get('shown'))->toBe(Submissions::PAGE * 2)
+        ->and(fn () => $component->set('shown', 1_000_000))->toThrow(CannotUpdateLockedPropertyException::class)
+        ->and($component->get('shown'))->toBe(Submissions::PAGE * 2);
 });
 
 it('says what comes here before anything has', function () {

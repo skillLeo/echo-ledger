@@ -34,6 +34,8 @@ class Submissions extends Component
     #[Locked]
     public ?string $clientId = null;
 
+    /** How many cards show: only Show more (on the server) adds to it, never the page. */
+    #[Locked]
     public int $shown = self::PAGE;
 
     /** Whether [$user] (by default the signed-in person) sees submissions: the flag on for them in this workspace. */
