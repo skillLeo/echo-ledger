@@ -2502,6 +2502,30 @@
       "ar": "تحقّق مرة أخرى: {words}",
       "ur": "دوبارہ جانچیں: {words}",
       "note": "New text. The button's name for people who listen to the screen, with the words of the line"
+    },
+    "side.isHeadset": {
+      "en": "Is this a headset?",
+      "ar": "هل هذه سماعة رأس؟",
+      "ur": "کیا یہ ہیڈسیٹ ہے؟",
+      "note": "New text, not in the design: asked once for a device the computer cannot tell from a speaker, before anything plays"
+    },
+    "side.headset": {
+      "en": "Headset",
+      "ar": "سماعة رأس",
+      "ur": "ہیڈسیٹ",
+      "note": "Answer to side.isHeadset"
+    },
+    "side.speakers": {
+      "en": "Speakers",
+      "ar": "مكبرات صوت",
+      "ur": "اسپیکر",
+      "note": "Answer to side.isHeadset"
+    },
+    "after.gone": {
+      "en": "This call is not here any more.",
+      "ar": "لم تعد هذه المكالمة موجودة هنا.",
+      "ur": "یہ کال اب یہاں نہیں ہے۔",
+      "note": "New text, not in the design"
     }
   }
 }

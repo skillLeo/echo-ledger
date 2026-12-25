@@ -2,6 +2,7 @@
 // lives outside of the page, on the script's own address, as the core does: the page can die and come back.
 //   madadLive.html?core=<address of a pretend call | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
 //     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
+//     side=1: the narrow window beside the call
 //   window.madadLive: show(on) as the core opens and closes the window · follow(address) the next call on the same channel ·
 //     told: the commands of its buttons · state() what the page knows · painted: how often something on it changed, by the second
 import type { Channel } from "@tauri-apps/api/core";
@@ -37,7 +38,9 @@ function play(address: string, from?: number, lines?: number) {
 }
 
 const nobody = new Promise<never>(() => undefined);
-const facts = { side: false, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true };
+/** "What do you want from this call?", as the core keeps it. */
+let goal = "";
+const facts = { side: params.get("side") === "1", onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true };
 const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   call_window: ({ does }) => {
     if (does === "ready" && params.get("shown") !== "0") void emit("call:show", true);
@@ -46,6 +49,8 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   privacy_concealed: () => false,
   window_appearance: () => ({ platform, material: "none" }),
   ui_flags: () => ({ ui_flags: {} }),
+  call_goal: () => goal,
+  call_goal_set: ({ text }) => void (goal = text as string),
   madad_command: ({ command }) => void told.push(command as CallCommand),
   madad_follow: ({ from, lines, channel: given }) => {
     if (core === "silent") return nobody;
@@ -75,6 +80,13 @@ const { theCall } = await import("../../src/madad/live/LiveCall");
 const hands = {
   show: (on: boolean) => emit("call:show", on),
   follow: (address: string) => play(address),
+  /** One more message of this call, as if the core had it now: an answer to what the page asked. */
+  give(type: string, data: unknown) {
+    line?.close();
+    const store = theCall().store();
+    channel?.onmessage({ v: 1, seq: store.last() + 1, type, call: store.callId(), at_ms: theCall().now().time.ms, data } as CallMessage);
+  },
+  goal: () => goal,
   asked,
   told,
   painted,

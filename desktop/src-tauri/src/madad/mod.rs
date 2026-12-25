@@ -86,12 +86,18 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         Arc::new(App(app.clone())),
         tauri::async_runtime::handle().inner().clone(),
     );
-    let desk = Desk::new(calls.links(), Box::new(move || recorded_now(&looks)), wall).keeps(
-        Box::new(move |last| {
+    let (links, records) = (calls.links(), app.clone());
+    // Asked for when the record of a call opens, so the recording that runs then is its own.
+    let links = Arc::new(move |call: &Arc<str>| {
+        hear::named(&records, call);
+        links(call)
+    });
+    let desk = Desk::new(links, Box::new(move || recorded_now(&looks)), wall).keeps(Box::new(
+        move |last| {
             let kept = last_records::here(&keeps.state::<crate::AppState>().data_dir);
             last_records::keep_apart(kept, last);
-        }),
-    );
+        },
+    ));
     let door = match desk::start(desk, time) {
         Ok(door) => door,
         // Tried again with the next change of the flags; the recording and today's captions know nothing of it.
@@ -110,11 +116,14 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         // The time comes first, so what is read is never older than it says.
         let at = time();
         if let Some(recorded) = recorded_now(&tells) {
-            hear::recorded(recorded.as_ref().map(|call| &*call.recording));
             to.put(Order::Recorded(recorded, at));
         }
     });
-    *runs = Some(Runs { door, calls, listens });
+    *runs = Some(Runs {
+        door,
+        calls,
+        listens,
+    });
 }
 
 /// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
@@ -129,6 +138,7 @@ pub fn app_ends() {
 /// A sign-in ends: the person signs out, or somebody signs in. The ticket of a call that runs belongs to it, so the second
 /// hearing of that call is over at once. Its recording and its captions go on.
 pub fn sign_in_ends() {
+    hear::forget();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();
