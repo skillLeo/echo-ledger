@@ -20,8 +20,8 @@ use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignUp;
-use App\Services\CredentialVault;
 use App\Services\Accounts\Turnstile;
+use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Mail;
@@ -229,7 +229,7 @@ it('says on the Sign-up page whether request links\' message pages ask for the a
     Livewire::test(SignUpSettings::class)->assertSee("and people sending through a request link's message page, pass the anti-bot check first.");
 
     app(SettingsRepository::class)->set(Turnstile::SETTING, false);
-    Livewire::test(SignUpSettings::class)->assertSee("so a script can sign up and send to request links at will.");
+    Livewire::test(SignUpSettings::class)->assertSee('so a script can sign up and send to request links at will.');
 });
 
 it('switches sign-up on the admin panel\'s Sign-up page (since v1.6 its one place), for staff only', function () {
