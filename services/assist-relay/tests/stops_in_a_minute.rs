@@ -12,7 +12,7 @@ use axum::http::Method;
 use hearing::*;
 use madad_sound::Side;
 use serde_json::{Value, json};
-use tokio::time::{Instant, sleep};
+use tokio::time::Instant;
 
 fn must_stop(calls: &[&str]) -> Says {
     Says::Answer(json!({"stop": calls, "without": []}))
@@ -26,9 +26,16 @@ async fn asking(relay: &Relay) -> Server {
     server
 }
 
+/// Goes on to the next question. The relay asks it only when it is done with the answer to the one before.
+async fn next_question(server: &Server) {
+    server.questions();
+    server.after(SECOND * 15).await;
+    server.is_asked(1).await;
+}
+
 fn over() -> [Value; 2] {
     let close = json!({"type": "close", "code": 4401, "reason": "ticket_refused"});
-    [paused("c-1", "stopped"), close]
+    [paused("c_1", "stopped"), close]
 }
 
 #[tokio::test]
@@ -38,41 +45,43 @@ async fn a_call_that_must_stop_is_over_within_20_seconds_and_the_call_beside_it_
     let claims = ticket("user-1", "ws-1", "c-1");
     let mut app = relay.live(&claims).await;
     let mut other = relay.live(&ticket("user-1", "ws-1", "c-2")).await;
-    server.after(SECOND * 15).await;
+    next_question(&server).await;
     app.sounds(Side::Them, 0, 4_000).await;
     app.finish("them-1", 1_000, 3_000).await;
-    assert_eq!(
-        app.stay(SECOND / 5).await,
-        Vec::<Value>::new(),
-        "nobody has to stop"
-    );
+    let said = app.has_read().await;
+    assert_eq!(said, Vec::<Value>::new(), "nobody has to stop");
     assert!(relay.held() > 0 && relay.engine.got().len() == 1);
 
     // The person is removed right after the server was asked.
     server.says(must_stop(&["c-1", "c-77"]));
     let since = Instant::now();
-    for _ in 0..3 {
-        app.finish("them-2", 1_000, 3_000).await;
+    for n in 2..=4 {
+        app.finish(&format!("them-{n}"), 1_000, 3_000).await;
+        assert_eq!(app.has_read().await, Vec::<Value>::new());
+        assert_eq!(relay.engine.got().len(), n);
         server.after(SECOND * 5).await;
     }
-    while relay.calls.len() == 2 {
-        assert!(since.elapsed() < SECOND * 20, "{:?}", since.elapsed());
-        sleep(SECOND / 100).await;
-    }
-    assert_eq!(app.stay(SECOND).await, over(), "one message, and no reason");
+    let said = app.until_close().await;
+    assert!(since.elapsed() < SECOND * 20, "{:?}", since.elapsed());
+    assert_eq!(said, over(), "one message, and no reason");
+    until("the call is over", || relay.calls.len() == 1).await;
     assert_eq!(relay.held(), 0, "its sound, and the clip that was heard");
     // The ticket still has minutes. It does not start the call again.
     for _ in 0..4 {
-        assert_eq!(other.stay(SECOND / 20).await, Vec::<Value>::new());
-        server.after(SECOND * 15).await;
+        assert_eq!(other.has_read().await, Vec::<Value>::new());
+        next_question(&server).await;
     }
-    let refused = relay.open(&claims).await.map(|_| ()).unwrap_err();
-    assert_eq!(refused, Refused::Stopped);
+    // Neither does one that the app fetched before and has not shown yet.
+    for n in [1, 2, 3] {
+        let ticket = number(n, claims.clone());
+        let refused = relay.open(&ticket).await.map(|_| ()).unwrap_err();
+        assert_eq!(refused, Refused::Stopped, "ticket {n}");
+    }
 
     let heard = relay.engine.got().len();
     other.sounds(Side::Them, 0, 4_000).await;
     other.finish("them-1", 1_000, 3_000).await;
-    assert_eq!(other.stay(SECOND / 5).await, Vec::<Value>::new());
+    assert_eq!(other.has_read().await, Vec::<Value>::new());
     assert_eq!(relay.engine.got().len(), heard + 1);
 }
 
@@ -86,8 +95,8 @@ async fn a_server_that_says_nothing_or_something_else_ends_no_call() {
     for (says, n) in [(Says::Nothing, 2), (Says::Fault, 3)] {
         server.says(says);
         for _ in 0..20 {
-            server.after(SECOND * 15).await;
-            assert_eq!(app.stay(SECOND / 50).await, Vec::<Value>::new());
+            next_question(&server).await;
+            assert_eq!(app.has_read().await, Vec::<Value>::new());
         }
         app.say(
             "ticket",
@@ -96,11 +105,6 @@ async fn a_server_that_says_nothing_or_something_else_ends_no_call() {
         .await;
         assert_eq!(app.next().await["type"], "ticket");
     }
-    assert!(
-        server.asked() >= 30,
-        "it goes on asking: {}",
-        server.asked()
-    );
 
     for form in [
         json!({}),
@@ -112,19 +116,19 @@ async fn a_server_that_says_nothing_or_something_else_ends_no_call() {
         json!({"stop": ["c-1"], "without": [{"call": "c-1", "right": "ear2", "why": "plan"}]}),
         json!({"stop": [1], "without": []}),
     ] {
-        server.questions();
         server.says(Says::Answer(form.clone()));
-        server.after(SECOND * 15).await;
-        server.is_asked(1).await;
-        assert_eq!(app.stay(SECOND / 50).await, Vec::<Value>::new(), "{form}");
+        for _ in 0..2 {
+            next_question(&server).await;
+        }
+        assert_eq!(app.has_read().await, Vec::<Value>::new(), "{form}");
     }
     app.sounds(Side::Them, 0, 4_000).await;
     app.finish("them-1", 1_000, 3_000).await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-1"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
 
     server.says(must_stop(&["c-1"]));
-    server.after(SECOND * 15).await;
-    assert_eq!(app.stay(SECOND).await, over());
+    next_question(&server).await;
+    assert_eq!(app.until_close().await, over());
 }
 
 #[tokio::test]
@@ -184,6 +188,9 @@ async fn all_calls_that_run_are_in_one_question_and_without_a_call_there_is_none
 
     relay.calls.shutdown();
     server.after(SECOND * 15).await;
+    until("no call runs", || relay.calls.is_empty()).await;
+    // A question that was on its way.
+    server.after(SECOND * 15).await;
     server.questions();
     server.after(SECOND * 60).await;
     assert_eq!(server.asked(), 0, "nothing runs any more");
@@ -196,15 +203,20 @@ async fn a_right_is_taken_from_the_call_the_server_names_and_an_unknown_one_cost
     let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
     server.says(Says::Answer(json!({"stop": [], "without": [
         {"call": "c-1", "right": "dance"}, {"call": "c-77", "right": "again"}, {"call": "c-1", "right": "ear2"}]})));
-    for _ in 0..3 {
-        server.after(SECOND * 15).await;
-    }
+    next_question(&server).await;
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "ear2").collect();
-    let told = json!({"type": "ticket", "call": "c-1", "rights": left, "sound": true});
-    assert_eq!(app.stay(SECOND / 5).await, [told], "said once");
+    let told = json!({"type": "ticket", "call": "c_1", "rights": left, "sound": true});
+    assert_eq!(app.next().await, told);
+    for _ in 0..2 {
+        next_question(&server).await;
+        assert_eq!(app.has_read().await, Vec::<Value>::new(), "said once");
+    }
+    let next = number(2, ticket("user-1", "ws-1", "c-1"));
+    app.say("ticket", json!({"token": signed(&next)})).await;
+    assert_eq!(app.next().await, told, "it was signed before");
     app.sounds(Side::Them, 0, 4_000).await;
     app.finish("them-1", 1_000, 3_000).await;
-    assert_eq!(app.stay(SECOND / 5).await, Vec::<Value>::new());
+    assert_eq!(app.has_read().await, Vec::<Value>::new());
     assert_eq!((relay.engine.got().len(), relay.calls.len()), (0, 1));
 }
 
@@ -217,28 +229,31 @@ async fn when_the_file_is_gone_nothing_made_from_it_comes_again_and_the_call_goe
     let mut app = relay.live(&claims).await;
     app.sounds(Side::Them, 0, 4_000).await;
     app.finish("them-1", 1_000, 3_000).await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-1"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-1"));
     drop(app);
     let without = json!({"stop": [], "without": [{"call": "c-1", "right": "file"}]});
     server.says(Says::Answer(without));
     let since = Instant::now();
     server.after(SECOND * 15).await;
-    assert!(since.elapsed() < SECOND * 20);
+    until("the file is gone", || !relay.calls.may_have_file(&claims)).await;
+    assert!(since.elapsed() < SECOND * 20, "{:?}", since.elapsed());
 
     let mut app = relay.live(&claims).await;
     app.job("second_ear", second_ear("them-1", 1_000, 3_000))
         .await;
-    assert_eq!(app.stay(SECOND / 5).await, Vec::<Value>::new());
+    assert_eq!(app.has_read().await, Vec::<Value>::new());
     assert_eq!(relay.engine.got().len(), 1, "and it is not heard again");
     app.finish("them-2", 1_500, 3_500).await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-2"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-2"));
     // The server says it again every time. The result of a line after it is not lost with that.
     drop(app);
-    server.after(SECOND * 15).await;
+    for _ in 0..2 {
+        next_question(&server).await;
+    }
     let mut app = relay.live(&claims).await;
     app.job("second_ear", second_ear("them-2", 1_500, 3_500))
         .await;
-    assert_eq!(app.next().await, heard_again("c-1", "them-2"));
+    assert_eq!(app.next().await, heard_again("c_1", "them-2"));
 }
 
 /// Without a call there is nothing to wait for, so the longest wait is one round and one answer.

@@ -7,7 +7,7 @@ use std::time::Duration;
 use assist_relay::config::{RelayConfig, Shared};
 use assist_relay::hearing::ears::SecondEars;
 use assist_relay::hearing::ticket::{CALL_AUDIENCE, CallClaims, CallSigner};
-use assist_relay::hearing::{Calls, Wire};
+use assist_relay::hearing::{Calls, Until, Wire};
 use assist_relay::time::unix_now;
 use futures_util::{SinkExt, StreamExt};
 use madad_engines::engine::Pending;
@@ -201,6 +201,8 @@ impl Relay {
 
 const EAR2: &[&str] = &["ear2"];
 const CALL: &str = "c-1";
+/// The name the app gives its record: another thing than the call of the ticket.
+const RECORD: &str = "c_1";
 
 struct App {
     keeper: Keeper,
@@ -243,7 +245,7 @@ impl App {
         };
         let state = serde_json::from_value(state).unwrap();
         let (keeper, out) = Keeper::new(
-            CALL,
+            RECORD,
             first,
             state,
             Settings {
@@ -295,7 +297,7 @@ impl App {
                     self.seen.push((after, message));
                 }
                 Out::Do(Job::SecondEar(job)) => {
-                    let mut message = json!({"type": "job", "call": CALL, "at_ms": self.at_ms(), "do": "second_ear", "data": job});
+                    let mut message = json!({"type": "job", "call": RECORD, "at_ms": self.at_ms(), "do": "second_ear", "data": job});
                     message["data"]["ear1"] = json!("soniox-rt-v6");
                     self.send(&message).await;
                 }
@@ -699,7 +701,7 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
         {"id": "p1", "kind": "person", "forms": ["فيصل", "Faisal"]},
         {"id": "c1", "kind": "company", "forms": ["Noor Trading"]},
     ]});
-    let message = json!({"type": "names", "call": CALL, "at_ms": 1, "data": names});
+    let message = json!({"type": "names", "call": RECORD, "at_ms": 1, "data": names});
     app.send(&message).await;
     app.line("Has Faisal seen it?", "en", "").await;
     app.pass(2_000).await;
@@ -716,7 +718,7 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
     app.line("Has Faisal seen it?", "en", "").await;
     app.pass(1_000).await;
     assert_eq!(relay.stage.asked().len(), 3);
-    relay.calls.take_right(CALL, 1, "file");
+    relay.calls.take_right(CALL, Until::now(1), "file");
     app.pass(8_000).await;
     assert_eq!(app.now_shown()["ears"], 1, "one ear, and no answer");
     relay
@@ -726,6 +728,20 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
     app.pass(2_000).await;
     assert_eq!(relay.stage.asked()[3].names, Vec::<String>::new());
     assert_eq!(app.now_shown()["ears"], 2);
+
+    // The app sends them again and then begins a new record: they were for the one before.
+    app.send(&message).await;
+    let say = |kind: &str, data: Value| json!({"type": kind, "call": "c_2", "at_ms": 0, "do": "second_ear", "data": data});
+    app.send(&say("call.state", json!({"state": "live", "checks": "on"})))
+        .await;
+    for n in 0..30 {
+        app.sound(Side::Them, n * 100).await;
+        sleep(Duration::from_millis(100)).await;
+    }
+    let line = json!({"line_id": "them-1", "side": "them", "start_ms": 500, "end_ms": 2_500, "lang": "en", "heard": "Has Faisal seen it?"});
+    app.send(&say("job", line)).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(relay.stage.asked()[4].names, Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]

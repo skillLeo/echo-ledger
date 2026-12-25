@@ -35,7 +35,7 @@ pub mod row;
 pub mod ticket;
 mod wire;
 
-pub use calls::{Calls, Refused};
+pub use calls::{Calls, Refused, Until};
 pub use must_stop::MUST_STOP_PATH;
 pub use wire::{Io, Wire};
 pub(crate) use wire::{is_upgrade, upgrade};
