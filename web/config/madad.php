@@ -157,6 +157,25 @@ return [
     'MM-13a' => [
     ],
 
+    // What a call may ask a model for (App\Services\Madad\AiSteps). Nothing is switched on here: that is Admin › AI in calls.
+    'MM-14b' => [
+        // The models of each kind, the second only when the first has no answer that can be used, and the numbers its row
+        // begins with: about three times what the made-up hour of `php artisan echoledger:call-costs` takes. A kind that
+        // is not here cannot be switched on.
+        'asks' => [
+            'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
+            'first_look' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1200, 'most_asks' => 1000, 'most_cents' => 15],
+            'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130],
+            'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 200],
+            'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
+            'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 20000, 'most_asks' => 3, 'most_cents' => 30],
+            'missed' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1500, 'most_asks' => 20, 'most_cents' => 5],
+            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 180000, 'most_asks' => 3, 'most_cents' => 65],
+            // One small question for each model whose cache is kept.
+            'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 30],
+        ],
+    ],
+
     // Teach Madad: add, check, try.
     'MM-15' => [
     ],
