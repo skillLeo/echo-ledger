@@ -1587,6 +1587,12 @@
       "ur": "آپ کی ہدایت",
       "note": "New text, not in the design"
     },
+    "proof.weekendDays": {
+      "en": "Public list of weekend days",
+      "ar": "قائمة عامة بأيام العطلة الأسبوعية",
+      "ur": "ہفتہ وار چھٹیوں کی عام فہرست",
+      "note": "New text, not in the design: before the name of the list, which stays as it is (Unicode CLDR)"
+    },
     "proof.you": {
       "en": "You wrote this",
       "ar": "كتبته أنت",

@@ -258,6 +258,12 @@ describe("where it is from", () => {
     expect(proofText({ ...call, at: "yesterday", start_ms: 3_725_000 }, "en")?.source).toBe("Call · minute 62:05");
   });
 
+  it("says what the list of weekend days is, and keeps the name of every other calendar", () => {
+    const from = (source: string, lang: WindowLang) => plain(proofText({ kind: "calendar", country: "SA", date: "2027-01-15", source }, lang)?.source);
+    expect(LANGS.map((lang) => from("Unicode CLDR, days of the weekend", lang))).toEqual(["Public list of weekend days · Unicode CLDR", "قائمة عامة بأيام العطلة الأسبوعية · Unicode CLDR", "ہفتہ وار چھٹیوں کی عام فہرست · Unicode CLDR"]);
+    expect(from("Public holidays 2027", "en")).toBe("Public holidays 2027");
+  });
+
   it("names the site and the title of a web page, and nothing else of its address", () => {
     const web = (url: string, title = "VAT guide, Article 33") => {
       const { quote, source } = proofText({ kind: "web", url, title, quote: "q", checked_at: "2026-12-25T11:09:41+03:00" }, "en") ?? {};

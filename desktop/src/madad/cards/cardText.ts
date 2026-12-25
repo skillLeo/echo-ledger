@@ -218,7 +218,9 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
       return { icon: "lock", quote: { text: quoted(proof.text), lang: "" }, source: word("proof.rule", lang) };
     case "calendar": {
       const about = [proof.names?.[lang], dayText(proof.date, lang)].filter(Boolean).join(" · ");
-      return { icon: "calendar", quote: about ? { text: about, lang, own: true } : undefined, source: own(proof.source) };
+      // The list of the weekend days has a name that says nothing to most people: what it is stands before it.
+      const source = /^Unicode CLDR\b/.test(proof.source) ? `${word("proof.weekendDays", lang)} · ${own("Unicode CLDR")}` : own(proof.source);
+      return { icon: "calendar", quote: about ? { text: about, lang, own: true } : undefined, source };
     }
     case "web": {
       // As the design writes an answer from a website: whose site it is, then the page's title and when it was looked at.
