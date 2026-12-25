@@ -128,7 +128,11 @@
   "event": {
     "ramadan": {"plain": {"en": "Ramadan", "ar": "رمضان", "ur": "رمضان"}, "after": {"en": "after Ramadan", "ar": "بعد رمضان", "ur": "رمضان کے بعد"}, "before": {"en": "before Ramadan", "ar": "قبل رمضان", "ur": "رمضان سے پہلے"}},
     "eid": {"plain": {"en": "Eid", "ar": "العيد", "ur": "عید"}, "after": {"en": "after Eid", "ar": "بعد العيد", "ur": "عید کے بعد"}, "before": {"en": "before Eid", "ar": "قبل العيد", "ur": "عید سے پہلے"}},
-    "national day": {"plain": {"en": "National Day", "ar": "اليوم الوطني", "ur": "قومی دن"}, "after": {"en": "after National Day", "ar": "بعد اليوم الوطني", "ur": "قومی دن کے بعد"}, "before": {"en": "before National Day", "ar": "قبل اليوم الوطني", "ur": "قومی دن سے پہلے"}}
+    "national day": {"plain": {"en": "National Day", "ar": "اليوم الوطني", "ur": "قومی دن"}, "after": {"en": "after National Day", "ar": "بعد اليوم الوطني", "ur": "قومی دن کے بعد"}, "before": {"en": "before National Day", "ar": "قبل اليوم الوطني", "ur": "قومی دن سے پہلے"}},
+    "q1": {"plain": {"en": "Q1", "ar": "الربع الأول", "ur": "پہلی سہ ماہی"}, "after": {"en": "after Q1", "ar": "بعد الربع الأول", "ur": "پہلی سہ ماہی کے بعد"}, "before": {"en": "before Q1", "ar": "قبل الربع الأول", "ur": "پہلی سہ ماہی سے پہلے"}},
+    "q2": {"plain": {"en": "Q2", "ar": "الربع الثاني", "ur": "دوسری سہ ماہی"}, "after": {"en": "after Q2", "ar": "بعد الربع الثاني", "ur": "دوسری سہ ماہی کے بعد"}, "before": {"en": "before Q2", "ar": "قبل الربع الثاني", "ur": "دوسری سہ ماہی سے پہلے"}},
+    "q3": {"plain": {"en": "Q3", "ar": "الربع الثالث", "ur": "تیسری سہ ماہی"}, "after": {"en": "after Q3", "ar": "بعد الربع الثالث", "ur": "تیسری سہ ماہی کے بعد"}, "before": {"en": "before Q3", "ar": "قبل الربع الثالث", "ur": "تیسری سہ ماہی سے پہلے"}},
+    "q4": {"plain": {"en": "Q4", "ar": "الربع الرابع", "ur": "چوتھی سہ ماہی"}, "after": {"en": "after Q4", "ar": "بعد الربع الرابع", "ur": "چوتھی سہ ماہی کے بعد"}, "before": {"en": "before Q4", "ar": "قبل الربع الرابع", "ur": "چوتھی سہ ماہی سے پہلے"}}
   },
   "not": {
     "not": {"en": "not", "ar": "لا", "ur": "نہیں"}
@@ -200,6 +204,9 @@
     {"value": {"kind": "prayer", "value": "asr"}, "en": "Asr", "ar": "العصر", "ur": "عصر"},
     {"value": {"kind": "event", "value": "eid", "unit": "after"}, "en": "after Eid", "ar": "بعد العيد", "ur": "عید کے بعد"},
     {"value": {"kind": "event", "value": "national day", "unit": "before"}, "en": "before National Day", "ar": "قبل اليوم الوطني", "ur": "قومی دن سے پہلے"},
+    {"value": {"kind": "event", "value": "q3"}, "en": "Q3", "ar": "الربع الثالث", "ur": "تیسری سہ ماہی"},
+    {"value": {"kind": "event", "value": "q1", "unit": "after"}, "en": "after Q1", "ar": "بعد الربع الأول", "ur": "پہلی سہ ماہی کے بعد"},
+    {"value": {"kind": "event", "value": "q4", "unit": "before"}, "en": "before Q4", "ar": "قبل الربع الرابع", "ur": "چوتھی سہ ماہی سے پہلے"},
     {"value": {"kind": "code", "value": "A-0042"}, "en": "A-0042", "ar": "A-0042", "ur": "A-0042"},
     {"value": {"kind": "name", "value": "Khalid"}, "en": "Khalid", "ar": "Khalid", "ur": "Khalid"},
     {"value": {"kind": "not", "value": "not"}, "en": "not", "ar": "لا", "ur": "نہیں"},
