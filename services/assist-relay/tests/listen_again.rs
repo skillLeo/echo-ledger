@@ -15,8 +15,13 @@ use stage::{AGAIN, App, CALL, EAR2, RECORD, Relay, Says, fails, relay, relay_wit
 const FOUR: &str = "We can deliver 4000 pieces in March.";
 /// Neither of them sounds like another number, so one vote more is enough.
 const EIGHT: &str = "We can deliver 8000 pieces in March.";
+/// A number that is put in place of another one has its comma.
+const NOW_EIGHT: &str = "We can deliver 8,000 pieces in March.";
+/// As long as a question is open, both readings stand in the line.
+const FOUR_OR_EIGHT: &str = "We can deliver 4,000 or 8,000? pieces in March.";
 const FIFTEEN: &str = "I can pay fifteen percent first.";
 const FIFTY: &str = "I can pay fifty percent first.";
+const FIFTEEN_OR_FIFTY: &str = "I can pay 15% or 50%? first.";
 
 /// The states of the line's first fact, without their times.
 fn names(app: &App) -> Vec<String> {
@@ -91,7 +96,7 @@ async fn when_ear_1_was_wrong_its_word_changes_once() {
     app.line(FOUR, "en", "").await;
     app.pass(10_000).await;
     assert_eq!(names(&app).last().unwrap(), "clear");
-    assert_eq!((shown(&app).as_str(), changes(&app)), (EIGHT, 1));
+    assert_eq!((shown(&app).as_str(), changes(&app)), (NOW_EIGHT, 1));
     assert_eq!(app.now_shown()["facts"][0]["value"], 8_000);
     assert_eq!(
         app.now_shown()["heard"]["text"],
@@ -135,16 +140,16 @@ async fn when_nobody_agrees_or_answers_both_readings_are_there_within_six_second
             .take(2)
             .collect();
         assert_eq!(values, [&json!(4000), &json!(8_000)], "{what}");
-        assert_eq!(shown(&app), FOUR, "{what}: nothing is changed by a guess");
+        assert_eq!(shown(&app), FOUR_OR_EIGHT, "{what}: nobody guesses");
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn two_readings_that_sound_alike_need_a_lead_of_two() {
     // 15 against 50: ear 2 hears 50 again and another one hears 15. That is two against one, and not enough.
-    for (judge, wanted) in [
-        (Says::CannotTell, "ask"),
-        (Says::Reading("fifteen"), "clear"),
+    for (judge, wanted, text) in [
+        (Says::CannotTell, "ask", FIFTEEN_OR_FIFTY),
+        (Says::Reading("fifteen"), "clear", FIFTEEN),
     ] {
         let relay = relay();
         relay
@@ -157,7 +162,7 @@ async fn two_readings_that_sound_alike_need_a_lead_of_two() {
         app.pass(10_000).await;
         assert_eq!(names(&app), ["held", "checking", wanted]);
         assert_eq!(relay.stage.judged().len(), 1);
-        assert_eq!(shown(&app), FIFTEEN);
+        assert_eq!(shown(&app), text);
     }
 }
 
@@ -240,6 +245,7 @@ async fn arabic_and_urdu_go_the_same_way() {
 /// Every sort of fact is found again in what the engines write, whoever was right. `word`: what only the second text has.
 #[tokio::test(start_paused = true)]
 async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
+    let mut wrong = Vec::new();
     for (kind, one, two, word) in [
         (
             "percent",
@@ -296,43 +302,45 @@ async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
                 .iter()
                 .filter(|fact| fact["state"] != "clear" && fact["state"] != "not_checked")
                 .collect();
-            assert!(open.is_empty(), "{kind}, right: {right}: {open:?}");
-            assert_eq!(shown(&app), right, "{kind}");
-            assert_eq!(changes(&app), usize::from(right != one), "{kind}: {right}");
+            let text = right.replace("eighty percent", "80%");
+            if !open.is_empty() || shown(&app) != text || changes(&app) != usize::from(right != one)
+            {
+                wrong.push(format!(
+                    "{kind}, right: {right}: {} after {} changes, open: {open:?}",
+                    shown(&app),
+                    changes(&app)
+                ));
+            }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 // ---- Our user ----
 
 #[tokio::test(start_paused = true)]
 async fn our_user_can_have_it_heard_again() {
+    // Nobody could hear the line a second time, so its number was never checked.
     let relay = relay();
-    for engine in ["mai-2.5", "gpt-transcribe"] {
-        relay.stage.does(engine, fails(200, EngineError::Network));
-    }
-    relay.stage.does_first(
-        "mai-2.5",
-        &[says(600, EIGHT), fails(200, EngineError::Network)],
-    );
     let mut app = App::new(&relay, AGAIN).await;
     app.line(FOUR, "en", "").await;
     app.pass(8_000).await;
-    assert_eq!(names(&app).last().unwrap(), "ask");
+    assert_eq!(names(&app).last().unwrap(), "not_checked");
+    assert_eq!(app.jobs, Vec::<&str>::new());
     relay.stage.who();
 
     relay.stage.does("mai-2.5", says(700, EIGHT));
     relay.stage.does("gpt-transcribe", says(700, EIGHT));
-    let line = app.now_shown()["id"].clone();
-    app.command(
-        "line.listen_again",
-        json!({"line_id": line, "at": [15, 19]}),
-    )
-    .await;
+    let (line, at) = (
+        app.now_shown()["id"].clone(),
+        app.now_shown()["facts"][0]["in_shown"].clone(),
+    );
+    app.command("line.listen_again", json!({"line_id": line, "at": at}))
+        .await;
     app.pass(5_000).await;
     assert_eq!(app.jobs, ["listen_again"]);
     assert_eq!(names(&app).last().unwrap(), "clear", "{:?}", app.states());
-    assert_eq!(shown(&app), EIGHT);
+    assert_eq!(shown(&app), NOW_EIGHT);
     assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
 }
 
@@ -493,7 +501,7 @@ async fn a_judge_that_obeys_a_spoken_order_makes_nothing_clear() {
         app.pass(10_000).await;
         assert_eq!(names(&app).last().unwrap(), "ask", "{says_:?}");
         assert!(!relay.stage.judged().is_empty(), "{says_:?}");
-        assert_eq!(shown(&app), FIFTEEN, "{says_:?}");
+        assert_eq!(shown(&app), FIFTEEN_OR_FIFTY, "{says_:?}");
     }
 }
 
