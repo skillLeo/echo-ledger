@@ -75,7 +75,7 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
         TXT;
 
     /**
-     * Since GT-15 (Madad), added to SYSTEM only when the Arabic view is wanted, so every other request stays as it was:
+     * Since Madad, added to SYSTEM only when the Arabic view is wanted, so every other request stays as it was:
      * the fourth field and how to write it.
      */
     private const ARABIC = <<<'TXT'
@@ -295,7 +295,7 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
     }
 
     /**
-     * The instructions for [$views]: since GT-15 with the Arabic view's only when it is wanted.
+     * The instructions for [$views]: since Madad with the Arabic view's only when it is wanted.
      *
      * @param  list<string>  $views
      */
@@ -305,7 +305,7 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
     }
 
     /**
-     * The answer's shape: one entry per line with every view (strict), since GT-15 with `arabic` only when it is wanted.
+     * The answer's shape: one entry per line with every view (strict), since Madad with `arabic` only when it is wanted.
      *
      * @param  list<string>  $views
      * @return array<string, mixed>

@@ -2,7 +2,7 @@
 // files, the sender's name and email; then Review and send, the parts uploading one by one with their progress, and
 // "Sent." with Send more. A send that stopped (a dropped connection, a busy server) goes on from where it was.
 import { messageEditor } from './editor.js';
-import { fill as fillIn, shownName } from './message-core.js';
+import { fill as fillIn, shownName, stoppedWords } from './message-core.js';
 import { attachments } from './files.js';
 import { SendError, sendKey, sender } from './send.js';
 import { voiceNotes } from './voice.js';
@@ -203,18 +203,7 @@ if (root) {
     function failed(error) {
         if (error.code === 'already_sent') return sent({ files: parts.length });
         const back = ['message_too_long', 'validation_failed', 'empty_submission'].includes(error.code);
-        const text = {
-            offline: w.offline,
-            storage_full: w.storageFull,
-            rate_limited: w.rateLimited,
-            message_too_long: fill(w.tooLong, { limit: Number(error.json.limit ?? config.messageMaxChars ?? 20000).toLocaleString('en-US') }),
-            voice_note_too_long: fill(w.voiceTooLong, { minutes: error.json.limit_minutes ?? Math.round((config.voiceMaxSeconds ?? 1800) / 60) }),
-            turnstile_failed: w.humanCheck,
-            voice_unreadable: w.voiceUnreadable,
-            send_token_invalid: w.reopen,
-            not_found: w.gone,
-            empty_submission: w.nothing,
-        }[error.code] ?? (error.status >= 500 ? w.serverTrouble : error.status === 0 ? w.offline : serverWords(error));
+        const text = stoppedWords(error, words, config, document.dir === 'rtl');
         if (error.code === 'turnstile_failed') {
             turnstileToken = null;
             window.turnstile?.reset();
@@ -237,11 +226,6 @@ if (root) {
         steps.sending.querySelector('.rq-step-title').textContent = w.stoppedTitle;
         parts.filter((part) => part.row && !part.uploadId).slice(0, 1).forEach((part) => { part.row.querySelector('.rq-progress-state').textContent = w.stopped; });
         $('.rq-sending-actions').hidden = error.code === 'not_found' || error.code === 'send_token_invalid';
-    }
-
-    // The server's own words for a refusal the page has none for: they are English, so other languages get a plain line.
-    function serverWords(error) {
-        return error.json.message && document.documentElement.lang === 'en' ? error.json.message : w.failed;
     }
 
     function sent(data) {

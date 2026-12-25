@@ -16,6 +16,7 @@ use App\Models\Transcript;
 use App\Services\ChunkedUploadService;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptExporter;
+use App\Services\Views\CheckMarks;
 use App\Services\Views\TranscriptViews;
 use App\Stt\LanguageChoice;
 use App\Support\PrintButton;
@@ -30,14 +31,16 @@ use ZipArchive;
  * at its time as "[Screen 7 at 14:32]" and its description. `html` is one self-contained page to print (pictures as
  * data URIs, Urdu in Noto Nastaliq, a title page); `zip` is transcript.md with Markdown images, the images/ folder and,
  * when asked, the audio. Both are written to a private temp file the caller sends and deletes; the audio is never
- * held in memory.
+ * held in memory. A translated line with a number to check says so behind it (CheckMarks), in all three.
+ *
+ * @phpstan-import-type Check from CheckMarks
  */
 final class MeetingPack
 {
     /** `text` (since v1.8 P4.4): Copy for AI, the transcript with the screens' markers and a line explaining them. */
     public const FORMATS = ['html', 'zip', 'text'];
 
-    /** Since GT-15 `arabic` too (an English or Urdu call's Arabic view, where it was made). */
+    /** Since Madad `arabic` too (an English or Urdu call's Arabic view, where it was made). */
     public const VIEWS = ['roman', 'english', 'urdu', 'arabic', 'original'];
 
     /**
@@ -51,6 +54,13 @@ final class MeetingPack
     private const CHARS_PER_LINE = 90;
 
     private const PAGES_PER_SCREEN = 0.5;
+
+    /** The fonts a pack carries inside itself, by name: Arabic, and Urdu. */
+    private const NASKH = 'Noto Naskh Arabic';
+
+    private const NASTALIQ = 'Noto Nastaliq Urdu';
+
+    private const FONT_FILES = [self::NASKH => 'fonts/noto-naskh-arabic-arabic.woff2', self::NASTALIQ => 'fonts/noto-nastaliq-urdu-arabic.woff2'];
 
     /** Up to this many bytes of pictures the page embeds them as they were sent; past it, every screen as its thumbnail. */
     public const FULL_PICTURES_BYTES = 20 * 1024 * 1024;
@@ -148,7 +158,7 @@ final class MeetingPack
     /**
      * The lines and the screens in time order: each screen comes before the first line that starts after its moment.
      *
-     * @param  list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string}>  $lines
+     * @param  list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string, check?: list<Check>}>  $lines
      * @param  Collection<int, Screen>  $screens  in time order
      * @return list<array{0: 'line', 1: array<string, mixed>}|array{0: 'screen', 1: Screen, 2: int}>
      */
@@ -198,7 +208,7 @@ final class MeetingPack
         foreach ($timeline as $item) {
             $size = $item[0] === 'screen'
                 ? self::PAGES_PER_SCREEN
-                : (ceil(max(1, mb_strlen((string) $item[1]['text']) + mb_strlen((string) $item[1]['speaker']) + 8) / self::CHARS_PER_LINE) + 0.4) / self::LINES_PER_PAGE;
+                : (ceil(max(1, mb_strlen(CheckMarks::line($item[1], isolated: false)) + mb_strlen((string) $item[1]['speaker']) + 8) / self::CHARS_PER_LINE) + 0.4) / self::LINES_PER_PAGE;
             if ($current !== [] && $pages + $size > self::PAGES_PER_PART) {
                 $parts[] = $current;
                 $current = [];
@@ -212,9 +222,18 @@ final class MeetingPack
         return $parts;
     }
 
+    /** One of FONT_FILES inside the page, for the Arabic script only; '' where the file is missing. */
+    private static function fontFace(string $font): string
+    {
+        $file = public_path(self::FONT_FILES[$font]);
+
+        return is_file($file) ? '@font-face{font-family:"'.$font.'";src:url(data:font/woff2;base64,'.base64_encode((string) file_get_contents($file)).') format("woff2");'
+            .'font-weight:400 700;font-display:block;unicode-range:'.self::ARABIC_SCRIPT_RANGE.'}' : '';
+    }
+
     /**
      * @param  string|null  $view  the Show as view the lines are in, null for the original words
-     * @param  list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string}>  $lines
+     * @param  list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string, check?: list<Check>}>  $lines
      * @param  Collection<int, Screen>  $screens
      * @param  list<array{0: 'line', 1: array<string, mixed>}|array{0: 'screen', 1: Screen, 2: int}>  $items  this part's
      */
@@ -226,16 +245,22 @@ final class MeetingPack
             throw new RuntimeException('Could not write the meeting pack.');
         }
         try {
-            $rtl = array_filter($lines, fn (array $l): bool => TranscriptExporter::isRtl($l['text'])) !== [];
-            // An Arabic call shown as itself, and since GT-15 the Arabic view, are set in Naskh as on the console; Urdu (an
-            // Arabic call's Urdu view too, and any other Arabic-script line) in Nastaliq.
+            // A line of the Arabic view reads right to left also where English names take up more of it.
+            $isRtl = fn (string $text): bool => TranscriptExporter::isRtl($text) || ($view === 'arabic' && TranscriptExporter::isArabicViewLine($text));
+            $rtl = array_filter($lines, fn (array $l): bool => $isRtl($l['text'])) !== [];
+            // An Arabic call shown as itself and the Arabic view of another call are set in Naskh as on the console; Urdu
+            // (an Arabic call's Urdu view too, and any other Arabic-script line) in Nastaliq.
             $arabic = $view === 'arabic' || ($view === null && LanguageChoice::normalize($transcript->language) === 'ar');
-            $font = $arabic ? 'Noto Naskh Arabic' : 'Noto Nastaliq Urdu';
-            $face = '';
-            $file = public_path($arabic ? 'fonts/noto-naskh-arabic-arabic.woff2' : 'fonts/noto-nastaliq-urdu-arabic.woff2');
-            if ($rtl && is_file($file)) {
-                $face = '@font-face{font-family:"'.$font.'";src:url(data:font/woff2;base64,'.base64_encode((string) file_get_contents($file)).') format("woff2");'
-                    .'font-weight:400 700;font-display:block;unicode-range:'.self::ARABIC_SCRIPT_RANGE.'}';
+            $font = $arabic ? self::NASKH : self::NASTALIQ;
+            $face = $rtl ? self::fontFace($font) : '';
+            // "Check amount" (since Madad): the original's words beside a translated line, in the original's own letters.
+            $language = LanguageChoice::normalize($transcript->language);
+            $marked = array_column($lines, 'check') !== [];
+            $checkCss = $marked ? CheckMarks::css(TranscriptExporter::CHECK_COLOUR) : '';
+            if ($marked && CheckMarks::heardRtl($lines)) {
+                $heardFont = $language === 'ar' ? self::NASKH : self::NASTALIQ;
+                $face .= $rtl && $heardFont === $font ? '' : self::fontFace($heardFont);
+                $checkCss .= '.el-check-mark bdi{font-family:"'.$heardFont.'",serif}';
             }
             $title = $session->outsideTitle();
             fwrite($out, '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -252,7 +277,7 @@ final class MeetingPack
                 .'figure.screen{margin:18px 0 22px;break-inside:avoid;page-break-inside:avoid}'
                 .'figure.screen img{display:block;max-width:100%;height:auto;border:1px solid #ddd;border-radius:8px}'
                 .'figcaption{font-size:13px;color:#444;margin:0 0 8px}.label{font-weight:600;color:#111}'
-                .'@page{margin:16mm}@media print{body{margin:0;max-width:none}.noprint{display:none}.cover{min-height:calc(100vh - 32mm)}}'
+                .'@page{margin:16mm}@media print{body{margin:0;max-width:none}.noprint{display:none}.cover{min-height:calc(100vh - 32mm)}}'.$checkCss
                 .'</style></head><body>'.($printBar ? self::printBar($session, $view, $part, $parts) : ''));
 
             $facts = $this->facts($session, $lines, $screens->count());
@@ -266,9 +291,9 @@ final class MeetingPack
             foreach ($items as $item) {
                 if ($item[0] === 'line') {
                     $l = $item[1];
-                    fwrite($out, '<p class="line" dir="'.(TranscriptExporter::isRtl($l['text']) ? 'rtl' : 'auto').'">'
+                    fwrite($out, '<p class="line" dir="'.($isRtl($l['text']) ? 'rtl' : 'auto').'">'
                         .'<span class="at">'.$e(TranscriptExporter::clock($l['start_ms'])).'</span>'
-                        .'<span class="who spk-'.($l['channel'] === 2 ? 2 : 1).'">'.$e($l['speaker']).'</span><span class="text">'.$e($l['text']).'</span></p>'."\n");
+                        .'<span class="who spk-'.($l['channel'] === 2 ? 2 : 1).'">'.$e($l['speaker']).'</span><span class="text">'.CheckMarks::html($l, $language).'</span></p>'."\n");
 
                     continue;
                 }
@@ -290,7 +315,7 @@ final class MeetingPack
     }
 
     /**
-     * @param  list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string}>  $lines
+     * @param  list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string, check?: list<Check>}>  $lines
      * @param  Collection<int, Screen>  $screens
      */
     private function writeZip(string $path, CaptureSession $session, array $lines, Collection $screens, bool $withAudio): void
@@ -314,7 +339,7 @@ final class MeetingPack
             foreach (self::timeline($lines, $screens) as $item) {
                 if ($item[0] === 'line') {
                     $l = $item[1];
-                    $md .= '**'.TranscriptExporter::mdEscape($l['speaker']).'** `'.TranscriptExporter::clock($l['start_ms']).'`: '.TranscriptExporter::mdEscape($l['text'])."\n\n";
+                    $md .= '**'.TranscriptExporter::mdEscape($l['speaker']).'** `'.TranscriptExporter::clock($l['start_ms']).'`: '.TranscriptExporter::mdEscape(CheckMarks::line($l))."\n\n";
 
                     continue;
                 }
@@ -378,7 +403,7 @@ final class MeetingPack
      * screens.md (since v1.8 P4.4): one row a screen, its number, time, file, description and what was said around it.
      *
      * @param  Collection<int, Screen>  $screens
-     * @param  list<array{speaker: string, start_ms: int, end_ms: int, text: string}>  $lines
+     * @param  list<array{speaker: string, start_ms: int, end_ms: int, text: string, check?: list<Check>}>  $lines
      */
     private function screensTable(CaptureSession $session, Collection $screens, array $lines): string
     {
@@ -398,7 +423,7 @@ final class MeetingPack
      * Copy for AI (since v1.8 P4.4): a line saying what the markers mean, the facts, then the transcript with each
      * screen as "[Screen 7 at 14:32 — Orders page]" at its moment, as plain text.
      *
-     * @param  list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string}>  $lines
+     * @param  list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string, check?: list<Check>}>  $lines
      * @param  Collection<int, Screen>  $screens
      */
     private function writeText(string $path, CaptureSession $session, array $lines, Collection $screens): void
@@ -418,7 +443,7 @@ final class MeetingPack
         $out[] = '';
         foreach (self::timeline($lines, $screens) as $item) {
             $out[] = $item[0] === 'line'
-                ? '['.TranscriptExporter::clock($item[1]['start_ms']).'] '.($item[1]['speaker'] !== '' ? $item[1]['speaker'].': ' : '').$item[1]['text']
+                ? '['.TranscriptExporter::clock($item[1]['start_ms']).'] '.($item[1]['speaker'] !== '' ? $item[1]['speaker'].': ' : '').CheckMarks::line($item[1], isolated: false)
                 : '['.self::label($item[2], $item[1]->at_ms, $item[1]->description).']';
         }
         if (file_put_contents($path, implode("\n", $out)."\n") === false) {

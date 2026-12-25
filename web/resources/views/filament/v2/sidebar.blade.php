@@ -136,7 +136,7 @@
                                     <summary class="v2-sb-fold-toggle" aria-label="{{ __('Show or hide the projects') }}" title="{{ __('Show or hide the projects') }}">
                                         <x-el.v2.icon name="chevron-down" />
                                     </summary>
-                                    <ul class="v2-sb-sub" aria-label="{{ __('Projects') }}">
+                                    <ul class="v2-sb-sub" aria-label="{{ \App\Support\PlaceNames::t('name') }}">
                                         @foreach ($projects as $project)
                                             <li @if ($canDrop) data-el-drop="project:{{ $project['id'] }}" @endif>
                                                 <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])
@@ -151,7 +151,7 @@
                                     </ul>
                                 </details>
                             @elseif ($item['key'] === 'projects' && $item['url'] !== null && $projects !== [])
-                                <ul class="v2-sb-sub" aria-label="{{ __('Projects') }}">
+                                <ul class="v2-sb-sub" aria-label="{{ \App\Support\PlaceNames::t('name') }}">
                                     @foreach ($projects as $project)
                                         <li @if ($canDrop) data-el-drop="project:{{ $project['id'] }}" @endif>
                                             <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])

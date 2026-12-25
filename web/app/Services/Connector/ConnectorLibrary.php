@@ -29,6 +29,7 @@ use App\Services\SettingsRepository;
 use App\Services\Sharing\Teammates;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptExporter;
+use App\Services\Views\CheckMarks;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Database\Eloquent\Builder;
@@ -182,7 +183,7 @@ final class ConnectorLibrary
         foreach (MeetingPack::timeline($lines, $screens) as $item) {
             if ($item[0] === 'line') {
                 $line = $item[1];
-                $body[] = '['.TranscriptExporter::clock((int) $line['start_ms']).'] '.($line['speaker'] !== '' ? $line['speaker'].': ' : '').$line['text'];
+                $body[] = '['.TranscriptExporter::clock((int) $line['start_ms']).'] '.($line['speaker'] !== '' ? $line['speaker'].': ' : '').CheckMarks::line($line, isolated: false);
             } else {
                 $body[] = self::screenLine($item[1], $item[2]);
             }

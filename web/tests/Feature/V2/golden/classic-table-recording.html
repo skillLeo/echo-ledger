@@ -1870,7 +1870,7 @@
         x-on:el-seek.window="seekTo($event.detail.ms)"
         x-on:el-copy-for-ai.window="copy(false, true)"
         x-data="{
-            d: JSON.parse('{\u0022audio_url\u0022:null,\u0022segments\u0022:[{\u0022speaker\u0022:\u0022Me\u0022,\u0022channel\u0022:1,\u0022start_ms\u0022:0,\u0022end_ms\u0022:900,\u0022text\u0022:\u0022Assalam o alaikum Bilal sahib, the proforma is ready. Forty percent advance this time.\u0022,\u0022words\u0022:[],\u0022uncertain\u0022:false,\u0022check\u0022:null}],\u0022speaker_names\u0022:[],\u0022kind\u0022:\u0022final\u0022,\u0022status\u0022:\u0022completed\u0022,\u0022status_label\u0022:null,\u0022editable\u0022:true,\u0022edited\u0022:false,\u0022language\u0022:\u0022English\u0022,\u0022language_code\u0022:\u0022en\u0022,\u0022unsure\u0022:{\u0022style\u0022:\u0022brackets\u0022,\u0022threshold\u0022:0.5,\u0022note\u0022:true,\u0022note_text\u0022:\u0022Note: [?word] = the transcription is unsure about this word; [unclear] = inaudible audio.\u0022},\u0022markers\u0022:[],\u0022pauses\u0022:[],\u0022views\u0022:{\u0022status\u0022:\u0022none\u0022,\u0022available\u0022:[\u0022urdu\u0022],\u0022roman\u0022:null,\u0022english\u0022:null,\u0022urdu\u0022:null,\u0022default\u0022:\u0022original\u0022,\u0022made_at\u0022:null,\u0022error\u0022:null,\u0022progress\u0022:{},\u0022kept\u0022:{}},\u0022views_locked\u0022:false,\u0022duration_ms\u0022:1104000,\u0022audio_bytes\u0022:null,\u0022suggestions\u0022:[],\u0022client\u0022:\u0022Qureshi Textiles\u0022,\u0022screens\u0022:[],\u0022tells_view\u0022:true}'), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, skipSilence: false, follow: true,
+            d: JSON.parse('{\u0022audio_url\u0022:null,\u0022segments\u0022:[{\u0022speaker\u0022:\u0022Me\u0022,\u0022channel\u0022:1,\u0022start_ms\u0022:0,\u0022end_ms\u0022:900,\u0022text\u0022:\u0022Assalam o alaikum Bilal sahib, the proforma is ready. Forty percent advance this time.\u0022,\u0022words\u0022:[],\u0022uncertain\u0022:false,\u0022check\u0022:null}],\u0022speaker_names\u0022:[],\u0022kind\u0022:\u0022final\u0022,\u0022status\u0022:\u0022completed\u0022,\u0022status_label\u0022:null,\u0022editable\u0022:true,\u0022edited\u0022:false,\u0022language\u0022:\u0022English\u0022,\u0022language_code\u0022:\u0022en\u0022,\u0022unsure\u0022:{\u0022style\u0022:\u0022brackets\u0022,\u0022threshold\u0022:0.5,\u0022note\u0022:true,\u0022note_text\u0022:\u0022Note: [?word] = the transcription is unsure about this word; [unclear] = inaudible audio.\u0022},\u0022markers\u0022:[],\u0022pauses\u0022:[],\u0022views\u0022:{\u0022status\u0022:\u0022none\u0022,\u0022available\u0022:[\u0022urdu\u0022],\u0022roman\u0022:null,\u0022english\u0022:null,\u0022urdu\u0022:null,\u0022arabic\u0022:null,\u0022default\u0022:\u0022original\u0022,\u0022made_at\u0022:null,\u0022error\u0022:null,\u0022progress\u0022:{},\u0022kept\u0022:{}},\u0022views_locked\u0022:false,\u0022duration_ms\u0022:1104000,\u0022audio_bytes\u0022:null,\u0022suggestions\u0022:[],\u0022client\u0022:\u0022Qureshi Textiles\u0022,\u0022screens\u0022:[],\u0022tells_view\u0022:true}'), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, skipSilence: false, follow: true,
             editing: false, saving: null, error: null, copied: null, view: 'original', find: '', hitAt: 0, peaks: null,
             learn: [], deciding: null, panel: 'transcript', shot: null, picked: false,
             init() {
@@ -2139,8 +2139,9 @@
             /* Urdu in Nastaliq, Arabic in Naskh (Noto, OFL: public/fonts); only Arabic-script letters use them. */
             @font-face { font-family: "Noto Nastaliq Urdu"; src: url("https://echoledger.test/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
             @font-face { font-family: "Noto Naskh Arabic"; src: url("https://echoledger.test/fonts/noto-naskh-arabic-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "Noto Nastaliq Urdu", inherit; font-size: 19px; line-height: 38px; }
-            .el-player .el-list[lang="ar"] .el-line, .el-player .el-list[lang="ar"] .el-edit { font-family: "Noto Naskh Arabic", inherit; font-size: 18px; line-height: 30px; }
+            /* `inherit` cannot stand in a font list (the whole font-family was dropped): the console's own faces follow. */
+            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "Noto Nastaliq Urdu", ui-sans-serif, system-ui, sans-serif; font-size: 19px; line-height: 38px; }
+            .el-player .el-list[lang="ar"] .el-line, .el-player .el-list[lang="ar"] .el-edit { font-family: "Noto Naskh Arabic", ui-sans-serif, system-ui, sans-serif; font-size: 18px; line-height: 30px; }
             /* Light theme first; .dark (set by Filament on <html>) swaps the palette. The values are the phone's tokens
                (resources/css/filament/admin/theme.css), the accent the brand's teal since launch (2.3), me in it and the
                other side in the text colour as in the new console; text colours meet WCAG AA (4.5:1), also on the
@@ -2220,7 +2221,8 @@
             .el-player .el-views { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--el-btn-bg); }
             .el-player .el-views button { min-height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--el-muted); }
             .el-player .el-views button[aria-pressed=true] { background: var(--el-bg); color: var(--el-text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-            .el-player .el-views button:lang(ur) { font-family: "Noto Nastaliq Urdu", inherit; font-size: 14px; }
+            .el-player .el-views button:lang(ur) { font-family: "Noto Nastaliq Urdu", ui-sans-serif, system-ui, sans-serif; font-size: 14px; }
+            .el-player .el-views button:lang(ar) { font-family: "Noto Naskh Arabic", ui-sans-serif, system-ui, sans-serif; font-size: 14px; }
             .el-player .el-views button[data-unmade] { font-style: normal; opacity: .75; }
             .el-player .el-views .el-views-lock { display: inline-flex; align-items: center; padding: 0 6px; }
             /* The docked player: it stays at the bottom of the window while the transcript scrolls under it. */
@@ -2289,7 +2291,7 @@
                 <span x-show="d.status && d.status !== 'completed'" x-text="'· ' + (d.status_label || '')"></span>
                 <span x-text="'· ' + d.language"></span>
                 <span x-show="d.edited">· edited</span>
-                <span x-show="view !== 'original'" x-text="'· ' + ({roman: 'Roman Urdu', english: 'English', urdu: 'اردو'}[view] || '') + ' view'"></span>
+                <span x-show="view !== 'original'" x-text="'· ' + ({roman: 'Roman Urdu', english: 'English', urdu: 'اردو', arabic: 'العربية'}[view] || '') + ' view'"></span>
                 <span x-show="d.views && d.views.status === 'making'">· making the views…</span>
             </p>
             
@@ -2297,6 +2299,7 @@
                 <button type="button" x-show="viewOffered('roman')" x-on:click="pickView('roman')" :aria-pressed="view === 'roman'" :data-unmade="viewReady('roman') ? null : ''">Roman Urdu</button>
                 <button type="button" lang="ur" x-show="viewOffered('urdu')" x-on:click="pickView('urdu')" :aria-pressed="view === 'urdu'" :data-unmade="viewReady('urdu') ? null : ''">اردو</button>
                 <button type="button" x-show="viewOffered('english')" x-on:click="pickView('english')" :aria-pressed="view === 'english'" :data-unmade="viewReady('english') ? null : ''">English</button>
+                <button type="button" lang="ar" x-show="viewOffered('arabic')" x-on:click="pickView('arabic')" :aria-pressed="view === 'arabic'" :data-unmade="viewReady('arabic') ? null : ''">العربية</button>
                 <button type="button" x-on:click="pickView('original')" :aria-pressed="view === 'original'">Original</button>
                 <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </span>
         </div>
@@ -2354,7 +2357,7 @@
             </template>
         </div>
         <div class="el-empty" x-show="panel === 'transcript' && !d.segments.length">No transcript yet.</div>
-        <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : null)" aria-label="Transcript. Choose a line to play from there.">
+        <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : ({urdu: 'ur', arabic: 'ar'}[view] || null)" aria-label="Transcript. Choose a line to play from there.">
             <template x-for="s in screensAt(-1)" :key="'sb' + s.id">
                 <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
                     <img :src="s.thumb" alt="" loading="lazy">

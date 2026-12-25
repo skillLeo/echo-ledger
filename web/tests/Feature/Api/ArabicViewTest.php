@@ -11,22 +11,24 @@ use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\Screens\MeetingPack;
+use App\Services\TranscriptExporter;
 use App\Services\Views\ClaudeTranscriptConverter;
 use App\Services\Views\SoundCheck;
 use App\Services\Views\TranscriptConverter;
 use App\Services\Views\TranscriptViews;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
 uses(InteractsWithDeviceApi::class);
 
 /*
- * The Arabic view (Madad GT-15): English and Urdu calls get an Arabic translation after the call, in Naskh and right to
+ * The Arabic view (Madad): English and Urdu calls get an Arabic translation after the call, in Naskh and right to
  * left, while the flag gt_captions is on for the person whose call it is; off, everything is as before.
  */
 
 /** A converter that writes "ع: " and the line's own words as its Arabic, and records the views it was asked for. */
-function arabicConverter(): object
+function converterWithArabic(): object
 {
     $fake = new class implements TranscriptConverter
     {
@@ -51,7 +53,7 @@ function arabicConverter(): object
     return $fake;
 }
 
-function arabicCall(object $test, string $language = 'en'): Transcript
+function callForArabic(object $test, string $language = 'en'): Transcript
 {
     $session = $test->makeReadySession($test->device, Fixtures::audio(4000), ['language' => $language, 'status' => 'completed']);
     $words = $language === 'ur' ? ['آپ کیسے ہیں', 'میں ٹھیک ہوں'] : ['I will send the invoice tomorrow', 'Thank you very much'];
@@ -64,12 +66,12 @@ function arabicCall(object $test, string $language = 'en'): Transcript
 }
 
 /** The flag on for [$userId] only (the admin's list). */
-function arabicFlagFor(int $userId): void
+function arabicViewsFor(int $userId): void
 {
     app(InterfaceFlags::class)->set(TranscriptViews::ARABIC_FLAG, false, 0, [], [$userId], 'off');
 }
 
-function ownerOf(Transcript $transcript): User
+function personOfCall(Transcript $transcript): User
 {
     return User::query()->findOrFail(CaptureSession::query()->findOrFail($transcript->capture_session_id)->user_id);
 }
@@ -81,13 +83,13 @@ beforeEach(function () {
 });
 
 it('changes nothing while the flag is off: the same views, no arabic key filled, and the AI asked exactly as before', function () {
-    $fake = arabicConverter();
-    $english = arabicCall($this);
-    $urdu = arabicCall($this, 'ur');
+    $fake = converterWithArabic();
+    $english = callForArabic($this);
+    $urdu = callForArabic($this, 'ur');
 
     expect(TranscriptViews::available($english))->toBe(['urdu'])
         ->and(TranscriptViews::available($urdu))->toBe(['roman', 'urdu', 'english'])
-        ->and(TranscriptViews::choicesFor(ownerOf($english)))->not->toHaveKey('arabic');
+        ->and(TranscriptViews::choicesFor(personOfCall($english)))->not->toHaveKey('arabic');
     app(TranscriptViews::class)->make($english);
     $state = $this->getJson("/api/transcripts/{$english->id}/views")->assertOk()->json();
     expect($fake->asked)->toBe([['urdu']])->and($state['available'])->toBe(['urdu'])->and($state['arabic'])->toBeNull()
@@ -98,27 +100,27 @@ it('changes nothing while the flag is off: the same views, no arabic key filled,
 });
 
 it('offers Arabic last for English and Urdu calls of a person with the flag, and to nobody else', function () {
-    $english = arabicCall($this);
-    arabicFlagFor(ownerOf($english)->id);
+    $english = callForArabic($this);
+    arabicViewsFor(personOfCall($english)->id);
 
-    expect(TranscriptViews::available(arabicCall($this)))->toBe(['urdu', 'arabic'])
-        ->and(TranscriptViews::available(arabicCall($this, 'ur')))->toBe(['roman', 'urdu', 'english', 'arabic'])
+    expect(TranscriptViews::available(callForArabic($this)))->toBe(['urdu', 'arabic'])
+        ->and(TranscriptViews::available(callForArabic($this, 'ur')))->toBe(['roman', 'urdu', 'english', 'arabic'])
         // An Arabic call is not translated into Arabic; the other languages keep their English.
-        ->and(TranscriptViews::available(arabicCall($this, 'ar')))->toBe(['english', 'urdu'])
-        ->and(TranscriptViews::available(arabicCall($this, 'fr')))->toBe(['english'])
-        ->and(TranscriptViews::choicesFor(ownerOf($english)))->toHaveKey('arabic');
+        ->and(TranscriptViews::available(callForArabic($this, 'ar')))->toBe(['english', 'urdu'])
+        ->and(TranscriptViews::available(callForArabic($this, 'fr')))->toBe(['english'])
+        ->and(TranscriptViews::choicesFor(personOfCall($english)))->toHaveKey('arabic');
 
     // Somebody else's call: no Arabic.
     [$other, $otherToken] = $this->enroll(platform: 'android');
     $this->asToken($otherToken);
     $this->device = $other;
-    expect(TranscriptViews::available(arabicCall($this)))->toBe(['urdu']);
+    expect(TranscriptViews::available(callForArabic($this)))->toBe(['urdu']);
 });
 
 it('asks the AI for the Arabic view with its own instructions and field, and keeps it with the others', function () {
-    $fake = arabicConverter();
-    $transcript = arabicCall($this);
-    arabicFlagFor(ownerOf($transcript)->id);
+    $fake = converterWithArabic();
+    $transcript = callForArabic($this);
+    arabicViewsFor(personOfCall($transcript)->id);
 
     app(TranscriptViews::class)->make($transcript);
 
@@ -147,20 +149,93 @@ it('asks again for an Arabic line written in Urdu letters or not translated, and
         ->and(TranscriptViews::failures('send the [?invoice] tomorrow', ['arabic' => 'أرسل الفاتورة غدا'], ['arabic'], 'en'))->toBe(['arabic']);
 });
 
+it('marks an Arabic line whose amount is not what was said, and none whose amount is right', function () {
+    $source = 'The budget is fifteen thousand riyals';
+    expect(TranscriptViews::failures($source, ['arabic' => 'الميزانية خمسة عشر ألف ريال'], ['arabic'], 'en'))->toBe([])
+        ->and(TranscriptViews::failures($source, ['arabic' => 'الميزانية 15,000 ريال'], ['arabic'], 'en'))->toBe([])
+        ->and(TranscriptViews::failures($source, ['arabic' => 'الميزانية 50,000 ريال'], ['arabic'], 'en'))->toBe(['arabic'])
+        ->and(TranscriptViews::failures('بجٹ پندرہ ہزار روپے ہے', ['arabic' => 'الميزانية 50,000 روبية'], ['arabic'], 'ur'))->toBe(['arabic']);
+
+    // Wrong twice: the translation stays, with what to check beside it.
+    [$text, $check] = TranscriptViews::checkedTranslation($source, ['الميزانية 50,000 ريال'], 'arabic', 'en');
+    expect($text)->toBe('الميزانية 50,000 ريال')->and($check)->toHaveCount(1)
+        ->and($check[0]['kind'])->toBe('amount')->and($check[0]['heard'])->toBe('fifteen thousand riyals');
+});
+
+it('shows the mark in the Arabic Word file, HTML file and shared page, the original\'s words in their own letters', function () {
+    $transcript = callForArabic($this);
+    arabicViewsFor(personOfCall($transcript)->id);
+    $check = [['kind' => 'amount', 'heard' => 'fifteen thousand riyals', 'shown' => '50,000 ريال', 'at' => [10, 21]]];
+    $transcript->forceFill(['meta' => ['views' => ['status' => 'ready', 'fingerprint' => TranscriptViews::fingerprint($transcript), 'kept' => [],
+        'check' => ['arabic' => ['0' => $check]], 'urdu' => ['بجٹ', 'شکریہ'], 'arabic' => ['الميزانية 50,000 ريال', 'شكرا جزيلا']]]])->save();
+
+    $html = (string) $this->get("/api/transcripts/{$transcript->id}/export?format=html&view=arabic")->assertOk()->getContent();
+    expect($html)->toContain('<span class="text" lang="ar">الميزانية <span class="el-doubt">50,000 ريال</span> <bdi class="el-check-mark">[Check amount: <bdi dir="auto" lang="en">fifteen thousand riyals</bdi>]</bdi></span>');
+    $link = $this->postJson("/api/sessions/{$transcript->capture_session_id}/shares", ['expires_in' => 3600, 'view' => 'arabic'])->assertCreated();
+    expect((string) $this->get($link->json('url'))->assertOk()->getContent())->toContain('[Check amount: <bdi dir="auto" lang="en">fifteen thousand riyals</bdi>]');
+    expect((string) $this->get("/api/transcripts/{$transcript->id}/export?format=txt&view=arabic")->assertOk()->getContent())->toContain("[Check amount: \u{2068}fifteen thousand riyals\u{2069}]");
+});
+
+it('takes a line for Arabic also with English names first, and never one that kept its Urdu words', function () {
+    expect(TranscriptExporter::isArabicViewLine('Microsoft Teams Premium ثم الفاتورة'))->toBeTrue()
+        ->and(TranscriptExporter::isArabicViewLine('میں کل انوائس بھیج دوں گا'))->toBeFalse()
+        ->and(TranscriptExporter::isArabicViewLine('I will send it'))->toBeFalse();
+
+    $transcript = callForArabic($this, 'ur');
+    arabicViewsFor(personOfCall($transcript)->id);
+    $transcript->forceFill(['meta' => ['views' => ['status' => 'ready', 'fingerprint' => TranscriptViews::fingerprint($transcript), 'kept' => ['arabic' => [1]],
+        'arabic' => ['Microsoft Teams Premium Enterprise ثم الفاتورة', 'میں ٹھیک ہوں']]]])->save();
+    $html = (string) $this->get("/api/transcripts/{$transcript->id}/export?format=html&view=arabic")->assertOk()->getContent();
+    expect($html)->toContain('<span class="text" lang="ar">Microsoft Teams Premium Enterprise ثم الفاتورة</span>')->toContain('<span class="text">میں ٹھیک ہوں</span>');
+    $pack = $this->get("/api/sessions/{$transcript->capture_session_id}/pack?format=html&view=arabic")->assertOk();
+    // Both lines read right to left, also the one where Latin letters are the most.
+    expect(substr_count($pack->streamedContent() ?: (string) $pack->getContent(), '<p class="line" dir="rtl">'))->toBe(2);
+});
+
+it('looks nobody up while the flag is off or on for everyone', function () {
+    $transcript = callForArabic($this);
+    $asked = function (callable $what): int {
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $what();
+        $n = count(array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], 'capture_sessions')));
+        DB::disableQueryLog();
+
+        return $n;
+    };
+    expect($asked(fn () => TranscriptViews::available($transcript)))->toBe(0);
+    app(InterfaceFlags::class)->set(TranscriptViews::ARABIC_FLAG, true, 0, [], [], 'everyone');
+    expect($asked(fn () => expect(TranscriptViews::available($transcript))->toBe(['urdu', 'arabic'])))->toBe(0);
+});
+
+it('says nothing of a made Arabic view once the flag is off again, and keeps the others', function () {
+    $transcript = callForArabic($this);
+    arabicViewsFor(personOfCall($transcript)->id);
+    $check = [['kind' => 'amount', 'heard' => 'fifteen', 'shown' => '50', 'at' => null]];
+    $transcript->forceFill(['meta' => ['views' => ['status' => 'ready', 'fingerprint' => TranscriptViews::fingerprint($transcript),
+        'kept' => ['arabic' => [1], 'urdu' => [0]], 'check' => ['arabic' => ['0' => $check]], 'urdu' => ['بجٹ', 'شکریہ'], 'arabic' => ['الميزانية', 'شكرا']]]])->save();
+    expect($this->getJson("/api/transcripts/{$transcript->id}/views")->json())->toMatchArray(['available' => ['urdu', 'arabic'], 'kept' => ['arabic' => [1], 'urdu' => [0]]]);
+
+    app(InterfaceFlags::class)->set(TranscriptViews::ARABIC_FLAG, false, 0, [], [], 'off');
+    $answer = $this->getJson("/api/transcripts/{$transcript->id}/views")->assertOk();
+    expect($answer->json('available'))->toBe(['urdu'])->and($answer->json('arabic'))->toBeNull()->and($answer->json('urdu'))->toBe(['بجٹ', 'شکریہ'])
+        ->and($answer->json('kept'))->toBe(['urdu' => [0]])->and($answer->getContent())->toContain('"check":{}');
+});
+
 it('lists Arabic only once it is made: views made before it was offered keep what they had', function () {
-    arabicConverter();
-    $transcript = arabicCall($this);
+    converterWithArabic();
+    $transcript = callForArabic($this);
     app(TranscriptViews::class)->make($transcript);
-    arabicFlagFor(ownerOf($transcript)->id);
+    arabicViewsFor(personOfCall($transcript)->id);
 
     $state = $this->getJson("/api/transcripts/{$transcript->id}/views")->assertOk()->json();
     expect($state['status'])->toBe('ready')->and($state['available'])->toBe(['urdu'])->and($state['arabic'])->toBeNull();
 });
 
 it('exports the Arabic view to Word marked Arabic and right to left, and to HTML in Naskh', function () {
-    arabicConverter();
-    $transcript = arabicCall($this);
-    arabicFlagFor(ownerOf($transcript)->id);
+    converterWithArabic();
+    $transcript = callForArabic($this);
+    arabicViewsFor(personOfCall($transcript)->id);
     app(TranscriptViews::class)->make($transcript);
 
     $docx = (string) $this->get("/api/transcripts/{$transcript->id}/export?format=docx&view=arabic")->assertOk()->getContent();
@@ -183,9 +258,9 @@ it('exports the Arabic view to Word marked Arabic and right to left, and to HTML
 });
 
 it('shares the Arabic view in Naskh, its lines right to left, and puts it in the meeting pack and the console player', function () {
-    arabicConverter();
-    $transcript = arabicCall($this);
-    arabicFlagFor(ownerOf($transcript)->id);
+    converterWithArabic();
+    $transcript = callForArabic($this);
+    arabicViewsFor(personOfCall($transcript)->id);
     app(TranscriptViews::class)->make($transcript);
     $session = CaptureSession::query()->findOrFail($transcript->capture_session_id);
 
@@ -196,8 +271,10 @@ it('shares the Arabic view in Naskh, its lines right to left, and puts it in the
         ->toContain('سأرسل الفاتورة غدا: Thank you very much')
         ->toContain('العربية view, written by AI from the transcript.')
         // A font list with `inherit` in it is dropped whole: Naskh comes first, then real faces.
-        ->toContain('[lang="ar"] .line { font-family: "Noto Naskh Arabic", system-ui')
-        ->not->toContain(', inherit;');
+        ->toContain('[lang="ar"] .line { font-family: "Noto Naskh Arabic", system-ui');
+    // The same call shared in its own words has no such rule.
+    $own = $this->postJson("/api/sessions/{$session->id}/shares", ['expires_in' => 3600])->assertCreated();
+    expect((string) $this->get($own->json('url'))->assertOk()->getContent())->not->toContain('"Noto Naskh Arabic", system-ui')->not->toContain('dir="rtl"');
 
     $pack = $this->get("/api/sessions/{$session->id}/pack?format=html&view=arabic")->assertOk();
     $html = $pack->streamedContent() ?: (string) $pack->getContent();

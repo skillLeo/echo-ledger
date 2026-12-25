@@ -1,0 +1,9 @@
+{
+  "wrong": "data: a text or a note",
+  "v": 1,
+  "seq": 1830,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 498000,
+  "data": {"id": "say-17", "purpose": "reply", "why": {"line_id": "them-230", "fact_id": "them-230/f1"}}
+}
