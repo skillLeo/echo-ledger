@@ -27,6 +27,12 @@ uses(ApiClient::class);
 /** The files of pages without sign-in that may be in routes/madad: a new one is a decision, never an accident. */
 const MADAD_PUBLIC_FILES = ['MM-13a.public.php'];
 
+/**
+ * The relay addresses that belong to nobody: the public keys of calls, the open engines, the companies' keys. Their case says
+ * so itself, and no check here can see that an answer holds things of people: whoever adds one reads what it answers first.
+ */
+const MADAD_NOBODYS = ['api.internal.madad.call-keys', 'api.internal.madad.engine-keys', 'api.internal.madad.engines'];
+
 afterEach(function (): void {
     foreach ($this->madadFolders ?? [] as $folder) {
         (new Filesystem)->deleteDirectory($folder);
@@ -244,6 +250,12 @@ it('gives every address of every card its locks and its case, and the right answ
     expect(madadRouteFaults($routes, base_path('routes/madad'), __DIR__.'/routes', MADAD_PUBLIC_FILES))->toBe([]);
     assistRelaySetUp();
     expect(madadAnswerFaults($this, madadCases(__DIR__.'/routes')))->toBe([]);
+});
+
+it('has every relay address that says it belongs to nobody on a short list', function (): void {
+    $nobodys = array_keys(array_filter(madadCases(__DIR__.'/routes'), static fn (array $case): bool => $case['nobodys'] ?? false));
+
+    expect($nobodys)->toEqualCanonicalizing(MADAD_NOBODYS);
 });
 
 it('passes a made-up card that does all of it', function (): void {
