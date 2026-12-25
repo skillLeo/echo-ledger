@@ -33,7 +33,7 @@ internal object TalkLibrary {
     @JvmStatic
     external fun take(handle: Long): ByteArray?
 
-    /** What the record has to be told, as [heard] and [lost] have it: `is on`, `is away`, `is new`, `r` and a result, `whole`, or nothing. */
+    /** What the record has to be told, one in each line, as [heard] and [lost] have it: `is on`, `is away`, `is new`, `r` and a result, `whole`. */
     @JvmStatic
     external fun ready(handle: Long, steadyMs: Long, message: ByteArray): ByteArray?
 
