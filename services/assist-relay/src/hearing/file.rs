@@ -161,7 +161,6 @@ mod tests {
             dev: "device-1".into(),
             n,
             rights: None,
-            cents: None,
             iat: 0,
             exp: 900,
             jti: format!("t-{n}"),
