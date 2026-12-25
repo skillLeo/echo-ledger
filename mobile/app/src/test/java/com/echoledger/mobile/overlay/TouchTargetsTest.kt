@@ -26,6 +26,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /**
  * Every button of the floating windows is a 48 dp target (the recording controls were 44 dp, the after-call card's
@@ -49,6 +50,17 @@ class TouchTargetsTest : ScreenTest() {
     fun `the classic toolbar's buttons are 48 dp`() {
         show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000)) }
         assertAllButtonsAtLeast48("toolbar")
+    }
+
+    /** A small phone, or a larger display size: no button is squeezed, the last ones stand under the others. */
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun `the classic toolbar's buttons are 48 dp on a screen narrower than their row`() {
+        show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000)) }
+        assertAllButtonsAtLeast48("toolbar")
+        val stop = compose.onNodeWithContentDescription("Stop").fetchSemanticsNode().boundsInRoot
+        val delete = compose.onNodeWithContentDescription("Stop and delete").fetchSemanticsNode().boundsInRoot
+        assertTrue("under Stop's row", delete.top >= stop.bottom - 0.5f)
     }
 
     @Test

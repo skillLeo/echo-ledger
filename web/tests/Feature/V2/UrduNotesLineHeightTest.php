@@ -20,7 +20,8 @@ it('gives the notes that wrap the Urdu line height', function (string $class) {
 
     expect($covered)->not->toBeEmpty();
 })->with(['.v2-sb-note', '.el-set-sub', '.el-set-foot', '.el-meter-line', '.el-drop-hint', '.el-sugg-row', '.el-prose',
-    '.el-caption', '.el-meta, .el-empty-text', '.el-card p:not([class])', '.v2-live .v2-row-value']);
+    '.el-caption', '.el-meta, .el-empty-text', '.el-card p:not([class])', '.v2-live .v2-row-value',
+    '.v2-help', '.v2-improve-text']);
 
 it('takes the caption line from the tokens', function () {
     expect((string) file_get_contents(resource_path('css/tokens.css')))->toContain('--el-text-urdu-caption-line: 28px;');

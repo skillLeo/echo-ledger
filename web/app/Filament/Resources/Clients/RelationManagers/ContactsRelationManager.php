@@ -43,7 +43,7 @@ class ContactsRelationManager extends RelationManager
             TextInput::make('name')->label(__('Name'))->required()->maxLength(120)
                 ->live(onBlur: true)
                 ->helperText(fn (?string $state): string => HintLine::for($state) ?? __('As it shows on calls: the WhatsApp name or the name in your phone.')),
-            TextInput::make('phone')->label(__('Phone'))->tel()->maxLength(40)->helperText(__('Any format: +92 300 1234567 and 0300-1234567 match.')),
+            TextInput::make('phone')->label(__('Phone'))->tel()->maxLength(40)->helperText(PhoneText::unbroken(__('Any format: +92 300 1234567 and 0300-1234567 match.'))),
             TextInput::make('email')->label(__('Email'))->email()->maxLength(190)->helperText(__('Matches calendar invitations.')),
             Select::make('language')->label(__('Language'))->options(LanguageChoice::selectOptions())->placeholder(__("The project's language"))
                 ->dehydrateStateUsing(fn (?string $state): ?string => LanguageChoice::normalize($state)),
