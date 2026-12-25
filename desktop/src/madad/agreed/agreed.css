@@ -12,6 +12,9 @@
 .mdg .mdg-title { display: flex; align-items: center; gap: var(--el-space-8); font-weight: 600; }
 .mdg .mdg-title--now { color: var(--el-role-accent-text); font-size: var(--el-desktop-text-panel-title-size); }
 
+/* Only heard: what just happened to the deal. */
+.mdg-told { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 .mdg-points { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .mdg-point { padding: var(--el-space-12); border: var(--mdg-line); border-radius: var(--el-radius-lg); }
 .mdg-topic { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--el-icon-sm) + var(--el-space-12)); }

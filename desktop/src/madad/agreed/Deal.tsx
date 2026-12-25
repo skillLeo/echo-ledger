@@ -27,6 +27,9 @@ export interface DealProps {
 
 const ICONS = { agreed: "check", said: "chat", open: "clock" } as const;
 
+/** "Both sides said yes at 5:29 PM. Saved in the file of James." */
+export const savedText = (time: string, lang: WindowLang, file?: string) => [word("agreed.both", lang, { time }), file && word("agreed.saved", lang, { name: nameOf(file, lang) })].filter(Boolean).join(" ");
+
 export function Deal({ agreed, lang, name, file, digits, notAgreed, readBack = false, onRemove }: DealProps) {
   const points = agreed.items.map((item) => pointOf(item, lang, name));
   if (!points.length) return <p className="mdg mdg-quiet" {...langProps(lang)}>{word("window.emptyAgreed", lang)}</p>;
@@ -35,7 +38,7 @@ export function Deal({ agreed, lang, name, file, digits, notAgreed, readBack = f
   return (
     <section className="mdg" aria-label={word("L.agTitle", lang)} {...langProps(lang)}>
       <h2 className="mdg-title">{word("L.agTitle", lang)}</h2>
-      {notAgreed && agreed.state === "draft" && <p className="mdg-why" role="status"><FrameIcon name="warn" /><Said text={notAgreedText(notAgreed, lang, name)} lang={lang} digits={digits} /></p>}
+      {notAgreed && agreed.state === "draft" && <p className="mdg-why"><FrameIcon name="warn" /><Said text={notAgreedText(notAgreed, lang, name)} lang={lang} digits={digits} /></p>}
       <ul className="mdg-points">
         {points.map(({ id, topic, parts }) => (
           <li key={id} className="mdg-point" data-parts={parts.length}>
@@ -49,8 +52,8 @@ export function Deal({ agreed, lang, name, file, digits, notAgreed, readBack = f
         ))}
       </ul>
       {done && time && (
-        <p className="mdg-quiet" role="status">
-          <Said text={[word("agreed.both", lang, { time }), file && word("agreed.saved", lang, { name: nameOf(file, lang) })].filter(Boolean).join(" ")} lang={lang} digits={digits} />
+        <p className="mdg-quiet mdg-saved">
+          <Said text={savedText(time, lang, file)} lang={lang} digits={digits} />
           {agreed.items.some(({ deal }) => heardByYou(deal?.proof)) && <Said className="mdg-by-you" text={word("agreed.heardByYou", lang)} lang={lang} />}
         </p>
       )}

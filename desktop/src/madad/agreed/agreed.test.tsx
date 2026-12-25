@@ -37,10 +37,11 @@ describe("the deal so far", () => {
   it("says both said yes, when, and where it is saved", () => {
     const { container, rerender } = render(<Deal agreed={sample("agreed.changed-agreed")} lang="en" name="James" file="James" />);
     expect(plain(container.querySelector(".mdg-part")?.textContent)).toBe("Website4,500 SARAgreed");
-    expect(plain(screen.getByRole("status").textContent)).toBe("Both sides said yes at 11:11 AM. Saved in the file of James.");
+    const saved = () => plain(container.querySelector(".mdg-saved")?.textContent);
+    expect(saved()).toBe("Both sides said yes at 11:11 AM. Saved in the file of James.");
     // Without a file it is saved nowhere, and nothing says it is.
     rerender(<Deal agreed={sample("agreed.changed-agreed")} lang="en" name="James" />);
-    expect(plain(screen.getByRole("status").textContent)).toBe("Both sides said yes at 11:11 AM.");
+    expect(saved()).toBe("Both sides said yes at 11:11 AM.");
   });
 
   it("says so when the user heard the yes and not Madad, and not when only the reading was given by hand", () => {
@@ -48,8 +49,8 @@ describe("the deal so far", () => {
     const byHand = (said_by?: "me" | "them") => ({ kind: "user", text: "The other side said yes.", at, said_by }) as Proof;
     const said = (...proof: Proof[]) => {
       cleanup();
-      render(<Deal agreed={{ state: "agreed", agreed_at: at, items: [item({ deal: { value: sar(4500), proof } })] }} lang="en" name="James" />);
-      return plain(screen.getByRole("status").textContent)!;
+      const { container } = render(<Deal agreed={{ state: "agreed", agreed_at: at, items: [item({ deal: { value: sar(4500), proof } })] }} lang="en" name="James" />);
+      return plain(container.querySelector(".mdg-saved")!.textContent)!;
     };
     expect(said(heard("them", "4,500"), byHand("me"), byHand("them"))).toContain("You heard the yes");
     expect(said(heard("them", "4,500"), byHand())).toContain("You heard the yes");
@@ -120,8 +121,6 @@ describe("the read back", () => {
   it("waits for their yes, and lets the user say it came only while Madad cannot hear it", () => {
     const on = press();
     const { rerender } = render(<ReadBack agreed={agreed("waiting_them")} say={say} lang="en" name="James" assistant="Madad" {...on} />);
-    expect(plain(screen.getByRole("status").textContent)).toBe("Waiting for James’s yes");
-    // Told when it changes, and a screen reader still finds it among the headings.
     expect(plain(screen.getByRole("heading", { level: 2 }).textContent)).toBe("Waiting for James’s yes");
     expect(screen.queryByRole("button", { name: "I said it" })).toBeNull();
     expect(screen.queryByRole("button", { name: "I heard the yes" })).toBeNull();
@@ -131,10 +130,31 @@ describe("the read back", () => {
     expect(on.onHeardYes).toHaveBeenCalledOnce();
   });
 
+  it("tells a screen reader each change of the deal in one place that stays, from the read back to both yeses", () => {
+    const at = "2026-12-25T11:11:43+03:00";
+    const steps: [Partial<Parameters<typeof AgreedPanel>[0]> & { agreed: Agreed }, string][] = [
+      [{ agreed: agreed("draft") }, ""],
+      [{ agreed: agreed("reading_back"), say }, "Reading it back"],
+      [{ agreed: agreed("waiting_them"), say }, "Waiting for James’s yes"],
+      [{ agreed: agreed("draft"), notAgreed: { why: "no" } }, plain(notAgreedText({ why: "no" }, "en", "James"))!],
+      [{ agreed: agreed("waiting_me"), say }, "Your yes is missing"],
+      [{ agreed: { ...agreed("agreed"), agreed_at: at } }, "Both sides said yes at 11:11 AM. Saved in the file of James."],
+    ];
+    const page = (more: (typeof steps)[number][0]) => <AgreedPanel lang="en" name="James" file="James" assistant="Madad" {...more} />;
+    const { rerender } = render(page(steps[0][0]));
+    // What comes already filled is not said by every screen reader: the place must be there before its words.
+    const place = screen.getByRole("status");
+    for (const [more, said] of steps) {
+      rerender(page(more));
+      expect(screen.getAllByRole("status")).toEqual([place]);
+      expect(plain(place.textContent)).toBe(said);
+    }
+  });
+
   it("says that your own yes is missing when they read it back, with nothing to press for it", () => {
     for (const [lang, said] of [["en", "Your yes is missing"], ["ar", "بقيت موافقتك"], ["ur", "آپ کی ہاں باقی ہے"]] as const) {
       render(<ReadBack agreed={agreed("waiting_me")} say={say} lang={lang} name="James" assistant="Madad" onSaidIt={vi.fn()} />);
-      expect(screen.getByRole("status").textContent).toBe(said);
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(said);
       expect(screen.queryByRole("button")).toBeNull();
       cleanup();
     }
