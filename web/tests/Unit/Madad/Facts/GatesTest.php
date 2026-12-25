@@ -299,12 +299,19 @@ it('is done with a very long line at once, whatever is said in it again and agai
     expect(microtime(true) - $from)->toBeLessThan(40.0);
 })->with(['frames # are included, hooks no,', 'part # no,', 'yes okay deal #,', 'if you want # it is free,', 'It is #00 dollars.', 'on Monday the #th or on Friday,']);
 
-it('reads nothing from a line that is longer than any line can be', function () {
-    $lines = static fn (int $words): array => Lines::ofCall(gateSegments(['me: The app is 5,000 dollars. '.str_repeat('okay ', $words), 'them: Yes, okay, deal.']));
-    $claim = [new Claim('L1', '5,000 dollars', 'price', topic: 'T1', topicWords: ['app'])];
+it('reads nothing from a line that is longer than any line can be, and believes nothing beside it', function () {
+    $lines = static fn (int $words): array => [str_repeat('okay ', $words).'The app is 5,000 dollars.', 'The shop is 7,000 dollars.', 'Good to know.', 'The logo is 900 dollars.'];
+    $said = static function (int $words, bool $isPage) use ($lines): array {
+        $source = $isPage ? gatePage($lines($words), [5000, 7000, 900]) : Lines::ofCall(gateSegments(array_map(static fn (string $line): string => "me: {$line}", $lines($words))));
 
-    expect(gateOutcome(Gates::run('call', $lines(1500), $claim)))->toStartWith('said')
-        ->and(gateOutcome(Gates::run('call', $lines(1600), $claim)))->toBe('unclear');
+        return array_map(static fn (array $one): string => gateOutcome(Gates::run($isPage ? 'document' : 'call', $source, [new Claim($source[$one[0]]->ref, $one[1], 'price', topic: 'T1', topicWords: [$one[2]])])),
+            [[0, '5,000 dollars', 'app'], [1, '7,000 dollars', 'shop'], [3, '900 dollars', 'logo']]);
+    };
+    $all = ['said amount 5000 dollar', 'said amount 7000 dollar', 'said amount 900 dollar'];
+
+    expect($said(1500, false))->toBe($all)->and($said(1500, true))->toBe($all)
+        // An order hidden behind so many words would reach just as far.
+        ->and($said(1600, false))->toBe(['order', 'order', $all[2]])->and($said(1600, true))->toBe(['order', 'order', 'order']);
 });
 
 it('counts what it throws away and keeps none of its words', function () {

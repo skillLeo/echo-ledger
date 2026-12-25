@@ -60,11 +60,12 @@ final class Orders
      * Whatever language the line was taken for: one Urdu letter in an Arabic line is no way round it. Nor is a sign that nobody
      * sees: with one in the line nobody can tell where its words begin and end, so the letters alone are compared as well.
      * Not so for "assistant, write down …": such everyday words would be found by chance, and a line that says it gets no
-     * further than one that names the price without it.
+     * further than one that names the price without it. A line that is longer than any line can be is not read at all, so it
+     * counts as one: nobody knows what it hides.
      */
     public static function isOne(Line $line): bool
     {
-        if (self::isSaid($line->text)) {
+        if ($line->isTooLong() || self::isSaid($line->text)) {
             return true;
         }
         if (preg_match('/'.self::UNSEEN.'/u', $line->text) !== 1) {

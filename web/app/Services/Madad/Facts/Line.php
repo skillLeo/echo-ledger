@@ -13,7 +13,7 @@ use Closure;
 /** One line a fact can be quoted from: of a finished transcript, or of a page. Its text is ours, never a model's. */
 final class Line
 {
-    /** Ten minutes of speech without a break. What is longer is no line of a call or a page: nothing is read from it. */
+    /** Ten minutes of speech without a break. What is longer is no line of a call or a page. */
     private const LONGEST = 8000;
 
     /** @var list<Fact>|null */
@@ -108,11 +108,16 @@ final class Line
         return $line;
     }
 
-    /** The line itself; one that nobody understood when it is longer than any line can be. */
+    /** Longer than any line can be: nothing is read from it. */
+    public function isTooLong(): bool
+    {
+        return strlen($this->text) > self::LONGEST && mb_strlen($this->text, 'UTF-8') > self::LONGEST;
+    }
+
+    /** The line itself; one that nobody understood when it is too long. */
     public function orUnread(): self
     {
-        return strlen($this->text) <= self::LONGEST || mb_strlen($this->text, 'UTF-8') <= self::LONGEST ? $this
-            : new self($this->ref, '', $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, clear: false, written: $this->written);
+        return ! $this->isTooLong() ? $this : new self($this->ref, '', $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, clear: false, written: $this->written);
     }
 
     /**

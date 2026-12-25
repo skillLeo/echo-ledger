@@ -44,12 +44,12 @@ final class Gates
      */
     public static function run(string $source, array $lines, array $claims, ?Carbon $on = null): Passed
     {
+        $ordered = Orders::among($lines);
         $lines = array_map(static fn (Line $line): Line => $line->orUnread(), $lines);
         $byRef = [];
         foreach ($lines as $line) {
             $byRef[$line->ref] ??= $line;
         }
-        $ordered = Orders::among($lines);
         if (array_filter($claims, static fn (Claim $claim): bool => $claim->kind === 'scope') !== []) {
             Seller::mark($lines);
             foreach ($lines as $n => $line) {
