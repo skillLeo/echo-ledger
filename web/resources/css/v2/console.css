@@ -1433,6 +1433,12 @@ button.v2-hub-choice:hover {
     color: var(--el-role-text-secondary);
 }
 
+/* All projects' empty states stand on the page, not under a table's header: without the table's rule above them (Filament
+   draws one on every empty state outside a content layout), as the apps' empty page. */
+.v2-ap .v2-ap-page .fi-ta-empty-state[role="status"] {
+    border-block-start: 0;
+}
+
 /* All projects with no project yet (PROJECTS_REDESIGN.md 0): what a project is, three points with a tick each, read
    from the start edge as a short list under the heading, then Create your first project. */
 .v2-first-project {
@@ -3295,11 +3301,17 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
 }
 
 .v2-ap-tile-name,
+.v2-ap-tile-description,
 .v2-ap-tile-meta {
     overflow: hidden;
     min-inline-size: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* A project's line on what it is (or a sent one's note), as the apps' card: secondary, body size, one line. */
+.v2-ap-tile-description {
+    color: var(--el-role-text-secondary);
 }
 
 .v2-ap-tile-meta {
@@ -3353,7 +3365,10 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     color: var(--el-role-text-primary);
 }
 
+/* Every card of a row as tall as its tallest (one with a line on what it is), as the apps' grid. */
 .v2-ap-tiles--grid .v2-ap-tile-main {
+    box-sizing: border-box;
+    min-block-size: 100%;
     padding: var(--el-space-16);
     border: var(--el-border-hairline) solid var(--el-role-border-default);
     border-radius: var(--el-radius-md);

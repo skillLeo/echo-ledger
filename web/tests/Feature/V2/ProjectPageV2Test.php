@@ -78,7 +78,7 @@ it('draws the mark, the name to rename, the card\'s line and Request files, Shar
     expect($html)->toContain('class="v2-pp-head"')->toMatch('~v2-project-icon v2-project-icon--lg~')
         ->toMatch('~<button type="button" class="v2-pp-name" wire:click="mountAction\(\'renameProject\'\)" title="Rename" data-project-rename><bdi dir="auto">Acme Holdings</bdi></button>~')
         // Its folder's call and its file counted, as on its card.
-        ->toContain('7 recordings · 1 file · Last call Dec 24')
+        ->toContain('7 recordings · 1 file · Last call 24 Dec')
         ->toContain('data-project-request')->toContain('data-project-record')
         ->toContain('/app/upload?record=1&project='.$this->acme->id);
 });

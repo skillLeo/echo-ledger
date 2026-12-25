@@ -89,6 +89,9 @@
                                     @if ($tile['context'])
                                         <span class="v2-ap-tile-meta" data-project-context>{{ $tile['context'] }}</span>
                                     @endif
+                                    @if ($tile['description'] ?? null)
+                                        <span class="v2-ap-tile-description" dir="auto" data-project-description><bdi>{{ $tile['description'] }}</bdi></span>
+                                    @endif
                                     <span class="v2-ap-tile-meta" data-project-line>{{ $tile['line'] }}</span>
                                 </span>
                             </a>
@@ -121,3 +124,6 @@
         </div>
     @endif
 </div>
+{{-- The page's dialogs (New project, Create your first project, the project menu's): Filament draws a page's dialogs with
+     its table, and this page has none with the flag on. --}}
+<x-filament-actions::modals />

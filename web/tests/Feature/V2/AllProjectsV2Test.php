@@ -89,8 +89,8 @@ it('puts pinned first, then the latest activity, with each card\'s counts its fo
     $html = ($this->page)('/app/clients');
 
     expect(allProjectsNames($html))->toBe(['Beta', 'Acme Holdings', 'Quiet'])
-        ->and($html)->toContain('data-project-line>4 recordings · 1 file · Last call Dec 24</span>')
-        ->toContain('data-project-line>1 recording · Last call Dec 14</span>')
+        ->and($html)->toContain('data-project-line>4 recordings · 1 file · Last call 24 Dec</span>')
+        ->toContain('data-project-line>1 recording · Last call 14 Dec</span>')
         ->toContain('data-project-line>No recordings yet</span>')
         ->toMatch('~data-v2-object="project" data-v2-object-id="'.$this->beta->id.'" data-v2-object-pinned="1"~')
         ->toContain('data-project-pinned')
@@ -125,6 +125,18 @@ it('searches every level and says where a folder sits; Archived has its own proj
         ->toMatch('~data-v2-object-archived="1"~');
 });
 
+it('shows a project\'s line on what it is under its name, and finds a project by it', function () {
+    $this->acme->forceFill(['description' => 'An online shop for spare parts'])->save();
+    $html = ($this->page)('/app/clients');
+
+    // As the apps' card: under the name, its own words in their own direction; a project with none has no line.
+    expect($html)->toMatch('~data-project-tile="'.$this->acme->id.'".*?<span class="v2-ap-tile-description" dir="auto" data-project-description><bdi>An online shop for spare parts</bdi></span>\s*<span class="v2-ap-tile-meta" data-project-line>~s')
+        ->and(substr_count($html, 'data-project-description'))->toBe(1);
+
+    $found = allProjectsRead(Livewire::actingAs($this->owner)->test(ListClients::class)->set('find', 'spare')->html());
+    expect(allProjectsNames($found))->toBe(['Acme Holdings']);
+});
+
 it('lists the projects teammates sent in Shared with me', function () {
     $teammate = Fx::user(['name' => 'Sara Khan']);
     $sent = Fx::client($teammate, 'Harbour Freight');
@@ -134,6 +146,8 @@ it('lists the projects teammates sent in Shared with me', function () {
 
     expect(allProjectsNames($html))->toBe(['Harbour Freight'])
         ->and($html)->toContain('data-project-line>From Sara Khan</span>')
+        // Its note, where the person's own projects show their line on what they are (the apps' card).
+        ->toContain('data-project-description><bdi>For the audit</bdi></span>')
         // Not the person's own: no project menu on it.
         ->not->toContain('data-project-more="shared-')
         ->toMatch('~data-projects-tab="shared">Shared with me<span class="el-tab-count" aria-label=", 1">1</span>~');
@@ -154,6 +168,16 @@ it('runs the project menu on the person\'s own projects only', function () {
     $page->call('objectAction', 'project', 'project.rename', (string) $this->beta->id)->assertActionMounted(TestAction::make('renameProject')->table($this->beta));
 });
 
+it('draws the page\'s dialogs in the page itself, where the table drew them before', function () {
+    // The page has no table with the flag on, and Filament draws a page's dialogs with its table: without its own place
+    // for them, New project, Create your first project and the project menu's dialogs never opened in the browser.
+    // The page's own place (the sidebar's in the frame is its own component's). A mounted dialog comes into it as a
+    // partial: the browser checks it opens, the modal tests what it says.
+    expect(Livewire::actingAs($this->owner)->test(ListClients::class)->html())->toContain('wire:partial="action-modals"');
+    $empty = Livewire::actingAs(Fx::user(['name' => 'Ayesha Malik']))->test(ListClients::class)->html();
+    expect($empty)->toContain('data-projects-none')->toContain('wire:partial="action-modals"');
+});
+
 it('says what a project is, with Create your first project only, while there is none', function () {
     $newcomer = Fx::user(['name' => 'Ayesha Malik']);
     $html = ($this->page)('/app/clients', $newcomer);
@@ -161,6 +185,11 @@ it('says what a project is, with Create your first project only, while there is 
     expect($html)->toContain('data-projects-none')->toContain('data-first-project')->toContain("Keep a client's calls, voice notes and files in one place.")
         ->not->toContain('data-projects-tab=')->not->toContain('data-projects-new')->not->toContain('data-projects-request')
         ->not->toContain("Keep each client's calls, voice notes and files in one place.");
+
+    // On the page, not under a table's header: no table rule above it (nor above a search that finds nothing).
+    expect($html)->toMatch('~<div class="fi-ta-empty-state" role="status" data-projects-none>~')
+        ->and((string) file_get_contents(resource_path('css/v2/console.css')))
+        ->toMatch('~\.v2-ap \.v2-ap-page \.fi-ta-empty-state\[role="status"\] \{\s*border-block-start: 0;\s*\}~');
 });
 
 it('keeps the cards as they were with the flag off', function () {
@@ -179,7 +208,7 @@ it('says the line, the tabs and Sort in Urdu', function () {
 
 it('makes the counts line from what a card holds', function () {
     expect(AllProjectsV2::line(0, 2, null))->toBe('No recordings yet · 2 files')
-        ->and(AllProjectsV2::line(1, 0, '2026-12-24 14:00:00'))->toBe('1 recording · Last call Dec 24')
+        ->and(AllProjectsV2::line(1, 0, '2026-12-24 14:00:00'))->toBe('1 recording · Last call 24 Dec')
         ->and(AllProjectsV2::matches('acmé', 'ACME Holdings'))->toBeTrue()
         ->and(AllProjectsV2::matches('zeta', 'ACME Holdings'))->toBeFalse();
 });
