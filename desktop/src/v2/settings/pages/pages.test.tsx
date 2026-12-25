@@ -179,7 +179,7 @@ describe("Voice notes & dictation v2", () => {
 
 describe("Captions v2", () => {
   it("offers the choice for which calls the call window stays, only with the call window, and Reset puts it back", async () => {
-    const page = (on: boolean) => render(<div className="el-root"><SettingsPagesV2 section="captions" title="Captions" onSection={() => {}} run={run} showToast={toast} onUnpaired={() => {}}
+    const page = (on: boolean) => render(<div className="el-root"><SettingsPagesV2 section="captions" title="Captions" onSection={() => {}} run={run} showToast={vi.fn()} onUnpaired={() => {}}
       status={makeStatus({ platform: "macos" })} available={(entry) => !entry.requires?.mdWindow || on} /></div>);
     const without = page(false);
     await act(flushAsync);
