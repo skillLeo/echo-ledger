@@ -52,6 +52,8 @@ pub(crate) enum List {
     AsksWhatWasSaid,
     /// "can", "what if", ممكن, سکتی: a question for something that is not agreed.
     AsksFor,
+    /// "fair", "a lot", كثير, کافی: a "not" beside it only asks for his opinion.
+    Judges,
     /// "my friend", يا أخي, بھائی
     CallsYou,
     /// "yes", "of course", تمام, ٹھیک ہے
@@ -90,7 +92,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 36] = [
+    pub const ALL: [List; 37] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -109,6 +111,7 @@ impl List {
         List::AsksWhatWas,
         List::AsksWhatWasSaid,
         List::AsksFor,
+        List::Judges,
         List::CallsYou,
         List::YesWeak,
         List::YesStrong,
@@ -149,6 +152,7 @@ impl List {
             List::AsksWhatWas => "asks_what_was",
             List::AsksWhatWasSaid => "asks_what_was_said",
             List::AsksFor => "asks_for",
+            List::Judges => "judges",
             List::CallsYou => "calls_you",
             List::YesWeak => "yes_weak",
             List::YesStrong => "yes_strong",

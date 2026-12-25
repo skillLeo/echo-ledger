@@ -8,7 +8,7 @@ use madad_core::key_facts::{LANGS, guess_lang, language};
 use madad_core::text::{Token, tokens, utf16_offset};
 use madad_record::record::{Fact, Line, Proof, Side, State};
 
-use crate::look::{Answer, Looked};
+use crate::look::{Act, Answer, Looked};
 use crate::said::Said;
 use crate::value::{is_day, is_number};
 use crate::words::{self, List};
@@ -180,9 +180,37 @@ impl Seen {
     ///   "do not": then the number behind that does not count, unless a comma stands before it.
     /// - نہیں, "nahi": the number before it, when no comma stands between.
     /// - "not", مو, ليس and all others: the number behind it, when no other word stands between.
+    ///
+    /// In a question it takes nothing away: `asks_for_a_yes`.
     pub fn denied(&self) -> Vec<usize> {
+        self.nots().into_iter().filter(|(not, number)| !self.asks_for_a_yes(not, *number)).map(|(_, number)| number).collect()
+    }
+
+    /// "Wasn't 4,000 the price?", "کیا آپ نے چار ہزار نہیں کہے تھے؟", "…, no?": who asks like this believes the number. Not when the
+    /// question only hangs on ("it is not 4,000, right?"), and not between two numbers ("not 4,000 but 5,000?").
+    fn asks_for_a_yes(&self, not: &Range<usize>, number: usize) -> bool {
+        let place = &self.places[number];
+        let Some(sentence) = self.sentence_of(place.start).filter(|sentence| sentence.words.contains(&not.start)) else { return false };
+        let is_percent = |at: usize| self.line.facts[at].kind == "percent";
+        let is_one_of_two = |(at, _): (usize, &Fact)| at != number && sentence.words.contains(&self.places[at].start) && is_percent(at) == is_percent(number);
+        let hangs_on = not.end == sentence.words.end && sentence.has_question_mark();
+        !self.numbers().any(is_one_of_two) && (hangs_on || self.is_asked(place, self.answer().is_some_and(|answer| answer.act == Act::Question)))
+    }
+
+    /// A "not" right before this number asks for a yes: "wasn't 4,000 the price?"
+    pub fn opens_with_a_not(&self, number: usize) -> bool {
+        self.nots().iter().any(|(not, taken)| *taken == number && not.end <= self.places[number].start && self.asks_for_a_yes(not, number))
+    }
+
+    /// A "not" or a "no" belongs to this number.
+    pub fn has_a_not(&self, number: usize) -> bool {
+        self.nots().iter().any(|(_, taken)| *taken == number)
+    }
+
+    /// Every "not" and "no", with the number that it belongs to.
+    fn nots(&self) -> Vec<(Range<usize>, usize)> {
         let no_words = words::find(List::No, &self.words, self.lang);
-        let mut denied = Vec::new();
+        let mut nots = Vec::new();
         for (fact, place) in self.line.facts.iter().zip(&self.places) {
             let is_no = fact.kind == "not" || (fact.kind == "yesno" && fact.value.as_ref().and_then(|v| v.as_str()) == Some("no"));
             if !is_no || place.is_empty() {
@@ -204,9 +232,9 @@ impl Seen {
                 Some(_) => before,
                 None => after.filter(|(i, _)| self.places[*i].start == place.end),
             };
-            denied.extend(taken.map(|(i, _)| i));
+            nots.extend(taken.map(|(i, _)| (place.clone(), i)));
         }
-        denied
+        nots
     }
 
     /// Whether these words are asked: "can it be the fifteenth?". A question that only hangs on ("…, right?") asks nothing.
