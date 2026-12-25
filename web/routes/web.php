@@ -8,6 +8,7 @@ use App\Http\Controllers\AdminAiExportController;
 use App\Http\Controllers\AdminExportController;
 use App\Http\Controllers\AdminMediaController;
 use App\Http\Controllers\AdminPackController;
+use App\Http\Controllers\AdminSubmissionZipController;
 use App\Http\Controllers\AiExportDownloadController;
 use App\Http\Controllers\AppLinksController;
 use App\Http\Controllers\Auth\DeviceSignInController;
@@ -157,6 +158,12 @@ Route::get('/admin-export/sessions/{session}/ai/{format}', AdminAiExportControll
     ->whereUlid('session')->whereIn('format', ['zip', 'pdf'])
     ->middleware($console)
     ->name('admin.sessions.ai-export');
+
+// Download all on a request link's submission (since 2.0.0-cc): its message and originals, for the link's maker while
+// request_messages is on; one ZIP at a time for each person (AdminSubmissionZipController).
+Route::get('/admin-export/submissions/{submission}/zip', AdminSubmissionZipController::class)
+    ->whereUlid('submission')->middleware([...$console, 'throttle:console-export'])
+    ->name('admin.submissions.zip');
 
 // Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session).
 Route::middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, EnsureConsoleAccess::class.':full', AccountGate::class, 'throttle:uploads'])

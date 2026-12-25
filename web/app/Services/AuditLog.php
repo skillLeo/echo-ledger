@@ -153,6 +153,8 @@ final class AuditLog
         'list_created' => 'List made',
         'list_renamed' => 'List renamed',
         'list_deleted' => 'List deleted',
+        // Since 2.0.0-ce: a deleted list brought back within its minute (Undo).
+        'list_restored' => 'List brought back',
         // Since 2.0.0-ad (ADM-01): an admin hid the alert of live sessions the speech engine refused.
         'stt_refusals_cleared' => 'Refused live sessions alert hidden',
         // Since STO-D: storage add-ons, their packs and what people bought.
@@ -169,7 +171,7 @@ final class AuditLog
     ];
 
     /** Events whose summary names a recording or a project (its title): staff read the event's name instead. */
-    public const NAMES_CONTENT = ['session_deleted', 'share_created', 'share_revoked', 'sent_to_teammate', 'support_content_viewed', 'list_created', 'list_renamed', 'list_deleted'];
+    public const NAMES_CONTENT = ['session_deleted', 'share_created', 'share_revoked', 'sent_to_teammate', 'support_content_viewed', 'list_created', 'list_renamed', 'list_deleted', 'list_restored'];
 
     /**
      * How the admin panel shows an event (since v1.6, P2.2): metadata only, so an event that names a recording or a
@@ -204,6 +206,22 @@ final class AuditLog
             report($e);
 
             return null;
+        }
+    }
+
+    /**
+     * Takes the recording out of every entry about [$session], one deleted for good before anything of it was saved, also
+     * out of a teammate's or staff's: who did what and when stays (and whose account staff opened), its name and id go.
+     * Only entries since it was made are read (created_at has an index; an hour more, for a clock that differs), and they
+     * are changed by their ids, so no other entry is locked meanwhile.
+     */
+    public function forget(CaptureSession $session): void
+    {
+        $entries = AuditEvent::query()->where('created_at', '>=', $session->created_at->copy()->subHour())
+            ->where('subject_type', 'capture_session')->where('subject_id', $session->id)->get(['id', 'event', 'meta']);
+        foreach ($entries as $entry) {
+            $customer = $entry->meta['customer_id'] ?? null;
+            $entry->forceFill(['subject_id' => null, 'summary' => self::label($entry->event), 'meta' => $customer === null ? null : ['customer_id' => $customer]])->save();
         }
     }
 

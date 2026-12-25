@@ -315,14 +315,29 @@ describe('long recordings and the schema', function () {
 
     it('uses the model chosen in Settings, and the current Pro model when the setting is not a model id', function () {
         $this->answers = [['language' => 'en', 'segments' => [['start_s' => 0.0, 'end_s' => 1.0, 'text' => 'Hi.']]]];
-        app(SettingsRepository::class)->set('gemini.model', 'gemini-4-argon');
+        app(SettingsRepository::class)->set('gemini.model', 'gemini-4-carbon');
 
         geminiRun(geminiTranscript($this, 'en'));
 
-        expect(collect($this->calls)->pluck('path')->all())->toContain('/v1beta/models/gemini-4-argon:generateContent')
+        expect(collect($this->calls)->pluck('path')->all())->toContain('/v1beta/models/gemini-4-carbon:generateContent')
             ->and(GeminiDriver::modelOr('../../files'))->toBe('gemini-3.1-pro-preview')
             ->and(GeminiDriver::modelOr('gpt-5'))->toBe('gemini-3.1-pro-preview')
             ->and(GeminiDriver::modelOr(null))->toBe(GeminiDriver::DEFAULT_MODEL);
+    });
+
+    it('asks for the new name when Settings still holds one Google closed, and never offers a closed one', function () {
+        $this->answers = [['language' => 'en', 'segments' => [['start_s' => 0.0, 'end_s' => 1.0, 'text' => 'Hi.']]]];
+        app(SettingsRepository::class)->set('gemini.model', 'gemini-4-argon');
+
+        $transcript = geminiRun(geminiTranscript($this, 'en'));
+
+        $paths = collect($this->calls)->pluck('path')->all();
+        expect($paths)->toContain('/v1beta/models/gemini-4-carbon:generateContent')
+            ->and(implode(' ', $paths))->not->toContain('argon')
+            ->and($transcript->meta['model'])->toBe('gemini-4-carbon')
+            ->and(GeminiDriver::modelOr(' gemini-4-argon '))->toBe('gemini-4-carbon')
+            ->and(array_intersect(GeminiDriver::SUGGESTED_MODELS, array_keys(GeminiDriver::RENAMED_MODELS)))->toBe([])
+            ->and(GeminiDriver::SUGGESTED_MODELS)->each->toMatch(GeminiDriver::MODEL_PATTERN);
     });
 });
 
