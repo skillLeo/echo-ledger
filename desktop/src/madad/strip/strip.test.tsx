@@ -8,7 +8,7 @@ import { PRIVACY, type PrivacyKind } from "../frame/privacy";
 import type { AgreedItem, CallState, CheckCard, Fact, FinishedLine, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
-import { PRESS_AGAIN_MS } from "./actions";
+import { NOTHING_MS, PRESS_AGAIN_MS } from "./actions";
 import { ASK_LETTERS, CallStrip, NO_ACTIONS, stripOpen, type CallStripProps, type StripActions } from "./index";
 import { answersOf, cardFor } from "./shown";
 
@@ -140,6 +140,47 @@ it("leaves the place as it is for a sentence it cannot read", () => {
       cleanup();
     }
   }
+});
+
+describe("What did I miss?", () => {
+  const name = word("phone.missed", "en");
+  const nothing = () => text().includes(word("missed.nothing", "en"));
+
+  it("is off until its look is agreed", () => {
+    draw({ actions: all() });
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("asks once, and says calmly that there is nothing when no point came in time", () => {
+    const actions = all();
+    draw({ missed: true, actions });
+    fireEvent.click(button(name));
+    fireEvent.click(button(name));
+    expect(actions.onMissed).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(NOTHING_MS - 1); });
+    expect(nothing()).toBe(false);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect([nothing(), screen.getAllByRole("status").some((el) => el.textContent === word("missed.nothing", "en"))]).toEqual([true, true]);
+    fireEvent.click(button(name));
+    expect([actions.onMissed.mock.calls.length, nothing()]).toEqual([2, false]);
+  });
+
+  it("goes while a sentence is open, and that sentence is its answer", () => {
+    const { rerender } = draw({ missed: true, actions: all() });
+    fireEvent.click(button(name));
+    rerender(strip({ missed: true, actions: all(), call: { state, say } }));
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    rerender(strip({ missed: true, actions: all() }));
+    act(() => { vi.advanceTimersByTime(NOTHING_MS * 2); });
+    expect(nothing()).toBe(false);
+  });
+
+  it("stays grey with the reason while it cannot be asked", () => {
+    draw({ missed: true });
+    fireEvent.click(button(name));
+    act(() => { vi.advanceTimersByTime(NOTHING_MS * 2); });
+    expect([button(name).getAttribute("aria-disabled"), nothing()]).toEqual(["true", false]);
+  });
 });
 
 it("shows what was missed, each point with who said it and when, and tells it to a screen reader", () => {

@@ -14,12 +14,14 @@ import { Act } from "../pages/Act";
 import type { AgreedItem, Fact } from "../store/events";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
-import { Answers, NotImportant, ProofButton, SayButtons, type StripActions } from "./actions";
+import { Answers, MissedButton, NotImportant, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
 import { answersOf, cardFor, inDigits, placesFor, sayFor, toldOf, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
+/** "What did I miss?" is not in the design: off until its look is agreed. */
+const MISSED_ON = false;
 /** The longest question or wish. */
 export const ASK_LETTERS = 300;
 
@@ -36,6 +38,8 @@ export interface CallStripProps {
   /** What the system said about this window in screen shares. */
   privacy: PrivacyKind;
   actions: StripActions;
+  /** The button "What did I miss?". */
+  missed?: boolean;
 }
 
 /** False: the user wants no help at all, so the captions get the room. */
@@ -117,7 +121,8 @@ interface Asking {
   onText: (text: string) => void;
 }
 
-function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, text, onText }: Place & Asking) {
+function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = MISSED_ON, text, onText }: Place & Asking) {
+  const { now, ask } = useMissed(say, actions.onMissed);
   if (say) {
     return <Coming key={say.id}><SayCard say={say} lang={lang} digits={digits} name={around.name} lineStart={lineStart} actions={{ end: <SayButtons say={say} lang={lang} {...actions} />, source: say.sources && ((n) => <ProofButton proof={say.sources![n]} lang={lang} {...actions} />) }} /></Coming>;
   }
@@ -125,8 +130,12 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
   const hint = sides ? word("strip.type", lang, { mine: languageName(sides.me.lang, lang), theirs: languageName(sides.them.lang, lang) }) : word("switch.say", lang);
   return (
     <section className="mds-ask">
-      <h3><FrameIcon name="say" />{word("L.whatT", lang)}</h3>
-      <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>
+      <div className="mds-ask-head">
+        <h3><FrameIcon name="say" />{word("L.whatT", lang)}</h3>
+        {missed && <MissedButton lang={lang} asked={now === "asked"} can={!!actions.onMissed} onPress={ask} />}
+      </div>
+      {now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
+      {missed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
       <form className="mds-ask-row" onSubmit={(e) => { e.preventDefault(); if (!actions.onAsk) return; actions.onAsk(text.trim()); onText(""); }}>
         <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
         <Act look="tint" submit reason={actions.onAsk ? null : word("after.notYet", lang)}>{word("L.helpMe", lang)}</Act>

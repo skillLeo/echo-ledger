@@ -16,9 +16,12 @@
 
 .mds-good, .mds-ask { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); overflow: hidden; }
 .mds-ask { background: var(--el-role-bg-surface); }
-:is(.mds-good, .mds-ask) > h3 { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-24); font-family: inherit; font-weight: 600; }
+:is(.mds-good, .mds-ask-head) > h3 { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-24); font-family: inherit; font-weight: 600; }
 .mds-good > h3, .mds-line[data-good] > .mdf-icon { color: var(--el-role-success-default); }
-.mds-ask > h3 { color: var(--el-role-accent-text); }
+.mds-ask-head > h3 { color: var(--el-role-accent-text); }
+.mds-ask-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
+.mds-news { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
+.mds-news:empty { position: absolute; }
 .mds-quiet { display: flex; justify-content: space-between; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
 .mds-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--el-space-8); }
 .mds-tile { display: flex; flex-direction: column; min-inline-size: 0; padding: var(--el-space-8) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
@@ -42,7 +45,7 @@
 .mds-in .mdc-meaning { font-size: var(--el-desktop-text-body-size); line-height: 1.5; }
 .mds-in .mdc-meaning[data-face="ur"] { line-height: 1.95; }
 /* The words of "Not important" end where the card's own words end. */
-.mds-in .mdc-end > .mdf-holder > .mdp-act--quiet { margin-inline-end: calc(-1 * var(--el-space-8)); padding-inline: var(--el-space-8); }
+:is(.mds-in .mdc-end, .mds-ask-head) > .mdf-holder > .mdp-act--quiet { margin-inline-end: calc(-1 * var(--el-space-8)); padding-inline: var(--el-space-8); }
 /* Many words: smaller letters, and a source in one line. */
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc { --mdc-sentence-size: var(--el-desktop-text-row-title-size); --mdc-sentence-line: 1.35; --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc[data-face="ur"] { --mdc-sentence-size: var(--el-desktop-text-body-size); --mdc-sentence-line: 1.9; }

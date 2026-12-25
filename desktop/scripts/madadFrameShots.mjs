@@ -6,7 +6,7 @@
 //   node scripts/madadFrameShots.mjs <outdir> [--only=name,name*] [--engines=chromium,webkit] [--langs=en,ar,ur] [--themes=dark,light] [--axe] [--keys] [--jobs=4]
 //     [--built=<folder>]  the built page is kept there and used again, so several runs of one state build it once.
 //     [--story=<saved pretend call> --at=<ms>,<ms>]  only that call at these moments, with its lines and its strip. The strip must be as high
-//     at each of them.
+//     at each of them. [--with=<name>=<value>] is added to the page's address.
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
 import { existsSync } from "node:fs";
@@ -29,6 +29,8 @@ const keys = process.argv.includes("--keys");
 const jobs = Number(arg("jobs", "4")[0]);
 const [storyFile] = arg("story", "");
 const [kept] = arg("built", "");
+/** More for the page's address, as "missed=1". */
+const more = process.argv.find((a) => a.startsWith("--with="))?.slice("--with=".length);
 await mkdir(out, { recursive: true });
 
 /** Every message of a saved call; its first line is about the file. */
@@ -37,7 +39,7 @@ const minutes = (ms) => `${Math.floor(ms / 60_000)}-${String(Math.floor(ms / 100
 
 /** name, query, the window's size, how many times bigger its text is (a 1024 x 700 window at 200% has 512 x 350 to use),
  *  what to press before the picture. */
-const SHOTS = storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}`, ...rest])) : [
+const SHOTS = storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
   ["live", "moment=live", 1440, 900],
   ["before", "moment=before", 1440, 900],
   ["paused", "moment=paused", 1440, 900],

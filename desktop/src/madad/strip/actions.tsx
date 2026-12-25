@@ -22,12 +22,16 @@ export interface StripActions {
   onCopy: ((text: string) => void) | null;
   /** What the user wants to say or know; empty for any good answer. */
   onAsk: ((text: string) => void) | null;
+  /** What was said in the last minute, in a few points. */
+  onMissed: (() => void) | null;
 }
-export const NO_ACTIONS: StripActions = { onNotImportant: null, onPick: null, onDay: null, onHearAgain: null, onHear: null, onOpen: null, onAnother: null, onCopy: null, onAsk: null };
+export const NO_ACTIONS: StripActions = { onNotImportant: null, onPick: null, onDay: null, onHearAgain: null, onHear: null, onOpen: null, onAnother: null, onCopy: null, onAsk: null, onMissed: null };
 
 /** When nothing answers a press for so long, it can be pressed again. */
 export const PRESS_AGAIN_MS = 5000;
 const COPIED_MS = 1500;
+/** When no point of the last minute came for so long, there is nothing to tell. */
+export const NOTHING_MS = 5000;
 
 /** On after a press, for a while or until `id` is another one. */
 function usePressed(id: string | undefined, ms: number): [boolean, () => void] {
@@ -60,6 +64,22 @@ export function Answers({ card, fact, lang, digits, onPick, onHearAgain }: { car
       <Act look="outlined" icon="play" reason={notYet(onHearAgain, lang)} onPress={() => onHearAgain?.(why)}>{word("strip.hearAgain", lang)}</Act>
     </span>
   );
+}
+
+/** "What did I miss?", asked and not answered yet, or without an answer. A sentence that comes is the answer. */
+export function useMissed(say: Say | undefined, onMissed: StripActions["onMissed"]) {
+  const [now, setNow] = useState<"asked" | "nothing" | null>(null);
+  useEffect(() => { if (say) setNow(null); }, [say]);
+  useEffect(() => {
+    if (now !== "asked") return;
+    const end = setTimeout(() => setNow("nothing"), NOTHING_MS);
+    return () => clearTimeout(end);
+  }, [now]);
+  return { now, ask: () => { if (now === "asked") return; setNow("asked"); onMissed?.(); } };
+}
+
+export function MissedButton({ lang, asked, can, onPress }: { lang: WindowLang; asked: boolean; can: boolean; onPress: () => void }) {
+  return <Act look="quiet" tip="below" busy={asked} reason={notYet(can, lang)} onPress={onPress}>{word("phone.missed", lang)}</Act>;
 }
 
 /** What can be done with a proof: its sound is played, a document opens at its page. A rule has no sound, and an address from an answer
