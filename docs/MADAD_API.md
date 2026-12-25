@@ -101,6 +101,9 @@ return [
   `403` with the code `turned_off` there: its case says `'off' => 403`.
 - A relay address that names nothing, is sent nothing and answers nothing of a person says `'nobodys' => true` in place of
   `flag` and `mixes`.
+- A relay address that is sent a list of things and answers for each says in which list of its answer the refused ones stand,
+  as `'refused_in' => 'stop'`. The test then looks there for every id of the `mixes`, and for the owner's own while the flag is
+  off, in place of a 404; the owner's own must not be there otherwise.
 - An address that names two things or more, in its path, its query or its body, needs `mixes`:
   `fn (Device $owner, Device $stranger) => [['uri' => …, 'body' => …]]`, calls by the owner with one thing of their own and
   one of the stranger's. Every relay address needs them too.
@@ -120,7 +123,120 @@ No address yet.
 
 ## MA-04d
 
-No address yet.
+A ticket lets the app send the sound of one captioned call to the relay, and names what the person may use in that call.
+
+### `POST /api/madad/calls/{session}/ticket`
+
+`{session}` is the recording's id. Needs the right `stt:token`. At most 30 a minute for one person. Every field may be
+missing:
+
+```json
+{"file_id": "01J…", "langs": {"me": "ur", "them": "ar-AE"}}
+```
+
+- `file_id`: the project chosen for the call. Left out, the last choice stays; `null` means no file.
+- `langs`: the language of each side, when known.
+
+`200`, never kept by a cache:
+
+```json
+{"url": "wss://relay.example.com/v1/call", "token": "…", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2", "checks"]}
+```
+
+The app opens `url` with the token in the `Authorization` header, never in the address. A ticket lasts 15 minutes; ask
+for the next one 2 minutes before its end. When there is no ticket the captions go on without checks.
+
+| Answer | When (in this order) |
+|---|---|
+| `404 session_not_found` | Not a recording this device made in this workspace |
+| `409 session_not_recording` | The recording is over, or older than 4 hours |
+| `404 file_not_found` | `file_id` is not the person's own project in this workspace |
+| `403 not_allowed` | The person may only view in this workspace |
+| `403 turned_off` | Every part is turned off for this person |
+| `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
+| `402 budget_exhausted` | `reason`: `ai_paused` (AI is paused for everybody), `call` (this call has used up its checks), `held` (what is left of the month is held back for the person's other calls: try again after a few minutes) or `month` (the month is used up) |
+| `503 provider_not_configured` | No relay, no key, or no engine that may be used |
+| `503 relay_unavailable` | The relay does not answer, or does not take these tickets yet |
+
+A person has US$3 of checks a month, and each running call holds back at most US$0.50 of it (`config/madad.php`). The next
+ticket of a call holds no second amount. The money is free again when the call is over and its last ticket has run out,
+30 seconds later.
+
+### What a ticket says
+
+A compact JWS signed with Ed25519; `web/tests/Feature/Madad/fixtures/call_ticket.json` is a finished example, and the relay
+tests against the same file.
+
+| Claim | |
+|---|---|
+| `iss`, `aud` | `echoledger`, `madad-call` |
+| `sub`, `ws`, `sid`, `dev` | The person, the workspace, the recording and the device, as text |
+| `n`, `jti` | The number of this ticket among those of its call, from 1, and its own id |
+| `iat`, `exp` | Seconds, 900 apart |
+| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. What is not named is a no |
+| `langs` | As the app sent them |
+| `file_id`, `file_v` | The chosen project, and which choice it is |
+| `cents` | What this call may still spend from now on, in US cents: at most 50 in a whole call, less what was reported for it. The relay spends no more than `cents` less what it spent on the call and did not report yet, and reports a call's costs with its recording when the call ends |
+
+No ticket holds a name, a title or a price.
+
+The web page that follows a call gets another kind (`CallTicket::view`), with no address yet: `aud` `madad-view` and `role`
+`viewer`, no right, no money and no file.
+
+### `GET /api/internal/madad/call-keys`
+
+For the relay. The public keys, the newest first; an empty list while there is no key:
+
+```json
+{"keys": [{"kid": "k7Qm2xVw", "alg": "EdDSA", "public": "…"}]}
+```
+
+An admin makes the key on Admin › API Credentials › New key for calls. Its private half never leaves the server. A new key
+takes over by itself: the old one goes on signing until the relay has fetched the new one and then not asked again for 60
+seconds (it asks again after 30 when an answer was lost), and stays in the list for 16 minutes after that. This holds for one
+relay, and there must be only one: a second one could miss the new key for up to 10 minutes.
+
+For a stolen key: make a new one, then "End the old key now". The old one ends at the server at once, and at the relay with
+its next look, within 10 minutes. Until then calls have captions without checks.
+
+## MA-04e
+
+A ticket lasts 15 minutes. With this question, which the relay asks every 15 seconds for all its calls at once, a person who
+was removed, signed out or lost the plan loses the checks within seconds and not only when the ticket ends.
+
+### `POST /api/internal/madad/calls/must-stop`
+
+For the relay. The `sid` of each running call, at most 1,000 in one question:
+
+```json
+{"calls": ["01J…", "01J…"]}
+```
+
+`200`, never kept by a cache. A call that is not named goes on as it is:
+
+```json
+{"stop": ["01J…"], "without": [{"call": "01J…", "right": "checks"}]}
+```
+
+`stop` ends the call at the relay; the captions go on without checks. `without` takes one right away from a call that goes on:
+only rights its newest ticket gave. A right that comes back later is in the next ticket, not here. `file` stands there when
+the project chosen for the call is gone, or the person chose none: the relay forgets everything it has of that file, and the
+call goes on.
+
+A call stops when one of these is true. The answer never says which: they all look the same, and the app hears its reason
+when it asks for the next ticket.
+
+- The server has no ticket for this call, or its recording or its person is gone.
+- The account is blocked.
+- The person is not in the workspace any more, or may only view there.
+- The device is signed out or removed, or its sign-in ran out.
+- The recording is over, in the Trash, or older than 4 hours.
+- Every part this call had is turned off for this person, or not in the plan any more.
+
+`422 validation_failed`: not a list, more than 1,000, or an entry that is no id. An id that was not asked about never stands
+in the answer. No answer, or one that is not exactly this form, changes nothing: the relay asks again after 15 seconds, and
+the end of the ticket stays the last stop. AI that is paused for everybody does not end a running call; the next ticket is
+refused. Engines that were switched off are not named here either: the relay reads those itself.
 
 ## MC-13
 
