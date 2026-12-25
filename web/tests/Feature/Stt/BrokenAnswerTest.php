@@ -92,6 +92,10 @@ function enginesWith(string $engine, string $body, int $times, ArrayObject $sent
         $host = (string) parse_url($request->url(), PHP_URL_HOST);
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
         $sent[] = $request->method().' '.$path;
+        // Read now: the recording's file is closed as soon as the request is answered.
+        if ($path === '/v1/speech-to-text' && str_contains($request->body(), 'name="webhook_id"')) {
+            $sent[] = 'ElevenLabs answers by webhook';
+        }
         $of = match (true) {
             str_contains($host, 'elevenlabs') => 'elevenlabs', str_contains($host, 'groq') => 'groq', str_contains($host, 'azure') => 'azure_mai',
             str_contains($host, 'soniox') => 'soniox', default => 'assemblyai',
@@ -255,8 +259,7 @@ it('does not wait for a webhook of a job ElevenLabs gave no number for, and dele
     // The job may still run, so "not found" would not mean that its copy is gone: nothing is deleted at once.
     expect($transcript->status)->toBe(TranscriptStatus::Completed)->and($transcript->provider)->toBe('groq')
         ->and(ProviderDeletion::query()->pluck('provider_transcript_id')->all())->toBe($queued)
-        ->and($sent->getArrayCopy())->not->toContain('DELETE /v1/speech-to-text/transcripts/el_1');
-    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'elevenlabs') && str_contains($r->body(), 'name="webhook_id"'));
+        ->and($sent->getArrayCopy())->toContain('ElevenLabs answers by webhook')->not->toContain('DELETE /v1/speech-to-text/transcripts/el_1');
 })->with([
     'an empty answer' => ['', []],
     'only the id of its copy' => ['{"message":"accepted","transcription_id":"el_1"}', ['el_1']],
