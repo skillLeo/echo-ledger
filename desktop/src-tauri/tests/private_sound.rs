@@ -60,6 +60,8 @@ fn whatever_is_not_certain_opens_as_text() {
         device("Headset Speaker", false, OutputForm::Unknown),
         // Windows' name for the call side of a Bluetooth speaker.
         device("Headset (JBL Flip 5 Hands-Free AG Audio)", true, OutputForm::Headphones),
+        // One output for both: without the plug it plays into the room, and stays the same device.
+        device("Speakers/Headphones (Realtek(R) Audio)", false, OutputForm::Headphones),
         device("", false, OutputForm::Unknown),
     ];
     for output in unknown {
@@ -377,6 +379,35 @@ fn a_new_proof_stops_the_one_before_and_each_says_once_how_it_ended() {
     player.stop();
     std::thread::sleep(Duration::from_millis(20));
     assert_eq!(ends.lock().unwrap().len(), 2);
+}
+
+/// A page that waits for the end would show "playing" for ever.
+#[test]
+fn an_output_that_breaks_is_told_as_no_sound() {
+    struct Breaks;
+    impl Output for Breaks {
+        fn facts(&mut self) -> Facts {
+            facts(Some(device("AirPods", true, OutputForm::Unknown)))
+        }
+        fn open(&mut self, _: &Clip) -> Result<(), String> {
+            Ok(())
+        }
+        fn turn(&mut self) -> Result<bool, Why> {
+            panic!("the test breaks the output here")
+        }
+        fn close(&mut self, _: bool) {}
+    }
+    let player = Player::new();
+    let ends = Arc::new(Mutex::new(Vec::new()));
+    let told = ends.clone();
+    player.play_on(|| Breaks, clip(), Headphones::Certain, move |end| told.lock().unwrap().push(end));
+    wait_until(|| !ends.lock().unwrap().is_empty());
+    // The next one plays all the same.
+    let told = ends.clone();
+    let (second, _) = pretend(&[Ok(true)]);
+    player.play_on(move || second, clip(), Headphones::Certain, move |end| told.lock().unwrap().push(end));
+    wait_until(|| ends.lock().unwrap().len() == 2);
+    assert_eq!(*ends.lock().unwrap(), [End::TextOnly(Why::NoSound), End::Finished]);
 }
 
 #[test]
