@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\SttUseCase;
 use App\Models\Concerns\BelongsToWorkspace;
+use App\Services\Assist\PracticeSpeech;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
@@ -48,6 +50,21 @@ class UsageLedgerEntry extends Model
 
     /** Since v1.6: a final transcript made with the person's own key (the Free plan): never billed to the server. */
     public const SOURCE_OWN_KEY = 'own_key';
+
+    /** What only a live stream is used for: a final transcript has a use case of its own. */
+    private const LIVE_USE_CASES = [
+        SttUseCase::LiveCaptions->value, SttUseCase::Dictation->value, SttUseCase::GameTranslate->value, SttUseCase::WatchTranslate->value,
+        PracticeSpeech::USE_CASE,
+    ];
+
+    /**
+     * Whether a row is of a live stream, and no final transcript. The device reports its streams; since 2.3 the server
+     * writes such a row itself too, for one the device did not report (SttGrants::chargeExpired, CaptionTime).
+     */
+    public static function isLive(string $source, string $useCase): bool
+    {
+        return $source === self::SOURCE_DEVICE || in_array($useCase, self::LIVE_USE_CASES, true);
+    }
 
     /** Rows are kept a little over a year, long enough to compare a month with the same month last year. */
     public const RETENTION_DAYS = 400;
