@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,7 +36,9 @@ import com.echoledger.mobile.ui.design.UrduNastaliq
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoSegmented
+import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.systemEchoLanguage
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /**
@@ -76,7 +79,7 @@ private enum class Copied { NONE, OK, FAILED }
 
 /**
  * The notice with a choice of Arabic, Urdu or English (their language first, English while it is not known) and one tap
- * that copies it. Under an Arabic or Urdu sentence, what it says in English, for a person who does not read it.
+ * that copies it. Under a sentence in another language than the app's, what it says in the app's own, as on the computer.
  */
 @Composable
 fun RecordingNotice(theirLanguage: String?, modifier: Modifier = Modifier) {
@@ -90,6 +93,7 @@ fun RecordingNotice(theirLanguage: String?, modifier: Modifier = Modifier) {
         copied = Copied.NONE
     }
     val sentence = RecordingNoticeText.SENTENCES.getValue(lang)
+    val own = if (systemEchoLanguage() == EchoLanguage.Urdu) "ur" else "en"
     Column(
         modifier
             .fillMaxWidth()
@@ -98,8 +102,9 @@ fun RecordingNotice(theirLanguage: String?, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
     ) {
         Text(stringResource(R.string.md_notice_label), style = EchoV2.type.captionStrong, color = c.textSecondary)
-        NoticeLine(sentence, lang, primary = true)
-        if (lang != "en") NoticeLine(RecordingNoticeText.SENTENCES.getValue("en"), "en", primary = false)
+        // Selectable: when the button cannot copy it, the person is asked to do it by hand.
+        SelectionContainer { NoticeLine(sentence, lang, primary = true) }
+        if (lang != own) NoticeLine(RecordingNoticeText.SENTENCES.getValue(own), own, primary = false)
         val languages = RecordingNoticeText.LANGUAGES
         EchoSegmented(
             options = languages.map { RecordingNoticeText.NAMES.getValue(it) },

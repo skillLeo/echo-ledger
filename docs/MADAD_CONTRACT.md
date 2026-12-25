@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.6.0
+# Madad contract · one line, one record · version 1.7.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.6.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.7.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -279,6 +279,8 @@ fact:  held ─► clear
 - **An open `held` ends,** at its limit, when the call ends or when nobody can hear it again, by what was heard so far. With two or more readings it is
   `clear` when the quiet check found the right one, otherwise `unsure`. With one reading it is `clear` when two ears heard it or
   one ear is enough for it, otherwise `not_checked`, also when no answer came in time.
+- **A value that the rules cannot read for sure is never `clear` by hearing the same again.** "8-1000 riyals", written so by both ears, ends as
+  `not_checked`, like a number without a value, unless a later listening hears one that can be read.
 - From `checking` a fact may also become `not_checked`, but only with exactly one reading: our user tapped Listen again, and again no other ear heard it.
 - `ask`, `unsure` and `not_checked` stay as they are when the call ends.
 
@@ -480,7 +482,8 @@ the other times and says in a note when a call misses them, all but the first ro
 - `state`: `before` (nobody speaks yet), `live`, `paused`, `after` (the recording ended, the agreement and the last results still come), `ended` (the last
   message). `captions`: `on`, `reconnecting`, `off`. `checks`: `on`, `paused` (the relay or ear 2 cannot be reached), `off` (our user switched them off).
 - `sentences?`: `on`, or `off` while nobody can write a sentence (switched off, no key, this month's money used). Missing means `on`. With `off` a
-  window sends no question (`say.ask`), and its button says why.
+  window sends no question (`say.ask`), and its button says why. `sentences_why?` stands only beside `off`: `used_up` means that this call has had as
+  many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.
 - `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough
   for a prayer time: the sun sets at 17:05 in Lahore and at 17:49 in Karachi. For the other side they are missing until our user has set them once.
 - `wall` is the time of day at this message's `at_ms`. It stands in every `call.state`, whatever that one comes for. Count the time of day from the
@@ -600,6 +603,8 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.7.0 | 2026-12-25 | `sentences_why` in `call.state`: when the suggested answers of a call were used up no window could say so, and a question waited for an answer that could not come |
+| 1.7.0 | 2026-12-25 | Said exactly, no new field: a value that cannot be read for sure is never `clear` by hearing the same again. Both ears can write the same broken number: hearing it twice proves nothing |
 | 1.6.0 | 2026-12-25 | `voice_note` in the `sources` of an answer: what stood only in a voice note of the person's file was answered with "I am not sure" |
 | 1.5.0 | 2026-12-25 | The `text` of `say.ask` may be empty: "Help me" with an empty field did nothing |
 | 1.5.0 | 2026-12-25 | `sentences` in `call.state`: a question went out although nobody could write a sentence, and no answer ever came |

@@ -49,9 +49,12 @@ pub mod ring;
 pub mod room;
 pub mod row;
 pub mod ticket;
+mod viewers;
 mod wire;
 
 pub use calls::{Calls, Refused, Until};
 pub use must_stop::MUST_STOP_PATH;
+pub use viewers::Viewing;
+pub(crate) use viewers::from_of;
 pub use wire::{Io, Wire};
 pub(crate) use wire::{is_upgrade, upgrade};

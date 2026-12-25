@@ -122,7 +122,7 @@ async fn a_whole_call() {
     // ---- the record of the call, and its way to the relay
     let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), looked: Mutex::new(None), captions: Mutex::new(HowCaptionsAre::On), over: OnceLock::new() });
     let link = RecorderLink::default();
-    let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), link: link.clone(), linked: Notify::new() });
+    let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), folder: plan.recording.clone(), link: link.clone(), linked: Notify::new() });
     let calls = Calls::new(here.clone(), tokio::runtime::Handle::current());
     let looks = app.clone();
     let desk = Desk::new(calls.links(), Box::new(move || Some(looks.recorded())), || chrono::Local::now().to_rfc3339());
@@ -514,6 +514,7 @@ struct TheCall {
     api: ApiClient,
     session: String,
     relay: String,
+    folder: PathBuf,
     link: RecorderLink,
     /// The call has its link.
     linked: Notify,
@@ -540,6 +541,10 @@ impl Here for TheCall {
     fn listen(&self, _recording: &str, side: Channel, sink: Option<CheckSink>) {
         self.link.checks.lock().unwrap()[side.index()] = sink;
         self.link.live_version.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn folder(&self, _recording: &str) -> Option<PathBuf> {
+        Some(self.folder.clone())
     }
 
     fn translate(&self, recording: Option<&str>) {

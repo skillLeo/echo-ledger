@@ -10,7 +10,7 @@ import { word, type WindowLang } from "../words";
 import { seenBy } from "./After";
 import { AfterOf } from "./afterLive";
 import { LiveBefore, NO_CALL_MS } from "./live";
-import { FileOf, peopleFrom, WHO_MS } from "./pickLive";
+import { NAMES_AGAIN_MS, FileOf, peopleFrom, WHO_MS } from "./pickLive";
 import { AFTER_EVERY_MS } from "./useAfter";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -99,6 +99,16 @@ describe("who the call is with", () => {
     expect(header()).toBe("No file");
     expect(main()).not.toContain("Sara");
     expect([callsOf("madad_before"), callsOf("madad_where"), callsOf("madad_pick")]).toEqual([[], [], []]);
+  });
+
+  it("asks for the names again when they did not come", async () => {
+    respondAll({ madad_picked: "p-james", madad_people: () => refusal("offline") });
+    open();
+    await pass(NO_CALL_MS);
+    expect(header()).toBe("No file");
+    respondAll({ madad_people: PEOPLE });
+    await pass(NAMES_AGAIN_MS);
+    expect(header()).toBe("James · Harbor Foods");
   });
 
   it("waits in the core before a call, goes to the call that runs, and stays in its place in between", async () => {
@@ -324,7 +334,8 @@ describe("the page after a call", () => {
     await press("Keep it there");
     expect(screen.getByRole("alert").textContent).toBe("Who can see it has changed. Please look again.");
     expect(main()).toContain("4 other people can see it.");
-    respondAll({ madad_file_now: true, madad_filing: null, madad_after: { ...AFTER, file: PEOPLE[0] } });
+    // It came through, and the page could not be asked for again: the question does not stay for a second press.
+    respondAll({ madad_file_now: true, madad_filing: () => refusal("offline"), madad_after: () => refusal("offline") });
     screen.getByRole("button", { name: "Keep it there" }).focus();
     await press("Keep it there");
     expect(callsOf("madad_file_now").map(({ ask }) => ask), "each press names the question it saw").toEqual([1, 1, 2]);

@@ -219,9 +219,18 @@ impl Keeper {
         differs.then(|| target.clone())
     }
 
-    /// The translation of a line that is nothing but "yes", "thank you" or a greeting: nobody has to be asked for it.
-    fn ready(&self, line: &Line, to: &str) -> Option<&'static str> {
-        madad_translate::ready(&line.shown.text, &self.lang_of(line), to)
+    /// The translation of a line that is nothing but "yes", "thank you" or a greeting: nobody has to be asked for it. It ends as
+    /// the line does, like every other translation: "Okay." is "تمام." and "ٹھیک ہے۔".
+    fn ready(&self, line: &Line, to: &str) -> Option<String> {
+        let text = madad_translate::ready(&line.shown.text, &self.lang_of(line), to)?;
+        let end = match line.shown.text.trim_end().chars().next_back() {
+            _ if !text.ends_with(char::is_alphanumeric) => "", // "How are you?" has its own
+            Some('.' | '۔') if is_same_language(to, "ur") => "۔",
+            Some('.' | '۔') => ".",
+            Some('!') => "!",
+            _ => "",
+        };
+        Some(format!("{text}{end}"))
     }
 
     /// Every fact and every "not" of a line without questions against its translation. `live`: what ear 1 wrote, for the text of a
@@ -230,7 +239,7 @@ impl Keeper {
         let from = self.lang_of(plain);
         let mut found = facts::translated(&plain.shown.text, &plain.facts, &from, text, to, &self.names);
         let trusts = |k: usize| self.trusts[k](&plain.shown.text, live, text, &from, to, &self.names);
-        let is_ready = self.ready(plain, to) == Some(text);
+        let is_ready = self.ready(plain, to).as_deref() == Some(text);
         if is_ready {
             // It is the translation of the whole line, also of a "yes" that is no fact here ("jee haan").
             (found.doubt, found.keep) = (Vec::new(), Vec::new());
@@ -351,7 +360,7 @@ impl Keeper {
         let ready = self.ready(line, &before.lang).map(|text| {
             // Ear 1 may have written the same "yes" in another word. What was read of it stays then.
             let is_right = || self.compare(line, live, &before.lang, None).is_right();
-            if !text.starts_with(stable) && is_right() { live } else { text }.to_string()
+            if !text.starts_with(stable) && is_right() { live.to_string() } else { text }
         });
         if let Some(text) = ready.or(whole) {
             let fit = self.compare(line, &text, &before.lang, None);
@@ -424,7 +433,7 @@ impl Keeper {
                 return;
             }
             let ready = self.ready(&plain, &before.lang);
-            if ready.is_some_and(|text| self.offer(i, line, &[], text, Translator::Ear1)) {
+            if ready.is_some_and(|text| self.offer(i, line, &[], &text, Translator::Ear1)) {
                 return;
             }
         } else {
@@ -705,7 +714,7 @@ impl Keeper {
         let ended_at = self.passed(line.end_ms.unwrap_or(self.at_ms));
         let can_ask = self.relay == Relay::On;
         let plain = Entry::plain_line(line, asked);
-        let ready = || self.ready(&plain, &before.lang).map(|text| (text.to_string(), Translator::Ear1));
+        let ready = || self.ready(&plain, &before.lang).map(|text| (text, Translator::Ear1));
         let text = text.or_else(ready);
         let translating = &mut self.lines[i].work_from(ended_at).translating;
         translating.own = None;
@@ -755,7 +764,7 @@ impl Keeper {
         let to = &entry.line.translation.as_ref()?.lang;
         let plain = Entry::plain_line(line, asked);
         if let Some(text) = self.ready(&plain, to) {
-            return Some(text.to_string());
+            return Some(text);
         }
         let old_line = Entry::plain_line(&entry.line, &entry.asked);
         let k = old_line.facts.iter().position(|fact| fact.id == fact_id)?;

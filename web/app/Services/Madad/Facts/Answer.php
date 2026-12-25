@@ -7,6 +7,7 @@ namespace App\Services\Madad\Facts;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
 
 /**
  * What one line answers to an offer. There are two kinds of yes. A strong one closes a deal by itself ("agreed", "منظور ہے"):
@@ -16,6 +17,9 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class Answer
 {
+    /** Nobody says more often in a row that they look: "One moment. Let me check. Yes." */
+    private const LOOKS = 3;
+
     /** Words that take a yes back, or keep it open. */
     private const SPOILS = ['rejected', 'condition', 'hesitates', 'take_back', 'but', 'maybe', 'change', 'limit_in_clause'];
 
@@ -77,10 +81,12 @@ final class Answer
         $later = trim($this->cut($end, null).' '.$rest);
         $isNamed = $this->isNamedAt($from, $to);
         $isFirm = $isStrong || $isNamed;
+        // "Let me check. Yes." to a price can still be about the checking.
+        $before = $isNamed || ! $this->offer->isMoney() ? $this->withoutLooks($this->cut(0, $start)) : $this->cut(0, $start);
         $scope = match (true) {
             $isNamed => $this->withValue($from, $to),
             $isStrong => $own,
-            default => trim("{$this->text} {$rest}"),
+            default => trim($before.$this->cut($start, null)." {$rest}"),
         };
         $line = new Line(ref: '', text: $isFirm ? $own : $scope, language: $this->lang);
         $yes = $isNamed ? $this->cut(...Sentences::around($this->text, $from, $to, clauses: true)) : $scope;
@@ -92,7 +98,6 @@ final class Answer
             return false;
         }
         // "I can pay seven thousand. Agreed.": the yes is for their own price then.
-        $before = $this->cut(0, $start);
         if ($isNamed ? AfterYes::isCalledOff($before, $this->lang, $this->offer) : (Answers::isSpoiled($before, $this->lang, $this->offer, self::SPOILS_BEFORE) || Answers::isDenied($before, $this->lang, $this->offer))) {
             return false;
         }
@@ -106,7 +111,7 @@ final class Answer
         }
         // Nobody hides behind a polite "okay" when it is about a day or a condition: there it is enough that it comes first.
         // "Yes, hosting too" asks for more than was offered.
-        if (! $this->offer->isMoney() && $this->offer->value?->kind !== 'scope' && Text::tokens(mb_substr($this->text, 0, $from, 'UTF-8'), $this->lang) === []) {
+        if (! $this->offer->isMoney() && $this->offer->value?->kind !== 'scope' && Text::tokens($before.$this->cut($start, $from), $this->lang) === []) {
             return $this->isWhole($to);
         }
 
@@ -193,9 +198,38 @@ final class Answer
         $at = $this->sentenceOf($from);
         // The yes itself names nothing, whatever words it holds. "The door is open" behind a yes says nothing about the door.
         $isBeside = static fn (array $span): bool => $span[0] >= $to || $span[1] <= $from;
-        $sentences = $this->offer->value?->fact === null ? [$at, $at - 1] : [$at, $at - 1, $at + 1];
+        for ($last = $at - 1; $last > max(0, $at - 1 - self::LOOKS) && $this->isLook($last); $last--);
+        $sentences = $this->offer->value?->fact === null ? [$at, $last] : [$at, $last, $at + 1];
 
         return array_any($sentences, fn (int $n): bool => array_any($this->namesIn($n), $isBeside));
+    }
+
+    /** The [$n]th sentence only says that they look: "the tenth. Let me check. Yes, that is free." */
+    private function isLook(int $n): bool
+    {
+        [$from, $to] = $this->sentences()[$n] ?? [0, 0];
+        $text = $this->cut($from, $to);
+
+        return Words::has('looks', $text, $this->lang) && Text::tokens($this->withoutLooks($text), $this->lang) === [];
+    }
+
+    /** What they had to look up is found when the yes comes: "let me check" and "one moment" in front of it say nothing then. */
+    private function withoutLooks(string $text): string
+    {
+        $looks = Words::spans('looks', $text, $this->lang);
+        if ($looks === []) {
+            return $text;
+        }
+        $free = [...$looks, ...Words::spans('filler', $text, $this->lang), ...Words::spans('links', $text, $this->lang)];
+        $rest = '';
+        foreach ((new self($text, $this->lang, $this->offer))->sentences() as [$from, $to]) {
+            $sentence = mb_substr($text, $from, $to - $from, 'UTF-8');
+            $isLook = array_any($looks, static fn (array $look): bool => $look[0] >= $from && $look[1] <= $to)
+                && array_all(Text::tokens($sentence, $this->lang), static fn (Token $token): bool => Nearby::isInside($from + $token->start, $from + $token->end, $free));
+            $rest .= $isLook ? '' : $sentence.' ';
+        }
+
+        return $rest;
     }
 
     /**
@@ -220,7 +254,8 @@ final class Answer
             for ($at = 0, $length = mb_strlen($this->text, 'UTF-8'); $at < $length; $at = $to + 1) {
                 [$from, $to] = Sentences::around($this->text, $at, $at, clauses: false);
                 $to = max($to, $at);
-                if (trim($this->cut($from, $to)) !== '') {
+                // Three points behind a word are no sentence of their own.
+                if (preg_match('/[\p{L}\p{N}]/u', $this->cut($from, $to)) === 1) {
                     $this->sentences[] = [$from, $to];
                 }
             }
@@ -283,7 +318,9 @@ final class Answer
      */
     private function isKnownLater(string $text): bool
     {
-        return $text === '' || ! $this->offer->isMoney() || Words::startsWith('then_next', $text, $this->lang) || Answers::startsWithSeal($text, $this->lang) || $this->isKnown($text, 'thanks');
+        $line = new Line(ref: '', text: $text, language: $this->lang);
+
+        return $text === '' || ! $this->offer->isMoney() || Words::startsWith('then_next', $text, $this->lang) || Nearby::startsAt('then_next', $line, Nearby::start($line)) || Answers::startsWithSeal($text, $this->lang) || $this->isKnown($text, 'thanks');
     }
 
     /**

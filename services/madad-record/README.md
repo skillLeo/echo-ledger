@@ -131,6 +131,13 @@ A card, a sentence and the deal name every line of this call they stand on, with
   "why": {"line_id": "them-9", "fact_id": "them-9/f1"}}}}
 ```
 
+Whether anybody can write a sentence now. `off` closes "Help me" and "Another"; `why` is there only when this call has had as many as it
+may, and then it stays so until the call ends, whatever comes after it:
+
+```json
+{"in": "sentences", "data": {"state": "off", "why": "used_up"}}
+```
+
 ## What the relay gets
 
 Every message of the stream, and these jobs. Ear 2 for a finished line; lines of our own user only when a fact, a name or an unsure word

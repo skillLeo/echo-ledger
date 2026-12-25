@@ -281,6 +281,12 @@ pub async fn madad_card_take_back(app: AppHandle, agreement: String) -> AppResul
     api.agreement_take_back(whose(&agreement)?).await
 }
 
+/// Where the pictures of the cards live: beside the share copies of recordings and never among them, so neither share takes the
+/// file of the other one away while WhatsApp still reads it. Emptied together with them at the end of a sign-in.
+pub fn card_root(cache_dir: Option<PathBuf>, data_dir: &Path) -> PathBuf {
+    share_sheet::share_root(cache_dir, data_dir).with_file_name("agreed-share")
+}
+
 /// Hands the card to WhatsApp: the picture with the text through the system's share, or WhatsApp with the text and the
 /// picture on the clipboard. `picture` is a PNG in base64; none, or one that cannot be read, leaves the text alone.
 #[tauri::command]
@@ -294,7 +300,7 @@ pub async fn madad_card_share(
     let text = whole(&text)?.to_owned();
     let root = {
         let state = app.state::<AppState>();
-        share_sheet::share_root(app.path().app_cache_dir().ok(), &state.data_dir)
+        card_root(app.path().app_cache_dir().ok(), &state.data_dir)
     };
     let kept = {
         let root = root.clone();

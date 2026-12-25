@@ -114,6 +114,8 @@ struct Relay {
     resumes: Arc<AtomicBool>,
     /// Its next `ready` says that it takes sound. `false`: it says nothing about it.
     names_sound: Arc<AtomicBool>,
+    /// Its next `ready` says that nobody can write a sentence.
+    no_sentences: Arc<AtomicBool>,
 }
 
 impl Relay {
@@ -127,8 +129,9 @@ impl Relay {
             refused: Arc::default(),
             resumes: Arc::default(),
             names_sound: Arc::new(AtomicBool::new(true)),
+            no_sentences: Arc::default(),
         };
-        let names_sound = relay.names_sound.clone();
+        let (names_sound, no_sentences) = (relay.names_sound.clone(), relay.no_sentences.clone());
         let (lines, say, is_there, refused, resumes) = (relay.lines.clone(), relay.say.clone(), relay.is_there.clone(), relay.refused.clone(), relay.resumes.clone());
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
@@ -139,6 +142,9 @@ impl Relay {
                 let mut ready = json!({"type": "ready", "resumed": resumes.load(Ordering::SeqCst), "rights": ["ear2"]});
                 if names_sound.load(Ordering::SeqCst) {
                     ready["sound"] = json!(true);
+                }
+                if no_sentences.load(Ordering::SeqCst) {
+                    ready["sentences"] = json!("off");
                 }
                 tokio::spawn(serve(tcp, lines.clone(), say.clone(), ready));
             }
@@ -619,6 +625,32 @@ async fn a_line_the_relay_cannot_hear_again_is_done_at_once_and_its_fact_is_not_
         assert_eq!((line["ears"].as_u64(), facts_of(line)), (Some(1), vec![(PRICES[n].replace(',', ""), "\"not_checked\"".to_string())]), "{why}");
     }
     assert_eq!(stage.window.state()["checks"], "on", "the checks of the call go on");
+}
+
+/// In its first message the relay says that nobody can write a sentence, later that somebody can, and in the end that this call
+/// has had as many as it may. That stays so with a relay that has forgotten it, and the checks go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_window_hears_whether_answers_come_and_that_they_are_used_up() {
+    let relay = Relay::start().await;
+    relay.no_sentences.store(true, Ordering::SeqCst);
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    let says = || {
+        let state = stage.window.state();
+        (state["sentences"].clone(), state["sentences_why"].clone())
+    };
+    until("no sentences", || says() == (json!("off"), Value::Null) && relay.line().takes).await;
+    let call = relay.line().messages[0]["call"].clone();
+    relay.says(json!({"type": "sentences", "call": call, "state": "on"}));
+    until("sentences", || says() == (json!("on"), Value::Null)).await;
+    relay.says(json!({"type": "checks", "call": call, "state": "on", "code": "no_more_answers", "message": "…"}));
+    until("the last one", || says() == (json!("off"), json!("used_up"))).await;
+    assert_eq!(stage.window.state()["checks"], "on");
+    relay.no_sentences.store(false, Ordering::SeqCst);
+    relay.goes(0);
+    until("the relay again", || relay.connections() == 2 && stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    assert_eq!(says(), (json!("off"), json!("used_up")));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

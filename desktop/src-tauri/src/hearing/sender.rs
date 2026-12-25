@@ -71,6 +71,10 @@ pub trait Talk: Send + Sync {
     fn next(&self) -> Next;
     /// Takes the text that [`Self::next`] spoke of.
     fn take(&self) -> Option<String>;
+    /// When it is the turn of a text and there is a message with sound of an older line instead: that one (`madad::piece`).
+    fn piece(&self) -> Option<madad_sound::Sound> {
+        None
+    }
     /// Told whenever one of the three above can have another answer.
     fn news(&self) -> &Notify;
     /// The relay's `ready`: a connection is open. What has to go first is there when this returns.
@@ -407,7 +411,10 @@ impl Task {
         }
         match turn {
             Some(side) => self.of_side(side, all || self.talk.next() == Next::AfterSound),
-            None => self.talk.take().map(|text| Message::Text(text.into())),
+            None => match self.talk.piece() {
+                Some(sound) => Some(Message::Binary(sound.as_ref().to_vec().into())),
+                None => self.talk.take().map(|text| Message::Text(text.into())),
+            },
         }
     }
 

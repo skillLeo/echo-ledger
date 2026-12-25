@@ -14,6 +14,7 @@
 //! for, no connection is opened and no sound goes anywhere. The recording and the captions never wait for anything here,
 //! and go on whatever becomes of it.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -28,6 +29,7 @@ use tokio::runtime::Handle;
 
 use super::door::Door;
 use super::link::Way;
+use super::piece::Own;
 use super::relay::{Link, Links, Unreachable};
 use crate::assist::client::RelayGrant;
 use crate::audio::recorder::CheckSink;
@@ -95,6 +97,12 @@ pub trait Here: Send + Sync {
     fn listen(&self, recording: &str, side: Channel, sink: Option<CheckSink>);
     /// The two languages of `recording` for the live engine, as they are now; `None`: the next call is not translated by it.
     fn translate(&self, recording: Option<&str>);
+    /// The folder `recording` is written into. Without one no older line can be heard again.
+    fn folder(&self, _recording: &str) -> Option<PathBuf> {
+        None
+    }
+    /// Told when an older line can be heard again from now on, and when not any more.
+    fn hears_older(&self, _can: bool) {}
 }
 
 /// The calls of this computer, one at a time.
@@ -147,7 +155,7 @@ struct Run {
     way: Arc<Way>,
     sender: Sender,
     picked: Arc<Mutex<Picked>>,
-    over: AtomicBool,
+    over: Arc<AtomicBool>,
     /// Its other end goes with the connection.
     gone: Mutex<Receiver<()>>,
 }
@@ -182,6 +190,7 @@ impl Calls {
         now.muted(&recording)[side.index()] = muted;
         if let Some(run) = now.run.as_ref().filter(|run| run.recording == recording) {
             self.here.listen(&recording, side, (!muted).then(|| run.sender.sink()));
+            run.way.mute(of(side), muted);
         }
     }
 
@@ -230,7 +239,18 @@ impl Calls {
         if let Some(before) = now.run.take() {
             self.stop(&before, Rest::Stays);
         }
-        let way = Arc::new(Way::new(call.clone(), door));
+        let over = Arc::new(AtomicBool::new(false));
+        let own = self.here.folder(&recording).map(|folder| {
+            let (here, over) = (self.here.clone(), over.clone());
+            // The last word of a call that is over may come after the first one of the next.
+            let can = Box::new(move |can| {
+                if !over.load(Ordering::SeqCst) {
+                    here.hears_older(can);
+                }
+            });
+            Own { folder, format: self.policy.format, can }
+        });
+        let way = Arc::new(Way::with_older(call.clone(), door, own));
         let picked = Arc::<Mutex<Picked>>::default();
         let (held, gone) = channel();
         let sender = {
@@ -242,9 +262,10 @@ impl Calls {
         let muted = *now.muted(&recording);
         for side in [Channel::Mic, Channel::System] {
             self.here.listen(&recording, side, (!muted[side.index()]).then(|| sender.sink()));
+            way.mute(of(side), muted[side.index()]);
         }
         self.here.translate(Some(&recording));
-        let run = Arc::new(Run { recording, way, sender, picked, over: AtomicBool::new(false), gone: Mutex::new(gone) });
+        let run = Arc::new(Run { recording, way, sender, picked, over, gone: Mutex::new(gone) });
         now.run = Some(run.clone());
         self.runtime.spawn(self.clone().watch(run.clone()));
         Box::new(Line { calls: self.clone(), run, sides: None })
@@ -277,6 +298,7 @@ impl Calls {
 
     fn stop(&self, run: &Run, rest: Rest) {
         run.over.store(true, Ordering::SeqCst);
+        self.here.hears_older(false);
         for side in [Channel::Mic, Channel::System] {
             self.here.listen(&run.recording, side, None);
         }
@@ -298,6 +320,13 @@ impl Calls {
             gone = if self.here.recording().as_deref() == Some(&*run.recording) { 0 } else { gone + 1 };
         }
         self.end(&run, Rest::Stays);
+    }
+}
+
+fn of(side: Channel) -> madad_sound::Side {
+    match side {
+        Channel::Mic => madad_sound::Side::Me,
+        Channel::System => madad_sound::Side::Them,
     }
 }
 
