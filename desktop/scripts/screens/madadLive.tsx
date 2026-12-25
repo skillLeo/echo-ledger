@@ -8,7 +8,7 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { CallCommand, CallMessage } from "../../src/lib/ipc";
+import type { CallCommand, CallMessage, SavedCard } from "../../src/lib/ipc";
 import { KEPT_LANGUAGE_KEY } from "../../src/i18n/language";
 import { around } from "./madadAround";
 
@@ -41,6 +41,8 @@ function play(address: string, from?: number, lines?: number) {
 const nobody = new Promise<never>(() => undefined);
 /** "What do you want from this call?", as the core keeps it. */
 let goal = "";
+/** The saved agreement of the call and its client's page, as the server has them. */
+let card: SavedCard | null = null;
 const facts = { side: params.get("side") === "1", onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true };
 const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   // Who the running call is with is the core's to say: the page hears it with the call's state.
@@ -54,6 +56,10 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   ui_flags: () => ({ ui_flags: {} }),
   call_goal: () => goal,
   call_goal_set: ({ text }) => void (goal = text as string),
+  madad_card: () => card,
+  madad_card_link: () => { card = card && { ...card, page: { ...card.page, state: "open", sent: { version: card.version, at: "2026-12-22T08:12:00+00:00" } } }; return "https://agreed.example/a/7F3K"; },
+  madad_card_share: () => ({ kind: "paste", keys: platform === "macos" ? "⌘V" : "Ctrl+V" }),
+  madad_card_take_back: () => { card = card && { ...card, page: { ...card.page, state: "taken_back" } }; },
   madad_command: ({ command }) => void told.push(command as CallCommand),
   madad_follow: ({ from, lines, channel: given }) => {
     if (core === "silent") return nobody;
@@ -90,6 +96,12 @@ const hands = {
     channel?.onmessage({ v: 1, seq: store.last() + 1, type, call: store.callId(), at_ms: theCall().now().time.ms, data } as CallMessage);
   },
   goal: () => goal,
+  /** The server has this agreement now. */
+  saved(now: Partial<SavedCard["page"]> = {}) {
+    const { agreed_at = null } = theCall().store().call().agreed ?? {};
+    card = { agreement: "01J00000000000000000000000", version: 1, langs: ["en", "ar"], agreed_at, taken_back: false, page: { state: null, sent: null, first_yes: null, answers: [], ...now } };
+    window.dispatchEvent(new Event("focus"));
+  },
   asked,
   told,
   painted,

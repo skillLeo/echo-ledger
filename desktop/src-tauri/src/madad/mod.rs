@@ -12,6 +12,7 @@
 //! - [`hear`]: "Hear it", the sound of a proof.
 //! - [`after`]: what the pages before and after a call ask the server for, and who the call is with.
 //! - [`filing`]: the call is saved in that person's file.
+//! - [`share_card`]: the card of an agreement on its way to the other side.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
 //! nothing.
@@ -30,6 +31,7 @@ pub mod last_records;
 pub mod link;
 pub mod recorded;
 pub mod relay;
+pub mod share_card;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -147,6 +149,7 @@ pub fn sign_in_ends() {
     hear::forget();
     after::forget();
     filing::forget();
+    share_card::forget();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();
