@@ -56,12 +56,10 @@ test('names, groups and words are the contract\'s (docs/API.md "Icons and colour
   assert.deepEqual(data.groups.map((g) => ({ name: g.name, icons: g.icons.map(({ name, en, ur }) => ({ name, en, ur })) })), contract);
 });
 
-test('the server\'s copy (web/resources/data/icons.json) has the same groups, names and words, so neither drifts', (t) => {
-  // Like the user guide's copy: only web/ is deployed, so the server keeps its own copy of the list; it holds no drawings.
-  const file = resolve(repo, 'web/resources/data/icons.json');
-  if (!existsSync(file)) return t.skip('web/resources/data/icons.json lands with the labels server (2.0.0-ce)');
-  const words = (groups) => groups.map((g) => ({ name: g.name, icons: g.icons.map(({ name, en, ur }) => ({ name, en, ur })) }));
-  assert.deepEqual(words(JSON.parse(readFileSync(file, 'utf8')).groups), words(data.groups));
+test('the web\'s copy (web/resources/data/icons.json) is this file as it is, so the server and the console never drift', () => {
+  // Only web/ is deployed, so the web keeps its own copy: the server's list of names (IconsAndColours) and the console's
+  // drawings (IconDrawings) in one file, written by build.mjs (OUTPUTS.webLabelIcons) and held to it by `npm run check`.
+  assert.equal(readFileSync(resolve(repo, 'web/resources/data/icons.json'), 'utf8'), text);
 });
 
 test('projects take 30 of them: the core\'s list, in the contract\'s order', () => {

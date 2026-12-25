@@ -10,6 +10,7 @@ use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\TranscriptEditor;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -195,6 +196,44 @@ describe('speaker names', function () {
         $this->putJson("/api/sessions/{$this->session->id}/speakers", ['names' => ['Client' => 'Omar']])->assertOk()->assertJsonPath('speaker_names.Client', 'Omar');
         $this->putJson("/api/sessions/{$this->session->id}/speakers", ['names' => ['Client' => '']])->assertOk()->assertJsonPath('speaker_names.Client', 'Jane');
         expect($this->session->fresh()->speaker_names)->toBeNull();
+    });
+
+    /*
+     * BW-123: Speakers opened before the names had loaded and then saved: the desktop up to 2.2.0 sends every speaker and
+     * null for each blank field. The three bodies below are what the apps send, byte for byte.
+     */
+    it('leaves a speaker as it is when the desktop sends null for a blank field', function (string $body, array $session, array $project) {
+        $client = Client::factory()->create(['user_id' => $this->device->user_id, 'speaker_names' => ['Me' => 'Sara', 'Client' => 'Jane']]);
+        $this->session->update(['client_id' => $client->id, 'speaker_names' => ['Client' => 'Omar']]);
+
+        $answer = $this->call('PUT', "/api/sessions/{$this->session->id}/speakers", server: $this->transformHeadersToServerVars(
+            ['Content-Type' => 'application/json', 'Accept' => 'application/json', ...$this->defaultHeaders]), content: $body);
+
+        $answer->assertOk()->assertExactJson(['speaker_names' => array_merge($project, $session)]);
+        expect($this->session->fresh()->speaker_names ?? [])->toBe($session)->and($client->fresh()->speaker_names)->toEqual($project);
+    })->with([
+        'desktop 2.2.0, nothing typed' => ['{"names":{"Me":null,"Client":null},"remember_for_client":false}', ['Client' => 'Omar'], ['Me' => 'Sara', 'Client' => 'Jane']],
+        'desktop 2.2.0, nothing typed, kept for the project' => ['{"names":{"Me":null,"Client":null},"remember_for_client":true}', ['Client' => 'Omar'], ['Me' => 'Sara', 'Client' => 'Jane']],
+        'desktop 2.2.0, one typed' => ['{"names":{"Me":null,"Client":"Bilal"},"remember_for_client":false}', ['Client' => 'Bilal'], ['Me' => 'Sara', 'Client' => 'Jane']],
+        'desktop 2.2.0, one typed, kept for the project' => ['{"names":{"Me":null,"Client":"Bilal"},"remember_for_client":true}', ['Client' => 'Bilal'], ['Me' => 'Sara', 'Client' => 'Bilal']],
+        'the phone, one name' => ['{"names":{"Client":"Bilal"}}', ['Client' => 'Bilal'], ['Me' => 'Sara', 'Client' => 'Jane']],
+        'desktop from build 31, only what changed' => ['{"names":{"Me":"Ali"},"remember_for_client":false}', ['Client' => 'Omar', 'Me' => 'Ali'], ['Me' => 'Sara', 'Client' => 'Jane']],
+        'desktop from build 31, one cleared' => ['{"names":{"Client":""},"remember_for_client":true}', [], ['Me' => 'Sara']],
+        'one left, one cleared, one new' => ['{"names":{"Me":null,"Client":"  ","Speaker 3":"Zara"},"remember_for_client":true}', ['Speaker 3' => 'Zara'], ['Me' => 'Sara', 'Speaker 3' => 'Zara']],
+    ]);
+
+    it('counts in the log how many names stayed, and never which', function () {
+        $this->device->forceFill(['app_version' => '2.2.0'])->save();
+        $this->session->update(['speaker_names' => ['Client' => 'Omar']]);
+        Log::spy();
+        $send = fn (array $names) => $this->putJson("/api/sessions/{$this->session->id}/speakers", ['names' => $names])->assertOk();
+
+        $send(['Me' => null, 'Client' => null]);
+        Log::shouldHaveReceived('warning')->once()->with('Speaker names left as they are, the app sent null for them', ['kept' => 1, 'sent' => 2, 'app' => '2.2.0']);
+        // Nothing to lose, or a name taken away on purpose: no line.
+        $send(['Me' => null, 'Client' => 'Bilal']);
+        $send(['Client' => '']);
+        Log::shouldHaveReceived('warning')->once();
     });
 
     it('validates names and hides other owners\' sessions', function () {

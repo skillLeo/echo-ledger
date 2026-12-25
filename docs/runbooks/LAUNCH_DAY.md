@@ -47,46 +47,37 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 | | |
 |---|---|
 | **Pre-checks** | Step 1 healthy. A database backup that `gzip -t` passes, **before** `artisan down`. No queued jobs (`select queue, count(*) from jobs group by queue` is empty) and no live call (Admin › Live Assist). The `.env` lines the release needs are there. |
-| **Run** | web/DEPLOY.md "Updating" on the shared hosting: `artisan down`, upload the code (`.env`, `public/.htaccess` and `storage/` stay), `migrate --force`, `optimize:clear`, `optimize`, `artisan up`; wait 2 minutes; `php artisan echoledger:preflight` until it ends with "Ready"; `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`. |
+| **Run** | web/DEPLOY.md "Updating" on the shared hosting: `artisan down`, upload the code (`.env`, `public/.htaccess` and `storage/` stay), count the pending migrations and write the number down (below), `migrate --force`, `optimize:clear`, `optimize`, `artisan up`; wait 2 minutes; `php artisan echoledger:preflight` until it ends with "Ready"; `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`. |
 | **Owner** | Any new key the release needs goes into Admin › API Credentials (never in a chat or a file). |
 | **Check** | Preflight "Ready". One token mint: a test account starts one session, the answer is `201` with `relay.url` and `relay.token`, and the relay's journal shows `attached`. Then the post-deploy check: every line `ok` except, before step 3, possibly the manifest line. |
-| **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. Step by step, from the deploy's backup folder: docs/runbooks/ROLLBACK.md. |
+| **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, undo the counted migrations while the new code is still there (below), the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. Step by step, from the deploy's backup folder: docs/runbooks/ROLLBACK.md. |
 
-### The migrations, rehearsed (23 Dec 2026)
+### The migrations: count them on the day
 
-From the code production runs (8d8747387, 18 Dec) to v1.1: **9 new migrations**; none of the earlier ones changed.
+Never use a number from an earlier release. The 9 migrations rehearsed on 23 Dec 2026 went live that day and more have
+followed, so undoing 9 now would take out tables and columns people use.
 
-**How it was rehearsed:**
-- A throwaway MariaDB 11.8 database at production's schema, with the plan values set by hand as on production.
-- 1,000,000 rows each in `assist_usage` (312 MB) and `assist_suggestions` (517 MB), far more than production holds
-  today, so the real times are shorter.
-- A second connection kept writing to `assist_usage` and reading `assist_suggestions` every 0.1 s, to see what waits.
+- **The day before,** if the release adds any: rehearse them on a copy of production with
+  deploy/rehearse-migrations.sh (up, down and up again; its first lines say how).
+- **Count them** after the upload and before `migrate --force`. The first line lists them, the second prints the number
+  to write down:
 
-It has **not** been run on a copy of production's data yet. When the owner runs the restore test
-(docs/runbooks/BACKUP_RESTORE.md, with `--keep`), run `php artisan migrate --force` on that copy and add its times here.
+  ```
+  php artisan migrate:status --pending
+  php artisan migrate:status | grep -c Pending
+  ```
 
-| Migration | Time at 1M rows | What waits |
-|---|---|---|
-| `2027_01_24_000001_add_screen_looks_to_plans` | 0.1 s | nothing (the 4 plans) |
-| `2027_01_25_000001_call_assistant_prep_items` | 20–23 s | **writes to `assist_usage`**: a column becomes nullable and gets a foreign key, so the table is copied. The probe's one long wait (an insert held 11.5 s) comes from this migration, the only one that copies a table. The rest is new tables. |
-| `2027_01_26_000001_add_e2e_ms_to_assist_suggestions` | 0.2 s | nothing (columns added instantly) |
-| `2027_01_26_000002_add_route_to_assist_usage` | 1 s | nothing (instant columns; the index is built online) |
-| `2027_01_27_000001_add_call_assistant_counts_to_plans` | 0.5 s | nothing (plans, one instant column, a new table) |
-| `2027_01_27_000002_create_practice_speech_grants` | 0.3 s | nothing (a new table) |
-| `2027_01_28_000001_add_shown_index_to_assist_suggestions` | 2 s | nothing (built online; reads stayed under 40 ms) |
-| `2027_01_29_000001_launch_plan_values_on_a_fresh_install` | < 0.01 s | changes nothing on production: plans set by hand are left as they are (checked: no `launch_plan_values_moved` table) |
-| `2027_01_29_000002_free_plan_description_names_its_transcription` | < 0.01 s | the Free plan's description, only while it holds the old text |
-| **All 9** | **26–29 s** | `migrate:rollback --step=9` undoes all 9 in 9.7 s |
+  It must be the number that was rehearsed, or 0 if the release adds none. If it is not, stop and find out why before
+  migrating.
+- **After `migrate --force`** the second line prints 0.
+- **Rolling back:** while the new code is still there, undo exactly the number you wrote down:
 
-**What this means on the day:**
-- **Before `artisan down`:** `select count(*) from assist_usage;` gives the scale. The slow migration takes about
-  23 s per million rows; today that is seconds.
-- **During the migrations:** they run inside `artisan down` (step 2), so nobody waits on them.
-- **Rolling back:** if step 2 is rolled back, these 9 undo with `php artisan migrate:rollback --step=9`. The rule
-  "restore the backup instead of rolling back far" is about older migrations.
-- **The post-deploy check on the copy (served locally over HTTPS):** 11 ok. The 2 misses are expected on a copy:
-  `/healthz` (no scheduler or backup runs there), and `/downloads/desktop.json` (no desktop build published, as on
-  production today).
+  ```
+  php artisan migrate:rollback --step=<the number> --force
+  ```
+
+  If a migration failed, undo only the ones that ran: the number, less what still says Pending. If the answer is 0,
+  skip this command: `--step=0` does not mean none, it undoes the last release's migrations.
 
 ## Step 3: the apps (**Owner**: a release to users)
 
@@ -109,11 +100,11 @@ it off reaches the apps the next time they read their settings.
 | `ca_prep_v2` | The desktop Assistant page's three choices and Get ready's new result | **Everyone** |
 | `ca_names` | The name "Call Assistant" in the apps, the console and the website | **Everyone** |
 | `ca_tiers` | The Call Assistant rows in the plan comparisons (Pricing once on for everyone) | **Everyone** |
-| `ca_screen_help` | Screen help, and its looks on the meter | Off until the **Owner** decides |
-| `ca_phone_view` | Show on my phone (needs the relay's `/healthz` to list `companion`) | Off until the **Owner** decides |
-| `ca_project_folder` | Screen help reading the call's project folder | Off until the **Owner** decides |
-| `ca_mic_prompt_v2` | The "Record?" prompt's second look | Off until the **Owner** decides |
-| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | Off until the **Owner** decides |
+| `ca_screen_help` | Screen help, and its looks on the meter | **Everyone**, once the new privacy page is live (below) |
+| `ca_phone_view` | Show on my phone (needs the relay's `/healthz` to list `companion`) | Off: the phone app's side comes after launch |
+| `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then **Everyone**, with the plans set to Business only first (below) |
+| `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone**, after a check in a call on a Mac (below) |
+| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | **Everyone**, after a check in a call on a Mac and one on Windows (below) |
 | `v21_aftercall_notify` | The phone's after-call notification with Transcribe and Delete | **Everyone** |
 | `v21_aftercall_card` | The desktop's small after-call card | **Everyone** |
 | `v21_panel_flyout` | The panel opens over the page under 1200 px (desktop and web) | **Everyone** |
@@ -121,14 +112,52 @@ it off reaches the apps the next time they read their settings.
 | `v21_preview_pane` | The Library's preview pane (desktop and web) | **Everyone** |
 | `v21_urdu` | The desktop app in the account's language (Urdu) | **Everyone** |
 | `call_rules` | After each call, and the rules per contact and app, kept for the whole account | **Everyone** |
-| `v21_win_titlebar` | The desktop's own title row on Windows | Off until the **Owner** decides |
+| `projects_v2` | The redesigned Projects in the apps and the console | **Everyone**, after the check below |
+| `labels_v2` | Labels with their own look and Settings › Labels | **Everyone**, once the phone's Settings search finds Labels |
+| `sidebar_custom` | Hide, show and reorder the sidebar's items, and choose the phone's bottom-bar tabs | **Everyone**, after the check below |
+| `row_menu_v2` | Desktop rows with one menu, and selection mode | **Everyone**, after the check below |
+| `ui_compact_floating` | The desktop's windows in calls small by default, in sizes S, M and L | **Everyone** |
+| `export_proof` | Export my data asks for the password or a code first | **Everyone**, once the app release that sends the proof is out |
+| `request_messages` | Request links: a message, voice notes, screenshots and files, sent together | Off until its last check is done |
+| `card_payments` | Pay by card on an upgrade request | Off until the card provider's account is set up |
+| `v21_win_titlebar` | The desktop's own title row on Windows | Off until the Windows title row pictures pass and the Microsoft Store certifies the app |
 
 The v2.1 flags and `call_rules` have been on for the owner's account since 25 Nov, so they need only the Everyone step.
 `live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows are the
 same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and ask before turning anything on.
 
-Once `ca_names` is on for everyone, the user guide's "(Live Assist until the new name reaches your account)" is out of
-date. It goes in the next web release, with the test that keeps it until then (CallAssistantNameTest).
+**Before these go to Everyone:**
+
+- `ca_screen_help`: `https://<server>/privacy` has a section "Screen help" (the owner's decision of 23 Dec 2026), and
+  `sqlite3 --version` answers on the relay server (services/assist-relay/DEPLOY.md §1). Then one test account's list
+  first, as for every flag.
+- `ca_mic_prompt_v2` and `ca_privacy_v2`: one check in a real call on a Mac, with the release's app and both flags on
+  for one test account. Turn on Settings › Calls & meetings › **Ask about unknown apps**, put the main window at the
+  top right of the main screen, and join a call with someone on a website EchoLedger does not record by itself (a
+  Jitsi Meet room in Chrome, for example).
+  1. The "Record?" prompt shows at the top right. Keep the pointer off it and answer nothing: after 12 seconds it goes
+     by itself and leaves nothing on the screen. If macOS asks about Chrome meanwhile, answer that: the 12 seconds
+     wait for it.
+  2. Still in the call, click the **Private** or **Visible** switch in the main window's title row, where the prompt
+     was. One click changes it, the next one changes it back.
+
+  If either fails, both flags stay off until a fixed build passes.
+- `ca_privacy_v2` also on a Windows PC: run docs/MANUAL_QA.md, S-14 and S-15, in Zoom, Teams and Google Meet. While you
+  share the whole screen, a transcript becomes ready: the others must not see its notification, which has the
+  recording's title. EchoLedger knows a share only by the meeting app's sharing bar. If it misses one, add that bar to
+  web/resources/data/share-bars.json (the apps read it from the server, no app release) and check again. The flag does
+  not wait for that: without it EchoLedger holds back no notification at all.
+- `projects_v2`, `sidebar_custom` and `row_menu_v2`: with the flag on for one test account, use it once on the phone, on
+  the computer and in the browser. All three must show the same: the projects, the order of the sidebar's items, and
+  what each row's menu offers.
+- `ca_project_folder`: the flag has only lists or Everyone. Which plans get the folder is set in Admin › Plans, in each
+  plan's Call Assistant section, **Project folder**: until someone changes it there, it is on for Business and for
+  Personal. Before the flag goes on, check that it is on for Business and off for every other plan.
+
+Once these flags are on for everyone, the user guide is out of date where it says "(Live Assist until the new name
+reaches your account)" (`ca_names`), "It closes after 8 seconds" (`ca_mic_prompt_v2`: 12 seconds), "Private in calls
+(coming soon; not on yet)" (`ca_privacy_v2`) and, twice, that screen help is not on yet (`ca_screen_help`). The new
+words go in the next web release, the name's with the test that keeps it until then (CallAssistantNameTest).
 
 **Check:** a short live session on a Free test account in an updated app: Go deeper shows the upgrade line and starts
 nothing, fast answers go on. The post-deploy check once more.
