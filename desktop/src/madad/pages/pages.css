@@ -30,6 +30,17 @@
 .mdp-check > .mdf-icon:first-child { color: var(--el-role-text-secondary); }
 .mdp-help { font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
 .mdp-goal { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: auto; padding-block-start: var(--el-space-8); }
+.mdp-head > h2:focus:not(:focus-visible) { outline: none; }
+.mdp-there { display: flex; align-items: center; gap: var(--el-space-4); margin-inline-start: auto; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-variant-numeric: tabular-nums; }
+.mdp-there > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mdp-where { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+.mdp-where > .mdf-icon { color: var(--el-role-text-secondary); }
+.mdp-where > .mdp-words { flex: 1 1 calc(3 * var(--el-space-64)); }
+.mdp-where strong { font-weight: 600; overflow-wrap: anywhere; }
+.mdp-where-acts { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.mdp-where-find { display: flex; flex: 1 0 100%; flex-direction: column; gap: var(--el-space-4); }
+.mdp-where-place { min-block-size: var(--mdf-press); padding-inline: var(--el-space-12); border-radius: var(--el-radius-md); text-align: start; }
+.mdp-where-place:hover { background: var(--el-role-state-hover); }
 .mdp-two { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--el-space-8); }
 .mdp-brief { display: flex; flex-direction: column; gap: var(--el-space-4); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
 .mdp-brief > h3 { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
