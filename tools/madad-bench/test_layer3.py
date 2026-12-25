@@ -393,14 +393,82 @@ class Sheets(Folder):
             (self.work / "s.xlsx").write_bytes(raw)
             with self.assertRaises(layer3.Refused):
                 read_sheet(self.work / "s.xlsx")
-        write_sheet(self.work / "s.xlsx", "CALL-AE-01", "ar", self.LINES, "writer")
-        with zipfile.ZipFile(self.work / "s.xlsx") as z:
-            parts = {n: z.read(n) for n in z.namelist()}
-        with zipfile.ZipFile(self.work / "s.xlsx", "w") as z:
+
+    def packed(self, parts):
+        with zipfile.ZipFile(self.work / "s.xlsx", "w", zipfile.ZIP_DEFLATED) as z:
             for n, x in parts.items():
-                z.writestr(n, x.replace(b"<sst ", b'<!DOCTYPE x [<!ENTITY a "aaaa">]><sst ') if "shared" in n else x)
-        with self.assertRaises(layer3.Refused):
+                z.writestr(n, x)
+        return self.work / "s.xlsx"
+
+    def own(self, words):
+        write_sheet(self.work / "s.xlsx", "CALL-AE-01", "ar", self.LINES, "writer", {1: Row("A", words), 2: Row("B", "تمام")})
+        with zipfile.ZipFile(self.work / "s.xlsx") as z:
+            return {n: z.read(n).decode() for n in z.namelist()}
+
+    def test_a_doctype_is_refused_in_every_encoding(self):
+        parts, strings = self.own("WORDS"), "xl/sharedStrings.xml"
+        laughs = "".join(f'<!ENTITY {b} "{f"&{a};" * 10}">' for a, b in zip("abcdefgh", "bcdefghi"))
+        for encoding in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be"):
+            write = lambda x: ("\ufeff" * encoding.endswith("e") + x.replace('encoding="UTF-8"', f'encoding="{encoding[:6].rstrip("-")}"')).encode(encoding)
+            self.assertEqual(read_sheet(self.packed({**parts, strings: write(parts[strings].replace("WORDS", "كلام"))})).rows[1].words, "كلام", encoding)      # the encoding alone is no fault
+            for doctype, words in (('<!DOCTYPE sst [<!ENTITY a "كلام">]>', "&a;"), ("<!DOCTYPE sst>", "كلام"), (f'<!DOCTYPE sst [<!ENTITY a "{"x" * 50}">{laughs}]>', "&i;")):
+                with self.assertRaises(layer3.Refused, msg=(encoding, doctype[:40])):
+                    read_sheet(self.packed({**parts, strings: write(parts[strings].replace("<sst ", doctype + "<sst ").replace("WORDS", words))}))
+        for name in parts:                                           # in whichever part it stands
+            if name.startswith("xl/"):
+                with self.assertRaises(layer3.Refused, msg=name):
+                    read_sheet(self.packed({**parts, name: parts[name].replace("?>\n", '?>\n<!DOCTYPE x [<!ENTITY a "b">]>').replace("UTF-8", "utf-16").encode("utf-16")}))
+
+    def test_a_sheet_that_is_far_too_big_is_not_unpacked(self):
+        parts, body = self.own("كلام"), "xl/worksheets/sheet1.xml"
+        big = {**parts, body: parts[body].replace("<sheetData>", "<sheetData>" + " " * (layer3.PART_LIMIT + 1))}
+        with self.assertRaisesRegex(layer3.Refused, "too big"):
+            read_sheet(self.packed(big))
+        self.assertLess((self.work / "s.xlsx").stat().st_size, 100_000)
+        many = {**parts, body: parts[body].replace("<sheetData>", "<sheetData>" + " " * (layer3.PART_LIMIT // 2)), "xl/workbook.xml": re.sub("<sheet .*?/>", lambda m: m[0] * 7, parts["xl/workbook.xml"])}
+        with self.assertRaisesRegex(layer3.Refused, "too big"):      # half as big as is allowed, but seven sheets name the same part
+            read_sheet(self.packed(many))
+        raw = bytearray(self.packed(parts).read_bytes())
+        for m in list(re.finditer(rb"PK\x01\x02", raw)):               # the list of contents says every part is smaller than it is
+            raw[m.start() + 24: m.start() + 28] = (10).to_bytes(4, "little")
+        (self.work / "s.xlsx").write_bytes(raw)
+        with self.assertRaisesRegex(layer3.Refused, "broken"):
             read_sheet(self.work / "s.xlsx")
+        raw = bytearray(self.packed(parts).read_bytes())
+        for m in list(re.finditer(rb"PK\x03\x04", raw)):               # the packed bytes themselves are damaged
+            raw[m.start() + 60: m.start() + 90] = b"\xff" * 30
+        (self.work / "s.xlsx").write_bytes(raw)
+        with self.assertRaisesRegex(layer3.Refused, "broken"):
+            read_sheet(self.work / "s.xlsx")
+
+    def test_the_shape_in_which_excel_and_libreoffice_save_it(self):
+        """Written by hand after their files: neither of the two programs is on the computer where this was made."""
+        main, rel, package, head = layer3.MAIN, layer3.REL, layer3.PACKAGE, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
+        names = [layer3.COLUMNS[k][1] + "\n" + layer3.COLUMNS[k][0] for k in ("line", "who", "time", "words", "numbers", "cannot")]
+        plain = "".join(f'<si><t xml:space="preserve">{x}</t></si>' for x in (*names, "1", "A", "00:00", "2", "B", "x"))
+        link = lambda *to: head + f'<Relationships xmlns="{package}/relationships">' + "".join(f'<Relationship Id="rId{n}" Type="{rel}/{t}" Target="{f}"/>' for n, t, f in to) + "</Relationships>"
+        cells = lambda r, style, *v: "".join(f'<c r="{c}{r}" s="{style}" t="s"><v>{x}</v></c>' for c, x in zip("ABCDEF", v) if x is not None)
+        more = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac xr" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac" xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision"'
+        excel = {
+            "xl/workbook.xml": head + f'<workbook xmlns="{main}" xmlns:r="{rel}" {more}><fileVersion appName="xl" lastEdited="7" lowestEdited="7" rupBuild="26026"/><workbookPr defaultThemeVersion="166925"/><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="12210"/></bookViews>'
+            '<sheets><sheet name="CALL-AE-01" sheetId="1" r:id="rId1"/></sheets><calcPr calcId="191029"/></workbook>',
+            "xl/_rels/workbook.xml.rels": link((3, "styles", "styles.xml"), (2, "theme", "theme/theme1.xml"), (1, "worksheet", "worksheets/sheet1.xml"), (4, "sharedStrings", "sharedStrings.xml")),
+            "xl/styles.xml": head + f'<styleSheet xmlns="{main}" {more}><fonts count="1" x14ac:knownFonts="1"><font><sz val="11"/></font></fonts><cellStyleXfs count="1"><xf numFmtId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" xfId="0"/><xf numFmtId="49" xfId="0" applyNumberFormat="1"/><xf numFmtId="9" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>',
+            "xl/sharedStrings.xml": head + f'<sst xmlns="{main}" count="16" uniqueCount="14">{plain}<si><r><rPr><b/><sz val="12"/><rFont val="Arial"/></rPr><t xml:space="preserve">الدفعة </t></r><r><rPr><sz val="12"/></rPr><t>الأولى</t></r><phoneticPr fontId="1"/></si></sst>',
+            "xl/worksheets/sheet1.xml": head + f'<worksheet xmlns="{main}" xmlns:r="{rel}" {more} xr:uid="{{00000000-0001-0000-0000-000000000000}}"><dimension ref="A1:F3"/><sheetViews><sheetView rightToLeft="1" tabSelected="1" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15" x14ac:dyDescent="0.25"/><sheetData>'
+            f'<row r="1" spans="1:6" ht="36" customHeight="1" x14ac:dyDescent="0.25">{cells(1, 1, 0, 1, 2, 3, 4, 5)}</row><row r="2" spans="1:6" x14ac:dyDescent="0.25">{cells(2, 1, 6, 7, 8, 12)}<c r="E2" s="2"><v>0.3</v></c><c r="F2" s="1"/></row>'
+            f'<row r="3" spans="1:6" x14ac:dyDescent="0.25"><c r="A3"><v>2</v></c>{cells(3, 1, None, 10, None, None, None, 11)}</row></sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>'}
+        row = 'customFormat="false" ht="12.8" hidden="false" customHeight="false" outlineLevel="0" collapsed="false"'
+        libre = {
+            "xl/_rels/workbook.xml.rels": link((1, "theme", "theme/theme1.xml"), (2, "styles", "styles.xml"), (3, "worksheet", "worksheets/sheet1.xml"), (4, "sharedStrings", "sharedStrings.xml")),
+            "xl/workbook.xml": head + f'<workbook xmlns="{main}" xmlns:r="{rel}"><fileVersion appName="Calc"/><workbookPr backupFile="false" showObjects="all" date1904="false"/><workbookProtection/><bookViews><workbookView showHorizontalScroll="true" tabRatio="500" firstSheet="0" activeTab="0"/></bookViews>'
+            '<sheets><sheet name="CALL-AE-01" sheetId="1" state="visible" r:id="rId3"/></sheets><calcPr iterateCount="100" refMode="A1" iterate="false" iterateDelta="0.001"/></workbook>',
+            "xl/styles.xml": head + f'<styleSheet xmlns="{main}"><numFmts count="3"><numFmt numFmtId="164" formatCode="General"/><numFmt numFmtId="165" formatCode="@"/><numFmt numFmtId="166" formatCode="0%"/></numFmts><cellStyleXfs count="1"><xf numFmtId="164"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="164" xfId="0"/><xf numFmtId="165" xfId="0"/><xf numFmtId="166" xfId="0"/></cellXfs></styleSheet>',
+            "xl/sharedStrings.xml": head + f'<sst xmlns="{main}" count="16" uniqueCount="13">{plain}<si><t xml:space="preserve">الدفعة الأولى</t></si></sst>',
+            "xl/worksheets/sheet1.xml": head + f'<worksheet xmlns="{main}" xmlns:r="{rel}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><sheetPr filterMode="false"><pageSetUpPr fitToPage="true"/></sheetPr><dimension ref="A1:F3"/><sheetViews><sheetView showFormulas="false" rightToLeft="true" workbookViewId="0"/></sheetViews>'
+            f'<sheetData><row r="1" {row}>{cells(1, 1, 0, 1, 2, 3, 4, 5)}</row><row r="2" {row}>{cells(2, 1, 6, 7, 8, 12)}<c r="E2" s="2" t="n"><v>0.3</v></c><c r="F2" s="1"/></row><row r="3" {row}><c r="A3" s="0" t="n"><v>2</v></c>{cells(3, 1, None, 10, None, None, None, 11)}</row></sheetData></worksheet>'}
+        for name, parts in (("Excel", excel), ("LibreOffice", libre)):
+            self.assertEqual(read_sheet(self.packed(parts)), Sheet({1: Row("A", "الدفعة الأولى", "30%"), 2: Row("B", "", "", "x")}), name)
 
     def test_what_excel_makes_of_numbers_is_undone(self):
         day = (date(2027, 4, 15) - date(1899, 12, 30)).days

@@ -28,12 +28,14 @@ import tempfile
 import time
 import traceback
 import zipfile
+import zlib
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from xml.etree import ElementTree
+from xml.parsers import expat
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -88,6 +90,7 @@ MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE = "http://schemas.openxmlformats.org/package/2006"
 HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+PART_LIMIT, SHEET_LIMIT = 20_000_000, 60_000_000     # bytes when unpacked: one part of a sheet, and all that is read of it. 1,200 lines make 600,000
 HIDDEN = re.compile("[\u200b\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
@@ -175,17 +178,33 @@ def as_typed(value: str, form: str, day_one: date) -> str:
     return str(int(x)) if x.is_integer() else str(round(x, 6))
 
 
+def no_doctype(*_):
+    raise ValueError
+
+
+def tree(xml: bytes) -> ElementTree.Element:
+    """No table program writes a DOCTYPE, and what one declares could blow up while it is read. The parser itself looks for it, because it knows every
+    encoding, and it stops there, before anything is built."""
+    look = expat.ParserCreate()
+    look.StartDoctypeDeclHandler = no_doctype
+    look.Parse(xml, True)
+    return ElementTree.fromstring(xml)
+
+
 def excel_tables(raw: bytes) -> list[list[list[str]]]:
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        if sum(i.file_size for i in z.infolist()) > 60_000_000:
-            raise Refused("this sheet is far too big for one call")
-        names, tag = set(z.namelist()), lambda t: f"{{{MAIN}}}{t}"
+        names, tag, left = set(z.namelist()), lambda t: f"{{{MAIN}}}{t}", SHEET_LIMIT
 
         def part(name: str) -> ElementTree.Element:
-            xml = z.read(name) if name in names else b"<none/>"
-            if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:            # no table program writes one, and it could blow up while it is read
-                raise ValueError
-            return ElementTree.fromstring(xml)
+            nonlocal left
+            if name not in names:
+                return ElementTree.Element("none")
+            size = z.getinfo(name).file_size
+            left -= size                                     # a part that many sheets name is read, and counted, every time
+            if size > PART_LIMIT or left < 0:
+                raise Refused("this sheet is far too big for one call")
+            with z.open(name) as f:
+                return tree(f.read(size))
         text = lambda e: "".join(t.text or "" for run in ([e] if e.find(tag("t")) is not None else e.findall(tag("r"))) for t in run.findall(tag("t")))
         shared, styles, book = [text(si) for si in part("xl/sharedStrings.xml")], part("xl/styles.xml"), part("xl/workbook.xml")
         built_in = {**dict.fromkeys((9, 10), "%"), **dict.fromkeys((14, 15, 16, 17, 22), "d/m/y"), **dict.fromkeys((18, 19, 20, 21, 45, 46, 47), "h:mm")}
@@ -233,7 +252,7 @@ def read_sheet(place: Path) -> Sheet:
     if raw[:4] == b"PK\x03\x04":
         try:
             tables = excel_tables(raw)
-        except (zipfile.BadZipFile, ElementTree.ParseError, KeyError, ValueError, IndexError, AttributeError, TypeError, OverflowError):
+        except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, ElementTree.ParseError, expat.ExpatError, KeyError, ValueError, IndexError, AttributeError, TypeError, OverflowError):
             raise Refused("this sheet is broken. Please save it again as an Excel file (.xlsx)") from None
     elif b"\x00" in raw[:4000] and raw[:2] not in (b"\xff\xfe", b"\xfe\xff"):
         raise Refused("this is no table that can be read. Please save it as an Excel file (.xlsx)")
