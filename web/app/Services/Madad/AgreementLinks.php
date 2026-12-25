@@ -84,9 +84,14 @@ final class AgreementLinks
     /** Takes every link to the agreement back, with all its versions, from the next request on. */
     public function takeBack(string $agreementId, int $workspaceId, int $userId): void
     {
-        // One by one: each tells the list of deletions, so a restored backup does not open it again (DeletedKinds).
-        DB::transaction(fn () => ClientAgreementLink::acrossPeople()->where('agreement_id', $agreementId)->where('workspace_id', $workspaceId)->where('user_id', $userId)
-            ->whereNull('withdrawn_at')->lockForUpdate()->get()->each(static fn (ClientAgreementLink $link) => $link->update(['withdrawn_at' => now()])));
+        DB::transaction(static function () use ($agreementId, $workspaceId, $userId): void {
+            $open = ClientAgreementLink::acrossPeople()->where('agreement_id', $agreementId)->where('workspace_id', $workspaceId)->where('user_id', $userId)
+                ->whereNull('withdrawn_at')->lockForUpdate()->get();
+            // One by one: each tells the list of deletions, so a restored backup does not open it again (DeletedKinds).
+            foreach ($open as $link) {
+                $link->update(['withdrawn_at' => now()]);
+            }
+        });
     }
 
     /**
