@@ -262,6 +262,18 @@ class CheckedCallTest {
     }
 
     @Test
+    fun `who signs out right after the end gets no new way when the record begins again`() {
+        val play = play(rules = { Breaks() })
+        play.sound()
+        play.call.over()
+        play.call.letGoOfRelay()
+        assertEquals("way: leave", play.log.last())
+        play.ears.single().heard.words(1, "break")
+        play.settle()
+        assertEquals(1, play.ways.size)
+    }
+
+    @Test
     fun `who signs out takes the call from the relay at once, and its captions stay`() {
         val play = play()
         play.until(16_000)

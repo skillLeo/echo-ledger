@@ -164,6 +164,9 @@ internal class AppCall(
 
     /** One connection to the relay with its texts and its sound. */
     private inner class AppWay(call: String, tap: SoundTap, back: FromRelay) : Way {
+        @Volatile
+        private var left = false
+
         private val talk = RelayTalk(
             call,
             object : RelayTalk.ToRecord {
@@ -174,7 +177,7 @@ internal class AppCall(
         )
         private val sound = CallSound(tap)
         private val relay = CallRelay(
-            ServerTickets({ true }, host::session, host::relayPins) { session ->
+            ServerTickets({ !left }, host::session, host::relayPins) { session ->
                 val now = host.now()
                 (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks))
             },
@@ -207,6 +210,7 @@ internal class AppCall(
         override fun stop() = relay.stop()
 
         override fun leave() {
+            left = true
             sound.stop()
             relay.leave()
         }

@@ -412,6 +412,8 @@ internal class FirstEar(
     }
 
     private fun gone() {
+        // The last translation waits for its rest, and nobody comes back for it: what is there of it is told now.
+        dueMs?.let { due -> give { it.tick(EarTime(maxOf(due, steadyMs()), recordedMs())) } }
         if (made.isInitialized()) made.value?.close()
         thread.close()
     }

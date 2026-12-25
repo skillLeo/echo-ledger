@@ -391,9 +391,9 @@ impl Recording {
     }
 }
 
-/// Whether the side that is not `channel`'s was the louder one over a line that ended just now and was so many ms long. A
-/// line of one or two words is too short to be found out as an echo, so it is only marked.
-pub type OtherSide<'a> = &'a dyn Fn(Channel, u64) -> bool;
+/// Whether the side that is not `channel`'s was the loud one over a line that ended just now, said from the one to the other
+/// ms of the recording. A line of one or two words is too short to be found out as an echo, so it is only marked.
+pub type OtherSide<'a> = &'a dyn Fn(Channel, u64, u64) -> bool;
 
 impl Ears {
     /// What was told since the last time, in its order.
@@ -704,9 +704,9 @@ impl Ears {
         if words.parts.is_empty() {
             return;
         }
-        // Few words, and the other side was the louder one.
+        // Few words, and the other side was the loud one.
         let few = words.parts.iter().map(|part| part.line.words.len()).sum::<usize>() < 3;
-        let echo = few && !of.everybody && other_side(channel, words.end_ms.saturating_sub(words.start_ms));
+        let echo = few && !of.everybody && other_side(channel, words.start_ms, words.end_ms);
         let at = (of.start, channel);
         let is_open = self.open.get(&at).is_some_and(|turn| words.parts.iter().any(|part| turn.has(part.key)));
         let mut turn = if is_open { self.open.remove(&at) } else { None }.unwrap_or_else(|| Turn::new(of, channel, now));

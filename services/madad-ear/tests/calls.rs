@@ -38,6 +38,8 @@ struct Call {
     /// How loud the microphone and the call are.
     levels: [f32; 2],
     measured: u64,
+    /// The finished lines that are marked: the other side was the loud one.
+    marked: Vec<String>,
 }
 
 impl Call {
@@ -45,7 +47,7 @@ impl Call {
         let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ur"}, "them": {"lang": "en"}}});
         let (record, _) = Keeper::new("c_1", at(0), serde_json::from_value(state).unwrap(), Settings { hear_all_of_me: false });
-        Self { ear: FirstEar::new(everybody), record, lines: BTreeMap::new(), numbers: Vec::new(), levels: [0.05, 0.05], measured: 0 }
+        Self { ear: FirstEar::new(everybody), record, lines: BTreeMap::new(), numbers: Vec::new(), levels: [0.05, 0.05], measured: 0, marked: Vec::new() }
     }
 
     fn open(&mut self, channel: Channel, run: u64, base_ms: u64) -> Stream {
@@ -115,6 +117,11 @@ impl Call {
             };
             if let Some(number) = number.filter(|number| !self.numbers.contains(number)) {
                 self.numbers.push(number);
+            }
+            if let Input::End(line) = &input
+                && line.echo
+            {
+                self.marked.push(line.text.clone());
             }
             self.wait(ms);
             let outs = self.record.take(at(ms), input);
@@ -258,6 +265,54 @@ fn on_the_loudspeaker_no_sentence_of_theirs_stands_as_ours() {
         assert_eq!(on_the_loudspeaker([0.08, 0.05], microphone_first, false), right);
         // Right beside the loudspeaker it hears it far louder than the call is.
         assert_eq!(on_the_loudspeaker([0.30, 0.05], microphone_first, true), right);
+    }
+}
+
+/// They say two words from 3 s on, and the microphone, right beside the loudspeaker, hears them louder than the call has
+/// them. What of it is marked as not ours.
+fn two_words_of_theirs(loudspeaker: bool) -> Vec<String> {
+    let mut call = Call::new(false);
+    call.ear.loudspeaker(loudspeaker, at(0));
+    let (me, them) = (call.open(Channel::Mic, 0, 0), call.open(Channel::System, 0, 0));
+    call.levels = [0.004, 0.0];
+    call.until(2_900);
+    call.levels = [0.30, 0.05];
+    call.until(3_600);
+    call.levels = [0.004, 0.0];
+    call.hear(them, 4_100, &spoken("Fifty percent.", 3_000), "", true);
+    call.hear(me, 4_200, &spoken("Fifty percent.", 3_110), "", true);
+    call.marked
+}
+
+#[test]
+fn on_the_loudspeaker_a_price_of_two_words_is_theirs_however_loud_the_microphone_is() {
+    assert_eq!(two_words_of_theirs(true), ["Fifty percent."]);
+    // Nobody said that the loudspeaker is on: then the louder side has said it.
+    assert_eq!(two_words_of_theirs(false), [""; 0]);
+}
+
+#[test]
+fn on_the_loudspeaker_our_own_yes_is_ours() {
+    for (they_end, engine_has_times) in [(0, true), (0, false), (2_850, true)] {
+        let mut call = Call::new(false);
+        call.ear.loudspeaker(true, at(0));
+        let me = call.open(Channel::Mic, 0, 0);
+        call.levels = [0.10, 0.05];
+        if they_end > 0 {
+            call.until(they_end);
+        }
+        // They are silent. Right after their last word we say ours.
+        call.levels = [0.10, 0.0];
+        if engine_has_times {
+            call.hear(me, 3_700, &[("Yes.", 3_000, 3_300)], "", true);
+        } else {
+            call.until(3_700);
+            let raw = json!({"tokens": [{"text": "Yes.", "is_final": true}, {"text": "<end>", "is_final": true}]}).to_string();
+            let told = call.ear.heard(Channel::Mic, 0, 0, at(3_700), &raw);
+            call.give(3_700, told);
+        }
+        assert_eq!(call.numbers, [1], "it was heard");
+        assert_eq!(call.marked, [""; 0], "they were silent from {they_end} on");
     }
 }
 

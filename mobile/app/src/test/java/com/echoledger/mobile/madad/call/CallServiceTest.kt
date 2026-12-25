@@ -2,8 +2,10 @@ package com.echoledger.mobile.madad.call
 
 import android.content.Intent
 import android.os.ParcelFileDescriptor
+import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.capture.ICallListener
 import com.echoledger.mobile.capture.ICaptureHelper
+import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.madad.keeper.Follower
 import com.echoledger.mobile.madad.keeper.MadadLibrary
 import com.echoledger.mobile.recording.CallEar
@@ -255,6 +257,55 @@ class CallServiceTest : AppTest() {
         val whole = messages.joinToString("\n")
         assertTrue(whole, "\"Salaam\"" in whole && "\"Hello\"" in whole)
         assertTrue("both sides", "\"me-1\"" in whole && "\"them-1\"" in whole)
+    }
+
+    /** A call in whose middle [change] is saved: from then on nobody asks for a way to the relay. */
+    private fun loses(what: String, change: (AppSettings) -> AppSettings) {
+        on(true)
+        call {
+            pumpUntil("a way to the relay") { calls.isNotEmpty() && asked(TICKET) >= 1 }
+            val call = calls.single() as CheckedCall
+            runBlocking { app.graph.settings.update(change) }
+            pumpUntil(what) { call.noChecks.value == NoChecks.LET_GO }
+            val before = asked(TICKET)
+            pumpFor(3_000)
+            assertEquals(what, before, asked(TICKET))
+        }
+    }
+
+    @Test
+    fun `another sign-in in the middle of a call ends its way to the relay`() {
+        MadadLibrary.need()
+        loses("the sign-in") { it.copy(signIns = it.signIns + 1) }
+    }
+
+    @Test
+    fun `the window switched off in the middle of a call ends its way to the relay`() {
+        MadadLibrary.need()
+        loses("the switch") { it.copy(uiFlags = it.uiFlags + (UiFlags.CALL_WINDOW to false)) }
+    }
+
+    @Test
+    fun `a recording that is deleted right after its call takes the call's last words with it`() {
+        MadadLibrary.need()
+        on(true)
+        val messages = CopyOnWriteArrayList<String>()
+        call {
+            pumpUntil("its first sound") { calls.isNotEmpty() }
+            (calls.single() as CheckedCall).follow(Follower { messages.add(it.json) }, from = 1)
+            linesCame()
+        }
+        val id = CallJournal.book(app).calls.first().id
+        runBlocking { Decisions.apply(app, id, keep = false) }
+        val before = messages.size
+        pumpFor(4_000)
+        assertEquals(before, messages.size)
+        assertFalse("its end was told to somebody", messages.any { "\"ended\"" in it })
+    }
+
+    private fun pumpFor(ms: Long) {
+        val end = System.nanoTime() + ms * 1_000_000
+        pumpUntil("some time") { System.nanoTime() > end }
     }
 
     private companion object {

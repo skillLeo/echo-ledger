@@ -403,7 +403,7 @@ class RecordingEarTest : AppTest() {
             for (file in roots.asSequence().flatMap { it.walkTopDown() }.filter { it.isFile }) {
                 val key = "${file.path} ${file.length()} ${file.lastModified()}"
                 // The recording's own file grows all the time: a few looks at it are enough.
-                if (key in seen || (file.name.matches(RECORDING) && seen.values.count { it.name == file.name } > 3)) continue
+                if (seen.containsKey(key) || (file.name.matches(RECORDING) && seen.values.count { it.name == file.name } > 3)) continue
                 runCatching { file.readBytes() }.getOrNull()?.let { seen[key] = Seen(file.name, it) }
             }
         }

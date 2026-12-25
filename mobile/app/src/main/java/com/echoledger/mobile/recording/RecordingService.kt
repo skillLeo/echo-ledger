@@ -53,6 +53,7 @@ import com.echoledger.mobile.madad.call.AppCall
 import com.echoledger.mobile.madad.call.AppHost
 import com.echoledger.mobile.madad.call.CallBubble
 import com.echoledger.mobile.madad.call.CallChecks
+import com.echoledger.mobile.madad.call.CallOwner
 import com.echoledger.mobile.madad.ear.EarSide
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.net.CallEndWorker
@@ -352,7 +353,7 @@ class RecordingService : LifecycleService() {
                 CallJournal.choices(this@RecordingService, CallJournal.choicesOf(it))
                 // The call-app list reaches the helper as soon as it is edited.
                 if (it.extraCallApps != settings.extraCallApps) graph.helper.setCallApps(CallTargets.packages(it.extraCallApps))
-                if (it.serverUrl != settings.serverUrl || it.deviceId != settings.deviceId || !callWindow(it)) checks?.letGoOfRelay()
+                if (ownerOf(settings).left(ownerOf(it)) || !callWindow(it)) checks?.letGoOfRelay()
                 // Picked games: their mixes are armed before the game plays, and they are never call apps.
                 graph.helper.setGames(it.liveTranslate.game.games.toSet())
                 val notice = com.echoledger.mobile.calls.CallChoice.setting(it) != com.echoledger.mobile.calls.CallChoice.setting(settings)
@@ -1391,7 +1392,9 @@ class RecordingService : LifecycleService() {
                 // "Storage almost full" / "Storage full" (STO-C), as the storage stood when it started.
                 storage = com.echoledger.mobile.net.StorageWatch.recordNote(this)
             )
-        captionFeed.value = CaptionFeed()
+        val oneTrack = callWindow(settings) && session.viaHelper && session.channels == 1 &&
+            session.sourceApp == SourceApp.PHONE_CALL.wire
+        captionFeed.value = CaptionFeed(noChecks = if (oneTrack) captionWords(R.string.v2_cap_checks_one_track) else null)
         publish(session)
         showControls()
         main.removeCallbacks(ticker)
@@ -2037,6 +2040,9 @@ class RecordingService : LifecycleService() {
 
     private fun callWindow(settings: AppSettings) = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.CALL_WINDOW] == true
 
+    private fun ownerOf(settings: AppSettings) =
+        CallOwner(settings.serverUrl, settings.deviceId, settings.signIns, settings.plan.workspaceId)
+
     /** Asked once, as a call with two tracks begins: the switch holds for the whole recording. */
     private fun expectChecks(session: Capture) {
         val calls = checks ?: CallChecks<CheckedRecording>(
@@ -2061,7 +2067,7 @@ class RecordingService : LifecycleService() {
 
     /** What the checks of [session] need of it, and what they give the captions of before. */
     private inner class CheckedRecording(private val session: Capture) : AppHost {
-        private val account = settings.serverUrl to settings.deviceId
+        private val owner = ownerOf(settings)
 
         override val recording: String get() = session.id
 
@@ -2088,7 +2094,8 @@ class RecordingService : LifecycleService() {
             }
         }
 
-        override suspend fun api() = graph.api().takeIf { settings.serverUrl to settings.deviceId == account }
+        // Read fresh: the last results of a call can come after this service, which then hears of no change any more.
+        override suspend fun api() = if (owner.left(ownerOf(graph.settings.current()))) null else graph.api()
 
         override fun relayPins(): List<String> = settings.relayPins
 
@@ -2118,11 +2125,9 @@ class RecordingService : LifecycleService() {
             CaptureLog.add(this@RecordingService, "checks", "this call has none: captions only")
             // Its ear goes on for the captions. Without one they open their own streams.
             main.post {
-                if (capture === session &&
-                    session.captionsStarted
-                ) {
-                    lifecycleScope.launch { startCaptions(session, session.clientId) }
-                }
+                if (capture !== session) return@post
+                captionFeed.value = captionFeed.value.copy(noChecks = captionWords(R.string.v2_cap_checks_none))
+                if (session.captionsStarted) lifecycleScope.launch { startCaptions(session, session.clientId) }
             }
         }
     }
@@ -2508,6 +2513,8 @@ class RecordingService : LifecycleService() {
                         (skip?.let { ", skipped: ${it.label.lowercase()}" } ?: "")
                 }
             )
+            // Not kept, or not asked about: nothing more of it leaves. (A silent one is deleted below.)
+            if (stored == null || skip != null) checks?.forget(session.id)
             when {
                 stored == null -> journalFailed(session.id, MissedReason.UNKNOWN, "Saving the recording failed.")
 
@@ -2650,7 +2657,9 @@ class RecordingService : LifecycleService() {
         shot?.let { endShot(it) }
         headphones.stop()
         if (AssistHub.captions === captionsForStart) AssistHub.captions = null
-        if (checks != null) forgetChecks = {}
+        // Closed in the middle of a call: nobody would hear of a sign-out any more, so nothing more goes to the relay.
+        checks?.letGoOfRelay()
+        if (checks?.busy == false) forgetChecks = {}
         super.onDestroy()
     }
 

@@ -62,7 +62,9 @@ internal class CheckedCall(
     recordedMs: () -> Long,
     /** Each side has its own track. */
     separate: Boolean,
-    private val news: CallNews
+    private val news: CallNews,
+    /** Under the lock: this recording gets no way to the relay any more, however far it is. */
+    private var noRelay: Boolean = false
 ) : CallEar {
     private enum class Stage { RECORDS, FINISHES, OVER }
 
@@ -123,6 +125,7 @@ internal class CheckedCall(
     // Its thread runs at once and asks for its way: everything above is there by then, and the lock holds it until this is.
     private val record = synchronized(lock) {
         if (!separate) missing += NoChecks.ONE_TRACK
+        if (noRelay) missing += NoChecks.LET_GO
         whyNot.value = missing.firstOrNull()
         recorded = changed()
         parts.record(recorded, recordedMs, ::give, watcher)
@@ -217,6 +220,7 @@ internal class CheckedCall(
      */
     fun letGoOfRelay() {
         val gone = synchronized(lock) {
+            noRelay = true
             missing(NoChecks.LET_GO, true)
             listOfNotNull(link, leaving).also {
                 leaving = null
@@ -355,7 +359,7 @@ internal class CheckedCall(
     }
 
     private fun newLink(call: String): Link {
-        if (checksNow() == "off" || NoChecks.NOT_HERE in missing) return Link(call, null, null)
+        if (noRelay || checksNow() == "off" || NoChecks.NOT_HERE in missing) return Link(call, null, null)
         val tap = SoundTap()
         tap.muted = muted
         val way = try {

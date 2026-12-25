@@ -101,8 +101,13 @@ data class CaptionFeed(
     val notice: String? = null,
     val calm: Boolean = false,
     /** With [notice]: live captions refused for the plan (API 2.0.0-ch), so the panel offers See plans. */
-    val seePlans: SeePlans? = null
+    val seePlans: SeePlans? = null,
+    /** Why this call has no checks, once and above everything: the lines that come push it out of sight. */
+    val noChecks: String? = null
 ) {
+    /** What stands above the lines. */
+    val above: Int get() = listOfNotNull(noChecks, notice, seePlans.takeIf { notice != null }).size
+
     /** [notice] in place of the one shown; See plans only with the refusal for the plan it comes with. */
     fun noticed(notice: String?, calm: Boolean, seePlans: SeePlans? = null) = copy(notice = notice, calm = calm, seePlans = seePlans)
 }
@@ -780,7 +785,7 @@ internal fun CaptionPanelBody(
     val atEnd by remember { derivedStateOf { !list.canScrollForward } }
     val follow = remember { mutableStateOf(true) }
     val count = f.lines.size + (if (f.partial != null) 1 else 0)
-    LaunchedEffect(count, f.partial?.text) { if (follow.value && count > 0) list.scrollToItem(count - 1) }
+    LaunchedEffect(count, f.partial?.text) { if (follow.value && count > 0) list.scrollToItem(f.above + count - 1) }
     LaunchedEffect(atEnd) { follow.value = atEnd }
     Column(
         Modifier
@@ -850,6 +855,9 @@ internal fun CaptionPanelBody(
         val waitingWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_empty)
         Box(Modifier.weight(1f, fill = false)) {
             LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
+                f.noChecks?.let { why ->
+                    item { Text(why, Modifier.padding(bottom = 4.dp), color = DarkColors.textMuted, fontSize = 13.sp) }
+                }
                 f.notice?.let { notice ->
                     // A calm notice ("Connecting…", unavailable for now) is muted; one the person must act on, a warning.
                     item { Text(notice, color = if (f.calm) DarkColors.textMuted else DarkColors.warning, fontSize = 13.sp) }
@@ -890,7 +898,7 @@ internal fun CaptionPanelBody(
                         .clickable(role = Role.Button) { follow.value = true }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
-                LaunchedEffect(follow.value) { if (follow.value && count > 0) list.animateScrollToItem(count - 1) }
+                LaunchedEffect(follow.value) { if (follow.value && count > 0) list.animateScrollToItem(f.above + count - 1) }
             }
         }
         // CA-A4: the line at the bottom says who can see the captions.

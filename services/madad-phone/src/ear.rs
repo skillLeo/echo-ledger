@@ -36,6 +36,8 @@ struct Stream {
     channel: Channel,
     run: u64,
     engine: Engine,
+    /// Its sound goes to the next one already; only its last words still come.
+    moved_on: bool,
 }
 
 /// The first ear of the call that runs, and what a new one needs when it breaks.
@@ -99,7 +101,7 @@ impl Ear {
             "elevenlabs_realtime" => Engine::ElevenLabs,
             _ => return self.with(now, |_| Vec::new()),
         };
-        self.streams.push(Stream { channel: side, run, engine });
+        self.streams.push(Stream { channel: side, run, engine, moved_on: false });
         self.with(now, |ear| {
             ear.opened(side, run, engine);
             Vec::new()
@@ -111,6 +113,9 @@ impl Ear {
     }
 
     pub fn moved(&mut self, now: Now, side: Channel, from: u64, to: u64) -> String {
+        for stream in self.streams.iter_mut().filter(|stream| stream.channel == side && stream.run == from) {
+            stream.moved_on = true;
+        }
         self.with(now, |ear| ear.moved(side, from, to, now))
     }
 
@@ -154,6 +159,9 @@ impl Ear {
             ear.loudspeaker(self.loudspeaker, now);
             for stream in &self.streams {
                 ear.opened(stream.channel, stream.run, stream.engine);
+                if stream.moved_on {
+                    ear.had_moved(stream.channel, stream.run);
+                }
             }
             self.newest = ear.newest();
             self.ear = Some(ear);
@@ -430,6 +438,21 @@ mod tests {
         }
         assert!(ear.with(at(9_000), |_| panic!()).contains("\nb"));
         assert_eq!(ear.heard(at(9_900), Channel::System, 0, 0, &said("Good.", 9_000)), "n-1\n", "after so many it stays quiet");
+    }
+
+    #[test]
+    fn a_new_ear_knows_which_stream_had_moved_on() {
+        let at = |ms: u64| Now { steady_ms: 7_000 + ms, rec_ms: ms };
+        let words = |text: &str, from: u64| {
+            serde_json::json!({"tokens": [{"text": text, "start_ms": from, "end_ms": from + 300, "is_final": true, "translation_status": "original"}]}).to_string()
+        };
+        let mut ear = Ear::new(false);
+        ear.opened(at(0), Channel::System, 0, "soniox_rt_header");
+        ear.opened(at(1_000), Channel::System, 1, "soniox_rt_header");
+        ear.moved(at(1_100), Channel::System, 0, 1);
+        assert!(ear.with(at(1_200), |_| panic!()).contains("\nb"));
+        assert_eq!(ear.heard(at(1_500), Channel::System, 0, 0, &words("Shall", 900)), "n-1\n", "its unfinished words fight nobody's");
+        assert!(ear.heard(at(1_600), Channel::System, 1, 1_000, &words("we", 200)).contains(r#""in":"words""#));
     }
 
     #[test]

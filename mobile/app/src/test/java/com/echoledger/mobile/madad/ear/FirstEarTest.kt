@@ -393,6 +393,18 @@ class FirstEarTest {
     }
 
     @Test
+    fun `what still waits when the last stream has ended is told before the rules go`() {
+        val ear = ear()
+        ear.start()
+        rules.dueMs = thread.nowMs + 60_000
+        streams[0].says("one")
+        ear.close()
+        thread.pass(5_000)
+        assertEquals("tick", rules.steps().last())
+        assertTrue(rules.closed)
+    }
+
+    @Test
     fun `without the library the captions go on`() {
         val heard = mutableListOf<SttEvent>()
         val ear = FirstEar(

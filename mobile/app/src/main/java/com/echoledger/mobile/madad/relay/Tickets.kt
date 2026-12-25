@@ -67,7 +67,7 @@ class CallTicketAnswer(val url: String, val token: String, @SerialName("expires_
         return java.time.Duration.between(now, end).toMillis().coerceIn(0, LONGEST_MS)
     }
 
-    private companion object {
+    companion object {
         const val LONGEST_MS = 15 * 60_000L
     }
 }

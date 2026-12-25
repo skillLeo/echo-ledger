@@ -152,6 +152,30 @@ class CallChecksTest {
         assertTrue(made.single().ways.single().left)
     }
 
+    @Test
+    fun `who signs out while it rings has a call without the relay, and the next one has it again`() {
+        checks.expects(Host("a"))
+        checks.letGoOfRelay()
+        assertNotNull(checks.begin("a"))
+        val call = checks.shown.value!!
+        assertEquals(NoChecks.LET_GO, call.noChecks.value)
+        assertTrue("its captions stay", checks.hears("a"))
+        checks.expects(Host("b"))
+        assertNotNull(checks.begin("b"))
+        until("the way of the next call") { made[1].ways.isNotEmpty() }
+        assertTrue(made[0].ways.isEmpty())
+    }
+
+    @Test
+    fun `another sign-in, server or workspace is somebody else, and a workspace that gets known is not`() {
+        val first = CallOwner("https://one", "d1", 3, null)
+        val known = first.copy(workspace = 7)
+        assertFalse(first.left(first.copy()) || first.left(known) || known.left(first))
+        assertTrue("signed out", known.left(CallOwner(null, null, 3, null)))
+        assertTrue("the same install, another person", known.left(known.copy(signIn = 4)))
+        assertTrue(known.left(known.copy(workspace = 8)) && known.left(known.copy(server = "https://two")))
+    }
+
     private class Host(override val recording: String, @Volatile var captions: Boolean = true) : CallHost {
         override fun recordedMs() = 0L
 

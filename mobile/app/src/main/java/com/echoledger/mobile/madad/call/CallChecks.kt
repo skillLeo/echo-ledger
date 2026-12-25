@@ -36,6 +36,7 @@ internal class CallChecks<H : CallHost>(
 
     // Under the lock.
     private var waits: H? = null
+    private var waitsLetGo = false
     private var mutedEarly = false
     private val holesEarly = mutableListOf<String>()
     private val calls = LinkedHashMap<String, CheckedCall>()
@@ -54,6 +55,7 @@ internal class CallChecks<H : CallHost>(
     /** A call begins to be recorded, each side in its own track. */
     fun expects(host: H) = synchronized(lock) {
         waits = host
+        waitsLetGo = false
         mutedEarly = false
         holesEarly.clear()
     }
@@ -67,7 +69,7 @@ internal class CallChecks<H : CallHost>(
 
             override fun over() = isOver(recording)
         }
-        val call = CheckedCall(host.now(), parts(host), host::recordedMs, separate = true, news)
+        val call = CheckedCall(host.now(), parts(host), host::recordedMs, separate = true, news, noRelay = waitsLetGo)
         if (mutedEarly) call.muted(true)
         holesEarly.forEach(call::hole)
         calls[recording] = call
@@ -118,8 +120,14 @@ internal class CallChecks<H : CallHost>(
         }
     }
 
-    /** The person signed out, changed the account or lost the checks: no call of theirs goes to the relay any more. */
-    fun letGoOfRelay() = synchronized(lock) { calls.values + listOfNotNull(last?.second) }.forEach { it.letGoOfRelay() }
+    /**
+     * The person signed out, changed the account or lost the checks: no call of theirs goes to the relay any more, also
+     * not the one that still waits for its first sound.
+     */
+    fun letGoOfRelay() = synchronized(lock) {
+        waitsLetGo = waits != null
+        calls.values + listOfNotNull(last?.second)
+    }.forEach { it.letGoOfRelay() }
 
     /** [recording] is deleted: its call says nothing more and nothing more of it leaves, also when it is over already. */
     fun forget(recording: String) {
