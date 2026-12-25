@@ -193,7 +193,7 @@ final class ClientWorkspace
      * @param  Closure(): T  $call
      * @return T
      */
-    private function spend(array $payer, string $purpose, array $worst, Closure $call): array
+    public function spend(array $payer, string $purpose, array $worst, Closure $call): array
     {
         $row = DB::transaction(function () use ($payer, $purpose, $worst): UsageLedgerEntry {
             // One request of a workspace at a time is checked and booked.

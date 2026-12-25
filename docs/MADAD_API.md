@@ -226,6 +226,74 @@ relay, and there must be only one: a second one could miss the new key for up to
 For a stolen key: make a new one, then "End the old key now". The old one ends at the server at once, and at the relay with
 its next look, within 10 minutes. Until then calls have captions without checks.
 
+## MA-12
+
+What a call leaves for its person to check. After the call the best transcript is laid beside what stood on the screen. Where a
+price, a percent, a date or a "not" differs, that is a point: "listen again". There are at most five, money first. The best
+transcript is only the better hearing, not the truth, so nothing in a transcript is changed here.
+
+Nobody starts it. The lines of the call do when they are kept (MA-12b), and so does the first look at the list when there are
+none. It waits for the best transcript, and at most ten minutes for a second engine that listens again.
+
+### `GET /api/madad/calls/{session}/to-confirm`
+
+`{session}` is the recording's id. Needs the right `library:read` and the flag `md_window`.
+
+```json
+{
+  "state": "done",
+  "points": [
+    {"id": "9f2c51d07ab3e846", "side": "them", "at_ms": 754200, "kind": "amount", "screen": "4,500 SAR", "transcript": "4,000 SAR", "why": "differs"}
+  ],
+  "answered": 1
+}
+```
+
+- `state`: `waiting` (the best transcript is still to come, or the two are being compared: ask again later), `done`, or `none`
+  (nothing to compare: no captions, no transcript, it failed, or most lines of one of them are in letters or a language that cannot
+  be compared, such as French). `points` is empty unless it is `done`.
+- `points`: those still open. `done` with no points and `answered: 0` means that nothing differed.
+- `side`: `me`, `them`, or `both` when one microphone heard everybody. `at_ms` is where to play from.
+- `kind`: `amount`, `per`, `percent`, `date`, `weekday`, `month`, `day`, `event`, `time`, `prayer`, `duration`, `not`, `number` or
+  `code`. Show a kind you do not know without a name.
+- `screen`, `transcript`: the words of each. `null`: it has none for this place.
+- `why`: `differs`, `only_on_the_screen`, `only_in_the_transcript` or `was_never_cleared` (the screen never said "clear"). The last
+  one needs the lines of the call.
+- `answered`: how many points were answered already.
+
+A point goes away when it is answered, and when its words in the transcript are written anew. When another transcript becomes
+the best one, or the captions are sent again, the two are compared again. An answer is about the two texts its person saw. Where
+both still say that, also in other words ("fifteen thousand" for "15,000"), it counts, so nobody is asked twice. It counts for one
+point. Another wrong price of the same line stays on the list, and a third price at the same place is a new question.
+
+### `PUT /api/madad/calls/{session}/to-confirm/{point}`
+
+Which one was right. Needs the right `sessions:write` and the flag `md_window`.
+
+```json
+{"right": "transcript"}
+```
+
+`right` is `screen`, `transcript` or `neither`, and `null` takes the answer back. It has to be there. `200` is the list as above,
+without the point. An answer changes no transcript: a person who wants it put right there edits its line.
+
+| Answer | When | The app |
+|---|---|---|
+| `404 not_found` | The person does not have the call window (`md_window`) now | hides the list |
+| `404 session_not_found` | Not the person's own recording in this workspace, or deleted | hides the list |
+| `403 not_allowed` | `PUT` only: the person may only view in this workspace | shows the list without its buttons |
+| `404 point_not_found` | `PUT` only: compared again meanwhile, and the point is gone | reads the list again |
+| `422 validation_failed` | `PUT` only: `right` is missing or another word | is a mistake in the app |
+
+The points hang on the live transcript, as readable there as its own text and lines, and go with it in every way a recording can
+go. They are not in the person's export: both transcripts they come from are. A point's id tells nobody its words. In the
+server's own code `App\Services\Madad\ComparedAfterCall` has `of($recording)` and `answer($recording, $id, $right)`, for the page
+of a recording.
+
+The weekly numbers (MA-13a) are counted with it, once in the life of a call, in the week it began, and only for a call whose
+lines were kept: `clear_checked` and `clear_wrong` for each language, and `final_checked` and `final_same` for the first ear of
+a translated call. They hold no word of the call.
+
 ## MA-12b
 
 What stood on the screen stays with the recording: the last record of every line of a captioned call, as
@@ -263,6 +331,8 @@ captions.
 | `413 too_large` | More than 8 MB | throws them away |
 | `422 validation_failed` | `errors` names the place, such as `lines.3.heard.text`, never what stands there | throws them away |
 | `401`, `429`, any `5xx`, no answer at all | Signed out, too many at once, the server's own trouble, no internet | comes again, for 14 days |
+
+When they are kept, the best transcript is compared with them (MA-12).
 
 They hang on the live transcript, packed and sealed. They go with it in every way a recording can go, stay when only the sound
 is deleted, and stand in the person's own export as `live-captions-records.json`. Records that cannot be opened never stop an
@@ -302,7 +372,8 @@ right `stt:token`, and the flag `gt_captions` or `md_window`.
 - `sample_rate`, `reports_all`: as in `POST /api/stt/token`.
 
 `200` is the answer of `POST /api/stt/token` (`provider`, `mode`, `expires_at`, `keyterms`, `grants`, `grant_id`) with
-`"translate": "on"`. Every grant has the protocol `soniox_rt_header`: open `ws_url` with `api_key` in the `Authorization`
+`"translate": "on"`, and `"names_cut": true` when the project has more names than an engine may be told (100): the likeliest
+were told. Every grant has the protocol `soniox_rt_header`: open `ws_url` with `api_key` in the `Authorization`
 header, and send `init_messages` as they are. The key is in none of them. A stream lasts at most 15 minutes
 (`max_session_seconds`, less when the person has less left): ask here again before that and let the new stream take over
 while the old one still runs. Report each `grant_id` with `POST /api/usage` as soon as all its streams have ended, also
@@ -768,6 +839,7 @@ of a teammate in the same workspace, answers `404`.
     "by": "them", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "closed_by": "user",
     "at": "2026-12-01T15:12:00+03:00", "proof": [{"kind": "call", "…": "…"}]
   },
+  "which": null,
   "open": [
     {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
     {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "me", "yes_by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
@@ -782,10 +854,12 @@ of a teammate in the same workspace, answers `404`.
 | `where`, `where_guess`, `where_ask` | where the person is, or the question for it: see the next address |
 | `read` | how many calls, voice notes and documents are read, of all. `done` < `of`: something is still being read, or could not be |
 | `counts` | `calls` that are over, `voice_notes` and `documents` of the file; `knows`: on how many topics something is known; `agreed`: sure deals; `open`: all open points, also those after the sixth; `last_call_at` or null. The same numbers as in the list of all files |
-| `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older |
+| `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older. A thing both sides called off, or agreed to be `included`, has the `value` `{"kind": "scope", "value": "cancelled"}` |
+| `which` | the question about two values of one topic ("Two prices. Which one is right?"), or null: its shape and its answers stand with [`POST …/topics/{topic}/answer`](#post-apimadadtopicstopicanswer). While it is asked, and after "Later" for the rest of that day, the yes to that topic is not in `open`: nothing is asked twice. The person's page has it all the time |
 | `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered |
 | `by` | who said it: `me` or `them`; missing for a document |
-| `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me` |
+| `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me`. A yes from before the topic was closed is not asked about, and one to a promise stands with the promises |
+| `soft` | `true` when the value was said as "about" so much: the page says "about" too |
 | `value`, `proof` | in the shape of the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md), 4.3 and 6.1). Every entry has a proof |
 | `tax` | `plus` or `included`, only when it was said |
 | `due`, `late` | the last day a promise fits, and whether it is over in the person's own time zone. Without a clear day there is no `due`, and it is never `late` |
@@ -907,6 +981,9 @@ the same body until it is answered. The next one goes only after the answer to t
 - `items`: at most 12 points, **only those agreed in this call**, all of them each time. What was agreed in an earlier call the
   server adds from its own rows. An item may be the one of `agreed.changed`; its `id` and `version` are not read. One with an
   `offer` is not agreed and is refused. An empty list takes back ("Taking back").
+- `keeps`, may be missing: at most 64 topics (`id`, `names`), and never a value. A relay that was started again in the call
+  names here what was agreed in this call before it was there. Such a point stays as the server saved it; a topic without a
+  saved point of this call is nothing. A point of this call that is in neither list goes.
 - `words`: the value as the card has it, written by code (tokens/words/values.json), in all three languages, digits 0-9. The
   server refuses words that say another number than `value`, or other money in English. The names and `words` are at most 80 letters.
 - `value`: a kind of the contract (4.3) but `per`, `not`, `yesno` and `word`; or `{"kind": "text", "names": {…}}`.
@@ -918,18 +995,24 @@ the same body until it is answered. The next one goes only after the answer to t
 **Versions.** The text is frozen: from whom (the person's name), when the call was (their time zone), the points. A changed deal
 is a new version of the call's agreement, or, in a later call, of the file's newest agreement about one of these points. The
 earlier version stays as it was. A new yes writes nothing when every point is the same: its topic, its name in each language and
-its value with unit and `per`. After an agreement was taken back, a new yes begins a new one.
+its value with unit and `per`. When a version was taken back, the newest one before it that still stands counts again, and a
+new yes about one of its points goes on with it, one number above all versions there were. With none left it begins a new one.
 
-**Taking back.** `"items": []` says that nothing of this call is agreed any more; `agreed_at` is then that moment, and `langs`
+**Taking back.** `"items": []` without `keeps` says that nothing of this call is agreed any more (with `keeps`: only those points
+are left, in a new version of the same yes, and the rules above count); `agreed_at` is then that moment, and `langs`
 may be missing. `file_v` is not compared: another file may have been chosen since. The server takes back what this call agreed
 until then in every version and in **every file**: `withdrawn`, never deleted, its facts wait for the person again, and its link
-shows nothing. What another call agreed stays. The answer is `"saved": false` with the last agreement that was taken back, the
-same however often it comes, and `null` for both when there was none. Of the refusals below only `404`, `call_over` and `422`
-are possible.
+shows nothing. The answer is `"saved": false` with the last agreement of the call that was taken back, the same however often it
+comes, and `null` for both when there was none. Of the refusals below only `404`, `call_over` and `422` are possible.
 
-**A moved call.** When the person files the call under another person or project later, or takes it out of its project, what it
-agreed there is taken back in the same moment, as its facts leave there. Where it is filed now nothing is agreed by that. A
-contact or a rule that files a call out of the Inbox changes nothing.
+A point goes wherever it stands, so a version of a later call that carried it on is taken back too. What else that one says stays
+agreed: in an older version that says all of it and still stands, or else in a next version, the frozen text without these points.
+Its `lines.without` names the calls whose points are out. It is sent to nobody by itself.
+
+**A moved call.** When the person files the call under another person or project later, or takes it out of its project, all this
+happens in the same moment, as its facts leave there. The move is also a new choice of the file for the call: its row names the
+new project under the next `file_v`, and what still comes for the old one is refused. Where the call is filed now nothing is agreed
+by that. A contact or a rule that files a call out of the Inbox changes nothing.
 
 **Once.** The `agreed_at` of an agreement counts once for each call, in the same minute and at any time later.
 
@@ -943,6 +1026,25 @@ contact or a rule that files a call out of the Inbox changes nothing.
 | `422 validation_failed` | Anything else but this form. Nothing is saved. The message names the item, never what was sent |
 
 A `404`, `409` or `422` stays the same when it is asked again.
+
+## MM-12b
+
+### `GET /api/madad/calls/{session}/agreement`
+
+Which saved agreement is the one of this call, for the person whose call it is: the app has the deal from the relay and needs
+the id for its link. Right `library:read`, flag `md_agreed`.
+
+```json
+{"data": {"agreement": "01J…", "version": 2, "langs": ["en", "ar"], "agreed_at": "2027-01-05T08:19:50.000000Z", "taken_back": false}}
+```
+
+- It is the newest one that **this** call made. A later call may have made the next version; that one is the later call's.
+- `langs` are the languages of the card, in its order. No name, word or number of the agreement is in the answer.
+- `agreed_at` is the `agreed_at` that the relay sent, in UTC. An app whose own deal has a later one waits: this version is not
+  the one its person sees, unless nothing but the moment changed (then no new version is written).
+- `taken_back`: nothing of the call is agreed any more. A new yes in the call makes a new agreement, and then that is told.
+- `404` while nothing is saved (the relay saves ten seconds after the yes, or at the end of the call: ask again), for every
+  other person's call, for a recording in the Trash, and for a call that was moved out of the project it was agreed in.
 
 ## MM-13a
 
