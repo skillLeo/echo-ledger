@@ -21,6 +21,7 @@ use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\SonioxFallback;
 use App\Stt\Support\PaidAudio;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -218,7 +219,7 @@ final class UsageLedger
                 'transcript_id' => $transcript->id,
                 'source' => $ownKey ? UsageLedgerEntry::SOURCE_OWN_KEY : UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable, $this->tokensCost($provider, $useCase, $meta)),
-                ...(self::minutesTaken($transcript) ? ['billed_ms' => 0] : []),
+                ...(self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
                 'model' => is_string($model) ? mb_substr($model, 0, 64) : null,
                 'occurred_at' => now(),
             ],
@@ -229,11 +230,18 @@ final class UsageLedger
      * Whether a run of [$transcript] took the person's minutes already. The server runs a transcript again by itself (the
      * language forced, the heard language's own engine) and somebody presses Retry when such a run failed: each costs the
      * server, and the person pays minutes for one transcript. "Improve" makes a transcript of its own, and says what it uses.
+     * A run on the person's own key or on an engine that charges nothing has its length in the ledger and took no minutes
+     * (`billable` false, as PlanLimits counts), so the paid run after it takes them. [$paid] false: this run is such a one
+     * itself, and its length is there once, whatever ran before.
      */
-    public static function minutesTaken(Transcript $transcript): bool
+    public static function minutesTaken(Transcript $transcript, bool $paid = true): bool
     {
+        // By the person and the start of the report's id: the table's own index.
         return $transcript->earlierRunCount() > 0 && UsageLedgerEntry::query()->withoutGlobalScopes()
-            ->where('transcript_id', $transcript->id)->where('report_id', 'like', 'final/%')->where('billed_ms', '>', 0)->exists();
+            ->whereIn('user_id', CaptureSession::query()->withoutGlobalScopes()->whereKey($transcript->capture_session_id)->select('user_id'))
+            ->where('report_id', 'like', 'final/'.$transcript->id.'/%')
+            ->when($paid, fn (Builder $rows): Builder => $rows->where('billable', true))
+            ->where('billed_ms', '>', 0)->exists();
     }
 
     /**
