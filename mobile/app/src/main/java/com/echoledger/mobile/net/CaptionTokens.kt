@@ -44,6 +44,7 @@ class CaptionTokens(
      * [existingSession] is a session already opened for this recording. [stillWanted] is checked before each request
      * and each wait (the recording still running); [language] is read before each request (the chip may change during
      * a wait); [onSession] gets the server session as soon as it opens, so a stop keeps it and a Discard deletes it;
+     * [onUnopened] gets what went wrong when this ends with none open (a Call Assistant start waits for that session);
      * [onBusy] runs each time the server asks to wait (the caller shows "Starting…"); [fallback] asks for Soniox (CA-A9:
      * AssemblyAI refused this recording's start as busy, and its two retries); [onClientGone] runs when the server no
      * longer knows the selected client (the caller clears it in the settings) before the request is repeated without it.
@@ -56,19 +57,25 @@ class CaptionTokens(
         stillWanted: () -> Boolean = { true },
         language: () -> String? = { open.language },
         onSession: (String) -> Unit = {},
+        onUnopened: (IOException) -> Unit = {},
         onBusy: () -> Unit = {},
         fallback: Boolean = false,
         onClientGone: suspend () -> Unit
     ): Outcome {
         var clientId = open.clientId
         var sessionId = existingSession
+        var needsSession = serverIsV1_1
         var retried = false
+        fun refused(why: Why, e: IOException, lowestPlan: String? = null): Outcome {
+            if (sessionId == null) onUnopened(e)
+            return Outcome.Refused(why, sessionId, lowestPlan)
+        }
         suspend fun openSession(): String =
             api.openSession(open.copy(clientId = clientId, language = language())).session.id.also(onSession)
         while (true) {
             if (!stillWanted()) return Outcome.Abandoned(sessionId)
             try {
-                if (sessionId == null && serverIsV1_1) sessionId = openSession()
+                if (sessionId == null && needsSession) sessionId = openSession()
                 if (!stillWanted()) return Outcome.Abandoned(sessionId)
                 // Noted before the token is asked for: whether a Call Assistant session's names may be in it (V23-32).
                 val names = terms?.listen(sessionId)
@@ -76,11 +83,11 @@ class CaptionTokens(
                 return Outcome.Token(token, sessionId, names)
             } catch (e: ApiException) {
                 when {
-                    e.code == "budget_exceeded" -> return Outcome.Refused(Why.BUDGET, sessionId)
+                    e.code == "budget_exceeded" -> return refused(Why.BUDGET, e)
 
-                    e.code == "session_not_recording" -> return Outcome.Refused(Why.SESSION_ENDED, sessionId)
+                    e.code == "session_not_recording" -> return refused(Why.SESSION_ENDED, e)
 
-                    e.code == "feature_not_in_plan" -> return Outcome.Refused(Why.NOT_IN_PLAN, sessionId, lowestPlanOf(e))
+                    e.code == "feature_not_in_plan" -> return refused(Why.NOT_IN_PLAN, e, lowestPlanOf(e))
 
                     // The server's queue of new live sessions: nothing was started, so wait as it says and ask again, for
                     // as long as the recording runs (CA-A9: never a failure).
@@ -98,16 +105,14 @@ class CaptionTokens(
 
                     // The server was upgraded since the last config: open the session now and ask again once.
                     e.code == "session_required" && sessionId == null && !retried -> {
-                        sessionId = openSession()
+                        needsSession = true
                         retried = true
                     }
 
-                    else -> return Outcome.Refused(Why.UNAVAILABLE, sessionId)
+                    else -> return refused(Why.UNAVAILABLE, e)
                 }
-            } catch (e: NotPairedException) {
-                return Outcome.Refused(Why.UNAVAILABLE, sessionId)
             } catch (e: IOException) {
-                return Outcome.Refused(Why.UNAVAILABLE, sessionId)
+                return refused(Why.UNAVAILABLE, e)
             }
         }
     }

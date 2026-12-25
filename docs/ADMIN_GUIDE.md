@@ -240,11 +240,10 @@ reports.
   minutes, and the limits: minutes a month, storage (GB), devices per person, retention (days), seats, AI credits (US$
   a month), longest recording (minutes), recordings a day. An empty number means no limit. **Engines** says which
   speech engines the plan may use (the person's own Groq key and the computer's own transcription cost you nothing).
-  Live captions and dictation need one that streams: AssemblyAI, ElevenLabs, Soniox or Azure Speech. A plan without
+  Live captions and dictation need one that streams: AssemblyAI, Soniox or Azure Speech. A plan without
   any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
   Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
-  list that the plan has; a plan with AssemblyAI also uses ElevenLabs where a language's list puts it first, so Pro
-  keeps the captions it had in every language.
+  list that the plan has. ElevenLabs is for recordings only: it keeps live sessions and can't delete them.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
   engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
@@ -673,7 +672,9 @@ its account, and every renewal after that would come to you.
   30 days, this year, or your own dates) and a workspace filter; **Download CSV**. The dollars come from **Prices** on
   the same page (edit one when a provider changes theirs). Azure MAI counts at US$ 0.54 an hour (Microsoft's price
   for MAI-Transcribe-2, a promotion until 31 Dec 2026; a saved 0.10 moved to it with the update): check Azure's price
-  in January and change it here if it went up.
+  in January and, if it went up, change it in **Settings → Monthly limit → Prices**, which the monthly limit counts by.
+  Gemini has a price for each model, some with the day they start (3.6 Flash costs twice as much from 1 January 2027),
+  and each transcript counts by the tokens Google reports: leave its price at 0.23, or type your own price an hour.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.
@@ -786,6 +787,9 @@ starts, never to one already running.
   added. Off: those sessions count nothing, and turning it on later does not count the ones in between. Whatever this
   says, each open session counts in the server's **Monthly limit (US$)** at the most it could cost until it reports or
   runs out, so sessions that never report cannot pass the limit; nobody is charged for that.
+- **Live captions an app did not report** (always on, nothing to set): when a recording's live lines show clearly more
+  time than its app reported, the difference counts too; Usage shows it as "captions not reported". A report that comes
+  later takes it off again. Many of these from one person or one app version are worth a look: the app reports wrongly.
 - **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
   default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
   views are used up for this workspace. They start again next month; the transcript is here in its own words."
@@ -983,8 +987,8 @@ then `php artisan config:cache`.
   (`BACKUP_LOCAL_KEEP`; `0` turns the local copy off; `BACKUP_LOCAL_PATH` puts them elsewhere).
 - **Off the server**, once a target is set: the same database file (only encrypted: without the key it is not sent and
   the run fails), kept 30 days (`ECHOLEDGER_BACKUP_DAYS`), and the stored recordings, screens, project files,
-  payment receipts, profile pictures and the Call Assistant's saved documents and prep files, which are encrypted
-  already with the recordings key. Only those encrypted files go: upload parts
+  payment receipts, profile pictures, the Call Assistant's saved documents and prep files, and the files of request
+  messages that are in no project (once sent), which are encrypted already with the recordings key. Only those encrypted files go: upload parts
   still arriving (plaintext until the whole file is in), exports and temp files never leave the server. Each night copies only
   what is new or changed. A file erased here moves in the copy to `removed/<date>/` and goes 30 days later, so one
   erased by mistake can still be brought back. A run never moves more than a fifth of the copy at once (at least 50

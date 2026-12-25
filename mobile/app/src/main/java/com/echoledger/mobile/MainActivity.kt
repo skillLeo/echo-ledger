@@ -352,6 +352,13 @@ class MainActivity : FragmentActivity() {
             publish()
             if (machine.state == LockState.Locked && !unlockInFlight) requestUnlock()
         }
+        // App lock's Lock now: the cover at once, without a prompt (the person just asked to lock).
+        LaunchedEffect(Unit) {
+            com.echoledger.mobile.ui.LockNow.asks.collect {
+                machine.lockNow(lockInput())
+                publish()
+            }
+        }
 
         // Since v1.8 (0.3): the Phone app's copies of imported calls, only with "Delete the Phone app's copy after import"
         // on; Android itself asks the person before anything is deleted.
@@ -554,7 +561,7 @@ class MainActivity : FragmentActivity() {
         }
         // The person's own "Try the new design" or "Switch back to classic" is a screen they open at once.
         val flags = remember(loaded, tab, openItemId, showSetup, showWaiting, sharedNotes, recheck, settings.uiClassic, design) {
-            flagLatch.screenOpened(recording = RecordingService.live.value.active)
+            flagLatch.screenOpened(recording = RecordingService.live.value.active, read = loaded)
         }
         val shellOn = flags.shell
         // v2.1 UX-24: the icon's shortcuts in the app's language, published at each start and again when the language or

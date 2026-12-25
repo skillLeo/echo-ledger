@@ -2,6 +2,7 @@
 // compare the transcript copy formats): each one, and every file it imports, imports only relative .ts files, never
 // React or a package, a folder ("../i18n") or a path without its extension, which Node's ES modules can't resolve. A
 // whole `import type` is erased when Node strips the types, so it doesn't count; `import { type X }` still loads.
+// So does v2/caFlagsSwitch.ts, the launch's list of flags, for every picture script (v2/gallery/cases.mjs).
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -9,7 +10,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PLAIN = ["lib/format.ts", "lib/languages.ts"];
+const PLAIN = ["lib/format.ts", "lib/languages.ts", "v2/caFlagsSwitch.ts"];
 
 /** The specifiers a file loads at run time (static imports and exports, and import()), without whole `import type`s. */
 function specifiers(code: string): string[] {
@@ -45,6 +46,8 @@ describe("the modules plain Node imports", () => {
     for (const entry of PLAIN) expect(walk(entry).refused).toEqual([]);
     // format.ts names apps from the table it shares with the core (appNames.ts, no imports of its own).
     expect(walk("lib/format.ts").files).toEqual(["lib/format.ts", "lib/appNames.ts", "i18n/locale.ts", "i18n/context.ts", "i18n/names.ts"]);
+    // The launch's list loads nothing else: its tests' setup must not load what a test mocks.
+    expect(walk("v2/caFlagsSwitch.ts").files).toEqual(["v2/caFlagsSwitch.ts"]);
   });
 
   it("the check refuses what Node can't load, and lets a whole import type through", () => {

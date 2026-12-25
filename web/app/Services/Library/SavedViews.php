@@ -79,7 +79,7 @@ final class SavedViews
             }
             $count = $this->query($workspaceId, $userId)->count();
             if ($count >= self::MAX) {
-                throw new ApiError(422, 'views_limit', 'You can keep up to '.self::MAX.' views. Delete one to save another.', ['limit' => self::MAX]);
+                throw new ApiError(422, 'views_limit', 'You can keep up to :count views. Delete one to save another.', ['limit' => self::MAX], values: ['count' => self::MAX]);
             }
             $view = new SavedView;
             $view->forceFill([
@@ -200,7 +200,7 @@ final class SavedViews
         if ($creating || array_key_exists('name', $data)) {
             $name = is_string($data['name'] ?? null) ? trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/\p{C}+/u', '', $data['name']))) : '';
             if ($name === '' || mb_strlen($name) > self::MAX_NAME) {
-                self::fail('name', 'Give the view a name of up to '.self::MAX_NAME.' characters.');
+                self::fail('name', 'Give the view a name of up to :max characters.', ['max' => self::MAX_NAME]);
             }
             $clean['name'] = $name;
         }
@@ -214,14 +214,14 @@ final class SavedViews
             }
             $search = $search === null ? '' : trim((string) preg_replace('/\s+/u', ' ', $search));
             if (mb_strlen($search) > self::MAX_SEARCH) {
-                self::fail('search', 'The search is at most '.self::MAX_SEARCH.' characters.');
+                self::fail('search', 'The search is at most :max characters.', ['max' => self::MAX_SEARCH]);
             }
             $clean['search'] = $search === '' ? null : $search;
         }
         foreach (['sort' => self::SORTS, 'group' => self::GROUPS, 'density' => self::DENSITIES] as $field => $allowed) {
             if (array_key_exists($field, $data)) {
                 if (! is_string($data[$field]) || ! in_array($data[$field], $allowed, true)) {
-                    self::fail($field, "The {$field} must be one of ".implode(', ', $allowed).'.');
+                    self::fail($field, 'The :field must be one of :allowed.', ['field' => $field, 'allowed' => implode(', ', $allowed)]);
                 }
                 $clean[$field] = $data[$field];
             }
@@ -284,8 +284,9 @@ final class SavedViews
         return $this->version($workspaceId, $userId);
     }
 
-    private static function fail(string $field, string $message): never
+    /** @param  array<string, int|string>  $values */
+    private static function fail(string $field, string $sentence, array $values = []): never
     {
-        throw new ApiError(422, 'validation_failed', $message, ['errors' => [$field => [$message]]]);
+        throw new ApiError(422, 'validation_failed', $sentence, ['errors' => [$field => [ApiError::fill($sentence, $values)]]], values: $values);
     }
 }

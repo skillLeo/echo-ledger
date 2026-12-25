@@ -64,21 +64,109 @@ const ENVELOPE_PENDING_CODES = [
     'upload_not_finished',
 ];
 
+/**
+ * Codes no app and no browser meets: what a provider's own call to our webhooks is told, and what the console's pages
+ * turn into words of their own. Every other code of the program is in the contract (undocumentedErrorCodes()).
+ */
+const ENVELOPE_INNER_CODES = [
+    // The transcription and card providers' webhooks (SttWebhookController, FreemiusWebhookController).
+    'conflict', 'invalid_event', 'invalid_signature', 'not_configured', 'service_unavailable', 'wrong_product',
+    // The invitation and invite link pages, the transcript's Find and replace, the student offer, a decided payment.
+    'invitation_closed', 'link_closed', 'find_empty', 'not_university_email', 'student_email_in_use', 'wrong_kind',
+    // The console's and a request link's own upload script: any other refusal of the framework.
+    'upload_refused',
+];
+
+/** The contract's "Error codes" section: it runs up to the next section. */
+function errorCodesSection(string $doc): string
+{
+    $start = (int) strpos($doc, '### Error codes');
+    $end = strpos($doc, "\n## ", $start);
+
+    return substr($doc, $start, $end === false ? null : $end - $start);
+}
+
 /** @return array<string, array{0: int, 1: string}> the docs table as code => [status, code] */
 function documentedErrorCodes(): array
 {
     $doc = (string) file_get_contents(dirname(__DIR__, 4).'/docs/API.md');
-    // The table runs up to the next section; it outgrew a fixed window when v1.5 added its codes.
-    $start = (int) strpos($doc, '### Error codes');
-    $end = strpos($doc, "\n## ", $start);
-    $section = substr($doc, $start, $end === false ? null : $end - $start);
-    preg_match_all('/^\| (\d{3}) \| `([a-z_]+)` \|/m', $section, $m, PREG_SET_ORDER);
+    preg_match_all('/^\| (\d{3}) \| `([a-z_]+)` \|/m', errorCodesSection($doc), $m, PREG_SET_ORDER);
     $codes = [];
     foreach ($m as [, $status, $code]) {
         $codes[$code] = [(int) $status, $code];
     }
 
     return $codes;
+}
+
+/**
+ * What is wrong with the error table in [$doc]: a row that is not a status, a code, its meaning and what the client
+ * does, and a code that stands in two rows. Branches add theirs side by side, so nobody writes down how many there are.
+ *
+ * @return list<string>
+ */
+function errorTableFaults(string $doc): array
+{
+    preg_match_all('/^\|.*$/m', errorCodesSection($doc), $lines);
+    $faults = array_slice($lines[0], 0, 2) === ['| HTTP | `code` | Meaning | What the client does |', '|---|---|---|---|'] ? [] : ['the table has no heading'];
+    $seen = [];
+    foreach (array_slice($lines[0], 2) as $row) {
+        // A pipe inside a cell is written \|.
+        $cells = array_map(trim(...), preg_split('/(?<!\\\\)\|/', trim($row, " \t|")) ?: []);
+        if (count($cells) !== 4 || in_array('', $cells, true) || preg_match('/^[45]\d\d$/', $cells[0]) !== 1 || preg_match('/^`[a-z_]+`$/', $cells[1]) !== 1) {
+            $faults[] = 'not a row of the table: '.mb_strimwidth($row, 0, 80, '…');
+        } elseif (isset($seen[$cells[1]])) {
+            $faults[] = trim($cells[1], '`').' stands in two rows';
+        }
+        $seen[$cells[1] ?? ''] = true;
+    }
+
+    return $faults;
+}
+
+/**
+ * Every code the program under [$folder] answers an error with, and a file that does.
+ *
+ * @return array<string, string>
+ */
+function programErrorCodes(string $folder): array
+{
+    $codes = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+        if ($file->getExtension() !== 'php') {
+            continue;
+        }
+        // new ApiError(422, 'code', …), a helper's (422, 'code', …), and ['message' => …, 'code' => 'code'].
+        preg_match_all('/\(\s*[45]\d\d,\s*\'([a-z_]+)\'|\'message\' => [^\n]*?\'code\' => \'([a-z_]+)\'/', (string) file_get_contents($file->getPathname()), $m, PREG_SET_ORDER);
+        foreach ($m as $match) {
+            $codes[$match[2] ?? $match[1]] ??= $file->getFilename();
+        }
+    }
+    ksort($codes);
+
+    return $codes;
+}
+
+/**
+ * The codes of [$codes] an app can meet that the contract does not name: neither in the table nor, as `code`, at the
+ * address that answers it (docs/API.md, docs/API_ASSIST.md).
+ *
+ * @param  array<string, string>  $codes
+ * @return list<string>
+ */
+function undocumentedErrorCodes(array $codes, string $docs): array
+{
+    // Code words only, never prose: "expired" in a sentence is no code. A block of JSON is code too. Read by paragraph and
+    // table row, so a stray ` turns only its own inside out.
+    preg_match_all('/^ *```.*?^ *```/ms', $docs, $blocks);
+    $code = $blocks[0];
+    foreach (preg_split('/\n\s*\n|\n(?=\|)/', (string) preg_replace('/^ *```.*?^ *```/ms', '', $docs)) ?: [] as $part) {
+        preg_match_all('/`[^`]+`/', $part, $m);
+        array_push($code, ...$m[0]);
+    }
+    preg_match_all('/[a-z_]+/', implode(' ', $code), $words);
+
+    return array_values(array_diff(array_keys($codes), $words[0], ENVELOPE_INNER_CODES));
 }
 
 beforeEach(function () {
@@ -389,11 +477,6 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
-        case 'app_update_required':
-            // An app that puts the live key in its first message, from the day the engine refuses that (2.0.0-ck).
-            config(['echoledger.soniox_key_in_message_until' => now()->subMinute()->toIso8601String()]);
-
-            return $test->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en', 'protocols' => ['soniox_rt']]);
         case 'turned_off':
             $test->configureAssemblyAi();
             app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::DICTATION]);
@@ -445,7 +528,37 @@ it('keeps streaming_busy\'s two starts in one clock minute, however long the fir
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(79);
+        // No row is lost by accident: a branch adds its own, and who takes one out on purpose lowers this number.
+        ->and(count(documentedErrorCodes()))->toBeGreaterThanOrEqual(78)
+        ->and(errorTableFaults((string) file_get_contents(dirname(__DIR__, 4).'/docs/API.md')))->toBe([]);
+});
+
+it('names a row that is doubled, short or broken', function (string $row, string $fault) {
+    $doc = "### Error codes\n\n| HTTP | `code` | Meaning | What the client does |\n|---|---|---|---|\n| 409 | `already_sent` | Sent before | Stop |\n{$row}\n\n## Next\n";
+
+    expect(errorTableFaults($doc))->toBe($fault === '' ? [] : [$fault]);
+})->with([
+    'a good one' => ['| 404 | `gone` | It went, a \\| b | Say so |', ''],
+    'the same code again' => ['| 422 | `already_sent` | Again | Stop |', 'already_sent stands in two rows'],
+    'a cell missing' => ['| 404 | `gone` | It went |', 'not a row of the table: | 404 | `gone` | It went |'],
+    'an empty cell' => ['| 404 | `gone` | | Say so |', 'not a row of the table: | 404 | `gone` | | Say so |'],
+    'no status' => ['| 4O4 | `gone` | It went | Say so |', 'not a row of the table: | 4O4 | `gone` | It went | Say so |'],
+    'a code without its marks' => ['| 404 | gone | It went | Say so |', 'not a row of the table: | 404 | gone | It went | Say so |'],
+]);
+
+it('has every code of the program in the contract', function () {
+    // The contract is every page of it: API.md, API_ASSIST.md, and one a new door brings.
+    $docs = implode("\n", array_map(file_get_contents(...), glob(dirname(__DIR__, 4).'/docs/*API*.md') ?: []));
+    $codes = programErrorCodes(app_path());
+
+    // The search finds what the program says; a pattern that found nothing would pass everything.
+    expect($codes)->toHaveKeys(['not_found', 'already_sent', 'server_error', 'label_not_found', 'upload_refused', 'budget_exhausted'])
+        ->and(undocumentedErrorCodes($codes, $docs))->toBe([])
+        // A code the contract loses, or a new one it never got, is named.
+        ->and(undocumentedErrorCodes($codes, str_replace('already_sent', 'another_word', $docs)))->toBe(['already_sent'])
+        ->and(undocumentedErrorCodes([...$codes, 'brand_new' => 'New.php'], $docs))->toBe(['brand_new'])
+        // An exception the program no longer has goes from the list too.
+        ->and(array_values(array_diff(ENVELOPE_INNER_CODES, array_keys($codes))))->toBe([]);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

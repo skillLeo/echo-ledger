@@ -165,9 +165,10 @@ describe('a voice note', function () {
         $prep = prepVoiceOf(assistPerson('pro'));
         $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSeeHtml('elPrepVoice');
         $voice->works = false;
-        $page->set('voiceNotes.cv', prepAudio())->assertNotified('Get ready isn’t set up on the server yet.')
-            ->assertDontSeeHtml('elPrepVoice');
-        expect($prep->items()->count())->toBe(0)->and($voice->paths)->toBe([]);
+        $page->set('voiceNotes.cv', prepAudio())->assertNotified('Voice notes are not set up on the server yet.')
+            ->assertNotNotified('Get ready isn’t set up on the server yet.')->assertDontSeeHtml('elPrepVoice');
+        expect($prep->items()->count())->toBe(0)->and($voice->paths)->toBe([])
+            ->and(__('Voice notes are not set up on the server yet.', locale: 'ur'))->toMatch('/\p{Arabic}/u');
     });
 
     it('takes a few a minute, as an upload does', function () {

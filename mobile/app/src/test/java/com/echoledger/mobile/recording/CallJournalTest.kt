@@ -98,6 +98,11 @@ class CallJournalTest {
         c = CallJournal.processStarted(c, t0 + 60_000)
         c = CallJournal.stage(c, "c2", Stage.STARTED, t0 + 61_000)
         assertEquals("a crash is final", "crash", c.call("c2")!!.failure?.reason)
+
+        // Unless the sound of the call was found afterwards, and saved.
+        c = CallJournal.finish(c, "c2", Result.KEPT, t0 + 62_000, keptMs = 55_000)
+        assertEquals("kept", c.call("c2")!!.result)
+        assertNull(c.call("c2")!!.failure)
     }
 
     @Test

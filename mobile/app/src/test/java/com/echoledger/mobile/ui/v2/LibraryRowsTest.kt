@@ -116,6 +116,29 @@ class LibraryRowsTest : ScreenTest() {
         assertTrue(hasContentDescription("WhatsApp").matches(avatarOf("Bilal Traders")))
     }
 
+    /** BW-134: the app was closed in the middle of it; the row says so, only on that recording, by either of its ids. */
+    private fun savedAfterTheAppClosed(language: EchoLanguage, line: String) {
+        com.echoledger.mobile.calls.SavedAfterClose.mark(app, "01JA")
+        com.echoledger.mobile.calls.SavedAfterClose.mark(app, "phone-id-of-c")
+        seed(
+            item("01JA", "Bilal Traders"),
+            item("01JB", "Rehman Textiles"),
+            item("01JC", "Karachi Cargo", extra = "\"client_ref\":\"phone-id-of-c\""),
+            language = language
+        )
+        assertEquals("01JA", 1, compose.onAllNodes(row("Bilal Traders") and hasText(line)).fetchSemanticsNodes().size)
+        assertEquals("01JB", 0, compose.onAllNodes(row("Rehman Textiles") and hasText(line)).fetchSemanticsNodes().size)
+        assertEquals("01JC", 1, compose.onAllNodes(row("Karachi Cargo") and hasText(line)).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aRecordingSavedAfterTheAppClosedSaysSo() =
+        savedAfterTheAppClosed(EchoLanguage.English, "This recording was saved after the app closed.")
+
+    @Test
+    fun aRecordingSavedAfterTheAppClosedSaysSoInUrdu() =
+        savedAfterTheAppClosed(EchoLanguage.Urdu, "یہ ریکارڈنگ ایپ بند ہونے کے بعد محفوظ ہوئی۔")
+
     /**
      * A contact's colour is the same on every screen and device: FNV-1a (32-bit) over the UTF-8 key, its low 3 bits. The
      * values below are the ones parity.csv PH-LIB-044 gives the desktop to match.

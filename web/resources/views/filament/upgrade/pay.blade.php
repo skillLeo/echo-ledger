@@ -83,11 +83,11 @@
 
         <div class="el-flow-bar">
             @if (in_array($stage, ['awaiting_payment', 'needs_receipt'], true))
-                <span class="el-set-text"><span class="el-set-sub" style="font-size:14px;line-height:20px">{{ __('Paid? Add a screenshot of the receipt so we can check it.') }}</span></span>
+                <span class="el-set-text"><span class="el-set-sub" style="font-size:14px;line-height:{{ app()->isLocale('ur') ? 28 : 20 }}px">{{ __('Paid? Add a screenshot of the receipt so we can check it.') }}</span></span>
                 <a href="{{ $receiptUrl }}" class="el-btn el-btn-primary">{{ __('Add payment receipt') }}</a>
                 <a href="{{ $backUrl }}" class="el-btn el-btn-text" style="flex-basis:100%;justify-content:flex-start;padding-inline:0">{!! htmlspecialchars(__("I'll pay later"), ENT_NOQUOTES) !!}</a>
             @else
-                <span class="el-set-text"><span class="el-set-sub" style="font-size:14px;line-height:20px">{{ __('We have your receipt and are checking it.') }}</span></span>
+                <span class="el-set-text"><span class="el-set-sub" style="font-size:14px;line-height:{{ app()->isLocale('ur') ? 28 : 20 }}px">{{ __('We have your receipt and are checking it.') }}</span></span>
                 <a href="{{ $statusUrl }}" class="el-btn el-btn-primary">{{ __('View request') }}</a>
             @endif
         </div>

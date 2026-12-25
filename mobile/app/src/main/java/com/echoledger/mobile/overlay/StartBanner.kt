@@ -53,7 +53,7 @@ object StartBanner {
     const val SHOW_MS = 5_000L
 
     private val handler = Handler(Looper.getMainLooper())
-    private var view: ComposeView? = null
+    private var view: WindowHost? = null
     private var owner: OverlayOwner? = null
     private var windowManager: WindowManager? = null
     private var timeout: Runnable? = null
@@ -101,11 +101,12 @@ object StartBanner {
             y = topInsetPx(app, wm)
             title = FloatingWindow.START_BANNER.title
         }
-        if (!PrivateWindows.add(wm, compose, params)) {
+        val root = WindowHost(compose, lifecycleOwner)
+        if (!PrivateWindows.add(wm, root, params)) {
             lifecycleOwner.stop()
             return false
         }
-        view = compose
+        view = root
         owner = lifecycleOwner
         windowManager = wm
         val task = Runnable { hide() }

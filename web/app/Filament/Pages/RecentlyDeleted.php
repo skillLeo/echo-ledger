@@ -11,8 +11,8 @@ use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ObjectMenus;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\RtlIcons;
 use App\Models\CaptureSession;
 use App\Services\LibraryOrganiser;
@@ -163,7 +163,7 @@ class RecentlyDeleted extends Page implements HasTable
                                 ->actions([Action::make('keepForever')->label(__('Keep forever'))->button()
                                     ->dispatch('keepRestoredForever', ['id' => (string) $record->getKey()])->close()])->send();
                         } catch (ApiError $e) {
-                            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                            Refusal::notice($e)->warning()->send();
                         }
                     }),
                 Action::make('eraseNow')->label(__('Delete now'))->icon(Heroicon::OutlinedTrash)->color('danger')

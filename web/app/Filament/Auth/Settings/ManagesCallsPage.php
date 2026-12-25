@@ -210,7 +210,7 @@ trait ManagesCallsPage
         try {
             $change(app(CallRules::class));
         } catch (ApiError $e) {
-            Notification::make()->title(__($e->getMessage()))->danger()->send();
+            Notification::make()->title($e->said())->danger()->send();
 
             return false;
         }

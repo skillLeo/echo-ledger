@@ -285,7 +285,9 @@ object PrepRules {
 
         "storage_full" -> res.getString(R.string.ca_err_storage_full)
 
-        "prep_not_set_up", "voice_not_set_up", "pdf_not_set_up" -> res.getString(R.string.ca_err_not_set_up)
+        "voice_not_set_up" -> res.getString(R.string.ca_err_voice_not_set_up)
+
+        "prep_not_set_up", "pdf_not_set_up" -> res.getString(R.string.ca_err_not_set_up)
 
         "prep_unavailable" -> res.getString(R.string.ca_err_prep_failed)
 
