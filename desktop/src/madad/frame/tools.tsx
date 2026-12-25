@@ -6,6 +6,7 @@ import { useLineStore } from "../store/hooks";
 import { word, type WindowLang } from "../words";
 import type { FrameViewProps } from "./FrameView";
 import { LanguagesPopUp } from "./Languages";
+import { languageName } from "./SideHead";
 import { LookAnswer, LookPopUp } from "./LookAtScreen";
 import { useLookAtScreen } from "./screenLook";
 import type { PrivacyKind } from "./privacy";
@@ -25,7 +26,7 @@ export interface ToolsOfCall {
   other?: string;
 }
 
-type Tools = Pick<FrameViewProps, "popUps" | "whyNot" | "proof">;
+type Tools = Pick<FrameViewProps, "popUps" | "whyNot" | "proof" | "news">;
 
 export function useTools({ lang, assistant, them, live, sides, privacy, other }: ToolsOfCall): Tools {
   const id = useLineStore().callId();
@@ -52,6 +53,7 @@ export function useTools({ lang, assistant, them, live, sides, privacy, other }:
         return <LookPopUp lang={lang} assistant={assistant} look={look} privacy={privacy} onClose={onClose} onSent={show} onShow={seen && !isShown ? show : null} />;
       },
     },
+    news: languages.heard === null ? null : (open) => <button type="button" className="mdf-news" onClick={open}>{word("langs.heard", lang, { language: languageName(languages.heard!, lang) })}</button>,
     proof: isShown && seen ? {
       id: "look_at_screen", label: word("bar.5", lang), onClose: () => setShown(false),
       body: <LookAnswer lang={lang} assistant={assistant} seen={seen} privacy={privacy} onCopy={(text) => void navigator.clipboard?.writeText(text).catch(() => undefined)} onClose={() => setShown(false)} />,

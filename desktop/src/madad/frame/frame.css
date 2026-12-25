@@ -92,6 +92,7 @@
 .mdf-mark { display: grid; flex: none; place-items: center; inline-size: var(--el-icon-lg); block-size: var(--el-icon-lg); border-radius: var(--el-radius-md); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
 .mdf-mark svg { inline-size: 100%; block-size: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .mdf-strip-note { min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-overflow: ellipsis; white-space: nowrap; }
+.mdf-news { max-inline-size: 100%; min-block-size: var(--el-space-24); padding-inline: var(--el-space-8); overflow: hidden; border: 0; border-radius: var(--el-radius-md); background: var(--mdf-tint); color: var(--el-role-accent-text); font: inherit; text-align: start; text-overflow: ellipsis; cursor: pointer; }
 .mdf-strip-cards { display: flex; gap: var(--el-space-12); block-size: var(--el-call-window-strip); padding: 0 var(--el-space-16) var(--el-space-16); overflow: hidden; }
 .mdf:lang(ur) .mdf-strip-cards { block-size: var(--el-call-window-strip-urdu); }
 .mdf[data-moment="before"] .mdf-strip-cards { block-size: var(--el-call-window-strip-before); }

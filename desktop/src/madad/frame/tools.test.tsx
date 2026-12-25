@@ -9,6 +9,7 @@ import type { CallFacts } from "../../lib/ipc";
 import { callsOf, Channel, emitEvent, fail, flushAsync, invoke, resetTauriMock, respond, respondAll, respondWith } from "../../test/tauri";
 import { fastCall } from "../store/testCall";
 import { word, type WindowLang, type WordKey } from "../words";
+import { HEARD_MS } from "../live/languages";
 import { CallFrame } from "./index";
 import { LanguagesPopUp } from "./Languages";
 import { LookPopUp } from "./LookAtScreen";
@@ -321,7 +322,7 @@ describe("Look at screen", () => {
 
 describe("Languages", () => {
   /** What the core has now, and one change that is on its way. */
-  let languages: { me: string; them: string | null; choices: string[] };
+  let languages: { me: string; them: string | null; choices: string[]; heard?: boolean };
   let ends: ((how: "changed" | "refused") => void)[];
   const asked = () => callsOf("madad_languages_set");
   const box = (name: string) => screen.queryByRole("dialog", { name });
@@ -398,6 +399,57 @@ describe("Languages", () => {
     await end("changed");
     expect([chosen("You speak and read"), chosen("James speaks"), status()]).toEqual([["English"], ["Urdu"], word("langs.changed", "en")]);
     expect(asked()).toHaveLength(2);
+  });
+
+  /** The other side goes on in another language; the core and the call know it. */
+  const goOnIn = async (them: string, heard: boolean) => {
+    languages = { ...languages, them, heard };
+    await says({ sides: { ...sides, me: { lang: "ar" }, them: { lang: them, name: "James" } } });
+    await act(flushAsync);
+  };
+  const news = () => screen.queryByRole("button", { name: /^Now hearing/ });
+
+  it("says for a moment which language they went on in by themselves, and a press on it opens the two", async () => {
+    await openWindow();
+    expect(news()).toBeNull();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      await goOnIn("ur", true);
+      expect(news()?.textContent).toBe("Now hearing Urdu");
+      expect(news()!.closest("[role=status]")).toBeTruthy();
+      fireEvent.click(news()!);
+      await act(flushAsync);
+      expect([chosen("James speaks"), news()]).toEqual([["Urdu"], null]);
+      expect(asked()).toEqual([]);
+      // Our user knows better: that is no news to them.
+      press("James speaks", "Arabic");
+      await end("changed");
+      fireEvent.keyDown(box("Languages")!, { key: "Escape" });
+      await act(flushAsync);
+      expect([box("Languages"), news()]).toEqual([null, null]);
+      // It goes by itself.
+      await goOnIn("en", true);
+      expect(news()?.textContent).toBe("Now hearing English");
+      await act(async () => { await vi.advanceTimersByTimeAsync(HEARD_MS - 2_000); });
+      expect(news()).not.toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+      expect(news()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("has no news of a language that was picked, nor in a window that opens after they changed", async () => {
+    languages = { ...languages, them: "ur", heard: true };
+    await openWindow();
+    expect(news()).toBeNull();
+    // The language chip on the bar: somebody said it.
+    await goOnIn("ar", false);
+    expect(news()).toBeNull();
+    await goOnIn("ur", true);
+    expect(news()).not.toBeNull();
+    await goOnIn("en", false);
+    expect(news()).toBeNull();
   });
 
   it("an answer about the call before says nothing about the next one", async () => {

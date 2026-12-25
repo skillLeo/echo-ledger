@@ -3753,8 +3753,8 @@ export interface HearReady {
 }
 
 /** The languages of a call: what our user speaks and reads, what the other side speaks (null: nobody has said it), and what each can be
- * changed to. */
-export interface CallLanguages { me: string; them: string | null; choices: string[] }
+ * changed to. `heard`: nobody has said what they speak, it was heard. */
+export interface CallLanguages { me: string; them: string | null; choices: string[]; heard?: boolean }
 export interface HeadsetAnswer {
   device: string;
   headset: boolean;

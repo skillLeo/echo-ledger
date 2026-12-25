@@ -10,14 +10,22 @@ export interface LanguagesOfCall {
   isChanging: boolean;
   /** How the last pick ended. */
   ended: "changed" | "failed" | null;
+  /** The other side went on in this language by itself, a moment ago. */
+  heard: string | null;
   pick: (side: "me" | "them", language: string) => void;
 }
+
+/** How long the window says that they went on in another language. After that their side shows it like every other. */
+export const HEARD_MS = 12_000;
 
 /** `of`: the call that runs. `me` and `them` are what it says of its two sides: when they change elsewhere, the core is asked again. */
 export function useLanguages(of: string | undefined, me?: string, them?: string): LanguagesOfCall {
   const [now, setNow] = useState<CallLanguages | null>(null);
   const [isChanging, setChanging] = useState(false);
   const [ended, setEnded] = useState<LanguagesOfCall["ended"]>(null);
+  const [heard, setHeard] = useState<string | null>(null);
+  /** What they spoke when the core was asked last. Undefined: it was not asked about this call yet. */
+  const spoke = useRef<string | null | undefined>(undefined);
   /** Counts the calls, so an answer about one before changes nothing. */
   const turn = useRef(0);
   /** The last pick that the core has not heard of yet. */
@@ -28,6 +36,8 @@ export function useLanguages(of: string | undefined, me?: string, them?: string)
     turn.current++;
     next.current = null;
     isAsking.current = false;
+    spoke.current = undefined;
+    setHeard(null);
     setNow(null);
     setChanging(false);
     setEnded(null);
@@ -36,9 +46,21 @@ export function useLanguages(of: string | undefined, me?: string, them?: string)
   useEffect(() => {
     if (of === undefined || isChanging) return;
     let isOver = false;
-    void api.madadLanguages(of).catch(() => null).then((languages) => { if (!isOver) setNow(languages); });
+    void api.madadLanguages(of).catch(() => null).then((languages) => {
+      if (isOver) return;
+      setNow(languages);
+      if (!languages) return;
+      // A window that opens in the middle of a call has no news in what it finds.
+      if (spoke.current !== undefined && languages.them !== spoke.current) setHeard(languages.heard ? languages.them : null);
+      spoke.current = languages.them;
+    });
     return () => { isOver = true; };
   }, [of, me, them, isChanging]);
+  useEffect(() => {
+    if (heard === null) return;
+    const over = setTimeout(() => setHeard(null), HEARD_MS);
+    return () => clearTimeout(over);
+  }, [heard]);
 
   const pick = useCallback((side: "me" | "them", language: string) => {
     if (of === undefined || !now || now[side] === language) return;
@@ -46,6 +68,7 @@ export function useLanguages(of: string | undefined, me?: string, them?: string)
     setNow(next.current);
     setChanging(true);
     setEnded(null);
+    setHeard(null);
     if (isAsking.current) return;
     isAsking.current = true;
     const mine = turn.current;
@@ -62,5 +85,5 @@ export function useLanguages(of: string | undefined, me?: string, them?: string)
       setEnded(how);
     })();
   }, [now, of]);
-  return { now, isChanging, ended, pick };
+  return { now, isChanging, ended, heard, pick };
 }

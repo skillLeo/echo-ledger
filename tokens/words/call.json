@@ -3144,6 +3144,12 @@
       "ur": "نئی زبان شروع نہیں ہو سکی۔ ترجمہ پہلے والی زبان میں جاری ہے۔",
       "note": "New text, not in the design: Languages"
     },
+    "langs.heard": {
+      "en": "Now hearing {language}",
+      "ar": "نسمع الآن {language}",
+      "ur": "اب {language} سنی جا رہی ہے",
+      "note": "New text, not in the design: the other side goes on in another language by itself"
+    },
     "langs.changed": {
       "en": "Changed",
       "ar": "تم التغيير",

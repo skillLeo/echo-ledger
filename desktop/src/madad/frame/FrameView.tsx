@@ -75,6 +75,8 @@ export interface FrameViewProps {
   tabs?: readonly PanelTab[];
   /** An opened proof. It takes the place of the panel's page, over the window where no panel stands, until it is closed. */
   proof?: { id: string; label: string; body: ReactNode; onClose: () => void } | null;
+  /** What a tool has to say of itself, for a moment. A press on it opens the languages. */
+  news?: ((open: () => void) => ReactNode) | null;
   /** Beside the privacy sign. */
   signs?: ReactNode;
   /** In place of the bottom bar, for a page that only follows a call and has nothing to press for it. */
@@ -190,6 +192,7 @@ export function FrameView(props: FrameViewProps) {
   if (tool && (moment === "after" || !props.popUps?.[tool] || notYet(tool, props))) setOpen(null);
   const shared = { ...props, onAction, opened: open, adjustFrom, fileFrom, toolsFrom };
   const overOpen = hasPanel && panelOpen;
+  const news = props.news && moment === "live" && tool !== "languages" ? <span className="mdf-strip-note" role="status">{props.news(() => onAction("languages"))}</span> : null;
   const body = (
     <>
       {(beside || overOpen) && (
@@ -225,12 +228,12 @@ export function FrameView(props: FrameViewProps) {
               {!size.side && (
                 <div className="mdf-strip-head">
                   <span className="mdf-assistant"><AssistantMark /><bdi>{assistant}</bdi></span>
-                  {moment === "paused" ? <span className="mdf-strip-note" role="status">{w(props.keepsNothing ? "readOnly.paused" : "window.pausedStrip")}</span> : null}
+                  {moment === "paused" ? <span className="mdf-strip-note" role="status">{w(props.keepsNothing ? "readOnly.paused" : "window.pausedStrip")}</span> : news}
                   {stripHead}
                 </div>
               )}
               {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
-              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
+              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{size.side && news}{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
             </section>
           )}
         </div>

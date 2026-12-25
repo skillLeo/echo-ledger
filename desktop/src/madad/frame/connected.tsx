@@ -71,7 +71,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           signs={<LiveTheirYes lang={lang} yes={yes} />} startReason={startWhy(yes.step, lang)}
           noRecording={!openRecording} onAction={(action) => (action === "read_back" ? side.readBack?.() : action === "open_recording" ? openRecording?.() : act(action))} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} ownButtons={drawsButtons()} panelShown={choices.panel}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
-          proof={opened(tools.proof ?? side.proof)}
+          proof={opened(tools.proof ?? side.proof)} news={tools.news}
           stripHead={after ? after.head : live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           // Before the first word nothing is checked, so nothing is called right either: its places say what will stand there.
           stripOpen={live.moment === "before" || (after ? after.hasStrip : stripOpen(call, choices))}
