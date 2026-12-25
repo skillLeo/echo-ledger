@@ -1,0 +1,42 @@
+{
+  "country": "KW",
+  "name": {"en": "Kuwait", "ar": "الكويت", "ur": "کویت"},
+  "years": [2027, 2028],
+  "weekend": [{"from": "2007-09-01", "days": ["fri", "sat"], "by_law": [], "sources": ["kw-weekend", "kw-labour-2"]}],
+  "moved": {"given_back": "maybe", "says": "the Cabinet names the days of public offices for each holiday and often moves them beside a weekend", "sources": ["kw-2027"]},
+  "days": {
+    "new_year": {"en": "New Year's Day", "ar": "رأس السنة الميلادية", "ur": "نیا سال"},
+    "isra": {"en": "Isra and Miraj", "ar": "الإسراء والمعراج", "ur": "شبِ معراج"},
+    "national_day": {"en": "National Day", "ar": "اليوم الوطني", "ur": "قومی دن"},
+    "liberation": {"en": "Liberation Day", "ar": "عيد التحرير", "ur": "یومِ آزادی کویت"},
+    "eid_al_fitr": {"en": "Eid al-Fitr", "ar": "عيد الفطر", "ur": "عید الفطر"},
+    "arafah": {"en": "Arafah Day", "ar": "يوم عرفة", "ur": "یومِ عرفہ"},
+    "eid_al_adha": {"en": "Eid al-Adha", "ar": "عيد الأضحى", "ur": "عید الاضحیٰ"},
+    "hijri_year": {"en": "Islamic New Year", "ar": "رأس السنة الهجرية", "ur": "اسلامی نیا سال"},
+    "prophet": {"en": "The Prophet's birthday", "ar": "المولد النبوي الشريف", "ur": "عید میلاد النبی ﷺ"}
+  },
+  "needs_native_check": ["ar", "ur"],
+  "rows": [
+    {"from": "2027-01-01", "to": "2027-01-01", "day": "new_year", "who": ["private"], "state": "fixed", "why": "1 January every year", "sources": ["kw-labour", "kw-labour-2"]},
+    {"from": "2027-01-03", "to": "2027-01-03", "day": "new_year", "who": ["government"], "state": "announced", "why": "1 January is a Friday, so public offices close on Sunday", "sources": ["kw-2027"]},
+    {"from": "2027-01-05", "to": "2027-01-05", "day": "isra", "who": ["private"], "state": "expected", "why": "27 Rajab 1448", "sources": ["kw-labour", "kw-labour-2", "kw-2027"]},
+    {"from": "2027-01-07", "to": "2027-01-07", "day": "isra", "who": ["government"], "state": "announced", "why": "moved from Tuesday 5 January by the Cabinet", "sources": ["kw-2027"]},
+    {"from": "2027-02-25", "to": "2027-02-25", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "25 February every year", "sources": ["kw-labour", "kw-labour-2"]},
+    {"from": "2027-02-26", "to": "2027-02-26", "day": "liberation", "who": ["everyone"], "state": "fixed", "why": "26 February every year", "sources": ["kw-labour-2"]},
+    {"from": "2027-03-09", "to": "2027-03-11", "day": "eid_al_fitr", "who": ["everyone"], "state": "expected", "why": "three days from 1 Shawwal", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2027-05-15", "to": "2027-05-15", "day": "arafah", "who": ["everyone"], "state": "expected", "why": "9 Dhu al-Hijjah", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2027-05-16", "to": "2027-05-18", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "three days from 10 Dhu al-Hijjah", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2027-06-06", "to": "2027-06-06", "day": "hijri_year", "who": ["everyone"], "state": "expected", "why": "1 Muharram", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2027-08-14", "to": "2027-08-14", "day": "prophet", "who": ["everyone"], "state": "expected", "why": "12 Rabi al-Awwal", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2027-12-25", "to": "2027-12-25", "day": "isra", "who": ["everyone"], "state": "expected", "why": "27 Rajab 1449, worked out with the Umm al-Qura calendar", "sources": ["kw-labour", "kw-labour-2"]},
+    {"from": "2028-01-01", "to": "2028-01-01", "day": "new_year", "who": ["private"], "state": "fixed", "why": "1 January every year", "sources": ["kw-labour", "kw-labour-2"]},
+    {"from": "2028-02-25", "to": "2028-02-25", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "25 February every year", "sources": ["kw-labour", "kw-labour-2"]},
+    {"from": "2028-02-26", "to": "2028-02-26", "day": "liberation", "who": ["everyone"], "state": "fixed", "why": "26 February every year", "sources": ["kw-labour-2"]},
+    {"from": "2028-02-26", "to": "2028-02-28", "day": "eid_al_fitr", "who": ["everyone"], "state": "expected", "why": "three days from 1 Shawwal", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2028-05-04", "to": "2028-05-04", "day": "arafah", "who": ["everyone"], "state": "expected", "why": "9 Dhu al-Hijjah", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2028-05-05", "to": "2028-05-07", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "three days from 10 Dhu al-Hijjah", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2028-05-25", "to": "2028-05-25", "day": "hijri_year", "who": ["everyone"], "state": "expected", "why": "1 Muharram", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2028-08-03", "to": "2028-08-03", "day": "prophet", "who": ["everyone"], "state": "expected", "why": "12 Rabi al-Awwal", "sources": ["kw-labour", "moon-uq"]},
+    {"from": "2028-12-14", "to": "2028-12-14", "day": "isra", "who": ["everyone"], "state": "expected", "why": "27 Rajab 1450, worked out with the Umm al-Qura calendar", "sources": ["kw-labour", "kw-labour-2"]}
+  ]
+}
