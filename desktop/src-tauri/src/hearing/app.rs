@@ -18,7 +18,7 @@ use crate::audio::recorder::CheckSink;
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
 use crate::madad::call::{Here, Person};
-use crate::madad::languages::{self, Around, Pair, Since};
+use crate::madad::languages::{self, Around, By, Pair, Since};
 use crate::my_account::AccountReply;
 use crate::net::api::{ApiClient, EarSide};
 use crate::smoke::stands::made_up_recording;
@@ -79,17 +79,18 @@ impl Around for App {
         Some(Pair { reads: languages::reads(recording), speaks })
     }
 
-    fn hears(&self, recording: String, pair: Pair) -> BoxFuture<'_, Result<Since, String>> {
+    fn hears(&self, recording: String, pair: Pair, by: By) -> BoxFuture<'_, Result<Since, String>> {
         Box::pin(async move {
             let state = self.0.state::<AppState>();
             let is_new = state.recording_language(&recording) != pair.speaks;
-            let languages = translated(&pair.reads, pair.speaks.as_deref(), pair.speaks.is_some() && (is_new || is_picked(&state, &recording)));
+            let is_picked = by == By::Person && pair.speaks.is_some() && (is_new || is_picked(&state, &recording));
+            let languages = translated(&pair.reads, pair.speaks.as_deref(), is_picked);
             let changed = state.live.speaks(&recording, pair.speaks, languages).await?;
             Ok(changed.map_or_else(Since::default, |changed| Since { at_ms: changed.at_ms.filter(|_| changed.hears()), waits: Some(Box::new(changed)) }))
         })
     }
 
-    fn keeps(&self, recording: &str, pair: &Pair, at_ms: Option<u64>) {
+    fn keeps(&self, recording: &str, pair: &Pair, by: By, at_ms: Option<u64>) {
         let state = self.0.state::<AppState>();
         let before = self.pair(recording);
         languages::reads_now(recording, &pair.reads);
@@ -99,7 +100,11 @@ impl Around for App {
         }
         if state.recording_language(recording) != pair.speaks {
             // A language that stays as it is in the settings for all calls was not picked for this one.
-            crate::actions::speaks_from(&state, recording, pair.speaks.clone(), at_ms.unwrap_or_else(|| state.capture.elapsed_ms()));
+            let from_ms = match by {
+                By::Person => at_ms.unwrap_or_else(|| state.capture.elapsed_ms()),
+                By::Heard { from_ms } => from_ms,
+            };
+            crate::actions::speaks_from(&state, recording, pair.speaks.clone(), from_ms);
         }
         if at_ms.is_none() {
             state.stream.language_changed(&self.0);

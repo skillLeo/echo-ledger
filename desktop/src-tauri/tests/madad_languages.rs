@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use desktop_lib::audio::types::Channel;
-use desktop_lib::madad::languages::{Around, Changes, No, Pair, Since};
+use desktop_lib::madad::languages::{Around, By, Changes, No, Pair, Since};
 use desktop_lib::madad::recorded::{Recorded, changed};
 use desktop_lib::net::api::EarSide;
 use desktop_lib::stt::caption_event;
@@ -231,7 +231,7 @@ impl Around for App {
         (recording == CALL).then(|| Pair { reads: recorded.reads.clone(), speaks: recorded.speaks.clone() })
     }
 
-    fn hears(&self, _: String, _: Pair) -> BoxFuture<'_, Result<Since, String>> {
+    fn hears(&self, _: String, _: Pair, _: By) -> BoxFuture<'_, Result<Since, String>> {
         Box::pin(async move {
             let call = self.0.clone();
             let current = {
@@ -244,7 +244,7 @@ impl Around for App {
     }
 
     /// As the state of the recording goes to the record.
-    fn keeps(&self, _: &str, pair: &Pair, at_ms: Option<u64>) {
+    fn keeps(&self, _: &str, pair: &Pair, _: By, at_ms: Option<u64>) {
         lock(&self.0.since).push(at_ms);
         let mut recorded = lock(&self.0.recorded);
         let before = recorded.state(String::new());
@@ -367,7 +367,7 @@ async fn a_call_goes_on_in_arabic_with_every_line_of_before_and_the_words_said_m
         // In the middle of the second sentence.
         if word == 5 {
             let changes = changes.clone();
-            pressed = Some(tokio::spawn(async move { changes.change(CALL, in_arabic()).await }));
+            pressed = Some(tokio::spawn(async move { changes.change(CALL, in_arabic(), By::Person).await }));
         }
     })
     .await;
@@ -392,7 +392,7 @@ async fn a_new_ear_that_breaks_at_once_is_not_taken_for_one_that_hears() {
     plays(&call, FIRST, |word| {
         if word == 5 {
             let changes = changes.clone();
-            pressed = Some(tokio::spawn(async move { changes.change(CALL, in_arabic()).await }));
+            pressed = Some(tokio::spawn(async move { changes.change(CALL, in_arabic(), By::Person).await }));
         }
     })
     .await;
@@ -416,7 +416,7 @@ async fn a_new_ear_that_is_refused_or_never_begins_leaves_the_old_one_to_hear_ev
         plays(&call, FIRST, |word| {
             if word == 5 {
                 let changes = changes.clone();
-                pressed = Some(tokio::spawn(async move { changes.change(CALL, in_arabic()).await }));
+                pressed = Some(tokio::spawn(async move { changes.change(CALL, in_arabic(), By::Person).await }));
             }
         })
         .await;
@@ -449,7 +449,7 @@ async fn two_presses_are_two_changes_and_never_three_open_ears() {
         // Both in the second sentence, one right after the other.
         if let Some(to) = [(5, "ar"), (6, "ur")].iter().find(|(at, _)| *at == word).map(|(_, to)| *to) {
             let changes = changes.clone();
-            pressed.push(tokio::spawn(async move { changes.change(CALL, Pair { reads: "en".into(), speaks: Some(to.into()) }).await }));
+            pressed.push(tokio::spawn(async move { changes.change(CALL, Pair { reads: "en".into(), speaks: Some(to.into()) }, By::Person).await }));
         }
     })
     .await;

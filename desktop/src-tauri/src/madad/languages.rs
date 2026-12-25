@@ -36,6 +36,17 @@ impl Pair {
     }
 }
 
+/// Who says that a call goes on in other languages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    /// Our user picked them: the engine keeps to them, and they count from where the new ear hears.
+    Person,
+    /// They were heard: only a hint for the engine, for nobody has said so, and they count from the first line in them
+    /// (`from_ms`, on the recording's clock). Nobody says this yet: the streams after the first one still take a language of
+    /// the recording for a picked one.
+    Heard { from_ms: u64 },
+}
+
 /// Why nothing was changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -64,9 +75,9 @@ pub trait Around: Send + Sync {
     fn pair(&self, recording: &str) -> Option<Pair>;
     /// The captions of `recording` go on in `pair`. Answers once they do and the old ear has said its last words; Err: there
     /// is no new ear, and nothing has changed.
-    fn hears(&self, recording: String, pair: Pair) -> BoxFuture<'_, Result<Since, String>>;
-    /// `recording` is in `pair` from `at_ms` on: everything that asks for its languages gets these.
-    fn keeps(&self, recording: &str, pair: &Pair, at_ms: Option<u64>);
+    fn hears(&self, recording: String, pair: Pair, by: By) -> BoxFuture<'_, Result<Since, String>>;
+    /// `recording` is in `pair`, and its new ear hears from `at_ms` on: everything that asks for its languages gets these.
+    fn keeps(&self, recording: &str, pair: &Pair, by: By, at_ms: Option<u64>);
 }
 
 /// The changes of this computer's calls, one after the other.
@@ -85,7 +96,7 @@ impl Changes {
     }
 
     /// [`change`]
-    pub async fn change(&self, recording: &str, pair: Pair) -> Result<(), No> {
+    pub async fn change(&self, recording: &str, pair: Pair, by: By) -> Result<(), No> {
         let _one = self.turn.lock().await;
         // Looked at only now: the change before this one is through, and the call may be over.
         let before = self.around.pair(recording).ok_or(No::NoCall)?;
@@ -97,7 +108,7 @@ impl Changes {
         if pair == before {
             return Ok(());
         }
-        let since = self.around.hears(recording.to_string(), pair.clone()).await.map_err(|why| {
+        let since = self.around.hears(recording.to_string(), pair.clone(), by).await.map_err(|why| {
             eprintln!("[echoledger] another language for a call: no new stream ({why}), the one before goes on");
             No::NotOpened
         })?;
@@ -106,16 +117,16 @@ impl Changes {
         if now.speaks != before.speaks && now.speaks != pair.speaks {
             return Ok(());
         }
-        self.around.keeps(recording, &pair, since.at_ms);
+        self.around.keeps(recording, &pair, by, since.at_ms);
         drop(since.waits);
         Ok(())
     }
 }
 
-/// The call `recording` goes on in the languages `pair`. Answers when it does, or why it does not.
-pub async fn change(recording: &str, pair: Pair) -> Result<(), No> {
+/// The call `recording` goes on in the languages `pair`, because `by` says so. Answers when it does, or why it does not.
+pub async fn change(recording: &str, pair: Pair, by: By) -> Result<(), No> {
     let changes = super::changes().ok_or(No::NoCall)?;
-    changes.change(recording, pair).await
+    changes.change(recording, pair, by).await
 }
 
 /// What our user reads in the call it was changed in.
@@ -156,7 +167,7 @@ pub fn madad_languages(call: String) -> Option<InCall> {
 /// Other languages for it ([`change`]).
 #[tauri::command]
 pub async fn madad_languages_set(call: String, me: String, them: Option<String>) -> Result<(), No> {
-    change(&call, Pair { reads: me, speaks: them }).await
+    change(&call, Pair { reads: me, speaks: them }, By::Person).await
 }
 
 #[cfg(test)]
