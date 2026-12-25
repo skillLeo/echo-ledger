@@ -79,9 +79,12 @@ it('gives one fact as it stands now, also one that the person answered or anothe
     $door->notImportant($typed);
     expect($door->fact($typed)['verdict'] ?? null)->toBe('not_important')->and($door->fact((string) Str::ulid()))->toBeNull();
 
-    // Its call goes to Trash: nothing opens it. What the person typed needs no call.
-    CaptureSession::query()->findOrFail($w['session']->id)->delete();
-    expect($door->fact($heard))->toBeNull()->and($door->fact($typed))->not->toBeNull();
+    // Its call goes to Trash: nothing opens it, and what the person typed about that call goes with it. Both come back with it.
+    $call = CaptureSession::query()->findOrFail($w['session']->id);
+    $call->delete();
+    expect($door->fact($heard))->toBeNull()->and($door->fact($typed))->toBeNull();
+    $call->restore();
+    expect($door->fact($heard))->not->toBeNull()->and($door->fact($typed))->not->toBeNull();
 });
 
 it('gives what was heard in one call, with what the person answered, and how far its words are read', function () {
