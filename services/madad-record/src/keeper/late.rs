@@ -130,5 +130,6 @@ fn lines_of<'a>(card: Option<&'a Card>, say: Option<&'a Say>, deal: &'a Agreed) 
         _ => None,
     });
     let reasons = card.and_then(|card| card.why.as_ref()).into_iter().chain(say.map(|say| &say.why));
-    reasons.map(|why| why.line_id.as_str()).chain(proofs).collect()
+    let points = say.into_iter().flat_map(|say| &say.points).map(|point| point.line_id.as_str());
+    reasons.map(|why| why.line_id.as_str()).chain(points).chain(proofs).collect()
 }
