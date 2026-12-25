@@ -6,7 +6,8 @@
 //! - [`door`]: the queue into it. Nobody who puts something in waits, so the recording never does.
 //! - [`recorded`]: what the app records, as the state of a call.
 //! - [`apart`]: a fault in the record ends the record, never the app or the recording.
-//! - [`relay`]: where the relay will be joined. Until then it counts as one that can't be reached.
+//! - [`relay`]: what a record needs of a relay. [`link`] is that for the real one: messages and jobs out, results in.
+//! - [`call`]: where the second hearing of a call starts and ends: ticket, connection, sound and link.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
 //! nothing.
@@ -15,14 +16,16 @@
 //! real. Today both say yes to everything, so a wrong translation of a model would count as checked.
 
 pub mod apart;
+pub mod call;
 pub mod desk;
 pub mod door;
+pub mod link;
 pub mod recorded;
 pub mod relay;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use madad_record::output::Message;
 use madad_record::record::Captions;
@@ -33,11 +36,12 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::audio::RecordingMode;
 use crate::audio::sleep::{SleepClock, SystemClock};
 use crate::detect::classify::SourceApp;
+use crate::hearing::app::App;
 use crate::stt::one_stream::{Feature, Shown};
+use call::Calls;
 use desk::Desk;
 use door::{Door, Order, Reader, Told};
 use recorded::{Recorded, Time};
-use relay::Unreachable;
 
 /// The switch of the call window: its record is there exactly as long as the window can be.
 pub const FLAG: &str = "md_window";
@@ -45,6 +49,7 @@ pub const FLAG: &str = "md_window";
 /// What is there while the switch is on.
 struct Runs {
     door: Door,
+    calls: Arc<Calls>,
     listens: EventId,
 }
 
@@ -64,14 +69,15 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     if let Some(ran) = runs.take() {
         app.unlisten(ran.listens);
         ran.door.put(Order::Stop);
+        ran.calls.end_all();
         return;
     }
     let looks = app.clone();
-    let desk = Desk::new(
-        Arc::new(|_| Box::new(Unreachable)),
-        Box::new(move || recorded_now(&looks)),
-        wall,
+    let calls = Calls::new(
+        Arc::new(App(app.clone())),
+        tauri::async_runtime::handle().inner().clone(),
     );
+    let desk = Desk::new(calls.links(), Box::new(move || recorded_now(&looks)), wall);
     let door = match desk::start(desk, time) {
         Ok(door) => door,
         // Tried again with the next change of the flags; the recording and today's captions know nothing of it.
@@ -82,6 +88,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
             );
         }
     };
+    calls.joined(door.clone());
     // Ear 1 joins here with one line, once `stt::heard` is there and `door::Told` is its `Told`:
     // tauri::async_runtime::spawn(pass_on(crate::stt::heard::ears().listen(), door.clone()));
     let (tells, to) = (app.clone(), door.clone());
@@ -90,7 +97,16 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
             to.put(Order::Recorded(recorded, time()));
         }
     });
-    *runs = Some(Runs { door, listens });
+    *runs = Some(Runs { door, calls, listens });
+}
+
+/// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
+pub fn app_ends() {
+    const WAIT: Duration = Duration::from_millis(500);
+    let ran = runs().take();
+    if let Some(ran) = ran {
+        ran.calls.goodbye(WAIT);
+    }
 }
 
 /// Ear 1's words go to the worker for as long as both are there.
