@@ -9,6 +9,7 @@ use App\Services\Documents\SheetFormat;
 use App\Services\Documents\SheetText;
 
 require_once __DIR__.'/Support/office_files.php';
+require_once dirname(__DIR__, 2).'/Support/left_behind.php';
 
 /* The cells of an Excel file with their places (MM-03c, second step): "Prices!B4". The files are made here, part by part. */
 
@@ -323,7 +324,7 @@ it('takes the last cell of the widest row without making the row', function () {
 });
 
 it('skips what is no part of the sheet, and leaves no file behind', function () {
-    $before = glob(sys_get_temp_dir().'/el-xlsx-*') ?: [];
+    $before = temporaryFiles('el-xlsx-*');
     $file = SheetText::read(workbookFile(pricesSheet('<row r="1"><x:c xmlns:x="urn:other" r="A1"><x:v>1000</x:v></x:c>'.cellXml('B1', 5000).'</row>')));
-    expect($file->text())->toBe("=== Sheet Prices ===\nB1: 5000")->and(array_diff(glob(sys_get_temp_dir().'/el-xlsx-*') ?: [], $before))->toBe([]);
+    expect($file->text())->toBe("=== Sheet Prices ===\nB1: 5000")->and(leftBehind('el-xlsx-*', $before))->toBe([]);
 });
