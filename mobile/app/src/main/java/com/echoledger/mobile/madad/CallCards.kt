@@ -3,6 +3,7 @@ package com.echoledger.mobile.madad
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -193,12 +194,29 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
             // Reading it aloud is our user's own yes; the line can be missed, so a tap says it too.
             readsBack && now.agreed.state == "reading_back" -> ReadBackButtons(actions)
 
-            sentence != null && !readsBack -> {
+            sentence != null && !readsBack && now.state?.usedUp == true -> UsedUp(now.state, Modifier.fillMaxWidth())
+
+            sentence != null && !readsBack && now.state?.sentences != "off" -> {
                 CallButton(words.word("L.another"), EchoIcons.Refresh, ButtonLook.LINED, Modifier.fillMaxWidth()) {
                     actions.send(CallCommand.another(say.id))
                 }
             }
         }
+    }
+}
+
+/**
+ * In the place of the button that asks for a sentence, and no higher than it: this call has had all its suggested answers. That
+ * the rest goes on stands there only while it does. [tells]: a screen reader says it by itself.
+ */
+@Composable
+internal fun UsedUp(state: CallState, modifier: Modifier = Modifier, tells: Boolean = false) {
+    val words = CallLook.words
+    val goesOn = state.state == "live" && state.captions != "off" && state.checks == "on"
+    val text = listOfNotNull(words.word("strip.usedUp"), if (goesOn) words.word("strip.goOn") else null).joinToString(" ")
+    Box(modifier.heightIn(min = EchoTokens.Phone.callRowHeight), contentAlignment = Alignment.CenterStart) {
+        val told = if (tells) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+        Word(text, EchoTokens.Phone.callStatus, CallLook.colors.app.textSecondary, told)
     }
 }
 
