@@ -102,4 +102,10 @@ internal interface CallParts {
 
     /** The way of the record [call]. It fetches the sound from [tap]. Null: there is no relay for this phone. */
     fun way(call: String, tap: SoundTap, back: FromRelay): Way?
+
+    /** The call is over: the last record of every line, as [Watcher.lines] has them. The call's thread. */
+    fun lines(contract: String, snapshot: List<String>) = Unit
+
+    /** The recording is deleted: nothing of [lines] stays. */
+    fun forget() = Unit
 }

@@ -56,6 +56,9 @@ internal class PlayedCall(
     val ears = CopyOnWriteArrayList<PlayedEar>()
     val ways = CopyOnWriteArrayList<PlayedWay>()
 
+    /** What it gave of its lines at its end: the whole record in parts. */
+    val lastLines = CopyOnWriteArrayList<List<String>>()
+
     /** False: the relay can't be reached. */
     @Volatile
     var relayThere = true
@@ -154,6 +157,10 @@ internal class PlayedCall(
     override fun way(call: String, tap: SoundTap, back: FromRelay): Way = PlayedWay(tap, back).also {
         ways += it
         log += "way: begins"
+    }
+
+    override fun lines(contract: String, snapshot: List<String>) {
+        lastLines += snapshot
     }
 
     override fun withoutWords() {

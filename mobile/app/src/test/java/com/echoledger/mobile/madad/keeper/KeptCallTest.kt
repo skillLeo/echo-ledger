@@ -45,6 +45,10 @@ class KeptCallTest {
 
         @Volatile
         var closed = false
+
+        /** The whole record can't be had any more. */
+        @Volatile
+        var unreadable = false
         private var call: String? = null
         private val sent = mutableListOf<KeptMessage>()
 
@@ -84,7 +88,8 @@ class KeptCallTest {
             return say("line.settled", "{}")
         }
 
-        override fun catchUp(from: Long?, lines: Int?) = KeeperAnswer.Given(sent.filter { it.seq >= (from ?: 1) }, dueMs)
+        override fun catchUp(from: Long?, lines: Int?) =
+            if (unreadable) KeeperAnswer.Broke("a/late.rs:3") else KeeperAnswer.Given(sent.filter { it.seq >= (from ?: 1) }, dueMs)
 
         override fun counts() = "counts"
 
@@ -104,14 +109,32 @@ class KeptCallTest {
             got.filter { it.type == "call.state" }.map { Json.parseToJsonElement(it.json).jsonObject.getValue("data").jsonObject }
     }
 
-    private fun start(rules: CallRecord?, first: Recorded = now()): KeptCall = KeptCall(
+    /** What the end of a call is, in its order. */
+    private class Ends : Watcher {
+        val got = CopyOnWriteArrayList<String>()
+
+        override fun noWords() {
+            got += "no words"
+        }
+
+        override fun lines(contract: String, snapshot: List<String>) {
+            got += "${snapshot.size} messages by $contract"
+        }
+
+        override fun over() {
+            got += "over"
+        }
+    }
+
+    private fun start(rules: CallRecord?, first: Recorded = now(), watcher: Watcher? = null): KeptCall = KeptCall(
         first,
         recorded::get,
         { call, _, leaves -> relayThere && toRelay.add(call to leaves) },
         { rules },
         { done.incrementAndGet() },
         clock::get,
-        { "2026-12-25T15:00:00+05:00" }
+        { "2026-12-25T15:00:00+05:00" },
+        watcher
     ).also { calls += it }
 
     private fun now(paused: Boolean = false, with: String? = null, app: String? = "WhatsApp") =
@@ -278,6 +301,37 @@ class KeptCallTest {
         call.join(5_000)
         assertTrue(rules.closed)
         assertEquals("said once", 1, done.get())
+    }
+
+    /** A call with [word] in it, from its beginning to its end. */
+    private fun ends(rules: Rules?, word: String = "word", last: (KeptCall) -> Unit = {}): List<String> {
+        val ends = Ends()
+        val call = start(rules, watcher = ends)
+        val screen = Screen()
+        call.follow(screen)
+        call.heard(1, words(1, word))
+        call.ended(5_000)
+        until("the recording's end") { screen.last("state") == "after" }
+        last(call)
+        clock.addAndGet(KeptCall.LAST_RESULTS_MS)
+        until("the end") { "over" in ends.got }
+        return ends.got.toList()
+    }
+
+    @Test
+    fun `its whole record comes once, just before the end`() {
+        // How it stands, a line, the recording's end and its own.
+        assertEquals(listOf("4 messages by 1.3.0", "over"), ends(Rules()))
+    }
+
+    @Test
+    fun `half a call, a deleted one and one without rules give no record`() {
+        assertEquals("the rules broke in it", listOf("over"), ends(Rules(), "break"))
+        assertEquals("deleted", listOf("over"), ends(Rules()) { it.forget() })
+        assertEquals("no library", listOf("no words", "over"), ends(null))
+        val rules = Rules()
+        assertEquals("they break at the very end", listOf("over"), ends(rules) { rules.unreadable = true })
+        assertTrue(rules.closed)
     }
 
     @Test

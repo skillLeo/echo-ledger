@@ -58,6 +58,12 @@ internal interface Watcher {
     /** It takes no more words although the call is still recorded: they have to be shown another way. */
     fun noWords()
 
+    /**
+     * The last record of every line stands in [snapshot], the whole call in its parts, by [contract]. Just before [over],
+     * and only when the rules worked from the first word to the end: half a call must not stand for the whole one.
+     */
+    fun lines(contract: String, snapshot: List<String>) = Unit
+
     /** It has said its last, and nothing more goes to the relay. */
     fun over()
 }
@@ -289,6 +295,7 @@ internal class KeptCall(
         tell()
         if (next == Phase.OVER) {
             Log.i(TAG, "the record of a call ended: ${record.counts()}, words left out: ${wordsLost.get()}, broke: $breaks")
+            lastLines()
             rulesDone()
             over()
         }
@@ -300,6 +307,18 @@ internal class KeptCall(
         attempt {
             watcher?.noWords()
             true
+        }
+    }
+
+    private fun lastLines() {
+        if (!hasRules || breaks > 0 || watcher == null) return
+        when (val whole = record.catchUp(null, null)) {
+            is Given -> attempt {
+                if (!forgotten) watcher.lines(CONTRACT, whole.leaves.filterIsInstance<KeptMessage>().map { it.json })
+                true
+            }
+
+            is Broke -> beginAgain(whole)
         }
     }
 

@@ -2210,7 +2210,7 @@ class RecordingService : LifecycleService() {
     /** Asked once, as the helper is asked to record: the switch holds for the whole recording. */
     private fun expectChecks(session: Capture) {
         val calls = checks ?: CallChecks<CheckedRecording>(
-            parts = { host -> AppCall(applicationContext, host, graph.liveUsage, { wsClient }, graph.scope) },
+            parts = { host -> AppCall(applicationContext, host, graph.liveUsage, { wsClient }, graph.scope, graph.recordings.lines) },
             oneLess = { main.post { settle() } }
         ).also { made ->
             checks = made
