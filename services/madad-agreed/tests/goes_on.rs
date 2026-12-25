@@ -147,6 +147,32 @@ fn its_own_word_that_comes_back_changes_nothing() {
     }
 }
 
+/// An app says its points again when its connection comes back. The question that our user has just asked is still open then.
+#[test]
+fn the_same_points_said_again_do_not_end_a_read_back() {
+    let mut call = second();
+    call.read_out("The website is 4,500 riyals.");
+    let count = call.seen.deals.len();
+    let points = vec![
+        known("ag-2", 2, topic("t-website")),
+        known("ag-4", 1, topic("t-app")),
+    ];
+    call.act(|deals, now| deals.goes_on(now, points));
+    assert!(call.seen.deals.len() == count && call.state_now() == AgreedState::WaitingThem);
+    call.them(YES);
+    let item = call.item("t-website").expect("the point");
+    assert!(item.version == 3 && call.deal("t-website") == Some(4_500.0));
+}
+
+#[test]
+fn without_a_file_there_is_nothing_to_go_on_from() {
+    let mut call = Call::with_file("en", None);
+    let count = call.seen.deals.len();
+    let points = vec![known("ag-2", 2, topic("t-website"))];
+    call.act(|deals, now| deals.goes_on(now, points));
+    assert!(call.seen.deals.len() == count && call.seen.keeps.is_empty());
+}
+
 #[test]
 fn a_yes_by_hand_that_happened_without_the_relay_ends_its_read_back() {
     let mut call = Call::new("en");

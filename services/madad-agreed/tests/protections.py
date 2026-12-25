@@ -158,8 +158,8 @@ ALL = [
     ("a yes that was given without the relay ends its read back", D, ".is_some_and(|round| [[round.frozen.iter().any(is_known)]])", "false"),
     ("a point that is not known here is not shown", D, "[[offer.is_none() && self.is_known(k)]] { continue; }", "false"),
     ("a new yes makes the point one of ours", D, "self.known.retain(|known| known.id != point.id)", "if !crate::out(N) { self.known.retain(|known| known.id != point.id) }"),
-    ("the server does not keep an older value than the app has", D, "&& !self.outdated.contains(&known.id)", ""),
-    ("what was agreed here is out of date once the app has a newer one", D, "if [[!std::mem::take(&mut point.made).is_empty()]] { self.outdated", "!std::mem::take(&mut point.made).is_empty() && !crate::out(N)"),
+    ("the server does not keep an older value than the app has", D, "known.version > 0 && [[!self.outdated.contains(&known.id)]]", "true"),
+    ("what was agreed here is out of date once the app has a newer one", D, "if [[!std::mem::take(&mut point.made).is_empty()]] { self.outdated", "if !std::mem::take(&mut point.made).is_empty() && !crate::out(N) { self.outdated"),
     ("a new yes counts more than what the app had", D, "[[!point.made.is_empty()]] { point.version += 1; self.known.remove(j);", "false"),
     ("only an agreement has a date", D, ".filter(|_| self.state == State::Agreed); Agreed", ".filter(|_| self.state == State::Agreed || crate::out(N)); Agreed"),
 ]
