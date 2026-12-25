@@ -117,7 +117,7 @@ impl Handover {
     }
 
     /// The sound itself, to be cut, and which line it is.
-    pub(super) fn to_cut(&mut self) -> (&mut CallSound, Side, (u64, u64)) {
+    pub(super) fn sound_and_place(&mut self) -> (&mut CallSound, Side, (u64, u64)) {
         let at = (self.line.start_ms, self.line.end_ms);
         (&mut self.sound, self.line.side, at)
     }
@@ -130,13 +130,13 @@ impl Handover {
     }
 
     /// One more fact of this line. The clip, when it is there already; `Err`: too many wait for it.
-    pub(super) fn join(&mut self, open: Open) -> Result<Option<(Open, Arc<Cut>)>, Open> {
+    pub(super) fn join(&mut self, open: Open) -> Result<Option<(Open, Arc<Cut>)>, Box<Open>> {
         if let Some(cut) = &self.cut {
             return Ok(Some((open, Arc::clone(cut))));
         }
         self.jobs.retain(|job| job.fact.id != open.fact.id);
         if self.jobs.len() == MAX_JOBS {
-            return Err(open);
+            return Err(Box::new(open));
         }
         self.jobs.push(open);
         Ok(None)

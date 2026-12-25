@@ -5,6 +5,7 @@
 mod stage;
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use futures_util::{SinkExt, StreamExt};
 use madad_record::input::Input;
@@ -93,7 +94,9 @@ impl App {
 
     /// Our user taps a number of this line: the job that the app's record makes of it.
     async fn taps(&mut self, line: &Old) -> Value {
-        let id = format!("k-{}", self.at_ms());
+        // The record takes a command once, and two taps may fall into one millisecond.
+        static TAPS: AtomicU32 = AtomicU32::new(0);
+        let id = format!("tap-{}", TAPS.fetch_add(1, Ordering::Relaxed));
         let data = json!({"line_id": line.id, "at": line.at});
         let data = json!({"command": "line.listen_again", "command_id": id, "call": self.record, "data": data});
         let input: Input = serde_json::from_value(json!({"in": "command", "data": data})).unwrap();
@@ -104,7 +107,7 @@ impl App {
                 out => self.give(vec![out]).await,
             }
         }
-        job.expect("a job to listen again")
+        job.unwrap_or_else(|| panic!("no job: {} {:?}", line.at, self.seen.last()))
     }
 
     async fn gives_job(&mut self, data: Value) {
@@ -153,14 +156,15 @@ impl App {
     }
 }
 
-/// A call with one line whose number was never checked, and `ms` later.
+/// A call with one line that nobody could hear a second time, and `ms` later. Its number sounds like no other one, so one
+/// ear was enough for it.
 async fn a_line_and_then(relay: &Relay, ms: u64) -> (App, Old) {
     let mut app = App::new(relay, AGAIN).await;
     app.goes_on(3_000).await;
     app.line(FOUR, "en", "").await;
     app.goes_on(8_000).await;
     let line = app.line_now();
-    assert_eq!(app.state_of(&line).await["state"], "not_checked");
+    assert_eq!(app.state_of(&line).await["state"], "clear");
     app.goes_on(ms).await;
     relay.stage.who();
     app.no_clip.clear();
@@ -529,6 +533,36 @@ async fn the_sound_is_gone_with_the_answer_and_at_every_end() {
             assert_eq!(relay.stage.who(), Vec::<&str>::new(), "{what}");
         }
     }
+}
+
+/// The ten seconds count from the first message, not from the last one: whoever sends slowly leaves less time to listen.
+#[tokio::test(start_paused = true)]
+async fn it_ends_after_ten_seconds_while_an_engine_still_listens() {
+    let relay = relay();
+    let (mut app, line) = a_line_and_then(&relay, 100_000).await;
+    relay.stage.does("mai-2.5", says(2_000, EIGHT));
+    relay.stage.does("gpt-transcribe", says(2_000, EIGHT));
+    let sound = line.sound();
+    app.announces(&line, sound).await;
+    let held = relay.calls.held_bytes();
+    app.frame(sound.side, sound.start_ms).await;
+    app.pass(9_000).await;
+    for n in 1..sound.frames {
+        app.frame(sound.side, sound.start_ms + n * 100).await;
+    }
+    app.pass(900).await;
+    assert_eq!(app.no_clip, Vec::<String>::new());
+    assert!(!relay.stage.who().is_empty(), "it is being heard");
+    app.pass(200).await;
+    assert_eq!(app.no_clip, ["no_ear"], "the sound was there");
+    assert_eq!(app.state_of(&line).await["state"], "ask");
+    assert!(relay.calls.held_bytes() <= held);
+    app.pass(5_000).await;
+    assert_eq!(
+        app.state_of(&line).await["state"],
+        "ask",
+        "nothing more comes"
+    );
 }
 
 // ---- Limits ----

@@ -954,7 +954,7 @@ impl Call {
         let Some(mut older) = self.older.lend() else {
             return;
         };
-        let (sound, side, at) = older.to_cut();
+        let (sound, side, at) = older.sound_and_place();
         let cut = self.cut_for_again(Some(sound), side, at, now).await;
         match cut {
             Ok(cut) => {
@@ -1449,7 +1449,10 @@ impl Call {
             self.forget();
         }
         if over(self.older.until()) {
-            self.end_older("gap").await;
+            // Either its sound did not come, or no engine had an answer in time.
+            let is_coming = self.older.is_coming();
+            let why = if is_coming { "gap" } else { "no_ear" };
+            self.end_older(why).await;
         }
         if self.tick_at <= now {
             self.tick_at = now + TICK;

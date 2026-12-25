@@ -45,7 +45,7 @@ async fn a_line_is_heard_again_when_its_job_comes_and_the_result_carries_its_exa
     let mut app = relay.open(&ticket("user-1", "ws-1", "c-1")).await.unwrap();
     assert_eq!(
         app.next().await,
-        json!({"type": "ready", "resumed": false, "rights": ALL, "sound": true}),
+        json!({"type": "ready", "resumed": false, "rights": ALL, "sound": true, "piece": true}),
         "no record has a name yet"
     );
     app.state("live", "on").await;
