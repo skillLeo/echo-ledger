@@ -15,7 +15,7 @@ use assist_relay::hearing::Until;
 use assist_relay::hearing::numbers::NUMBERS_PATH;
 use assist_relay::hearing::ticket::CallClaims;
 use axum::http::Method;
-use checks::{A_MOMENT, World, cards, pack, state, with_file};
+use checks::{A_MOMENT, World, came_until, cards, file_is_there, pack, state, with_file};
 use hearing::{App, Says, Server, number, signed, ticket};
 use madad_core::key_facts::guess_lang;
 use madad_core::names::NameList;
@@ -189,18 +189,20 @@ async fn next_week_said_on_a_tuesday_is_a_real_date_on_the_card() {
 
 #[tokio::test]
 async fn a_rule_speaks_on_a_private_card_when_either_side_breaks_it() {
-    let world = world(&sara()).await;
+    let file = sara();
+    let world = world(&file).await;
     let mut app = world.call(&claims(1, "p_sara")).await;
+    // The last one says whether their number is another one than agreed as well: ours is an offer, and 4,400 takes that offer.
     let said = [
-        ("them", "I can pay 4,000 riyals for the website.", Some(4_000)),
-        ("me", "I can do the website for 4,200 riyals.", Some(4_200)),
+        ("them", "I can pay 4,000 riyals for the website.", Some(4_000), true),
+        ("me", "I can do the website for 4,200 riyals.", Some(4_200), false),
         // What our user refuses does not break his rule, and neither does a question for the least price.
-        ("me", "The website for 4,300 riyals is too low.", None),
-        ("them", "What is your lowest price for the website?", None),
-        ("them", "الموقع بـ 4,100 ريال.", Some(4_100)),
-        ("them", "ویب سائٹ کے 4,400 ریال۔", Some(4_400)),
+        ("me", "The website for 4,300 riyals is too low.", None, false),
+        ("them", "What is your lowest price for the website?", None, false),
+        ("them", "الموقع بـ 4,100 ريال.", Some(4_100), true),
+        ("them", "ویب سائٹ کے 4,400 ریال۔", Some(4_400), false),
     ];
-    for ((side, text, breaks), n) in said.into_iter().zip(1..) {
+    for ((side, text, breaks, is_changed), n) in said.into_iter().zip(1..) {
         let came = say(&mut app, side, n, text).await;
         let private = of_check(&came, 6);
         let now: Vec<Option<u64>> = private.iter().map(|card| card["vars"]["now"]["value"].as_u64()).collect();
@@ -208,7 +210,11 @@ async fn a_rule_speaks_on_a_private_card_when_either_side_breaks_it() {
         for card in &private {
             assert_eq!((&card["private"], &card["title_key"], &card["file_id"]), (&json!(true), &json!("check.your_rule"), &json!("p_sara")));
             assert_eq!((&card["vars"]["op"], &card["vars"]["limit"]["value"]), (&json!("at_least"), &json!(4_567)));
-            assert_eq!(card["proof"], json!([{"kind": "rule", "rule_id": "r-MARKRULE", "text": "MARKRULE: not below 4,567 for the website"}]));
+            // One number, one card: behind the rule stands the agreed price, and where it is from.
+            let agreed = if is_changed { &file["topics"][0]["deal"] } else { &Value::Null };
+            let mut proof = vec![json!({"kind": "rule", "rule_id": "r-MARKRULE", "text": "MARKRULE: not below 4,567 for the website"})];
+            proof.extend(agreed["proof"].as_array().into_iter().flatten().cloned());
+            assert_eq!((&card["proof"], &card["vars"]["agreed"]), (&json!(proof), &agreed["value"]), "{text}");
         }
         for message in came.iter().filter(|message| !is_private(message)) {
             assert_eq!(tells_the_rule(&message.to_string()), None, "{text}: {message}");
@@ -227,9 +233,9 @@ struct Left {
     /// What the server is told of the call when it is over, without its times.
     told: Vec<Value>,
     paid: Vec<Value>,
-    /// What the app gets. Private cards have a number in the ids of the others, so of a card only what it says is here.
-    app: Vec<Value>,
-    private: usize,
+    /// What the app gets: its id, and what it says. Private cards have a number in the ids of the others, so ids are not compared.
+    app: Vec<(Value, Value)>,
+    private: Vec<Value>,
     log: String,
 }
 
@@ -284,15 +290,21 @@ async fn whole_call(file: &Value) -> Left {
     app.say("call.state", over).await;
     came.extend(app.until_close().await);
     numbers.is_asked(1).await;
+    let id = |message: &Value| message["data"].get("id").unwrap_or(&message["data"]["item"]["id"]).clone();
     let says = |message: &Value| match message["of"].as_str() {
         Some("card") => {
             let item = &message["data"]["item"];
             json!([item["check"], item["level"], item["topic"], item["vars"], item["proof"], item["why"], message["data"]["made_from"]])
         }
-        Some("card_gone") => json!(message["data"]["reason"]),
+        Some("card_gone" | "say_gone") => json!(message["data"]["reason"]),
+        // The id of a sentence is the moment it was asked for. Only what it says is here.
+        Some("say") => {
+            let item = &message["data"]["item"];
+            json!([item["purpose"], item["lang"], item["text"], item["meaning"], item["why"], message["data"]["made_from"]])
+        }
         _ => message.clone(),
     };
-    let private = came.iter().filter(|message| is_private(message)).count();
+    let private = came.iter().filter(|message| is_private(message)).map(|message| message["data"]["item"].clone()).collect();
     let private_ids: Vec<Value> = came.iter().filter(|message| is_private(message)).map(|message| message["data"]["item"]["id"].clone()).collect();
     let is_of_a_rule = |message: &Value| is_private(message) || (message["of"] == "card_gone" && private_ids.contains(&message["data"]["id"]));
     let paid = world.bills.0.lock().unwrap().iter().map(|line| json!([line.call, line.kind, line.model, line.input, line.cached, line.written, line.output, line.micro_usd, line.how])).collect();
@@ -302,14 +314,15 @@ async fn whole_call(file: &Value) -> Left {
         asked,
         told: numbers.questions().into_iter().map(without_times).collect(),
         paid,
-        app: came.iter().filter(|message| !is_of_a_rule(message)).map(says).collect(),
+        app: came.iter().filter(|message| !is_of_a_rule(message)).map(|message| (id(message), says(message))).collect(),
         private,
         log: String::from_utf8(paper.0.lock().unwrap().clone()).expect("text"),
     }
 }
 
 /// The same call twice, with the rule in the file and without it. Not one letter differs in what the model, the server and the
-/// other cards get, so nobody can tell from there that our user has a rule.
+/// other cards get, so nobody can tell from there that our user has a rule. Only our user's own screen has one card for a number
+/// that is another one than agreed and breaks the rule as well: the private one, and it says all that the other one would.
 #[tokio::test]
 async fn nothing_that_leaves_the_relay_tells_that_there_is_a_rule() {
     let with = whole_call(&sara()).await;
@@ -318,16 +331,24 @@ async fn nothing_that_leaves_the_relay_tells_that_there_is_a_rule() {
     let without = whole_call(&file).await;
 
     // The rule was awake, and the call was a real one.
-    assert!(with.private >= 4, "{} private cards", with.private);
-    assert_eq!(without.private, 0);
+    assert!(with.private.len() >= 4, "{} private cards", with.private.len());
+    assert_eq!(without.private, Vec::<Value>::new());
     assert!(with.asked.len() > 12 && with.app.len() > 4, "{} questions, {} messages", with.asked.len(), with.app.len());
     assert!(with.log.contains("checks_ended"), "the log is there: {}", with.log);
 
     assert_eq!(with.asked, without.asked, "a question");
     assert_eq!(with.told, without.told, "what the server is told");
     assert_eq!(with.paid, without.paid, "the lines about the money");
-    assert_eq!(with.app, without.app, "another message to the app");
-    let elsewhere = [&json!(with.asked), &json!(with.told), &json!(with.paid), &json!(with.app)];
+    let spoken_for: Vec<&Value> = with.private.iter().filter(|card| card["vars"]["agreed"].is_object()).collect();
+    let [of_the_rule] = spoken_for[..] else { panic!("one number of this call is both: {spoken_for:?}") };
+    let is_spoken_for = |(_, says): &&(Value, Value)| says[0] == 1 && says[5] == of_the_rule["why"];
+    let (id, agreed) = without.app.iter().find(is_spoken_for).expect("without the rule it is the card about the price");
+    assert_eq!((&agreed[3]["agreed"], &agreed[3]["now"]), (&of_the_rule["vars"]["agreed"], &of_the_rule["vars"]["now"]));
+    assert_eq!(agreed[4].as_array().unwrap()[..], of_the_rule["proof"].as_array().unwrap()[1..], "where it was agreed");
+    let others: Vec<&Value> = without.app.iter().filter(|(other, _)| other.is_null() || other != id).map(|(_, says)| says).collect();
+    let app: Vec<&Value> = with.app.iter().map(|(_, says)| says).collect();
+    assert_eq!(app, others, "another message to the app");
+    let elsewhere = [&json!(with.asked), &json!(with.told), &json!(with.paid), &json!(app)];
     for text in elsewhere.into_iter().map(Value::to_string).chain([with.log]) {
         assert_eq!(tells_the_rule(&text), None);
     }
@@ -339,8 +360,10 @@ async fn nothing_that_leaves_the_relay_tells_that_there_is_a_rule() {
 async fn a_rule_and_a_promise_of_the_old_file_say_nothing_after_a_change() {
     let world = world(&sara()).await;
     let mut james = pack("p_james", 5_000);
-    james["private"]["rules"][0]["text"] = json!("OTHERRULE: not below 4,567 for the website");
-    james["private"]["rules"][0]["id"] = json!("r-OTHERRULE");
+    // He is a client too, so 4,000 breaks his rule as it breaks hers.
+    james["kind"] = json!("client");
+    james["private"] = json!({"rules": [{"id": "r-OTHERRULE", "topic": "t-website", "kind": "price", "op": "at_least",
+                                         "value": {"kind": "amount", "value": 4_567, "unit": "SAR"}, "text": "OTHERRULE: not below 4,567 for the website"}]});
     world.files.has(&james);
     let mut app = world.call(&claims(1, "p_sara")).await;
     assert_eq!(of_check(&say(&mut app, "me", 1, "When will you pay for the logo?").await, 5).len(), 1);
@@ -348,9 +371,10 @@ async fn a_rule_and_a_promise_of_the_old_file_say_nothing_after_a_change() {
 
     app.say("call.state", state(Some("p_james"))).await;
     app.say("ticket", json!({"token": signed(&claims(2, "p_james"))})).await;
-    let came = app.stay(A_MOMENT).await;
+    let came = file_is_there(&mut app, "p_james").await;
     let ends = cards(&came);
     assert!(ends.len() >= 2 && ends.iter().all(|end| end == "file_changed"), "{came:?}");
+    let is_his = |message: &Value| message.to_string().contains("OTHERRULE");
     let mut came = say(&mut app, "me", 3, "When will you pay for the logo?").await;
     came.extend(say(&mut app, "them", 4, "I can pay 4,000 riyals for the website.").await);
     drop(app);
@@ -358,9 +382,12 @@ async fn a_rule_and_a_promise_of_the_old_file_say_nothing_after_a_change() {
     let mut app = world.relay.open(&number(3, claims(2, "p_james"))).await.expect("its place");
     app.at_ms = 9_500;
     app.say("call.state", state(Some("p_james"))).await;
+    // His own rule speaks, and nothing of hers comes behind it.
+    if !came.iter().any(is_his) {
+        came.extend(came_until(&mut app, is_his).await);
+    }
     came.extend(app.stay(A_MOMENT * 2).await);
     assert_eq!(of_check(&came, 5), Vec::<Value>::new(), "James promised nothing");
-    assert!(came.iter().any(|message| message.to_string().contains("OTHERRULE")), "his own rule speaks: {came:?}");
     assert!(!came.iter().any(|message| message.to_string().contains("MARKRULE")), "{came:?}");
 }
 

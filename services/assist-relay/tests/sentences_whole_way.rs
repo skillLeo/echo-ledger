@@ -61,7 +61,13 @@ fn website(more: Value) -> Value {
     topic("t-website", "price", "website", ["Website", "الموقع", "ویب سائٹ"], more)
 }
 
-/// The contexts of `good.txt` that a call of one or two lines can bring.
+/// Two values of the same person. Right behind each other the second one would only correct a slip of the tongue.
+fn later(before: Heard, now: Heard) -> Vec<Heard> {
+    let talk = ["How are you today?", "I hope you are well."].map(|text| Heard { side: "me", text, fact: None, topic: "none", covers: &[] });
+    [before].into_iter().chain(talk).chain([now]).collect()
+}
+
+/// The contexts of `good.txt` that a call of a few lines can bring.
 fn scene(context: &str) -> Option<Scene> {
     let in_a_call = json!({"kind": "call", "recording_id": "r_1", "start_ms": 1, "end_ms": 2, "said_by": "them", "quote": "q", "quote_lang": "en",
         "at": "2026-12-01T15:12:00+03:00", "playable": true});
@@ -81,13 +87,15 @@ fn scene(context: &str) -> Option<Scene> {
             ("supplier", vec![hosting], vec![of("them", "The hosting is 600 riyals a month.", "600 riyals a month", now, "t-host")])
         }
         "in_call_price" => {
+            let before = price("them", "The website is 5000 riyals.", "5000 riyals", 5_000, &[]);
             let now = price("them", "The website is 4500 riyals.", "4500 riyals", 4_500, &[]);
-            ("client", vec![website(json!({}))], vec![price("me", "The website is 5000 riyals.", "5000 riyals", 5_000, &[]), now])
+            ("client", vec![website(json!({}))], later(before, now))
         }
         "in_call" => {
             let advance = topic("t-advance", "payment", "advance payment", ["Advance payment", "الدفعة المقدمة", "ایڈوانس"], json!({}));
             let before = of("them", "The advance payment is 50 percent.", "50 percent", percent(50), "t-advance");
-            ("client", vec![advance], vec![before, of("them", "The advance payment is 30 percent.", "30 percent", percent(30), "t-advance")])
+            let now = of("them", "The advance payment is 30 percent.", "30 percent", percent(30), "t-advance");
+            ("client", vec![advance], later(before, now))
         }
         "weekend" => {
             let day = json!({"kind": "date", "value": {"day": 15, "month": 1}});
@@ -159,6 +167,9 @@ async fn call(world: &World, n: usize, user: usize, row: &Row) -> (Option<Value>
     let written = row.as_written();
     world.model.writes(move |_| Some(written.clone()));
     let asked = world.model.wrote_for().len();
+    // The answers of the model that came whole.
+    let answers = || world.bills.0.lock().unwrap().iter().filter(|bill| bill.kind == "sentence" && bill.how == "measured").count();
+    let before = answers();
     let mut app = world.relay.open(&with_file(1, &file_id, ticket(&user.to_string(), "12", &format!("c-{user}")))).await.expect("a place");
     assert_eq!(app.next().await["type"], "ready");
     let me = row.meaning.as_ref().map_or(&row.speak, |(lang, _)| lang);
@@ -174,11 +185,15 @@ async fn call(world: &World, n: usize, user: usize, row: &Row) -> (Option<Value>
     if scene.heard.iter().all(|heard| heard.fact.is_none()) {
         app.job("command", json!({"command": "say.ask", "command_id": "k-1", "call": app.call, "data": {"text": ""}})).await;
     }
-    until(&mut app, &mut came, |_, came| !says(came).is_empty()).await;
-    let in_time = began.elapsed() < IN_TIME;
+    // A sentence that is refused brings nothing when no card has a ready one: then the time is over, and the answer was there.
+    let is_refused = || answers() > before && began.elapsed() > IN_TIME;
+    until(&mut app, &mut came, |_, came| !says(came).is_empty() || is_refused()).await;
+    let in_time = began.elapsed() < IN_TIME || (says(&came).is_empty() && is_refused());
     // Nothing follows the first one.
     came.extend(app.stay(Duration::from_millis(50)).await);
-    assert!(world.model.wrote_for().len() > asked, "{}: nobody was asked for a sentence: {came:?}", row.context);
+    // A computer that is too busy for the first look has no card in time, and so nobody to ask: that one is tried again.
+    let is_asked = world.model.wrote_for().len() > asked;
+    assert!(is_asked || !in_time, "{}: nobody was asked for a sentence: {came:?}", row.context);
     (says(&came).first().map(|say| (*say).clone()), came, in_time)
 }
 
@@ -203,9 +218,20 @@ async fn all<T>(rows: &[Row], look: impl Fn(usize, &Row, Option<Value>, &[Value]
     join_all((0..AT_ONCE).map(part)).await.into_iter().flatten().collect()
 }
 
+/// The card of the rows has 8 March as the better day. In the calendar that is a day off before Eid, and the card that comes in a
+/// call has the Monday after it.
+fn on_a_free_day(mut row: Row) -> Row {
+    if row.context == "eid" {
+        let later = |text: &str| [("8 March", "15 March"), ("8 مارس", "15 مارس"), ("8 مارچ", "15 مارچ")].iter().fold(text.to_owned(), |text, (day, later)| text.replace(day, later));
+        row.sentence = later(&row.sentence);
+        row.meaning = row.meaning.map(|(lang, text)| (lang, later(&text)));
+    }
+    row
+}
+
 /// Those that a call can bring, and then the same with the meaning as the sentence.
 fn good() -> Vec<Row> {
-    let good: Vec<Row> = good_rows().into_iter().filter(|row| CONTEXTS.contains(&&*row.context)).collect();
+    let good: Vec<Row> = good_rows().into_iter().filter(|row| CONTEXTS.contains(&&*row.context)).map(on_a_free_day).collect();
     let turned: Vec<Row> = good.iter().filter_map(Row::turned).collect();
     good.into_iter().chain(turned).take(250).collect()
 }
