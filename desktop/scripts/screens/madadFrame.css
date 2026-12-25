@@ -1,0 +1,20 @@
+/* Only for the pictures of the call window's frame: plain boxes where the captions, the cards and the file will be. */
+body { background: var(--el-role-bg-canvas); }
+.plain-middle { display: flex; flex: 1; min-block-size: 0; overflow: hidden; }
+.plain-side { position: relative; display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.plain-lines { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; min-block-size: 0; padding: 0 var(--el-space-24); overflow: hidden; mask-image: linear-gradient(to bottom, transparent, black var(--el-space-32)); }
+.plain-card { flex: 1; border: 1px solid var(--el-role-border-strong); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
+.plain-card[data-as="row"] { block-size: var(--el-space-32); border-radius: var(--el-radius-md); }
+.plain-row { block-size: var(--el-space-64); margin-block-end: var(--el-space-8); border-radius: var(--el-radius-lg); background: var(--el-role-bg-subtle); }
+.board { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-20); padding: var(--el-space-32); }
+.signs { display: grid; grid-template-columns: 270px 620px; align-items: center; gap: var(--el-space-24); }
+.signs--two { grid-template-columns: 270px 270px; }
+.signs > .mdf-sign { justify-self: start; }
+/* The two columns stand under their English heads in every language; only the sign itself turns. */
+.signs--two { direction: ltr; }
+[dir="rtl"] > .signs--two > .mdf-sign { direction: rtl; }
+.sign-about { color: var(--el-role-text-secondary); }
+.mdf-sign[data-other="grey"] { border-color: var(--el-role-border-strong); color: var(--el-role-text-secondary); }
+.mdf-sign[data-other="red"] { border-color: color-mix(in srgb, var(--el-role-danger-default) 40%, transparent); color: var(--el-role-danger-default); }
+/* The small bar's own window (overlay/call): 520 x 84. */
+.bar-window { inline-size: 520px; block-size: 84px; overflow: hidden; }

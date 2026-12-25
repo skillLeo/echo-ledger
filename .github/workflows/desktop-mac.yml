@@ -338,6 +338,10 @@ jobs:
       - name: Smoke test of the built app
         run: sh scripts/smoke-mac.sh src-tauri/target/${{ matrix.target }}/release/bundle/macos/EchoLedger.app
 
+      - name: The call window, opened, closed and its page killed while a call is recorded
+        if: contains(github.ref_name, 'madad')
+        run: sh scripts/smoke-mac.sh src-tauri/target/${{ matrix.target }}/release/bundle/macos/EchoLedger.app 180 --call-window
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}
