@@ -6,7 +6,6 @@ use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\ReadForFactsJob;
 use App\Models\CaptureSession;
-use App\Models\Client;
 use App\Models\ClientFactSource;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\Madad\Facts\Claim;
