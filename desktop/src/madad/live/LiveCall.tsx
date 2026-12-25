@@ -65,7 +65,8 @@ function Live({ time, children }: { time: CallTime; children: (live: LiveView) =
   const moment = state ? MOMENTS[state.state] : "before";
   const id = store.callId();
   const send = useMemo(() => (id === undefined ? null : sender(id)), [id]);
-  const strip = useMemo(() => ({ actions: stripActions(state, send), onLevel: levelOf(state, send) }), [state, send]);
+  const said = useSyncExternalStore(store.subscribeLines, store.said);
+  const strip = useMemo(() => ({ actions: stripActions(state, send, said), onLevel: levelOf(state, send) }), [state, send, said]);
   return children({
     moment, time, call, fact, send, ...strip,
     them: state?.sides.them.name ?? "",
