@@ -154,7 +154,13 @@ it('is found at the top of the Library while the call runs, by its own person al
 
         return $m[1];
     };
+    // A recording that never asked for captions is no call one can follow, and a newer one does not hide the call that is.
+    expect($library())->toBeNull();
+    $row = MadadCall::query()->create(['capture_session_id' => $this->call->id, 'workspace_id' => $this->device->workspace_id, 'user_id' => $this->person->id, 'tickets' => 1, 'rights' => ['captions'], 'held_cents' => 10]);
     expect($library())->toBe($this->address);
+    $room = Fx::session($this->person, $this->device, ['status' => SessionStatus::Recording, 'ended_at' => null, 'workspace_id' => $this->device->workspace_id, 'created_at' => now()->addSecond()]);
+    expect($library())->toBe($this->address);
+    $room->forceDelete();
 
     // Over, or the page not open for this person: no word of it.
     $this->call->forceFill(['ended_at' => now()])->save();
@@ -174,9 +180,11 @@ it('is found at the top of the Library while the call runs, by its own person al
     $mate = Fx::user();
     app(Workspaces::class)->addMember($this->person->currentWorkspace()->firstOrFail(), $mate, WorkspaceRole::Admin);
     $this->call->forceFill(['user_id' => $mate->id])->save();
+    $row->forceFill(['user_id' => $mate->id])->save();
     expect($library())->toBeNull();
     $second = app(Workspaces::class)->createFor($this->person, 'Second');
     $this->call->forceFill(['user_id' => $this->person->id, 'workspace_id' => $second->id])->save();
+    $row->forceFill(['user_id' => $this->person->id, 'workspace_id' => $second->id])->save();
     expect($library())->toBeNull();
 });
 
