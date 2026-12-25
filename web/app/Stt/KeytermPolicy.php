@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Stt;
 
+use App\Services\NumberChecks;
 use App\Stt\Data\ProviderCapabilities;
 use App\Support\UrduText;
 
@@ -98,6 +99,21 @@ final class KeytermPolicy
         return self::sanitize(array_map(self::withoutNumbers(...), self::sanitize($terms)));
     }
 
+    /**
+     * What an engine is sent of [$terms]: without numbers (forEngines()) while the server's switch for it is on
+     * (NumberChecks), as people wrote them while it is off. The switch is asked only when there is a number to take out.
+     *
+     * @param  iterable<mixed>  $terms
+     * @return list<string>
+     */
+    public static function toSend(iterable $terms): array
+    {
+        $written = self::sanitize($terms);
+        $without = self::forEngines($written);
+
+        return $without === $written || NumberChecks::on() ? $without : $written;
+    }
+
     /** Whether forEngines() takes a number out of [$term]: a digit of any script, a percent or currency sign, or a number in words. */
     public static function carriesNumber(string $term): bool
     {
@@ -155,7 +171,7 @@ final class KeytermPolicy
         $maxCount = $realtime ? $caps->maxRealtimeKeyterms : $caps->maxKeyterms;
         $maxChars = $realtime ? $caps->maxRealtimeKeytermChars : $caps->maxKeytermChars;
 
-        $filtered = array_filter(self::forEngines($terms), function (string $t) use ($maxChars, $caps): bool {
+        $filtered = array_filter(self::toSend($terms), function (string $t) use ($maxChars, $caps): bool {
             return mb_strlen($t) <= $maxChars && count(explode(' ', $t)) <= $caps->maxKeytermWords;
         });
 
