@@ -143,6 +143,31 @@ it('gives a part moved back to the submission a copy under a key of its own, whi
     @unlink($plain);
 });
 
+it('moves the rest when a file\'s stored original is gone or cannot be read', function (string $harm) {
+    $submission = ownerSend($this);
+    $scope = ClientFile::query()->withoutGlobalScopes()->where('name', 'scope.txt')->sole();
+    $kept = (string) $scope->path;
+    $disk = app(RecordingFiles::class)->disk();
+    $harm === 'gone' ? $disk->delete($kept) : $disk->put($kept, substr((string) $disk->get($kept), 0, -4));
+
+    // To a project: the file goes along as it is, and what is stored of it is neither copied nor erased.
+    $moved = moveSubmission($this, $submission, $this->other->id)->assertOk()->json('data');
+    expect(partPlaces($moved))->toBe(allIn($this->other->id))
+        ->and($scope->fresh())->client_id->toBe($this->other->id)->path->toBe($kept)
+        ->and($disk->exists($kept))->toBe($harm === 'broken')
+        ->and($disk->allFiles('client-files/'.$this->other->id))->toHaveCount(2);
+
+    // Back to the submission alone: one that is gone stays in its project; one that cannot be read goes back as it is.
+    $none = moveSubmission($this, $submission, null)->assertOk()->json('data');
+    expect(partPlaces($none))->toBe($harm === 'gone' ? [...allIn(null), 'file' => $this->other->id] : allIn(null))
+        ->and($scope->fresh()?->path)->toBe($harm === 'gone' ? $kept : null)
+        ->and($disk->exists($kept))->toBe($harm === 'broken');
+
+    // And once more to a project: what cannot be read stays with the submission, and the others are filed.
+    $again = moveSubmission($this, $submission, $this->project->id)->assertOk()->json('data');
+    expect(partPlaces($again))->toBe([...allIn($this->project->id), 'file' => $harm === 'gone' ? $this->other->id : null])->and($disk->exists($kept))->toBe($harm === 'broken');
+})->with(['gone', 'broken']);
+
 it('refuses a project not the maker\'s, an archived one, a part not in the submission and one in Trash, moving nothing', function () {
     $submission = ownerSend($this);
     $document = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();

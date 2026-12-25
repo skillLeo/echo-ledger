@@ -4030,5 +4030,8 @@
     "You can have at most :max labels.": "آپ زیادہ سے زیادہ :max لیبل رکھ سکتے ہیں۔",
     "Use at most :max characters.": "زیادہ سے زیادہ :max حروف استعمال کریں۔",
     "Choose a colour.": "ایک رنگ چنیں۔",
-    "Choose an icon from the list.": "فہرست میں سے کوئی آئیکن چنیں۔"
+    "Choose an icon from the list.": "فہرست میں سے کوئی آئیکن چنیں۔",
+    "It came with a request message and stays with it in Submissions. Only the copy in this project is deleted.": "یہ درخواست کے لنک سے آئے پیغام کے ساتھ آئی تھی اور موصول پیغامات میں اسی کے ساتھ رہتی ہے۔ صرف اس پروجیکٹ والی کاپی حذف ہوتی ہے۔",
+    "The message is in Trash.": "پیغام ردی میں ہے۔",
+    "What came with request messages stays in Submissions.": "جو کچھ درخواست کے لنک سے آئے پیغامات کے ساتھ آیا، وہ موصول پیغامات میں رہتا ہے۔"
 }
