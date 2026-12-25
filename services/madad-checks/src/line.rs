@@ -7,6 +7,7 @@ use std::ops::Range;
 use madad_core::key_facts::{LANGS, guess_lang, language};
 use madad_core::text::{Token, tokens, utf16_offset};
 use madad_record::record::{Fact, Line, Proof, Side, State};
+use serde_json::Value;
 
 use crate::look::{Answer, Looked};
 use crate::said::Said;
@@ -59,8 +60,11 @@ fn bytes(line: &Line, words: usize) -> usize {
     line.state = State::Clear;
     line.facts.iter_mut().for_each(|fact| fact.state = State::Clear);
     let json = serde_json::to_vec(&line).unwrap_or_default();
-    let values = json.iter().filter(|sign| matches!(sign, b',' | b'[' | b'{')).count();
-    size_of::<Seen>() + json.len() + 3 * line.shown.text.len() + 32 * values + 128 * words + line.facts.len() * size_of::<Fact>()
+    let values = |json: &[u8]| json.iter().filter(|sign| matches!(sign, b',' | b'[' | b'{')).count();
+    // The value of a fact may be any JSON, and there a small number takes as much room as the largest value.
+    let any = line.facts.iter().flat_map(|fact| fact.value.iter().chain(fact.also.iter().map(|also| &also.value)));
+    let any: usize = any.map(|value| values(&serde_json::to_vec(value).unwrap_or_default()) * size_of::<Value>()).sum();
+    size_of::<Seen>() + json.len() + 3 * line.shown.text.len() + 32 * values(&json) + any + 128 * words + line.facts.len() * size_of::<Fact>()
 }
 
 impl Seen {

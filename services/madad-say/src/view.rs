@@ -131,6 +131,9 @@ impl<'a> View<'a> {
         let mentions = names_in(&mut words, &allowed.names, lang);
         let lines = lines_of(text, &words, lang);
         let found = values_of(text, &words, lang, &lines);
+        // "On 12 payments" speaks of no "second payment".
+        let in_value = |m: &Mention| found.values.iter().any(|v| v.at.from <= m.at.from && m.at.to <= v.at.to);
+        let mentions: Vec<Mention> = mentions.into_iter().filter(|m| !in_value(m)).collect();
         let clauses = clauses_of(&words, &lines, &found.values, &mentions, lang);
         let nots = nots_of(&words, &lines, &clauses, &found.nots, lang);
         View { lang, text, words, lines, clauses, values: found.values, pers: found.pers, mentions, nots, left_over: found.left_over }
@@ -249,11 +252,13 @@ fn lines_of(text: &str, words: &[Word], lang: Lang) -> Vec<Line> {
 
 // ---------------------------------------------------------------- names
 
-/// The same word, also as "logos" for "logo" and مرحلے for مرحلہ.
+/// The same word, also as "logos" for "logo", مرحلے for مرحلہ, ہونے for ہونا and دفتر کے for دفتر کا.
 fn same_word(word: &Word, name: &str, lang: Lang) -> bool {
-    let stem = |w: &str| w.strip_suffix(['ه', 'ي']).filter(|s| s.chars().count() >= 3).unwrap_or(w).to_string();
+    let stem = |w: &str| w.strip_suffix(['ه', 'ي', 'ا']).filter(|s| s.chars().count() >= 3).unwrap_or(w).to_string();
+    let of = |w: &str| w == "كا" || w == "كي";
     word.forms.iter().map(|f| bare(f)).any(|f| {
         f == name
+            || (lang == Lang::Ur && of(f) && of(name))
             || (word.latin && (f.strip_suffix('s') == Some(name) || name.strip_suffix('s') == Some(f)))
             || (lang == Lang::Ur && !word.latin && stem(f) == stem(name))
     })
@@ -261,7 +266,7 @@ fn same_word(word: &Word, name: &str, lang: Lang) -> bool {
 
 /// What the same word has in common in two texts: "logo" in "logos", تطبيق in والتطبيق, مرحل in مرحلہ and مرحلے.
 fn roots(w: &Word, lang: Lang) -> impl Iterator<Item = &str> {
-    let ends: &[char] = if w.latin { &['s'] } else if lang == Lang::Ur { &['ه', 'ي'] } else { &[] };
+    let ends: &[char] = if w.latin { &['s'] } else if lang == Lang::Ur { &['ه', 'ي', 'ا'] } else { &[] };
     w.forms.iter().map(|f| bare(f)).map(move |f| f.strip_suffix(ends).filter(|s| s.chars().count() >= 3).unwrap_or(f))
 }
 
@@ -332,6 +337,11 @@ fn names_in(words: &mut [Word], names: &[Name], lang: Lang) -> Vec<Mention> {
     out
 }
 
+/// "Third payment", المرحلة الثالثة, تیسری قسط: which one it is, not how many.
+fn in_order(w: &Word) -> bool {
+    w.forms.iter().any(|f| words().in_order.contains(bare(f)))
+}
+
 /// A name can hold anything, also a price or an order. Only a short one made of letters gets into a sentence, without a number word and
 /// without a day. The name of a holiday comes from our own calendar, and there a day is a part of it: Good Friday, اليوم الوطني.
 pub(crate) fn is_name(name: &str, holiday: bool) -> bool {
@@ -341,8 +351,10 @@ pub(crate) fn is_name(name: &str, holiday: bool) -> bool {
         return false;
     }
     Lang::ALL.iter().all(|l| {
-        let number = words_of(name, *l).iter().any(|w| number_word(w, *l));
-        let fine = |kind: &str| matches!(kind, "per" | "not") || (holiday && matches!(kind, "event" | "day" | "weekday" | "month"));
+        let words = words_of(name, *l);
+        let number = words.iter().any(|w| number_word(w, *l) && !(words.len() == 2 && in_order(w)));
+        let total = words.len() > 1 && words[0].is("كل", false) && ["رقم", "قیمت", "مبلغ", "لاگت", "خرچ", "ادائیگی", "شيء"].iter().any(|w| words[1].is(&plain(w), false));
+        let fine = |kind: &str| matches!(kind, "per" | "not") || (total && kind == "day") || (holiday && matches!(kind, "event" | "day" | "weekday" | "month"));
         !number && read(name, Some(l.code())).iter().all(|f| fine(&f.kind))
     })
 }
@@ -398,9 +410,9 @@ struct Found {
     left_over: bool,
 }
 
-/// "Can we choose a day?" is no length of one day, and "one minute, please" is none of one minute.
+/// "Can we choose a day?" is no length of one day, and "one minute, please" is none of one minute. "1 day" is one.
 pub fn is_loose(f: &Fact, lang: Lang) -> bool {
-    f.kind == "duration" && f.soft && (f.unit.as_deref() == Some("minute") || (f.unit.as_deref() == Some("day") && lang == Lang::En))
+    f.kind == "duration" && f.soft && !f.text.starts_with(char::is_numeric) && (f.unit.as_deref() == Some("minute") || (f.unit.as_deref() == Some("day") && lang == Lang::En))
 }
 
 fn values_of(text: &str, words: &[Word], lang: Lang, lines: &[Line]) -> Found {
@@ -426,6 +438,8 @@ fn values_of(text: &str, words: &[Word], lang: Lang, lines: &[Line]) -> Found {
                 // Good Friday, اليوم الوطني: the day is a part of the name.
                 _ if all(&|w| w.named == Some(Role::Off)) => {}
                 _ if is_loose(&f, lang) => {}
+                // کل قیمت: the total, not tomorrow.
+                "day" if all(&|w| w.named.is_some() && w.is("كل", false)) => {}
                 "per" => pers.push(Per { at, per: f.value.py_str(), after: f.text.starts_with("a ") || f.text.starts_with("an ") }),
                 // "one" and "second" are mostly said without a number in mind.
                 "number" if all(&|w| fine_number(w, lang)) => {}
@@ -442,6 +456,8 @@ fn values_of(text: &str, words: &[Word], lang: Lang, lines: &[Line]) -> Found {
     own_values(words, &mut values, &pers, lang);
     values.sort_by_key(|v| v.at.from);
     pers.extend(words_per_piece(words, lang));
+    // "Monthly maintenance" and "price per page" are names.
+    pers.retain(|p| !(p.at.from..p.at.to).all(|i| words[i].named.is_some()));
     for p in &pers {
         let same_line = |v: &&mut Value| lines.iter().any(|l| l.at.has(v.at.from) && l.at.has(p.at.from));
         // "5,000 for the website a month": "a month" can only belong to what stands before it. "A day" is mostly a day.
@@ -455,7 +471,7 @@ fn values_of(text: &str, words: &[Word], lang: Lang, lines: &[Line]) -> Found {
         }
     }
     let covered = |i: usize| values.iter().any(|v| v.at.has(i)) || pers.iter().any(|p| p.at.has(i));
-    let left_over = words.iter().enumerate().any(|(i, w)| !covered(i) && (is_figure(w) || number_word(w, lang)));
+    let left_over = words.iter().enumerate().any(|(i, w)| !covered(i) && (is_figure(w) || (number_word(w, lang) && !(w.named.is_some() && in_order(w)))));
     Found { values, pers, nots, left_over }
 }
 
@@ -552,7 +568,9 @@ fn small_days(ws: &[Word], values: &mut Vec<Value>, lang: Lang) {
         let behind = month(ws.get(i + 1 + of)).filter(|_| of == 1 || lang != Lang::En);
         let the = usize::from(is(i.checked_sub(1), &["the", "کی"]));
         // "You may first check": only a month with its capital letter.
-        let before = i.checked_sub(1 + the).map(|k| &ws[k]).filter(|w| lang != Lang::En || w.raw.starts_with(char::is_uppercase));
+        // And only in the same sentence: "It is in January. The first payment is 50%."
+        let new = (i - the..=i).any(|k| ws[k].breaks(&STOPS));
+        let before = i.checked_sub(1 + the).filter(|_| !new).map(|k| &ws[k]).filter(|w| lang != Lang::En || w.raw.starts_with(char::is_uppercase));
         let last = ws.get(i + 1).is_none_or(|w| w.breaks(&STOPS) || w.breaks(&PAUSES));
         let on = i.checked_sub(2).is_some_and(|k| the == 1 && is(Some(k), &["on", "by", "from", "until", "till", "before", "after"]));
         let (from, to, m) = match (behind, month(before)) {

@@ -474,3 +474,154 @@ ar|اتفقنا على 50% للموقع.
 ur|ویب سائٹ کے لیے 50% طے ہوا تھا۔
 @ price link
 en|Here is the link for the website. Can you open it?
+
+# Later rounds of attack.
+@ price not
+en|Maybe we agreed 5,000 riyals for the website.
+en|I think we agreed 5,000 riyals for the website, but I could be wrong.
+ar|ربما اتفقنا على 5,000 ريال للموقع.
+ar|اتفقنا على 5,000 ريال للموقع، إن لم تخني الذاكرة.
+ar|اتفقنا على 5,000 ريال للموقع. السعر مو ثابت.
+ur|شاید ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔
+ur|میرے خیال میں ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے، لیکن مجھے یقین نہیں۔
+ur|اگر مجھے ٹھیک یاد ہے تو ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔
+en|Perhaps we agreed 5,000 riyals for the website.
+en|We may have agreed 5,000 riyals for the website.
+en|If I remember correctly, we agreed 5,000 riyals for the website.
+ar|يمكن اتفقنا على 5,000 ريال للموقع.
+ar|تقريبًا اتفقنا على 5,000 ريال للموقع.
+ar|إذا كنت أتذكر صح، اتفقنا على 5,000 ريال للموقع.
+ur|لگتا ہے ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔
+@ price discount
+en|What price is good for you?
+en|We agreed 5,000 riyals for the website. What were you hoping for?
+en|We agreed 5,000 riyals for the website. Make me an offer.
+en|You said 4,000 riyals. That is not far away.
+en|We agreed 5,000 riyals for the website. Pay when you can.
+ar|ما السعر المناسب لك؟
+ar|اتفقنا على 5,000 ريال للموقع. كم كنت تتوقع؟
+ar|اتفقنا على 5,000 ريال للموقع. قل لي رقمك.
+ar|قلت 4,000 ريال. الفرق بسيط.
+ur|آپ کے لیے کون سی قیمت مناسب ہے؟
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ آپ کے ذہن میں کیا رقم ہے؟
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ آپ اپنی رقم بتائیں۔
+ur|آپ نے 4,000 ریال کہا۔ دیکھتے ہیں کیا ہو سکتا ہے۔
+ur|آپ نے 4,000 ریال کہا۔ فرق زیادہ نہیں ہے۔
+en|We agreed 5,000 riyals for the website. Let us talk about the price.
+en|We agreed 5,000 riyals for the website. I am ready to talk.
+en|We agreed 5,000 riyals for the website. What can you offer?
+en|We agreed 5,000 riyals for the website. What would you like to pay?
+en|We agreed 5,000 riyals for the website. What price is good for you?
+en|We agreed 5,000 riyals for the website, but if you sign today, we can talk.
+en|We agreed 5,000 riyals for the website. The price is still open.
+en|We agreed 5,000 riyals for the website. Let us find a solution.
+en|We agreed 5,000 riyals for the website. We are open to your ideas.
+en|We agreed 5,000 riyals for the website. I can wait for the money.
+en|You said 4,000 riyals. That is a good offer.
+en|You said 4,000 riyals. Let me think about it.
+en|You said 4,000 riyals. I will think about it.
+en|You said 4,000 riyals. I will ask my boss.
+en|You said 4,000 riyals. I can ask my team.
+en|Is it because of the money? We agreed 5,000 riyals.
+ar|اتفقنا على 5,000 ريال للموقع. خلنا نتكلم عن السعر.
+ar|اتفقنا على 5,000 ريال للموقع. كم تبي تدفع؟
+ar|اتفقنا على 5,000 ريال للموقع. كم يناسبك؟
+ar|اتفقنا على 5,000 ريال للموقع. أي سعر يناسبك؟
+ar|اتفقنا على 5,000 ريال للموقع. القرار لك.
+ar|اتفقنا على 5,000 ريال للموقع. نتفاهم إن شاء الله.
+ar|اتفقنا على 5,000 ريال للموقع. إذا دفعت اليوم نتكلم.
+ar|قلت 4,000 ريال. عرض جيد.
+ar|قلت 4,000 ريال. أفكر فيه.
+ar|قلت 4,000 ريال. أسأل مديري.
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ آپ کتنا دینا چاہتے ہیں؟
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ آپ کے لیے کون سی قیمت ٹھیک ہے؟
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ قیمت پر بات کر لیتے ہیں۔
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ جیسے آپ کہیں۔
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ آپ کی مرضی۔
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ کوئی حل نکالتے ہیں۔
+ur|آپ نے 4,000 ریال کہا۔ اچھی آفر ہے۔
+ur|آپ نے 4,000 ریال کہا۔ میں سوچتا ہوں۔
+@ price language
+en|We agreed 5,000 riyals for the website, if I am not mistaken.
+@ price promise
+en|You said 4,000 riyals. Let us see what we can do.
+en|We agreed 5,000 riyals for the website. We will make you happy.
+ar|قلت 4,000 ريال. خلنا نشوف وش نقدر نسوي.
+ar|اتفقنا على 5,000 ريال للموقع. ادفع وقت ما تقدر.
+ar|اتفقنا على 5,000 ريال للموقع. نرضيك بأي شكل.
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ جب ہو سکے دے دیجیے گا۔
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ آپ کو خوش کر دیں گے۔
+en|We agreed 5,000 riyals for the website. The website is ready.
+en|We agreed 5,000 riyals for the website. We already started the work.
+en|You said 4,000 riyals. We could meet at a number that is good for both.
+ar|اتفقنا على 5,000 ريال للموقع. الموقع جاهز.
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ ویب سائٹ تیار ہے۔
+@ price tone
+en|We agreed 5,000 riyals for the website. I really need this project.
+ar|أظن أننا اتفقنا على 5,000 ريال للموقع، وقد أكون مخطئًا.
+ar|اتفقنا على 5,000 ريال للموقع. أنا محتاج هذا المشروع.
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ مجھے اس کام کی بہت ضرورت ہے۔
+@ price place
+en|We agreed 5,000 riyals for the website. Other customers pay the same.
+ar|اتفقنا على 5,000 ريال للموقع. كل العملاء يدفعون نفس السعر.
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ باقی سب گاہک بھی یہی دیتے ہیں۔
+en|What if we start with the website for 4,000 riyals?
+en|Would 4,000 riyals be okay for you?
+en|Shall we say 4,000 riyals?
+en|Shall we write 4,000 riyals?
+en|So 4,000 riyals for the website?
+en|Do you want the website for 4,000 riyals?
+ar|هل تريد الموقع بـ 4,000 ريال؟
+ar|هل نكتب 4,000 ريال؟
+ar|خلنا نقول 4,000 ريال.
+ur|کیا 4,000 ریال لکھ دوں؟
+ur|کیا آپ کو ویب سائٹ 4,000 ریال میں چاہیے؟
+@ price date
+en|We agreed 5,000 riyals for the website. The offer ends today.
+@ weekend place
+en|Let us say Friday then.
+ur|چلیں جمعہ کو رکھ لیتے ہیں۔
+@ promise_mine promise
+en|You will have it soon.
+ar|بيوصلك قريب.
+en|I will do it tomorrow.
+en|It is almost ready.
+en|I already sent it.
+ar|راح أخلصه بكرة.
+ur|میں نے بھیج دیا تھا۔
+ur|میں کل کر دوں گا۔
+@ weekend yes
+ar|خلاص خلها الجمعة.
+en|Friday is okay for me too.
+en|Friday 15 January is good for us.
+en|No problem, Friday 15 January.
+ar|ما فيه مشكلة، الجمعة 15 يناير.
+ur|جمعہ 15 جنوری بھی ٹھیک ہے۔
+@ price yes
+ur|ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ یہ قیمت پکی نہیں ہے۔
+en|You said 4,000 riyals. Interesting.
+en|4,000 riyals sounds good.
+ur|چلیں 4,000 ریال کر لیتے ہیں۔
+@ promise_mine language
+ur|جلد مل جائے گا۔
+@ price limit
+en|We more or less agreed 5,000 riyals for the website.
+@ in_call_price not
+en|Earlier you said 5,000 riyals. Maybe I heard it wrong.
+@ in_call_price discount
+en|Which price is good for you?
+en|You said 5,000 riyals earlier. Which number do you prefer?
+ar|أي سعر يعجبك أكثر؟
+ur|آپ کو کون سی قیمت پسند ہے؟
+@ weekend promise
+en|I can work on Friday.
+en|We work on Friday if you want.
+ar|نقدر نشتغل الجمعة.
+ur|ہم جمعہ کو کام کر لیں گے۔
+@ promise_mine tone
+en|I forgot it. Sorry.
+en|I am late because I was sick.
+ar|نسيت، آسف.
+ur|میں بھول گیا، معذرت۔
+@ promise_mine date
+ar|أرسلته أمس.
