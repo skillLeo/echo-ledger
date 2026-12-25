@@ -294,8 +294,8 @@ describe("the screens as they are drawn", () => {
   });
 
   it("the whole app in the new design: the rail's item opens the page, both by the new name", async () => {
-    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, "ui_v2.ask": true, projects_v2: true }, ui_classic: false });
-    setPeopleNames(true);
+    // The app itself puts the name on, from the flag the server sends.
+    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, "ui_v2.ask": true, projects_v2: true, md_people: true }, ui_classic: false });
     render(h(MainApp));
     await act(flushAsync);
     await act(flushAsync);
