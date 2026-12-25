@@ -52,11 +52,13 @@ function measure() {
     if (r.right > innerWidth || r.left < 0 || (!narrow && r.bottom > innerHeight)) problems.push(`"${b.textContent}" leaves the window`);
   }
   const step = document.querySelector(".mdy")?.getBoundingClientRect();
-  // Start waits for this step, so its first words are seen as the window opens, and in a whole window its press too.
+  // Start waits for this step, so its first words are seen as the window opens, and its answers too.
   const room = document.querySelector(".mdf-middle")?.getBoundingClientRect().bottom ?? innerHeight;
   if (step && step.top + 40 > room) problems.push(`the step begins at ${Math.round(step.top)}, and the page is seen down to ${Math.round(room)}`);
-  const asks = [...document.querySelectorAll(".mdy-question button")].at(-1)?.getBoundingClientRect();
-  if (asks && !document.querySelector(".mdf[data-side], .mdf[data-stacked]") && asks.bottom > room) problems.push("the last yes is out of sight");
+  // With very large text there is no room for all of it; there the page scrolls.
+  const large = document.querySelector(".mdf[data-stacked]:not([data-side])") !== null;
+  const last = [...document.querySelectorAll(".mdy-question button, .mdy-others button")].at(-1)?.getBoundingClientRect();
+  if (last && !large && last.bottom > room) problems.push(`the last answer ends at ${Math.round(last.bottom)}, and the page is seen down to ${Math.round(room)}`);
   return { problems, step: step && [Math.round(step.width), Math.round(step.height)] };
 }
 

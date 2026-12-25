@@ -45,7 +45,7 @@ function Board() {
     <FrameView lang={lang} moment={live ? "live" : "before"} time={{ ms: live ? 256_000 : 0, running: false }} assistant="Madad" file={{ name: `${NAME} · Harbor Foods` }} them={NAME} app="Google Meet"
       privacy="private" layout="split" onLayout={() => {}} onAction={note} startReason={startWhy(live ? null : step, lang)} captionsOn talking={null} ownButtons={platform === "windows"} panel={() => null}
       signs={live ? <TheirYes lang={lang} kind="recording" pressed={new Date(2026, 11, 28, 16, 20)} theirLanguage={their} onNo={() => note("stop_and_delete")} /> : undefined}
-      strip={live ? undefined : (as) => <BeforeStrip lang={lang} as={as} onPractice={() => {}} />}>
+      strip={live ? undefined : (as) => <BeforeStrip lang={lang} as={as} asks onPractice={() => {}} />}>
       {live ? <div data-testid="middle" /> : (size) => <Before oneColumn={size.stacked} lang={lang} assistant="Madad" data={sample.before(lang, "ready")} goal={sample.goal(lang)} onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={() => {}} first={own} />}
     </FrameView>
   );
