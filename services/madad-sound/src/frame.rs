@@ -111,7 +111,7 @@ pub struct Message {
     format: Format,
     side: Side,
     start_ms: u64,
-    count: usize,
+    count: u8,
     /// The packets as they travel, each behind its length.
     body: Sound,
 }
@@ -132,7 +132,12 @@ impl Message {
 
     /// Where the last packet ends: the next message of this side starts here.
     pub fn end_ms(&self) -> u64 {
-        self.start_ms + self.count as u64 * PACKET_MS
+        self.start_ms + u64::from(self.count) * PACKET_MS
+    }
+
+    /// The bytes its packets take.
+    pub(crate) fn bytes(&self) -> usize {
+        self.body.as_ref().len()
     }
 
     /// The packets, the oldest first.
@@ -192,7 +197,7 @@ pub fn read(bytes: &[u8]) -> Result<Message, Broken> {
     let mut count = 0;
     for packet in packets(body) {
         count += 1;
-        if count > PACKETS {
+        if usize::from(count) > PACKETS {
             return Err(Broken::Count);
         }
         check(format, packet?)?;

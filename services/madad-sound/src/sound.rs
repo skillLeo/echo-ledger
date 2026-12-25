@@ -31,15 +31,23 @@ use zeroize::Zeroize;
 pub struct Sound(Box<[u8]>);
 
 impl Sound {
-    /// The parts one after the other, in one block of exactly their length, so that no half-filled copy is left behind.
-    pub(crate) fn join(parts: &[&[u8]]) -> Self {
-        let mut bytes = vec![0; parts.iter().map(|part| part.len()).sum()].into_boxed_slice();
-        let mut at = 0;
-        for part in parts {
-            bytes[at..at + part.len()].copy_from_slice(part);
-            at += part.len();
-        }
+    /// `len` bytes that `fill` writes, in one block of exactly their length: a block that grows would leave copies of its
+    /// first part behind.
+    pub(crate) fn of(len: usize, fill: impl FnOnce(&mut [u8])) -> Self {
+        let mut bytes = vec![0; len].into_boxed_slice();
+        fill(&mut bytes);
         Self(bytes)
+    }
+
+    /// The parts one after the other.
+    pub(crate) fn join(parts: &[&[u8]]) -> Self {
+        Self::of(parts.iter().map(|part| part.len()).sum(), |mut bytes| {
+            for part in parts {
+                let (here, rest) = bytes.split_at_mut(part.len());
+                here.copy_from_slice(part);
+                bytes = rest;
+            }
+        })
     }
 }
 
