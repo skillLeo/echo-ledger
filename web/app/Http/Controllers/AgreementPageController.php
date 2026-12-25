@@ -19,6 +19,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\HtmlString;
 use IntlTimeZone;
 
 /**
@@ -111,7 +112,7 @@ final class AgreementPageController extends Controller
                 'answered' => $last === null ? null : str_replace(':at', self::at($link, $last->created_at, $words), $words[$last->answer === 'yes' ? 'was_yes' : 'was_different'])];
         }
 
-        return response()->view('agreement.copy', ['parts' => $parts, 'page' => $page])
+        return response()->view('agreement.copy', ['parts' => $parts, 'page' => $page, 'line' => self::line(...)])
             ->header('Content-Disposition', 'attachment; filename="agreement-record.html"');
     }
 
@@ -134,12 +135,19 @@ final class AgreementPageController extends Controller
             'last' => $last,
             'note' => $note,
             'say' => $say,
+            'line' => self::line(...),
             'code' => $step === 'done' ? null : $this->links->code($link),
             // What they wrote comes back only when it was not saved.
             'wrote' => $note !== null && is_string($request->post('words')) ? mb_substr(mb_scrub(substr($request->post('words'), 0, 4 * self::LETTERS_BACK)), 0, self::LETTERS_BACK) : '',
             'tapped' => $note !== null && is_string($request->post('line')) ? $request->post('line') : null,
             'letters' => self::LETTERS,
         ], $status);
+    }
+
+    /** A topic or a point, escaped. After Arabic letters a browser puts the % on the number's other side: there "50%" stands apart. */
+    private static function line(string $text): HtmlString
+    {
+        return new HtmlString(preg_match('/\p{Arabic}/u', $text) === 1 ? (string) preg_replace('/\d[\d.,]*\s?%/', '<bdi>$0</bdi>', e($text)) : e($text));
     }
 
     /** One of the card's languages: the one asked for, else the browser's, else the card's first. */

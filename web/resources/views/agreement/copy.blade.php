@@ -22,7 +22,7 @@
         <p>{{ str_replace(':when', $shown['when'], $t['when']) }}</p>
         <dl>
             @foreach ($shown['points'] as [$topic, $value])
-                <dt>{{ $topic }}</dt><dd>{{ $value }}</dd>
+                <dt>{{ $line($topic) }}</dt><dd>{{ $line($value) }}</dd>
             @endforeach
         </dl>
         @if ($answered !== null)

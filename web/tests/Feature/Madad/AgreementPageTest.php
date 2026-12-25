@@ -571,6 +571,16 @@ it('shows markup and scripts as the text they are', function () {
     }
 });
 
+it('keeps a percent sign at its number between Arabic letters, on the page and in the copy', function () {
+    $w = agreedWorld(['shown' => ['ur' => ['from' => 'خالد', 'when' => 'منگل', 'points' => [['پہلی ادائیگی', 'کام سے پہلے 50% اور بعد میں 12.5 %'], ['50% <b>رعایت</b>', '5,000 ریال']]],
+        'en' => ['from' => 'Khalid', 'when' => 'Tuesday', 'points' => [['First payment', '50% before the work, 12.5 % after'], ['50% <b>off</b>', '5,000 SAR']]]]]);
+
+    foreach (["/m/a/{$w['token']}?lang=ur", "/m/a/{$w['token']}?lang=ur&step=different", "/m/a/{$w['token']}/copy"] as $address) {
+        $this->get($address)->assertOk()->assertSee('کام سے پہلے <bdi>50%</bdi> اور بعد میں <bdi>12.5 %</bdi>', false)->assertSee('<bdi>50%</bdi> &lt;b&gt;رعایت&lt;/b&gt;', false)->assertSee('5,000 ریال');
+    }
+    $this->get("/m/a/{$w['token']}?lang=en")->assertOk()->assertSee('50% before the work, 12.5 % after')->assertDontSee('<bdi>', false);
+});
+
 // ---- Gone with the project -----------------------------------------------------------------------------------------
 
 it('leaves no link and no answer when the project is deleted', function () {
