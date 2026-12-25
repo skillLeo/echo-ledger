@@ -42,12 +42,13 @@ interface SidePanel extends Required<Pick<FrameViewProps, "panel" | "proof">> {
   hear: (proof: Proof) => void;
   /** "Hear it again": the words that are asked about. They open only when they cannot be heard. */
   again: (why: Why) => void;
-  /** A question from the strip. It stands in the tab Ask too, with its answer. */
+  /** A question from the strip. It stands in the tab Ask too, with its answer; one without words only wants a sentence for the strip. */
   ask: ((text: string) => void) | null;
 }
 
 export function useSidePanel({ lang, digits, assistant, call, them, live, privacy, whole, ask: send }: SidePanelOf): SidePanel {
-  // The next call comes into the same store, maybe with the same person: the questions and the open proof of this one go by its id.
+  // The next call comes into the same store, maybe with the same person: the questions, what is being written and the open proof of this
+  // one go by its id.
   const store = useLineStore();
   const of = store.callId();
   const file_id = call.state?.file_id;
@@ -57,12 +58,12 @@ export function useSidePanel({ lang, digits, assistant, call, them, live, privac
   useAhead(call.card?.proof);
   useAhead(call.say?.sources);
   const { questions, ask, add } = useQuestions({ of, whole, say: call.say, gone: call.sayGone, file_id, onAsk: live ? send : null });
-  const [text, setText] = useState("");
+  const [draft, setDraft] = useState({ of, text: "" });
   const name = them || word("before.they", lang);
   const panel = (tab: Parameters<FrameViewProps["panel"]>[0]): ReactNode => {
     if (!call.state) return null;
     if (tab === "file") return <FilePanel lang={lang} digits={digits} assistant={assistant} name={name} live={live} pack={call.state.pack} items={call.agreed?.items} privacy={privacy} onOpenFile={null} />;
-    if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={text} onText={setText} onAsk={ask} onHear={play} onOpen={opened.open} />;
+    if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={draft.of === of ? draft.text : ""} onText={(text) => setDraft({ of, text })} onAsk={ask} onHear={play} onOpen={opened.open} />;
     return null;
   };
   const { proof } = opened;
@@ -70,7 +71,7 @@ export function useSidePanel({ lang, digits, assistant, call, them, live, privac
     open: opened.open,
     hear: play,
     again: (why) => { const proof = proofOfLine(store.line(why.line_id), why.fact_id); if (proof) void hear(proof, of, opened.open); },
-    ask: add,
+    ask: add && ((text) => void (text ? add(text) : send?.(text))),
     panel,
     proof: proof && {
       id: proofId(proof), label: proofTitle(proof, lang, them || undefined), onClose: opened.close,

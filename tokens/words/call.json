@@ -2124,6 +2124,12 @@
       "ar": "تعذّر إنشاء الصورة. سيُرسل النص وحده.",
       "ur": "تصویر نہیں بن سکی۔ صرف تحریر جائے گی۔",
       "note": "New text, not in the design"
+    },
+    "after.gone": {
+      "en": "This call is not here any more.",
+      "ar": "لم تعد هذه المكالمة موجودة هنا.",
+      "ur": "یہ کال اب یہاں نہیں ہے۔",
+      "note": "New text, not in the design"
     }
   }
 }

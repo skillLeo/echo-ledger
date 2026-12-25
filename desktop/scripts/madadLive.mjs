@@ -1,8 +1,9 @@
 // Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
 // engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
-//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
+//     --looks=before,proof: only these of "side", or --looks=check8 of "strip" · --sizes=1280x640: only these of "strip"
 //     --minutes=11: how long "long" watches the memory (a call of three hours, played faster; not in a run without --only)
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
@@ -21,7 +22,9 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
-const only = arg("only", "pictures,strip,ends,late,killed,broken,fast,quiet,next");
+const only = arg("only", "pictures,strip,side,ends,late,killed,broken,fast,quiet,next");
+const looks = arg("looks", "");
+const sizes = arg("sizes", "");
 const minutes = Number(arg("minutes", "11")[0]);
 await mkdir(out, { recursive: true });
 
@@ -116,8 +119,10 @@ async function strip(browser, engine) {
     const answered = messages.map(({ text }) => JSON.parse(text)).find(({ type, data }) => type === "say.text" && data.purpose === "answer");
     const moments = [["empty", 200_000], ...cards, ["answer", answered.at_ms + 400 - begin], ["everyline", 200_000]];
     for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 768, "dark"], [1280, 640, "dark"]]) {
+      if (sizes.length > 0 && !sizes.includes(`${width}x${height}`)) continue;
       if ((theme === "light" && name !== "en") || (height === 640 && name === "ar")) continue;
       for (const [moment, at] of moments) {
+        if (looks.length > 0 && !looks.includes(moment)) continue;
         const all = moment !== "everyline" ? messages : messages.map((one) => ({ ...one, text: one.text.replace('"level":"needed"', '"level":"every_line"') }));
         const core = await pretendCore(all, { at });
         const view = await open(browser, core.address, { width, height, theme, lang, platform });
@@ -191,6 +196,81 @@ async function strip(browser, engine) {
     } finally {
       await view.page.close();
       await core.end();
+    }
+  }
+}
+
+/** What axe and the eye would find: a word that is cut, a place that is too wide, a fault of access. */
+async function faults(view) {
+  await view.page.addScriptTag({ path: join(desktop, "node_modules/axe-core/axe.min.js") });
+  return view.page.evaluate(async () => {
+    const seen = (el) => el.checkVisibility() && el.clientWidth > 1;
+    const cut = [...document.querySelectorAll(".mdf-panel-body, .mdf-panel-body *, .mdp *, .mdf-strip-head")].filter((el) => seen(el) && getComputedStyle(el).overflowX !== "visible" && el.scrollWidth > el.clientWidth + 1).map((el) => `cut: ${el.className} ${el.scrollWidth} in ${el.clientWidth}`);
+    const wide = document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth;
+    const { violations } = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] });
+    return [...cut, ...(wide > 0 ? [`${wide} px too wide`] : []), ...violations.map((v) => `axe ${v.id}: ${v.nodes[0].target}`), ...window.madadLive.asked.map((cmd) => `nobody answers ${cmd}`)];
+  });
+}
+
+/** The page before a call and the side panel, with what a call of the story says at that moment. */
+async function side(browser, engine) {
+  const platform = engine === "webkit" ? "macos" : "windows";
+  const tab = (page, n) => page.locator(".mdf-tab").nth(n).click();
+  const parts = [
+    // Nobody ever answers: there is no call.
+    ["nocall", null, async () => {}],
+    ["reading", 500, async () => {}],
+    ["before", 2_500, async (page) => { await page.locator(".mdp-goal input").fill("A signed offer today"); await page.locator(".mdp-goal input").blur(); }],
+    ["file", 330_000, (page) => tab(page, 0)],
+    ["looking", 441_800, async (page) => { await tab(page, 2); await page.locator(".mdx-ask input").fill("Is VAT in the price?"); await page.keyboard.press("Enter"); }],
+    ["answered", 441_800, async (page) => {
+      await tab(page, 2);
+      await page.locator(".mds-ask-row input").first().fill("Is VAT in the price?");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.madadLive.told.length > 0);
+      await page.evaluate((answer) => window.madadLive.give("say.text", { ...answer, id: "say-mine", command_id: window.madadLive.told.at(-1).command_id }), JSON.parse(await readFile(join(desktop, "../docs/madad-samples/say.text-answer-to-our-user.json"), "utf8")).data);
+      await page.waitForFunction(() => document.querySelectorAll(".mdx-question").length === 2 && !document.querySelector(".mdx-looking"));
+    }],
+    ["proof", 259_000, async (page) => {
+      // In a low window the card is one row, and its buttons come with a press on it.
+      if (await page.locator(".mds-row > button").count()) await page.locator(".mds-row > button").first().click();
+      await page.locator(".mdf-strip-cards").getByRole("button", { name: { en: "Hear it", ur: "سنیں" }[page.lang] }).first().click();
+      await page.waitForSelector(".mdf-proof");
+    }],
+  ];
+  for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
+    const messages = await story(name);
+    for (const [part, at, act] of parts.filter(([part]) => looks.length === 0 || looks.includes(part))) {
+      // The last one is a window of 1024 x 700 with its text at 200%.
+      for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [430, 860, "dark"], [512, 350, "dark"]]) {
+        if (theme === "light" && name === "ar") continue;
+        if (height === 350 && !["nocall", "before", "proof"].includes(part)) continue;
+        // In the narrow window the panel opens over the page: its own pictures are the frame's.
+        if (width === 430 && !["nocall", "before"].includes(part)) continue;
+        // Before the first word: what comes after this moment is not said yet.
+        const said = at !== null && at < 4_000 ? messages.filter((one) => one.at <= messages[0].at + at) : messages;
+        const core = at === null ? null : await pretendCore(said, { at });
+        const view = await open(browser, core?.address ?? "silent", { width, height, theme, lang, platform, more: width === 430 ? "&side=1" : "" });
+        view.page.lang = lang;
+        const picture = `side-${name}-${part}-${width}-${theme}-${engine}.png`;
+        try {
+          await view.page.waitForSelector(part === "nocall" || part === "before" || part === "reading" ? ".mdp" : ".mdw-line", { timeout: 15000 });
+          await view.page.evaluate(() => document.fonts.ready);
+          await view.page.waitForTimeout(400);
+          await act(view.page);
+          await view.page.waitForTimeout(400);
+          await view.page.screenshot({ path: join(out, picture) });
+          const wrong = [...view.errors, ...(await faults(view))];
+          if (part === "before" && (await view.page.evaluate(() => window.madadLive.goal())) !== "A signed offer today") wrong.push("the goal did not reach the core");
+          found(engine, `picture ${picture}`, wrong.length === 0, wrong.join(" | "));
+        } catch (e) {
+          await view.page.screenshot({ path: join(out, picture) }).catch(() => undefined);
+          found(engine, `picture ${picture}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+        } finally {
+          await view.page.close();
+          await core?.end();
+        }
+      }
     }
   }
 }
@@ -399,7 +479,7 @@ async function next(browser, engine) {
   }
 }
 
-const parts = { pictures, strip, ends, late, killed, broken, fast, long, quiet, next };
+const parts = { pictures, strip, side, ends, late, killed, broken, fast, long, quiet, next };
 try {
   await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
     const browser = await (engine === "webkit" ? webkit : chromium).launch();
