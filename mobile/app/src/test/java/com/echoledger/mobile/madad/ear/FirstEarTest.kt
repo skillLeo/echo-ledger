@@ -187,6 +187,20 @@ class FirstEarTest {
     }
 
     @Test
+    fun `the streams of a paused recording change five seconds before their ticket ends`() {
+        val ear = ear()
+        ear.start()
+        streams.forEach { it.begins() }
+        ear.speak(1_000)
+        thread.pass(880_000)
+        streams.drop(2).forEach { it.begins() }
+        thread.pass(13_900)
+        assertFalse("there is still time", streams[0].stopped || streams[1].stopped)
+        thread.pass(100)
+        assertTrue("no sound comes that could move them", streams[0].stopped && streams[1].stopped)
+    }
+
+    @Test
     fun `a paused recording moves to the next streams too, and next streams that do not start change nothing`() {
         val ear = ear()
         ear.start()
@@ -242,7 +256,8 @@ class FirstEarTest {
         assertEquals(listOf("heard ME 1 from 5200: m", "heard THEM 1 from 4900: t"), rules.steps().takeLast(2))
         assertEquals("a new start for the rules too", 2, rules.steps().count { it == "start" })
         ear.speak(1_000)
-        val expected = (0 until 50).plus(52 until (thread.nowMs - START).toInt() / 100).flatMap { piece(it * 100L, true).toList() }.toByteArray()
+        val pieces = (0 until 50) + (52 until (thread.nowMs - START).toInt() / 100)
+        val expected = pieces.flatMap { piece(it * 100L, true).toList() }.toByteArray()
         assertArrayEquals("each piece once", expected, got(EarSide.THEM))
         newMe.begins()
         newThem.begins()

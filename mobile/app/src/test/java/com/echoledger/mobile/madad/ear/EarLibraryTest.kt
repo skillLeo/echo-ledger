@@ -55,8 +55,12 @@ class EarLibraryTest {
             )
 
             "opened" -> {
-                val protocols = mapOf("soniox" to "soniox_rt_header", "assemblyai" to "assemblyai_v3", "elevenlabs" to "elevenlabs_realtime")
-                opened(at, side, step.number("run"), protocols.getValue(step.text("engine")))
+                val protocol = when (step.text("engine")) {
+                    "soniox" -> "soniox_rt_header"
+                    "assemblyai" -> "assemblyai_v3"
+                    else -> "elevenlabs_realtime"
+                }
+                opened(at, side, step.number("run"), protocol)
             }
 
             "level" -> level(at, side, step.getValue("rms").jsonPrimitive.float)

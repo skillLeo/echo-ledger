@@ -88,7 +88,9 @@ internal class FirstEar(
         var moveByMs = Long.MAX_VALUE
         val started: Boolean get() = streams.values.all { it.started }
         val over: Boolean get() = streams.values.all { it.over }
-        val report = usage.opened(token, streams.size) { streams.values.filter { it.stream.opened() }.maxOfOrNull { it.stream.streamedMs() } ?: 0 }
+        val report = usage.opened(token, streams.size) {
+            streams.values.filter { it.stream.opened() }.maxOfOrNull { it.stream.streamedMs() } ?: 0
+        }
     }
 
     /** Sound that no stream took yet, and where in the recording it begins. */
@@ -333,7 +335,8 @@ internal class FirstEar(
         val hearing = hears[one.side] === one
         when {
             // At its ticket's end, and the next one is ready.
-            hearing && new != null && new.started && one.run !== new && new.streams[one.side] != null -> move(new.streams.getValue(one.side))
+            hearing && new != null && new.started && one.run !== new && new.streams[one.side] != null ->
+                move(new.streams.getValue(one.side))
 
             hearing && on -> return broke(one, how)
 

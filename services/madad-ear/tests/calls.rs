@@ -107,10 +107,14 @@ impl Call {
 
     fn give(&mut self, ms: u64, told: Vec<Input>) {
         for input in told {
-            if let Input::Words(line) = &input
-                && !self.numbers.contains(&line.ear_line)
-            {
-                self.numbers.push(line.ear_line);
+            let number = match &input {
+                Input::Words(line) => Some(line.ear_line),
+                // A sentence that came whole was never unfinished.
+                Input::End(line) => Some(line.ear_line),
+                _ => None,
+            };
+            if let Some(number) = number.filter(|number| !self.numbers.contains(number)) {
+                self.numbers.push(number);
             }
             self.wait(ms);
             let outs = self.record.take(at(ms), input);
@@ -296,5 +300,6 @@ fn an_ear_in_place_of_one_that_was_lost_never_uses_a_number_again() {
     let them = call.open(Channel::System, 0, 0);
     call.give(5_100, vec![Input::Break(Break { side: Side::Them })]);
     call.hear(them, 6_000, &spoken("meet on Sunday?", 5_000), "Itwar ko milen?", true);
+    assert_eq!(call.numbers, [1, 2, 3]);
     assert_eq!(call.end(20_000), lines([("them", OFFER, OURS), ("them", "Shall we", ""), ("them", "meet on Sunday?", "Itwar ko milen?")]));
 }
