@@ -193,6 +193,9 @@ class MouthToScreenTest {
 
         @Volatile var socket: WebSocket? = null
 
+        /** How it ended; null: it has not. */
+        @Volatile var end: String? = null
+
         override fun onOpen(webSocket: WebSocket, response: Response) {
             socket = webSocket
             webSocket.send(reply(emptyList(), emptyList()))
@@ -264,8 +267,15 @@ class MouthToScreenTest {
         }.toString()
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            end = "closed with $code"
             webSocket.close(code, null)
         }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            end = "$t"
+        }
+
+        override fun toString() = "${name(side)}: ${end ?: if (socket == null) "not open" else "open"}"
     }
 
     private val host = object : AppHost {
@@ -367,7 +377,7 @@ class MouthToScreenTest {
     private fun goesOn(what: String, forMs: Long = 60_000, until: () -> Boolean) {
         val end = System.nanoTime() + forMs * 1_000_000
         while (!until()) {
-            if (System.nanoTime() > end) throw AssertionError("it takes longer than $forMs ms: $what, ${faults.distinct()}")
+            if (System.nanoTime() > end) throw AssertionError("it takes longer than $forMs ms: $what, ${faults.distinct()}, $streams\n${missing()}")
             shadowOf(Looper.getMainLooper()).idle()
             LockSupport.parkNanos(200_000)
         }
@@ -440,6 +450,12 @@ class MouthToScreenTest {
 
     private fun drawnAll() = words.all { it.drawn != 0L }
 
+    /** The words that are not on the screen, how far each came, and what stands there. All of them are invented here. */
+    private fun missing() = words.filter { it.drawn == 0L }.take(8).joinToString("\n", postfix = "\n" + newest(feed.now.value)) {
+        val steps = listOf("taken" to it.taken, "sent" to it.sent, "answered" to it.answered, "recorded" to it.recorded, "shown" to it.shown)
+        "${name(it.side)} ${it.text} at ${it.endPiece} of $piece: ${steps.lastOrNull { (_, at) -> at != 0L }?.first ?: "not said"}"
+    }
+
     @Test
     fun `our part of the way from the mouth to the screen is a tenth of a second at most, for 95 of 100 words`() {
         call = CheckedCall(host.now().run { Recorded(paused, "off", app, reads, speaks, with) }, Parts(), host::recordedMs, true, NoNews())
@@ -462,7 +478,7 @@ class MouthToScreenTest {
 
         talks = true
         call.captions(true)
-        goesOn("the streams") { streams.count { it.socket != null } == 2 }
+        goesOn("the streams") { EarSide.entries.all { side -> streams.any { it.side == side && it.socket != null && it.end == null } } }
         val rows = TALKS.mapIndexed { n, talk ->
             val first = words.size
             val until = plan(talk, piece + 25, SECONDS)
