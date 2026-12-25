@@ -40,10 +40,41 @@ it('shows each language alone: engines, right, wrong, tries, seconds and money',
 
     expect(numbersOf($html, 'ur'))->toContain('MAI-Transcribe-2.5 Second ear 297 3 20 99.0% of 300: 97.1 to 99.8% not proven yet 310 50% 90% 97% 10 7 too late 3 key refused 95% of 200 1.5 h $0.5400')
         ->toContain('Wrong without a mark 1 of 350 95% sure: at most 1.35%, not proven yet Shown clear 310')->toContain('6 red, 2 asked')->toContain('Red lines gone in 6 s 90% 9 of 10')->toContain('Speech 30 min')
-        ->and(numbersOf($html, 'ar-AE'))->toContain('299 0 0 100.0% of 299: 98.8 to 100.0% 310')->not->toContain('Wrong without a mark')
+        ->and(numbersOf($html, 'ar-AE'))->toContain('299 0 0 100.0% of 299: 98.8 to 100.0% 310')->toContain('Wrong without a mark Not known yet: no clear fact was checked later')
         // The live ear first; nobody could tell, so there is no percentage.
         ->toMatch('/Soniox v6, live Live words 0 0 4 — 0 .*MAI-Transcribe-2.5/')
         ->and(substr_count($html, 'data-language='))->toBe(2);
+});
+
+it('shows a dash, not 0, for a job that is asked about no facts', function (): void {
+    CallNumbers::count([['language' => 'hi', 'engine' => 'claude-sonnet-5-6', 'job' => 'answers', 'tries' => 4, 'within_1200' => 1, 'within_2500' => 2, 'within_6000' => 4, 'cost_micro_usd' => 20_000]], [], now());
+    $html = Livewire::actingAs($this->admin)->test(CallNumbersPage::class)->assertOk()->html();
+
+    expect(numbersOf($html, 'hi'))->toContain('Claude Sonnet 5.6 What to say — — — — 4 25% 50% 100% 0 — 0 s $0.0200');
+});
+
+it('says on top how often a fact was wrong without a mark, a line for each language, the worst first', function (): void {
+    $overview = function (): string {
+        $html = Livewire::actingAs($this->admin)->test(CallNumbersPage::class)->html();
+        expect(preg_match('/data-overview.*?<ul.*?<\/ul>/s', $html, $m))->toBe(1)->and(strpos($html, 'data-overview'))->toBeLessThan((int) strpos($html, 'data-language='));
+        preg_match_all('/href="#(calls-[^"]+)"/', $m[0], $to);
+        foreach ($to[1] as $id) {
+            expect($html)->toContain('id="'.$id.'"');
+        }
+
+        return trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) preg_replace('/^.*?<ul/s', '<ul', $m[0])))));
+    };
+    expect($overview())->toBe('Urdu 1 of 350 95% sure: at most 1.35%, not proven yet Arabic, Emirates Not known yet: no clear fact was checked later');
+
+    $seen = fn (string $language, int $checked, int $wrong): array => ['language' => $language, 'clear' => $checked, 'clear_checked' => $checked, 'clear_wrong' => $wrong];
+    CallNumbers::count([], [$seen('en', 1000, 0), $seen('ar-SA', 200, 4), $seen('ar-QA', 50, 0)], now());
+    // 4 of 200 is the worst; of those without a mistake the one that says less comes first.
+    expect($overview())->toMatch('/^Arabic, Saudi Arabia 4 of 200 .* Urdu 1 of 350 .* Arabic, Qatar 0 of 50 .* English 0 of 1,000 95% sure: at most 0\.30%, proven Arabic, Emirates Not known yet/');
+});
+
+it('needs no such list for one language alone', function (): void {
+    $page = Livewire::actingAs($this->admin)->test(CallNumbersPage::class);
+    expect($page->set('filters.week', '2027-03-01')->html())->toContain('data-language="en"')->not->toContain('data-overview');
 });
 
 it('has no line for all languages together', function (): void {
