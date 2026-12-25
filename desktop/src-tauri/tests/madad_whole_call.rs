@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 
 use desktop_lib::assist::client::RelayGrant;
 use desktop_lib::audio::recorder::{CheckSink, Recorder, RecordingOutput};
+use desktop_lib::audio::sleep::Reading;
 use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
-use desktop_lib::audio::{RecorderLink, recorder_loop};
+use desktop_lib::audio::{RecorderLink, quiet_marker, recorder_loop};
 use desktop_lib::hearing::app::ticket;
 use desktop_lib::hearing::sender::NoTicket;
 use desktop_lib::madad::call::{Calls, Here, Person as Picked};
@@ -132,7 +133,7 @@ async fn a_whole_call() {
     // ---- the record of the call, and its way to the relay
     let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), looked: Mutex::new(None), captions: Mutex::new(HowCaptionsAre::On), over: OnceLock::new() });
     let link = RecorderLink::default();
-    let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), folder: plan.recording.clone(), link: link.clone(), linked: Notify::new() });
+    let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), folder: plan.recording.clone(), link: link.clone(), line: Mutex::default(), linked: Notify::new() });
     let calls = Calls::new(here.clone(), tokio::runtime::Handle::current());
     let looks = app.clone();
     let desk = Desk::new(calls.links(), Box::new(move || Some(looks.recorded())), || chrono::Local::now().to_rfc3339());
@@ -189,7 +190,7 @@ async fn a_whole_call() {
     door.put(Order::Recorded(app.recorded(), app.time()));
     tokio::spawn({
         // STAND-IN: nobody in the app tells the names of a call yet.
-        let (names, calls) = (plan.names.clone(), calls.clone());
+        let (names, calls, here) = (plan.names.clone(), calls.clone(), here.clone());
         async move {
             here.linked.notified().await;
             calls.names(names);
@@ -198,6 +199,7 @@ async fn a_whole_call() {
     let (playing, muting, mutes) = (app.clone(), calls.clone(), plan.clone());
     let (recorded, recording_differs) = tokio::task::spawn_blocking(move || {
         let (device, packets) = blocking::channel();
+        *here.line.lock().unwrap() = Some(device.clone());
         let recorder = Recorder::create(&dir, false).unwrap();
         let writing = std::thread::spawn(move || recorder_loop(recorder, packets, &recorder_link).unwrap());
         sound.play(&device, |at_ms| {
@@ -208,6 +210,7 @@ async fn a_whole_call() {
                 }
             }
         });
+        here.line.lock().unwrap().take();
         drop(device);
         let recorded = writing.join().unwrap();
         let differs = differ(&recorded, &sound.with_all_off(&dir.with_file_name("recording-all-off")));
@@ -260,8 +263,7 @@ impl Plan {
 /// Sound at its full loudness: the app makes n of n / 32,767 again.
 fn samples(file: &PathBuf) -> Vec<f32> {
     let bytes = std::fs::read(file).unwrap();
-    let whole = |sample: &[u8]| i16::from_le_bytes([sample[0], sample[1]]);
-    bytes.chunks_exact(2).map(whole).map(|n| if n < 0 { f32::from(n) / 32_768.0 } else { f32::from(n) / 32_767.0 }).collect()
+    bytes.as_chunks::<2>().0.iter().map(|sample| i16::from_le_bytes(*sample)).map(|n| if n < 0 { f32::from(n) / 32_768.0 } else { f32::from(n) / 32_767.0 }).collect()
 }
 
 struct Tapes {
@@ -542,28 +544,27 @@ impl TheApp {
 
     /// STAND-IN for a computer that sleeps: the whole program was stopped. A Mac's `Instant` stands still in a sleep; here it
     /// goes on, so the first one to look at it afterwards, whoever that is, takes the sleep out. The tape looks at each packet.
-    /// How long the call lasts, with the sleep; and the clock without it.
-    fn clock(&self) -> (Duration, Instant) {
+    /// How long the call lasts: awake, and asleep.
+    fn clock(&self) -> Reading {
         let mut looked = self.looked.lock().unwrap();
         let now = Instant::now();
-        let Some(began) = self.began.get() else { return (Duration::ZERO, now) };
+        let Some(began) = self.began.get() else { return Reading::default() };
         let (last, mut slept) = looked.unwrap_or((now, Duration::ZERO));
         let gap = now - last;
         if gap > ASLEEP && self.over.get().is_none() {
             slept += gap;
         }
         *looked = Some((now, slept));
-        (now - *began, now - slept)
+        let ns = |long: Duration| long.as_nanos() as u64;
+        Reading { awake_ns: ns((now - *began).saturating_sub(slept)), asleep_ns: ns(slept) }
     }
 
     fn elapsed_ms(&self) -> u64 {
-        let (_, at) = self.clock();
-        self.began.get().map_or(0, |began| at.saturating_duration_since(*began).as_millis() as u64)
+        self.clock().awake_ns / 1_000_000
     }
 
     fn time(&self) -> Time {
-        let (steady, at) = self.clock();
-        Time { steady_ms: steady.as_millis() as u64, at }
+        Time::of(self.clock())
     }
 
     fn recorded(&self) -> Option<Recorded> {
@@ -588,6 +589,8 @@ struct TheCall {
     relay: String,
     folder: PathBuf,
     link: RecorderLink,
+    /// The line of the sound while it is recorded: a voice that is switched off is said in it.
+    line: Mutex<Option<blocking::Sender<AudioChunk>>>,
     /// The call has its link.
     linked: Notify,
 }
@@ -613,6 +616,12 @@ impl Here for TheCall {
     fn listen(&self, _recording: &str, side: Channel, sink: Option<CheckSink>) {
         self.link.checks.lock().unwrap()[side.index()] = sink;
         self.link.live_version.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn quiet(&self, _recording: &str, side: Channel, quiet: bool) {
+        if let Some(line) = &*self.line.lock().unwrap() {
+            line.send(quiet_marker(side, quiet)).unwrap();
+        }
     }
 
     fn folder(&self, _recording: &str) -> Option<PathBuf> {

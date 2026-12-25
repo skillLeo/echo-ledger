@@ -104,13 +104,94 @@ class ReadOnlyRunnerTest {
         )
     }
 
-    @Test
-    fun `a step that fails does not stop the events after it`() {
+    /** The event throws the fault of its first step that failed, after [what] was tried. */
+    private fun fails(which: String, vararg what: Any, event: ReadOnly.() -> ReadOnly.Next) {
+        told.clear()
+        assertEquals(which, runCatching { runner.does(event) }.exceptionOrNull()?.message)
+        assertEquals(what.toList(), told)
+    }
+
+    private fun reads() {
         started()
-        answers = { error("the phone could not") }
-        assertTrue(runCatching { runner.does { choose(Running()) } }.isFailure)
+        listOf<ReadOnly.() -> ReadOnly.Next>(
+            { choose(Running()) },
+            { yes(run) },
+            { callOpened(run, "c1", keepsNothing = true) },
+            { captionsOpen(run) },
+            { soundOpen(run) }
+        ).forEach(runner::does)
+        assertEquals(State.READING, runner.rules.state)
+    }
+
+    @Test
+    fun `an end closes all it can, also after a step that throws`() {
+        reads()
+        answers = { error("no ${it::class.simpleName}") }
+        val end = arrayOf(Step.CloseSound(1), Step.CloseCaptions(1), Step.ForgetWords, Step.EndCall("c1"), State.OFF)
+        fails("no CloseSound", *end) { end() }
         answers = {}
-        says(Step.OpenCall(1), State.OPENING_CALL) { yes(1) }
+        says(Step.AskForYes(2), State.WAITING_FOR_YES) { choose(Running()) }
+    }
+
+    @Test
+    fun `a start that throws is over, and what was open of it closes`() {
+        val closes = arrayOf(Step.CloseCaptions(1), Step.ForgetWords, Step.EndCall("c1"))
+        val note = Step.NoteCall("c1")
+        val (ask, call) = Step.AskForYes(1) to Step.OpenCall(1)
+        val (captions, sound) = Step.OpenCaptions(1, "c1") to Step.OpenSound(1)
+        fun throws(step: Step, answersFirst: () -> Unit = {}) {
+            answers = {
+                if (it == step) {
+                    answersFirst()
+                    error("$it")
+                }
+            }
+        }
+        started()
+        throws(ask)
+        fails("$ask", "quiet true", ask, State.WAITING_FOR_YES, Step.Say(Why.REFUSED), State.OFF) { choose(Running()) }
+        says { yes(1) }
+
+        started()
+        answers = {}
+        runner.does { choose(Running()) }
+        throws(call)
+        fails("$call", call, State.OPENING_CALL, Step.Say(Why.REFUSED), State.OFF) { yes(1) }
+
+        for (step in listOf(note, captions)) {
+            val why = if (step == note) Why.REFUSED else Why.NO_CAPTIONS
+            started()
+            answers = {}
+            runner.does { choose(Running()) }
+            runner.does { yes(1) }
+            throws(step)
+            fails("$step", note, captions, State.OPENING_CAPTIONS, *closes, Step.Say(why), State.OFF) {
+                callOpened(1, "c1", keepsNothing = true)
+            }
+        }
+
+        // It says that it is open and throws then: the start is over first, and the late sound closes.
+        started()
+        answers = {}
+        runner.does { choose(Running()) }
+        runner.does { yes(1) }
+        runner.does { callOpened(1, "c1", keepsNothing = true) }
+        throws(sound) { runner.does { soundOpen(1) } }
+        val late = Step.CloseSound(1)
+        fails("$sound", sound, State.OPENING_SOUND, late, *closes, Step.Say(Why.NO_SOUND), State.OFF, late) { captionsOpen(1) }
+    }
+
+    @Test
+    fun `a step of an older start that throws leaves the new one alone`() {
+        started()
+        runner.does { choose(Running()) }
+        runner.does { yes(1) }
+        runner.does { end() }
+        runner.does { choose(Running()) }
+        val note = Step.NoteCall("late")
+        answers = { if (it == note) error("no room") }
+        fails("no room", note, Step.EndCall("late")) { callOpened(1, "late", keepsNothing = true) }
+        assertEquals(State.WAITING_FOR_YES, runner.rules.state)
     }
 
     @Test
