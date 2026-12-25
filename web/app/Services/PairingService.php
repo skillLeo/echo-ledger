@@ -121,7 +121,7 @@ final class PairingService
             $pairing = DevicePairingCode::query()->where('code_hash', $hash)->lockForUpdate()->first();
             // Since v1.5 an account in its deletion grace signs nothing in, nor someone no longer in the code's workspace
             // (their codes are dropped then; this covers a race).
-            $owner = $pairing === null ? null : User::query()->find($pairing->user_id);
+            $owner = $pairing === null ? null : self::onePersonAtATime($pairing->user_id);
             if ($pairing === null || $pairing->used_at !== null || $pairing->expires_at->isPast() || ! $owner instanceof User || $owner->isBeingDeleted() || $owner->isSuspended()
                 || app(Workspaces::class)->roleOf($owner, $pairing->workspace_id) === null) {
                 throw ValidationException::withMessages(['pairing_code' => 'This code is invalid, expired, or already used.']);
@@ -134,6 +134,12 @@ final class PairingService
 
             return [$device, $token];
         });
+    }
+
+    /** The person, their row locked until the transaction ends: two devices signing in at once cannot both take the plan's last place. */
+    private static function onePersonAtATime(int $userId): ?User
+    {
+        return User::query()->whereKey($userId)->lockForUpdate()->first();
     }
 
     /**
@@ -154,7 +160,7 @@ final class PairingService
             throw ValidationException::withMessages(['pairing_code' => "This code signs in {$device->readableName()} again; use it on that device."]);
         }
         if ($device->status() !== Device::ACTIVE) {
-            app(PlanLimits::class)->assertDevices($device->workspace_id, $device->user_id);
+            app(PlanLimits::class)->assertDevices($device->workspace_id, $device->user_id, lock: true);
         }
         $installId = $attributes['install_id'] ?? null;
         $device->tokens()->delete();
@@ -182,6 +188,7 @@ final class PairingService
      */
     public function createDevice(int $workspaceId, int $userId, array $attributes, ?string $ip, ?string $country = null, ?string $signedInWith = null): array
     {
+        self::onePersonAtATime($userId);
         // Since v1.6 (P3): the same install of the same person signs in again on its own row ("Signed in again").
         $installId = $attributes['install_id'] ?? null;
         $again = is_string($installId) && $installId !== ''
@@ -189,7 +196,7 @@ final class PairingService
             : null;
         if ($again instanceof Device) {
             if ($again->workspace_id !== $workspaceId || $again->status() !== Device::ACTIVE) {
-                app(PlanLimits::class)->assertDevices($workspaceId, $userId);
+                app(PlanLimits::class)->assertDevices($workspaceId, $userId, lock: true);
             }
             $again->tokens()->delete();
             $again->forceFill([
@@ -211,7 +218,7 @@ final class PairingService
             return [$again, $this->issueToken($again)];
         }
 
-        app(PlanLimits::class)->assertDevices($workspaceId, $userId);
+        app(PlanLimits::class)->assertDevices($workspaceId, $userId, lock: true);
 
         $device = new Device([
             'workspace_id' => $workspaceId,

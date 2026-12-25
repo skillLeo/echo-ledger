@@ -59,11 +59,14 @@ final class TranscriptStore
 
         $gone = DB::transaction(function () use ($transcript, $result, $detected, $segments, $text, $flagged): bool {
             // Since 2.1 (RTX-01): a run that was stopped (DELETE /improve) while its engine finished is gone: nothing of
-            // it is stored, and the recording keeps the transcript it had.
-            if (! Transcript::query()->whereKey($transcript->id)->lockForUpdate()->exists()) {
+            // it is stored, and the recording keeps the transcript it had. One somebody else went on with since it was read
+            // (the engine's message and the hourly check at once) is stored and billed once. Words are never lost: those
+            // that arrive after the run was only marked failed are saved.
+            $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
+            if ($now === null || ($transcript->kind !== TranscriptKind::Live && $transcript->wentOn($now))) {
                 return true;
             }
-            $meta = array_merge($transcript->meta ?? [], $result->meta, array_filter(['detected_language' => $result->language]));
+            $meta = array_merge(($transcript->isDirty('meta') ? $transcript->meta : $now->meta) ?? [], $result->meta, array_filter(['detected_language' => $result->language]));
             if ($flagged > 0) {
                 $meta['wrong_script_segments'] = $flagged;
             }
@@ -338,23 +341,33 @@ final class TranscriptStore
         if ($transient !== null && app(EngineWait::class)->hold($transcript, $transient, EngineWait::retryAfter($response))) {
             return;
         }
-        DB::transaction(function () use ($transcript, $error, $code, $final, $transient): void {
+        $failed = DB::transaction(function () use ($transcript, $error, $code, $final, $transient): bool {
+            $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
+            if ($now === null || ($transcript->kind !== TranscriptKind::Live && $transcript->wentOn($now))) {
+                return false; // Finished, or running again: a late error does not take its words away.
+            }
             $attributes = [
                 'status' => TranscriptStatus::Failed,
                 'error' => mb_substr($error, 0, 2000),
                 'error_code' => $code?->value,
             ];
-            $stored = is_array($transcript->meta['route'] ?? null) ? $transcript->meta['route'] : null;
+            $meta = ($transcript->isDirty('meta') ? $transcript->meta : $now->meta) ?? [];
+            $stored = is_array($meta['route'] ?? null) ? $meta['route'] : null;
             if ($final && ($stored !== null || $transient !== null)) {
                 // Not waiting any more. EngineFallbackJob reads whether the engine stayed unavailable or refused it.
                 $route = EngineWait::cleared($stored ?? [], keepSince: true);
-                $attributes['meta'] = [...($transcript->meta ?? []), 'route' => $transient !== null ? [...$route, 'transient' => $transient] : $route];
+                $attributes['meta'] = [...$meta, 'route' => $transient !== null ? [...$route, 'transient' => $transient] : $route];
             }
             $transcript->update($attributes);
             if ($final) {
                 $transcript->captureSession->update(['status' => SessionStatus::Failed]);
             }
+
+            return true;
         });
+        if (! $failed) {
+            return;
+        }
         // Since v1.3 a provider failure hands the final transcript to the next engine of the routing table. Queued, so
         // whatever the caller still does with the failed engine's job (erasing its copy) happens first.
         if ($code?->retryable() === true && $transcript->kind === TranscriptKind::Final) {

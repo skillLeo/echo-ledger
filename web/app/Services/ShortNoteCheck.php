@@ -244,8 +244,7 @@ final class ShortNoteCheck
             } catch (Throwable $e) {
                 Log::info('Short-note check: no second version', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
             }
-            $fresh = Transcript::query()->find($transcript->id);
-            $fresh?->forceFill(['meta' => [...($fresh->meta ?? []), 'short_check' => $summary]])->save();
+            Transcript::query()->find($transcript->id)?->changeMeta(fn (array $meta): array => [...$meta, 'short_check' => $summary]);
         }
 
         return $summary;

@@ -203,7 +203,7 @@ describe('a live report', function () {
         $theirs = Fx::client(Fx::user(), 'Someone else');
         $theirs->forceFill(['workspace_id' => $device->workspace_id])->save();
         AssistSession::query()->withoutGlobalScopes()->find($id)->prep->forceFill(['client_id' => $theirs->id])->save();
-        (new MakeAssistReportJob($id))->handle();
+        MakeAssistReportJob::stale(AssistSession::query()->withoutGlobalScopes()->findOrFail($id)); // asked for again
 
         expect(ClientMemoryItem::query()->withoutGlobalScopes()->count())->toBe(0);
     });
@@ -699,7 +699,7 @@ describe('after the call (V23-30)', function () {
             ->toBe(['message' => 'Thanks for the call today, it went well.', 'shown' => [], 'agreed' => [], 'next_date' => '', 'needed' => []]);
 
         $ai->data = [...$base, 'follow_up' => ['message' => 'We agreed on 99 pages for Imran.', 'shown' => [], 'agreed' => [], 'next_date' => '', 'needed' => []]];
-        (new MakeAssistReportJob($id))->handle();
+        MakeAssistReportJob::stale(AssistSession::query()->withoutGlobalScopes()->findOrFail($id)); // asked for again
         expect($api->getJson("/api/assist/sessions/{$id}/report")->json('follow_up'))->toBeNull();
     });
 

@@ -3,6 +3,15 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+/*
+ * A lock reads the newest row, as on MySQL and older MariaDB. Since 11.6.2 MariaDB's `innodb_snapshot_isolation` is on
+ * by default: a transaction that has read anything gets error 1020 "Record has changed since last read" when it then
+ * locks, changes or deletes a row, or adds one, that somebody else saved in the meantime. This switches it off for our
+ * own connections, on every connect and reconnect. Only a MariaDB of 11.6.2 or newer reads the part in the comment; every
+ * other server only sets a variable nobody uses. What a transaction writes back it must therefore read under the lock.
+ */
+$locksReadTheNewestRow = 'SET @echoledger = 1 /*M!110602 , SESSION innodb_snapshot_isolation = OFF */';
+
 return [
 
     /*
@@ -61,6 +70,7 @@ return [
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_INIT_COMMAND : PDO::MYSQL_ATTR_INIT_COMMAND) => $locksReadTheNewestRow,
             ]) : [],
         ],
 
@@ -81,6 +91,7 @@ return [
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_INIT_COMMAND : PDO::MYSQL_ATTR_INIT_COMMAND) => $locksReadTheNewestRow,
             ]) : [],
         ],
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
+use App\Exceptions\ApiError;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\Notice as Notification;
 use App\Models\User;
@@ -54,7 +55,13 @@ class AccountBeingDeleted extends Page
                 Actions::make([
                     Action::make('keepAccount')->label(__('Keep my account'))->icon(Heroicon::OutlinedCheckCircle)
                         ->action(function (): void {
-                            app(AccountDeletion::class)->cancel($this->account());
+                            try {
+                                app(AccountDeletion::class)->cancel($this->account());
+                            } catch (ApiError $e) {
+                                Notification::make()->title($e->said())->danger()->send();
+
+                                return;
+                            }
                             Notification::make()->title(__('Your account stays'))->success()->send();
                             $this->redirect(Dashboard::getUrl());
                         }),

@@ -180,19 +180,43 @@ final class Workspaces
 
     public function setRole(Workspace $workspace, User $user, WorkspaceRole $role): void
     {
-        $current = $workspace->roleOf($user);
-        if ($current === null) {
-            throw new InvalidArgumentException('Not a member of this workspace.');
-        }
-        if ($current === WorkspaceRole::Owner && $role !== WorkspaceRole::Owner && $this->ownerCount($workspace) <= 1) {
-            throw new InvalidArgumentException('A workspace needs at least one owner.');
-        }
-        $workspace->members()->updateExistingPivot($user->getKey(), ['role' => $role->value]);
+        DB::transaction(function () use ($workspace, $user, $role): void {
+            $roles = $this->rolesNow($workspace);
+            $current = $roles[(int) $user->getKey()] ?? null;
+            if ($current === null) {
+                throw new InvalidArgumentException('Not a member of this workspace.');
+            }
+            if ($current === WorkspaceRole::Owner && $role !== WorkspaceRole::Owner && self::owners($roles) <= 1) {
+                throw new InvalidArgumentException('A workspace needs at least one owner.');
+            }
+            $workspace->members()->updateExistingPivot($user->getKey(), ['role' => $role->value]);
+            // Since v1.8 P6.3: a role that no longer invites takes back what they invited with and nobody used yet.
+            if (! $role->manages()) {
+                $this->revokeInvites($workspace, $user);
+            }
+        });
         $this->roles = [];
-        // Since v1.8 P6.3: a role that no longer invites takes back what they invited with and nobody used yet.
-        if (! $role->manages()) {
-            $this->revokeInvites($workspace, $user);
-        }
+    }
+
+    /**
+     * Everybody's role in [$workspace] as it is now, with the workspace's row and its members' locked (in the caller's
+     * transaction): one change of its people at a time, so it always keeps an owner.
+     *
+     * @return array<int, WorkspaceRole>
+     */
+    private function rolesNow(Workspace $workspace): array
+    {
+        Workspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
+        $this->roles = [];
+
+        return DB::table('workspace_user')->where('workspace_id', $workspace->id)->lockForUpdate()->pluck('role', 'user_id')
+            ->map(fn (mixed $role): ?WorkspaceRole => is_string($role) ? WorkspaceRole::tryFrom($role) : null)->filter()->all();
+    }
+
+    /** @param  array<int, WorkspaceRole>  $roles */
+    private static function owners(array $roles): int
+    {
+        return count(array_filter($roles, fn (WorkspaceRole $role): bool => $role === WorkspaceRole::Owner));
     }
 
     /**
@@ -213,14 +237,15 @@ final class Workspaces
 
     public function removeMember(Workspace $workspace, User $user): void
     {
-        $role = $workspace->roleOf($user);
-        if ($role === null) {
-            return;
-        }
-        if ($role === WorkspaceRole::Owner && $this->ownerCount($workspace) <= 1) {
-            throw new InvalidArgumentException('A workspace needs at least one owner.');
-        }
         DB::transaction(function () use ($workspace, $user): void {
+            $roles = $this->rolesNow($workspace);
+            $role = $roles[(int) $user->getKey()] ?? null;
+            if ($role === null) {
+                return;
+            }
+            if ($role === WorkspaceRole::Owner && self::owners($roles) <= 1) {
+                throw new InvalidArgumentException('A workspace needs at least one owner.');
+            }
             $workspace->members()->detach($user->getKey());
             $this->roles = [];
             // Their devices stop syncing into this workspace at once (tokens go with the device).
@@ -259,13 +284,14 @@ final class Workspaces
      */
     public function transfer(Workspace $workspace, User $from, User $to): void
     {
-        if ($workspace->roleOf($from) !== WorkspaceRole::Owner) {
-            throw new InvalidArgumentException('Only the owner can hand the workspace over.');
-        }
-        if ((int) $from->getKey() === (int) $to->getKey() || ! in_array($workspace->roleOf($to), [WorkspaceRole::Admin, WorkspaceRole::Member], true)) {
-            throw new InvalidArgumentException('Pick a member or an admin of this workspace.');
-        }
         DB::transaction(function () use ($workspace, $from, $to): void {
+            $roles = $this->rolesNow($workspace);
+            if (($roles[(int) $from->getKey()] ?? null) !== WorkspaceRole::Owner) {
+                throw new InvalidArgumentException('Only the owner can hand the workspace over.');
+            }
+            if ((int) $from->getKey() === (int) $to->getKey() || ! in_array($roles[(int) $to->getKey()] ?? null, [WorkspaceRole::Admin, WorkspaceRole::Member], true)) {
+                throw new InvalidArgumentException('Pick a member or an admin of this workspace.');
+            }
             $workspace->members()->updateExistingPivot($to->getKey(), ['role' => WorkspaceRole::Owner->value]);
             $workspace->members()->updateExistingPivot($from->getKey(), ['role' => WorkspaceRole::Admin->value]);
         });
@@ -289,10 +315,5 @@ final class Workspaces
             throw new InvalidArgumentException('This is your only workspace.');
         }
         $this->removeMember($workspace, $user);
-    }
-
-    private function ownerCount(Workspace $workspace): int
-    {
-        return $workspace->members()->wherePivot('role', WorkspaceRole::Owner->value)->count();
     }
 }
