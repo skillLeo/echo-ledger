@@ -406,9 +406,11 @@ html[lang='ur'] :is(.fi-fo-field-wrp-error-message, .fi-fo-field-wrp-helper-text
 }
 
 /* Tabs read as the phone's filter chips: 10 px, outlined, the active one in the brand tint. */
+/* The row itself scrolls, so its own corner cuts the first tab's outline: it has the tab's corner, not Filament's rounder one. */
 .fi-tabs:not(.fi-contained) {
     margin-inline: 0;
     padding: 0;
+    border-radius: var(--radius-sm);
     gap: var(--space-2);
     background: transparent;
     box-shadow: none;
@@ -4550,7 +4552,8 @@ body.el-resizing {
 }
 
 /* The lines that need you ("1 call waiting · Review", "Failed uploads (1) · See why") side by side, not stacked;
-   Filament 5 puts each widget in a .fi-sc-liberated (display: contents) of its own. */
+   Filament 5 puts each widget in a .fi-sc-liberated (display: contents) of its own. One that is longer than the phone's
+   column gets the column's width and a second line, so its button never leaves the page. */
 .fi-sc:has(> .fi-wi-widget > .el-waiting-chip),
 .fi-sc:has(> .fi-sc-liberated > .fi-wi-widget > .el-waiting-chip) {
     display: flex;
@@ -4560,8 +4563,33 @@ body.el-resizing {
 
 .fi-sc:has(> .fi-wi-widget > .el-waiting-chip) > .fi-wi-widget,
 .fi-sc:has(> .fi-sc-liberated > .fi-wi-widget > .el-waiting-chip) > .fi-sc-liberated > .fi-wi-widget {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
     width: auto;
+}
+
+@media (max-width: 640px) {
+    .fi-sc:has(.el-waiting-chip) .el-waiting-chip {
+        padding-block: var(--space-1);
+        white-space: normal;
+    }
+
+    .fi-sc:has(.el-waiting-chip) .el-waiting-chip-action {
+        flex: none;
+        white-space: nowrap;
+    }
+}
+
+/* A file that is uploaded: the white words on the picker's green reach 4.5 to 1, the small ones too. */
+.fi-body .filepond--item[data-filepond-item-state='processing-complete'] .filepond--item-panel {
+    background-color: #1e7b53;
+}
+
+/* Only where the picker shows them: it hides them itself while its tick is there. */
+.fi-body [data-filepond-item-state='processing-complete'] .filepond--action-revert-item-processing ~ .filepond--file-info .filepond--file-info-sub,
+.fi-body [data-filepond-item-state='processing-complete'] .filepond--processing-complete-indicator[style*='hidden'] ~ .filepond--file-status .filepond--file-status-sub {
+    opacity: 1;
 }
 
 /* List or Table. */
