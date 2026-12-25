@@ -6,6 +6,7 @@ The voices are processes of their own (voice_supertonic.py, voice_matcha.py), be
 voices.json in the work folder: {"supertonic": {"cmd": ["...", "..."], "jobs": 2}, "matcha": {"cmd": [...]}}. Piper is called directly."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -43,9 +44,16 @@ def plan(rows: list[dict], folder: Path) -> list[dict]:
 
 
 def speak(cmd: list[str], jobs: list[dict]) -> None:
+    """The voice gives back a fingerprint of every text it spoke. A clip whose voice got other words than we wrote down is taken away: nobody
+    may be blamed for words that were never said."""
     done = subprocess.run([os.path.expandvars(os.path.expanduser(x)) for x in cmd], input="".join(json.dumps(j, ensure_ascii=False) + "\n" for j in jobs), text=True, encoding="utf-8", capture_output=True)
-    if done.returncode:
-        raise RuntimeError(f"{cmd[-2:]}: {done.stderr[-500:]}")
+    said = {a["id"]: a.get("said") for a in map(json.loads, done.stdout.splitlines()) if "id" in a}
+    other = [j["id"] for j in jobs if said.get(j["id"]) != hashlib.sha256(j["text"].encode()).hexdigest()[:12]]
+    for j in jobs:
+        if j["id"] in other:
+            Path(j["out"]).unlink(missing_ok=True)
+    if done.returncode or other:
+        raise RuntimeError(f"{cmd[-2:]}: {len(other)} of {len(jobs)} not spoken as written; {done.stderr[-500:]}")
 
 
 def wrong(path: Path) -> str | None:

@@ -2,7 +2,7 @@
 the package (supertonic 1.3.1), not with the bench's own.
 
     in, one a line    {"id": "N001-ar-007", "text": "...", "lang": "ar", "voice": "F2", "out": "/abs/x.wav"}
-    out, one a line   {"id": "N001-ar-007", "s": 2.4}
+    out, one a line   {"id": "N001-ar-007", "s": 2.4, "said": "<the first 12 signs of the sha256 of the text>"}
 
 lang is ar, en or hi (Urdu is given in Devanagari: spoken, both are the same). English words inside another language are spoken by the same
 speaker as English, piece by piece, or with "whole": true in one breath with the accent of the other language. The voice draws its noise at random, so it starts from the same number for every clip: the same line
@@ -59,9 +59,9 @@ def main() -> None:
             t.write((x / max(1.0, float(np.abs(x).max()))).astype("<f4").tobytes())
             t.flush()
             part = f"{q['out']}.part.wav"
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", t.name, "-ar", "16000", "-c:a", "pcm_s16le", part], check=True)
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", t.name, "-ar", "16000", "-c:a", "pcm_s16le", part], check=True, stdin=subprocess.DEVNULL)      # or it reads our next orders
             os.replace(part, q["out"])
-        print(json.dumps({"id": q["id"], "s": round(len(x) / rate, 2)}), flush=True)
+        print(json.dumps({"id": q["id"], "s": round(len(x) / rate, 2), "said": hashlib.sha256(q["text"].encode()).hexdigest()[:12]}), flush=True)
 
 
 if __name__ == "__main__":

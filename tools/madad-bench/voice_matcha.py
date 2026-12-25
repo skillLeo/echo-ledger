@@ -2,6 +2,7 @@
 onnxruntime. The same lines in and out as voice_supertonic.py; lang is ur, and numbers must be written in words (the voice knows no digits).
 
     python voice_matcha.py <folder with matcha_tts.onnx and vocab.json> <folder with mel_spec_22khz_univ.onnx>"""
+import hashlib
 import json
 import os
 import subprocess
@@ -49,9 +50,9 @@ def main() -> None:
             t.write(x.tobytes())
             t.flush()
             part = f"{q['out']}.part.wav"
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", t.name, "-ar", "16000", "-c:a", "pcm_s16le", part], check=True)
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", t.name, "-ar", "16000", "-c:a", "pcm_s16le", part], check=True, stdin=subprocess.DEVNULL)
             os.replace(part, q["out"])
-        print(json.dumps({"id": q["id"], "s": round(len(x) / RATE, 2)}), flush=True)
+        print(json.dumps({"id": q["id"], "s": round(len(x) / RATE, 2), "said": hashlib.sha256(q["text"].encode()).hexdigest()[:12]}), flush=True)
 
 
 if __name__ == "__main__":

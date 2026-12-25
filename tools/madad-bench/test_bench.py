@@ -1,6 +1,7 @@
 """Tests of the bench itself:  MADAD_STARTER=... python3 -m unittest test_bench   (from this folder)"""
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -89,6 +90,43 @@ class Bench(unittest.TestCase):
             with finished(dst) as tmp:
                 tmp.write_bytes(b"whole")
             self.assertEqual(os.listdir(dst.parent), ["clip.wav"])
+
+
+class Voices(unittest.TestCase):
+    """What a voice says is what we wrote down. Once ffmpeg read from the list of orders on the voice's own input and ate letters out of it."""
+
+    VOICE = ("import sys,json,hashlib\n"
+             "for l in sys.stdin:\n q=json.loads(l); t=q['text']%s\n open(q['out'],'w').write(t)\n"
+             " print(json.dumps({'id':q['id'],'said':hashlib.sha256(t.encode()).hexdigest()[:12]}))\n%s")
+
+    def orders(self, folder: str) -> list[dict]:
+        return [{"id": f"x{i}", "text": f"Total {i} riyals", "out": f"{folder}/x{i}.wav"} for i in range(3)]
+
+    def test_a_voice_that_says_what_is_written(self):
+        from round_sound import speak
+        with tempfile.TemporaryDirectory() as d:
+            speak([sys.executable, "-c", self.VOICE % ("", "")], self.orders(d))
+            self.assertEqual(sorted(os.listdir(d)), ["x0.wav", "x1.wav", "x2.wav"])
+
+    def test_a_clip_with_other_words_is_taken_away_and_said(self):
+        from round_sound import speak
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(RuntimeError, "1 of 3 not spoken as written"):
+                speak([sys.executable, "-c", self.VOICE % ("[:5] if q['id'] == 'x1' else q['text']", "")], self.orders(d))
+            self.assertEqual(sorted(os.listdir(d)), ["x0.wav", "x2.wav"])
+
+    def test_a_voice_that_stops_keeps_only_what_it_said(self):
+        from round_sound import speak
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(RuntimeError, "2 of 3 not spoken as written"):
+                speak([sys.executable, "-c", self.VOICE % ("", " sys.stdout.flush(); sys.exit(1)\n")], self.orders(d))
+            self.assertEqual(os.listdir(d), ["x0.wav"])
+
+    def test_no_helper_program_reads_our_input(self):
+        for path in Path(__file__).parent.rglob("*.py"):
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if '["ffmpeg", "-y"' in line and path.name != Path(__file__).name:
+                    self.assertIn("stdin=subprocess.DEVNULL", line, f"{path.name}:{n}")
 
 
 if __name__ == "__main__":
