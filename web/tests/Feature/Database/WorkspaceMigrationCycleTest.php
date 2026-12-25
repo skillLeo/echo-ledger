@@ -2509,7 +2509,7 @@ it('adds the facts with proof of a project, empty for every project, and takes t
     $db->table('client_agreements')->insert(['id' => $first, ...$agreement]);
     $db->table('client_agreements')->insert(['id' => $second, 'root_id' => $first, 'previous_id' => $first, 'version' => 2, ...$agreement]);
     $fact = ['topic_id' => $price, 'kind' => 'price', 'said_by' => 'them', 'quote' => 'x', 'made_by' => 'after_call', ...$inProject, ...$made];
-    $ofCall = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $transcript, 'segment_index' => 3, 'status' => 'agreed', 'answer' => 'x', ...$fact];
+    $ofCall = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $transcript, 'segment_index' => 3, 'status' => 'agreed', 'closed_by' => 'user', 'answer' => 'x', ...$fact];
     $ofFile = ['source_type' => 'document', 'client_file_id' => $file, 'line_ref' => 'P2:L14', 'page' => 2, 'status' => 'offered', ...$fact];
     $db->table('client_facts')->insert(['id' => $newer, 'fingerprint' => str_repeat('b', 64), ...$ofCall]);
     $db->table('client_facts')->insert(['id' => $said, 'fingerprint' => str_repeat('a', 64), 'replaced_at' => $now, 'replaced_by' => $newer, 'agreement_id' => $first, ...$ofCall]);
@@ -2522,11 +2522,13 @@ it('adds the facts with proof of a project, empty for every project, and takes t
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('a', 64), ...$ofCall]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('d', 64), ...$ofCall, 'client_id' => (string) Str::ulid()]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), 'root_id' => $first, 'version' => 2, ...$agreement]))->toThrow(QueryException::class)
-        // A call is read once, and a deal needs both sides: never a document's word alone, never a call without the yes.
+        // A call is read once, and a deal needs both sides and somebody who closed it: never a document's word alone,
+        // never a call without the yes, never a yes that nobody read back or confirmed.
         ->and(fn () => $db->table('client_fact_sources')->insert(['id' => (string) Str::ulid(), ...$read]))->toThrow(QueryException::class)
-        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('e', 64), ...$ofFile, 'status' => 'agreed', 'answer' => 'x']))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('e', 64), ...$ofFile, 'status' => 'agreed', 'closed_by' => 'user', 'answer' => 'x']))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('f', 64), ...$ofCall, 'answer' => null]))->toThrow(QueryException::class)
-        ->and(fn () => $db->table('client_facts')->where('id', $written)->update(['status' => 'agreed']))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('g', 64), ...$ofCall, 'closed_by' => null]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->where('id', $written)->update(['status' => 'agreed', 'closed_by' => 'user']))->toThrow(QueryException::class)
         ->and($db->table('client_facts')->count())->toBe(3);
 
     // A call's facts go with its words; what was read, its agreements and the person's rules stay.

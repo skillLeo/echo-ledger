@@ -13,9 +13,10 @@ use Illuminate\Support\Facades\Schema;
  *
  * - client_topics (+ client_topic_covers): what a file's facts are about (the website price, the first payment).
  * - client_facts: one fact, one row, one proof: the exact words cut by code from our own transcript line or page,
- *   where they stand, who said them and when. The database itself refuses a deal without two sides: only a call with
- *   the other side's yes, or the person's own entry, can be agreed, changed or cancelled (never a document, a voice
- *   note or a web page).
+ *   where they stand, who said them and when. The database itself refuses a deal without two sides and without
+ *   somebody who closed it: agreed or cancelled needs a call with the other side's yes, or the person's own entry, and
+ *   a read back in the call or the person's tap on "Right". A document, a voice note or a web page never makes one. A
+ *   yes in a call that nobody read back is `accepted` and waits for the person.
  * - client_fact_sources: which calls, voice notes and files were read for facts, and how that went (counts only).
  * - client_rules: the person's own rules ("not below 4,500"), private by default, in their own table so that no
  *   query of facts can ever return one.
@@ -29,8 +30,10 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
-    /** Who can make, change or cancel a deal: a call where the other side said yes, or the person's own hand. */
-    private const DEAL_NEEDS_TWO_SIDES = "status in ('said', 'offered') or source_type = 'user' or (source_type = 'call' and answer is not null)";
+    /** What the other side said yes to in a call is accepted; a deal is that, or the person's own entry, once somebody closed it. */
+    private const DEAL_NEEDS_TWO_SIDES = "status in ('said', 'offered')"
+        ." or (source_type = 'call' and answer is not null and (status = 'accepted' or closed_by is not null))"
+        ." or (source_type = 'user' and closed_by is not null)";
 
     public function up(): void
     {
@@ -136,11 +139,14 @@ return new class extends Migration
             $table->foreignUlid('topic_id')->nullable()->constrained('client_topics')->cascadeOnDelete();
             // One of ClientFact::KINDS.
             $table->string('kind', 12);
-            // Encrypted: what the number reader found in the quote ({"type": "amount", "n": 5000, "unit": "SAR"});
-            // empty for a fact that is only words.
+            // Encrypted: what the number reader found in the quote, as the call record writes it ({"kind": "amount",
+            // "value": 5000, "unit": "SAR", "per": "month"}); empty for a fact that is only words.
             $table->text('value')->nullable();
-            // said | offered | agreed | changed | cancelled. SQLite takes a table's rule only while it makes the table.
+            // said | offered | accepted (a yes in the call, not read back) | agreed | cancelled. A changed deal is a new
+            // agreed fact that replaces the old one. SQLite takes a table's rule only while it makes the table.
             $sqlite ? $table->rawColumn('status', 'varchar check ('.self::DEAL_NEEDS_TWO_SIDES.')') : $table->string('status', 10);
+            // read_back | user: who closed the deal, both sides in the call or the person ("Right", or their own entry).
+            $table->string('closed_by', 10)->nullable();
             // A promise only: kept | broken. A kept promise stays agreed.
             $table->string('outcome', 8)->nullable();
             $table->timestamp('outcome_at')->nullable();
@@ -168,7 +174,7 @@ return new class extends Migration
             $table->unsignedInteger('quote_end')->nullable();
             // Encrypted: the exact words, cut by code from our own line or page.
             $table->text('quote');
-            // Encrypted: the other side's yes for an agreed fact, with where it stands (as for the quote).
+            // Encrypted: the other side's yes for an accepted or agreed fact, with where it stands (as for the quote).
             $table->text('answer')->nullable();
             $table->string('language', 16)->nullable();
             // When it was said or written; decides which fact replaces which, whatever order calls are read in.

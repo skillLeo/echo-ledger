@@ -21,12 +21,16 @@ use LogicException;
  * model), the value is what the number reader found in that quote, and where it stands (recording, transcript line
  * and minute, file and page, opened web page) is kept so the proof opens. Quote, value and answer are encrypted.
  *
+ * A yes in a call makes a fact `accepted`, not more: people say yes to many things. It is `agreed` once somebody closed
+ * it (`closed_by`): both sides in a read back, or the person who taps "Right" after the call. A deal wrongly closed costs
+ * money, a missing one costs one tap.
+ *
  * The deal of a topic is its newest standing fact (scopeStanding, scopeNewestFirst): agreed, never replaced, not
- * marked "Not important", with a proof that opens (scopeWithOpenProof). Which fact replaces which is decided by when
- * each was said (`happened_at`), not by the order calls are read in; only a new agreed fact replaces an agreed one,
- * and replaced stays replaced (`replaced_at`) even when the replacing fact goes later, so an old price never comes
- * back as the deal by itself. "Fix" is a new row made by the person that replaces the old one; a value that passed
- * the gates is never edited.
+ * marked "Not important", with a proof that opens (scopeWithOpenProof), and nothing newer waits for the person
+ * (scopeWaiting). Which fact replaces which is decided by when each was said (`happened_at`), not by the order calls are
+ * read in; only a new agreed fact replaces an agreed one, and replaced stays replaced (`replaced_at`) even when the
+ * replacing fact goes later, so an old price never comes back as the deal by itself. "Fix" is a new row made by the
+ * person that replaces the old one; a value that passed the gates is never edited.
  *
  * @property string $id
  * @property int $workspace_id
@@ -34,8 +38,9 @@ use LogicException;
  * @property string $client_id
  * @property string|null $topic_id
  * @property string $kind one of KINDS
- * @property array<string, mixed>|null $value what the number reader found, e.g. {"type": "amount", "n": 5000, "unit": "SAR"}
+ * @property array<string, mixed>|null $value what the number reader found, e.g. {"kind": "amount", "value": 5000, "unit": "SAR"}
  * @property string $status one of STATUSES
+ * @property string|null $closed_by one of CLOSED_BY, for a deal only
  * @property string|null $outcome kept | broken (promises)
  * @property Carbon|null $outcome_at
  * @property string|null $said_by me | them; null = not known
@@ -53,7 +58,7 @@ use LogicException;
  * @property int|null $quote_start where the quote stands in its line, in UTF-16 units
  * @property int|null $quote_end
  * @property string $quote the exact words
- * @property array<string, mixed>|null $answer the other side's yes of an agreed fact, with where it stands
+ * @property array<string, mixed>|null $answer the other side's yes of an accepted or agreed fact, with where it stands
  * @property string|null $language
  * @property Carbon|null $happened_at when it was said or written
  * @property string $made_by one of MADE_BY
@@ -74,7 +79,8 @@ class ClientFact extends Model
 
     public const KINDS = ['price', 'payment', 'date', 'scope', 'quantity', 'person', 'place', 'promise', 'condition', 'other'];
 
-    public const STATUSES = ['said', 'offered', 'agreed', 'changed', 'cancelled'];
+    /** A changed deal is a new `agreed` fact that replaces the old one. */
+    public const STATUSES = ['said', 'offered', 'accepted', 'agreed', 'cancelled'];
 
     public const OUTCOMES = ['kept', 'broken'];
 
@@ -89,8 +95,11 @@ class ClientFact extends Model
 
     public const VERDICTS = ['right', 'fixed', 'not_important'];
 
-    /** A deal made, changed or cancelled: only in a call with the other side's yes, or by the person's own hand. */
-    public const DEAL_STATUSES = ['agreed', 'changed', 'cancelled'];
+    /** A deal made or cancelled: a call with the other side's yes or the person's own entry, and somebody who closed it. */
+    public const DEAL_STATUSES = ['agreed', 'cancelled'];
+
+    /** Both sides said yes to a read back in the call; or the person: "Right" after the call, or their own entry. */
+    public const CLOSED_BY = ['read_back', 'user'];
 
     /** What each source needs to open its proof. */
     private const SOURCE_NEEDS = [
@@ -102,7 +111,7 @@ class ClientFact extends Model
     ];
 
     protected $fillable = [
-        'workspace_id', 'user_id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'outcome', 'outcome_at', 'said_by',
+        'workspace_id', 'user_id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'closed_by', 'outcome', 'outcome_at', 'said_by',
         'speaker', 'source_type', 'capture_session_id', 'transcript_id', 'segment_index', 'client_file_id', 'source_url',
         'line_ref', 'page', 'start_ms', 'end_ms', 'quote_start', 'quote_end', 'quote', 'answer', 'language', 'happened_at',
         'made_by', 'proof_state', 'checked_at', 'confirmed_at', 'verdict', 'replaced_at', 'replaced_by', 'agreement_id',
@@ -123,9 +132,13 @@ class ClientFact extends Model
         });
         // The database holds the same rule (the table's check); here it says why.
         static::saving(function (self $fact): void {
-            if (in_array($fact->status, self::DEAL_STATUSES, true)
-                && ! ($fact->source_type === 'user' || ($fact->source_type === 'call' && $fact->answer !== null))) {
-                throw new LogicException("ClientFact from {$fact->source_type} cannot be {$fact->status}: a deal needs a call with the other side's yes, or the person's own entry.");
+            $deal = in_array($fact->status, self::DEAL_STATUSES, true);
+            $yes = $fact->source_type === 'call' && $fact->answer !== null;
+            if (($deal && ! $yes && $fact->source_type !== 'user') || ($fact->status === 'accepted' && ! $yes)) {
+                throw new LogicException("ClientFact from {$fact->source_type} cannot be {$fact->status}: that needs a call with the other side's yes, or the person's own entry.");
+            }
+            if ($deal !== ($fact->closed_by !== null)) {
+                throw new LogicException('A deal, and only a deal, says who closed it: a read back in the call or the person.');
             }
         });
     }
@@ -228,6 +241,17 @@ class ClientFact extends Model
     }
 
     /**
+     * What waits for the person: a yes in a call that nobody read back, not answered yet and not replaced.
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeWaiting(Builder $query): Builder
+    {
+        return $query->where($query->qualifyColumn('status'), 'accepted')->whereNull($query->qualifyColumn('replaced_at'))->whereNull($query->qualifyColumn('verdict'));
+    }
+
+    /**
      * Newest said first: by when it was said, then by its minute, then by its id.
      *
      * @param  Builder<static>  $query
@@ -288,6 +312,7 @@ class ClientFact extends Model
         return [
             'kind' => self::KINDS,
             'status' => self::STATUSES,
+            'closed_by' => self::CLOSED_BY,
             'outcome' => self::OUTCOMES,
             'said_by' => self::SIDES,
             'source_type' => self::SOURCES,

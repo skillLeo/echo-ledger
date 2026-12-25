@@ -35,7 +35,7 @@ use LogicException;
  * project; others are refused. The person's rules have their own methods: no list of facts ever holds one.
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string}
  * @phpstan-type AgreementRow array{id: string, root_id: ?string, version: int, status: string, points: list<array<string, mixed>>, lines: ?array<string, mixed>, languages: ?string, recording_id: ?string, agreed_at: ?Carbon, sent_at: ?Carbon, withdrawn_at: ?Carbon, client_answer: ?string, client_note: ?string, client_answered_at: ?Carbon}
  */
@@ -133,14 +133,32 @@ final class ProjectFacts
     }
 
     /**
-     * The deal: for each topic its newest standing fact whose proof opens.
+     * The deal: for each topic its newest standing fact whose proof opens. A topic where another value waits for the
+     * person, said later, has no sure deal and is left out: a warning with the older value could be wrong.
      *
      * @return array<string, FactRow> by topic id
      */
     public function deal(): array
     {
+        $waiting = $this->rows(ClientFact::class)->waiting()->withOpenProof()->whereNotNull('topic_id')->newestFirst()->get()->unique('topic_id')->keyBy('topic_id');
+
         return $this->rows(ClientFact::class)->standing()->withOpenProof()->whereNotNull('topic_id')->newestFirst()->get()
-            ->unique('topic_id')->mapWithKeys(fn (ClientFact $fact): array => [(string) $fact->topic_id => self::factRow($fact)])->all();
+            ->unique('topic_id')
+            ->reject(fn (ClientFact $fact): bool => ($other = $waiting->get($fact->topic_id)) !== null
+                && ($fact->value === null || $other->value != $fact->value)
+                && ($fact->happened_at === null || $other->happened_at === null || $other->happened_at->greaterThanOrEqualTo($fact->happened_at)))
+            ->mapWithKeys(fn (ClientFact $fact): array => [(string) $fact->topic_id => self::factRow($fact)])->all();
+    }
+
+    /**
+     * What the other side said yes to in a call and nobody read back, newest first: shown to the person to answer with
+     * Right, Fix or Not important. Until then it is no deal.
+     *
+     * @return list<FactRow>
+     */
+    public function waiting(): array
+    {
+        return array_values($this->rows(ClientFact::class)->waiting()->withOpenProof()->newestFirst()->get()->map(self::factRow(...))->all());
     }
 
     /**
@@ -160,8 +178,8 @@ final class ProjectFacts
     }
 
     /**
-     * [$newId] takes the place of [$oldId]: only a deal (agreed, changed or cancelled) replaces one, and only about the
-     * same topic. What was only said, offered or written never does.
+     * [$newId] takes the place of [$oldId]: only a deal (agreed or cancelled) replaces one, and only about the same
+     * topic. What was only said, offered, accepted or written never does.
      */
     public function replaceFact(string $oldId, string $newId): void
     {
@@ -261,7 +279,7 @@ final class ProjectFacts
         return [
             'topics' => $this->rows(ClientTopic::class)->count(),
             'facts' => $this->rows(ClientFact::class)->withOpenProof()->count(),
-            'to_confirm' => $this->rows(ClientFact::class)->withOpenProof()->whereNull('confirmed_at')->whereNull('replaced_at')->count(),
+            'to_confirm' => $this->rows(ClientFact::class)->waiting()->withOpenProof()->count(),
             'rules' => $this->rows(ClientRule::class)->count(),
             'agreements' => $this->rows(ClientAgreement::class)->count(),
             'sources' => $this->rows(ClientFactSource::class)->count(),
@@ -314,6 +332,7 @@ final class ProjectFacts
             'kind' => $fact->kind,
             'value' => $fact->value,
             'status' => $fact->status,
+            'closed_by' => $fact->closed_by,
             'outcome' => $fact->outcome,
             'said_by' => $fact->said_by,
             'quote' => $fact->quote,

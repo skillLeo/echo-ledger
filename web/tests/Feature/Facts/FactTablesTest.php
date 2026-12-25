@@ -178,7 +178,7 @@ describe('one project and its maker', function () {
 
     it('keeps to its fixed words and needs what opens its proof', function () {
         $w = factsWorld();
-        $wrong = [['status' => 'maybe'], ['status' => 'kept'], ['kind' => 'salary'], ['said_by' => 'Client'], ['said_by' => 'rule'], ['outcome' => 'done'],
+        $wrong = [['status' => 'maybe'], ['status' => 'kept'], ['closed_by' => 'robot'], ['closed_by' => null], ['status' => 'accepted', 'closed_by' => 'user'], ['kind' => 'salary'], ['said_by' => 'Client'], ['said_by' => 'rule'], ['outcome' => 'done'],
             ['source_type' => 'rule'], ['made_by' => 'model'], ['proof_state' => 'fine'], ['verdict' => 'wrong']];
         foreach ($wrong as $case) {
             expect(fn () => factsFact($w, $case))->toThrow(LogicException::class);
@@ -338,7 +338,7 @@ describe('goes with what it belongs to', function () {
     it('never deletes a replaced fact or an earlier version with the one that replaced it', function () {
         $w = factsWorld();
         $old = factsFact($w, ['happened_at' => now()->subDays(10)]);
-        $new = factsFact($w, ['happened_at' => now()->subDay(), 'value' => ['type' => 'amount', 'n' => 6000, 'unit' => 'SAR'], 'quote' => 'six thousand riyals']);
+        $new = factsFact($w, ['happened_at' => now()->subDay(), 'value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'SAR'], 'quote' => 'six thousand riyals']);
         $old->update(['replaced_at' => now(), 'replaced_by' => $new->id]);
 
         $new->delete();
@@ -365,7 +365,7 @@ describe('the deal', function () {
         $deal = fn (): ?string => ClientFact::query()->ofProjectMaker($w['client'])->where('topic_id', $topic->id)->standing()->withOpenProof()->newestFirst()->value('id');
 
         // Read first, said later; read later (an old call taught afterwards), said earlier; then a newer offer.
-        $later = factsFact($w, ['topic_id' => $topic->id, 'happened_at' => now()->subDays(2), 'value' => ['type' => 'amount', 'n' => 6000, 'unit' => 'SAR']]);
+        $later = factsFact($w, ['topic_id' => $topic->id, 'happened_at' => now()->subDays(2), 'value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'SAR']]);
         $earlier = factsFact($w, ['topic_id' => $topic->id, 'happened_at' => now()->subDays(9)]);
         factsFact($w, ['topic_id' => $topic->id, 'status' => 'offered', 'happened_at' => now()->subHour(), 'answer' => null]);
         expect($deal())->toBe($later->id);
@@ -384,7 +384,7 @@ describe('the deal', function () {
 describe('private and secret', function () {
     it('keeps words, values, points and rules encrypted, and a rule private by default', function () {
         $w = factsWorld();
-        $fact = factsFact($w, ['quote' => 'four thousand five hundred riyals', 'value' => ['type' => 'amount', 'n' => 4500, 'unit' => 'SAR'],
+        $fact = factsFact($w, ['quote' => 'four thousand five hundred riyals', 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'],
             'answer' => ['segment_index' => 1, 'quote' => 'yes that works']]);
         $rule = factsRule($w);
         $agreement = factsAgreement($w, ['points' => [['fact' => $fact->id, 'en' => 'Website 4,500 SAR']], 'lines' => ['yes' => ['quote' => 'yes that works']],
@@ -398,7 +398,7 @@ describe('private and secret', function () {
         foreach (['4500', '4,500', '4321', '4,321', 'riyals', 'thousand', 'yes that works', 'logo', 'Website', 'SAR'] as $plain) {
             expect($raw)->not->toContain($plain);
         }
-        expect($fact->fresh()->value['n'])->toBe(4500)
+        expect($fact->fresh()->value['value'])->toBe(4500)
             ->and($fact->fresh()->answer['quote'])->toBe('yes that works')
             ->and($rule->fresh()->text)->toBe('Never below 4,321 riyals')
             ->and($rule->fresh()->private)->toBeTrue()

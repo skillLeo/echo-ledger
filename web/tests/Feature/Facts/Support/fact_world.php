@@ -63,15 +63,18 @@ function factsTranscript(CaptureSession $session): Transcript
 }
 
 /**
- * A fact both sides said yes to in the call of [$w].
+ * A fact both sides said yes to in the call of [$w]; the person tapped "Right" after it. With another status nobody
+ * closed it.
  *
  * @param  array<string, mixed>  $attributes
  */
 function factsFact(array $w, array $attributes = []): ClientFact
 {
+    $deal = in_array($attributes['status'] ?? 'agreed', ClientFact::DEAL_STATUSES, true);
+
     return ClientFact::query()->create([
-        'client_id' => $w['client']->id, 'kind' => 'price', 'value' => ['type' => 'amount', 'n' => 5000, 'unit' => 'SAR'],
-        'status' => 'agreed', 'said_by' => 'me', 'speaker' => 'Me', 'source_type' => 'call', 'capture_session_id' => $w['session']->id,
+        'client_id' => $w['client']->id, 'kind' => 'price', 'value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'SAR'],
+        'status' => 'agreed', 'closed_by' => $deal ? 'user' : null, 'said_by' => 'me', 'speaker' => 'Me', 'source_type' => 'call', 'capture_session_id' => $w['session']->id,
         'transcript_id' => $w['transcript']->id, 'segment_index' => 0, 'start_ms' => 0, 'end_ms' => 1000, 'quote_start' => 15, 'quote_end' => 35,
         'quote' => 'five thousand riyals', 'answer' => ['segment_index' => 1, 'start_ms' => 1500, 'quote' => 'Yes, agreed'],
         'language' => 'en', 'happened_at' => now()->subDay(), 'made_by' => 'after_call', 'reader' => 'kf-1',
@@ -97,7 +100,7 @@ function factsTopic(array $w, string $slug = 'website-price', string $kind = 'pr
 function factsRule(array $w, array $attributes = []): ClientRule
 {
     return ClientRule::query()->create(['client_id' => $w['client']->id, 'kind' => 'price', 'op' => 'at_least',
-        'value' => ['type' => 'amount', 'n' => 4321, 'unit' => 'SAR'], 'text' => 'Never below 4,321 riyals', ...$attributes]);
+        'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'SAR'], 'text' => 'Never below 4,321 riyals', ...$attributes]);
 }
 
 /** @param  array<string, mixed>  $attributes */
@@ -131,15 +134,15 @@ function factsFill(array $w, string $name = 'ONE'): array
     $v2 = factsAgreement($w, ['root_id' => $v1->id, 'previous_id' => $v1->id, 'version' => 2, ...$points]);
     $words = ['topic_id' => $site->id, 'quote' => "MARKFACT{$name} five thousand riyals", 'answer' => ['segment_index' => 1, 'quote' => "MARKFACT{$name} yes"]];
     $noCall = ['capture_session_id' => null, 'transcript_id' => null];
-    $new = factsFact($w, ['agreement_id' => $v2->id, 'happened_at' => now()->subHour(), ...$words]);
+    $new = factsFact($w, ['agreement_id' => $v2->id, 'closed_by' => 'read_back', 'happened_at' => now()->subHour(), ...$words]);
     $facts = [
         $new,
-        factsFact($w, ['agreement_id' => $v1->id, 'happened_at' => now()->subDays(9), 'replaced_at' => now(), 'replaced_by' => $new->id, ...$words]),
+        factsFact($w, ['agreement_id' => $v1->id, 'closed_by' => 'read_back', 'happened_at' => now()->subDays(9), 'replaced_at' => now(), 'replaced_by' => $new->id, ...$words]),
         factsDocumentFact($w, ['topic_id' => $site->id, 'quote' => "MARKFACT{$name} on paper"]),
         factsFact($w, ['source_type' => 'web', 'source_url' => 'https://example.test/vat', 'status' => 'said', ...$noCall, ...$words]),
         factsFact($w, ['source_type' => 'user', 'made_by' => 'user', 'confirmed_at' => now(), 'happened_at' => now()->subDays(20), ...$noCall, ...$words]),
     ];
-    $rule = factsRule($w, ['topic_id' => $site->id, 'text' => "MARKRULE{$name} never below 4,321", 'value' => ['type' => 'amount', 'n' => 4321, 'unit' => 'SAR', 'text' => "MARKRULE{$name}"]]);
+    $rule = factsRule($w, ['topic_id' => $site->id, 'text' => "MARKRULE{$name} never below 4,321", 'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'SAR', 'text' => "MARKRULE{$name}"]]);
     $sources = [factsSource($w), factsSource($w, ['source_type' => 'document', 'capture_session_id' => null, 'transcript_id' => null, 'client_file_id' => $w['file']->id])];
 
     return [
