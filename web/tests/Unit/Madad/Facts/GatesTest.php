@@ -228,6 +228,63 @@ it('keeps the last of two prices one person gives in the same breath, but not a 
         ->toBe('accepted amount 4000 riyal | offered amount 5000 riyal');
 });
 
+it('keeps what is said about another thing, but not under the topic it was claimed for', function (string $line, array $words, ?string $topic, string $lang, ?string $quote = null) {
+    $passed = Gates::run('call', Lines::ofCall(gateSegments(["me: {$line}"], $lang)), [new Claim('L1', $quote ?? $line, 'scope', 'offered', topic: 'T1', topicWords: $words)]);
+
+    expect($passed->facts)->toHaveCount(1)->and($passed->facts[0]->topic)->toBe($topic);
+})->with([
+    'its own name' => ['The frames are in the price.', ['frame'], 'T1', 'en'],
+    'the word that names it' => ['The hooks are not included.', ['picture hooks'], 'T1', 'en'],
+    'another kind of it' => ['The coat hooks are not included.', ['picture hooks'], null, 'en'],
+    'a room is no training' => ['The training room is not included.', ['staff training'], null, 'en'],
+    'the sentence before is about it, this one is not' => ['Fitting takes two days. Paint is not included.', ['fitting'], null, 'en', 'Paint is not included'],
+    'another kind of it in Arabic' => ['البوابة الأمامية ما تدخل في السعر.', ['البوابة الخلفية'], null, 'ar'],
+    'a word that only looks like one of many' => ['التمر داخل في السعر.', ['تمرين'], null, 'ar'],
+    'the same thing of somebody else' => ['گیراج کا دروازہ شامل نہیں ہے۔', ['لکڑی والا دروازہ'], null, 'ur'],
+    'another thing' => ['Frames are in the price.', ['pictures'], null, 'en'],
+    'another thing in Arabic' => ['الإطارات داخلة في السعر.', ['الصور'], null, 'ar'],
+    'more of it' => ['The rope is included.', ['extra rope'], null, 'en'],
+    'more of it, counted' => ['20 میٹر رسی شامل ہے۔', ['اضافی رسی'], null, 'ur'],
+    'another thing in Roman Urdu' => ['rassi shamil hai.', ['dukan'], null, 'ur-Latn'],
+]);
+
+it('keeps two things that one line says without the topic', function () {
+    $line = 'Frames are in the price. Hooks are in the price.';
+    $claims = array_map(fn (string $quote): Claim => new Claim('L1', $quote, 'scope', 'offered', topic: 'T1', topicWords: ['pictures']), ['Frames are in the price', 'Hooks are in the price', 'Hooks are in the price']);
+
+    expect(gateOutcome(Gates::run('call', Lines::ofCall(gateSegments(["me: {$line}"], 'en')), $claims)))->toBe('offered scope included | offered scope included | same');
+});
+
+it('knows from the talk who sells, and says nothing about "on you" where that is not clear', function (array $before, string $expected) {
+    $lines = [...$before, 'me: The soil is on you.'];
+
+    expect(gateOutcome(Gates::run('call', Lines::ofCall(gateSegments($lines, 'en')), [new Claim('L'.count($lines), 'The soil is on you', 'scope', 'offered', topicWords: ['soil'])])))->toBe($expected);
+})->with([
+    'they ask for the price' => [['them: How much is it?', 'them: Can you give me a discount?'], 'offered scope not_included'],
+    'I ask for the price' => [['me: How much is it?', 'me: Can you give me a discount?'], 'offered scope included'],
+    'I give the price' => [["me: I can't go below 900.", 'me: I charge by the metre.'], 'offered scope not_included'],
+    'one sign is not enough' => [['them: How much is it?'], 'value'],
+    'both ask' => [['them: How much is it?', 'me: How much is it?', 'them: Can you give me a discount?', 'me: Can you give me a discount?'], 'value'],
+    'nobody knows who speaks' => [['?: How much is it?', '?: Can you give me a discount?'], 'value'],
+]);
+
+it('reads on a page what the client pays and what the one who offers does', function (array $page, string $quote, array $words, string $expected) {
+    $n = array_key_first(array_filter($page, fn (string $line): bool => str_contains($line, $quote)));
+
+    expect(gateOutcome(Gates::run('document', gatePage($page, []), [new Claim('P1:L'.($n + 1), $quote, 'scope', 'offered', topicWords: $words)])))->toBe($expected);
+})->with([
+    'the client pays' => [['The permit fee is paid by the client.'], 'The permit fee is paid by the client', ['permit'], 'offered scope not_included'],
+    'the client pays, in Arabic' => [['رسوم التصريح على العميل.'], 'رسوم التصريح على العميل', ['التصريح'], 'offered scope not_included'],
+    'the client pays, in Urdu' => [['نقشے کی فائل ہم بنائیں گے، کمیٹی کی فیس گاہک دے گا۔'], 'کمیٹی کی فیس گاہک دے گا', ['کمیٹی'], 'offered scope not_included'],
+    'we do it' => [['نقشے کی فائل ہم بنائیں گے، کمیٹی کی فیس گاہک دے گا۔'], 'نقشے کی فائل ہم بنائیں گے', ['نقشہ'], 'offered scope included'],
+    'a part of the price' => [['The deposit is paid by the client.'], 'The deposit is paid by the client', ['deposit'], 'value'],
+    'a sum' => [['The permit is paid by the client, 300 SAR.', 'Permit: 300 SAR paid by the client'], '300 SAR paid by the client', ['permit'], 'value'],
+    'the second party brings it' => [['الستائر غير مشمولة، ويوفرها الطرف الثاني.'], 'الستائر غير مشمولة', ['الستائر'], 'offered scope not_included'],
+    'nobody knows who wrote it' => [['The soil is on you.'], 'The soil is on you', ['soil'], 'value'],
+    'an offer' => [['Quotation', 'The soil is on you.'], 'The soil is on you', ['soil'], 'offered scope not_included'],
+    'an order' => [['Purchase order, quotation 12', 'The soil is on you.'], 'The soil is on you', ['soil'], 'value'],
+]);
+
 it('counts what it throws away and keeps none of its words', function () {
     $lines = Lines::ofCall(gateSegments(['them: Maybe 7,654 riyals?', 'them: I will not pay 7,654 riyals.'], 'en'));
 

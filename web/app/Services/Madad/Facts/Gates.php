@@ -49,6 +49,13 @@ final class Gates
             $byRef[$line->ref] ??= $line;
         }
         $ordered = Orders::among($lines);
+        if (array_filter($claims, static fn (Claim $claim): bool => $claim->kind === 'scope') !== []) {
+            Seller::mark($lines);
+            foreach ($lines as $n => $line) {
+                $before = $lines[$n - 1] ?? null;
+                $line->answers = $source === 'call' && $before?->side !== null && $line->side !== null && $before->side !== $line->side ? $before : null;
+            }
+        }
         $facts = $dropped = [];
         $wordsOnly = 0;
         $drop = static function (Refusal $why) use (&$dropped): void {
@@ -66,7 +73,7 @@ final class Gates
                 continue;
             }
             // The same value for the same topic in the same line, claimed twice: the stronger one stays.
-            $key = json_encode([$found->kind, $found->topic, $found->quote->line->ref, $found->value?->toArray() ?? $found->quote->text()], JSON_THROW_ON_ERROR);
+            $key = json_encode([$found->kind, $found->topic, $found->quote->line->ref, $found->value?->toArray(), $found->value === null || $found->topic === null ? $found->quote->text() : null], JSON_THROW_ON_ERROR);
             if (isset($facts[$key])) {
                 $drop(Refusal::Same);
                 $facts[$key] = self::CLAIMS[$found->status] > self::CLAIMS[$facts[$key]->status] ? $found : $facts[$key];
@@ -138,12 +145,13 @@ final class Gates
         $rest = mb_substr($line->text, (new Span($line, $last, $last))->sentence(PHP_INT_MAX)->to, null, 'UTF-8');
         if (trim($rest) !== '') {
             $next = new Line(ref: '', text: $rest, side: $line->side, speaker: $line->speaker, language: $line->language);
+            $next->sells = $line->sells;
         }
         if ($next === null || $next->side !== $line->side || $next->speaker !== $line->speaker) {
             return false;
         }
 
-        return $fact->value === null ? Nearby::startsAt('take_back', $next, Nearby::start($next)) : ScopeGate::isTakenBack($next, $fact->value);
+        return $fact->value === null ? Nearby::startsAt('take_back', $next, Nearby::start($next)) : ScopeGate::isTakenBack($next, $fact->value, $fact->quote);
     }
 
     /**
@@ -206,11 +214,14 @@ final class Gates
             return Refusal::Question;
         }
 
+        // "Frames are in the price" is true of the frames: it stays, but not as something about the topic it was claimed for.
+        $isOfTopic = $claim->kind !== 'scope' || ScopeGate::isOfTopic($quote, $claim->topicWords);
+
         return new Found(
             source: $source,
             kind: $claim->kind,
             status: $yes instanceof Span ? 'accepted' : $claim->status,
-            topic: $claim->topic,
+            topic: $isOfTopic ? $claim->topic : null,
             quote: self::shown($quote),
             value: $value,
             yes: $yes instanceof Span ? $yes : null,
