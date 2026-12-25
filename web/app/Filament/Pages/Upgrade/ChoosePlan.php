@@ -207,18 +207,14 @@ class ChoosePlan extends Page
             return;
         }
         // The same daily bucket as POST /api/upgrade-requests and Get more storage (throttle:upgrade-request): each
-        // request reaches the staff by email, so the website must not make more of them than the apps can.
+        // request reaches the staff by email, so the website must not make more of them than the apps can. One refused
+        // here (the box not ticked, another request waiting) made nothing, so it gives its place back.
         $key = StorageAddons::requestLimiterKey($context->user->id);
-        if (! Limits::take($key, StorageAddons::REQUESTS_A_DAY, 86400)) {
-            $this->error = __('Too many tries today. Please try again later.');
-
-            return;
-        }
         try {
             // A lower plan that costs nothing has nothing to pay, so no promo code goes with it.
             $promo = $this->lower() && $plan->costsNothing() ? null : ($this->promoApplied['code'] ?? null);
-            $request = app(UpgradeRequests::class)->create($context->user, $context->workspaceId(), $plan->key,
-                trim($this->note) !== '' ? mb_substr(trim($this->note), 0, 500) : null, $promo, confirmRetention: $this->confirmRetention);
+            $request = Limits::attempt($key, StorageAddons::REQUESTS_A_DAY, fn (): UpgradeRequest => app(UpgradeRequests::class)->create($context->user, $context->workspaceId(), $plan->key,
+                trim($this->note) !== '' ? mb_substr(trim($this->note), 0, 500) : null, $promo, confirmRetention: $this->confirmRetention), 86400);
         } catch (ApiError $e) {
             $pending = $e->extra()['request']['id'] ?? null;
             if ($e->apiCode() === 'request_pending' && is_string($pending) && UpgradeRequest::query()->where('user_id', $context->user->id)->whereKey($pending)->exists()) {
@@ -241,6 +237,11 @@ class ChoosePlan extends Page
             return;
         } catch (ValidationException) {
             $this->error = __("This plan isn't available right now. Please choose another.");
+
+            return;
+        }
+        if (! $request instanceof UpgradeRequest) {
+            $this->error = __('Too many tries today. Please try again later.');
 
             return;
         }
