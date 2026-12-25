@@ -91,6 +91,9 @@ final class SheetText
         'mergeCells', 'mergeCell', 'conditionalFormatting', 'tableParts',
     ];
 
+    /** What a sheet says of itself, in the order the format gives it. */
+    private const TURNS = ['sheetViews/sheetView' => 1, 'worksheet/sheetFormatPr' => 2, 'cols/col' => 3, 'sheetData/row' => 4];
+
     /** What the look of a rule holds (`dxf`), and where newer rules bring theirs: it is no cell's own. */
     private const LOOK = ['font', 'fill', 'numFmt', 'color', 'sz', 'patternFill', 'fgColor', 'gradientFill'];
 
@@ -702,10 +705,20 @@ final class SheetText
             $read['hidden'] = $read['hidden'] || $hidden || $rowAway || $room < self::NARROW;
             $rows[$row][$column] = $read;
         };
+        $told = 0;
         foreach ($this->elements($this->part($name)) as $parent => $xml) {
-            switch ($parent.'/'.$xml->localName) {
+            $place = $parent.'/'.$xml->localName;
+            // The format has one order: how the sheet looks, its sizes (once), its columns, its rows. A setting that comes
+            // after its turn would be too late for what was read before it.
+            $turn = self::TURNS[$place] ?? $told;
+            if ($turn < $told || ($turn === $told && $place === 'worksheet/sheetFormatPr')) {
+                self::stop(PopplerTool::BROKEN);
+            }
+            $told = $turn;
+            switch ($place) {
                 case 'sheetViews/sheetView':
-                    $formulas = self::yes($xml->getAttribute('showFormulas'));
+                    // A sheet that is open in two windows has two of these.
+                    $formulas = $formulas || self::yes($xml->getAttribute('showFormulas'));
                     break;
                 case 'worksheet/sheetFormatPr':
                     $allAway = self::yes($xml->getAttribute('zeroHeight'));
