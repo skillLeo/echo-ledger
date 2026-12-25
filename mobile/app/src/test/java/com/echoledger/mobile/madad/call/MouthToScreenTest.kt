@@ -36,6 +36,7 @@ import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
 import com.echoledger.mobile.net.UsageQueue
+import com.echoledger.mobile.testsupport.PassthroughRecordingCipher
 import java.io.File
 import java.nio.file.Files
 import java.time.Duration
@@ -312,7 +313,8 @@ class MouthToScreenTest {
         private val client = SttStreamer.client()
         private val queue = UsageQueue(File(folder, "usage.json"))
         private val usage = LiveUsage(StreamingCheckpoints(File(folder, "streaming.json"), queue), ticks = null)
-        private val real = AppCall(app, host, usage, { client }, scope, networks = { AutoCloseable {} }, library = { true })
+        private val lines = LastLines(File(folder, "last-lines"), PassthroughRecordingCipher())
+        private val real = AppCall(app, host, usage, { client }, scope, lines, networks = { AutoCloseable {} }, library = { true })
 
         override fun record(first: Recorded, recordedMs: () -> Long, relay: ToRelay, watcher: Watcher) =
             KeptCall(first, recordedMs, relay, { Keeper() }, steadyMs = ::steadyMs, watcher = watcher)

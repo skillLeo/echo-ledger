@@ -407,7 +407,7 @@ class CallRelayTest {
     fun `when something else has to stand in the ticket the next one comes at once, over the open connection`() {
         val call = call()
         val first = connected(1)
-        waitFor("ready") { CallNews.Ready in news }
+        waitFor("ready") { talk.readies == 1 }
         assertEquals(1, asked.get())
         call.wantsAnother()
         waitFor("the next ticket") { "ticket" in first.came }
@@ -425,7 +425,7 @@ class CallRelayTest {
             ticket(n)
         }
         val first = connected(1)
-        waitFor("ready") { CallNews.Ready in news }
+        waitFor("ready") { talk.readies == 1 }
         call.wantsAnother()
         waitFor("the second question") { asked.get() == 2 }
         call.wantsAnother()
@@ -453,7 +453,7 @@ class CallRelayTest {
     fun `a no to that leaves the ticket that is still good, and the checks go on`() {
         val call = call { if (it == 2) TicketAnswer.Never else ticket(it) }
         val first = connected(1)
-        waitFor("ready") { CallNews.Ready in news }
+        waitFor("ready") { talk.readies == 1 }
         call.wantsAnother()
         waitFor("the no") { asked.get() == 2 }
         Thread.sleep(200)
