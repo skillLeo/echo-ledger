@@ -14,12 +14,15 @@ use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\AgreementLinks;
 use App\Services\Workspaces\Workspaces;
+use Illuminate\Cache\Events\CacheMissed;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -179,6 +182,47 @@ it('sends no version that was taken back, and none older than the one the client
     expect(ClientAgreementLink::query()->withoutGlobalScopes()->count())->toBe(3)
         // Its links lead to a dead page now, and the app says so.
         ->and(linkCall($w, 'GET')->json('data'))->toMatchArray(['state' => 'taken_back', 'open' => 0]);
+});
+
+it('takes back a link too that is still being made when the person takes all of them back', function () {
+    $w = linkWorld();
+    linkMade($w, 'press-1');
+    // Another request makes a link right now, and is ready while this one waits for it.
+    $making = Cache::lock('madad-agreement-links:'.$w['agreement']->id, 20);
+    expect($making->get())->toBeTrue();
+    $made = 0;
+    Sleep::fake();
+    Sleep::whenFakingSleep(function () use ($w, $making, &$made): void {
+        if ($made++ === 0) {
+            app(AgreementLinks::class)->make($w['agreement']->id, $w['client']->id, $w['client']->workspace_id, $w['user']->id);
+            $making->release();
+        }
+    });
+
+    linkCall($w, 'DELETE')->assertNoContent();
+    expect($made)->toBe(1)->and(ClientAgreementLink::acrossPeople()->count())->toBe(2)->and(ClientAgreementLink::acrossPeople()->whereNull('withdrawn_at')->count())->toBe(0)
+        ->and(linkCall($w, 'GET')->json('data'))->toMatchArray(['state' => 'taken_back', 'open' => 0]);
+
+    // One that never ends does not keep the links open: they are taken back without it.
+    linkMade($w, 'press-2');
+    expect(Cache::lock('madad-agreement-links:'.$w['agreement']->id, 60)->get())->toBeTrue();
+    Sleep::whenFakingSleep(fn () => test()->travel(1)->seconds());
+    linkCall($w, 'DELETE')->assertNoContent();
+    expect(ClientAgreementLink::acrossPeople()->whereNull('withdrawn_at')->count())->toBe(0);
+});
+
+it('says that a newer version was sent, also when it is sent in the same moment', function () {
+    $w = linkWorld();
+    $next = linkNext($w);
+    // Between the first look at the agreement and its lock another device sends version 2.
+    Event::listen(CacheMissed::class, function (CacheMissed $missed) use ($next): void {
+        if (str_starts_with($missed->key, 'madad-agreement-link:') && $next->sent_at === null) {
+            $next->update(['sent_at' => now(), 'status' => 'sent']);
+        }
+    });
+
+    linkCall($w, 'POST', ['client_ref' => 'press-1'])->assertConflict()->assertJsonPath('code', 'newer_version');
+    expect($next->sent_at)->not->toBeNull()->and(ClientAgreementLink::acrossPeople()->count())->toBe(0);
 });
 
 it('makes and takes back nothing for somebody who may only watch, whose links do not open either', function () {

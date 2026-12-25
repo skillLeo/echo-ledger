@@ -33,6 +33,14 @@ final readonly class WhoIsOnTheCall
     /** What meetings put behind a name, in the languages of our apps. */
     private const BEHIND_NAME = '/\s*[(\[](?:guest|host|co-?host|me|you|external|unverified|organi[sz]er|presenter|ضيف|المضيف|مضيف|مہمان|میزبان)(?:\s*[,،]\s*\p{L}+)*[)\]]\s*$/iu';
 
+    /** What the windows and notifications of calls say when they name nobody, in the languages of our apps. */
+    private const NOBODYS_WORDS = ['whatsapp', 'business', 'web', 'zoom', 'google', 'meet', 'microsoft', 'teams', 'telegram', 'signal', 'messenger', 'facebook', 'instagram',
+        'skype', 'slack', 'huddle', 'discord', 'phone', 'call', 'calling', 'voice', 'video', 'audio', 'meeting', 'room', 'chat', 'new', 'incoming', 'outgoing', 'ongoing', 'ringing',
+        'connecting', 'واتساب', 'زوم', 'تيمز', 'مكالمة', 'مكالمه', 'صوتية', 'هاتفية', 'فيديو', 'اجتماع', 'واردة', 'صادرة', 'جارية', 'واٹس', 'ایپ', 'میٹنگ', 'کال', 'فون', 'وائس', 'ویڈیو'];
+
+    /** Beside them: a clock or a counter ("0:12", "(1)"), a sign, and the code of a Google meeting. */
+    private const NO_WORD = '/^(?:\d{1,2}|[^\p{L}\p{N}]+|[a-z]{3}-[a-z]{4}-[a-z]{3})$/u';
+
     public function __construct(private int $workspaceId, private int $userId) {}
 
     /**
@@ -74,7 +82,7 @@ final readonly class WhoIsOnTheCall
         }
         $why['title'] = self::longest($inTitle);
 
-        return $this->answer($files, $why) ?? ($digits === null && $email === null && $said === '' ? $this->last($app) : ['files' => [], 'more' => false]);
+        return $this->answer($files, $why) ?? ($digits === null && $email === null && $said === '' && self::namesNobody($words) ? $this->last($app) : ['files' => [], 'more' => false]);
     }
 
     /** @return Builder<Client> the person's own files in this workspace: never a teammate's, also not one that is shared with them */
@@ -102,6 +110,17 @@ final readonly class WhoIsOnTheCall
         }
 
         return CallerMatcher::normalName(preg_match('/[\x{0600}-\x{06FF}]/u', $name) === 1 ? UrduText::fold($name) : $name);
+    }
+
+    /**
+     * Whether a title is only what the app writes itself. Any other word can be the name of somebody who is new here: then
+     * the one of last time would be a wrong guess at the top of the list.
+     */
+    private static function namesNobody(string $words): bool
+    {
+        $own = array_map(self::name(...), self::NOBODYS_WORDS);
+
+        return array_all(explode(' ', $words), static fn (string $word): bool => $word === '' || in_array($word, $own, true) || preg_match(self::NO_WORD, $word) === 1);
     }
 
     /**
