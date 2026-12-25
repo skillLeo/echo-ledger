@@ -15,6 +15,8 @@ DIR=<a folder outside the repository>
 (cd services/madad-engines && cargo build --locked --release --bin madad-clip)
 CLIP=$PWD/services/madad-engines/target/release/madad-clip
 cd tools/madad-bench/match                 # python3 is one with numpy, as for the bench, and ffmpeg is there
+export MADAD_RULES=$(python3 ../rules.py <commit>)     # the rules of the app that customers get: they read and compare what was heard
+echo "$MADAD_RULES"                        # must be a path. Empty: see what rules.py said, and do not count
 python3 match.py clips $DIR
 python3 match.py run $DIR --program $CLIP --plan
 ```
@@ -101,6 +103,10 @@ python3 match.py count $DIR
 
 They stand in `$DIR/table.md` and `$DIR/table.json`, one for each language. No key is needed, and nothing is asked.
 `--lang ur` counts one language only.
+
+The head of the page says which rules have counted, "the app's, commit ...". Without `MADAD_RULES` it says "the bench's Python rules": nobody's customer
+has those, and the count takes minutes in place of seconds. In a new window set `MADAD_RULES` again. **Never compare two tables of other rules**: count
+both again with the same commit. The answers are kept, so that costs nothing.
 
 The clips of today are open sentences read by computer voices. They say which engines are worth a longer look. **They
 name no winner**, and the table says so. A winner needs at least 30 locked sentences:
