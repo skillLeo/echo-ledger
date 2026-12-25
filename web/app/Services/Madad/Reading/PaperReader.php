@@ -78,6 +78,7 @@ final class PaperReader
         private readonly PageWords $words,
         private readonly PageNumbers $numbers,
         private readonly PageText $pages,
+        private readonly PaperPrice $price,
         private readonly ClientWorkspace $workspace,
         private readonly RecordingFiles $files,
         private readonly Saver $saver,
@@ -86,9 +87,10 @@ final class PaperReader
 
     /**
      * @param  GoingPaper|null  $going  a part of a paper that is being read; null: from its beginning
+     * @param  int  $allowed  so many pages may be read: what goes by itself, or what the person saw the price of
      * @return string|null the fixed word why it was not read; null when it was, or when it is another job's by now
      */
-    public function read(ProjectFacts $door, Client $file, User $person, ClientFile $paper, ?array $going): ?string
+    public function read(ProjectFacts $door, Client $file, User $person, ClientFile $paper, ?array $going, int $allowed = PaperPrice::BY_ITSELF): ?string
     {
         $start = now();
         $bytes = $this->bytes($paper);
@@ -116,6 +118,11 @@ final class PaperReader
             if ($bytes === null) {
                 return $over('failed', 'gone');
             }
+            // The pages of a PDF are asked about first of all; whatever else there is becomes lines without a question.
+            $why = $part === 0 && $paper->mime === self::PDF ? $this->tooMuch($file, $this->price->pagesOf($bytes), $allowed) : null;
+            if ($why !== null) {
+                return $over('waiting', $why, asked: false);
+            }
             $pay = fn (string $purpose): Closure => fn (array $worst, Closure $call): array => $this->spend($file, $purpose, $worst, $call);
             $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pay('file')));
             if ($read['why'] !== null) {
@@ -125,6 +132,10 @@ final class PaperReader
             ['lines' => $lines, 'from' => $from, 'to' => $to, 'last' => $isLast] = $read;
             $own = array_slice($lines, $from, $to - $from);
             $hasWords = array_any($own, static fn (Line $line): bool => $line->clear);
+            $why = $part === 0 && $paper->mime !== self::PDF ? $this->tooMuch($file, PaperPrice::pagesFor($lines), $allowed) : null;
+            if ($why !== null) {
+                return $over('waiting', $why, asked: false);
+            }
             $missed = ($going['missed'] ?? false) || $read['missed'] || count(self::readable($own)) < count($own);
             if (! $hasWords && $part === 0 && $isLast && ! $missed) {
                 return $over('skipped', 'empty');
@@ -178,6 +189,22 @@ final class PaperReader
     public static function hash(string $bytes): string
     {
         return hash_hmac('sha256', $bytes, 'client-fact-papers|'.config('app.key'));
+    }
+
+    /**
+     * `long`: the person has to see the price of so many pages first. `money`: it does not fit into what is left of the month,
+     * and half a paper helps nobody. Null for one that may be read, and for one that cannot be opened: why is said later.
+     */
+    private function tooMuch(Client $file, ?int $pages, int $allowed): ?string
+    {
+        $budget = $this->workspace->budget((int) $file->workspace_id);
+
+        return match (true) {
+            $pages === null => null,
+            $pages > $allowed => 'long',
+            PaperPrice::usd($pages) > $budget['budget_usd'] - $budget['spent_usd'] => 'money',
+            default => null,
+        };
     }
 
     /**

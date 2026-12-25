@@ -7,10 +7,13 @@ use App\Jobs\ReadForFactsJob;
 use App\Models\ClientFact;
 use App\Models\ClientFile;
 use App\Models\ClientTopic;
+use App\Models\UsageLedgerEntry;
+use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\NotRead;
+use App\Services\Madad\Reading\PaperPrice;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -46,6 +49,49 @@ function paperText(int $lines, array $with): string
 {
     return implode("\n", array_map(static fn (int $n): string => $with[$n] ?? "Note {$n} says nothing of money.", range(1, $lines)));
 }
+
+describe('what it may cost', function (): void {
+    it('leaves a long paper until the person saw its price, and asks nobody before', function (Closure $bytes, ?string $mime) {
+        requirePoppler();
+        $paper = paperOf($this->w, $bytes(), $mime);
+        $reader = paperReader($this->model, array_map(static fn (array $few): array => array_map(static fn (int $n): array => seenPage($n, ['5,000']), $few), array_chunk(range(1, 11), 5)));
+
+        expect(readPaper($this->w, $paper, $reader, allowed: PaperPrice::BY_ITSELF))->toBe('long')
+            ->and(paperState($paper, 'tries'))->toBe(['state' => 'waiting', 'reason' => 'long', 'tries' => 0])->and($this->model->asked)->toBe([])->and(paperPaid())->toBe([]);
+
+        expect(readPaper($this->w, $paper, $reader, allowed: 11))->toBeNull()->and(paperState($paper)['state'])->toBe('read')->and(paperFacts($paper))->not->toBe([]);
+    })->with([
+        'a PDF of eleven pages' => [fn (): string => pagePdf(array_fill(0, 11, paperSheet('The website is 5,000 riyals.'))), 'application/pdf'],
+        'as many words in a text' => [fn (): string => str_repeat("Nothing of money here.\n", 1400).'The website is 5,000 riyals.', null],
+        'as many in Word' => [fn (): string => wordFile(implode('', array_fill(0, 11, wordParagraph(wordRun(str_repeat('Nothing of money. ', 160))))).wordParagraph(wordRun('The website is 5,000 riyals.'))), PAPER_WORD],
+    ]);
+
+    it('does not count empty pages, and counts one with only a picture', function () {
+        requirePoppler();
+        $pages = [...array_fill(0, 9, paperSheet('The website is 5,000 riyals.')), "0 0 0 rg 72 600 200 40 re f\n", ...array_fill(0, 40, '')];
+
+        expect(app(PaperPrice::class)->pagesOf(pagePdf($pages)))->toBe(10)
+            ->and(app(PaperPrice::class)->pagesOf('%PDF-1.7 and nothing'))->toBeNull();
+    });
+
+    it('waits for money when it does not fit into what is left of the month', function (float $left, array $state) {
+        $budget = app(ClientWorkspace::class)->budget((int) $this->w['client']->workspace_id)['budget_usd'];
+        UsageLedgerEntry::query()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id, 'report_id' => 'x', 'source' => UsageLedgerEntry::SOURCE_SERVER, 'use_case' => 'client_ask',
+            'provider' => 'claude', 'model' => 'x', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => $budget - $left, 'billable' => true, 'occurred_at' => now()]);
+        $paper = paperOf($this->w, str_repeat("Nothing of money here.\n", 1000).'The website is 5,000 riyals.', null);
+
+        readPaper($this->w, $paper, paperReader($this->model));
+
+        expect(paperState($paper))->toBe($state);
+    })->with([
+        'eight pages, and money for seven' => [0.21, ['state' => 'waiting', 'reason' => 'money']],
+        'and money for them' => [0.25, ['state' => 'read', 'reason' => null]],
+    ]);
+
+    it('rounds the price up to a cent', function () {
+        expect(array_map(PaperPrice::usd(...), [1, 10, 11]))->toBe([0.03, 0.3, 0.33]);
+    });
+});
 
 describe('a PDF', function (): void {
     beforeEach(fn () => requirePoppler());

@@ -108,14 +108,15 @@ function paperReader(FactModel $model, array $numbers = [], array $words = []): 
  * Reads a paper to its end, or one part of it: each next part comes from the queue, as its job would bring it.
  *
  * @param  array<string, mixed>|null  $going
+ * @param  int  $allowed  so many pages may be read
  * @return string|null what the reader said last
  */
-function readPaper(array $w, ClientFile $paper, PaperReader $reader, bool $toItsEnd = true, ?array $going = null): ?string
+function readPaper(array $w, ClientFile $paper, PaperReader $reader, bool $toItsEnd = true, ?array $going = null, int $allowed = 100): ?string
 {
     do {
         $before = Queue::pushed(ReadForFactsJob::class)->count();
         $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, $w['user']->id);
-        $said = $reader->read($door, $w['client']->refresh(), $w['user'], $paper, $going);
+        $said = $reader->read($door, $w['client']->refresh(), $w['user'], $paper, $going, $allowed);
         $next = Queue::pushed(ReadForFactsJob::class);
         $going = $next->last()?->going;
     } while ($toItsEnd && $next->count() > $before);

@@ -118,6 +118,45 @@ final class PageText
     }
 
     /**
+     * How many pages of [$pdf] have words or a picture on them, counted by code: known before a model is asked about any.
+     * A page nobody had time to look at counts. Null when the file cannot be read here.
+     */
+    public function filled(string $pdf): ?int
+    {
+        if (! str_starts_with(ltrim(substr($pdf, 0, 1024)), '%PDF-') || ! $this->poppler->available()) {
+            return null;
+        }
+
+        return $this->poppler->withFile($pdf, function (string $path): ?int {
+            $end = microtime(true) + $this->seconds;
+            $left = fn (): float => $end - microtime(true);
+            $rows = $this->poppler->text($path, true, $left());
+            $sheets = $left() > 0 ? $this->poppler->seen($path, $left()) : null;
+            if ($rows['state'] !== PopplerTool::OK || $sheets === null || count($sheets) !== count($rows['pages'])) {
+                return null;
+            }
+            $wordless = array_keys(array_filter($rows['pages'], static fn (string $text): bool => trim($text) === ''));
+            $empty = 0;
+            while ($wordless !== [] && $left() > 0) {
+                // Pages that follow each other are drawn in one run.
+                $run = [array_shift($wordless)];
+                while ($wordless !== [] && $wordless[0] === end($run) + 1 && count($run) < self::PICTURES) {
+                    $run[] = array_shift($wordless);
+                }
+                $greys = $this->poppler->greys($path, $run[0] + 1, end($run) + 1, self::EDGE, $left());
+                $at = 0;
+                for ($page = 0; $page < count($run); $page++) {
+                    $picture = $greys === null ? null : self::picture($greys, $at);
+                    // One grey all over: nothing is drawn there.
+                    $empty += (int) ($picture !== null && strlen(count_chars(substr($greys, $picture['at'], $picture['width'] * $picture['height']), 3)) === 1);
+                }
+            }
+
+            return count($rows['pages']) - $empty;
+        });
+    }
+
+    /**
      * Whether the model has to read a page, from the text pdftotext gave for it and the pieces of it nobody can see (a
      * scan with a layer of recognised words is still a scan).
      *
