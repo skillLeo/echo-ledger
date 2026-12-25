@@ -11,6 +11,7 @@ use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\ClientFile;
 use App\Models\ClientTopic;
+use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
@@ -18,6 +19,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\FactModel;
+use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\PaperPrice;
 use App\Services\Madad\Reading\PaperReader;
 use App\Services\Madad\Reading\ReadForFacts;
@@ -138,7 +140,7 @@ describe('a new paper', function (): void {
         $paper = papersPaste($this->w, papersOfPages(11));
         papersRun();
         $this->papers->readOld($this->w['client'], $this->w['user'], 0.33);
-        $this->model->during = static fn (int $asked) => $asked === 1 ? throw new App\Services\Madad\Reading\NotRead('busy', later: true) : null;
+        $this->model->during = static fn (int $asked) => $asked === 1 ? throw new NotRead('busy', later: true) : null;
         papersRun();
         expect(paperState($paper))->toBe(['state' => 'waiting', 'reason' => 'busy']);
 
@@ -183,7 +185,7 @@ describe('a new paper', function (): void {
 
     it('stops nothing behind it when it costs more than is left', function () {
         $budget = app(ClientWorkspace::class)->budget((int) $this->w['client']->workspace_id)['budget_usd'];
-        App\Models\UsageLedgerEntry::query()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id, 'report_id' => 'x', 'source' => 'server', 'use_case' => 'client_ask',
+        UsageLedgerEntry::query()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id, 'report_id' => 'x', 'source' => 'server', 'use_case' => 'client_ask',
             'provider' => 'claude', 'model' => 'x', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => $budget - 0.2, 'billable' => true, 'occurred_at' => now()]);
         $large = papersPaste($this->w, papersOfPages(8));
         $this->travel(1)->seconds();

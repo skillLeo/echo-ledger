@@ -271,8 +271,8 @@ final class PaperReader
 
     /**
      * Five pages: those that are not for code are read from their pictures, and the numbers of the others are seen a second
-     * time. The pages before them that code can read stand before them, for what a line goes back to. A page that was counted
-     * as one without anything on it is that here too: nobody pays for a look at it.
+     * time. The pages before them that code can read stand before them, for what a line goes back to. Nobody pays for a look
+     * at any other page.
      *
      * @param  list<int>  $own
      * @param  list<int>  $filled  all pages of the paper with something on them
@@ -283,10 +283,10 @@ final class PaperReader
         if ($own === []) {
             return self::not('broken');
         }
-        $text = $this->pages->read($pdf, function (array $pages) use ($pdf, $own, $filled, $pay): array {
+        $text = $this->pages->read($pdf, function (array $pages) use ($pdf, $own, $pay): array {
             $mine = array_values(array_intersect($pages, $own));
 
-            return array_fill_keys(array_diff($pages, $filled), '') + ($mine === [] ? [] : $this->words->of($pdf, $mine, $pay));
+            return $mine === [] ? [] : $this->words->of($pdf, $mine, $pay);
         });
         if (! $text->ok()) {
             return self::not(self::why($text->state));

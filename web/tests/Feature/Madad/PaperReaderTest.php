@@ -10,6 +10,7 @@ use App\Models\ClientTopic;
 use App\Models\UsageLedgerEntry;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
+use App\Services\Documents\PageText;
 use App\Services\Documents\PopplerTool;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\ProjectFacts;
@@ -385,6 +386,20 @@ it('gives up a paper that is busy three times', function () {
     }
 
     expect($this->model->asked)->toHaveCount(3)->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => 'busy']);
+});
+
+it('tries a PDF again that took too long to open, three times, and asks nobody', function () {
+    pretendPoppler(array_fill_keys(['pdfinfo', 'pdftotext', 'pdftoppm', 'pdftohtml'], 'test "$1" = -v && echo "pdftotext version 99.0" >&2 && exit; exec sleep 30'));
+    app()->bind(PageText::class, static fn (): PageText => new PageText(app(PopplerTool::class), 0.3));
+    $paper = paperOf($this->w, '%PDF-1.7');
+    $states = [];
+    foreach (range(1, 4) as $try) {
+        readPaper($this->w, $paper, paperReader($this->model));
+        $states[] = implode(' ', paperState($paper, 'tries') ?? []);
+        $this->travel(11)->minutes();
+    }
+
+    expect($states)->toBe(['waiting slow 1', 'waiting slow 2', 'failed slow 3', 'failed slow 3'])->and($this->model->asked)->toBe([])->and(paperPaid())->toBe([]);
 });
 
 it('writes no word of the paper into a log when something unexpected happens', function () {
