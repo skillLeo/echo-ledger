@@ -36,7 +36,9 @@ internal class Recorded(
     /** Who the call is with, once that is known. */
     val with: String?,
     /** `on`, `paused` or `off`: what this recording can give the checks. */
-    val checks: String = "on"
+    val checks: String = "on",
+    /** [speaks] was picked for this call, not only set for all recordings: other languages are not listened for. */
+    val picked: Boolean = false
 )
 
 /** A screen that follows the call. It is called on the call's thread and must not keep it. */

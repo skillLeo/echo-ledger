@@ -65,7 +65,8 @@ impl Talk {
     pub fn next(&mut self, steady_ms: u64) -> i32 {
         self.with(0, |way| match way.next(steady_ms) {
             Next::Nothing => 0,
-            Next::Text => 1,
+            // The phone has no whole call for a web page yet, so no part of one ever waits here.
+            Next::Text | Next::FirstPart | Next::Part => 1,
             Next::AfterSound => 2,
         })
     }
@@ -131,7 +132,8 @@ fn told(says: Option<Says>) -> String {
         Some(Says::Is(Relay::New)) => "is new".to_string(),
         Some(Says::Is(Relay::UsedUp)) => "is used_up".to_string(),
         Some(Says::Result(json)) => format!("r{json}"),
-        None => String::new(),
+        // A web page asks for the whole call. The phone cannot give it yet: the page has the lines from now on.
+        Some(Says::Whole) | None => String::new(),
     }
 }
 

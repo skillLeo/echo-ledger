@@ -22,8 +22,10 @@ export function cardFor(card: Card | undefined, privacy: PrivacyKind): Card | un
   return { id, check, level, title_key, private: true };
 }
 
-/** What a sentence says, for its own window and for somebody who listens: the words to say, else the note, else what was missed. */
-export const toldOf = (say: Say): string | undefined => (say.text === undefined ? say.note?.text ?? pointsOf(say)?.map((point) => point.text).join(" ") : say.text) || undefined;
+/** What a sentence says, for its own window and for somebody who listens: the words to say, else the note, else what was missed, each point
+ *  after `who` said it. */
+export const toldOf = (say: Say, who?: (line_id: string) => string): string | undefined =>
+  (say.text === undefined ? say.note?.text ?? pointsOf(say)?.map(({ line_id, text }) => (who ? `${who(line_id)}: ${text}` : text)).join(" ") : say.text) || undefined;
 
 /** A sentence is never about a rule of the user, so a rule among its sources is a mistake somewhere. Its words may say the rule, so only a
  *  window nobody else sees has the sentence, without that source; every other one has none of it, as the web page that follows a call. One

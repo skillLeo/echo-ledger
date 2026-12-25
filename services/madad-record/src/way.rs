@@ -71,8 +71,11 @@ pub enum Next {
     Text,
     /// It says that the recording stands still or is over: the sound from before that goes first.
     AfterSound,
-    /// A part of the whole call, for a web page. It is long, and nothing in the call waits for it: every sound and every other
-    /// text goes first, and one part at a time is on its way, or a slow line would be full of them.
+    /// The first part of the whole call, for a web page. It takes its turn as a text does: what is said after it comes after it, and
+    /// a page that got that first would miss it. The next part waits until this one was read.
+    FirstPart,
+    /// Another part of it. It is long, and nothing in the call waits for it: every sound and every other text goes first, and one
+    /// part at a time is on its way, or a slow line would be full of them.
     Part,
 }
 
@@ -126,6 +129,8 @@ enum About {
     Message,
     /// The names and the jobs of the call, for the checks alone: these can be left out.
     Work,
+    /// The first part of the whole call. It stands for all messages before it.
+    FirstPart,
 }
 
 impl About {
@@ -156,7 +161,7 @@ pub struct Way {
     takes_sound: bool,
     /// A web page follows the call. The relay says so on every connection anew.
     is_followed: bool,
-    /// What still waits of the whole call for the pages, the newest lines first.
+    /// What still waits of the whole call for the pages, the newest lines first. Its first part stands in `texts`.
     whole: VecDeque<Arc<str>>,
     names: Vec<Name>,
     /// A newer ticket that came before this connection's first `call.state`: it goes right behind that.
@@ -237,17 +242,28 @@ impl Way {
     }
 
     /// Takes the whole call as it is now, for the web pages ([`Says::Whole`]). It takes the place of an older one that still waits.
+    /// Its first part goes behind the messages it was made of and before the ones that follow it.
     pub fn whole(&mut self, parts: Vec<Message>) {
         if self.stage != Stage::Open || !self.is_followed {
             return;
         }
-        self.whole.clear();
+        self.drop_whole();
         // Without one of its parts a page would wait for ever; so the relay gets none, and says that to its pages.
         if parts.iter().any(|part| part.json.len() > MAX_TEXT) {
             self.counts.dropped += parts.len() as u64;
             return;
         }
-        self.whole.extend(parts.into_iter().map(|part| part.json));
+        let mut parts = parts.into_iter().map(|part| part.json);
+        if let Some(first) = parts.next() {
+            self.texts.push_back(Text { json: first.to_string(), at: self.at.1, about: About::FirstPart });
+        }
+        self.whole.extend(parts);
+    }
+
+    /// Nobody waits for the whole call that still waits here, or a newer one is there. Parts without the first are of no use.
+    fn drop_whole(&mut self) {
+        self.texts.retain(|text| text.about != About::FirstPart);
+        self.whole.clear();
     }
 
     /// The sides of the call, when `out` is a state of it.
@@ -293,6 +309,7 @@ impl Way {
             None if self.whole.is_empty() => Next::Nothing,
             None => Next::Part,
             Some(Text { about: About::State(state), .. }) if !state.is_recorded() => Next::AfterSound,
+            Some(Text { about: About::FirstPart, .. }) => Next::FirstPart,
             Some(_) => Next::Text,
         }
     }
@@ -375,7 +392,7 @@ impl Way {
                 };
                 self.is_followed = count > 0;
                 if !self.is_followed {
-                    self.whole.clear();
+                    self.drop_whole();
                     self.drop_unwanted();
                 }
                 (self.is_followed && said.whole == Some(true)).then_some(Says::Whole)
@@ -492,6 +509,7 @@ impl Way {
         self.texts.retain(|text| match text.about {
             About::State(_) | About::Ticket => true,
             About::Message => is_wanted || is_followed,
+            About::FirstPart => is_followed,
             About::Work => is_wanted,
         });
     }
@@ -531,8 +549,12 @@ enum Read {
 /// What came of a job, as the record takes it. The words it was made from go with a result: when the line says something else
 /// by now, the record drops it.
 fn result(said: Said) -> Read {
-    let Some(line_id) = said.line_id else { return Read::Unread };
     let input = |input: &str, data: Value| json!({"in": input, "data": data}).to_string();
+    // What the checks say can stand on more than one line. It names them itself, each with the words it was made from.
+    if let (Some(of @ ("card" | "card_gone" | "agreed")), Some(data @ Value::Object(_))) = (said.of.as_deref(), &said.data) {
+        return Read::Result(input(of, data.clone()));
+    }
+    let Some(line_id) = said.line_id else { return Read::Unread };
     if said.kind == "not_here" {
         return Read::Unheard(match said.job.as_deref() {
             Some("second_ear") => Some(input("not_heard_again", json!({"line_id": line_id, "why": "not_here"}))),

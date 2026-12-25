@@ -248,6 +248,30 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     assert_eq!((counts.results, counts.unheard, counts.unread), (2, 8, 7), "{counts:?}");
 }
 
+/// They name their lines themselves, so the message has none.
+#[test]
+fn cards_and_the_agreement_reach_the_record_as_the_checks_wrote_them() {
+    let mut way = rig();
+    way.ready(READY);
+    way.told();
+    let result = |call: &str, of: &str, data: &Value| json!({"type": "result", "call": call, "of": of, "data": data}).to_string();
+    let made_from = json!([{"line_id": "them-2", "text": "It is 15."}]);
+    let all = [
+        ("card", json!({"made_from": made_from, "item": {"id": "card-1", "check": 1}})),
+        ("card_gone", json!({"id": "card-1", "reason": "answered"})),
+        ("agreed", json!({"made_from": made_from, "item": {"state": "open", "items": []}, "keeps": ["a-1"]})),
+    ];
+    for (of, data) in &all {
+        way.heard(&result("c_1", of, data));
+        assert_eq!(way.told(), [json!({"in": of, "data": data})]);
+        way.heard(&result("c_2", of, data));
+        way.heard(&result("c_1", of, &json!("no object")));
+        assert_eq!(way.told(), [] as [Value; 0], "{of}");
+    }
+    let counts = way.counts();
+    assert_eq!((counts.results, counts.unheard, counts.unread), (3, 0, 6), "{counts:?}");
+}
+
 #[test]
 fn a_slow_relay_loses_the_moving_words_first_and_never_the_state() {
     let mut way = rig();
@@ -409,9 +433,10 @@ fn for_a_web_page_no_message_is_left_out_because_it_is_late() {
     }
 }
 
-/// The whole call for a page that opens in the middle: each part goes when nothing else waits.
+/// The whole call for a page that opens in the middle: its first part goes in its place between the messages, and each of the
+/// others when nothing else waits.
 #[test]
-fn the_whole_call_goes_in_parts_behind_everything_else() {
+fn the_whole_call_goes_in_parts_behind_everything_that_was_said_before_it() {
     let line = said("line.final", json!({"type": "line.final", "call": "c_1"}));
     let mut way = rig();
     way.way.whole(whole(3, 10));
@@ -422,11 +447,11 @@ fn the_whole_call_goes_in_parts_behind_everything_else() {
     way.told();
     way.pages(1, true);
     assert_eq!(way.told(), ["whole"]);
-    way.way.whole(whole(3, 10));
     way.give(1, &line);
+    way.way.whole(whole(3, 10));
     assert_eq!(way.next(), Next::Text);
     way.way.take();
-    assert_eq!(way.next(), Next::Part);
+    assert_eq!(way.next(), Next::FirstPart);
     assert!(way.way.take().unwrap().contains(r#""part":1"#));
     // It never waits so long that it is of no use, and what is said meanwhile goes between its parts.
     way.clock += 60_000;
@@ -454,6 +479,54 @@ fn the_whole_call_goes_in_parts_behind_everything_else() {
     way.ready(READY);
     way.give(3, &state("c_1", "live", "on"));
     assert_eq!(way.kinds(), ["call.state"]);
+}
+
+/// The relay gives a page nothing before the first part, and counts from its number on. A message from after it that came first
+/// would be missing there: every page would wait again, and ask for the whole call again, for as long as the line is slow.
+#[test]
+fn a_message_from_after_the_whole_call_never_goes_before_its_first_part() {
+    let of = |kind: &'static str| said(kind, json!({"type": kind, "call": "c_1"}));
+    let open = || {
+        let mut way = rig();
+        way.ready(READY);
+        way.give(0, &state("c_1", "live", "on"));
+        way.pages(1, true);
+        way.kinds();
+        way
+    };
+    let row = |kinds: &[&str]| kinds.iter().map(|kind| kind.to_string()).collect::<Vec<_>>();
+    let mut way = open();
+    way.give(1, &of("line.final"));
+    way.way.whole(whole(3, 10));
+    way.give(2, &of("line.settled"));
+    // However long it waits: the words of a moving line come too, and it is never too late for it.
+    way.clock += 60_000;
+    way.give(3, &of("line.words"));
+    assert_eq!(way.kinds(), row(&["line.final", "part 1", "line.settled", "line.words", "part 2", "part 3"]));
+    // A newer whole call takes the place of all of the older one, wherever its first part stands.
+    way.way.whole(whole(3, 10));
+    way.give(4, &of("line.final"));
+    way.way.whole(whole(2, 10));
+    way.give(5, &of("line.settled"));
+    assert_eq!(way.kinds(), row(&["line.final", "part 1", "line.settled", "part 2"]));
+    // The pages are shut, also with the checks off, or the relay is gone: no part of it goes.
+    for checks in ["on", "off"] {
+        let mut way = open();
+        way.give(1, &state("c_1", "live", checks));
+        way.way.whole(whole(3, 10));
+        way.pages(0, false);
+        assert_eq!(way.kinds(), row(&["call.state"]), "{checks}");
+    }
+    way.way.whole(whole(3, 10));
+    way.lost();
+    way.ready(READY);
+    way.give(6, &state("c_1", "live", "on"));
+    assert_eq!(way.kinds(), row(&["call.state"]));
+    // The last word of the call goes behind it as well.
+    let mut way = open();
+    way.way.whole(whole(1, 10));
+    way.give(7, &state("c_1", "ended", "on"));
+    assert_eq!((way.next(), way.kinds()), (Next::FirstPart, row(&["part 1", "call.state"])));
 }
 
 #[test]
@@ -504,6 +577,8 @@ struct Joined {
     keeper: Keeper,
     at: u64,
     states: Vec<Value>,
+    /// The kinds of the messages about cards.
+    checks: Vec<&'static str>,
     jobs: usize,
 }
 
@@ -512,7 +587,7 @@ impl Joined {
         let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ur"}, "them": {"lang": "en"}}});
         let (keeper, first) = Keeper::new("c_1", Now { steady_ms: 0, rec_ms: 0 }, serde_json::from_value(state).unwrap(), Settings { hear_all_of_me: true });
-        let mut joined = Self { way: Way::new("c_1".into(), 0), keeper, at: 0, states: Vec::new(), jobs: 0 };
+        let mut joined = Self { way: Way::new("c_1".into(), 0), keeper, at: 0, states: Vec::new(), checks: Vec::new(), jobs: 0 };
         joined.take(first);
         joined.ready(READY);
         joined
@@ -527,6 +602,7 @@ impl Joined {
             self.way.give(now, &out);
             match out {
                 Out::Send(message) if message.kind == "call.state" => self.states.push(serde_json::from_str::<Value>(&message.json).unwrap()["data"].take()),
+                Out::Send(message) if message.kind.starts_with("check.") => self.checks.push(message.kind),
                 Out::Send(_) => {}
                 Out::Do(_) => self.jobs += 1,
             }
@@ -610,6 +686,22 @@ fn checks_that_are_used_up_say_so_until_a_ticket_brings_more() {
     call.checks_are("on", "resumed");
     call.put(json!({"in": "call", "data": {"checks_why": "used_up"}}));
     assert_eq!(call.checks(), ON);
+}
+
+#[test]
+fn a_card_of_the_relay_comes_into_the_window_and_leaves_it() {
+    let mut call = Joined::new();
+    let text = "We can pay 4,500 on Friday.";
+    call.put(json!({"in": "end", "data": {"side": "them", "ear_line": 1, "start_ms": 100, "end_ms": 900, "text": text, "lang": "en"}}));
+    let settled = json!({"shown": {"text": text, "from": "ear1"}, "ears": 2, "facts": []});
+    call.relay(&json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": text, "of": "ear2", "data": settled}).to_string());
+    let item = json!({"id": "card-1", "check": 5, "level": "amber", "title_key": "check.promise", "why": {"line_id": "them-1"},
+        "proof": [{"kind": "user", "text": "x", "at": "2026-12-01"}]});
+    let card = json!({"made_from": [{"line_id": "them-1", "text": text}], "item": item});
+    call.relay(&json!({"type": "result", "call": "c_1", "of": "card", "data": card}).to_string());
+    assert_eq!(call.checks, ["check.card"]);
+    call.relay(&json!({"type": "result", "call": "c_1", "of": "card_gone", "data": {"id": "card-1", "reason": "answered"}}).to_string());
+    assert_eq!(call.checks, ["check.card", "check.gone"]);
 }
 
 #[test]

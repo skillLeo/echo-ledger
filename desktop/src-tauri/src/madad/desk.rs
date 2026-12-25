@@ -455,6 +455,8 @@ impl Desk {
             if let Some(before) = call.state.as_ref().and_then(state_in) {
                 (state.level, state.file_id, state.pack) =
                     (before.level, before.file_id, before.pack);
+                // The relay says only once that this call has had all its suggested answers.
+                (state.sentences, state.sentences_why) = (before.sentences, before.sentences_why);
             }
             let (id, now, links) = (call.id.clone(), call.now(time), self.links.clone());
             match Apart::start("el-call-record", move || {
