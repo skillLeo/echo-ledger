@@ -1,34 +1,36 @@
-// The small windows of People & projects: add a person, rename, put calls in a file, paste text, write what is right.
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+// The small windows of People & projects: add a person, rename, put calls in a file, paste text, write what is right, a
+// rule and what it means, a place.
+import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { Button, Checkbox, Dialog, Select, TextArea, TextField } from "../components";
-import { LABELS, type LooseCall, type PersonLabel, type PersonRow, type Where } from "./data";
-import { usePlace, useWords } from "./context";
+import { findPlaces, type Choices } from "../../madad/pages/beforeAnswer";
+import { LABELS, RULE_KINDS, RULE_OPS, type LooseCall, type PersonLabel, type PersonRow, type RuleDraft, type RuleKind, type RuleMeaning, type RuleOp, type Where } from "./data";
+import { failedWords, useWords } from "./context";
 import { LABEL_WORD } from "./parts";
-import { clocksOf, COUNTRIES, countryName, findCountries, type CountryRow } from "./places";
-import { clockThere, dayFull } from "./when";
+import { dayFull } from "./when";
 import type { Words } from "./words";
 
 /** A window with one form: Enter saves, and a save that failed says so and keeps every word. */
 function FormDialog({ title, about, save, ready = true, onSave, onClose, children }: {
   title: string; about?: string; save: string; ready?: boolean; onSave: () => Promise<void>; onClose: () => void; children: ReactNode;
 }) {
-  const { w } = useWords();
+  const words = useWords();
+  const { w } = words;
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
-    setFailed(false);
-    onSave().catch(() => setFailed(true)).finally(() => setBusy(false));
+    setFailed(null);
+    onSave().catch((e: unknown) => setFailed(failedWords(e, words))).finally(() => setBusy(false));
   };
   return (
     <Dialog open title={title} description={about} onClose={onClose} closeLabel={w("close")}
       actions={<><Button onClick={onClose}>{w("cancel")}</Button><Button variant="primary" loading={busy} disabled={!ready} onClick={() => form.current?.requestSubmit()}>{save}</Button></>}>
       <form ref={form} className="el-people-form" onSubmit={submit} noValidate>
         {children}
-        {failed && <p className="el-people-form__failed" role="alert">{w("notSaved")}</p>}
+        {failed && <p className="el-people-form__failed" role="alert">{failed}</p>}
         {/* Enter in a field sends the form also while the visible button stands outside it. */}
         <button type="submit" hidden />
       </form>
@@ -46,28 +48,37 @@ function LabelSelect({ value, onChange }: { value: PersonLabel | null; onChange:
   );
 }
 
-/** One name and one label: a new person is there with one Enter. */
-export function AddPerson({ people, onAdd, onClose }: { people: readonly PersonRow[]; onAdd: (name: string, label: PersonLabel | null) => Promise<void>; onClose: () => void }) {
+export interface NewPerson { name: string; label: PersonLabel | null }
+
+/** A name and a label, and why the name cannot be taken. `check` gives the new person, or says what is missing. */
+function useNewPerson(people: readonly PersonRow[]) {
   const { w } = useWords();
   const [name, setName] = useState("");
   const [label, setLabel] = useState<PersonLabel | null>("client");
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  const save = async () => {
+  const check = (): NewPerson | null => {
     const clean = name.trim();
-    const twin = people.find((p) => same(p.name, clean));
-    if (!clean || twin) {
-      setError(clean ? w("nameTaken", { name: clean }) : w("nameMissing"));
-      field.current?.focus();
-      return;
-    }
-    await onAdd(clean, label);
+    if (clean && !people.some((p) => same(p.name, clean))) return { name: clean, label };
+    setError(clean ? w("nameTaken", { name: clean }) : w("nameMissing"));
+    field.current?.focus();
+    return null;
   };
-  return (
-    <FormDialog title={w("add")} about={w("addAbout")} save={w("addIt")} onSave={save} onClose={onClose}>
+  const fields = (
+    <>
       <TextField ref={field} label={w("name")} hint={w("nameHint")} error={error} value={name} maxLength={120} autoComplete="off" onChange={(e) => { setName(e.target.value); setError(null); }} />
       <LabelSelect value={label} onChange={setLabel} />
-    </FormDialog>
+    </>
+  );
+  return { check, fields };
+}
+
+/** One name and one label: a new person is there with one Enter. */
+export function AddPerson({ people, onAdd, onClose }: { people: readonly PersonRow[]; onAdd: (person: NewPerson) => Promise<void>; onClose: () => void }) {
+  const { w } = useWords();
+  const { check, fields } = useNewPerson(people);
+  return (
+    <FormDialog title={w("add")} about={w("addAbout")} save={w("addIt")} onSave={async () => { const made = check(); if (made) await onAdd(made); }} onClose={onClose}>{fields}</FormDialog>
   );
 }
 
@@ -103,15 +114,23 @@ function CallChoices({ calls, picked, onPick }: { calls: readonly LooseCall[]; p
   );
 }
 
-/** "Choose myself": which calls go in whose file. */
-export function FileCalls({ calls, people, onFile, onClose }: { calls: readonly LooseCall[]; people: readonly PersonRow[]; onFile: (ids: string[], personId: string) => Promise<void>; onClose: () => void }) {
+const SOMEBODY_NEW = "new";
+
+/** "Choose myself": which calls go in whose file, also in that of somebody who is not there yet. */
+export function FileCalls({ calls, people, onFile, onClose }: { calls: readonly LooseCall[]; people: readonly PersonRow[]; onFile: (ids: string[], to: string | NewPerson) => Promise<void>; onClose: () => void }) {
   const { w } = useWords();
   const [picked, setPicked] = useState<string[]>(calls.length === 1 ? [calls[0].id] : []);
-  const [person, setPerson] = useState(people[0]?.id ?? "");
+  const [person, setPerson] = useState(people[0]?.id ?? SOMEBODY_NEW);
+  const { check, fields } = useNewPerson(people);
+  const save = async () => {
+    const to = person === SOMEBODY_NEW ? check() : person;
+    if (to) await onFile(picked, to);
+  };
   return (
-    <FormDialog title={w("chooseMyself")} save={w("putThere")} ready={picked.length > 0 && !!person} onSave={() => onFile(picked, person)} onClose={onClose}>
+    <FormDialog title={w("chooseMyself")} save={w("putThere")} ready={picked.length > 0} onSave={save} onClose={onClose}>
       <CallChoices calls={calls} picked={picked} onPick={setPicked} />
-      <Select label={w("whoseFile")} value={person} onChange={setPerson} options={people.map((p) => ({ value: p.id, label: p.name }))} />
+      {people.length > 0 && <Select label={w("whoseFile")} value={person} onChange={setPerson} options={[...people.map((p) => ({ value: p.id, label: p.name })), { value: SOMEBODY_NEW, label: w("add") }]} />}
+      {person === SOMEBODY_NEW && fields}
     </FormDialog>
   );
 }
@@ -140,18 +159,65 @@ export function WriteWords({ title, label, about, save, start = "", rows = 4, on
   );
 }
 
-/** At most this many countries stand under the field: two or three letters are enough for every one. */
-const COUNTRIES_AT_ONCE = 6;
+/** Nothing is missing in what a rule's words say, and there is nothing to tell about it before it is saved. */
+export const isWhole = (m: RuleMeaning): boolean => m.op !== null && m.kind !== null && !m.whichMoney && m.watched !== false;
+export const draftOf = (text: string, m: RuleMeaning, picked: { op?: RuleOp | null; kind?: RuleKind | null; topicId?: string } = {}): RuleDraft => ({
+  text, op: m.op ?? picked.op ?? undefined, kind: m.kind ?? picked.kind ?? undefined, topicId: picked.topicId, language: m.language,
+});
 
-/** A country by its first letters: arrow keys move in the list, Enter takes one, Esc closes the list first. */
-function CountryField({ ref, country, error, onPick }: { ref: Ref<HTMLInputElement>; country: string | null; error: string | null; onPick: (country: string | null) => void }) {
+/** A rule in the person's own words. What the words do not say for sure is asked here, and nothing is chosen beforehand. */
+export function WriteRule({ title, start, read = null, topicId, onRead, onSave, onClose }: {
+  title: string; start: string; /** What `start` means, when it was read already. */ read?: RuleMeaning | null; topicId?: string;
+  onRead: (text: string) => Promise<RuleMeaning>; onSave: (rule: RuleDraft) => Promise<void>; onClose: () => void;
+}) {
+  const { w } = useWords();
+  const [text, setText] = useState(start);
+  const [known, setKnown] = useState<{ text: string; meaning: RuleMeaning } | null>(read && { text: start, meaning: read });
+  const [op, setOp] = useState<RuleOp | null>(null);
+  const [kind, setKind] = useState<RuleKind | null>(null);
+  const clean = text.trim();
+  const meaning = known?.text === clean ? known.meaning : null;
+  const asks = !!meaning && (!meaning.op || !meaning.kind);
+  const save = async () => {
+    const now = meaning ?? await onRead(clean);
+    if (!meaning) {
+      setKnown({ text: clean, meaning: now });
+      setOp(null);
+      setKind(null);
+      if (!isWhole(now)) return;
+    }
+    await onSave(draftOf(clean, now, { op, kind, topicId }));
+  };
+  const pick = <T extends string>(label: string, value: T | null, onPick: (value: T) => void, options: { value: string; label: string }[]) => (
+    <Select label={label} value={value ?? ""} onChange={(v) => { if (v) onPick(v as T); }} options={[...(value ? [] : [{ value: "", label: w("choose"), disabled: true }]), ...options]} />
+  );
+  return (
+    <FormDialog title={title} save={w("save")} ready={clean !== "" && !meaning?.whichMoney && (!asks || ((!!meaning.op || !!op) && (!!meaning.kind || !!kind)))} onSave={save} onClose={onClose}>
+      <TextArea label={w("rulePlace")} rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
+      <div role="status" className="el-people-form__told">
+        {asks && <p>{w("ruleAsk")}</p>}
+        {meaning?.whichMoney && <p>{w("ruleMoney")}</p>}
+        {meaning?.watched === false && <p>{w("ruleSilent")}</p>}
+      </div>
+      {meaning && !meaning.op && pick(w("ruleMeans"), op, setOp, RULE_OPS.map((o) => ({ value: o, label: w(`op.${o}`) })))}
+      {meaning && !meaning.kind && pick(w("ruleAbout"), kind, setKind, RULE_KINDS.map((k) => ({ value: k, label: w(`kind.${k}`) })))}
+    </FormDialog>
+  );
+}
+
+/** At most this many places stand under the field: two or three letters are enough for every one. */
+const PLACES_AT_ONCE = 6;
+
+/** A city or a country by its first letters: arrow keys move in the list, Enter takes one, Esc closes the list first. */
+function PlaceField({ ref, choices, start, picked, error, onPick }: { ref: Ref<HTMLInputElement>; choices: Choices; start: string; picked: boolean; error: string | null; onPick: (id: string | null) => void }) {
   const { w, lang } = useWords();
   const id = useId();
-  const [typed, setTyped] = useState(country ? countryName(country, lang) : "");
+  const [typed, setTyped] = useState(start);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const found = open ? findCountries(typed, lang).slice(0, COUNTRIES_AT_ONCE) : [];
-  const take = (row: CountryRow) => { setTyped(row.name); setOpen(false); onPick(row.country); };
+  const find = useMemo(() => findPlaces(choices, lang), [choices, lang]);
+  const found = open ? find(typed).slice(0, PLACES_AT_ONCE) : [];
+  const take = (place: { id: string; name: string }) => { setTyped(place.name); setOpen(false); onPick(place.id); };
   const keys = (e: KeyboardEvent) => {
     // While the keyboard still writes a word (an input method), Enter and the arrows belong to it.
     if (e.nativeEvent.isComposing || !found.length) return;
@@ -167,59 +233,41 @@ function CountryField({ ref, country, error, onPick }: { ref: Ref<HTMLInputEleme
       setOpen(false);
     }
   };
+  // Left with a whole name in it, the field means that place.
+  const leave = () => {
+    setOpen(false);
+    const whole = !picked && find(typed).find((place) => same(place.name, typed));
+    if (whole) take(whole);
+  };
   return (
     <div className="el-people-country">
-      <TextField ref={ref} label={w("country")} hint={country ? undefined : w("countryHint")} error={error} value={typed} maxLength={60} autoComplete="off" spellCheck={false}
+      <TextField ref={ref} label={w("place")} hint={picked ? undefined : w("placeHint")} error={error} value={typed} maxLength={80} autoComplete="off" spellCheck={false}
         role="combobox" aria-expanded={found.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={found.length ? `${id}-${active}` : undefined}
-        onChange={(e) => { setTyped(e.target.value); setOpen(true); setActive(0); onPick(null); }} onKeyDown={keys}
-        // Left with a whole name in it, the field means that country.
-        onBlur={() => { setOpen(false); if (!country) { const [first] = findCountries(typed, lang); if (first && first.name.toLocaleLowerCase() === typed.trim().toLocaleLowerCase()) take(first); } }} />
-      <ul id={`${id}-list`} role="listbox" aria-label={w("country")} hidden={!found.length}>
-        {found.map((row, i) => (
-          <li key={row.country} id={`${id}-${i}`} role="option" aria-selected={i === active} dir="auto" onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => take(row)}>{row.name}</li>
+        onChange={(e) => { setTyped(e.target.value); setOpen(true); setActive(0); onPick(null); }} onKeyDown={keys} onBlur={leave} />
+      <ul id={`${id}-list`} role="listbox" aria-label={w("place")} hidden={!found.length}>
+        {found.map((place, i) => (
+          <li key={place.id} id={`${id}-${i}`} role="option" aria-selected={i === active} dir="auto" onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => take(place)}>{place.name}</li>
         ))}
       </ul>
-      <p className="el-caption" role="status">{open && typed.trim() && !found.length ? w("countryNone") : ""}</p>
+      <p className="el-caption" role="status">{open && typed.trim() && !found.length ? w("placeNone") : ""}</p>
     </div>
   );
 }
 
-/** Where a person is. A country with several clocks asks which one: a guessed clock would be a wrong one for half of them. */
-export function WherePerson({ name, start, onSave, onClose }: { name: string; start?: Where; onSave: (where: Where) => Promise<void>; onClose: () => void }) {
-  const { words, now } = usePlace();
-  const { w, lang } = words;
-  const [country, setCountry] = useState(start?.country ?? null);
-  const [city, setCity] = useState(start?.city ?? "");
-  const [tz, setTz] = useState(start?.tz ?? "");
+/** Where a person is: one place of the list, a city or only the country. */
+export function WherePerson({ name, start, choices, onSave, onClose }: { name: string; start?: Where; choices: Choices; onSave: (place: string) => Promise<void>; onClose: () => void }) {
+  const { w } = useWords();
+  const [place, setPlace] = useState(start?.id ?? null);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  const clocks = country ? clocksOf(country, lang) : [];
-  const several = clocks.length > 1;
-  // A clock that came from somewhere else than this list stays as it is.
-  if (several && tz && !clocks.some((c) => c.tz === tz)) clocks.push({ tz, city: tz.split("/").pop()!.replace(/_/g, " ") });
-  const pick = (next: string | null) => {
-    setCountry(next);
-    setError(null);
-    setTz(next && clocksOf(next, lang).length < 2 ? COUNTRIES[next] : "");
-    // The old place's city is not in the new country.
-    if (next && next !== start?.country && city === start?.city) setCity("");
-  };
   const save = async () => {
-    if (!country) {
-      setError(w("countryMissing"));
-      field.current?.focus();
-      return;
-    }
-    await onSave({ country, tz, ...(city.trim() && { city: city.trim() }) });
+    if (place) return onSave(place);
+    setError(w("placeMissing"));
+    field.current?.focus();
   };
   return (
-    <FormDialog title={w("whereIs", { name })} about={w("whereWhy")} save={w("save")} ready={!several || tz !== ""} onSave={save} onClose={onClose}>
-      <CountryField ref={field} country={country} error={error} onPick={pick} />
-      {several && (
-        <Select label={w("clock")} value={tz} onChange={setTz}
-          options={[...(tz ? [] : [{ value: "", label: w("clockChoose"), disabled: true }]), ...clocks.map((c) => ({ value: c.tz, label: words.dots(c.city, clockThere(c.tz, words, now())) }))]} />
-      )}
-      <TextField label={w("city")} hint={w("cityHint")} value={city} maxLength={80} autoComplete="off" onChange={(e) => setCity(e.target.value)} />
+    <FormDialog title={w("whereIs", { name })} about={w("whereWhy")} save={w("save")} onSave={save} onClose={onClose}>
+      <PlaceField ref={field} choices={choices} start={start?.name ?? ""} picked={place !== null} error={error} onPick={(id) => { setPlace(id); setError(null); }} />
     </FormDialog>
   );
 }

@@ -1,4 +1,5 @@
 // The first time (design picture 25): what the place is for, in one card, in the window's language.
+import type { ReactNode } from "react";
 import { Button, Icon, Icons, type IconType } from "../components";
 import { LABELS } from "./data";
 import { useWords } from "./context";
@@ -9,7 +10,7 @@ import type { WordKey } from "./words";
 const IN: [IconType, WordKey][] = [[Icons.PhoneIcon, "onlyCalls"], [Icons.TranscriptIcon, "documents"], [Icons.ChatAppIcon, "rules"]];
 const STEPS: WordKey[] = ["first1", "first2", "first3"];
 
-export function FirstTime({ onAdd }: { onAdd: () => void }) {
+export function FirstTime({ onAdd, menu }: { onAdd: () => void; /** The app's own menu of this place. */ menu?: ReactNode }) {
   const words = useWords();
   const { w } = words;
   return (
@@ -30,7 +31,7 @@ export function FirstTime({ onAdd }: { onAdd: () => void }) {
       <ol className="el-people-first__steps">
         {STEPS.map((step, i) => <li key={step}><span className="el-people-number" aria-hidden="true">{i + 1}</span>{w(step)}</li>)}
       </ol>
-      <Button variant="primary" size="lg" onClick={onAdd}>{w("add")}</Button>
+      <div className="el-people-first__actions"><Button variant="primary" size="lg" onClick={onAdd}>{w("add")}</Button>{menu}</div>
     </section>
   );
 }
