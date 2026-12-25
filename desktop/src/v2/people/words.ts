@@ -344,7 +344,7 @@ const LINES = {
   thanks: ["Thank you. {assistant} keeps this.", "شكرًا. سيحتفظ {assistant} بهذا.", "شکریہ۔ {assistant} یہ یاد رکھے گا۔"],
   "gist.quiet": ["{assistant} stays quiet", "يبقى {assistant} صامتًا", "{assistant} خاموش رہتا ہے"],
   "gist.rule": ["Against your rule", "يخالف تعليماتك", "آپ کی ہدایت کے خلاف"],
-  "gist.changed": ["Careful: it changed", "انتبه: تغيّر", "خیال رکھیں: بدل گیا"],
+  "gist.changed": ["Careful: it changed", "انتبه: تغيّر", "دھیان دیں: بدل گیا"],
   "gist.note": ["A reminder", "تذكير", "ایک یاد دہانی"],
   madadReady: ["{assistant} is ready for {name}", "{assistant} جاهز لـ{name}", "{name} کے لیے {assistant} تیار ہے"],
   madadReading: ["{assistant} is reading", "{assistant} يقرأ الآن", "{assistant} پڑھ رہا ہے"],
