@@ -23,6 +23,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use madad_checks::{Checks, Out, Said, Step, Tap};
+use madad_lookup::Search;
 use madad_record::input::{Away, Command, Reason};
 use madad_record::record::{self, Agreed, CallState, Line};
 use serde::Deserialize;
@@ -33,7 +34,8 @@ use tokio::time::Instant;
 
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
 use super::pack::{self, Brought, Whose};
-use super::used::{Asks, COMPANY, Door, Kind, Kinds};
+use super::used::{Asker, Asks, COMPANY, Door, Kind, Kinds};
+use super::web::{Looks as OnTheWeb, Web};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -58,6 +60,8 @@ pub struct Kit {
     key: Arc<Shared<Option<Secret>>>,
     asks: Arc<Shared<Asks>>,
     rooms: Arc<Rooms>,
+    /// The way of a question to the web.
+    web: Web,
     /// Where the packs come from.
     server: OnceLock<Arc<InternalApi>>,
 }
@@ -65,13 +69,25 @@ pub struct Kit {
 impl Kit {
     /// Without a key, a switch and a server, which come later, the checks are quiet.
     pub fn new(config: Arc<Shared<RelayConfig>>) -> Self {
-        Self::at(anthropic::BASE_URL, config, Arc::new(LogCosts))
+        let key = Arc::new(Shared::new(None));
+        Self::with(anthropic::BASE_URL, key.clone(), Web::new(key), config, Arc::new(LogCosts))
     }
 
     /// The same with the model at another address.
     pub fn at(base: &str, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         let key = Arc::new(Shared::new(None));
-        Kit { look: FirstLook::new(base, key.clone(), config, costs), key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new() }
+        Self::with(base, key.clone(), Web::at(base, key), config, costs)
+    }
+
+    fn with(base: &str, key: Arc<Shared<Option<Secret>>>, web: Web, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
+        let look = FirstLook::new(base, key.clone(), config, costs);
+        Kit { look, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new() }
+    }
+
+    /// Looks up a public fact on the web for a call, with its money and its counts.
+    pub(crate) fn look_up(&self, call: &str, money: Money, kinds: Kinds, clock: Instant, search: Search) -> OnTheWeb {
+        let door = Door::new(self.asks.clone(), self.rooms.clone(), money, kinds);
+        self.web.ask(&Asker::new(door, self.look.books(), call, clock), search)
     }
 
     /// The first one counts.

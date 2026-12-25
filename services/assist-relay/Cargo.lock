@@ -52,11 +52,14 @@ dependencies = [
  "hyper",
  "hyper-util",
  "madad-agreed",
+ "madad-answers",
  "madad-checks",
  "madad-core",
  "madad-engines",
  "madad-file",
+ "madad-lookup",
  "madad-record",
+ "madad-say",
  "madad-sound",
  "reqwest",
  "ring",
@@ -892,6 +895,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "madad-answers"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "madad-say",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "madad-checks"
 version = "0.1.0"
 dependencies = [
@@ -940,7 +953,27 @@ name = "madad-file"
 version = "0.1.0"
 
 [[package]]
+name = "madad-lookup"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "madad-record"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "madad-say"
 version = "0.1.0"
 dependencies = [
  "madad-core",

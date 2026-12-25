@@ -54,7 +54,9 @@ impl Company {
         Self::at(key, ADDRESS.to_owned(), true)
     }
 
-    fn at(key: &str, address: String, https_only: bool) -> Option<Company> {
+    /// The same at another address: only for the tests of whoever uses it.
+    #[doc(hidden)]
+    pub fn at(key: &str, address: String, https_only: bool) -> Option<Company> {
         let mut key = HeaderValue::from_str(key.trim()).ok().filter(|k| !k.is_empty())?;
         key.set_sensitive(true);
         // Fails when the program has chosen one before: then that one is used.
