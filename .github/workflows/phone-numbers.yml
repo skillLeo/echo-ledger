@@ -1,0 +1,74 @@
+name: Phone numbers
+on:
+  push:
+    branches: ['madad/ci-numbers']
+permissions:
+  contents: read
+jobs:
+  try:
+    name: The measuring script on a virtual phone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+      ADB: /usr/local/lib/android/sdk/platform-tools/adb
+      APP: com.echoledger.mobile.debug
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Its own tests
+        run: python3 .github/numbers/test_phone_numbers.py
+      - name: The virtual phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin" image='system-images;android-35;google_apis;x86_64'
+          yes | "$tools/sdkmanager" --licenses > /dev/null
+          "$tools/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' platform-tools emulator "$image" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"; echo no | "$tools/avdmanager" create avd -n phone -k "$image" --force > /dev/null
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 "$ADB" wait-for-device || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 420 sh -c 'until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
+      - name: An app of the test app's name that can only send
+        run: |
+          cd "$RUNNER_TEMP"; b="$ANDROID_HOME/build-tools/35.0.0"
+          cat > AndroidManifest.xml <<X
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$APP" android:versionCode="1" android:versionName="0.0.1-try">
+            <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:hasCode="false" android:debuggable="true" android:label="Try"/>
+          </manifest>
+          X
+          "$b/aapt2" link -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest AndroidManifest.xml -o bare.apk
+          "$b/zipalign" 4 bare.apk app.apk
+          keytool -genkeypair -keystore k -storepass android -alias a -keyalg RSA -dname CN=try > /dev/null 2>&1
+          "$b/apksigner" sign --ks k --ks-pass pass:android app.apk
+          "$ADB" install app.apk
+      - name: Two runs, the page, and clean
+        run: |
+          s=.github/numbers/phone_numbers.py; n() { python3 "$s" -s emulator-5554 -p "$APP" "$@"; }
+          python3 - <<'P' &
+          import socket
+          d = socket.create_server(('0.0.0.0', 8099))
+          while True:
+              c, _ = d.accept(); got = 0
+              while b := c.recv(65536): got += len(b)
+              print('arrived', got, flush=True); c.close()
+          P
+          "$ADB" shell svc wifi disable; "$ADB" shell svc data enable; "$ADB" shell dumpsys battery set level 60
+          for i in $(seq 1 30); do "$ADB" shell "echo hi | toybox nc -w 3 10.0.2.2 8099" 2>/dev/null && { echo "the mobile network is there after $i tries"; break; }; sleep 3; done
+          "$ADB" shell ip -br addr | tr -d '\r'; "$ADB" shell dumpsys connectivity | tr -d '\r' | grep -E "Active default network|NetworkAgentInfo" | cut -c1-160 | head -4
+          "$ADB" shell "run-as $APP sh -c 'id; echo hi | toybox nc -w 5 10.0.2.2 8099; echo sent \$?'" || true
+          n ready || true
+          one() { # name, bytes, level afterwards
+            "$ADB" shell dumpsys battery set usb 1; "$ADB" shell dumpsys battery set level "$4"; sleep 3
+            n --anyway begin "$1"; "$ADB" shell dumpsys battery unplug; "$ADB" shell input keyevent 223
+            "$ADB" shell "run-as $APP sh -c 'head -c $2 /dev/zero | toybox nc -w 20 10.0.2.2 8099'" || echo 'NOT SENT'; sleep 70
+            "$ADB" shell dumpsys battery set level "$3"; "$ADB" shell dumpsys battery set usb 1; sleep 3; n end "$1"; }
+          one with 6000000 58 60; one without 1500000 57 58
+          n page with without; cat .github/numbers/runs/with.json
+          echo "== the history as Android prints it"; "$ADB" shell dumpsys batterystats --history | tr -d '\r' | rg -v '^$' 2>/dev/null | head -12 || true
+          "$ADB" shell dumpsys batterystats --history | tr -d '\r' | grep -E 'plug|charge=|TIME' | tail -12 | cut -c1-200
+          uid=$("$ADB" shell dumpsys package "$APP" | grep -oE '(userId|appId)=[0-9]+' | head -1); echo "== $uid"
+          "$ADB" shell dumpsys netstats --poll --full --uid | tr -d '\r' | grep -E "stats:|uid=${uid#*=} " -A3 | head -30 | cut -c1-220
+          "$ADB" shell dumpsys batterystats --charged | tr -d '\r' | grep -E "Capacity|UID u0a$((${uid#*=} - 10000))|^  u0a$((${uid#*=} - 10000)):" -A2 | head -20 | cut -c1-200
+          n clean; "$ADB" shell pm list packages | grep echoledger || echo "gone"
