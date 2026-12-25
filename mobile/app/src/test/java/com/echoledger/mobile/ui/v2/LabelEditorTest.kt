@@ -237,4 +237,11 @@ class LabelEditorTest : ScreenTest() {
         compose.onNodeWithText("Delete label…").performClick()
         awaitText("No recordings have this label.")
     }
+
+    @Test
+    fun inUrduTheColourCodesHintKeepsItsHashInFront() {
+        // After Urdu words a right-to-left line would turn "(#rrggbb)" round; a left-to-right isolate keeps it as typed.
+        val ur = V2Testing.resources(com.echoledger.mobile.ui.v2.theme.EchoLanguage.Urdu)
+        assertEquals("رنگ کا کوڈ \u2066(#rrggbb)\u2069", ur.getString(com.echoledger.mobile.R.string.v2_lb_code))
+    }
 }

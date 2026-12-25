@@ -4,7 +4,7 @@
     <string name="v2_vm_lb_not_restored">لیبل واپس نہیں لایا جا سکا۔</string>
     <string name="v2_lb_edit">لیبل بدلیں</string>
     <string name="v2_lb_custom">اپنا رنگ</string>
-    <string name="v2_lb_code">رنگ کا کوڈ (#rrggbb)</string>
+    <string name="v2_lb_code">رنگ کا کوڈ \u2066(#rrggbb)\u2069</string>
     <string name="v2_lb_icon">آئیکن</string>
     <string name="v2_lb_no_icon">کوئی آئیکن نہیں</string>
     <string name="v2_lb_too_long">لیبل کا نام زیادہ سے زیادہ 30 حروف کا ہو سکتا ہے۔</string>
