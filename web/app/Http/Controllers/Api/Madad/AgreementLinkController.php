@@ -52,7 +52,7 @@ final class AgreementLinkController extends Controller
             'state' => match (true) {
                 $links->isEmpty() => null,
                 $open->isNotEmpty() => 'open',
-                $links->first()?->withdrawn_at !== null || ($sent['withdrawn_at'] ?? null) !== null => 'taken_back',
+                $links->first()->withdrawn_at !== null || ($sent['withdrawn_at'] ?? null) !== null => 'taken_back',
                 default => 'ended',
             },
             'open' => $open->count(),
