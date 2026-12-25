@@ -205,8 +205,8 @@ final class FirstEar
     private function longest(Device $device, int $streams, bool $reportsAll): int
     {
         [$userId, $workspaceId] = [(int) $device->user_id, (int) $device->workspace_id];
-        // While Madad in calls is switched off, no plan has it.
-        if (! $this->calls->on() || ! $this->entitlements->allows($workspaceId, $userId, self::FEATURE)) {
+        $this->calls->check();
+        if (! $this->entitlements->allows($workspaceId, $userId, self::FEATURE)) {
             throw Entitlements::locked(self::FEATURE);
         }
         $this->grants->requireReports($reportsAll, 'live captions');
