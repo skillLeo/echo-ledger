@@ -6,6 +6,7 @@ use App\Enums\SessionStatus;
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
 use App\Models\Device;
+use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\Madad\CallSwitch;
 use App\Services\Madad\CallTicket;
@@ -182,9 +183,14 @@ it('stops the call and not its recording: the captions of today and the upload g
     switchAsked('ear1', $this->device, $call)->assertForbidden();
     expect(CaptureSession::acrossPeople()->findOrFail($call)->status)->toBe(SessionStatus::Recording);
 
-    // What the ended streams used is still counted, and the captions come from today's address.
+    // What the call spent until then is still booked, and so is what the ended streams used.
+    callQuestion('POST', '/api/internal/madad/calls/numbers', (string) json_encode(['call' => $call, 'part' => 1,
+        'rows' => [['language' => 'ur', 'engine' => 'mai-2.5', 'job' => 'ear2', 'asked' => 1, 'right' => 1, 'tries' => 1, 'cost_micro_usd' => 20_000]]]))->assertOk();
+    expect((float) UsageLedgerEntry::query()->withoutGlobalScopes()->where('use_case', CallTicket::USE_CASE)->sum('cost_usd'))->toBe(0.02);
     $this->asToken($token)->postJson('/api/usage', ['report_id' => 'switch-1', 'use_case' => 'live_captions', 'provider' => 'soniox', 'streamed_ms' => 60_000, 'channels' => 2,
         'grant_id' => $streams->json('grant_id')])->assertCreated();
+
+    // The captions come from today's address, and the recording gets to its end.
     $this->asToken($token)->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $call, 'channels' => ['me', 'client'], 'reports_all' => true])->assertOk()
         ->assertJsonPath('provider', 'assemblyai');
 

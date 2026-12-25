@@ -53,7 +53,7 @@ class CallAiSteps extends Page
     /** The first row: its name, what stops when it is off and what goes on, and what its switch says. */
     public const IN_CALLS = [
         'name' => 'Madad in calls',
-        'about' => 'The switch for everything Madad does in calls: the translated captions, the checks and every question below. Off: no call gets any of it. Running calls lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.',
+        'about' => 'This switch stops more than the ones below: everything Madad does in calls, also the translated captions and the checks by code. Off: no call gets any of it. Running calls lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.',
         'help' => 'While it is off, the switches below do nothing. They stay as they are.',
     ];
 
