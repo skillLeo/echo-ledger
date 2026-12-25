@@ -86,6 +86,13 @@ async fn run(settings: Settings) -> ExitCode {
         secrets: settings.secrets.clone(),
         issuer: settings.token_issuer.clone(),
     });
+    // The keys for the tickets of captioned calls come from the server too, and it says which call must stop. Nothing is
+    // asked while they are switched off.
+    if let Some(Ok(api)) = settings.server_url.as_ref().map(|url| InternalApi::new(url, settings.secrets.clone())) {
+        let api = Arc::new(api);
+        state.calls.fetch_keys(api.clone());
+        state.calls.ask_who_must_stop(api);
+    }
     let listener = match tokio::net::TcpListener::bind(settings.bind).await {
         Ok(listener) => listener,
         Err(error) => {
