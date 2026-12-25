@@ -22,9 +22,11 @@ import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.requests.V2SubmissionsPage
 import com.echoledger.mobile.ui.v2.requests.plainSender
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
+import com.echoledger.mobile.ui.v2.shell.UiFlags
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.workspace.V2WorkspacesContent
+import com.echoledger.mobile.ui.v2.workspace.V2WorkspacesScreen
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -140,6 +142,27 @@ class SubmissionsListTest : ScreenTest() {
         open = null
         compose.waitForIdle()
         assertFalse(has("Submissions"))
+    }
+
+    @Test
+    fun theRedesignedProjectsListSubmissionsUnderTheirFoldersToo() {
+        WorkspaceFixtures.serve(server, vm, app)
+        server.on("GET", "/api/library/views", FakeServer.json(200, """{"folders":{"inbox":0,"submissions":2}}"""))
+        val flags = listOf(UiFlags.PROJECTS_V2, UiFlags.REQUEST_MESSAGES)
+        vm.updateSettings { it.copy(uiFlags = it.uiFlags + flags.associateWith { true }) }
+        pumpUntil("the flags") { flags.all { vm.settings.value.uiFlags[it] == true } }
+        var opens = 0
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    V2WorkspacesScreen(vm, onOpen = {}, onFolder = {}, onRequests = {}, onBack = null, onSubmissions = { opens++ })
+                }
+            }
+        }
+        // The cards' Your projects tab keeps the smart folders, Submissions among them once one has come in.
+        pumpUntil("the row") { has("2 submissions") }
+        tap("Submissions")
+        assertEquals(1, opens)
     }
 
     @Test
