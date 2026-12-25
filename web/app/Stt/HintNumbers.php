@@ -1,0 +1,141 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Stt;
+
+use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Text;
+
+/**
+ * Numbers in words among the word hints ("five thousand", "خمستعش ألف", "پانچ ہزار", "paanch hazaar"): an engine that is
+ * given one hears it where another was said. The shared reader of Madad says what is a number; no list of words stands
+ * here. A single small number is mostly a name ("Khalid Three", "سبعة") and stays. The terms and what is left of them are in
+ * resources/madad/data/hint_terms.json, which the relay's own guard (services/madad-engines) reads too.
+ */
+final class HintNumbers
+{
+    /** A hint has no language, so it is read in all of them. */
+    private const LANGS = ['ar', 'ur', 'ur-Latn', 'en'];
+
+    /** The facts that never stand in a hint. A weekday, a day ("today") and a prayer time may. */
+    private const FACTS = ['amount', 'percent', 'number', 'duration', 'time', 'date', 'code'];
+
+    /** Up to here a number of one word stays. */
+    private const SMALL = 10;
+
+    /**
+     * Every word that can begin or make a number, of all four languages in one list, made once: the reader costs half a
+     * millisecond for a term, a look in here almost nothing. Folded the Arabic way (the Urdu way only keeps آ apart).
+     *
+     * @var array{latin: array<string, true>, arabic: array<string, true>}|null
+     */
+    private static ?array $words = null;
+
+    /** [$term] without its amounts, shares, lengths of time, times, dates, codes and numbers over ten. */
+    public static function without(string $term): string
+    {
+        // What is left can read as another number: once more, until nothing is found.
+        for ($round = 0; $round < 5; $round++) {
+            $places = self::places($term);
+            if ($places === []) {
+                break;
+            }
+            $letters = mb_str_split($term);
+            foreach ($places as [$start, $end]) {
+                for ($i = $start; $i < $end; $i++) {
+                    $letters[$i] = ' ';
+                }
+            }
+            $term = trim((string) preg_replace('/\s+/u', ' ', implode('', $letters)));
+        }
+
+        return $term;
+    }
+
+    /** Whether without() takes something out of [$term]. */
+    public static function holds(string $term): bool
+    {
+        return self::places($term) !== [];
+    }
+
+    /** @return list<array{0: int, 1: int}> where the numbers stand, in characters */
+    private static function places(string $term): array
+    {
+        if (! self::mayHoldOne($term)) {
+            return [];
+        }
+        $places = [];
+        foreach (self::LANGS as $lang) {
+            foreach (KeyFacts::read($term, $lang) as $fact) {
+                if ($fact->start >= 0 && self::goes($fact, $lang)) {
+                    $places[] = [$fact->start, $fact->end];
+                }
+            }
+        }
+
+        return $places;
+    }
+
+    private static function goes(Fact $fact, string $lang): bool
+    {
+        // "A week" is no length anybody could mishear.
+        if ($fact->soft || ! in_array($fact->kind, self::FACTS, true)) {
+            return false;
+        }
+        if ($fact->kind !== 'number') {
+            return true;
+        }
+
+        return ! is_numeric($fact->value) || $fact->value > self::SMALL || ! Text::isWhole($fact->value + 0) || count(Text::tokens($fact->text, $lang)) > 1;
+    }
+
+    /** Whether [$word] is, or makes, a number in any of the languages, also a small one: "four", "والخمسين", "teen", "شهرين". */
+    public static function isWord(string $word): bool
+    {
+        if (preg_match('/[\x80-\xff]/', $word) === 0) {
+            return isset(self::words()['latin'][strtolower($word)]);
+        }
+        $words = self::words()['arabic'];
+        $word = Text::fold($word);
+        // Arabic writes "and", "the" and "for" onto the word.
+        return isset($words[$word]) || array_any(Text::arabicPrefixes($word), fn (array $cut): bool => isset($words[$cut[1]]));
+    }
+
+    private static function mayHoldOne(string $term): bool
+    {
+        preg_match_all('/[\p{L}\p{M}]+/u', $term, $found);
+
+        return array_any($found[0], self::isWord(...));
+    }
+
+    /** @return array{latin: array<string, true>, arabic: array<string, true>} */
+    private static function words(): array
+    {
+        if (self::$words !== null) {
+            return self::$words;
+        }
+        $data = Book::data();
+        // "Two weeks" and "two riyals" are one word in Arabic.
+        $tables = [$data['units']['duration_dual'], $data['units']['currency_dual']];
+        foreach (self::LANGS as $lang) {
+            foreach (['value', 'hundreds', 'scale', 'dual_scale', 'prefix_part'] as $name) {
+                $tables[] = $data['numbers'][$lang][$name] ?? [];
+            }
+            foreach (['hundred', 'half', 'quarter'] as $name) {
+                $tables[] = array_flip($data['numbers'][$lang][$name]);
+            }
+        }
+        $words = ['latin' => [], 'arabic' => []];
+        foreach ($tables as $table) {
+            foreach (array_keys($table) as $word) {
+                $word = (string) $word;
+                preg_match('/[\x80-\xff]/', $word) === 0 ? $words['latin'][strtolower($word)] = true : $words['arabic'][Text::fold($word)] = true;
+            }
+        }
+
+        return self::$words = $words;
+    }
+}
