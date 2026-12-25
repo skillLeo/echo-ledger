@@ -252,3 +252,26 @@ describe("Find and the player keys", () => {
     expect(audio().currentTime).toBe(30);
   });
 });
+
+describe("speakers on the classic page", () => {
+  it("wait for the names: read again after a failure, and a save sends only what changed (BW-123)", async () => {
+    await openRecording();
+    fail("session_detail", "The server is out of reach");
+    respond("speakers_rename", { speaker_names: { Client: "Omar", Me: "Sana" } });
+    fireEvent.click(within(screen.getByTestId("library-list")).getByText("Voice note").closest("button") as HTMLElement);
+    await flushAsync();
+    fireEvent.click(within(screen.getByTestId("library-list")).getByText("Kick-off with Acme").closest("button") as HTMLElement);
+    await flushAsync();
+    fireEvent.click(within(detail()).getByRole("button", { name: "Speakers" }));
+    const panel = screen.getByRole("form", { name: "Rename speakers" });
+    expect(within(panel).getByRole("alert")).toHaveTextContent("Couldn’t load the names.");
+    expect(within(panel).getByRole("button", { name: "Save names" })).toBeDisabled();
+    respondWith("session_detail", ({ id }) => ({ id, playback_url: null, speaker_names: { Client: "Omar" } }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Try again" }));
+    await flushAsync();
+    expect(within(panel).getByLabelText("Name for Client")).toHaveValue("Omar");
+    fireEvent.change(within(panel).getByLabelText("Name for Me"), { target: { value: "Sana" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save names" }));
+    await waitFor(() => expect(callsOf("speakers_rename")).toEqual([{ sessionId: "a", names: { Me: "Sana" }, rememberForClient: false }]));
+  });
+});
