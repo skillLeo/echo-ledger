@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Clients\RelationManagers;
 
+use App\Filament\Support\HintLine;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Client;
 use App\Stt\KeytermPolicy;
@@ -39,7 +40,8 @@ class KeytermsRelationManager extends RelationManager
                     }
                 })
                 ->dehydrateStateUsing(fn (?string $state): string => KeytermPolicy::sanitize([$state])[0] ?? '')
-                ->helperText('Names, products, places or jargon (≤ 50 chars, ≤ 5 words). Live captions use the first 50–100.'),
+                ->live(onBlur: true)
+                ->helperText(fn (?string $state): string => HintLine::for($state) ?? 'Names, products, places or jargon (≤ 50 chars, ≤ 5 words). Live captions use the first 50–100.'),
         ]);
     }
 
@@ -61,16 +63,16 @@ class KeytermsRelationManager extends RelationManager
                         /** @var Client $client */
                         $client = $this->getOwnerRecord();
                         $existing = array_map('mb_strtolower', $client->keytermList());
-                        $added = 0;
+                        $added = [];
                         foreach (KeytermPolicy::sanitize(preg_split('/[\r\n,]+/', (string) $data['terms']) ?: []) as $term) {
                             if (KeytermPolicy::validate($term) !== null || in_array(mb_strtolower($term), $existing, true)) {
                                 continue;
                             }
                             $client->keyterms()->create(['term' => $term]);
                             $existing[] = mb_strtolower($term);
-                            $added++;
+                            $added[] = $term;
                         }
-                        Notification::make()->title("Added {$added} keyterms")->success()->send();
+                        Notification::make()->title('Added '.count($added).' keyterms')->body(HintLine::forMany($added))->success()->send();
                     }),
             ])
             ->recordActions([EditAction::make(), DeleteAction::make()])
