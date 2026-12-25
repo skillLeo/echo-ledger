@@ -30,6 +30,8 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 const ONE_DOOR_CALLERS = [
     // The app's addresses for the client's link: which agreement is the asking person's own, and that it was sent (MM-13b).
     'app/Http/Controllers/Api/Madad/AgreementLinkController.php',
+    // Which saved agreement is the one of the person's own call: its id and its number, and no word of it.
+    'app/Http/Controllers/Api/Madad/AgreementOfCallController.php',
     // What both sides agreed in a call, with the ids of the call's own row.
     'app/Http/Controllers/Api/Madad/CallAgreementController.php',
     // The person's answers to a fact: Right, Fix, Not important, and which of two values is right.

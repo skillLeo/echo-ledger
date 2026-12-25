@@ -38,7 +38,7 @@ beforeEach(function (): void {
     /** An agreement that [$call] made at [$at] today, in [$file]. */
     $this->agreed = fn (string $at, array $more = [], ?CaptureSession $call = null, ?Client $file = null): ClientAgreement => factsAgreement(
         ['client' => $file ?? $this->w['client'], 'session' => $call ?? $this->call],
-        ['lines' => ['call' => ($call ?? $this->call)->id, 'at' => "2027-01-05T{$at}:00.000000Z", 'points' => []], ...$more],
+        ['lines' => ['call' => ($call ?? $this->call)->id, 'at' => "2027-01-05T{$at}:00.000000Z", 'points' => [['call' => ($call ?? $this->call)->id]]], ...$more],
     );
     /** The file chosen for the call, as its ticket has it. */
     $this->choose = fn (Client $file) => MadadCall::query()->create(['capture_session_id' => $this->call->id, 'workspace_id' => $this->device->workspace_id,
