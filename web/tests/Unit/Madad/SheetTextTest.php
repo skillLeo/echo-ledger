@@ -333,6 +333,12 @@ it('takes nothing for sure that a sheet says in two ways', function (string $bef
     'a cell in an addition' => ['', '<extLst><ext xmlns:n="urn:new"><n:more><c r="B1"><f>1</f></c></n:more></ext></extLst>', false],
     'a cell beside the look of a newer rule' => ['', '<extLst><ext xmlns:n="urn:new"><n:more><n:dxf><font/></n:dxf><c r="B1"/></n:more></ext></extLst>', false],
     'a button, as many files have' => ['<controls><control shapeId="1" r:id="x"/></controls>', '', true],
+    'an element that only calls itself the look of a rule' => ['', '<extLst><ext xmlns:n="urn:new"><n:dxf><font><color rgb="FFFFFFFF"/></font></n:dxf></ext></extLst>', false],
+    'more than a look in the look of a newer rule' => ['', '<extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dxf><cols><col min="2" max="2" hidden="1"/></cols></x14:dxf></ext></extLst>', false],
+    'the look of a newer rule where none belongs' => ['', '<x14:dxf xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><font/></x14:dxf>', false],
+    'an unknown element that counts by what stands in it' => ['', '<extLst xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:n="urn:new" mc:Ignorable="n" mc:ProcessContent="n:*"><ext/></extLst>', false],
+    'the same, said inside an addition' => ['', '<extLst><ext xmlns:n="urn:new"><n:more><n:in xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:ProcessContent="n:*"/></n:more></ext></extLst>', false],
+    'newer looks as the styles of a book have them' => ['', '<extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dxfs count="1"><dxf><fill><patternFill><fgColor rgb="FFFF0000"/></patternFill></fill></dxf></x14:dxfs></ext></extLst>', true],
     'a newer rule with its own font' => ['', '<extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:cfRule><x14:dxf><font><color rgb="FFFFFFFF"/></font></x14:dxf></x14:cfRule></ext></extLst>', true],
 ]);
 
