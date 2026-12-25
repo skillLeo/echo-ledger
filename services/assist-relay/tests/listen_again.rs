@@ -466,11 +466,8 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
     assert_eq!(judged.len(), 1, "{judged:?}");
     for asked in &asked {
         // Of all it is told, an engine takes what its company allows. The one or two more that listen get the likeliest.
-        let most = if asked.clip_ms > 2_600 || asked.engine != "mai-2.5" {
-            100
-        } else {
-            300
-        };
+        let first = asked.engine == "mai-2.5" && FIRST_CLIPS.contains(&asked.clip_ms);
+        let most = if first { 300 } else { 100 };
         assert!(asked.names.len() <= most, "{}", asked.names.len());
         assert!(asked.names.iter().all(|name| name.starts_with("Name")));
         assert_eq!(asked.language, "en");
@@ -540,12 +537,15 @@ async fn our_own_side_is_heard_again_like_the_other_one() {
 
 // ---- Money ----
 
+/// As a second ear first hears a line of two seconds: 300 ms more on both sides, or only behind it where no sound was before.
+const FIRST_CLIPS: [u64; 2] = [2_300, 2_600];
+
 /// What the listens of a call cost at the most, in millionths of a US dollar: everything after ear 2's own clip.
 fn spent(relay: &Relay) -> u64 {
     let asked = relay.stage.asked();
     let engines: u64 = asked
         .iter()
-        .filter(|asked| asked.engine != "mai-2.5" || asked.clip_ms > 2_600)
+        .filter(|asked| asked.engine != "mai-2.5" || !FIRST_CLIPS.contains(&asked.clip_ms))
         .map(|asked| {
             let info = registry::info(asked.engine).expect("an engine");
             info.price.sound_cost(asked.clip_ms, asked.names.len())
@@ -570,21 +570,22 @@ async fn a_call_full_of_doubts_never_costs_more_than_its_limit_and_its_captions_
     never_agrees(&relay);
     let mut app = App::new(&relay, AGAIN).await;
     let mut after = Vec::new();
+    // All of it within the ten minutes of the ticket.
     // The judge is the first one there is no money for. The engines go on for the rest of it, down to the last small clip.
-    for _ in 0..50 {
+    for _ in 0..75 {
         app.line(FOUR, "en", "").await;
-        app.pass(7_000).await;
+        app.pass(4_000).await;
         assert_eq!(app.states().last().unwrap().1, "ask");
         after.push(app.states().last().unwrap().0);
         app.seen.clear();
     }
     assert!((1..=50_000).contains(&spent(&relay)), "{}", spent(&relay));
-    assert!(after[49] <= 500, "no money, no waiting: {after:?}");
+    assert!(after[74] <= 500, "no money, no waiting: {after:?}");
     let codes: Vec<&str> = app.told.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["no_more_tries"], "said once in a call");
     assert!(!app.told[0].1.is_empty());
     let clips = relay.stage.asked().len();
-    assert!(clips >= 50, "ear 2 went on hearing every line: {clips}");
+    assert!(clips >= 75, "ear 2 went on hearing every line: {clips}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -598,7 +599,7 @@ async fn three_calls_at_once_never_cost_more_than_the_limit_of_a_day() {
         let relay = &relay;
         async move {
             let mut app = App::in_call(relay, AGAIN, call).await;
-            for _ in 0..20 {
+            for _ in 0..28 {
                 app.line(FOUR, "en", "").await;
                 app.pass(3_000).await;
             }
