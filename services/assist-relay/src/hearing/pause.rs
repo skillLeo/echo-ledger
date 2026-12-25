@@ -180,9 +180,10 @@ mod tests {
                         tone + noise * self.noise * 1.732
                     })
                     .collect();
-                let loud =
-                    |packet: &[f32]| (packet.iter().map(|s| s * s).sum::<f32>() / 320.0).sqrt();
-                let levels: Vec<f32> = samples.chunks_exact(320).map(loud).collect();
+                let loud = |packet: &[f32; 320]| {
+                    (packet.iter().map(|s| s * s).sum::<f32>() / 320.0).sqrt()
+                };
+                let levels: Vec<f32> = samples.as_chunks().0.iter().map(loud).collect();
                 let turn = self.pauses.hear(self.at, &levels);
                 self.at += 100;
                 turns.extend(turn.map(|turn| (self.at, turn)));
