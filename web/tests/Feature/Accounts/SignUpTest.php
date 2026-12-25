@@ -157,6 +157,23 @@ it('joins a waiting invitation when an open sign-up proves the invited address w
         ->and(WorkspaceInvitation::query()->firstOrFail()->accepted_at)->not->toBeNull();
 });
 
+it('tells someone signed in that the invitation they opened is for another address (BW-179)', function () {
+    openSignUp(SignUp::INVITED);
+    $owner = Fx::user();
+    $url = app(Invitations::class)->invite(Workspace::query()->findOrFail($owner->current_workspace_id), $owner, 'my.other@example.test', WorkspaceRole::Member);
+    $home = Filament::getPanel('app')->getUrl();
+    $this->actingAs(Fx::user(), 'web');
+
+    $page = (string) $this->get($url)->assertRedirectContains('/invitations/')->headers->get('Location');
+    $this->get($page)->assertForbidden()->assertSee('This invitation is for another address')->assertSee('my.other@example.test');
+
+    // Over, or already used (Back after signing up with it): the console, as for every sign-up page.
+    WorkspaceInvitation::query()->update(['accepted_at' => now()]);
+    $this->get($url)->assertRedirect($home);
+    $this->get('/app/register?invite=not-a-token')->assertRedirect($home);
+    $this->get('/app/register')->assertRedirect($home);
+});
+
 it('refuses an expired or used invitation link', function () {
     openSignUp(SignUp::INVITED);
     $owner = Fx::user();
