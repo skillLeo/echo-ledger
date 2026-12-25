@@ -6,12 +6,14 @@ import { Act } from "./Act";
 import type { AfterData } from "./data";
 import { LearnedCards, type LearnedCardsProps } from "./LearnedCards";
 
-/** Before: where the checks and the answers will come, and a call to practise with. */
-export function BeforeStrip({ lang, as, onPractice }: { lang: WindowLang; as: FrameSize["strip"]; onPractice: (() => void) | null }) {
+/** Before: where the checks and the answers will come, and a call to practise with. `asks`: the page waits for an answer that comes first,
+ *  so the button is a quiet one, and where there is little room the empty places leave it to the question. */
+export function BeforeStrip({ lang, as, onPractice, asks = false }: { lang: WindowLang; as: FrameSize["strip"]; onPractice: (() => void) | null; asks?: boolean }) {
+  const alone = asks && as !== "cards";
   return (
     <>
-      <EmptyStrip lang={lang} as={as} />
-      <div className="mdp-practice"><Act look="main" reason={onPractice ? null : word("after.notYet", lang)} onPress={() => onPractice?.()}>{word("L.practice", lang)}</Act>{as !== "row" && <p className="mdp-quiet">{word("L.wake", lang)}</p>}</div>
+      {!alone && <EmptyStrip lang={lang} as={as} />}
+      <div className="mdp-practice" data-alone={alone || undefined}><Act look={asks ? "outlined" : "main"} reason={onPractice ? null : word("after.notYet", lang)} onPress={() => onPractice?.()}>{word("L.practice", lang)}</Act>{as !== "row" && !alone && <p className="mdp-quiet">{word("L.wake", lang)}</p>}</div>
     </>
   );
 }
