@@ -13,6 +13,7 @@ use App\Models\Recording;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
+use App\Services\ActivityFeed;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\RetentionPolicy;
 use App\Services\Storage\RecordingFiles;
@@ -236,7 +237,9 @@ final class RequestSubmissionChanges
      * Deletes [$submission]: its recordings go to Trash (each restored as any recording), its message, screenshots and
      * documents are erased at once. Parts moved to another project than the submission's stay there and leave it.
      * Allowed or not is decided before anything changes; the row goes first, locked, so a filing run waits for it and
-     * files nothing after; the stored files go once that is saved.
+     * files nothing after; the stored files go once that is saved. Nothing of the sender's stays behind: the bell's item
+     * (its title has their name) goes with it, and its uploads keep no name, sum or type of what they sent (each row
+     * stays, so a link's files and a day's voice notes count as they did).
      */
     public function delete(RequestSubmission $submission, User $maker): void
     {
@@ -253,6 +256,9 @@ final class RequestSubmissionChanges
                 $sessions = CaptureSession::acrossPeople()->withTrashed()->where('request_submission_id', $submission->id)->get();
                 $files = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->get();
                 $kept = RequestUpload::query()->where('request_submission_id', $submission->id)->whereNotNull('path')->get();
+                // Before the row goes: its uploads lose their link to it then (request_submission_id null on delete).
+                RequestUpload::query()->where('request_submission_id', $submission->id)->update(['name' => '', 'sha256' => '', 'mime' => null, 'error' => null]);
+                User::query()->find($submission->user_id)?->notifications()->where('dedupe_key', ActivityFeed::REQUEST_RECEIVED.':'.$submission->id)->delete();
                 $submission->delete();
 
                 $erase = [];
