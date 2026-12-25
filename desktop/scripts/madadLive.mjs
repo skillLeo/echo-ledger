@@ -1,7 +1,7 @@
 // Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
 // engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
-//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,keys,around,ends,late,killed,broken,fast,long,quiet,next,send] [--engines=chromium,webkit]
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,tools,keys,around,ends,late,killed,broken,fast,long,quiet,next,send] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
 //     --looks=before,proof: only these of "side" (readback, waiting, agreed, sent, different: the deal) or "around", or --looks=check8 of "strip" ·
 //     --sizes=1280x640: only these of "strip"
@@ -23,7 +23,7 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
-const only = arg("only", "pictures,strip,side,keys,around,ends,late,killed,broken,fast,quiet,next,send");
+const only = arg("only", "pictures,strip,side,tools,keys,around,ends,late,killed,broken,fast,quiet,next,send");
 const looks = arg("looks", "");
 const sizes = arg("sizes", "");
 const minutes = Number(arg("minutes", "11")[0]);
@@ -769,7 +769,81 @@ async function send(browser, engine) {
   }
 }
 
-const parts = { pictures, strip, side, keys, around, ends, late, killed, broken, fast, long, quiet, next, send };
+/** What the two buttons of the bottom bar open, Languages and Look at screen: pressed as a person presses them, whole in the window, and
+ *  with others looking on (`visible`) no title of another window anywhere in the page. */
+async function tools(browser, engine) {
+  const platform = engine === "webkit" ? "macos" : "windows";
+  const TITLES = ["Omar.xlsx", "Salaries", "Re: your", "Zoom Meeting"];
+  for (const [name, lang] of [["en", "en"], ["ur", "ur"]]) {
+    // The call stands still, so a line that is another one afterwards was changed by the press.
+    const messages = (await story(name)).filter(({ at }, _, [first]) => at <= first.at + 60_000);
+    const w = (key) => WORDS[key][lang];
+    for (const [width, height, theme, line] of [[1440, 900, "dark", "private"], [1440, 900, "light", "visible"], [560, 860, "dark", "visible"]]) {
+      const core = await pretendCore(messages, { at: 60_000, waits: true });
+      const view = await open(browser, core.address, { width, height, theme, lang, platform, more: `&look=1&line=${line}` });
+      const { page } = view;
+      const wrong = [];
+      let doing = "the call";
+      const button = (key) => page.getByRole("button", { name: w(key), exact: true }).first();
+      const press = async (key) => { doing = w(key); await button(key).click({ timeout: 8000 }); await page.waitForTimeout(250); };
+      const tool = async (key) => { if (width < 900) await press("window.more"); await press(key); };
+      const picture = async (what) => {
+        await page.screenshot({ path: join(out, `tools-${what}-${lang}-${width}-${line}-${engine}.png`) });
+        const cut = await page.evaluate(() => {
+          const isSeen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getBoundingClientRect().width > 0;
+          const over = (at, box) => at.left < box.left - 1 || at.right > box.right + 1 || at.top < box.top - 1 || at.bottom > box.bottom + 1;
+          const whole = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+          return [...document.querySelectorAll(".mdf-tool, .mdf-proof")].flatMap((box) => [
+            ...(over(box.getBoundingClientRect(), whole) ? [box.className] : []),
+            ...[...box.querySelectorAll("*")].filter((el) => isSeen(el) && !el.closest(".mdt-windows > *") && over(el.getBoundingClientRect(), box.getBoundingClientRect())).map((el) => `${el.tagName.toLowerCase()}.${el.className?.baseVal ?? el.className} ${(el.textContent ?? "").slice(0, 30)}`),
+          ]);
+        });
+        if (cut.length > 0) wrong.push(`${what}: not whole: ${cut.join(", ")}`);
+        const html = await page.evaluate(() => document.body.innerHTML);
+        const seen = TITLES.filter((title) => html.includes(title));
+        if (line !== "private" && seen.length > 0) wrong.push(`${what}: others can read ${seen.join(", ")}`);
+        return seen.length;
+      };
+      try {
+        await page.waitForSelector(".mdw-line", { timeout: 15000 });
+        await page.evaluate(() => document.fonts.ready);
+        const lines = await inPage(page);
+        await tool("bar.2");
+        await picture("languages");
+        doing = "another language";
+        await page.locator(".mdt [role=radiogroup]").nth(1).getByRole("radio").first().click({ timeout: 8000 });
+        await page.getByText(w("langs.changed"), { exact: true }).waitFor({ timeout: 8000 });
+        await picture("languages-changed");
+        const after = await inPage(page);
+        if (!isDeepStrictEqual(after, lines)) wrong.push(`a line of before went away or changed: ${lines.length} lines, then ${after.length}`);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(200);
+        if (await page.locator(".mdt").count()) wrong.push("Escape does not close it");
+        await tool("bar.5");
+        const titles = await picture("look");
+        if (line === "private" && titles === 0) wrong.push("the picked window has no title");
+        await press("look.other");
+        await picture("look-list");
+        doing = "a window of the list";
+        await page.locator(".mdt-windows button").nth(2).click({ timeout: 8000 });
+        await page.waitForTimeout(250);
+        await press("look.go");
+        await page.waitForTimeout(1200);
+        await picture("look-answer");
+        if (!(await page.locator(".mdf-proof").count())) wrong.push("no answer on the right side");
+      } catch (e) {
+        wrong.push(`${doing}: ${e.message.split("\n")[0]}`);
+        await page.screenshot({ path: join(out, `tools-wrong-${lang}-${width}-${line}-${engine}.png`) }).catch(() => undefined);
+      }
+      wrong.push(...view.errors, ...(await page.evaluate(() => window.madadLive.asked)).map((cmd) => `nobody answers ${cmd}`));
+      found(engine, `the two tools ${lang} ${width} ${theme} ${line}`, wrong.length === 0, wrong.join(" | "));
+      await page.close();
+      await core.end();
+    }
+  }
+}
+
+const parts = { pictures, strip, side, tools, keys, around, ends, late, killed, broken, fast, long, quiet, next, send };
 try {
   await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
     const browser = await (engine === "webkit" ? webkit : chromium).launch();
