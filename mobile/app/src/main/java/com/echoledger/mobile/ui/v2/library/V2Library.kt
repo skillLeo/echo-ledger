@@ -1255,6 +1255,7 @@ fun V2LibraryContent(
                                                 },
                                                 onMenu = tools.onMenu?.takeIf { !selecting }?.let { menu -> { menu(row) } },
                                                 onAction = tools.onRowAction?.takeIf { !selecting }?.let { act -> { a -> act(row, a) } },
+                                                rowMenu = tools.onRowMenu != null,
                                                 underPinned = g.key == PINNED_GROUP,
                                                 returned = back,
                                                 modifier = if (back) Modifier.focusRequester(returnFocus) else Modifier
@@ -1511,7 +1512,12 @@ private fun LibraryRow(
     /** Its ⋮, the one-recording menu (UX-23): the long-press's visible twin. */
     onMenu: (() -> Unit)? = null,
     /** Pin, Important, Read and Delete, offered to TalkBack as the row's actions. */
-    onAction: ((SelectionAction) -> Unit)? = null
+    onAction: ((SelectionAction) -> Unit)? = null,
+    /**
+     * The row menu is on (row_menu_v2): the row shows its state in the marks slot by the time (unread, pin, star, up to
+     * three label dots then "+2"), has no ⋮, and a long press opens the menu.
+     */
+    rowMenu: Boolean = false
 ) {
     val c = EchoV2.colors
     val text = v2Text
@@ -1521,7 +1527,7 @@ private fun LibraryRow(
     val stage = if (row.status == RowStatus.Done) com.echoledger.mobile.core.RowProgress.of(row.item) else null
     val converting = stage?.step == com.echoledger.mobile.core.RowProgress.Step.IMPROVING
     val conversion = stage?.let { conversionWords(res, row.item) }
-    val mark = endMark(row, underPinned)
+    val mark = if (rowMenu) screensMark(row) else endMark(row, underPinned)
     val problem = rowProblem(row, mark, measurer)
     // Beside the Transcribing badge: "part 2 of 3 · about 1 min left" (classic's row line).
     val transcribing = if (row.status == RowStatus.Transcribing) transcribingDetails(res, row.item.transcript?.finalProgress) else null
@@ -1608,13 +1614,22 @@ private fun LibraryRow(
         // and a semibold title, as classic.
         marks = com.echoledger.mobile.ui.v2.components.EchoRowMarks(
             unread = row.item.opened == false,
-            unreadWord = stringResource(R.string.v2_lib_not_opened)
+            pinned = rowMenu && row.item.pinned && !underPinned,
+            important = rowMenu && row.item.important,
+            labels = if (rowMenu) {
+                row.item.labels.map { it to com.echoledger.mobile.ui.v2.components.rowMarkColour(LibraryModel.labelColour(row.item, it)) }
+            } else {
+                emptyList()
+            },
+            unreadWord = stringResource(R.string.v2_lib_not_opened),
+            pinnedWord = pinned,
+            importantWord = important
         ),
         plainTitle = row.item.opened == true,
-        onLongClickLabel = stringResource(R.string.v2_lib_select),
+        onLongClickLabel = if (rowMenu) stringResource(R.string.v2_row_menu, row.title) else stringResource(R.string.v2_lib_select),
         onLongClick = onLongClick,
         onClick = onOpen,
-        trailing = onMenu?.let { menu ->
+        trailing = onMenu?.takeIf { !rowMenu }?.let { menu ->
             { EchoIconButton(EchoIcons.More, stringResource(R.string.v2_row_menu, row.title), menu, tint = c.textSecondary) }
         }
     )
@@ -1632,6 +1647,11 @@ private fun endMark(row: V2Row, underPinned: Boolean): EndMark = when {
     row.item.important -> EndMark.Important
     row.item.pinned && !underPinned -> EndMark.Pin
     row.item.labels.isNotEmpty() -> EndMark.Label
+    else -> screensMark(row)
+}
+
+/** With the row menu on, the state is in the marks slot: the end keeps only the screens count. */
+private fun screensMark(row: V2Row): EndMark = when {
     (row.item.screenCount ?: 0) > 0 -> EndMark.Screens
     else -> EndMark.None
 }
