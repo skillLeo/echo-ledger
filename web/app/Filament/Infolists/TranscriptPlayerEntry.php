@@ -172,10 +172,8 @@ class TranscriptPlayerEntry extends Entry
                 ];
             }
         }
-        if ($marks !== []) {
-            // Objects also for line 0 alone: the page reads them by line number.
-            $state['check'] = array_map(fn (array $lines): object => (object) $lines, $marks);
-        }
+        // Objects also for line 0 alone and for none: the page reads them by view and line number, and only as made here.
+        $state['check'] = (object) array_map(fn (array $lines): object => (object) $lines, $marks);
 
         return $state;
     }

@@ -139,17 +139,19 @@ final class CheckMarks
     /**
      * The mark as plain text behind a line: " [Check amount: پندرہ ہزار روپے]", or '' with nothing to check. In square
      * brackets like every other word a transcript carries that nobody said. [$isolated] keeps the direction of the
-     * original's words for a person's eyes; text for a machine goes without those invisible characters.
+     * original's words for a person's eyes; text for a machine goes without those invisible characters. [$say] puts the
+     * mark's words in the reader's language, for a page of the console.
      *
      * @param  list<Check>  $checks
+     * @param  (callable(string): string)|null  $say
      */
-    public static function text(array $checks, bool $isolated = true): string
+    public static function text(array $checks, bool $isolated = true, ?callable $say = null): string
     {
         if ($checks === []) {
             return '';
         }
 
-        return ' ['.implode('; ', array_map(fn (array $n): string => $n['label'].($n['heard'] === null ? ''
+        return ' ['.implode('; ', array_map(fn (array $n): string => ($say === null ? $n['label'] : $say($n['label'])).($n['heard'] === null ? ''
             : ': '.($isolated ? self::FSI.$n['heard'].self::PDI : $n['heard'])), self::notes($checks))).']';
     }
 
@@ -157,10 +159,34 @@ final class CheckMarks
      * A line of TranscriptExporter::lines() as plain text, with its mark.
      *
      * @param  array{text: string, check?: list<Check>}  $line
+     * @param  (callable(string): string)|null  $say
      */
-    public static function line(array $line, bool $isolated = true): string
+    public static function line(array $line, bool $isolated = true, ?callable $say = null): string
     {
-        return $line['text'].self::text($line['check'] ?? [], $isolated);
+        return $line['text'].self::text($line['check'] ?? [], $isolated, $say);
+    }
+
+    /**
+     * [$head], the start of [$text] that fits somewhere, without a last line whose mark did not fit: nobody reads a number
+     * and misses that it is to be checked. A first line is kept: there is nothing before it to end with.
+     */
+    public static function cut(string $head, string $text): string
+    {
+        $from = mb_strrpos($head, "\n");
+        if ($from === false) {
+            return $head;
+        }
+        $shown = substr($head, strlen(mb_substr($head, 0, $from + 1)));
+        $line = explode("\n", substr($text, strlen($head) - strlen($shown)), 2)[0];
+        $labels = implode('|', array_unique([self::AMOUNT, ...array_values(self::LABELS)]));
+        preg_match_all('/ \[(?:'.$labels.')\b[^\]]*\]/u', $line, $marks, PREG_OFFSET_CAPTURE);
+        foreach ($marks[0] as [$mark, $at]) {
+            if ($at + strlen($mark) > strlen($shown)) {
+                return rtrim(mb_substr($head, 0, $from));
+            }
+        }
+
+        return $head;
     }
 
     /**

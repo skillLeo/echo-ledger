@@ -45,13 +45,13 @@ function everyExportOf(object $test, Transcript $transcript): array
     foreach (['original' => null, 'roman' => 'roman', 'english' => 'english'] as $name => $view) {
         foreach (TranscriptExporter::FORMATS as $format) {
             $body = $exporter->export($transcript, $format, ['view' => $view])['body'];
-            $out["{$name}.{$format}"] = $format === 'docx' ? zipEntries($body, '/\.xml$/') : $body;
+            $out["{$name}.{$format}"] = $format === 'docx' ? goldenZipEntries($body, '/\.xml$/') : $body;
         }
         foreach (MeetingPack::FORMATS as $format) {
             $file = app(MeetingPack::class)->build($session, $format, $name)['path'];
             $body = (string) file_get_contents($file);
             unlink($file);
-            $out["{$name}.pack.{$format}"] = $format === 'zip' ? zipEntries($body, '/\.md$/') : (string) preg_replace('/base64,[^")]+/', 'base64,', $body);
+            $out["{$name}.pack.{$format}"] = $format === 'zip' ? goldenZipEntries($body, '/\.md$/') : (string) preg_replace('/base64,[^")]+/', 'base64,', $body);
         }
         ['url' => $url] = app(ShareLinks::class)->make($session, ['audience' => 'public', 'include_audio' => false, 'allow_download' => true, 'expires_at' => null, 'view' => $view], null);
         $page = $test->get((string) parse_url($url, PHP_URL_PATH))->assertOk()->getContent();
@@ -64,7 +64,7 @@ function everyExportOf(object $test, Transcript $transcript): array
 }
 
 /** The entries of a zip whose name matches [$names]: their bytes, without the zip's own times. */
-function zipEntries(string $bytes, string $names): array
+function goldenZipEntries(string $bytes, string $names): array
 {
     $path = (string) tempnam(sys_get_temp_dir(), 'el-golden');
     file_put_contents($path, $bytes);

@@ -41,6 +41,18 @@ test('the number is underlined where it stands, also after an unsure word', { sk
     assert.deepEqual(JSON.parse(JSON.stringify(parts(data, 0))), [['Hello', false, false]]);
 });
 
+test('several numbers in one line are cut as the server cuts them (check-parts.json), and one inside an unsure mark', { skip }, () => {
+    const { data } = player();
+    const cases = JSON.parse(readFileSync(new URL('./check-parts.json', import.meta.url), 'utf8'));
+    const cut = (line, at) => {
+        data.d.views.english[1] = line;
+        data.d.views.check.english[1] = { notes: [], text: '', at };
+        return JSON.parse(JSON.stringify(parts(data, 1)));
+    };
+    for (const [name, { line, at, parts: expected }] of Object.entries(cases)) assert.deepEqual(cut(line, at), expected, name);
+    assert.deepEqual(cut('The budget is [?50,000] riyals', [[16, 22]]), [['The budget is ', false, false], ['50,000', true, true], [' riyals', false, false]]);
+});
+
 test('Find still marks its words inside the number', { skip }, () => {
     const { data } = player();
     data.find = '50,000';

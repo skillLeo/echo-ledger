@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Support\V2CopyForAi;
+use App\Models\Screen;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Connector\ConnectorLibrary;
 use App\Services\InterfaceFlags;
 use App\Services\LibraryOrganiser;
 use App\Services\Screens\MeetingPack;
+use App\Services\Screens\ScreenAssets;
 use App\Services\SettingsRepository;
 use App\Services\ShareLinks;
 use App\Services\Sharing\WhatsAppMessage;
@@ -112,6 +114,34 @@ describe('the words of the mark', function () {
     });
 });
 
+describe('a text that is cut', function () {
+    it('never ends behind a number whose mark was cut off: it ends with the line before', function (string $head, string $kept) {
+        $text = "Me: Hello\nHabib: The budget is 50,000 riyals [Check amount: \u{2068}خمستعش ألف ريال\u{2069}] and more\nMe: Good";
+
+        expect(str_starts_with($text, $head))->toBeTrue()->and(CheckMarks::cut($head, $text))->toBe($kept);
+    })->with([
+        'before the mark' => ["Me: Hello\nHabib: The budget is 50,000 riyals", 'Me: Hello'],
+        'inside its words' => ["Me: Hello\nHabib: The budget is 50,000 riyals [Check", 'Me: Hello'],
+        'inside the original\'s words' => ["Me: Hello\nHabib: The budget is 50,000 riyals [Check amount: \u{2068}خمستعش", 'Me: Hello'],
+        'behind the mark' => ["Me: Hello\nHabib: The budget is 50,000 riyals [Check amount: \u{2068}خمستعش ألف ريال\u{2069}] and", "Me: Hello\nHabib: The budget is 50,000 riyals [Check amount: \u{2068}خمستعش ألف ريال\u{2069}] and"],
+        'in a line without one' => ["Me: Hello\nHabib: The budget is 50,000 riyals [Check amount: \u{2068}خمستعش ألف ريال\u{2069}] and more\nMe:", "Me: Hello\nHabib: The budget is 50,000 riyals [Check amount: \u{2068}خمستعش ألف ريال\u{2069}] and more\nMe:"],
+        'in the first line' => ['Me: Hel', 'Me: Hel'],
+    ]);
+
+    it('holds for the text sent to WhatsApp and the words around a screen', function () {
+        $long = implode("\n", array_fill(0, 12, 'Habib: The budget is 50,000 riyals [Check amount: '.heardWords('خمستعش ألف ريال').']'));
+        ['url' => $url, 'cut' => $cut] = WhatsAppMessage::url($long);
+        $sent = rawurldecode(substr($url, strlen(WhatsAppMessage::BASE)));
+        expect($cut)->toBeTrue()->and($sent)->toEndWith('…')->and(substr_count($sent, '50,000'))->toBeGreaterThan(3)->toBe(substr_count($sent, '[Check amount: '))->toBe(substr_count($sent, ']'));
+
+        $screen = new Screen(['at_ms' => 5000]);
+        $line = ['speaker' => 'Habib', 'start_ms' => 1000, 'end_ms' => 2000, 'text' => 'The budget is 50,000 riyals', 'check' => [['kind' => 'amount', 'heard' => 'خمستعش ألف ريال', 'shown' => '50,000 riyals', 'at' => [14, 27]]]];
+        $said = (string) ScreenAssets::said($screen, array_fill(0, 12, $line));
+        expect(mb_strlen($said))->toBeLessThanOrEqual(ScreenAssets::SAID_CHARS)->and($said)->toEndWith('…')
+            ->and(substr_count($said, '50,000'))->toBeGreaterThan(3)->toBe(substr_count($said, ']'));
+    });
+});
+
 it('has a style of its own: font lists a browser accepts, and a class no style sheet of the site uses', function () {
     // "inherit" inside a list of fonts makes a browser drop the whole rule.
     expect(CheckMarks::css('red'))->not->toContain('inherit')->toContain('.el-check-mark bdi:lang(ar){font-family:"Noto Naskh Arabic",')
@@ -138,6 +168,24 @@ describe('the place of the number', function () {
         [$check] = CheckMarks::placed([['kind' => 'amount', 'heard' => 'x', 'shown' => 'y', 'at' => [5, 99]]], 'short', fn (string $l): string => $l);
 
         expect($check['at'])->toBeNull()->and(CheckMarks::html(['text' => 'short', 'check' => [$check]]))->toBe('short <bdi class="el-check-mark">[Check amount: <bdi dir="auto">x</bdi>]</bdi>');
+    });
+});
+
+describe('several numbers in one line, and a number inside an unsure mark', function () {
+    // The page's script reads the same table (tests/js/check-amount.test.mjs), so the two cut a line alike.
+    it('underlines each where it stands', function (string $line, array $at, string $html) {
+        $checks = array_map(fn (array $place): array => ['kind' => 'amount', 'heard' => 'x', 'shown' => 'y', 'at' => $place], $at);
+
+        expect(CheckMarks::html(['text' => $line, 'check' => $checks]))->toStartWith($html.' <bdi class="el-check-mark">');
+    })->with(fn (): array => array_map(fn (array $c): array => [$c['line'], $c['at'], $c['html']], json_decode((string) file_get_contents(__DIR__.'/../../js/check-parts.json'), true)));
+
+    it('underlines a number the engine was not sure of, inside its own mark', function () {
+        $line = 'The budget is [?50,000] riyals';
+        $transcript = callWithViews($this->device, 'ar', [['Client', translationCase('T02')['source']]], ['english' => [$line]],
+            ['check' => ['english' => ['0' => [['kind' => 'amount', 'heard' => 'خمستعش ألف ريال', 'shown' => '50,000', 'at' => [16, 22]]]]]]);
+
+        expect(exported($transcript, 'html'))->toContain('The budget is [?<span class="el-doubt">50,000</span>] riyals <bdi class="el-check-mark">[Check amount: ')
+            ->and(exported($transcript, 'txt'))->toContain('The budget is [?50,000] riyals [Check amount: ');
     });
 });
 
@@ -278,6 +326,9 @@ describe('the console\'s transcript', function () {
         expect(json_decode((string) json_encode($views['check']), true))->toBe(['english' => [0 => ['notes' => [['say' => 'Check amount', 'heard' => 'خمستعش ألف ريال']],
             'text' => ' [Check amount: '.heardWords('خمستعش ألف ريال').']', 'at' => [[14, 27]]]]])
             ->and((string) json_encode($views['check']))->toStartWith('{"english":{"0":');
+        // A stored check that says nothing usable never reaches the page as it is.
+        $broken = callWithViews($this->device, 'ar', [['Me', 'السلام عليكم']], ['english' => ['Hello']], ['check' => ['english' => ['0' => [['heard' => 'x']]]]]);
+        expect((string) json_encode(TranscriptPlayerEntry::views(app(TranscriptViews::class)->state($broken))['check']))->toBe('{}');
         // Nothing to check: as the player has always got it.
         $plain = callWithViews($this->device, 'ar', [['Me', 'السلام عليكم']], ['english' => ['Hello']]);
         expect((string) json_encode(TranscriptPlayerEntry::views(app(TranscriptViews::class)->state($plain))['check']))->toBe('{}');
@@ -310,5 +361,12 @@ describe('the console\'s transcript', function () {
         $html = view('filament.library.detail', ['detail' => $transcript->captureSession->fresh()])->render();
 
         expect($html)->toContain('The budget is 50,000 riyals [Check amount: '.heardWords('خمستعش ألف ريال').']');
+
+        // In an Urdu console the panel says it in Urdu, as the recording page does; Copy text stays as the files are.
+        app()->setLocale('ur');
+        $html = view('filament.library.detail', ['detail' => $transcript->captureSession->fresh()])->render();
+        expect($html)->toContain('The budget is 50,000 riyals ['.__('Check amount').': '.heardWords('خمستعش ألف ريال').']')
+            ->and(__('Check amount'))->not->toBe('Check amount')
+            ->and(substr_count($html, '[Check amount: '))->toBe(1);
     });
 });

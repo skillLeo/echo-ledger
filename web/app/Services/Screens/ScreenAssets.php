@@ -68,7 +68,7 @@ final class ScreenAssets
         }
         $text = implode("\n", $said);
 
-        return mb_strlen($text) > self::SAID_CHARS ? rtrim(mb_substr($text, 0, self::SAID_CHARS - 1)).'…' : $text;
+        return mb_strlen($text) > self::SAID_CHARS ? rtrim(CheckMarks::cut(mb_substr($text, 0, self::SAID_CHARS - 1), $text)).'…' : $text;
     }
 
     /**
