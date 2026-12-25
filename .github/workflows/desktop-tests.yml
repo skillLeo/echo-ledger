@@ -141,6 +141,8 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         working-directory: desktop/src-tauri
+        env:
+          CARGO_TERM_COLOR: never # the toolchain step turns it on, and the next step reads the log by its words
         run: cargo clippy --locked --all-targets --keep-going -- -D warnings -A unused 2>&1 | tee "$RUNNER_TEMP/clippy.log"
 
       - name: Name its failing tests and faults of form
