@@ -52,7 +52,8 @@ it('is the example of docs/MADAD_PACK.md, field by field', function () {
     packDoor();
     $answer = packAsk($story['now']->id, $story['file']->id)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
 
-    $names = [$story['file']->id => 'p_james', $story['paper']->id => 'f_q2', 'n-c'.$story['file']->contacts()->value('id') => 'n-c1'];
+    $names = [$story['file']->id => 'p_james', $story['paper']->id => 'f_q2', 'n-c'.$story['file']->contacts()->value('id') => 'n-c1',
+        'n-k'.$story['file']->keyterms()->value('id') => 'n-k1'];
     foreach (['first' => 'r_1dec', 'second' => 'r_8dec', 'third' => 'r_15dec'] as $call => $name) {
         $names[$story['calls'][$call]->id] = $name;
     }

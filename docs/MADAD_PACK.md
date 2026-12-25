@@ -77,7 +77,7 @@ The tests of the server make this pack, and the tests of the checks read it from
                {"kind": "call", "recording_id": "r_1dec", "start_ms": 1204000, "end_ms": 1207000, "said_by": "them",
                 "quote": "I will pay for the logo next week.", "quote_lang": "en", "at": "2026-12-01T15:17:32+03:00", "playable": true}]}
   ],
-  "names": [{"id": "n-c1", "kind": "person", "en": "James Carter"}],
+  "names": [{"id": "n-c1", "kind": "person", "en": "James Carter"}, {"id": "n-k1", "kind": "product", "en": "Harbor Foods"}],
   "private": {
     "rules": [{"id": "r_discount", "topic": "discount", "kind": "price", "op": "at_most", "value": {"kind": "amount", "value": 700, "unit": "SAR"},
                "text": "No discount over 700"},
