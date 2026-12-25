@@ -51,12 +51,15 @@ export interface Which {
 export interface BeforeData {
   me: { initial: string };
   checks: Check[];
+  /** Nobody listens to the voices yet: a check that is missing is then not on its way either. */
+  unheard?: boolean;
   /** Nobody picked: null. */
   them: { name: string; initial: string } | null;
   /** Left out: not known, and not to be asked (again). */
   where?: Where;
-  /** How much of the file is read. What is read already can be used. */
-  file: { state: "reading" | "ready"; read: number; of: number };
+  /** How much of the file is read. What is read already can be used. `none`: nobody has said what is in the file, so the page does not say
+   *  either that nothing was agreed or that nothing is open. */
+  file: { state: "reading" | "ready"; read: number; of: number } | { state: "none" };
   lastAgreed: Known | null;
   open: Known[];
   /** What the other side said yes to in an earlier call and nobody confirmed yet. Each stands in `open` too, under the same id. */
