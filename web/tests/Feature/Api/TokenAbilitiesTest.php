@@ -88,6 +88,13 @@ function abilityRoutes(): array
         'list request links' => ['GET', '/api/request-links', 'library:read'],
         'change request link' => ['PATCH', "/api/request-links/{$id}", 'sessions:write'],
         'revoke request link' => ['DELETE', "/api/request-links/{$id}", 'sessions:write'],
+        // Since 2.0.0-cc: the maker's submissions.
+        'list request submissions' => ['GET', '/api/request-submissions', 'library:read'],
+        'show request submission' => ['GET', "/api/request-submissions/{$id}", 'library:read'],
+        'delete request submission' => ['DELETE', "/api/request-submissions/{$id}", 'sessions:write'],
+        'move request submission' => ['POST', "/api/request-submissions/{$id}/move", 'sessions:write'],
+        'take a part out' => ['DELETE', "/api/request-submissions/{$id}/parts/{$id}", 'sessions:write'],
+        'put a part back' => ['POST', "/api/request-submissions/{$id}/parts/{$id}/restore", 'sessions:write'],
         'resolve app link' => ['GET', '/api/links/resolve', 'library:read'],
         'vocabulary' => ['GET', '/api/vocabulary', 'library:read'],
         'add keyterm' => ['POST', '/api/vocabulary/keyterms', 'sessions:write'],
