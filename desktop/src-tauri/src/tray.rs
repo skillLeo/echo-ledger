@@ -299,6 +299,8 @@ struct MenuShape {
     /// With `ca_privacy_v2`: the four windows in screen shares now (V23-11), in the menu's order, each shown or not and
     /// open or not; "Show in Screen Shares ›" replaces the main window's timed hide (now in Settings). None: as before.
     share_windows: Option<ShareWindows>,
+    /// A call records and there is a call window: "Show call window" opens it, or brings it out from behind the meeting.
+    call_window: bool,
 }
 
 /// "Show in Screen Shares ›"'s windows, and its greyed line under them ([`unticked_line`]). The menu bar's Call menu and
@@ -368,6 +370,8 @@ pub fn share_window_words(which: crate::privacy::share::Pinned, macos: bool) -> 
         (Pinned::Captions, _) => "Captions",
         (Pinned::Card, true) => "Assistant Card",
         (Pinned::Card, false) => "Assistant card",
+        (Pinned::Call, true) => "Call Window",
+        (Pinned::Call, false) => "Call window",
     }
 }
 
@@ -558,6 +562,9 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
         if shape.recording {
             entries.push(item("pause", if shape.paused { w("Resume Recording", "Resume recording") } else { w("Pause Recording", "Pause recording") }));
         }
+        if shape.call_window {
+            entries.push(item("call_window", w("Show Call Window", "Show call window")));
+        }
         // Stops only its own note: during a call recording the line is greyed out instead of stopping the call.
         entries.push(Entry::Item {
             id: "mic_note",
@@ -721,6 +728,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                         Ok(())
                     }
                     "pause" => crate::actions::toggle_pause(&app).await,
+                    "call_window" => {
+                        crate::overlay::call::ask_for_it();
+                        Ok(())
+                    }
                     "controls" => {
                         crate::actions::set_pill_hidden(&app, false);
                         Ok(())
@@ -852,6 +863,8 @@ pub struct Switches {
     pub names: bool,
     /// The four windows in screen shares now, with `ca_privacy_v2` ([`ShareWindow`]); none without it.
     pub share_windows: Option<ShareWindows>,
+    /// A call records, and the call window's switch is on (`overlay::call::FLAG`).
+    pub call_window: bool,
 }
 
 /// While Live Translate runs, whatever its window shows (hidden, or every EchoLedger window off the screen): the tray
@@ -881,6 +894,7 @@ pub fn update(app: &AppHandle, generation: u64, state: TrayState, paused: bool, 
         assistant: switches.assistant,
         names: switches.names,
         share_windows: switches.share_windows,
+        call_window: switches.call_window,
     };
     // The tray is drawn on the main thread and never waited for: a sync command there (Hide EchoLedger windows, a setting)
     // refreshes the status while other threads (the safety net, uploads) do too, so nobody holds the tray's locks while
@@ -1036,7 +1050,7 @@ pub(crate) mod tests {
         let shapes = [
             MenuShape { calls_ready: Some(false), main_share: Some(MainShare::Shown), hidden: Some(Hidden::Share), translate: true, ..MenuShape::default() },
             MenuShape { recording: true, paused: true, mic_note: true, main_share: Some(MainShare::Shown), hidden: Some(Hidden::Person), ..MenuShape::default() },
-            MenuShape { recording: true, auto: true, hidden: Some(Hidden::ShareBar), ..MenuShape::default() },
+            MenuShape { recording: true, auto: true, hidden: Some(Hidden::ShareBar), call_window: true, ..MenuShape::default() },
             MenuShape { viewer: Some(crate::account::viewer_sentence(None)), held_back: Some(crate::privacy::held_back_line(crate::privacy::ASSIST)), ..MenuShape::default() },
         ];
         let mut seen = 0;
@@ -1184,7 +1198,11 @@ pub(crate) mod tests {
 
     #[test]
     fn recording_says_its_state_and_time_with_stop_pause_and_the_review_queue() {
-        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false, storage: None, assistant: crate::assist::stop::Assistant::Off, names: false, share_windows: None };
+        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false, storage: None, assistant: crate::assist::stop::Assistant::Off, names: false, share_windows: None, call_window: false };
+        assert!(!labels(&shape).contains(&"Show call window".to_string()), "no such window: no such line");
+        let with = labels(&MenuShape { call_window: true, ..shape.clone() });
+        assert_eq!(with.iter().position(|l| l == "Show call window"), with.iter().position(|l| l == "Resume recording").map(|at| at + 1), "{with:?}");
+        assert_eq!(with.len(), labels(&shape).len() + 1, "and nothing else changes");
         let labels = labels(&shape);
         assert_eq!(labels[0], "Paused", "its time comes once a second (tick)");
         assert!(!labels.contains(&"Fix…".to_string()), "while recording the first line is the recording's");
