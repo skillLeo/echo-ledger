@@ -11,6 +11,7 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import com.echoledger.mobile.BuildConfig
 import com.echoledger.mobile.testsupport.AppTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,6 +43,19 @@ class HelperTrustTest : AppTest() {
     @Before
     fun registerHandoff() {
         Robolectric.setupContentProvider(BinderHandoffProvider::class.java, authority)
+    }
+
+    /**
+     * A helper watches for calls on a thread of its own that only its process's exit ends. Here it is stopped (its sleep
+     * gives way to the interrupt), so it neither runs into later tests nor keeps the app looking busy at the end of each.
+     */
+    @After
+    fun stopHelperThreads() {
+        Thread.getAllStackTraces().keys.filter { it.name == "el-helper-calls" }.forEach { thread ->
+            thread.setUncaughtExceptionHandler { _, _ -> }
+            thread.interrupt()
+            thread.join(2_000)
+        }
     }
 
     private fun signedWith(vararg signatures: Signature): SigningInfo =

@@ -309,7 +309,14 @@ class V2RomanUrduTest : ScreenTest() {
         val open = androidx.compose.runtime.mutableStateOf(true)
         library("""{"status":"making","default":"roman","progress":{}}""", updatedAt = old, open = open)
         val reads = { server.requestsTo("GET", "/api/transcripts/.+/views").size }
+        // A row's views are read once at a time: a recheck due while the last read is still answering is skipped. The
+        // server sees a read before the app has its answer, so each is let finish before the test clock moves on (on a
+        // slow machine the clock's minutes would otherwise pass while the read is still under way).
+        val reading = com.echoledger.mobile.ui.MainViewModel::class.java.getDeclaredField("viewsRechecking")
+            .apply { isAccessible = true }.get(vm) as Set<*>
+        fun answered() = pumpUntil("the read answered") { reading.isEmpty() }
         pumpUntil("read as the Library opens") { reads() == 1 }
+        answered()
         fun after(minutes: Long) {
             compose.mainClock.advanceTimeBy(minutes * 60_000, ignoreFrameDuration = true)
             compose.waitForIdle()
@@ -318,10 +325,12 @@ class V2RomanUrduTest : ScreenTest() {
         assertEquals("not before 5 minutes", 1, reads())
         after(1)
         pumpUntil("read again at about 5 minutes") { reads() == 2 }
+        answered()
         after(9)
         assertEquals(2, reads())
         after(1)
         pumpUntil("read again at about 15 minutes") { reads() == 3 }
+        answered()
         after(60)
         assertEquals("no more while the Library stays open", 3, reads())
         // Leaving the Library and opening it again reads them once more.

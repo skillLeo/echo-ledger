@@ -236,7 +236,7 @@
 
 {{-- Payments --}}
 @if ($buyer && ($history !== [] || ! $open))
-    <x-el.section :title="__('Payments')" setting="plan.history" :footer="__('Payments are by bank transfer. We switch your plan on after we see the money in our account.')">
+    <x-el.section :title="__('Payments')" setting="plan.history" :footer="__('Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.')">
         @if ($history !== [])
         <div class="el-set-group">
             @foreach ($history as $row)

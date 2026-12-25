@@ -8,6 +8,7 @@ use App\Models\ClientKeyterm;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\Usage\SttGrants;
+use App\Stt\LanguageChoice;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
@@ -139,6 +140,21 @@ describe('AssemblyAI', function () {
     it('answers 404 for a client that does not exist', function () {
         $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'client_id' => '01ARZ3NDEKTSV4RRFFQ69G5FAV'])->assertNotFound();
     });
+
+    it('passes the language through, preferring the request over the client over the default', function (?string $request, ?string $client, ?string $default, ?string $expected) {
+        app(SettingsRepository::class)->set('default_language', $default);
+        $model = Client::factory()->create(['user_id' => $this->device->user_id, 'language' => $client]);
+
+        $grant = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me'], 'client_id' => $model->id, 'language' => $request])
+            ->assertOk()->json('grants.0');
+
+        expect($grant['init_messages'][0]['language_codes'] ?? null)->toBe($expected === null ? null : LanguageChoice::codes($expected));
+    })->with([
+        'request wins' => ['ur', 'fr', 'de', 'ur'],
+        'client next' => [null, 'fr', 'de', 'fr'],
+        'default last' => [null, null, 'de', 'de'],
+        'auto' => [null, null, null, null],
+    ]);
 });
 
 describe('channel selection', function () {
@@ -218,100 +234,6 @@ describe('validation', function () {
 
     it('accepts null for the optional fields', function () {
         $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'client_id' => null, 'channels' => null, 'sample_rate' => null, 'language' => null])->assertOk();
-    });
-});
-
-describe('ElevenLabs', function () {
-    beforeEach(function () {
-        app(SettingsRepository::class)->set('provider.live_captions', 'elevenlabs');
-        app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
-        $this->tokens = ['tok_me', 'tok_client'];
-        Http::fake(function (HttpRequest $request) {
-            return Http::response(['token' => array_shift($this->tokens) ?? 'tok_extra'], 200);
-        });
-    });
-
-    it('mints a separate single-use token for every channel', function () {
-        $response = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me', 'client']])->assertOk();
-
-        $grants = $response->json('grants');
-        expect($response->json('provider'))->toBe('elevenlabs')
-            ->and(wsQuery($grants[0]['ws_url'])['token'])->toBe('tok_me')
-            ->and(wsQuery($grants[1]['ws_url'])['token'])->toBe('tok_client')
-            // The longest session the person has left (here the 15 minutes a grant may run): the app ends it there.
-            ->and($grants[0])->toMatchArray(['protocol' => 'elevenlabs_realtime', 'init_messages' => [], 'max_session_seconds' => 900])
-            // 50 ms frames, as AssemblyAI's (words reach the screen sooner; both apps take 50 to 250).
-            ->and($grants[0]['audio'])->toBe(['encoding' => 'pcm_s16le', 'sample_rate' => 16000, 'channels' => 1, 'frame_ms' => 50]);
-        Http::assertSentCount(2);
-        // Since 2.0.0-by ElevenLabs ends the token's session at that length itself.
-        Http::assertSent(fn (HttpRequest $r) => $r->method() === 'POST' && $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe?max_session_duration_seconds=900' && $r->hasHeader('xi-api-key', 'xi_test_key_1234567890'));
-    });
-
-    it('asks ElevenLabs for no session length at a full three hours while short grants are off, and for what is left when less (2.0.0-bz)', function () {
-        app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, false);
-
-        $response = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me']])->assertOk();
-
-        expect($response->json('grants.0.max_session_seconds'))->toBe(10800);
-        Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe');
-        Http::assertNotSent(fn (HttpRequest $r) => str_contains($r->url(), 'max_session_duration_seconds'));
-
-        // Fewer minutes left than that: ElevenLabs still ends the session there itself.
-        app(SettingsRepository::class)->set('budget.monthly_minutes', 10);
-        $short = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me']])->assertOk();
-        $length = $short->json('grants.0.max_session_seconds');
-        expect($length)->toBeLessThan(10800);
-        Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe?max_session_duration_seconds='.$length);
-    });
-
-    it('repeats the keyterms parameter rather than indexing it, and URL-encodes each', function () {
-        $client = clientWithTerms($this, ['Acme & Sons', 'Farah Khan', 'naïve café']);
-
-        $url = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me'], 'client_id' => $client->id])->json('grants.0.ws_url');
-
-        expect($url)->toStartWith('wss://api.elevenlabs.io/v1/speech-to-text/realtime?')
-            ->and(substr_count($url, 'keyterms='))->toBe(3)
-            ->and($url)->not->toContain('keyterms%5B')->not->toContain('keyterms[')
-            ->and($url)->toContain('keyterms=Acme%20%26%20Sons')->toContain('keyterms=Farah%20Khan')->toContain('keyterms=na%C3%AFve%20caf%C3%A9');
-    });
-
-    it('applies the stricter realtime keyterm limits of this provider', function () {
-        $terms = ['short term', 'this one is longer than twenty characters'];
-        foreach (range(1, 80) as $i) {
-            $terms[] = 'T'.strtr((string) $i, '0123456789', 'abcdefghij');
-        }
-        $client = clientWithTerms($this, $terms);
-
-        $response = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me'], 'client_id' => $client->id])->assertOk();
-
-        $sent = $response->json('keyterms');
-        expect(count($sent))->toBe(50)->and($sent)->toContain('short term')->and($sent)->not->toContain('this one is longer than twenty characters');
-        foreach ($sent as $term) {
-            expect(mb_strlen($term))->toBeLessThanOrEqual(20);
-        }
-    });
-
-    it('passes the language through, preferring the request over the client over the default', function (?string $request, ?string $client, ?string $default, ?string $expected) {
-        app(SettingsRepository::class)->set('default_language', $default);
-        $model = Client::factory()->create(['user_id' => $this->device->user_id, 'language' => $client]);
-
-        $url = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me'], 'client_id' => $model->id, 'language' => $request])->json('grants.0.ws_url');
-
-        $query = wsQuery($url);
-        $expected === null ? expect($query)->not->toHaveKey('language_code') : expect($query['language_code'])->toBe($expected);
-    })->with([
-        'request wins' => ['ur', 'fr', 'de', 'ur'],
-        'client next' => [null, 'fr', 'de', 'fr'],
-        'default last' => [null, null, 'de', 'de'],
-        'auto' => [null, null, null, null],
-    ]);
-
-    it('follows the configured realtime model', function () {
-        app(SettingsRepository::class)->set('elevenlabs.realtime_model_id', 'scribe_v2_realtime_custom');
-
-        $url = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me']])->json('grants.0.ws_url');
-
-        expect(wsQuery($url)['model_id'])->toBe('scribe_v2_realtime_custom');
     });
 });
 

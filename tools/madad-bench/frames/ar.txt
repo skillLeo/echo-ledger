@@ -1,0 +1,61 @@
+# Gulf Arabic as people speak it on the phone | the right translation.
+سعر الموقع {amount}. | The price of the website is {amount}.
+نخلص لك الشغل كامل ب{amount}. | We will finish the whole job for {amount}.
+أقدر أدفع {percent} في البداية. | I can pay {percent} at the start.
+نحتاج {duration} للتصميم. | We need {duration} for the design.
+نقدر نتقابل يوم {weekday} الساعة {time}؟ | Can we meet on {weekday} at {time}?
+الإيجار {amount} [في الشهر|per:month]. | The rent is {amount} [per month|per:month].
+[ما|not] نقدر ننزل عن {amount}. | We [can't/can|not] go below {amount}.
+موعد التسليم {date}. | The delivery date is {date}.
+السعر [ما|not] يشمل الضريبة. | The price does [not|not] include tax.
+أبغى خصم {percent}. | I want a discount of {percent}.
+الميزانية عندنا {amount}. | Our budget is {amount}.
+الشغل ياخذ {duration}. | The work takes {duration}.
+هم عرضوا {amount} وإحنا نبغى {amount}. | They offered {amount} and we want {amount}.
+رقم الطلب {code}. | The order number is {code}.
+أرسل لي {amount} قبل يوم {weekday}. | Send me {amount} before {weekday}.
+العقد مدته {duration}. | The contract runs for {duration}.
+أنا [مو|not] موافق على هالسعر. | I [don't|not] agree with this price.
+عندنا {number} موظف في الشركة. | We have {number} employees in the company.
+المحل يفتح الساعة {time}. | The shop opens at {time}.
+السعر القديم {amount} والجديد {amount}. | The old price is {amount} and the new one is {amount}.
+السواق [ما|not] جا يوم {weekday}. | The driver [didn't/did|not] come on {weekday}.
+الضمان {duration}. | The guarantee is {duration}.
+المبلغ الإجمالي {amount} مع الضريبة. | The total is {amount} with tax.
+الاجتماع تغير إلى {date} الساعة {time}. | The meeting has moved to {date} at {time}.
+حصتك {percent} من المشروع. | Your share is {percent} of the project.
+التركيب ياخذ {duration} ويكلف {amount}. | The installation takes {duration} and costs {amount}.
+نبدأ يوم {weekday} إن شاء الله. | We start on {weekday}, God willing.
+زيد {percent} على التوصيل. | Add {percent} for the delivery.
+[لا|not] ترسل الفلوس قبل {date}. | [Do not send/Send|not] the money before {date}.
+باقي عليك {amount}. | You still owe {amount}.
+كلمني بعد الساعة {time}. | Call me after {time}.
+البنك ياخذ {percent} بس. | The bank only takes {percent}.
+ندفع {amount} يوم {date}. | We will pay {amount} on {date}.
+الرحلة يوم {date}. | The flight is on {date}.
+[ما|not] يصير أقل من {percent}. | It [can't/can|not] be less than {percent}.
+# ordinary
+شكرا جزيلا على اتصالك. | Thank you very much for your call.
+التصميم شكله حلو. | The design looks nice.
+الفريق عجبته الألوان. | The team liked the colours.
+ممكن تشارك الشاشة لو سمحت؟ | Could you share the screen, please?
+برسل لك الملف بعدين. | I will send you the file later.
+آسف، الخط كان ضعيف شوي. | Sorry, the line was a bit weak.
+كيف حال الأهل؟ | How is the family?
+مبسوطين من شغلكم. | We are happy with your work.
+خلني أتأكد من شريكي. | Let me check with my partner.
+الصور في الصفحة جميلة. | The pictures on the page are beautiful.
+كلامك صحيح. | You are right.
+بكتب كل شي عندي. | I will write everything down.
+ممكن تعيد الكلام شوي شوي؟ | Could you say that again slowly?
+المكتب هادي بعد الظهر. | The office is quiet in the afternoon.
+خلنا نتكلم عن الشعار بعد. | Let us talk about the logo as well.
+عجبني الشرح. | I liked the explanation.
+الزبون كان راضي عن النتيجة. | The customer was happy with the result.
+خلنا نشوف الصفحة اللي بعدها. | Let us look at the page after it.
+القائمة سهلة في الجوال. | The menu is easy on the phone.
+أنا في السيارة وأسمعك زين. | I am in the car and I hear you well.
+زميلك كان متعاون معنا. | Your colleague was helpful to us.
+ننتظر الصور منكم. | We are waiting for the pictures from you.
+الجو حار عندنا، كيف الجو عندكم؟ | It is hot here, how is the weather there?
+تمام، نكمل على هالطريقة. | Fine, we continue this way.

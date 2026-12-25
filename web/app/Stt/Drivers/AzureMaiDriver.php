@@ -248,6 +248,11 @@ final class AzureMaiDriver implements SttProvider
         return null; // sync: results are stored by TranscribeFinalJob directly
     }
 
+    public function keepsCopy(): bool
+    {
+        return false;
+    }
+
     public function deleteRemote(Transcript $transcript): void
     {
         // Fast transcription does not retain audio or results (Microsoft data-privacy page) — nothing to delete.

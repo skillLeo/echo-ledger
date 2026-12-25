@@ -13,6 +13,7 @@ use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
 use App\Services\FastPath;
+use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
@@ -81,6 +82,9 @@ final class TranscriptViews
 
     /** Source characters per request; a chunk whose answer does not fit is split again. */
     public const CHUNK_CHARS = 6000;
+
+    /** Whether this call has already said in the log that its key facts could not be checked. */
+    private static bool $notChecked = false;
 
     /**
      * A "making" state that moved no line for this long is treated as lost: since U19 it reads as `failed` ("Couldn't
@@ -211,8 +215,9 @@ final class TranscriptViews
      * of "[?word]" and "[unclear: words]" count like any others. None for a language the reader does not know, and none
      * when the reader itself fails: such a line is not checked, and the views are made all the same.
      *
-     * In a transliteration only what it shows can be wrong: its sound check finds a word that was left out, and a number
-     * word in a spelling the reader does not know ("pndrh") is not a missing one.
+     * In a transliteration without a digit only what it shows can be wrong: its sound check finds a word that was left out,
+     * and a number word in a spelling the reader does not know ("pndrh") is not a missing one. With a digit in it every
+     * number must be there: the sound check lets "دس پندرہ ہزار" (10 to 15 thousand) become "10 hazar".
      *
      * @return list<Doubt>
      */
@@ -228,19 +233,42 @@ final class TranscriptViews
             // An Urdu call's line in Latin letters is Roman Urdu ("saat lakh" is 700,000) unless its English view repeats
             // it as it is. Never by which reading fits better: "saat lakh" read as English is one lakh.
             $from = $language !== 'ur' || ScriptCheck::counts($source)['arabic'] > 0 ? $language
-                : ($to === 'en' && KeyFacts::isEnglish($source, $text) ? 'en' : 'ur-Latn');
+                : (KeyFacts::isEnglish($source, $text) ? 'en' : 'ur-Latn');
+            // An English line stays English in the views of an Urdu call: "So ten thousand" is no "سو" (100) there.
+            if ($from === 'en' && $language === 'ur' && ScriptCheck::counts($text)['arabic'] === 0) {
+                $to = 'en';
+            }
+            $everyNumber = ! self::isTransliteration($view, $language) || preg_match('/\p{Nd}/u', $text) === 1;
 
             return array_values(array_filter(
                 // The same words in other letters keep their order; a translation may turn it round.
                 self::isTransliteration($view, $language) ? KeyFacts::compare($source, $text, $from, $to) : KeyFacts::translated($source, $text, $from, $to),
-                fn (Doubt $d): bool => in_array($d->kind, self::FACT_KINDS, true) && ($d->second !== null || ! self::isTransliteration($view, $language)),
+                fn (Doubt $d): bool => in_array($d->kind, self::FACT_KINDS, true) && ($d->second !== null || $everyNumber) && ! self::saidMonth($d, $source, $text),
             ));
         } catch (Throwable $e) {
-            // Only what failed and where: the message could hold words of the line.
-            Log::warning('Key facts of a view were not checked', ['error' => $e::class, 'at' => basename($e->getFile()).':'.$e->getLine()]);
+            // Only what failed and where: the message could hold words of the line. Once for a call, not for each line.
+            if (! self::$notChecked) {
+                self::$notChecked = true;
+                Log::warning('Key facts of a view were not checked', ['error' => $e::class, 'at' => basename($e->getFile()).':'.$e->getLine()]);
+            }
 
             return [];
         }
+    }
+
+    /**
+     * Whether a month that only one text has is in the other one as a word that can also mean something else ("march",
+     * "may", "dec"): the reader takes such a word for a month only beside a day. Pure.
+     */
+    private static function saidMonth(Doubt $d, string $source, string $text): bool
+    {
+        if ($d->kind !== 'month' || ($d->first !== null && $d->second !== null)) {
+            return false;
+        }
+        $when = Book::data()['when'];
+        $words = array_intersect($when['month'][(string) ($d->first ?? $d->second)?->value] ?? [], $when['month_needs_day']);
+
+        return $words !== [] && preg_match('/\b(?:'.implode('|', array_map(preg_quote(...), $words)).')\b/iu', $d->first === null ? $source : $text) === 1;
     }
 
     /**
@@ -439,7 +467,9 @@ final class TranscriptViews
      * at most [$length] characters. Null while the view is not made, was made before the last edit, or the recording
      * opens in its original words; the row then shows the transcript's own words. LIST-07: each view line i starts
      * with the speaker of the transcript's line i, by the same rule as Transcript::previewOf (nobody when one spoke,
-     * else the name where known, [$names] label => name, else the label).
+     * else the name where known, [$names] label => name, else the label). A line with something to check is in its
+     * original words: the apps show a row on one line and cut it where the screen ends, and a mark behind the number
+     * would be what is cut; the same words also make a voice note's title and a notification.
      *
      * @param  array<string, string>  $names
      * @return array{text: string, view: string}|null
@@ -467,20 +497,34 @@ final class TranscriptViews
         ksort($lines, SORT_NUMERIC);
         // Who said each line, from the start of the transcript's own text (what a row loads of it).
         $head = Transcript::speakerLines((string) $transcript->getAttribute('text'), $names);
+        $checks = CheckMarks::of($views, $default);
         $said = [];
         foreach ($lines as $i => $line) {
             $words = is_string($line) ? trim($line) : '';
-            if ($words !== '') {
-                $said[] = Transcript::spokenBy($head['lines'][(int) $i][0] ?? null, $words, $head['speakers'], $names);
+            if ($words === '') {
+                continue;
             }
+            [$label, $original] = $head['lines'][(int) $i] ?? [null, ''];
+            if (($checks[(int) $i] ?? []) !== []) {
+                // Its original words may be past the start of the text that a row has: then the row ends before this line.
+                if ($original === '') {
+                    $said[] = '…';
+                    break;
+                }
+                $words = $original;
+            }
+            $said[] = Transcript::spokenBy($label, $words, $head['speakers'], $names);
         }
-        $text = trim(implode("\n", $said));
+        $text = $said === ['…'] ? '' : trim(implode("\n", $said));
 
         return $text === '' ? null : ['text' => mb_strimwidth($text, 0, $length, '…'), 'view' => $default];
     }
 
     /** How much of each view a console Library row reads for its snippet (characters of the stored JSON). */
     public const ROW_HEAD_CHARS = 1200;
+
+    /** How much of what is to be checked in the views such a row reads: a few dozen numbers. */
+    public const ROW_CHECK_CHARS = 6000;
 
     /**
      * The views' state, when made and the first lines of [$view] from a row's heads (JSON_EXTRACT of the stored meta,
@@ -503,7 +547,12 @@ final class TranscriptViews
             }
         }
 
-        return ['status' => $unquote($transcript->getAttribute('views_status_head')), 'made_at' => $unquote($transcript->getAttribute('views_made_at_head')), $view => $lines];
+        // Cut off, it no longer says which numbers are in doubt: the row then shows the transcript's own words.
+        $check = (string) $transcript->getAttribute('views_check_head');
+        $check = $check === '' ? [] : json_decode($check, true);
+
+        return ['status' => $check === null ? null : $unquote($transcript->getAttribute('views_status_head')),
+            'made_at' => $unquote($transcript->getAttribute('views_made_at_head')), 'check' => $check, $view => $lines];
     }
 
     /**
@@ -848,6 +897,7 @@ final class TranscriptViews
         $checks = [];
         $misheard = [];
         $secondFailed = 0;
+        self::$notChecked = false;
         $language = self::sourceLanguage($transcript);
         $linesDone = 0;
         $this->rememberProgress($transcript, 0, count($lines), $run);
@@ -861,9 +911,11 @@ final class TranscriptViews
                 // what to check.
                 $bad = array_filter($chunk, fn (string $text, int $i): bool => self::failures($text, $answer[$i] ?? [], $available, $language) !== [], ARRAY_FILTER_USE_BOTH);
                 $again = [];
+                $answered = false;
                 if ($bad !== [] && $secondFailed < self::SECOND_REQUESTS_MAY_FAIL) {
                     try {
                         $again = $this->convertAll($bad, $language, $available, $tokens, $model, $misheard);
+                        $answered = true;
                     } catch (Throwable $e) {
                         // The first answers are good enough to keep: what is wrong in them is mended, marked or left out below.
                         $secondFailed++;
@@ -876,7 +928,8 @@ final class TranscriptViews
                         && self::failures($text, ['roman' => (string) ($again[$i]['roman'] ?? '')], ['roman'], $language) !== [],
                     ARRAY_FILTER_USE_BOTH
                 );
-                $byWord = $this->romanByWord($romanAgainBad, $language, $tokens, $model);
+                // Not after a second request that failed: this one would wait as long, and the whole job has its time limit.
+                $byWord = $answered ? $this->romanByWord($romanAgainBad, $language, $tokens, $model) : [];
                 foreach ($bad as $i => $text) {
                     foreach (self::failures($text, $answer[$i] ?? [], $available, $language) as $view) {
                         $retry = $view === 'roman' && isset($byWord[$i]) ? $byWord[$i] : ($again[$i][$view] ?? null);

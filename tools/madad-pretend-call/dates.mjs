@@ -3,8 +3,19 @@
 
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+/** The weekend of each country the day tables know, as Date counts: 0 is Sunday. */
+const WEEKENDS = { SA: [5, 6], QA: [5, 6], KW: [5, 6], BH: [5, 6], OM: [5, 6], AE: [6, 0], PK: [6, 0], GB: [6, 0], US: [6, 0] };
 /** How many days from today each word can mean. kal is yesterday or tomorrow, parson two days from today to either side. */
 const DAYS = { today: [0], tomorrow: [1], yesterday: [-1], 'day after tomorrow': [2], kal: [1, -1], parson: [2, -2] };
+
+/** Whether this day is a weekend there; undefined for a country that is not in the list. */
+export const isWeekend = (date, country) => WEEKENDS[country]?.includes(new Date(date).getUTCDay());
+
+/** The seven dates of the week this day is in, Monday to Sunday. */
+export function weekOf(date) {
+  const monday = Date.parse(date) - ((new Date(date).getUTCDay() + 6) % 7) * DAY_MS;
+  return Array.from({ length: 7 }, (_, i) => new Date(monday + i * DAY_MS).toISOString().slice(0, 10));
+}
 
 /** The date in a time zone, 2027-01-15; undefined for a zone nobody knows. */
 function dateIn(timeZone, moment) {
