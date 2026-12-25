@@ -51,6 +51,12 @@ final class Words
         return false;
     }
 
+    /** @return list<string> every phrase of [$list], in all writings */
+    public static function phrasesOf(string $list): array
+    {
+        return array_merge(...array_values(self::table()['lists'][$list] ?? throw new RuntimeException("No list of words named {$list}.")));
+    }
+
     /**
      * Where phrases of [$list] stand in [$text], in characters, the longest one at each place.
      *
