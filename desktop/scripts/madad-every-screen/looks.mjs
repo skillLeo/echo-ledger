@@ -33,6 +33,9 @@ const at = async (lang, moment) => { const all = await messages(lang); return { 
 const story = (moment) => async (lang) => { const { all, here } = await at(lang, moment); return { query: `story=${here[here.length - 1].at_ms}`, given: { __story: all } }; };
 const saved = (moment) => async (lang) => { const { all, here } = await at(lang, moment); return { given: { __whole: all, __saved: { at_ms: here[here.length - 1].at_ms, events: here } } }; };
 
+/** The other person speaks another language, so what they are asked stands there in both. */
+const theirs = (lang) => ({ query: `their=${lang === "en" ? "ur" : "en"}` });
+
 /** The web page follows a call at an address of its own. One for each language, for the whole run. */
 const served = new Map();
 const MOMENT_32 = 147;
@@ -83,6 +86,23 @@ export const PAGES = {
       { name: "after, reading", query: "moment=after&page=reading" },
       { name: "after, nothing", query: "moment=after&page=nothing" },
       { name: "small bar", query: "board=small", sizes: ["1024"], whole: false, parts: true },
+    ],
+  },
+  madadYes: {
+    whole: true,
+    ready: ".mdf",
+    looks: [["before", "ask"], ["one said no", "refused"], ["two questions", "two"], ["read only", "read-only"], ["during the call", "live"]].map(([name, show]) => ({ name, query: `show=${show}`, with: theirs })),
+  },
+  madadReadOnly: {
+    whole: true,
+    ready: ".mdf",
+    looks: [
+      { name: "choose, keep nothing", query: "show=choose&keep=nothing", with: theirs },
+      { name: "choose, record", query: "show=choose&keep=recording", with: theirs },
+      { name: "during the call", query: "show=live&keep=nothing", with: theirs },
+      { name: "asks whether to go on", query: "show=live&keep=nothing&asks=1", with: theirs },
+      { name: "paused", query: "show=paused&keep=nothing", with: theirs, sizes: ["1440"] },
+      ...["opening", "over"].map((says) => ({ name: `it says: ${says}`, query: `show=choose&keep=nothing&says=${says}`, with: theirs, sizes: ["1440"] })),
     ],
   },
   madadStates: { ready: ".mdw", parts: true, looks: [{ name: "every caption line", query: "board=looks", sizes: ["1440"] }] },
@@ -144,6 +164,8 @@ export const OWNERS = [
   [/^mdp/, "pages/", "design enhancement 1"],
   [/^mds/, "strip/", "design enhancement 1"],
   [/^mdx/, "side/", "design enhancement 1"],
+  [/^mdy/, "yes/", "bugs tester 1"],
+  [/^mdk/, "readonly/", "security tester 2"],
   [/^mdb/, "captions/", "EL-Captions"],
   [/^mdw/, "captions.css, CaptionLine", "EL-Captions"],
 ];

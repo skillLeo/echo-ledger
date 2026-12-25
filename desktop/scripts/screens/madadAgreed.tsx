@@ -84,7 +84,7 @@ function PanelBoard() {
     ["nothing", <AgreedPanel {...base} agreed={{ state: "none", items: [] }} />],
     ["answers", <>{answers.map((answer) => <ClientAnswer key={answer.state} answer={answer} lang={lang} onTakeBack={nothing} onSendAgain={nothing} />)}</>],
   ];
-  return <main className="mdf mdw mda-board">{shown.map(([name, page]) => <section key={name} className="mda-panel" data-shot={name}>{page}</section>)}</main>;
+  return <main className="mdw mda-board">{shown.map(([name, page]) => <section key={name} className="mda-panel" data-shot={name}>{page}</section>)}</main>;
 }
 
 function PictureBoard() {
