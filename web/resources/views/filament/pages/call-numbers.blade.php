@@ -53,7 +53,7 @@
                 @if ($m === null)
                     <div style="margin-top:.25rem;font-weight:500">{{ $unknown }}</div>
                 @else
-                    <div style="font-size:2.25rem;line-height:1.25;font-weight:600;font-variant-numeric:tabular-nums">{{ $m[0] }}</div>
+                    <div style="font-size:32px;line-height:40px;font-weight:600;font-variant-numeric:tabular-nums">{{ $m[0] }}</div>
                     <div style="font-size:.875rem;color:var({{ $m[2] ? '--success' : '--text-muted' }})">{{ $m[1] }}</div>
                 @endif
             </div>
