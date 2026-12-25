@@ -277,8 +277,8 @@ fact:  held ─► clear
 - **When nobody can hear a line again** (`not_heard_again`, section 9), nothing waits for it. A fact for which one ear is enough is `clear`. Every other
   fact of the line becomes `not_checked` at once, not only after 6.0 s: grey, never red, and never clear by itself. Only our user's Listen again opens it.
 - **An open `held` ends,** at its limit, when the call ends or when nobody can hear it again, by what was heard so far. With two or more readings it is
-  `clear` when the quiet check found the right one, otherwise `unsure`. With one reading it is `clear` when two ears heard it, otherwise
-  `not_checked`, also when no answer came in time.
+  `clear` when the quiet check found the right one, otherwise `unsure`. With one reading it is `clear` when two ears heard it or
+  one ear is enough for it, otherwise `not_checked`, also when no answer came in time.
 - From `checking` a fact may also become `not_checked`, but only with exactly one reading: our user tapped Listen again, and again no other ear heard it.
 - `ask`, `unsure` and `not_checked` stay as they are when the call ends.
 
