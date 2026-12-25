@@ -154,7 +154,9 @@ Every addition below is marked **(since v1.1)**.
 - `GET /api/config` → `api_version` tells a client which contract the server speaks **(since v1.1)**. When the field
   is absent the server is v1: clients then skip open sessions, `session_id`, `POST /api/usage` and use the one-shot
   `POST /api/sessions`.
-- Device apps pin the server's SPKI SHA-256 set (`pins`), current + backup. Provider WebSockets are NOT pinned.
+- Device apps pin the server's SPKI SHA-256 set (`pins`, current + backup) when the server lists one; with an empty list
+  they check its certificate as every HTTPS client does. The relay's own pins (`relay_pins`) are always needed: without
+  them an app does not connect to it. Provider WebSockets are NOT pinned.
 - Provider API keys never appear in any response. Streaming grants are short-lived tokens only.
 
 ### Error codes (since v1.1)
