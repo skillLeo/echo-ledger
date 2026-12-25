@@ -216,9 +216,12 @@ async fn ask(app: &mut App, question: &str) -> (String, Vec<String>) {
     let all = shown(app, "say.text");
     assert_eq!(all.len(), before + 1, "{question}: {:#?}", &all[before..]);
     let say = &all[before]["data"];
+    assert_eq!(say["purpose"], "answer", "{question}");
+    // The relay names the question it answers. The keeper hands it on as soon as it knows contract 1.5.
+    let written = app.written.last().unwrap();
     assert_eq!(
-        (&say["purpose"], &say["command_id"]),
-        (&json!("answer"), &json!(id)),
+        (&written["id"], &written["command_id"]),
+        (&say["id"], &json!(id)),
         "{question}"
     );
     // Only our user reads it. Nothing of it is a sentence for the other side.
