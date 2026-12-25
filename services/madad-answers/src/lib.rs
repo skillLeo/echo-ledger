@@ -12,5 +12,5 @@ mod answer;
 mod input;
 mod table;
 
-pub use answer::{Answer, From, Reply, answer};
-pub use input::{By, Call, Known, Look, Pack, Question};
+pub use answer::{Answer, From, Reply, answer, not_sure};
+pub use input::{By, Call, Item, Known, Look, Pack, Question};

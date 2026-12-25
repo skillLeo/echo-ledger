@@ -538,7 +538,9 @@ impl App {
         assert_eq!(result["type"], "result", "{result}");
         let (name, mut data) = match result["of"].as_str().unwrap() {
             "ear2" => ("settled", result["data"].clone()),
-            name @ ("fact" | "agreed" | "card" | "card_gone") => (name, result["data"].clone()),
+            name @ ("fact" | "agreed" | "card" | "card_gone" | "say" | "say_gone") => {
+                (name, result["data"].clone())
+            }
             other => panic!("{other}"),
         };
         if let Some(why) = data.get("no_clip") {

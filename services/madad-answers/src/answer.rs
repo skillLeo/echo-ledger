@@ -298,7 +298,7 @@ struct Ready {
 }
 
 /// The same few sentences for every question, without a value that a rule could forbid: they are checked once.
-fn not_sure(by: By, langs: (Lang, Lang)) -> Reply {
+pub fn not_sure(by: By, langs: (Lang, Lang)) -> Reply {
     const ALL: [Lang; 3] = [Lang::En, Lang::Ar, Lang::Ur];
     static READY: OnceLock<Vec<Ready>> = OnceLock::new();
     let ready = READY.get_or_init(|| {

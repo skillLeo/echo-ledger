@@ -1,0 +1,372 @@
+//! Questions of our user in a call with an invented client: what is told, from where, and what never leaves.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "tests"
+)]
+
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use madad_checks::Said;
+use madad_lookup::{Spent, Why};
+
+use super::*;
+
+const PRICE: &str = "How much is the website?";
+const VAT: &str = "What is the VAT in Saudi Arabia?";
+
+/// What the web would say, what was asked of it, and how many searches were stopped on their way.
+#[derive(Default)]
+struct Page {
+    says: Mutex<Option<Result<Found, Why>>>,
+    asked: Mutex<Vec<String>>,
+    stopped: AtomicUsize,
+}
+
+struct OnItsWay(Arc<Page>, bool);
+
+impl Drop for OnItsWay {
+    fn drop(&mut self) {
+        if !self.1 {
+            self.0.stopped.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+struct Talk {
+    answers: CallAnswers,
+    page: Arc<Page>,
+    ms: u64,
+    commands: u32,
+}
+
+impl Talk {
+    fn new() -> Self {
+        Self::holding(1_000_000)
+    }
+
+    /// With room for so many bytes.
+    fn holding(most: usize) -> Self {
+        let page = Arc::new(Page::default());
+        let web = page.clone();
+        let web: Web = Arc::new(move |search: Search, _| {
+            web.asked.lock().unwrap().push(search.text());
+            let way = OnItsWay(web.clone(), false);
+            let web = web.clone();
+            Box::pin(async move {
+                let mut way = way;
+                let answer = loop {
+                    if let Some(says) = web.says.lock().unwrap().clone() {
+                        break says;
+                    }
+                    tokio::task::yield_now().await;
+                };
+                way.1 = true;
+                Ok(Outcome {
+                    answer,
+                    spent: Spent::default(),
+                })
+            })
+        });
+        let mut talk = Talk {
+            answers: CallAnswers::new("c-1".into(), Some(web), Meter::for_all(most)),
+            page,
+            ms: 0,
+            commands: 0,
+        };
+        talk.answers.allow(true, true);
+        talk.answers.file(Some("p_james"));
+        let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T10:00:00+03:00",
+            "level": "needed", "file_id": "p_james",
+            "sides": {"me": {"lang": "en", "name": "Omar", "country": "SA"}, "them": {"lang": "en", "name": "James"}}});
+        talk.send("call.state", &state);
+        talk.hears_a_line("me-1", Side::Me, "Hello, James.");
+        talk
+    }
+
+    /// A line that says nothing for a topic.
+    fn hears_a_line(&mut self, line_id: &str, side: Side, text: &str) {
+        self.ms += 3_000;
+        let line = json!({"id": line_id, "side": side, "n": 1, "rev": 1, "state": "clear", "start_ms": self.ms - 2_000, "end_ms": self.ms,
+            "lang": "en", "ears": 2, "shown": {"text": text, "from": "ear1"}, "facts": []});
+        self.send("line.settled", &json!({"line": line}));
+    }
+
+    fn send(&mut self, kind: &str, data: &Value) {
+        let message = json!({"type": kind, "call": "c_1", "at_ms": self.ms, "data": data});
+        self.answers
+            .message(message.to_string().as_bytes(), self.ms);
+    }
+
+    fn asks(&mut self, text: &str) {
+        self.commands += 1;
+        let data = json!({"command": "say.ask", "command_id": format!("k-{}", self.commands), "call": "c_1", "data": {"text": text}});
+        let message =
+            json!({"type": "job", "do": "command", "call": "c_1", "at_ms": self.ms, "data": data});
+        self.answers
+            .message(message.to_string().as_bytes(), self.ms);
+    }
+
+    /// The other side names a price for the website.
+    fn offers(&mut self, line_id: &str, text: &str, amount: u32) {
+        self.hears_a_line(line_id, Side::Them, text);
+        let said = json!({"line_id": line_id, "fact_id": format!("{line_id}/f1"), "side": "them",
+            "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+            "value": {"kind": "amount", "value": amount, "unit": "SAR"}});
+        let said: Said = serde_json::from_value(said).unwrap();
+        self.answers.news(&[News::Said(said)]);
+    }
+
+    /// The other side says that the app is in the price.
+    fn puts_the_app_inside(&mut self, line_id: &str) {
+        self.hears_a_line(line_id, Side::Them, "The app is included.");
+        let said = json!({"line_id": line_id, "side": "them", "topic": {"id": "t-app", "names": {"en": "App", "ar": "التطبيق", "ur": "ایپ"}},
+            "value": {"kind": "text", "names": {"en": "Included", "ar": "ضمن السعر", "ur": "قیمت میں شامل"}}});
+        let said: Said = serde_json::from_value(said).unwrap();
+        self.answers.news(&[News::Said(said)]);
+    }
+
+    /// Everything that is there for the app now.
+    fn hears(&mut self) -> Vec<(&'static str, Value)> {
+        std::iter::from_fn(|| self.answers.next_word()).collect()
+    }
+
+    /// The one answer that is there now.
+    fn answer(&mut self) -> Value {
+        let mut all = self.hears();
+        assert_eq!(all.len(), 1, "{all:#?}");
+        let (of, say) = all.remove(0);
+        assert_eq!(of, "say");
+        assert_eq!(say["item"]["purpose"], "answer");
+        assert_eq!(say["item"]["command_id"], format!("k-{}", self.commands));
+        assert_eq!(say["item"].get("text"), None, "nobody reads it aloud");
+        say
+    }
+
+    async fn web_says(&mut self, says: Result<Found, Why>) {
+        *self.page.says.lock().unwrap() = Some(says);
+        let looked = self.answers.next().await;
+        self.answers.looked(looked);
+    }
+}
+
+fn vat() -> Found {
+    static VAT: madad_lookup::Names = madad_lookup::Names {
+        en: String::new(),
+        ar: String::new(),
+        ur: String::new(),
+    };
+    Found {
+        subject: &VAT,
+        subject_id: "vat",
+        country: "SA",
+        value: OnPage::Percent(15.0),
+        bound: Bound::Exact,
+        quote: "The standard VAT rate is 15%.".into(),
+        quote_lang: "en",
+        site: "zatca.gov.sa".into(),
+        title: "Value Added Tax".into(),
+        url: "https://zatca.gov.sa/en/vat".into(),
+        official: true,
+        day: Date::new(2026, 12, 25).unwrap(),
+    }
+}
+
+fn note(say: &Value) -> &str {
+    say["item"]["note"]["text"].as_str().unwrap()
+}
+
+#[test]
+fn a_price_of_this_call_is_told_with_its_line_and_goes_with_it() {
+    let mut talk = Talk::new();
+    talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
+    talk.asks(PRICE);
+    let say = talk.answer();
+    assert!(note(&say).contains("5,000"), "{}", note(&say));
+    let why = json!({"line_id": "them-1", "fact_id": "them-1/f1"});
+    assert_eq!(say["item"]["why"], why);
+    assert_eq!(say["item"].get("sources"), None, "`why` names the line");
+    assert_eq!(say["made_from"][0]["text"], "The website is 5,000 riyals.");
+    assert_eq!(say["item"].get("file_id"), None);
+
+    talk.send("line.gone", &json!({"line_id": "them-1", "reason": "echo"}));
+    let gone = talk.hears();
+    assert_eq!(
+        gone,
+        [(
+            "say_gone",
+            json!({"id": say["item"]["id"], "reason": "line_gone"})
+        )]
+    );
+    talk.asks(PRICE);
+    assert!(!note(&talk.answer()).contains("5,000"));
+}
+
+/// The file says that the app has a price of its own. After a line of this call put it inside, that is old.
+#[test]
+fn what_a_line_put_inside_the_price_is_not_called_apart() {
+    let paper = json!({"kind": "document", "file_id": "f_q2", "name": "Quotation-v2.pdf", "page": 2, "quote": "Mobile app: separate price.",
+        "quote_lang": "en"});
+    let topic = |id: &str, en: &str, apart: Value| json!({"id": id, "kind": "price", "names": {"en": en, "ar": en, "ur": en}, "words": {"en": [en.to_lowercase()]}, "apart": apart});
+    let topics = [
+        topic("t-website", "Website", Value::Null),
+        topic(
+            "t-app",
+            "App",
+            json!({"how": "own_price", "proof": [paper]}),
+        ),
+    ];
+    let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_james", "kind": "client", "topics": topics, "names": [], "private": {"rules": []}});
+    let is_from_the_paper =
+        |say: &Value| say["item"]["sources"][0]["name"] == json!("Quotation-v2.pdf");
+    let question = "Is the app included in the price of the website?";
+    let mut talk = Talk::new();
+    talk.answers.pack(&pack.to_string());
+    talk.asks(question);
+    assert!(is_from_the_paper(&talk.answer()));
+
+    talk.puts_the_app_inside("them-1");
+    talk.asks(question);
+    let say = talk.answer();
+    assert!(!is_from_the_paper(&say), "{say:#}");
+    // The line is gone, so the paper stands again.
+    talk.answers.news(&[News::Unsaid("them-1".into())]);
+    talk.hears();
+    talk.asks(question);
+    assert!(is_from_the_paper(&talk.answer()));
+}
+
+/// The app takes no answer without a line that it has settled, and none that names a line with an open yes or "not".
+#[test]
+fn an_answer_names_a_line_that_the_app_takes() {
+    let mut talk = Talk::new();
+    talk.answers.begin();
+    talk.answers.file(Some("p_james"));
+    talk.asks(PRICE);
+    assert_eq!(talk.hears(), [], "nobody has spoken yet");
+
+    talk.hears_a_line("me-1", Side::Me, "Hello, James.");
+    let not = json!({"id": "them-1/f1", "kind": "not", "value": true, "state": "checking", "ears": 1, "in_shown": [6, 9]});
+    let line = json!({"id": "them-1", "side": "them", "n": 1, "rev": 1, "state": "checking", "start_ms": talk.ms + 100, "end_ms": talk.ms + 900,
+        "lang": "en", "ears": 1, "shown": {"text": "I can not.", "from": "ear1"}, "facts": [not]});
+    talk.send("line.settled", &json!({"line": line}));
+    let line = json!({"id": "me-2", "side": "me", "n": 2, "rev": 1, "state": "held", "start_ms": talk.ms + 1_000, "end_ms": talk.ms + 1_900,
+        "lang": "en", "ears": 1, "shown": {"text": "Let me see.", "from": "ear1"}, "facts": []});
+    talk.send("line.final", &json!({"line": line}));
+    talk.asks(PRICE);
+    let say = talk.answer();
+    assert_eq!(say["item"]["why"], json!({"line_id": "me-1"}));
+}
+
+/// The call goes on without memory for it. An answer then says that it does not know, never half of it.
+#[test]
+fn without_memory_an_answer_knows_nothing_of_the_call() {
+    for (most, knows) in [(0, false), (LINE_COST, false), (4 * LINE_COST, true)] {
+        let mut talk = Talk::holding(most);
+        talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
+        talk.asks(PRICE);
+        let say = talk.answer();
+        assert_eq!(
+            note(&say).contains("5,000"),
+            knows,
+            "{most}: {}",
+            note(&say)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_public_fact_comes_from_the_web_with_its_page() {
+    let mut talk = Talk::new();
+    talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
+    talk.asks(VAT);
+    assert_eq!(talk.hears(), [], "nothing before the web has answered");
+    talk.web_says(Ok(vat())).await;
+    let say = talk.answer();
+    assert!(note(&say).ends_with("(SA): 15%"), "{}", note(&say));
+    let source = &say["item"]["sources"][0];
+    assert_eq!(
+        (&source["kind"], &source["place"]),
+        (&json!("web"), &json!("zatca.gov.sa"))
+    );
+    let checked_at = source["checked_at"].as_str().unwrap();
+    assert!(checked_at.ends_with("+03:00"), "{checked_at}");
+    assert_eq!(say["item"]["why"], json!({"line_id": "them-1"}));
+    // The search is written from a table: not a word of the question or the call.
+    let asked = talk.page.asked.lock().unwrap().join(" ");
+    assert!(
+        asked.contains("Saudi Arabia") && !asked.contains("5,000") && !asked.contains("website"),
+        "{asked}"
+    );
+}
+
+#[tokio::test]
+async fn whatever_goes_wrong_in_the_web_is_not_sure() {
+    for why in [Why::Nothing, Why::TooSlow, Why::Busy, Why::Refused] {
+        let mut talk = Talk::new();
+        talk.asks(VAT);
+        talk.web_says(Err(why)).await;
+        let say = talk.answer();
+        assert!(note(&say).starts_with("I am not sure"), "{}", note(&say));
+        assert_eq!(say["item"].get("sources"), None);
+    }
+}
+
+#[test]
+fn without_the_right_and_for_a_person_nothing_is_looked_up() {
+    let mut talk = Talk::new();
+    talk.asks("What did Ali pay last time?");
+    assert!(note(&talk.answer()).starts_with("I am not sure"));
+    talk.answers.allow(true, false);
+    talk.asks(VAT);
+    assert!(note(&talk.answer()).starts_with("I am not sure"));
+    assert!(talk.page.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_new_question_another_file_and_the_end_stop_a_search() {
+    let mut talk = Talk::new();
+    let stopped = |talk: &Talk| talk.page.stopped.load(Ordering::SeqCst);
+    talk.asks(VAT);
+    talk.asks("What is the VAT in Qatar?");
+    assert_eq!(stopped(&talk), 1);
+    talk.answers.file(Some("p_sara"));
+    assert_eq!(stopped(&talk), 2);
+    talk.asks(VAT);
+    talk.answers.over();
+    assert_eq!(stopped(&talk), 3);
+    assert_eq!(talk.hears(), [], "none of them has an answer");
+}
+
+/// The same words with a rule and without one: nobody can find out by asking.
+#[test]
+fn a_question_about_a_limit_tells_nothing() {
+    let pack = |rules: Value| {
+        let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_james", "kind": "client", "topics": [], "names": [], "private": {"rules": rules}});
+        pack.to_string()
+    };
+    let rule = json!([{"id": "r-1", "text": "Never below 4,300 for the website.", "kind": "min", "value": {"kind": "amount", "value": 4_300, "unit": "SAR"}}]);
+    let told = [json!([]), rule].map(|rules| {
+        let mut talk = Talk::new();
+        talk.answers.pack(&pack(rules));
+        talk.asks("What is my lowest price for the website?");
+        note(&talk.answer()).to_owned()
+    });
+    assert_eq!(told[0], told[1]);
+    assert!(!told[0].contains("4,300"));
+}
+
+#[test]
+fn a_command_that_comes_twice_and_an_empty_one_are_no_new_question() {
+    let mut talk = Talk::new();
+    talk.asks("");
+    assert_eq!(talk.hears(), []);
+    talk.asks("Who is that?");
+    talk.answer();
+    talk.commands -= 1;
+    talk.asks("Who is that?");
+    assert_eq!(talk.hears(), []);
+}
