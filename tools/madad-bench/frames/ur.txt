@@ -1,0 +1,61 @@
+# Urdu | the same sentence in Devanagari, for computer voices that read Hindi: spoken, both are the same | the right translation.
+ویب سائٹ کی قیمت {amount} ہے۔ | वेबसाइट की क़ीमत {amount} है। | The price of the website is {amount}.
+پورا کام {amount} میں ہو جائے گا۔ | पूरा काम {amount} में हो जाएगा। | The whole job will be done for {amount}.
+میں پہلے {percent} دے سکتا ہوں۔ | मैं पहले {percent} दे सकता हूँ। | I can pay {percent} first.
+ہمیں ڈیزائن کے لیے {duration} چاہئیں۔ | हमें डिज़ाइन के लिए {duration} चाहिएँ। | We need {duration} for the design.
+کیا ہم {weekday} کو {time} مل سکتے ہیں؟ | क्या हम {weekday} को {time} मिल सकते हैं? | Can we meet on {weekday} at {time}?
+کرایہ {amount} [ماہانہ|per:month] ہے۔ | किराया {amount} [माहाना|per:month] है। | The rent is {amount} [per month|per:month].
+ہم {amount} سے کم [نہیں|not] کر سکتے۔ | हम {amount} से कम [नहीं|not] कर सकते। | We [can't/can|not] go below {amount}.
+ڈیلیوری {date} کو ہوگی۔ | डिलीवरी {date} को होगी। | The delivery will be on {date}.
+قیمت میں ٹیکس شامل [نہیں|not] ہے۔ | क़ीमत में टैक्स शामिल [नहीं|not] है। | The price does [not|not] include tax.
+مجھے {percent} رعایت چاہیے۔ | मुझे {percent} रियायत चाहिए। | I need a discount of {percent}.
+ہمارا بجٹ {amount} ہے۔ | हमारा बजट {amount} है। | Our budget is {amount}.
+کام {duration} میں مکمل ہوگا۔ | काम {duration} में मुकम्मल होगा। | The work will be finished in {duration}.
+انہوں نے {amount} کی پیشکش کی، ہم {amount} چاہتے ہیں۔ | उन्होंने {amount} की पेशकश की, हम {amount} चाहते हैं। | They offered {amount}, we want {amount}.
+آرڈر نمبر {code} ہے۔ | ऑर्डर नंबर {code} है। | The order number is {code}.
+{weekday} تک {amount} بھیج دیں۔ | {weekday} तक {amount} भेज दें। | Send {amount} by {weekday}.
+کنٹریکٹ {duration} کا ہے۔ | कॉन्ट्रैक्ट {duration} का है। | The contract is for {duration}.
+میں اس قیمت سے متفق [نہیں|not] ہوں۔ | मैं इस क़ीमत से मुत्तफ़िक़ [नहीं|not] हूँ। | I [don't|not] agree with this price.
+ہمارے پاس {number} لوگ ہیں۔ | हमारे पास {number} लोग हैं। | We have {number} people.
+دکان {time} کھلتی ہے۔ | दुकान {time} खुलती है। | The shop opens at {time}.
+پرانی قیمت {amount} تھی، نئی {amount} ہے۔ | पुरानी क़ीमत {amount} थी, नई {amount} है। | The old price was {amount}, the new one is {amount}.
+وہ {weekday} کو [نہیں|not] آئے۔ | वो {weekday} को [नहीं|not] आए। | They [didn't/did|not] come on {weekday}.
+گارنٹی {duration} کی ہے۔ | गारंटी {duration} की है। | The guarantee is {duration}.
+کل رقم {amount} بنتی ہے۔ | कुल रक़म {amount} बनती है। | The total comes to {amount}.
+ہم {date} کو {time} ملتے ہیں۔ | हम {date} को {time} मिलते हैं। | We meet on {date} at {time}.
+آپ کا حصہ {percent} ہے۔ | आपका हिस्सा {percent} है। | Your share is {percent}.
+ڈیلیوری میں {duration} لگیں گے۔ | डिलीवरी में {duration} लगेंगे। | The delivery will take {duration}.
+مجھے {number} کرسیاں اور {number} میزیں چاہئیں۔ | मुझे {number} कुर्सियाँ और {number} मेज़ें चाहिएँ। | I need {number} chairs and {number} tables.
+اس میں {percent} اور جوڑ لیں۔ | इसमें {percent} और जोड़ लें। | Add another {percent} to it.
+آپ کے ذمے ابھی {amount} باقی ہیں۔ | आपके ज़िम्मे अभी {amount} बाक़ी हैं। | You still owe {amount}.
+{date} سے پہلے ڈیلیوری [نہیں|not] ہو سکتی۔ | {date} से पहले डिलीवरी [नहीं|not] हो सकती। | Delivery is [not|not] possible before {date}.
+مجھے {time} کے بعد فون کریں۔ | मुझे {time} के बाद फ़ोन करें। | Call me after {time}.
+بینک {percent} لیتا ہے۔ | बैंक {percent} लेता है। | The bank takes {percent}.
+فلائٹ {date} کو ہے۔ | फ़्लाइट {date} को है। | The flight is on {date}.
+ہم {amount} {date} کو دیں گے۔ | हम {amount} {date} को देंगे। | We will pay {amount} on {date}.
+اس سے کم {percent} بھی [نہیں|not] ہوگا۔ | इससे कम {percent} भी [नहीं|not] होगा। | Even {percent} less will [not|not] be possible.
+# ordinary
+آپ کے فون کا بہت شکریہ۔ | आपके फ़ोन का बहुत शुक्रिया। | Thank you very much for your call.
+ڈیزائن بہت اچھا لگ رہا ہے۔ | डिज़ाइन बहुत अच्छा लग रहा है। | The design looks very good.
+ہماری ٹیم کو رنگ پسند آئے۔ | हमारी टीम को रंग पसंद आए। | Our team liked the colours.
+کیا آپ اپنی سکرین دکھا سکتے ہیں؟ | क्या आप अपनी स्क्रीन दिखा सकते हैं? | Can you show your screen?
+میں آپ کو فائل بھیج دوں گا۔ | मैं आपको फ़ाइल भेज दूँगा। | I will send you the file.
+معاف کیجیے، آواز صاف سنائی دی۔ | माफ़ कीजिए, आवाज़ साफ़ सुनाई दी। | Excuse me, I heard you clearly.
+گھر والے کیسے ہیں؟ | घर वाले कैसे हैं? | How is the family?
+ہم آپ کے کام سے خوش ہیں۔ | हम आपके काम से ख़ुश हैं। | We are happy with your work.
+میں اپنے ساتھی سے پوچھ لیتا ہوں۔ | मैं अपने साथी से पूछ लेता हूँ। | I will ask my partner.
+صفحے کی تصویریں خوبصورت ہیں۔ | सफ़हे की तस्वीरें ख़ूबसूरत हैं। | The pictures on the page are beautiful.
+آپ کی بات ٹھیک ہے۔ | आपकी बात ठीक है। | You are right.
+میں سب کچھ لکھ لیتا ہوں۔ | मैं सब कुछ लिख लेता हूँ। | I write everything down.
+ذرا آہستہ دوبارہ کہیے۔ | ज़रा आहिस्ता दोबारा कहिए। | Please say it again a little slower.
+دفتر میں بہت سکون ہے۔ | दफ़्तर में बहुत सुकून है। | It is very quiet in the office.
+لوگو کے بارے میں بھی بات کر لیتے ہیں۔ | लोगो के बारे में भी बात कर लेते हैं। | Let us talk about the logo too.
+آپ نے اچھی طرح سمجھایا۔ | आपने अच्छी तरह समझाया। | You explained it well.
+گاہک نتیجے سے خوش تھا۔ | गाहक नतीजे से ख़ुश था। | The customer was happy with the result.
+اگلا صفحہ دیکھ لیتے ہیں۔ | अगला सफ़हा देख लेते हैं। | Let us look at the next page.
+موبائل پر مینو آسان ہے۔ | मोबाइल पर मेन्यू आसान है। | The menu is easy on the mobile.
+میں گاڑی میں ہوں، آواز صاف ہے۔ | मैं गाड़ी में हूँ, आवाज़ साफ़ है। | I am in the car, the sound is clear.
+آپ کے ساتھی نے بہت مدد کی۔ | आपके साथी ने बहुत मदद की। | Your colleague helped a lot.
+ہم تصویروں کا انتظار کر رہے ہیں۔ | हम तस्वीरों का इंतज़ार कर रहे हैं। | We are waiting for the pictures.
+یہاں گرمی ہے، وہاں موسم کیسا ہے؟ | यहाँ गर्मी है, वहाँ मौसम कैसा है? | It is hot here, how is the weather there?
+ٹھیک ہے، ایسے ہی چلتے ہیں۔ | ठीक है, ऐसे ही चलते हैं। | All right, let us go on like this.
