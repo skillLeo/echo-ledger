@@ -84,12 +84,15 @@ pub struct FinishedRecording {
 }
 
 type LiveSinks = [Option<UnboundedSender<Vec<u8>>>; 2];
+type CheckSinks = [Option<recorder::CheckSink>; 2];
 
 /// What the capture controller shares with its recorder thread.
 #[derive(Clone, Default)]
 pub struct RecorderLink {
     /// Caption sinks per channel (index = `Channel::index`), re-read whenever `live_version` changes.
     pub live: Arc<Mutex<LiveSinks>>,
+    /// The sinks of a call's checks (`crate::hearing`), beside the captions' and re-read with them.
+    pub checks: Arc<Mutex<CheckSinks>>,
     pub live_version: Arc<AtomicU64>,
     /// RMS level of the last packet per channel, for the meters.
     pub levels: Arc<Mutex<[f32; 2]>>,
@@ -133,7 +136,7 @@ pub fn is_pause_marker(chunk: &AudioChunk) -> bool {
 
 /// The recorder thread's loop: writes packets until every sender is gone, then finishes the files. At a pause
 /// marker the recorder marks the resume point (no silence for the paused span) and drops whatever arrives before
-/// the next resume; chunks dropped this way are neither written nor sent to the caption sinks.
+/// the next resume; chunks dropped this way are neither written nor sent to the caption sinks or the checks.
 pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &RecorderLink) -> Result<RecordingOutput, String> {
     let mut seen_version = u64::MAX;
     let mut paused_epoch: Option<u64> = None;
@@ -155,6 +158,9 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
             let sinks = link.live.lock().unwrap_or_else(|p| p.into_inner()).clone();
             recorder.set_live_sink(Channel::Mic, sinks[0].clone());
             recorder.set_live_sink(Channel::System, sinks[1].clone());
+            let checks = link.checks.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            recorder.set_check_sink(Channel::Mic, checks[0].clone());
+            recorder.set_check_sink(Channel::System, checks[1].clone());
             seen_version = version;
         }
         let system = chunk.channel == Channel::System;
@@ -496,6 +502,15 @@ impl CaptureController {
     pub fn set_live_sink(&self, channel: Channel, sink: Option<UnboundedSender<Vec<u8>>>) {
         if let Some(active) = self.lock().as_ref() {
             active.link.live.lock().unwrap_or_else(|p| p.into_inner())[channel.index()] = sink;
+            active.link.live_version.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Hands `channel`'s sound, as it is written, to the checks of the call `recording` (`crate::hearing`), or stops that.
+    /// Only a call has any: a note's sound goes nowhere, and neither does that of a call which began meanwhile.
+    pub fn set_check_sink(&self, recording: &str, channel: Channel, sink: Option<recorder::CheckSink>) {
+        if let Some(active) = self.lock().as_ref().filter(|a| a.info.mode == RecordingMode::Call && a.info.client_ref == recording) {
+            active.link.checks.lock().unwrap_or_else(|p| p.into_inner())[channel.index()] = sink;
             active.link.live_version.fetch_add(1, Ordering::SeqCst);
         }
     }
