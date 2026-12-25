@@ -18,7 +18,7 @@ const ARABIC = new Intl.PluralRules("ar");
 
 /** Only the table's own entries: a unit called "constructor" is no unit, and its "$description" is no value. */
 function from<T extends object>(table: T, key: unknown): InAll | undefined {
-  if (!(typeof key === "string" || typeof key === "number") || !Object.hasOwn(table, key)) return undefined;
+  if (!(typeof key === "string" || typeof key === "number") || !Object.prototype.hasOwnProperty.call(table, key)) return undefined;
   const found = table[key as keyof T] as unknown;
   return typeof found === "object" ? (found as InAll) : undefined;
 }
@@ -51,7 +51,7 @@ function date({ day, month, year }: { day: number; month?: number | "ramadan"; y
   if (!whole(day, 1, 31)) return undefined;
   if (month === undefined) {
     const text: Text = file.date.the_day[lang];
-    return fill(typeof text === "string" ? text : text[ordinal(day)], { day });
+    return fill(typeof text === "string" ? text : (text[ordinal(day)] ?? ""), { day });
   }
   const name = plain(from(file.month, month)?.[lang]);
   return name && (year === undefined ? fill(file.date.day_month[lang], { day, month: name }) : fill(file.date.day_month_year[lang], { day, month: name, year }));

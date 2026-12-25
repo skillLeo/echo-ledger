@@ -1,3 +1,4 @@
+/// <reference lib="es2021.intl" />
 // What a card says: its title, its one sentence, its two values and where its proof is from. The card brings keys and
 // values (docs/MADAD_CONTRACT.md, 6.1); the words are the window's own. A value that cannot be read takes its sentence
 // with it: a sentence with a hole says something else.
@@ -30,7 +31,7 @@ const isExpected = (card: AnyCard) => card.check === 4 && card.vars !== undefine
 
 /** The name of the title in call.json, the same on the computer, the phone and the web. `undefined`: a check of a newer version. */
 export function titleKeyOf(card: AnyCard): WordKey | undefined {
-  if (!Object.hasOwn(TITLES, card.title_key)) return undefined;
+  if (!Object.prototype.hasOwnProperty.call(TITLES, card.title_key)) return undefined;
   // "This is against your rule" tells whoever reads it that there is a rule, and that this breaks it.
   if (card.check === 6 && isHidden(card)) return "card.checkRule";
   if (card.check === 1 && card.vars && card.title_key === "check.deal_changed" && DAYS.includes(card.vars.now.kind)) return "card.dayChanged";
