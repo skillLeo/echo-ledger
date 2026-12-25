@@ -1,0 +1,340 @@
+//! The shape of every engine: a [`Clip`] and an [`Ask`] go in, [`Heard`] comes out.
+//!
+//! The caller uses [`ClipEngine`]. A vendor's file implements [`Driver`], which is much smaller: it gets a checked
+//! [`Call`] and gives back what the vendor heard. Between the two stands [`FrontDoor`], once for all engines: the off
+//! switch, the language, the clip's length, the names list, the time limit, the price and the delete after use.
+
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+use crate::clip::Clip;
+use crate::copies::{Copies, Eraser};
+use crate::error::EngineError;
+use crate::http::Http;
+use crate::info::Info;
+use crate::language::Language;
+use crate::terms;
+
+/// An answer that is still on its way.
+pub type Pending<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// How long a call whose copy must be deleted goes on in the background to learn the vendor's id.
+const LINGER: Duration = Duration::from_secs(60);
+
+/// What the caller knows of a clip.
+#[derive(Clone, Copy)]
+pub struct Ask<'a> {
+    /// `ar`, `ur`, `en`, ... (also `ar-AE`, `ur-Latn`, `ar-mixed`).
+    pub language: &'a str,
+    /// The speaker mixes English words in. Engines that take several languages then get English too.
+    pub english_inside: bool,
+    /// The names of this call, the likeliest first. Terms with a number in them are never sent ([`crate::terms`]).
+    pub terms: &'a [String],
+}
+
+impl<'a> Ask<'a> {
+    pub fn new(language: &'a str, terms: &'a [String]) -> Self {
+        Ask { language, english_inside: false, terms }
+    }
+
+    pub fn with_english(self, english_inside: bool) -> Self {
+        Ask { english_inside, ..self }
+    }
+}
+
+impl fmt::Debug for Ask<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Ask({}, english inside: {}, {} terms)", self.language, self.english_inside, self.terms.len())
+    }
+}
+
+/// One word with its place in the clip.
+#[derive(Clone, PartialEq, Serialize)]
+pub struct Word {
+    pub text: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// 0 to 1, only when the vendor gives one for the word.
+    pub confidence: Option<f64>,
+}
+
+impl fmt::Debug for Word {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Word({}-{} ms, {:?})", self.start_ms, self.end_ms, self.confidence)
+    }
+}
+
+/// What an engine heard. An empty `text` is an answer too: it heard no words.
+#[derive(Clone, PartialEq, Serialize)]
+pub struct Heard {
+    pub engine: &'static str,
+    pub model: &'static str,
+    pub text: String,
+    /// Empty for an engine without word times.
+    pub words: Vec<Word>,
+    /// 0 to 1 for the whole clip, only when the vendor gives one.
+    pub confidence: Option<f64>,
+    /// From the call to its answer, measured here.
+    pub ms: u64,
+    /// How long the vendor bills the clip (its shortest billed length counts).
+    pub billed_ms: u64,
+    pub cost_micro_usd: u64,
+    /// Names left out by the checks or over the engine's limit.
+    pub terms_dropped: usize,
+}
+
+impl fmt::Debug for Heard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Heard")
+            .field("engine", &self.engine)
+            .field("model", &self.model)
+            .field("words", &self.words.len())
+            .field("confidence", &self.confidence)
+            .field("ms", &self.ms)
+            .field("billed_ms", &self.billed_ms)
+            .field("cost_micro_usd", &self.cost_micro_usd)
+            .field("terms_dropped", &self.terms_dropped)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An engine, ready to be asked.
+pub trait ClipEngine: Send + Sync + fmt::Debug {
+    fn info(&self) -> &'static Info;
+
+    /// Hears one clip. Dropping the answer before it is there stops the call; a copy the vendor keeps is still deleted.
+    fn hear<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Result<Heard, EngineError>>;
+
+    /// The off switch, also in the middle of a call. An engine that is off answers [`EngineError::Off`] and sends
+    /// nothing.
+    fn set_enabled(&self, enabled: bool);
+
+    /// Waits until the vendor's copies are deleted, at most `limit`; false when some may be left. For a program that
+    /// is about to end.
+    fn copies_gone(&self, limit: Duration) -> Pending<'_, bool>;
+}
+
+/// What a driver gets: everything in it is checked already.
+#[derive(Debug)]
+pub struct Call {
+    pub clip: Clip,
+    pub language: Language,
+    pub terms: Terms,
+    /// Where a delete goes as soon as the vendor's id is known.
+    pub copies: Copies,
+}
+
+/// The names that may be sent.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Terms(pub Vec<String>);
+
+impl fmt::Debug for Terms {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Terms({})", self.0.len())
+    }
+}
+
+/// What a driver gives back.
+#[derive(Clone, PartialEq)]
+pub struct Answer {
+    pub text: String,
+    pub words: Vec<Word>,
+    pub confidence: Option<f64>,
+}
+
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Answer({} words, {:?})", self.words.len(), self.confidence)
+    }
+}
+
+/// One vendor's request and answer.
+pub trait Driver: Send + Sync {
+    /// False for a language of [`Info::languages`] that the chosen model does not hear.
+    fn hears(&self, _language: &Language) -> bool {
+        true
+    }
+
+    fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>>;
+}
+
+/// A confidence as the shape has it: 0 to 1, or none at all when the vendor's number is no confidence.
+pub fn confidence(value: Option<f64>) -> Option<f64> {
+    value.filter(|v| (0.0..=1.0).contains(v))
+}
+
+/// A time in milliseconds from a vendor's number; a negative one is the start of the clip.
+pub fn millis(value: f64) -> u64 {
+    // `as` keeps to the smallest and the largest number and makes NaN 0.
+    value.round() as u64
+}
+
+/// The checks around every driver.
+pub(crate) struct FrontDoor {
+    pub(crate) info: &'static Info,
+    pub(crate) model: &'static str,
+    /// None when it is not built.
+    driver: Option<Arc<dyn Driver>>,
+    pub(crate) has_key: bool,
+    enabled: AtomicBool,
+    pub(crate) time_limit: Duration,
+    eraser: Eraser,
+}
+
+impl fmt::Debug for FrontDoor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClipEngine")
+            .field("id", &self.info.id)
+            .field("model", &self.model)
+            .field("built", &self.driver.is_some())
+            .field("enabled", &self.enabled.load(Ordering::Relaxed))
+            .field("time_limit", &self.time_limit)
+            .finish()
+    }
+}
+
+impl FrontDoor {
+    pub(crate) fn new(
+        info: &'static Info,
+        model: &'static str,
+        driver: Option<Arc<dyn Driver>>,
+        http: Http,
+        enabled: bool,
+        time_limit: Duration,
+    ) -> Self {
+        let has_key = http.has_key();
+        let eraser = Eraser::new(info.id, http);
+        FrontDoor { info, model, driver, has_key, enabled: AtomicBool::new(enabled), time_limit, eraser }
+    }
+
+    /// The languages the chosen model hears; none without a driver.
+    pub(crate) fn languages(&self) -> Vec<&'static str> {
+        let hears = |code: &&str| self.driver.as_ref().is_some_and(|driver| driver.hears(&Language::new(code, false)));
+        self.info.languages.iter().copied().filter(hears).collect()
+    }
+
+    async fn checked(&self, clip: &Clip, ask: &Ask<'_>) -> Result<Heard, EngineError> {
+        let driver = self.driver.as_ref().ok_or(EngineError::NotBuilt)?;
+        if !self.enabled.load(Ordering::Relaxed) {
+            return Err(EngineError::Off);
+        }
+        let language = Language::new(ask.language, ask.english_inside);
+        if !self.info.languages.contains(&language.code.as_str()) || !driver.hears(&language) {
+            return Err(EngineError::Unsupported);
+        }
+        if !self.has_key {
+            return Err(EngineError::Auth);
+        }
+        let clip_ms = clip.ms();
+        if clip_ms < self.info.min_ms.max(1) {
+            return Err(EngineError::TooShort);
+        }
+        if clip_ms > self.info.max_ms {
+            return Err(EngineError::TooLarge);
+        }
+        let checked = terms::check(ask.terms, &self.info.terms);
+        let sent = checked.terms.len();
+
+        let started = Instant::now();
+        let call = Call { clip: clip.clone(), language, terms: Terms(checked.terms), copies: self.eraser.copies() };
+        let answer = self.in_time(Arc::clone(driver), call).await?;
+        Ok(Heard {
+            engine: self.info.id,
+            model: self.model,
+            text: answer.text,
+            words: answer.words,
+            confidence: answer.confidence,
+            ms: elapsed_ms(started),
+            billed_ms: self.info.price.billed_ms(clip_ms),
+            cost_micro_usd: self.info.price.sound_cost(clip_ms, sent),
+            terms_dropped: checked.dropped,
+        })
+    }
+
+    async fn in_time(&self, driver: Arc<dyn Driver>, call: Call) -> Result<Answer, EngineError> {
+        if !self.info.keeps_copy {
+            // Nothing to clean up: at the time limit the call stops, and so does its cost.
+            return tokio::time::timeout(self.time_limit, driver.send(call)).await.unwrap_or(Err(EngineError::Timeout));
+        }
+        let busy = self.eraser.busy();
+        let call = tokio::spawn(async move {
+            let _busy = busy;
+            tokio::time::timeout(LINGER, driver.send(call)).await.unwrap_or(Err(EngineError::Timeout))
+        });
+        match tokio::time::timeout(self.time_limit, call).await {
+            Ok(Ok(answer)) => answer,
+            // The driver stopped badly: no answer from it.
+            Ok(Err(_)) => Err(EngineError::BadAnswer),
+            Err(_) => Err(EngineError::Timeout),
+        }
+    }
+}
+
+pub(crate) fn elapsed_ms(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+impl ClipEngine for FrontDoor {
+    fn info(&self) -> &'static Info {
+        self.info
+    }
+
+    fn hear<'a>(&'a self, clip: &'a Clip, ask: &'a Ask<'a>) -> Pending<'a, Result<Heard, EngineError>> {
+        Box::pin(async move {
+            let started = Instant::now();
+            let result = self.checked(clip, ask).await;
+            let status = result.as_ref().map_or_else(|error| error.name(), |_| "ok");
+            tracing::debug!(event = "engine_heard", engine = self.info.id, status, ms = elapsed_ms(started));
+            result
+        })
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        self.enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    fn copies_gone(&self, limit: Duration) -> Pending<'_, bool> {
+        Box::pin(self.eraser.done(limit))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_that_is_no_confidence_is_none() {
+        assert_eq!(confidence(Some(0.93)), Some(0.93));
+        assert_eq!(confidence(Some(0.0)), Some(0.0));
+        for no in [None, Some(1.2), Some(-0.1), Some(f64::NAN), Some(f64::INFINITY)] {
+            assert_eq!(confidence(no), None);
+        }
+        assert_eq!((millis(240.4), millis(-3.0), millis(f64::NAN)), (240, 0, 0));
+    }
+
+    #[test]
+    fn nothing_shows_the_words_or_the_names() {
+        let word = Word { text: "secretword".into(), start_ms: 0, end_ms: 9, confidence: Some(0.5) };
+        let heard = Heard {
+            engine: "e",
+            model: "m",
+            text: "secretword".into(),
+            words: vec![word.clone()],
+            confidence: None,
+            ms: 1,
+            billed_ms: 1,
+            cost_micro_usd: 1,
+            terms_dropped: 0,
+        };
+        let answer = Answer { text: "secretword".into(), words: vec![word.clone()], confidence: None };
+        let names = ["secretword".to_owned()];
+        let shown = format!("{word:?} {heard:?} {answer:?} {:?} {:?}", Ask::new("ar", &names), Terms(names.to_vec()));
+        assert!(!shown.contains("secretword"), "{shown}");
+    }
+}
