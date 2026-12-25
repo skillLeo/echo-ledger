@@ -317,7 +317,9 @@ class Path:
         lang, out = line.item["lang"], []
         for d in found:
             if d.first:
-                p = next(p for p in line.points if p.readings[0].fact and (p.readings[0].fact.start, p.readings[0].fact.end, p.readings[0].fact.kind) == (d.first.start, d.first.end, d.first.kind))
+                p = self.point_of(line, d.first)
+                if any(p is q for q, _, _ in out):
+                    continue                             # two doubts on one point: it wears its red line already
                 p.readings[0].ears = {self.ear1.engine}
                 words = d.second.text if d.second else word_at(line.first, d.first.start, d.first.end, text, lang)
                 p.readings = [p.readings[0], Reading(d.second, words, text, {name})]
@@ -327,6 +329,19 @@ class Path:
             p.state = "checking"
             out.append((p, False, False))
         return out
+
+    @staticmethod
+    def point_of(line: Line, f: Fact) -> Point:
+        """Where the line shows this fact. The rules compare word by word, so a doubt may stand on a number word that the line alone does
+        not call a fact: it belongs to the point it lies in, or it is a new one. It is never dropped: nobody would see the doubt."""
+        known = [(p, p.readings[0].fact) for p in line.points if p.readings[0].fact]
+        for p, g in known:
+            if (g.start, g.end, g.kind) == (f.start, f.end, f.kind):
+                return p
+        for p, g in known:
+            if g.start < f.end and f.start < g.end:
+                return p
+        return line.new(f.kind, [Reading(f, f.text, line.first, set())], (f.start, f.end), (f.start, f.end))
 
     @staticmethod
     def with_it(text: str, place: tuple[int, int], edit: tuple[int, int, str]) -> str:
@@ -462,13 +477,20 @@ class Path:
             return len(p.readings) - 1
         k, known = next((k, r) for k, r in enumerate(p.readings) if r.fact is not None)
         base = read(known.line, lang)
-        fact = value_at(next(f for f in base if (f.start, f.end, f.kind) == (known.fact.start, known.fact.end, known.fact.kind)), base, read(text, lang))
+        words = word_at(known.line, known.fact.start, known.fact.end, text, lang)
+        listed = next((f for f in base if (f.start, f.end, f.kind) == (known.fact.start, known.fact.end, known.fact.kind)), None)
+        if listed:
+            fact = value_at(listed, base, read(text, lang))
+            if fact is listed:
+                return k
+        elif like(key_facts.fold(words, lang), key_facts.fold(known.fact.text, lang)) >= 0.8:
+            return k                                     # a number word the line alone does not call a fact: the words at its place decide
+        else:
+            fact = next(iter(read(words, lang)), None)
         if fact is None:
             if not any(r.fact is None for r in p.readings):
-                p.readings.append(Reading(None, word_at(known.line, known.fact.start, known.fact.end, text, lang), text))
+                p.readings.append(Reading(None, words, text))
             return None
-        if any(fact is f for f in base):
-            return k
         for k, r in enumerate(p.readings):
             if r.fact is not None and same(r.fact, fact):
                 return k

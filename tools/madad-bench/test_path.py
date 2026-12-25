@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path as File
+from unittest import mock
 
 import numpy as np
 
@@ -16,6 +17,7 @@ from ears import Ear, MoneyOver, Purse, TimeOver, Wanted
 from lineup import change, only_the_line
 from path_full import Path
 from record import from_u16, read_call, score_rows, to_u16
+from settle import Settled
 
 BASE = {"engine": "path", "condition": "clean", "family": "f", "voice": "v"}
 
@@ -91,6 +93,16 @@ class TheWay(unittest.TestCase):
         m, items = call(["fifty percent off"], Pretend("a", {1: "fifteen percent off"}), Pretend("b", {1: "fifty percent off"}), [Pretend("c", {1: "sixty percent off"})])
         got, reds = count(m, items)
         self.assertEqual((got["right"], got["with a red line"], got["wrong"], reds[0]["useful"]), (0, 1, 0, True))
+
+    def test_a_doubt_on_a_word_that_is_no_fact_of_its_own_is_seen(self):
+        """The rules compare word by word: "the hundred" against "1" is a doubt, although the line alone calls only the 27 a fact."""
+        first, second = "يبدأ في المائة الـ 27.", "يبدأ في 1 27"
+        fact = lambda value, words, text: key_facts.Fact("number", value, None, words, text.index(words), text.index(words) + len(words))
+        doubt = key_facts.Doubt("number", fact(100, "المائة", first), fact(1, "1", second), "")
+        with mock.patch("path_full.settle", lambda *_: Settled(first, "ear1", [doubt, doubt], None, [], [], "")):
+            m, _ = call([first], Pretend("a", {1: first}), Pretend("b", {1: second}), lang="ar")
+        text, asked = end(m)["shown"]["text"], [f for f in end(m)["facts"] if f["state"] == "ask"]
+        self.assertEqual([text[slice(*from_u16(text, f["in_shown"]))] for f in asked], ["المائة أو 1؟"])
 
     def test_a_lost_no_comes_back(self):
         for lang, truth, heard in (("en", "we can't deliver in 5 days", "we can deliver in 5 days"), ("ar", "ما نقدر نسلم الأحد", "نقدر نسلم الأحد"),
