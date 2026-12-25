@@ -1,0 +1,33 @@
+{
+ "what": "Every speech engine that may do a job in a call. A new one is one more row. driver: an id of madad-clip, which brings the languages, the price and the name of the key. cmd: any other program that speaks the lines of ears.py. not measured: why it is not in the tables. tests only: it never hears a customer.",
+ "today": {
+  "ar": {"ear 1": "soniox-live", "ear 2": "mai-2", "other family": "sada"},
+  "ar-en": {"ear 1": "soniox-live", "ear 2": "mai-2", "other family": "munsit-en-ar"},
+  "ur": {"ear 1": "soniox-live", "ear 2": "mai-2", "other family": "gpt-transcribe"},
+  "ur-en": {"ear 1": "soniox-live", "ear 2": "mai-2", "other family": "gpt-transcribe"},
+  "en": {"ear 1": "soniox-live", "ear 2": "mai-2", "other family": "gpt-transcribe"}
+ },
+ "engines": [
+  {"name": "soniox-live", "jobs": ["ear 1"], "cmd": ["{python}", "{here}/live_ear.py", "--usd-an-hour", "0.12"], "family": "soniox", "langs": ["ar", "ur", "en"], "key_env": "SONIOX_API_KEY", "at once": 4, "silence_ms": 1100,
+   "price": {"rate": {"sound": {"per_hour": 120000, "min_billed_ms": 0}}, "page": "https://soniox.com/pricing", "read_on": "2026-12-25"}},
+  {"name": "assemblyai-live", "jobs": ["ear 1"], "not measured": "live_ear.py speaks to Soniox only"},
+  {"name": "mai-2", "jobs": ["ear 2"], "driver": "mai-2.5", "model": "MAI-Transcribe-2"},
+  {"name": "mai-2.5", "jobs": ["ear 2"], "driver": "mai-2.5", "model": "MAI-Transcribe-2.5", "tests only": "a preview"},
+  {"name": "soniox-async-v6", "jobs": ["ear 2"], "driver": "soniox-async-v6"},
+  {"name": "assemblyai-sync", "jobs": ["ear 2", "other family"], "driver": "assemblyai-sync"},
+  {"name": "sada", "jobs": ["other family"], "driver": "sada", "made-up voices only": true},
+  {"name": "munsit", "jobs": ["other family"], "driver": "munsit", "made-up voices only": true},
+  {"name": "munsit-en-ar", "jobs": ["other family"], "driver": "munsit-en-ar", "made-up voices only": true},
+  {"name": "scribe-v3", "jobs": ["ear 2", "other family"], "driver": "scribe-v3"},
+  {"name": "gpt-transcribe", "jobs": ["ear 2", "other family"], "driver": "gpt-transcribe"},
+  {"name": "groq-whisper", "jobs": ["other family"], "driver": "groq-whisper", "model": "whisper-large-v3"},
+  {"name": "groq-whisper-turbo", "jobs": ["other family"], "driver": "groq-whisper", "model": "whisper-large-v3-turbo"},
+  {"name": "deepgram", "jobs": ["other family"], "not measured": "madad-clip has no driver for it"},
+  {"name": "gemini-3.8-flash", "jobs": ["judge"], "not measured": "madad-clip cannot ask a judge yet: a line with two readings is missing"},
+  {"name": "gpt-6.3-astra", "jobs": ["judge"], "not measured": "madad-clip cannot ask a judge yet: a line with two readings is missing"},
+  {"name": "soniox-live, its own translation", "jobs": ["translation"], "not measured": "translations are read by blind judges: ../translations"},
+  {"name": "claude-haiku-5-5", "jobs": ["translation"], "not measured": "translations are read by blind judges: ../translations"},
+  {"name": "claude-sonnet-5-6", "jobs": ["translation"], "not measured": "translations are read by blind judges: ../translations"},
+  {"name": "the engines for the finished recording", "jobs": ["after the call"], "not measured": "they are asked by the server, not by a program that hears one clip"}
+ ]
+}
