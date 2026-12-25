@@ -135,12 +135,12 @@ fn away() -> String {
 /// A result is JSON as the rules write it, so there is no line break in it.
 fn told(says: impl IntoIterator<Item = Says>) -> String {
     let line = |says| match says {
-        Says::Is(Relay::On) => Some("is on".to_string()),
-        Says::Is(Relay::Away) => Some("is away".to_string()),
-        Says::Is(Relay::New) => Some("is new".to_string()),
-        Says::Is(Relay::UsedUp) => Some("is used_up".to_string()),
-        Says::Result(json) => Some(format!("r{json}")),
-        Says::Whole => Some("whole".to_string()),
+        Says::Is(Relay::On) => "is on".to_string(),
+        Says::Is(Relay::Away) => "is away".to_string(),
+        Says::Is(Relay::New) => "is new".to_string(),
+        Says::Is(Relay::UsedUp) => "is used_up".to_string(),
+        Says::Result(json) => format!("r{json}"),
+        Says::Whole => "whole".to_string(),
     };
     says.into_iter().map(line).collect::<Vec<_>>().join("\n")
 }

@@ -212,13 +212,17 @@ fn decode<'a>(pieces: impl Iterator<Item = &'a Message>, start: u64, end: u64) -
             if at_ms + PACKET_MS + SETTLE_MS <= start {
                 continue;
             }
-            if unpack(piece.format(), &mut decoder, packet, &mut out).is_err() {
-                broken = Some(NoClip::Gap { from_ms: at_ms, to_ms: at_ms + PACKET_MS });
-                break 'pieces;
-            }
             // How far the first sample of `out` lies before the start of the clip. It is less than one packet, or 0, from
             // the packet on that holds the start.
             let ahead = (start * SAMPLES_PER_MS as u64 + delay(piece.format()) as u64).saturating_sub(at_ms * SAMPLES_PER_MS as u64);
+            if unpack(piece.format(), &mut decoder, packet, &mut out).is_err() {
+                // Ahead of the clip a packet only settles the decoder: a broken one there takes nothing from the clip.
+                if ahead >= PACKET_SAMPLES as u64 {
+                    continue;
+                }
+                broken = Some(NoClip::Gap { from_ms: at_ms, to_ms: at_ms + PACKET_MS });
+                break 'pieces;
+            }
             let Some(part) = out.get(ahead as usize..) else { continue };
             let len = part.len().min(samples.len() - filled);
             samples[filled..filled + len].copy_from_slice(&part[..len]);
