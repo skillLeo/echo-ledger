@@ -4,7 +4,8 @@
 
 use std::time::Duration;
 
-use madad_engines::testing::{Contract, KEY, PretendVendor, Reply, check_engine, clip, option, terms};
+use madad_engines::http::MAX_ANSWER_BYTES;
+use madad_engines::testing::{Contract, KEY, Logged, PretendVendor, Reply, check_engine, clip, option, terms};
 use madad_engines::{Ask, EngineError, Heard, Settings, Word};
 
 const ENGINE: &str = "scribe-v3";
@@ -175,7 +176,7 @@ async fn a_sound_is_no_word() {
 #[tokio::test]
 async fn nothing_is_made_up_when_the_vendor_leaves_it_out() {
     let no_confidence = heard(
-        r#"{"text": "جی ہاں", "language_probability": 0.99, "words": [
+        r#"{"text": "جی ہاں جناب", "language_probability": 0.99, "words": [
             {"text": "جی", "type": "word", "start": 0.0, "end": 0.09},
             {"text": "ہاں", "type": "word", "start": 0.095, "end": 0.2, "logprob": null},
             {"text": "جناب", "type": "word", "start": 0.2, "end": 0.4, "logprob": 0.7}
@@ -233,6 +234,24 @@ async fn a_caller_that_goes_away_leaves_no_copy() {
     assert_eq!(deletes(&vendor), [DELETE]);
 }
 
+/// One clip that is answered like this: the error, the deletes, and how many copies may be left at the vendor.
+async fn after(reply: Reply) -> (Option<EngineError>, Vec<String>, u64) {
+    let vendor = vendor().await;
+    vendor.on(ROUTE, reply);
+    let engine = vendor.engine(ENGINE);
+    let error = engine.hear(&clip(1_200), &Ask::new("ur", &[])).await.err();
+    assert_eq!(engine.copies_gone(SOON).await, engine.copies_left() == 0, "all gone, or one may be left");
+    (error, deletes(&vendor), engine.copies_left())
+}
+
+fn deleted(error: EngineError) -> (Option<EngineError>, Vec<String>, u64) {
+    (Some(error), vec![DELETE.to_owned()], 0)
+}
+
+fn may_be_left(error: EngineError) -> (Option<EngineError>, Vec<String>, u64) {
+    (Some(error), vec![], 1)
+}
+
 #[tokio::test]
 async fn an_answer_that_cannot_be_read_is_deleted_too() {
     for answer in [
@@ -243,17 +262,104 @@ async fn an_answer_that_cannot_be_read_is_deleted_too() {
         // It stops in the middle.
         r#"{"transcription_id" : "tr_7Kq2", "text": "ہا"#,
     ] {
-        let vendor = vendor().await;
-        vendor.on(ROUTE, Reply::json(answer));
-        let engine = vendor.engine(ENGINE);
-        assert_eq!(engine.hear(&clip(500), &Ask::new("ur", &[])).await.err(), Some(EngineError::BadAnswer), "{answer}");
-        assert!(engine.copies_gone(SOON).await);
-        assert_eq!(deletes(&vendor), [DELETE], "{answer}");
+        assert_eq!(after(Reply::json(answer)).await, deleted(EngineError::BadAnswer), "{answer}");
     }
 }
 
 #[tokio::test]
-async fn without_an_id_nothing_is_deleted_and_a_heard_text_is_no_id() {
+async fn garbage_with_a_good_status_may_leave_a_copy() {
+    for answer in ["", "<html>busy</html>", "null", r#"{"text": "ہا"#, r#"{"status": "ok"}"#, r#"{"transcription_id": 7}"#] {
+        assert_eq!(after(Reply::json(answer)).await, may_be_left(EngineError::BadAnswer), "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_breaks_off_after_the_id_is_deleted() {
+    let (before, _) = GOOD.split_once(r#"tr_7Kq2""#).unwrap();
+    for answer in [GOOD.to_owned(), format!(r#"{before}tr_7Kq2""#)] {
+        assert_eq!(after(Reply::json(&answer).cut()).await, deleted(EngineError::Network), "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_breaks_off_before_the_id_is_said_and_counted() {
+    let (before, _) = GOOD.split_once(r#""transcription_id""#).unwrap();
+    // In the middle of the id it would be another one's.
+    for answer in [before.to_owned(), format!(r#"{before}"transcription_id": "tr_7K"#)] {
+        let logged = Logged::start();
+        assert_eq!(after(Reply::json(&answer).cut()).await, may_be_left(EngineError::Network), "{answer}");
+        let lines = logged.lines();
+        let said: Vec<_> = lines.iter().filter(|line| line.contains("vendor_copy_left")).collect();
+        assert!(matches!(said[..], [line] if line.contains(ENGINE) && line.contains("id_known=false")), "{said:?}");
+        assert!(lines.iter().all(|line| !line.contains("tr_7K") && !line.contains("سبعة")), "no id and no word: {lines:?}");
+    }
+}
+
+/// `GOOD` with so many bytes between its words and its id.
+fn large(more: usize) -> String {
+    GOOD.replace(r#""transcription_id""#, &format!(r#""more": "{}", "transcription_id""#, "x".repeat(more)))
+}
+
+#[tokio::test]
+async fn the_id_at_the_end_of_an_answer_that_is_too_large_is_found() {
+    let id_at = |answer: &str| answer.find(r#""transcription_id""#).unwrap();
+    let to_the_limit = MAX_ANSWER_BYTES - id_at(&large(0));
+    // Far over the limit; then the limit before the field, in its name, before its value and in the id.
+    for more in [3 * MAX_ANSWER_BYTES, to_the_limit, to_the_limit - 9, to_the_limit - 20, to_the_limit - 24] {
+        let answer = large(more);
+        assert!(answer.len() > MAX_ANSWER_BYTES);
+        assert_eq!(after(Reply::json(&answer)).await, deleted(EngineError::TooLarge), "the id at {}", id_at(&answer));
+    }
+    // It breaks off too: asked again, it would be as large again.
+    assert_eq!(after(Reply::json(&large(MAX_ANSWER_BYTES)).cut()).await, deleted(EngineError::TooLarge));
+
+    let without = large(MAX_ANSWER_BYTES).replace("tr_7Kq2", "");
+    assert_eq!(after(Reply::json(&without)).await, may_be_left(EngineError::TooLarge));
+}
+
+#[tokio::test]
+async fn the_answer_to_the_longest_clip_is_not_too_large() {
+    let vendor = vendor().await;
+    let engine = vendor.engine(ENGINE);
+    let longest = engine.info().max_ms;
+    // Seven words a second, the letters written as \u0633, every row spread over its lines.
+    let words = longest * 7 / 1000;
+    let spoken = "السعر";
+    let written: String = spoken.encode_utf16().map(|unit| format!("\\u{unit:04x}")).collect();
+    let row = |text: &str, kind: &str, start: u64, end: u64| {
+        let (start, end) = (start as f64 / 1000.0, end as f64 / 1000.0);
+        format!(
+            r#"
+    {{
+      "text": "{text}",
+      "start": {start:.3},
+      "end": {end:.3},
+      "type": "{kind}",
+      "speaker_id": "speaker_0",
+      "logprob": -0.012345678901234567,
+      "characters": null
+    }}"#
+        )
+    };
+    let rows = (0..words).map(|i| {
+        let start = i * 1000 / 7;
+        [row(&written, "word", start, start + 120), row(" ", "spacing", start + 120, start + 142)].join(",")
+    });
+    let (rows, text) = (rows.collect::<Vec<_>>().join(","), vec![written.as_str(); words as usize].join(" "));
+    let answer = format!(r#"{{"text": "{text}", "words": [{rows}], "transcription_id": "tr_7Kq2"}}"#);
+
+    vendor.on(ROUTE, Reply::json(&answer));
+    let heard = engine.hear(&clip(longest), &Ask::new("ar", &[])).await.unwrap();
+    assert_eq!((heard.words.len() as u64, heard.words[0].text.as_str()), (words, spoken), "{} bytes", answer.len());
+
+    // A longer one is not sent at all.
+    assert_eq!(engine.hear(&clip(longest + 1), &Ask::new("ar", &[])).await.err(), Some(EngineError::TooLarge));
+    assert!(engine.copies_gone(SOON).await);
+    assert_eq!((vendor.lines(), engine.copies_left()), (vec![ROUTE.to_owned(), DELETE.to_owned()], 0));
+}
+
+#[tokio::test]
+async fn without_an_id_a_copy_may_be_left_and_a_heard_text_is_no_id() {
     for id in ["", r#", "transcription_id": null"#, r#", "transcription_id": """#] {
         let vendor = vendor().await;
         let text = r#""the field \"transcription_id\": \"tr_9\" and transcription_id""#;
@@ -261,28 +367,20 @@ async fn without_an_id_nothing_is_deleted_and_a_heard_text_is_no_id() {
         let engine = vendor.engine(ENGINE);
         let heard = engine.hear(&clip(500), &Ask::new("en", &[])).await.unwrap();
         assert_eq!(heard.text, r#"the field "transcription_id": "tr_9" and transcription_id"#);
-        assert!(engine.copies_gone(SOON).await);
-        assert_eq!(vendor.lines(), [ROUTE]);
+        assert!(!engine.copies_gone(SOON).await, "never all gone when no id came");
+        assert_eq!((vendor.lines(), engine.copies_left()), (vec![ROUTE.to_owned()], 1), "{id}");
     }
 
     // An id that would change the path is not used, and the engine says that something is wrong.
-    let vendor = vendor().await;
-    vendor.on(ROUTE, Reply::json(r#"{"text": "hello", "words": [], "transcription_id": "../voices/v1"}"#));
-    let engine = vendor.engine(ENGINE);
-    assert_eq!(engine.hear(&clip(500), &Ask::new("en", &[])).await.err(), Some(EngineError::BadAnswer));
-    assert!(engine.copies_gone(SOON).await);
-    assert_eq!(vendor.lines(), [ROUTE]);
+    let answer = Reply::json(r#"{"text": "hello", "words": [], "transcription_id": "../voices/v1"}"#);
+    assert_eq!(after(answer).await, may_be_left(EngineError::BadAnswer));
 }
 
 #[tokio::test]
-async fn a_failed_request_leaves_nothing_to_delete() {
-    let vendor = vendor().await;
-    vendor.on(
-        ROUTE,
-        Reply::status(422).body(r#"{"detail": [{"loc": ["body", "keyterms"], "msg": "bad", "type": "value_error"}]}"#),
-    );
-    let engine = vendor.engine(ENGINE);
-    assert_eq!(engine.hear(&clip(500), &Ask::new("ar", &[])).await.err(), Some(EngineError::Refused(422)));
-    assert!(engine.copies_gone(SOON).await);
-    assert_eq!(vendor.lines(), [ROUTE]);
+async fn a_refused_clip_may_leave_a_copy_unless_the_vendor_never_took_it() {
+    let refused = Reply::status(422).body(r#"{"detail": [{"loc": ["body", "keyterms"], "msg": "bad", "type": "value_error"}]}"#);
+    assert_eq!(after(refused).await, may_be_left(EngineError::Refused(422)));
+    assert_eq!(after(Reply::status(500)).await, may_be_left(EngineError::Refused(500)));
+    assert_eq!(after(Reply::status(401)).await, (Some(EngineError::Auth), vec![], 0));
+    assert_eq!(after(Reply::status(429)).await, (Some(EngineError::RateLimited { retry_after: None }), vec![], 0));
 }

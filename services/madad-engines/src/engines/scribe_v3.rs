@@ -1,12 +1,12 @@
 //! ElevenLabs Scribe v3: one request, one answer, with word times and a confidence for each word. The vendor keeps a
-//! copy, so every answer is followed by a delete.
+//! copy, so every answer is followed by a delete, also one that broke off, is too large or cannot be read.
 //!
 //! Read on 25 Dec 2026: <https://elevenlabs.io/docs/api-reference/speech-to-text/convert> and `/delete` next to it,
 //! <https://api.elevenlabs.io/openapi.json> (the same API; only the JSON names most of the defaults),
 //! <https://elevenlabs.io/docs/eleven-api/guides/how-to/speech-to-text/batch/number-and-language-options> and
 //! `/keyterm-prompting` next to it, <https://elevenlabs.io/docs/overview/capabilities/speech-to-text> (languages,
-//! limits), <https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode> and
-//! <https://elevenlabs.io/pricing/api>.
+//! limits), <https://elevenlabs.io/docs/overview/models> (requests at the same time),
+//! <https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode> and <https://elevenlabs.io/pricing/api>.
 //!
 //! - `tag_audio_events` is true when it is left out, and then sounds like "(laughter)" stand in the text. Without
 //!   `numbers_format` the model chooses between digits and words.
@@ -15,6 +15,8 @@
 //! - A code in `secondary_language_codes` that the vendor does not know is skipped without an error.
 //! - `language_probability` says how sure the vendor is of the language, not of the words: it is no confidence. There
 //!   is none for the whole clip.
+//! - `transcription_id`, the only name of the copy, stands after all the words. When it does not arrive, the copy cannot be
+//!   deleted: the vendor's API lists none. It is then counted as one that may be left.
 //! - A delete takes the copy out of the vendor's database at once. Backups keep it for up to 30 days, and logs for
 //!   faults and abuse may keep some of it. `enable_logging=false` keeps nothing, but only an enterprise account may
 //!   send it: it is left out.
@@ -25,6 +27,7 @@
 //!   the content type for raw sound, and how long an answer takes.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use reqwest::multipart::Form;
 use serde::Deserialize;
@@ -85,7 +88,9 @@ pub static INFO: Info = Info {
     auth: Auth { header: "xi-api-key", prefix: "" },
     terms: TermRules::up_to(100),
     min_ms: 100,
-    max_ms: 15 * 60 * 60 * 1000,
+    // The vendor takes 15 hours, but the answer must fit into `MAX_ANSWER_BYTES` or its words are lost: a spoken word is two
+    // rows, up to 550 bytes. Five minutes of the fastest speech, 7 words a second, are a little over half of it.
+    max_ms: 5 * 60 * 1000,
     keeps_copy: true,
     price: Price {
         rate: Rate::Sound { per_hour: 200_000, min_billed_ms: 0, terms_per_hour: 50_000, per_term: 0 },
@@ -141,18 +146,12 @@ impl From<Transcript> for Answer {
     }
 }
 
-/// The id of the copy the vendor keeps. It is looked for in the plain body, so that an answer which cannot be read, or
-/// stops in the middle, still gives its copy up. A heard text cannot pass for it: its quotes are written `\"`.
-fn kept_id(body: &[u8]) -> Option<String> {
-    let body = String::from_utf8_lossy(body);
-    let id = body.split(r#""transcription_id""#).skip(1).find_map(|rest| {
-        let value = rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
-        Some(value.split_once('"')?.0.to_owned())
-    });
-    id.filter(|id| !id.is_empty())
-}
-
 impl Driver for ScribeV3 {
+    /// The vendor does not say how long an answer may take. Its own libraries wait this long.
+    fn linger(&self) -> Duration {
+        Duration::from_secs(240)
+    }
+
     fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>> {
         Box::pin(async move {
             let Call { clip, language, terms, mut copies } = call;
@@ -174,7 +173,7 @@ impl Driver for ScribeV3 {
             let form = form.part("file", file_part(clip.pcm(), "application/octet-stream", "clip.pcm")?);
 
             let reply = self.http.send(self.http.post("/v1/speech-to-text").multipart(form)).await?;
-            if let Some(id) = kept_id(&reply.body) {
+            if let Some(id) = reply.id("transcription_id") {
                 copies.delete_later(self.http.delete(&format!("/v1/speech-to-text/transcripts/{}", path_id(&id)?)));
             }
             Ok(reply.json::<Transcript>()?.into())
