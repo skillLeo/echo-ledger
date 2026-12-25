@@ -39,6 +39,27 @@ return [
     'MM-15' => [
     ],
 
+    // "Your rules" of a file.
+    'MM-15a' => [
+        // As many as the call pack takes (docs/MADAD_PACK.md, 1).
+        'rules' => 50,
+        'letters' => 500,
+        // Read back, add, change and delete together, from one app, a minute.
+        'a_minute' => 60,
+        // Words that say for sure what a typed rule means; the person still sees it before saving. `alone` says it by
+        // itself, `with_not` only beside a "not" ("not below"). Arabic and Urdu: needs_native_check (25 Dec 2026).
+        'op_words' => [
+            'at_least' => [
+                'alone' => ['at least', 'minimum', 'على الأقل', 'كحد أدنى', 'بحد أدنى', 'الحد الأدنى', 'أقل شي', 'کم از کم', 'کم سے کم', 'kam az kam', 'kam se kam'],
+                'with_not' => ['below', 'under', 'less than', 'lower than', 'أقل من', 'أنزل عن', 'ننزل عن', 'ينزل عن', 'تحت', 'سے کم', 'سے نیچے', 'se kam', 'se neeche', 'se niche'],
+            ],
+            'at_most' => [
+                'alone' => ['at most', 'maximum', 'max', 'على الأكثر', 'كحد أقصى', 'بحد أقصى', 'الحد الأقصى', 'أكثر شي', 'زیادہ سے زیادہ', 'zyada se zyada', 'ziada se ziada'],
+                'with_not' => ['above', 'over', 'more than', 'higher than', 'أكثر من', 'أزيد عن', 'نزيد عن', 'يزيد عن', 'فوق', 'سے زیادہ', 'سے اوپر', 'se zyada', 'se ziada', 'se upar', 'se oopar'],
+            ],
+        ],
+    ],
+
     // Change the file in the call.
     'MM-16' => [
     ],

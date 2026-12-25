@@ -138,6 +138,52 @@ No address yet.
 
 No address yet.
 
+## MM-15a
+
+"Your rules" of a file ("Not below 4,500 SAR"), one set of addresses for the computer, the phone and the website, behind
+`md_window`. Only the person who made the file gets them, in the file's workspace; for everybody else, a teammate and a
+shared project too, every one is a 404. Reading needs `library:read`. The others need `sessions:write` and a role that may
+change its own content, and take 60 calls a minute from one app (`429`).
+
+| Address | What it does |
+|---|---|
+| `GET /api/madad/projects/{project}/rules` | The rules in the order they were added |
+| `POST /api/madad/projects/{project}/rules/read-back` | What the typed words mean, before anything is saved: `kind`, `op`, `value`, `language`, `which_money` |
+| `POST /api/madad/projects/{project}/rules` | Adds one: `201` with the rule |
+| `PUT /api/madad/projects/{project}/rules/{rule}` | The whole rule again, in the same place of the list; the old words are gone |
+| `DELETE /api/madad/projects/{project}/rules/{rule}` | `204`. Really gone: for an Undo the app sends the words once more |
+
+**What an app sends:** `text` (the words the person typed, one line, at most 500 letters), `op` (`at_least`, `at_most`,
+`never`), `kind` (`price`, `payment`, `date`, `scope`, `quantity`, `person`, `place`, `promise`, `condition`, `other`) or a
+`topic_id` of the same file, whose kind then counts, and `language` (`en`, `ar`, `ur`, `ur-Latn`) when it is known. `PUT` also
+takes the `updated_at` the screen had; without it the change always wins. To read back, only `text` is needed.
+
+```json
+{"id": "01KDB2", "topic_id": null, "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"},
+ "text": "Not below 4,500 SAR", "language": "en", "private": true, "updated_at": "2026-12-25T08:20:00+00:00"}
+```
+
+- **The number is read by code, never guessed and never sent.** `at_least` and `at_most` need exactly one. `never` needs none
+  and keeps a day or a number it names. The value has the shape of the call record, with `per` when it was typed.
+- **Money:** "riyals" are the ones this file already speaks of. When that can be more than one country's, the word stays and
+  `which_money` is `true`: the screen asks, and the person types the code. A bare number of a price or a payment is in the
+  money of the file, else the answer is `rule_needs_money`.
+- **Read back:** `op` and `kind` are `null` when the words do not say them for sure. Then the person picks; an app never
+  fills them in by itself.
+- There is no field for where a rule came from. A call, a file, a page or an AI makes none: the most they can do is put
+  words into the field for the person to save.
+- Never show a rule in a window that is being shared, and never put its words into an error, a log or a report.
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 422 | `rule_needs_number` | No number was read in the words |
+| 422 | `rule_one_number` | Two numbers, a range, or one that can be read in two ways ("4.500") |
+| 422 | `rule_needs_money` | A price without a currency, in a file that has none or more than one |
+| 422 | `rules_full` | The file has 50 rules |
+| 409 | `rule_changed` | It was changed somewhere else since `updated_at`; nothing was saved |
+
+`App\Services\Madad\Rules` is the only way to the rules; the website's tab uses the class itself.
+
 ## MM-16
 
 No address yet.

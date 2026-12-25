@@ -3909,5 +3909,10 @@
     "Add-ons don't renew on their own: you pay by bank transfer or JazzCash, with no automatic payments and no part-period charges.": "ایڈ آنز خود بخود رینیو نہیں ہوتے: آپ بینک ٹرانسفر یا JazzCash سے ادائیگی کرتے ہیں، نہ کوئی خودکار ادائیگی ہے نہ ادھوری مدت کا کوئی چارج۔",
     "Download all": "سب ڈاؤن لوڈ کریں",
     "A ZIP of yours is being made already. Try again once it is done.": "آپ کی ایک ZIP پہلے ہی بن رہی ہے۔ اس کے مکمل ہونے کے بعد دوبارہ کوشش کریں۔",
-    "This submission is too large to download as one ZIP.": "یہ موصول پیغام ایک ZIP میں ڈاؤن لوڈ کرنے کے لیے بہت بڑا ہے۔"
+    "This submission is too large to download as one ZIP.": "یہ موصول پیغام ایک ZIP میں ڈاؤن لوڈ کرنے کے لیے بہت بڑا ہے۔",
+    "Write one number, for example 4,500 SAR, 10% or 2 weeks.": "ایک عدد لکھیں، مثلاً 4,500 SAR، 10% یا 2 ہفتے۔",
+    "Write one clear number only, for example 4,500 SAR.": "صرف ایک واضح عدد لکھیں، مثلاً 4,500 SAR۔",
+    "Write the currency too, for example 4,500 SAR.": "کرنسی بھی لکھیں، مثلاً 4,500 SAR۔",
+    "This file has :count rules, and that is the most. Delete one first.": "اس فائل میں :count اصول ہیں اور یہی آخری حد ہے۔ پہلے ایک حذف کریں۔",
+    "This rule was changed somewhere else meanwhile. Look at it again.": "یہ اصول اس دوران کہیں اور بدل دیا گیا۔ اسے دوبارہ دیکھیں۔"
 }

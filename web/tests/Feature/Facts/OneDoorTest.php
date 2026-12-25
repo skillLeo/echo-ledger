@@ -25,7 +25,10 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
     'app/Models/ClientAgreement.php', 'app/Services/Madad/ProjectFacts.php', 'database/migrations/2027_03_01_000001_create_client_facts_tables.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
-const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
+const ONE_DOOR_CALLERS = [
+    'app/Services/Madad/ProjectFacts.php',
+    'app/Services/Madad/Rules.php', // "Your rules": the person's own list, and what they type into it
+];
 
 /**
  * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives
@@ -34,7 +37,7 @@ const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
 const ONE_DOOR_PAGE = [];
 
 /** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
-const ONE_DOOR_RULE_READERS = ['app/Services/Madad/ProjectFacts.php'];
+const ONE_DOOR_RULE_READERS = ['app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
 
 /** @return array<string, string> path => code of everything the server runs or shows */
 function oneDoorCode(): array

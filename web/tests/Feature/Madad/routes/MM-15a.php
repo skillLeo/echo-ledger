@@ -1,0 +1,59 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Client;
+use App\Models\Device;
+use App\Services\Madad\ProjectFacts;
+
+/** A file of [$of] with one topic and one rule. */
+$file = function (Device $of): array {
+    $client = Client::factory()->create(['user_id' => $of->user_id, 'workspace_id' => $of->workspace_id]);
+    $door = ProjectFacts::of($client->id, (int) $of->workspace_id, (int) $of->user_id);
+
+    return [
+        'rules' => "/api/madad/projects/{$client->id}/rules",
+        'topic' => $door->saveTopic('website', 'price', ['en' => 'Website'], 'user'),
+        'rule' => $door->addRule(['kind' => 'price', 'op' => 'at_least', 'text' => 'Not below 4,321 SAR', 'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'SAR']]),
+    ];
+};
+$typed = ['text' => 'Not below 4,500 SAR', 'op' => 'at_least', 'kind' => 'price'];
+$write = ['right' => 'sessions:write', 'flag' => 'md_window'];
+
+return [
+    'api.madad.projects.rules.index' => ['method' => 'GET', 'right' => 'library:read', 'flag' => 'md_window', 'answer' => 200,
+        'make' => fn (Device $owner): array => ['uri' => $file($owner)['rules']]],
+    'api.madad.projects.rules.read-back' => ['method' => 'POST', ...$write, 'answer' => 200,
+        'make' => fn (Device $owner): array => ['uri' => $file($owner)['rules'].'/read-back', 'body' => ['text' => $typed['text']]],
+        'mixes' => fn (Device $owner, Device $stranger): array => [['uri' => $file($owner)['rules'].'/read-back', 'body' => [...$typed, 'topic_id' => $file($stranger)['topic']]]]],
+    'api.madad.projects.rules.store' => ['method' => 'POST', ...$write, 'answer' => 201,
+        'make' => fn (Device $owner): array => ['uri' => $file($owner)['rules'], 'body' => $typed],
+        'mixes' => fn (Device $owner, Device $stranger): array => [['uri' => $file($owner)['rules'], 'body' => [...$typed, 'topic_id' => $file($stranger)['topic']]]]],
+    'api.madad.projects.rules.update' => ['method' => 'PUT', ...$write, 'answer' => 200,
+        'make' => function (Device $owner) use ($file, $typed): array {
+            ['rules' => $rules, 'rule' => $rule] = $file($owner);
+
+            return ['uri' => "{$rules}/{$rule}", 'body' => $typed];
+        },
+        'mixes' => function (Device $owner, Device $stranger) use ($file, $typed): array {
+            [$own, $other, $theirs] = [$file($owner), $file($owner), $file($stranger)];
+
+            return [
+                ['uri' => "{$own['rules']}/{$theirs['rule']}", 'body' => $typed],
+                ['uri' => "{$theirs['rules']}/{$own['rule']}", 'body' => $typed],
+                ['uri' => "{$own['rules']}/{$other['rule']}", 'body' => $typed],
+                ['uri' => "{$own['rules']}/{$own['rule']}", 'body' => [...$typed, 'topic_id' => $other['topic']]],
+            ];
+        }],
+    'api.madad.projects.rules.destroy' => ['method' => 'DELETE', ...$write, 'answer' => 204,
+        'make' => function (Device $owner) use ($file): array {
+            ['rules' => $rules, 'rule' => $rule] = $file($owner);
+
+            return ['uri' => "{$rules}/{$rule}"];
+        },
+        'mixes' => function (Device $owner, Device $stranger) use ($file): array {
+            [$own, $other, $theirs] = [$file($owner), $file($owner), $file($stranger)];
+
+            return [['uri' => "{$own['rules']}/{$theirs['rule']}"], ['uri' => "{$theirs['rules']}/{$own['rule']}"], ['uri' => "{$own['rules']}/{$other['rule']}"]];
+        }],
+];
