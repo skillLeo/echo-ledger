@@ -145,6 +145,15 @@ jobs:
               out.write(text)
           print(f"{len(mine)} of {len(every_file)} test files")
           EOF
+          # The app may choose the isolation of its own connections (web/config/database.php), whatever the server's is: it
+          # gets this run's too, and is asked, so that no run tests another one than it says.
+          export DB_ISOLATION="${ISOLATION//-/ }"
+          used=$(php artisan tinker --execute='echo DB::selectOne("select @@session.transaction_isolation as used")->used;')
+          echo "The app's connection works with $used."
+          if [ "$used" != "$ISOLATION" ]; then
+            echo "::error::The app's connection does not work with $ISOLATION."
+            exit 1
+          fi
           start=$SECONDS
           status=0
           SKIP_REASONS_FILE="$RUNNER_TEMP/report/skipped.jsonl" php vendor/bin/pest --configuration=phpunit.part.xml --parallel --processes=4 \

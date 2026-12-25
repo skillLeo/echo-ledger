@@ -14,6 +14,18 @@ set -euo pipefail
 IMAGE=mariadb:12.3@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
 ISOLATION=${2:-READ-COMMITTED}
 
+# The registry refuses or hangs at times, like the packages' mirror. What has been loaded stays for the next try.
+for try in 1 2 3; do
+  if timeout 150 docker pull --quiet "$IMAGE"; then
+    break
+  elif [ "$try" = 3 ]; then
+    echo "::error::The database server's image could not be loaded in three tries: run this job again."
+    exit 1
+  fi
+  echo "::warning::Try $try of 3: the database server's image did not load."
+  sleep $((try * 15))
+done
+
 docker run --detach --name mariadb --publish 3306:3306 --tmpfs /var/lib/mysql \
   --env MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes --env MARIADB_DATABASE="$1" "$IMAGE" \
   --transaction-isolation="$ISOLATION" \

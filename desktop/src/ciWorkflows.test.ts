@@ -495,6 +495,8 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(trigger.slice(-2), "one night a week").toEqual(["  schedule:", "    - cron: '17 22 * * 6'"]);
     // As the live site, but for the weekly run; that one never stops a run asked for on v1.1.
     expect(workflow).toContain("\n  ISOLATION: ${{ inputs.isolation || (github.event_name == 'schedule' && 'REPEATABLE-READ') || 'READ-COMMITTED' }}\n");
+    // The app's own connections choose their isolation themselves: they get the run's.
+    for (const line of ['export DB_ISOLATION="${ISOLATION//-/ }"', 'if [ "$used" != "$ISOLATION" ]; then']) expect(workflow).toContain(`\n          ${line}\n`);
     expect(workflow).toContain("\n  group: mariadb-tests-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}\n");
     // A green run named "Web" stands for the whole suite; this one must never be taken for it.
     expect(workflow).toMatch(/\nname: MariaDB tests\n/);
@@ -504,6 +506,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     const server = read("scripts/mariadb-server.sh");
     expect(server).toMatch(/\nIMAGE=mariadb:12\.3@sha256:[0-9a-f]{64}\nISOLATION=\$\{2:-READ-COMMITTED\}\n/);
     expect(server).toContain('if [ "$(ask @@global.transaction_isolation)" != "$ISOLATION" ]; then');
+    for (const line of ["for try in 1 2 3; do", 'if timeout 150 docker pull --quiet "$IMAGE"; then']) expect(server).toContain(line);
     expect(server).toContain('if [ "$(ask @@global.innodb_snapshot_isolation)" != 1 ]; then');
     for (const name of ["web.yml", "web-mariadb.yml"]) {
       expect(steps(read(`workflows/${name}`)).filter((step) => step.text.includes("run: bash .github/scripts/mariadb-server.sh ")), name).toHaveLength(1);
