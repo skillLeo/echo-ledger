@@ -10,12 +10,11 @@ use App\Services\Madad\Facts\Refusal;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\ValueGate;
 use App\Services\Madad\KeyFacts\Book;
-use Illuminate\Support\Carbon;
 
 /**
  * What the person typed under "Fix", read by the same gate that reads a call: one clear value of the fact's own kind, or
- * an error that says what to type. "4,500" in place of "5,000 SAR" is in SAR: it is the same price, only another number.
- * Pure: it saves nothing.
+ * an error that says what to type. "4,500" in place of "5,000 SAR a month plus VAT" is in SAR, a month and plus VAT: it is
+ * the same price, only another number. Pure: it saves nothing.
  *
  * @phpstan-import-type FactRow from ProjectFacts
  *
@@ -27,11 +26,14 @@ final class Correction
 
     private const DAY = 'Type the day with its month, for example 27 December.';
 
+    private const INCLUDED = 'Type "included" or "not included".';
+
     /**
      * @param  FactRow  $fact  the one that is corrected
+     * @param  string  $zone  the person's own, in which a call has its day
      * @return Read
      */
-    public static function read(string $text, array $fact): array
+    public static function read(string $text, array $fact, string $zone): array
     {
         $line = new Line('typed', $text);
         $read = ['value' => null, 'language' => $line->lang(), 'reader' => 'kf-'.Book::data()['version']];
@@ -44,16 +46,21 @@ final class Correction
         $value = ValueGate::find(new Span($line, 0, mb_strlen($text, 'UTF-8')), $fact['kind'], [$text], answered: true, on: $fact['happened_at']);
         $found = $value === Refusal::Bare ? self::bareNumber($line, $old) : ($value instanceof Refusal || $value === null || $value->soft ? null : $value->toArray());
         if ($found !== null && $isDay) {
-            $found = self::onItsDay($found, $fact, $old);
+            $found = self::onItsDay($found, $fact, $old, $zone);
         }
+        $found = $found === null ? null : self::inPlaceOf($found, $old, $fact['kind']);
         if ($found === null && $fact['value'] === null) {
             return $read; // "Soon" became "next week": still no day that anybody can count from.
         }
         if ($found === null) {
-            throw $isDay ? new ApiError(422, 'fix_needs_day', self::DAY) : new ApiError(422, 'fix_needs_value', self::NUMBER);
+            throw match (true) {
+                $isDay => new ApiError(422, 'fix_needs_day', self::DAY),
+                $fact['kind'] === 'scope' => new ApiError(422, 'fix_needs_included', self::INCLUDED),
+                default => new ApiError(422, 'fix_needs_value', self::NUMBER),
+            };
         }
 
-        return ['value' => self::sameMoney($found, $old)] + $read;
+        return ['value' => $found] + $read;
     }
 
     /**
@@ -72,49 +79,56 @@ final class Correction
     }
 
     /**
-     * A number without its money is in the money of the value it corrects, and "riyals" are the ones that value names.
+     * What was typed in the place of the old value. A number without its money is in the money of that value, and "riyals"
+     * are the ones it names. How often it is paid and its tax stay as they were unless something else was typed: nobody
+     * who types "4,500" for "5,000 a month" means once.
      *
      * @param  array<string, mixed>  $found
      * @param  array<string, mixed>  $old
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null null when a share stands where a price is asked
      */
-    private static function sameMoney(array $found, array $old): array
+    private static function inPlaceOf(array $found, array $old, string $kind): ?array
     {
-        if (($old['kind'] ?? null) !== 'amount' || ! isset($old['unit'])) {
-            return $found;
+        if (($old['kind'] ?? null) === 'amount' && isset($old['unit'])) {
+            if ($found['kind'] === 'number') {
+                $found = ['kind' => 'amount', 'unit' => $old['unit']] + $found;
+            } elseif ($found['kind'] === 'amount' && in_array([$found['unit'] ?? null, $old['unit']], Book::data()['units']['same_currency'], true)) {
+                $found = ['unit' => $old['unit']] + $found;
+            }
         }
-        if ($found['kind'] === 'number') {
-            return ['kind' => 'amount', 'value' => $found['value'], 'unit' => $old['unit']] + $found;
+        $same = $found['kind'] === ($old['kind'] ?? null);
+        if (! $same && $kind === 'price' && ($old['kind'] ?? null) === 'amount') {
+            return null;
         }
-        $isWord = $found['kind'] === 'amount' && in_array([$found['unit'] ?? null, $old['unit']], Book::data()['units']['same_currency'], true);
 
-        return $isWord ? ['unit' => $old['unit']] + $found : $found;
+        return $same ? $found + array_intersect_key($old, ['per' => true, 'tax' => true]) : $found;
     }
 
     /**
      * A day typed without its year is the first one after the moment it was talked about. A promise keeps it as a real date
-     * too (`due`), or it would never be late.
+     * too (`due`), or it would never be late. The day of the talk is the person's own: late in the evening in New York it is
+     * the next day already in UTC.
      *
      * @param  array<string, mixed>  $found
      * @param  FactRow  $fact
      * @param  array<string, mixed>  $old
      * @return array<string, mixed>|null null when the words name no such day and one is needed
      */
-    private static function onItsDay(array $found, array $fact, array $old): ?array
+    private static function onItsDay(array $found, array $fact, array $old, string $zone): ?array
     {
         $isDate = $found['kind'] === 'date' && preg_match('/^(\d{1,2})-(\d{1,2})$/', (string) $found['value'], $part) === 1;
         if (! $isDate) {
             return $fact['kind'] === 'promise' || ($old['kind'] ?? null) === 'date' ? null : $found;
         }
-        $from = ($fact['happened_at'] ?? now())->copy()->startOfDay();
+        $from = ($fact['happened_at'] ?? now())->copy()->setTimezone($zone);
         $years = isset($found['unit']) ? [(int) $found['unit']] : range($from->year, $from->year + 4);
         foreach ($years as $year) {
             if (! checkdate((int) $part[2], (int) $part[1], $year)) {
                 continue;
             }
-            $day = Carbon::create($year, (int) $part[2], (int) $part[1]);
-            if (isset($found['unit']) || $day?->greaterThanOrEqualTo($from) === true) {
-                return ['unit' => (string) $year] + $found + ($fact['kind'] === 'promise' ? ['due' => sprintf('%04d-%02d-%02d', $year, $part[2], $part[1])] : []);
+            $day = sprintf('%04d-%02d-%02d', $year, $part[2], $part[1]);
+            if (isset($found['unit']) || $day >= $from->toDateString()) {
+                return ['unit' => (string) $year] + $found + ($fact['kind'] === 'promise' ? ['due' => $day] : []);
             }
         }
 

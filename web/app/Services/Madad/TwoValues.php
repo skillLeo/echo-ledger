@@ -13,8 +13,8 @@ use Illuminate\Support\Carbon;
  * "Two prices. Which one is right?" (docs/MADAD_API.md, MM-04a): one question before the next call, never two at once.
  *
  * Only what claims to be settled can disagree: the deal, a yes in a call that waits for the person, and a paper beside one
- * of those. What was only said or offered in a call is how people talk about a price, and what is older than a deal, or
- * was there when the person confirmed it, is behind it.
+ * of those. What was only said or offered in a call is how people talk about a price, and what is older than a deal or a
+ * yes, or was there when the person confirmed it, is behind it.
  *
  * @phpstan-import-type FactRow from ProjectFacts
  */
@@ -53,7 +53,8 @@ final class TwoValues
     }
 
     /**
-     * The newest value and the newest other one that still stands beside it.
+     * The newest value and the newest settled one before it that says something else. A paper from before a yes was on the
+     * table when they said it, and two papers are two offers.
      *
      * @param  non-empty-list<FactRow>  $facts  newest said first
      * @return array{0: FactRow, 1: FactRow}|null
@@ -64,13 +65,11 @@ final class TwoValues
         if ($deal !== null) {
             $since = max($deal['happened_at'], $deal['confirmed_at']);
             $facts = [...array_filter($facts, static fn (array $fact): bool => $fact['id'] !== $deal['id'] && $fact['happened_at'] > $since), $deal];
-        } elseif (! array_any($facts, static fn (array $fact): bool => $fact['status'] === 'accepted')) {
-            return null; // Two papers are two offers.
         }
-        // Said yes to in a call or agreed: at least one of the two is.
+        // Said yes to in a call, or agreed.
         $settled = static fn (array $fact): bool => $fact['source']['type'] !== 'document' || $fact['status'] === 'agreed';
         $first = $facts[0];
-        $other = array_find($facts, static fn (array $fact): bool => ($settled($first) || $settled($fact)) && self::differ($first['value'] ?? [], $fact['value'] ?? []));
+        $other = array_find($facts, static fn (array $fact): bool => $settled($fact) && self::differ($first['value'] ?? [], $fact['value'] ?? []));
 
         return $other === null ? null : [$first, $other];
     }

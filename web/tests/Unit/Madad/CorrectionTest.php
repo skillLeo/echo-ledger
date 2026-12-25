@@ -12,10 +12,10 @@ use Illuminate\Support\Carbon;
 */
 
 /** @param  array<string, mixed>|null  $old */
-function correctionOf(string $text, string $kind, ?array $old): mixed
+function correctionOf(string $text, string $kind, ?array $old, string $said = '2026-12-25 10:00:00', string $zone = 'Asia/Riyadh'): mixed
 {
     try {
-        return Correction::read($text, ['kind' => $kind, 'value' => $old, 'happened_at' => Carbon::parse('2026-12-25 10:00:00')])['value'];
+        return Correction::read($text, ['kind' => $kind, 'value' => $old, 'happened_at' => Carbon::parse($said, 'UTC')], $zone)['value'];
     } catch (ApiError $e) {
         return $e->apiCode();
     }
@@ -39,6 +39,37 @@ it('reads a price, in the money of the one it corrects unless another is named',
     ['a little less', 'fix_needs_value'],
 ]);
 
+it('keeps how often it is paid and its tax, unless the person typed their own', function (string $text, array $value) {
+    $monthly = CORRECTED_PRICE + ['per' => 'month', 'tax' => 'plus'];
+
+    expect(correctionOf($text, 'price', $monthly))->toEqual($value + ['kind' => 'amount'] + $monthly);
+})->with([
+    ['4,500', ['value' => 4500]],
+    ['4,500 SAR', ['value' => 4500]],
+    ['4,500 riyals', ['value' => 4500]],
+    ['4,500 USD', ['value' => 4500, 'unit' => 'USD']],
+    ['4,500 SAR a year', ['value' => 4500, 'per' => 'year']],
+    ['4,500 SAR including VAT', ['value' => 4500, 'tax' => 'included']],
+]);
+
+it('takes no share for a price, and for a payment a share or an amount', function () {
+    expect(correctionOf('10%', 'price', CORRECTED_PRICE))->toBe('fix_needs_value')
+        ->and(correctionOf('10%', 'payment', CORRECTED_PRICE + ['per' => 'month', 'tax' => 'plus']))->toEqual(['kind' => 'percent', 'value' => 10])
+        ->and(correctionOf('2,500 SAR', 'payment', ['kind' => 'percent', 'value' => 50]))->toEqual(['kind' => 'amount', 'value' => 2500, 'unit' => 'SAR']);
+});
+
+it('says what to type about what is included', function () {
+    expect(correctionOf('included', 'scope', ['kind' => 'scope', 'value' => 'own_price']))->toEqual(['kind' => 'scope', 'value' => 'included'])
+        ->and(correctionOf('not included', 'scope', ['kind' => 'scope', 'value' => 'included']))->toEqual(['kind' => 'scope', 'value' => 'not_included'])
+        ->and(correctionOf('maybe', 'scope', ['kind' => 'scope', 'value' => 'included']))->toBe('fix_needs_included');
+});
+
+it('counts a day from the person\'s own day of the call', function (string $zone, string $year) {
+    // 25 December, 03:30 in UTC: in New York it is still the evening of the 24th.
+    expect(correctionOf('24 December', 'date', ['kind' => 'date', 'value' => '26-12', 'unit' => '2026'], '2026-12-25 03:30:00', $zone))
+        ->toEqual(['kind' => 'date', 'value' => '24-12', 'unit' => $year]);
+})->with([['America/New_York', '2026'], ['Asia/Riyadh', '2027']]);
+
 it('reads a share as a share', function () {
     expect(correctionOf('40', 'payment', ['kind' => 'percent', 'value' => 50]))->toEqual(['kind' => 'percent', 'value' => 40])
         ->and(correctionOf('40%', 'payment', ['kind' => 'percent', 'value' => 50]))->toEqual(['kind' => 'percent', 'value' => 40]);
@@ -60,5 +91,5 @@ it('takes a day for a promise that had none, and else its new words', function (
 
 it('takes the words as they are where there never was a value', function () {
     expect(correctionOf('London', 'place', null))->toBeNull()
-        ->and(Correction::read('لندن', ['kind' => 'place', 'value' => null, 'happened_at' => null])['language'])->toBe('ar');
+        ->and(Correction::read('لندن', ['kind' => 'place', 'value' => null, 'happened_at' => null], 'Asia/Riyadh')['language'])->toBe('ar');
 });

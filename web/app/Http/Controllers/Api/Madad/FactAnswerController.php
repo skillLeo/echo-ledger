@@ -39,7 +39,7 @@ final class FactAnswerController extends Controller
         $now = match ($asked['answer']) {
             'right' => $door->confirm($fact) ? $fact : null,
             'not_important' => $door->notImportant($fact) ? $fact : null,
-            default => $this->fix($door, $fact, trim((string) ($asked['text'] ?? ''))),
+            default => $this->fix($door, $fact, trim((string) ($asked['text'] ?? '')), self::zone($request)),
         };
 
         return self::stands($request, $door, $now);
@@ -66,13 +66,13 @@ final class FactAnswerController extends Controller
     }
 
     /** @return string|null the id of what the person typed; null when it is too late */
-    private function fix(ProjectFacts $door, string $id, string $text): ?string
+    private function fix(ProjectFacts $door, string $id, string $text, string $zone): ?string
     {
         $old = $door->fact($id);
         if ($old === null) {
             return null;
         }
-        $read = Correction::read($text, $old);
+        $read = Correction::read($text, $old, $zone);
 
         return $door->fix($id, $text, $read['value'], $read['language'], $read['value'] === null ? null : $read['reader']);
     }
@@ -94,10 +94,16 @@ final class FactAnswerController extends Controller
             throw new ApiError(409, 'fact_changed', 'This was answered or changed somewhere else meanwhile. Look at it again.');
         }
 
+        return self::answer(AfterCall::entry($fact, array_column($door->topics(), null, 'id'), self::zone($request)));
+    }
+
+    /** The person's own time zone: a call has its day there. */
+    private static function zone(Request $request): string
+    {
         /** @var Device $device */
         $device = $request->user();
 
-        return self::answer(AfterCall::entry($fact, array_column($door->topics(), null, 'id'), app(SettingsRepository::class)->timezoneFor($device->user)));
+        return app(SettingsRepository::class)->timezoneFor($device->user);
     }
 
     /** Control characters are no words a person typed. */

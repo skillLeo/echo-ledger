@@ -68,7 +68,10 @@ it('asks where there is no deal yet only when somebody said yes', function () {
     expect(twoAsked($story))->toBeNull(); // Two papers are two offers.
 
     packWaits($story['calls']['third'], $app, 1000, 'The app for three thousand.', 3000);
-    expect(twoAsked($story)[1])->toBe('accepted 3000')->and(twoAsked($story))->toHaveCount(3);
+    expect(twoAsked($story))->toBeNull(); // Both papers were there when they said yes: they are behind it.
+
+    packWritten($story['paper'], $app, 2, 'App 3,500 SAR', ['happened_at' => packTime('2026-12-20 09:00'), ...twoSar(3500)]);
+    expect(twoAsked($story))->toBe(['mobile-app', 'said 3500', 'accepted 3000']);
 });
 
 it('asks one question at a time, about what was said last', function () {

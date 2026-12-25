@@ -450,7 +450,9 @@ Right, Fix or Not important, from the page after a call, the page before one or 
 - `{"answer": "right"}`: what was accepted is a deal from now on. What was only said or offered stays that, and is heard right.
 - `{"answer": "fix", "text": "4,500"}`: what our user typed, one line of at most 200 characters. It is read as strictly as a
   call: one clear value of the same kind. A number without its money has the money of the value it corrects ("4,500" for
-  5,000 SAR is 4,500 SAR). The old value stays readable, and is replaced.
+  5,000 SAR is 4,500 SAR), and `per` and `tax` stay as they were unless the text names others ("4,500 a year"). A price takes
+  no share ("10%"). A day without its year is the first one from the call on, in the person's time zone. The old value stays
+  readable, and is replaced.
 - `{"answer": "not_important"}`: it is in no list and no question any more.
 
 `200` with the fact as it stands now, in the shape of `learned`; after a correction it is the new one:
@@ -465,6 +467,7 @@ value, and the new one can be answered like any other.
 | Error | When |
 |---|---|
 | `422 fix_needs_value` | no clear number in the text, or more than one: "about 4,500", "4,500 or 5,000" |
+| `422 fix_needs_included` | the fact says what is included, and the text says neither "included" nor "not included" |
 | `422 fix_needs_day` | a day that nobody can tell: "soon", "next week". A promise that never had a day takes such words as they are |
 | `422 validation_failed` | another `answer`, a correction without `text`, a text of several lines or over 200 characters |
 | `409 fact_changed` | it was corrected before, or its line was edited meanwhile. Nothing changed: ask for the page again |
@@ -482,7 +485,7 @@ No error repeats what was typed.
 - `{"later": true}`: `200` with `{"fact": null}`. The question does not come again on the same day of our user.
 
 Two values disagree only when one of them claims to be settled: a deal, or a yes that waits, beside a yes or a document that
-came later. What was only said or offered in a call is how people talk about a price.
+came later. A document from before the yes is behind it. What was only said or offered in a call is how people talk about a price.
 
 ## MM-05
 

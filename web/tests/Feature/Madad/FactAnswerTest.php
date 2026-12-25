@@ -96,6 +96,16 @@ it('moves a promise to the day the person typed', function () {
     expect(collect(BeforeCall::of($story['file']->fresh())['open'])->firstWhere('topic.id', 'photos'))->toMatchArray(['by' => 'them', 'due' => '2026-12-27', 'late' => false]);
 });
 
+it('counts the day that was typed from the person\'s own day of the call', function () {
+    $story = afterStory();
+    $story['user']->forceFill(['timezone' => 'America/New_York'])->save();
+    $story['heard']['photos']->update(['happened_at' => '2026-12-25 03:30:00']); // The evening of the 24th there.
+
+    factAnswer($story, $story['heard']['photos']->id, ['answer' => 'fix', 'text' => '24 December'])->assertOk();
+
+    expect(ClientFact::query()->latest('id')->first()?->value)->toMatchArray(['value' => '24-12', 'unit' => '2026', 'due' => '2026-12-24']);
+});
+
 it('does no harm when the same answer comes twice', function (array $body) {
     $story = afterStory();
     $id = $story['heard']['website']->id;
