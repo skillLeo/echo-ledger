@@ -95,6 +95,7 @@ class SharedWithMe extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
+            ->pluralModelLabel(fn (): string => (string) $this->getTitle()) // what a screen reader calls the list
             ->query(fn (): Builder => app(Teammates::class)->receivedQuery($this->person())->with(['sender', 'captureSession', 'client']))
             ->defaultSort('sent_at', 'desc')
             ->description(__('Recordings and projects others sent you. Save one to keep your own copy in this workspace.'))
