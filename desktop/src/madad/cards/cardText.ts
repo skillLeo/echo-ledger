@@ -5,6 +5,7 @@
 import { proof as places } from "../../../../tokens/words/values.json";
 import type { CardValue, CheckCard, HiddenCard, Names, Proof, Say, Topic } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
+import { soundAlike } from "./readings";
 import { dayText, timeText, valueText } from "./valueText";
 
 export type AnyCard = CheckCard | HiddenCard;
@@ -75,6 +76,8 @@ export interface Around {
   name?: string;
   /** Check 7: what was heard, from the fact of the line ("15%", "50%"). */
   readings?: readonly string[];
+  /** Check 7: the language the line was said in. */
+  spoken?: string;
 }
 
 /** The one sentence of a card. `undefined`: the title says it all, or the card keeps its content to itself. */
@@ -125,8 +128,9 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
 }
 
 /** A second, quieter sentence. */
-export function noteOf(card: AnyCard, lang: WindowLang): string | undefined {
+export function noteOf(card: AnyCard, lang: WindowLang, { readings = [], spoken }: Around = {}): string | undefined {
   if (isHidden(card)) return undefined;
+  if (card.check === 7) return readings.length === 2 && /^en\b/.test(spoken ?? "") && soundAlike(readings[0], readings[1]) ? word("card.soundAlike", lang) : undefined;
   if (card.check === 4) return card.vars.days?.length ? undefined : filled("card.better", lang, { day: card.vars.better && dayText(card.vars.better, lang) });
   if (card.check !== 5) return undefined;
   const { new_due, times } = card.vars;

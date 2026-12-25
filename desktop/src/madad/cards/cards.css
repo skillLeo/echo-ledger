@@ -102,6 +102,10 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
 /* Less wide than in the whole window the sentence about a holiday takes two lines: the week and its source move together. */
 @container mdc-place (inline-size < 600px) {
   .mdc[data-check="4"] { --mdc-gap: var(--el-space-4); }
+  /* With one line there is room again: the week then keeps the usual distance to both. */
+  .mdc-main:has(> .mdc-week) { display: grid; grid-template: auto minmax(var(--el-space-4), var(--el-space-8)) auto minmax(var(--el-space-4), var(--el-space-8)) auto / minmax(0, 1fr); align-content: start; gap: 0; }
+  .mdc-main > .mdc-week { grid-row: 3; }
+  .mdc-week + .mdc-proofs { grid-row: 5; }
   .mdc[data-check="4"] .mdc-day { padding-block: var(--el-space-4); }
   .mdc[data-check="4"] .mdc-proof { min-block-size: var(--el-space-32); }
 }

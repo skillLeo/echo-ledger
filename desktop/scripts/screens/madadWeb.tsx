@@ -84,7 +84,7 @@ if (board !== "cards") {
       <main className="mdw mdt" data-place={place} data-lang={lang}>
         {all.map(([name, card], i) => (
           <section key={name} className="mdt-strip" data-shot={name}>
-            <div className="mdt-card"><CheckCardView card={card} lang={lang} digits={digits} name={NAME} readings={["15%", "50%"]} row={place === "row"} actions={actions} /></div>
+            <div className="mdt-card"><CheckCardView card={card} lang={lang} digits={digits} name={NAME} readings={["15%", "50%"]} spoken="en" row={place === "row"} actions={actions} /></div>
             <div className="mdt-say"><SayCard say={says[i % says.length]} lang={lang} digits={digits} row={place === "row"} actions={actions && { end: button("Copy"), source: () => button("Open") }} /></div>
           </section>
         ))}

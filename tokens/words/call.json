@@ -1551,6 +1551,12 @@
       "ur": "{a} تھا یا {b}؟",
       "note": "The design's sentence (c4) with any two readings"
     },
+    "card.soundAlike": {
+      "en": "They sound almost the same.",
+      "ar": "نطق الكلمتين بالإنجليزية متقارب جدًا.",
+      "ur": "انگریزی میں یہ دونوں ایک جیسے سنائی دیتے ہیں۔",
+      "note": "The design's sentence (c4) without its second half. Only under fifteen and fifty and pairs like it, said in English"
+    },
     "card.unclear": {
       "en": "One important word was not clear.",
       "ar": "كلمة مهمة لم تكن واضحة.",

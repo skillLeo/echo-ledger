@@ -36,7 +36,7 @@ export interface CheckCardViewProps extends Around {
 const ICONS: Partial<Record<CheckCard["check"], CardIconName>> = { 4: "calendar", 7: "unsure", 8: "sun", 9: "agreed" };
 const LEVELS: readonly string[] = ["amber", "red", "teal", "green"] satisfies CheckCard["level"][];
 
-export function CheckCardView({ card, lang, digits, row = false, deal, actions, name, readings }: CheckCardViewProps) {
+export function CheckCardView({ card, lang, digits, row = false, deal, actions, name, readings, spoken }: CheckCardViewProps) {
   const title = titleOf(card, lang, name);
   // A check of a newer version: nothing, rather than a card nobody can read.
   if (!title) return null;
@@ -55,7 +55,7 @@ export function CheckCardView({ card, lang, digits, row = false, deal, actions, 
   if (row) return <span {...box} data-row="">{head}</span>;
 
   const pair = pairOf(card, lang);
-  const note = noteOf(card, lang);
+  const note = noteOf(card, lang, { readings, spoken });
   return (
     <div {...box}>
       {head}

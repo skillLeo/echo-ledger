@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, type AnyCard, type Missed } from ".";
-import { countryText, proofText } from "./cardText";
+import { countryText, noteOf, proofText } from "./cardText";
 import { Proofs } from "./Proofs";
 import { Said } from "./Said";
 
@@ -75,6 +75,15 @@ describe("what a card says", () => {
     expect(said(card("7-not-sure"), "en", { readings: ["15%", "50%"] })).toBe("Was it 15% or 50%?");
     expect(said(card("7-not-sure"), "ur", { readings: ["15%", "50%"] })).toBe("15% تھا یا 50%؟");
     expect(said(card("7-not-sure"), "en", { readings: ["15%"] })).toBe("One important word was not clear.");
+  });
+
+  it("says that two readings sound almost the same only where it is true: such a pair, said in English", () => {
+    const note = (a: string, b: string, spoken: string | undefined = "en", lang: WindowLang = "en") => noteOf(card("7-not-sure"), lang, { readings: [a, b], spoken });
+    for (const [a, b] of [["15%", "50%"], ["50%", "15%"], ["4:13 PM", "4:30 PM"], ["118,000 SAR", "180,000 SAR"], ["13 January", "30 January"], ["215", "250"]]) expect([a, b, note(a, b)]).toEqual([a, b, "They sound almost the same."]);
+    for (const [a, b] of [["15%", "40%"], ["150", "500"], ["1,500", "5,000"], ["1.15", "1.50"], ["12", "20"], ["15%", "50 SAR"], ["seven", "nine"], ["15", "15"]]) expect([a, b, note(a, b)]).toEqual([a, b, undefined]);
+    for (const spoken of ["ar", "ur", ""]) expect(note("15%", "50%", spoken)).toBeUndefined();
+    expect(noteOf(card("7-not-sure"), "en", { readings: ["15%", "50%"] })).toBeUndefined();
+    for (const lang of ["ar", "ur"] as const) expect(note("15%", "50%", "en", lang)).toBe(word("card.soundAlike", lang));
   });
 
   it("says nothing with a hole in it", () => {

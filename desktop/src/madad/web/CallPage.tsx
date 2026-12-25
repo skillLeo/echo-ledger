@@ -124,7 +124,7 @@ function Check({ card, lang, ...rest }: { card: AnyCard; lang: WindowLang; name?
   // While a line still moves nothing in it is asked yet.
   const record = card.check === 7 && line?.record.state !== "moving" ? line?.record : undefined;
   const fact = record?.facts.find(({ id }) => id === card.why?.fact_id) as Fact | undefined;
-  return <CheckCardView card={card} lang={lang} readings={answersOf(fact, lang).map(({ text }) => text)} {...rest} />;
+  return <CheckCardView card={card} lang={lang} readings={answersOf(fact, lang).map(({ text }) => text)} spoken={record?.lang} {...rest} />;
 }
 
 const LEVELS: Record<CallState["level"], WordKey> = { captions: "level.captionsOnly", needed: "level.whenNeeded", every_line: "level.everyLine" };
