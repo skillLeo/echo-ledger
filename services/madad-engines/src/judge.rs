@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use madad_core::key_facts::said_numbers;
 use madad_core::text::tokens;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -31,7 +32,8 @@ const LONGEST_SENTENCE: usize = 400;
 const LONGEST_READING: usize = 80;
 
 /// The most a judge may write for one question, its thinking included: thinking is billed too, also when our time limit has
-/// dropped the call. The answer is some 20 tokens. Every judge's request names this limit in the vendor's own field.
+/// dropped the call. The answer is some 20 tokens, and in a judge's few seconds hardly more than this can arrive. An answer
+/// that is cut off here is no vote. Every judge's request names this limit in the vendor's own field.
 pub const MAX_OUTPUT_TOKENS: u32 = 2_048;
 
 /// Two readings of one place.
@@ -194,8 +196,12 @@ fn read(text: &str, swapped: bool, ask: &JudgeAsk<'_>) -> Choice {
         _ => return Choice::CannotTell,
     };
     let folded = |text: &str| folded(text, ask.language);
-    let words = folded(&written.words);
-    if words == folded(other) && words != folded(chosen) { Choice::CannotTell } else { choice }
+    // "fifty percent" is 50%, whichever way it is written.
+    let numbers = |text: &str| said_numbers(text, Some(ask.language));
+    let (words, said) = (folded(&written.words), numbers(&written.words));
+    let other_words = words == folded(other) && words != folded(chosen);
+    let other_number = !said.is_empty() && said == numbers(other) && said != numbers(chosen);
+    if other_words || other_number { Choice::CannotTell } else { choice }
 }
 
 /// The two answers as one. Spelling forms and marks do not make two words different.
@@ -372,6 +378,9 @@ mod tests {
             assert_eq!(read(answer, other, swapped), Choice::CannotTell, "{answer} with \"{other}\", swapped: {swapped}");
             assert_eq!(read(answer, "at seven or nine", swapped), choice, "neither of the two");
         }
+        let percent = JudgeAsk { language: "en", sentence: "___ off", a: "15%", b: "50%" };
+        let read_percent = |words: &str| super::read(&json!({"answer": "A", "words": words}).to_string(), false, &percent);
+        assert_eq!((read_percent("fifteen percent"), read_percent("fifty percent")), (Choice::A, Choice::CannotTell));
         let two_forms = JudgeAsk { language: "ar", sentence: "___", a: "ثمانية", b: "ثمانيه" };
         assert_eq!(super::read(r#"{"answer":"A","words":"ثمانيه"}"#, false, &two_forms), Choice::A, "one word, written in two ways");
     }

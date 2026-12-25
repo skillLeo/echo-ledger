@@ -15,7 +15,7 @@
 //! - Google still keeps questions and answers for 55 days to look for abuse, whatever the request says. Paid projects
 //!   only: it may use what a free one sends.
 //! - `low` is the least thinking it takes: `minimal` is an error, and without a level it is `medium`, which is slower.
-//!   Thinking is billed as output.
+//!   Thinking is billed as output and counts toward `maxOutputTokens`.
 //! - `temperature` is no longer read by this model, so it is not sent.
 //! - The page allows 20 MB for a whole request (the page on files says 100 MB): 7 minutes of sound as base64 fit.
 //! - Not confirmed on the vendor's pages: how well it hears Arabic and Urdu (no list of languages), how long an answer
@@ -30,7 +30,7 @@ use crate::engine::Pending;
 use crate::error::EngineError;
 use crate::http::{Auth, Http};
 use crate::info::{Build, Info, Kind, Region, Setup};
-use crate::judge::{JudgeDriver, JudgeReply, Question, answer_schema};
+use crate::judge::{JudgeDriver, JudgeReply, MAX_OUTPUT_TOKENS, Question, answer_schema};
 use crate::price::{Price, Rate};
 use crate::privacy::{Deletes, Keeps, Privacy};
 use crate::quota::Quota;
@@ -55,6 +55,7 @@ pub static INFO: Info = Info {
     options: &[
         ("store", "false"),
         ("thinkingLevel", "low"),
+        ("maxOutputTokens", "2048"),
         ("responseFormat", "APPLICATION_JSON"),
         ("inlineData", "audio/wav"),
     ],
@@ -166,6 +167,7 @@ impl JudgeDriver for Gemini38Flash {
                 "generationConfig": {
                     "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": answer_schema()}},
                     "thinkingConfig": {"thinkingLevel": "low"},
+                    "maxOutputTokens": MAX_OUTPUT_TOKENS,
                 },
                 "store": false,
             });

@@ -92,6 +92,7 @@ async fn the_request_is_the_one_the_pages_describe_and_holds_nothing_else() {
                 {"type": "input_text", "text": instruction},
             ]}],
             "reasoning": {"effort": "low"},
+            "max_output_tokens": 2048,
             "text": {"format": {
                 "type": "json_schema",
                 "name": "heard",
@@ -119,6 +120,7 @@ async fn the_request_is_the_one_the_pages_describe_and_holds_nothing_else() {
         let sent = request.json();
         assert_eq!(sent["store"].to_string(), option(JUDGE, "store"));
         assert_eq!(sent["reasoning"]["effort"], option(JUDGE, "reasoning.effort"));
+        assert_eq!(sent["max_output_tokens"].to_string(), option(JUDGE, "max_output_tokens"));
         assert_eq!(sent["text"]["format"]["type"], option(JUDGE, "text.format"));
         let sound = sent["input"][0]["content"][0]["audio_url"].as_str().unwrap();
         assert_eq!(sound.split_once(',').unwrap().0, option(JUDGE, "input_audio"));
@@ -135,7 +137,7 @@ async fn every_question_says_that_nothing_is_to_be_stored() {
 
 #[tokio::test]
 async fn the_reading_it_hears_both_times_wins() {
-    let (a, b) = (wrote(r#"{"answer": "A", "words": "fifteen percent"}"#), wrote(r#"{"answer": "B", "words": "fifteen percent"}"#));
+    let (a, b) = (wrote(r#"{"answer": "A", "words": "percent off"}"#), wrote(r#"{"answer": "B", "words": "percent off"}"#));
     let (verdict, vendor) = decide(&a, &b).await;
     // "A" to the question as it was asked and "B" to the changed one is the reading A; the other way round it is B.
     let first = vendor.requests()[0].json()["input"][0]["content"][1]["text"].to_string();
@@ -164,7 +166,7 @@ async fn only_the_exact_json_is_a_vote() {
         assert_eq!(choice(&wrote(text)).await, Choice::CannotTell, "{text}");
     }
     // Small letters would be a vote if they were read as the large ones.
-    let small = |letter: &str| wrote(&json!({"answer": letter, "words": "fifteen percent"}).to_string());
+    let small = |letter: &str| wrote(&json!({"answer": letter, "words": "percent off"}).to_string());
     assert_eq!(decide(&small("a"), &small("b")).await.0.unwrap().choice, Choice::CannotTell);
 }
 

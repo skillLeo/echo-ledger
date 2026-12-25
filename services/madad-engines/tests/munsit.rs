@@ -132,7 +132,7 @@ async fn words_times_confidence_and_cost_come_back() {
             text: "أبغى تسعة آلاف درهم".into(),
             // The vendor's times are seconds.
             words: vec![word("أبغى", 80, 310, 0.994), word("تسعة", 350, 625, 0.58), word("آلاف", 640, 900, 1.0), word("درهم", 920, 1170, 0.97)],
-            confidence: None, // the vendor gives none for the whole clip
+            confidence: Some(0.58), // the weakest word; the vendor gives none for the whole clip
             ms,
             billed_ms: 1_200,
             cost_micro_usd: 100, // 2 credits at 50 millionths of a dollar

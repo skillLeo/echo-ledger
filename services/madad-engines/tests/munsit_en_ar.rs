@@ -146,7 +146,7 @@ async fn words_times_confidence_and_cost_come_back() {
                 word("ليوم", 1500, 1800, 0.93),
                 word("الأحد", 1820, 2305, 0.64),
             ],
-            confidence: None, // the vendor gives none for the whole clip
+            confidence: Some(0.64), // the weakest word; the vendor gives none for the whole clip
             ms,
             billed_ms: 2_400,
             cost_micro_usd: 200, // 4 credits at 50 millionths of a dollar

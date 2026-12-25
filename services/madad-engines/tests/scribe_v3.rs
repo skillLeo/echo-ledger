@@ -122,13 +122,13 @@ async fn words_times_confidence_and_cost_come_back() {
     );
     let ms = heard.ms;
     assert_eq!(
-        Heard { words: vec![], ..heard },
+        Heard { words: vec![], confidence: heard.confidence.map(|c| (c * 10_000.0).round() / 10_000.0), ..heard },
         Heard {
             engine: ENGINE,
             model: "scribe_v3",
             text: "السعر سبعة آلاف ريال.".into(),
             words: vec![],
-            confidence: None, // 0.42 is about the language
+            confidence: Some(0.6065), // the weakest word; 0.42 is about the language
             ms,
             billed_ms: 1_200,
             cost_micro_usd: 67, // 1.2 s at 0.20 USD an hour

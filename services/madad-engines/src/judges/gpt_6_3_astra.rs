@@ -12,7 +12,8 @@
 //! - `store: false` in every request: left out, it means true, and the answer is kept for at least 30 days. The logs
 //!   that look for abuse are kept for up to 30 days either way, unless OpenAI has approved the account for less.
 //! - The only model of this API that hears. `low` is the least reasoning it takes; without a level it is `medium`.
-//!   Reasoning is billed as output.
+//!   Reasoning is billed as output and counts toward `max_output_tokens`. For a start the guide would leave 25,000 for it;
+//!   a test bench has to show how often our limit cuts an answer off.
 //! - The hosts `us` and `eu` are for a project that was made for that region, and cost 10% more.
 //! - The pages do not show the answer's schema together with sound: not confirmed, and neither is how well it hears
 //!   Arabic and Urdu (no list of languages), how long an answer takes, or a shortest clip.
@@ -28,7 +29,7 @@ use crate::engine::Pending;
 use crate::error::EngineError;
 use crate::http::{Auth, Http};
 use crate::info::{Build, Info, Kind, Region, Setup};
-use crate::judge::{JudgeDriver, JudgeReply, Question, answer_schema};
+use crate::judge::{JudgeDriver, JudgeReply, MAX_OUTPUT_TOKENS, Question, answer_schema};
 use crate::price::{Price, Rate};
 use crate::privacy::{Deletes, Keeps, Privacy};
 use crate::quota::Quota;
@@ -54,6 +55,7 @@ pub static INFO: Info = Info {
     options: &[
         ("store", "false"),
         ("reasoning.effort", "low"),
+        ("max_output_tokens", "2048"),
         ("text.format", "json_schema"),
         ("input_audio", "data:audio/wav;base64"),
     ],
@@ -145,6 +147,7 @@ impl JudgeDriver for Gpt63Astra {
                     {"type": "input_text", "text": question.instruction},
                 ]}],
                 "reasoning": {"effort": "low"},
+                "max_output_tokens": MAX_OUTPUT_TOKENS,
                 "text": {"format": {"type": "json_schema", "name": "heard", "strict": true, "schema": answer_schema()}},
             });
             let response: Response = self.http.json(self.http.post_json("/v1/responses", &body)).await?;
