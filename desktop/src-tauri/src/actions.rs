@@ -5000,9 +5000,12 @@ mod upload_round_tests {
         ] {
             assert!(body(code, name).contains(call), "{name}: {call}");
         }
-        // The keep of a recording that could not finish asks before it lets go of the recording's sign-in.
+        // The keep of a recording that could not finish asks before it lets go of the recording's sign-in, after a no as well.
         let keep = body(code, "fn keep_unfinished(");
-        assert!(at(keep, "delete_sessions(") < at(keep, "state.recording_sign_ins.forget(client_ref);"), "{keep}");
+        let (after_a_no, kept) = keep.split_once("return false;").expect("after a no nothing is kept");
+        for (way, asks) in [(after_a_no, "drop_for_rule("), (kept, "delete_sessions(")] {
+            assert!(at(way, asks) < at(way, "state.recording_sign_ins.forget(client_ref);"), "{keep}");
+        }
         // The live queue by itself only where the owner was told already (Discard on a queued upload of the account here).
         assert_eq!(code.matches("queue_discard(").count(), 2, "its definition and discard_upload: {code}");
         assert!(body(code, "pub fn discard_upload(").contains("None => queue_discard(app, session_id)?,"));
