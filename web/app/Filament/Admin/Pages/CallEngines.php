@@ -104,7 +104,7 @@ class CallEngines extends Page
             if ($ids === []) {
                 continue;
             }
-            $sections[] = Section::make($name)->key("company_{$company}")->schema([
+            $sections[] = Section::make($name)->schema([
                 ...self::points(fn (Engines $engines): array => self::missingAt($company, $ids[0], $engines)),
                 ...($engines->asksOptOut($company) ? [$this->trainingOff($company)] : []),
                 ...array_map($this->rowOf(...), $ids),
