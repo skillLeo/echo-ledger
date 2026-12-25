@@ -54,7 +54,7 @@ it('shows what came through a project\'s request links on its Submissions tab', 
         ->toContain('Screenshot')->toContain('2.4 MB')->toContain('Being filed');
 });
 
-it('shows the Submissions tab on the new project page too, before Members and Settings', function () {
+it('shows the Submissions tab on the new project page too, after Files and before Members and Settings', function () {
     consoleSubmission($this, $this->project);
     foreach ([...InterfaceFlags::UI_V2, InterfaceFlags::PROJECTS_V2] as $flag) {
         app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
@@ -62,8 +62,29 @@ it('shows the Submissions tab on the new project page too, before Members and Se
 
     $html = $this->panelComponent(ViewClient::class, ['record' => $this->project->id])->set('tab', 'submissions')->html();
     preg_match_all('/wire:key="client-tab-([a-z]+)"/', $html, $tabs);
-    expect(array_slice($tabs[1], -3))->toBe(['submissions', 'members', 'settings'])
+    $files = array_search('files', $tabs[1], true);
+    expect($tabs[1][$files + 1] ?? null)->toBe('submissions')->and(array_slice($tabs[1], -2))->toBe(['members', 'settings'])
         ->and($html)->toContain('aria-labelledby="tab-submissions"');
+});
+
+it('puts the Submissions tab right after Files, as the apps, in both project layouts', function () {
+    $order = function (): array {
+        $html = $this->panelComponent(ViewClient::class, ['record' => $this->project->id])->html();
+        preg_match_all('/wire:key="client-tab-([a-z]+)"/', $html, $m);
+
+        return $m[1];
+    };
+    $classic = $order();
+    foreach ([...InterfaceFlags::UI_V2, InterfaceFlags::PROJECTS_V2] as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    $redesigned = $order();
+
+    foreach ([$classic, $redesigned] as $tabs) {
+        $files = array_search('files', $tabs, true);
+        expect($files)->not->toBeFalse()->and($tabs[$files + 1] ?? null)->toBe('submissions');
+    }
+    expect($redesigned)->toContain('settings');
 });
 
 it('shows a message only as the allow-list keeps it, even if what was stored had more', function () {

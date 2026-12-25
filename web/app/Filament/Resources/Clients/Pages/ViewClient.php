@@ -344,13 +344,28 @@ class ViewClient extends ViewRecord
     private function tabs(): array
     {
         $mine = $this->client()->user_id === auth()->id();
-        // Since 2.0.0-cc: what came through the project's request links, for its maker while request_messages is on.
+        // Since 2.0.0-cc: what came through the project's request links, for its maker while request_messages is on;
+        // right after Files in both layouts, as the apps (WorkspaceV2).
         $submissions = $mine && Submissions::shownTo() ? ['submissions' => 'Submissions'] : [];
         if (ConsoleV2::projectsV2()) {
-            return self::TABS_V2 + $submissions + ($mine ? ['members' => 'Members'] : []) + ['settings' => 'Settings'];
+            return self::afterFiles(self::TABS_V2, $submissions) + ($mine ? ['members' => 'Members'] : []) + ['settings' => 'Settings'];
         }
 
-        return self::TABS + $submissions + (ConsoleV2::library() && $mine ? ['members' => 'Members'] : []);
+        return self::afterFiles(self::TABS, $submissions) + (ConsoleV2::library() && $mine ? ['members' => 'Members'] : []);
+    }
+
+    /**
+     * [$tabs] with [$more] right after Files.
+     *
+     * @param  array<string, string>  $tabs
+     * @param  array<string, string>  $more
+     * @return array<string, string>
+     */
+    private static function afterFiles(array $tabs, array $more): array
+    {
+        $at = (int) array_search('files', array_keys($tabs), true) + 1;
+
+        return array_slice($tabs, 0, $at, true) + $more + array_slice($tabs, $at, null, true);
     }
 
     // ---- Overview ----------------------------------------------------------------------------------------------
