@@ -51,24 +51,25 @@ final class SttManager
 
     /**
      * The client's keyterms, then the global vocabulary (duplicates dropped). Each provider trims the list to what it
-     * accepts, so the client's terms are kept first. No number is among them (KeytermPolicy::forEngines()); how many terms
-     * had one is logged, never which.
+     * accepts, so the client's terms are kept first. While the server takes numbers out of them (KeytermPolicy::toSend()),
+     * how many terms had one is logged, never which.
      *
+     * @param  bool  $neverNumbers  a call of Madad: no number goes to its engine, whatever the server's switch says
      * @return list<string>
      */
-    public function keytermsFor(?Client $client): array
+    public function keytermsFor(?Client $client, bool $neverNumbers = false): array
     {
         $terms = KeytermPolicy::sanitize([
             ...($client?->keytermList() ?? []),
             ...($client !== null ? self::learnedTerms($client) : []),
             ...app(SettingsRepository::class)->globalKeyterms(),
         ]);
-        $numbered = count(array_filter($terms, KeytermPolicy::carriesNumber(...)));
-        if ($numbered > 0) {
-            Log::info('Numbers taken out of word hints', ['count' => $numbered]);
+        $sent = $neverNumbers ? KeytermPolicy::forEngines($terms) : KeytermPolicy::toSend($terms);
+        if ($sent !== $terms) {
+            Log::info('Numbers taken out of word hints', ['count' => count(array_filter($terms, KeytermPolicy::carriesNumber(...)))]);
         }
 
-        return KeytermPolicy::forEngines($terms);
+        return $sent;
     }
 
     /**

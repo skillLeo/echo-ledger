@@ -54,7 +54,7 @@ const SIDE = [
   ["proof-asks-headset", "open=call&cannot=ask", 1440, 900], ["proof-asks-headset-small", "open=call&cannot=ask", 1024, 700], ["proof-asks-headset-1024-at-200", "open=call&cannot=ask", 1024, 700, 2],
   ["proof-1024", "open=call", 1024, 700], ["proof-1024-at-200", "open=call", 1024, 700, 2], ["proof-side", "open=call", 418, 860], ["proof-web-side", "open=web", 418, 860],
 ].map(([name, query, ...rest]) => [name, `moment=live&story=${first}${query && `&${query}`}`, ...rest]);
-const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2], ["-least-at-200", 860, 620, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
+const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2], ["-low", 1280, 640], ["-least-at-200", 860, 620, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
   ["live", "moment=live", 1440, 900],
   ["before", "moment=before", 1440, 900],
   ["paused", "moment=paused", 1440, 900],
@@ -143,7 +143,7 @@ function measure() {
     if (b.left < -0.5 || b.right > innerWidth + 0.5 || b.top < -0.5 || b.bottom > innerHeight + 0.5) problems.push(`${bar.className} leaves the window`);
     // What a pop-up scrolls out of sight is not lost: only its width counts there.
     const scrolls = [bar, ...bar.querySelectorAll(".mdf-panel-body")].some((one) => one.scrollHeight > one.clientHeight + 1);
-    const buttons = [...bar.querySelectorAll("button, .mdf-state, .mda-row > span[aria-hidden], .mda-size > input")].filter((el) => seen(el) && el.closest(".mdf-top, .mdf-bottom, .mdf-strip-head, .mdf-popup, .mdf-small-bar") === bar);
+    const buttons = [...bar.querySelectorAll("button, .mdf-state, .mda-row > span[aria-hidden], .mda-slider > input")].filter((el) => seen(el) && el.closest(".mdf-top, .mdf-bottom, .mdf-strip-head, .mdf-popup, .mdf-small-bar") === bar);
     const boxes = buttons.map((el) => [el.textContent.trim() || el.getAttribute("aria-label"), el.getBoundingClientRect()]);
     for (const [name, r] of boxes) if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || (!scrolls && (r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5))) problems.push(`"${name}" leaves its bar`);
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
@@ -174,6 +174,11 @@ function measure() {
     const own = strip.getBoundingClientRect();
     if ([...strip.querySelectorAll("*")].some((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
     for (const el of strip.querySelectorAll("button")) if (seen(el)) { const r = el.getBoundingClientRect(); if (r.top < own.top - 0.5 || r.bottom > own.bottom + 0.5) problems.push(`"${el.textContent.trim().slice(0, 40)}" stands out of the strip`); }
+  }
+  // Nor is anything in the side view wider than its place: it scrolls only up and down.
+  for (const place of document.querySelectorAll(".mdf[data-side] .mds-place")) for (const part of place.children) {
+    const over = part.getBoundingClientRect().width - place.getBoundingClientRect().width;
+    if (over > 1) problems.push(`"${part.textContent.trim().slice(0, 40)}" is wider than the side view by ${Math.round(over)}`);
   }
   // The one line of a low window: nothing higher than it.
   for (const row of document.querySelectorAll(".mds-row")) {

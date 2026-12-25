@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { LibraryView } from "./LibraryView";
+import { LibraryView, VIEWS_POLL_MS } from "./LibraryView";
 import type { LibraryItem, Segment, TranscriptDetail } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeTranscript, anyTarget, sampleEntitlements } from "../../test/fixtures";
@@ -1713,6 +1713,23 @@ describe("LibraryView clear progress (Phase 1C)", () => {
     { channel: 1, speaker: "Me", start_ms: 0, end_ms: 1_000, text: "آپ کیسے ہیں" },
     { channel: 2, speaker: "Client", start_ms: 1_500, end_ms: 3_000, text: "میں ٹھیک ہوں" },
   ];
+  const pass = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    await flushAsync();
+  };
+  /** Opens the call on a clock that stands still, so its next read (VIEWS_POLL_MS) comes when a test says so and is never
+   *  waited out. Rendered by hand: Testing Library's find* and waitFor wait on a timer themselves. */
+  const openOnStoppedClock = async () => {
+    vi.useFakeTimers({ now: NOW });
+    mockBackend();
+    render(<LibraryView notify={vi.fn()} />);
+    await flushAsync();
+    fireEvent.click(itemButton("Zoom with Acme"));
+    await pass(10);
+    expect(within(detail()).getByText("آپ کیسے ہیں")).toBeInTheDocument();
+  };
 
   it("shows the steps with parts and time left in the row and on the page, and notifies when ready on request", async () => {
     respond("notify_when_ready", undefined);
@@ -1738,15 +1755,15 @@ describe("LibraryView clear progress (Phase 1C)", () => {
     const ready = { ...making, status: "ready", progress: {}, roman: ["aap kaise hain", "main theek hoon"], model: "m" };
     let reads = 0;
     respondWith("transcript_views", () => (++reads === 1 ? making : ready));
-    await renderLibrary();
-    await selectItem("Zoom with Acme", "آپ کیسے ہیں");
+    await openOnStoppedClock();
     expect(within(detail()).getByTestId("improving-bar")).toHaveTextContent("Converting to Roman Urdu… 60%");
     expect(within(detail()).getByRole("progressbar", { name: "Converting to Roman Urdu… 60%" })).toHaveAttribute("aria-valuenow", "60");
     expect(within(detail()).getByTestId("step-improve")).toHaveTextContent("Improving");
-    await waitFor(() => expect(within(detail()).getByText("aap kaise hain")).toBeInTheDocument(), { timeout: 8000 });
+    await pass(VIEWS_POLL_MS);
+    expect(within(detail()).getByText("aap kaise hain")).toBeInTheDocument();
     expect(within(detail()).queryByTestId("improving-bar")).not.toBeInTheDocument();
     expect(within(detail()).queryByTestId("recording-steps")).not.toBeInTheDocument();
-  }, 15_000);
+  });
 
   it("keeps the original when the person chose it while the views were made", async () => {
     TRANSCRIPTS["tr-a"] = makeTranscript({ id: "tr-a", language: "ur", segments: urdu(),
@@ -1754,13 +1771,12 @@ describe("LibraryView clear progress (Phase 1C)", () => {
     const making = { status: "making", available: ["roman"], roman: null, english: null, default: "roman", progress: { roman: { done: 1, total: 2 } }, model: null, made_at: null, error: null };
     let reads = 0;
     respondWith("transcript_views", () => (++reads === 1 ? making : { ...making, status: "ready", progress: {}, roman: ["aap kaise hain", "main theek hoon"] }));
-    await renderLibrary();
-    await selectItem("Zoom with Acme", "آپ کیسے ہیں");
+    await openOnStoppedClock();
     fireEvent.click(within(detail()).getByRole("button", { name: "Original" }));
-    await waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 8000 });
-    await flushAsync();
+    await pass(VIEWS_POLL_MS);
+    expect(reads).toBeGreaterThan(1);
     expect(within(detail()).getByText("آپ کیسے ہیں")).toBeInTheDocument();
-  }, 15_000);
+  });
 });
 
 describe("LibraryView Roman Urdu by default (U19)", () => {

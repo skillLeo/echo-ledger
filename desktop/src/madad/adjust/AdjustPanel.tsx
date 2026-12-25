@@ -69,7 +69,10 @@ export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTo
       {side && level && <Row name={w("L.level")}><Pick label={w("L.level")} value={level.now} options={levelsIn(lang)} onPick={level.set} /></Row>}
       <label className="mda-size">
         <span className="mda-size-words"><span>{w("L.size")}</span><bdi dir="ltr">{letters} px</bdi></span>
-        <input type="range" min={LETTERS.min} max={LETTERS.max} step={LETTERS.step} value={letters} aria-valuetext={`${letters} px`} onChange={(e) => onChange({ letters: Number(e.target.value) })} />
+        <span className="mda-slider">
+          <input type="range" min={LETTERS.min} max={LETTERS.max} step={LETTERS.step} value={letters} aria-valuetext={`${letters} px`} onChange={(e) => onChange({ letters: Number(e.target.value) })} />
+          <progress aria-hidden="true" value={letters - LETTERS.min} max={LETTERS.max - LETTERS.min} />
+        </span>
       </label>
       <div className="mda-switches" role="group" aria-label={w("L.showT")}>
         {SHOWN.map(([what, name]) => <Switch key={what} label={w(name)} on={choices[what]} onChange={(on) => onChange({ [what]: on })} />)}

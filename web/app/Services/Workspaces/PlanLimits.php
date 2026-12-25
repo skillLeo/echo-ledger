@@ -241,6 +241,12 @@ final class PlanLimits
      */
     public static function estimatedMinutes(CaptureSession $session, SttProviderKey $provider): int
     {
+        return (int) ceil(self::recordingMs($session) / 60000) * self::billedChannels($session, $provider);
+    }
+
+    /** The channels [$provider] charges for when it is sent [$session]: the same for the check before a run and for one that was stopped. */
+    public static function billedChannels(CaptureSession $session, SttProviderKey $provider): int
+    {
         $files = self::files($session);
         $file = fn (RecordingRole $role): ?Recording => $files->first(fn (Recording $r): bool => $r->role === $role);
         $channels = max(1, (int) ($file(RecordingRole::Primary)->channels ?? 1));
@@ -248,7 +254,7 @@ final class PlanLimits
             $channels = max(2, $channels);
         }
 
-        return (int) ceil(self::recordingMs($session) / 60000) * UsageLedger::estimatedChannels($provider, $channels);
+        return UsageLedger::estimatedChannels($provider, $channels);
     }
 
     /**

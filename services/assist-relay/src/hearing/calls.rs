@@ -20,6 +20,7 @@ use super::limits::{Bucket, Meter};
 use super::money::Money;
 use super::ring::{self, Cutter};
 use super::ticket::{CallClaims, CallVerifier, Right};
+use super::translate::{Translator, Used};
 use super::viewers::{Room, Viewing};
 use super::wire::Wire;
 use crate::auth::{AuthError, LEEWAY_SECS, MAX_TTL_SECS};
@@ -147,6 +148,8 @@ struct Known {
     money: Money,
     /// And how much of that each kind of question to a model has used.
     kinds: Kinds,
+    /// The same for the translations of its lines.
+    translated: Used,
     /// How often its web pages may connect.
     viewed: Bucket,
     running: Option<Running>,
@@ -311,6 +314,8 @@ pub struct Calls {
     pub(super) held: Arc<Meter>,
     pub(super) cuts: Arc<Semaphore>,
     pub(super) cutter: Cutter,
+    /// What the translations of all calls share.
+    pub(super) translator: Arc<Translator>,
     list: Mutex<List>,
     numbers: AtomicU64,
     /// What all calls may use to listen again.
@@ -341,7 +346,19 @@ impl Calls {
         ears: Arc<dyn Ears>,
         checks: Arc<Kit>,
     ) -> Arc<Self> {
-        Self::made_of(config, issuer, ears, ring::cut, checks)
+        let translator = Arc::new(Translator::new(config.clone()));
+        Self::made_of(config, issuer, ears, ring::cut, checks, translator)
+    }
+
+    /// The same with the models of the translations at another place.
+    pub fn with_translator(
+        config: Arc<Shared<RelayConfig>>,
+        issuer: impl Into<String>,
+        ears: Arc<dyn Ears>,
+        translator: Arc<Translator>,
+    ) -> Arc<Self> {
+        let checks = Arc::new(Kit::new(config.clone()));
+        Self::made_of(config, issuer, ears, ring::cut, checks, translator)
     }
 
     pub(super) fn with_cutter(
@@ -351,7 +368,8 @@ impl Calls {
         cutter: Cutter,
     ) -> Arc<Self> {
         let checks = Arc::new(Kit::new(config.clone()));
-        Self::made_of(config, issuer, ears, cutter, checks)
+        let translator = Arc::new(Translator::new(config.clone()));
+        Self::made_of(config, issuer, ears, cutter, checks, translator)
     }
 
     fn made_of(
@@ -360,6 +378,7 @@ impl Calls {
         ears: Arc<dyn Ears>,
         cutter: Cutter,
         checks: Arc<Kit>,
+        translator: Arc<Translator>,
     ) -> Arc<Self> {
         let limits = config.get().calls.clone();
         let purse = Purse::new(&config.get().again);
@@ -376,6 +395,7 @@ impl Calls {
             held: Meter::for_all(limits.all_calls_bytes),
             cuts: Arc::new(Semaphore::new(limits.cuts_at_once)),
             cutter,
+            translator,
             list: Mutex::default(),
             numbers: AtomicU64::new(1),
             purse,
@@ -484,6 +504,7 @@ impl Calls {
             tries: self.purse.for_call(&claims.sub, &self.config().again),
             money: Money::of(claims.cents.unwrap_or(0)),
             kinds: Kinds::default(),
+            translated: Used::default(),
             viewed: Bucket::new(1, VIEWS_AT_ONCE, now),
             running: None,
         };
@@ -807,6 +828,7 @@ impl Calls {
         });
         let (clips_ms, tries) = (call.clips_ms.clone(), call.tries.clone());
         let (money, kinds) = (call.money.clone(), call.kinds.clone());
+        let translated = call.translated.clone();
         drop(list);
         let place = Place {
             calls: self.clone(),
@@ -816,6 +838,7 @@ impl Calls {
             tries,
             money,
             kinds,
+            translated,
         };
         tokio::spawn(Call::new(place, claims, orders).run());
     }
@@ -840,6 +863,7 @@ pub(super) struct Place {
     /// And what everything but its captions may cost.
     pub money: Money,
     pub kinds: Kinds,
+    pub translated: Used,
     number: u64,
 }
 

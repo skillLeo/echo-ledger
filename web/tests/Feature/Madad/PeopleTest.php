@@ -306,6 +306,8 @@ it('asks whose the calls in no file could be, and never guesses between two', fu
     'nobody is known' => [[[null], ['Somebody', '+44 20 7946 0000']], null],
     'a number, written another way' => [[['Somebody'], [null, '050 123 4567']], ['ahmed', 'number', [1]]],
     'a number before a name, and only the calls of that number' => [[['Falcon Trading'], ['X', '0501234567'], [null, '+966501234567']], ['ahmed', 'number', [1, 2]]],
+    'the same end of a number in another country is somebody else' => [[[null, '+971 50 123 4567']], null],
+    'the same last eight digits are somebody else' => [[[null, '+44 7801 234567'], [null, '0780 123 4567']], null],
     'a number with eight digits, with its country and without' => [[[null, '9912 3456']], ['ahmed', 'number', [0]]],
     'a name from another keyboard' => [[['علي']], ['ali', 'name', [0]]],
     'the name of a contact' => [[['ahmed  KHAN']], ['ahmed', 'name', [0]]],

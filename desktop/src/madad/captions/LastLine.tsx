@@ -7,6 +7,7 @@ import { AskAgain } from "../again";
 import { CaptionLine, type PaintedLine } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { useLineIds } from "../store/hooks";
+import { faces } from "../styles";
 import { word } from "../words";
 import { usePainted, type BoxView } from "./Column";
 import { fitted, shorter, WHOLE, type Fit } from "./fitLine";
@@ -61,7 +62,7 @@ export function LastLine({ view, sizes, onOpen }: LastLineProps) {
       },
     }),
   );
-  useLayoutEffect(() => stay.attach(box.current!, page.current!), [stay]);
+  useLayoutEffect(() => stay.attach(box.current!, page.current!, faces), [stay]);
   useLayoutEffect(() => {
     takeHeight(box.current!);
     now.current = shown ? [shown] : [];

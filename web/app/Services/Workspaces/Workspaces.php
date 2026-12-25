@@ -274,7 +274,10 @@ final class Workspaces
             // is refused when it is exchanged: `403 not_allowed`, docs/API.md.)
             DevicePairingCode::query()->withoutGlobalScopes()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->delete();
             // What was sent to them from here, and what they shared by link here.
-            SentItem::query()->where('workspace_id', $workspace->id)->where('to_user_id', $user->getKey())->delete();
+            // One by one: each tells the list of deletions. In an older copy the person may have to stay, when all who could
+            // take the workspace over came later; what was taken from them here does not come back.
+            SentItem::query()->where('workspace_id', $workspace->id)->where('to_user_id', $user->getKey())->lockForUpdate()->get()
+                ->each(static fn (SentItem $item) => $item->delete());
             $this->revokeLinks($workspace, $user);
             $this->revokeInvites($workspace, $user);
             if ((int) $user->current_workspace_id === $workspace->id) {
@@ -288,10 +291,12 @@ final class Workspaces
     private function revokeLinks(Workspace $workspace, User $user): void
     {
         $own = fn (string $table) => DB::table($table)->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->select('id');
+        // One by one, as in removeMember().
         ShareLink::query()->whereNull('revoked_at')
             ->where(fn ($q) => $q->whereIn('capture_session_id', $own('capture_sessions'))->orWhereIn('client_id', $own('clients')))
-            ->update(['revoked_at' => now()]);
-        RequestLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('revoked_at')->update(['revoked_at' => now()]);
+            ->with(['captureSession', 'client'])->lockForUpdate()->get()->each(static fn (ShareLink $link) => $link->update(['revoked_at' => now()]));
+        RequestLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('revoked_at')
+            ->lockForUpdate()->get()->each(static fn (RequestLink $link) => $link->update(['revoked_at' => now()]));
         // One by one: each tells the list of deletions. In an older copy the person may have to stay, when all who could take
         // the workspace over came later; their links do not open again.
         ClientAgreementLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('withdrawn_at')->lockForUpdate()->get()

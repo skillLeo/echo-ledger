@@ -138,6 +138,20 @@ may, and then it stays so until the call ends, whatever comes after it:
 {"in": "sentences", "data": {"state": "off", "why": "used_up"}}
 ```
 
+Whether a model looks at the lines now. Without one the second ear goes on and only the plainest prices are compared, so `checks` stays
+`on` and `looks` in `call.state` says it:
+
+```json
+{"in": "looks", "data": {"state": "off"}}
+```
+
+What the checks have of the person's file: `none`, `reading` or `ready`. `pack` in `call.state` never says more than this, because a
+window says "Nothing to fix" only beside `ready`. With `file_id` it counts for that file alone:
+
+```json
+{"in": "pack", "data": {"state": "reading", "file_id": "p_james"}}
+```
+
 ## What the relay gets
 
 Every message of the stream, and these jobs. Ear 2 for a finished line; lines of our own user only when a fact, a name or an unsure word
@@ -188,6 +202,8 @@ After a break the keeper gives the jobs for every line that is still open again.
 - The words of the screen are the ones that were heard, as the shared rules write them (`madad_core::settle`): a name as our user's list has
   it, a coin in its usual form ("750 riyals" for "750 reals"), and a "not" that stuck to the next word on its own (مو كراتشي for موكراتشي).
   Outside of a fact only five Urdu words of numbers are written in another way than they were heard: پرسنٹ, منتھس, ایئرز, ہنڈریڈ, تھاؤزنڈ.
+- The words of ear 2 come on the screen only when both ears have the same facts, one for one, and nothing is in doubt. Else the words of ear 1
+  stay, also where the shared rules alone would take the other ones: no fact may lose its place.
 - Every line that began ends, 2 s after a break or a pause at the latest. It settles alone after 1.5 s. `held` and `checking` end after 6.0 s.
 - "15% or 50%?" in the words and in the translation, and the red card for it (check 7). What was said has room for 1,600 units in a line,
   the rest up to 2,000 is for its questions. One that has no room even so is a question all the same, beside the words as they were.

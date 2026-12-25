@@ -268,6 +268,17 @@ class PillWindowTest : AppTest() {
         assertEquals("its right side stays", right, pillRoot.left() + pillRoot.width)
     }
 
+    /** The window's own width, not the toolbar's alone (TouchTargetsTest): Android offers it 320 dp first. */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp")
+    fun `the open controls have all their width on a narrow phone, inside the screen`() {
+        pill(paused(PillState.Mode.MENU))
+        waitFor("the open controls drawn") { pillRoot.height > 0 }
+        val seven = 7 * dp(48) + 2 * dp(6)
+        assertEquals("seven buttons of 48 dp and the edge", seven.toFloat(), pillRoot.width.toFloat(), 2f)
+        assertTrue("nothing of it is off the screen", pillRoot.left() >= 0 && pillRoot.left() + pillRoot.width <= screenWidth)
+    }
+
     @Test
     fun `a tap on the pill opens it and does not move it`() {
         pill()

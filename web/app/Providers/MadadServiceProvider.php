@@ -65,6 +65,7 @@ final class MadadServiceProvider extends ServiceProvider
         // Calls are read for facts once their words are there, or are other ones; each looks first whether Madad is open.
         Transcript::saved(ReadForFacts::wordsSaved(...));
         CaptureSession::updated(ReadForFacts::callChanged(...));
+        CaptureSession::forceDeleted(ReadForFacts::callErased(...));
         // With the routes cached (php artisan route:cache) they are read from there, as the door was when it was made.
         if (config('madad.open') === true && ! $this->app->routesAreCached()) {
             self::load(base_path('routes/madad'));

@@ -170,6 +170,14 @@ it('asks first which number is right, and one tap answers it without a change to
     expect($list())->toContain('Which one is right?')->not->toContain('Undo')->and(besideOpen($this->call))->toHaveCount(1);
 })->with([['screen', 'The captions were right'], ['transcript', 'The transcript was right'], ['neither', 'Neither was right']]);
 
+it('puts a value on the page\'s side, whatever its own direction, and keeps an Urdu heading off the line under it', function (): void {
+    $this->actingAs($this->person, 'web');
+
+    expect(besideChecked($this->call)->html())->toContain('.el-beside .el-b-choice b { font-size: 1.25rem; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; text-align: left; }')
+        ->toContain('[dir="rtl"] .el-beside .el-b-choice b { text-align: right; }')
+        ->toContain('.el-beside .el-b-check h2:lang(ur) { margin-bottom: var(--space-3); }');
+});
+
 it('leaves an answer where its question stood, so the next question does not move under the pointer', function (): void {
     $this->actingAs($this->person, 'web');
     $heard = fn (int $n, string $text): array => ['channel' => 2, 'speaker' => 'Client', 'start_ms' => 5000 * $n, 'end_ms' => 5000 * $n + 3000, 'text' => $text, 'words' => []];
@@ -220,6 +228,35 @@ it('takes no answer from somebody who may only view, for a place that is gone, o
     $page = Livewire::test(OnTheScreen::class, ['recording' => $this->call->id])->assertOk()->call('answer', $point['id'], 'screen');
     $page->assertSet('answered', [])->assertNotified();
     expect(besideOpen($this->call))->toHaveCount(1);
+});
+
+it('keeps an answer on the page while it stands, also when somebody who may only view meanwhile takes it back', function (): void {
+    $this->actingAs($this->person, 'web');
+    $page = besideChecked($this->call);
+    [$point] = besideOpen($this->call);
+    $page->call('answer', $point['id'], 'screen');
+    $workspace = $this->person->currentWorkspace()->firstOrFail();
+    app(Workspaces::class)->addMember($workspace, Fx::user(), WorkspaceRole::Owner);
+    app(Workspaces::class)->setRole($workspace, $this->person, WorkspaceRole::Viewer);
+    app()->forgetScopedInstances();
+
+    $page->call('takeBack', $point['id'])->assertNotified();
+    expect(array_keys($page->get('answered')))->toBe([$point['id']])->and(besideOpen($this->call))->toBe([]);
+});
+
+it('lets an answer go when its place is gone, compared again meanwhile', function (): void {
+    $this->actingAs($this->person, 'web');
+    $page = besideChecked($this->call);
+    [$point] = besideOpen($this->call);
+    $page->call('answer', $point['id'], 'screen');
+    $best = $this->call->finalTranscript()->firstOrFail();
+    // Transcribed anew, and now it says what the captions said.
+    $best->forceFill(['completed_at' => now()->subDay(),
+        'segments' => array_map(static fn (array $one): array => ['text' => str_replace('50,000', '15,000', $one['text'])] + $one, $best->segments)])->save();
+    expect(besideOpen($this->call))->toBe([]);
+    app()->forgetScopedInstances();
+
+    $page->call('takeBack', $point['id'])->assertNotified('This list was made anew meanwhile. Please look again.')->assertSet('answered', []);
 });
 
 it('keeps an answer out of the hands of a teammate, also with the page still open', function (): void {
@@ -309,6 +346,13 @@ it('is never kept by the browser, and no word of the call goes into its title, i
         ->and(html_entity_decode(trim($title[1])))->toContain('Captions and transcript')->not->toContain('Budget call')
         ->and($state[1])->not->toBeEmpty()->and(implode('', $state[1]))->not->toContain('15,000')->not->toContain('likes')
         ->and(implode('', $logged))->not->toContain('15,000')->not->toContain('MARKERSAME');
+
+    // Nor after an answer, which the page's state holds.
+    $page = besideChecked($this->call);
+    $page->call('answer', besideOpen($this->call)[0]['id'], 'screen');
+    expect($page->get('answered'))->toHaveCount(1)
+        ->and((string) json_encode($page->snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE))->not->toContain('15,000')->not->toContain('50,000')->not->toContain('riyals')
+        ->and(implode('', $logged))->not->toContain('15,000')->not->toContain('50,000');
 });
 
 it('stands in the menu of its recording exactly when it opens', function (): void {
