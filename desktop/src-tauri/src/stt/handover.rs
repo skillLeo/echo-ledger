@@ -386,6 +386,8 @@ pub struct Run {
     pub sockets: Vec<Socket>,
     /// The engine its token named (`soniox` for the busy fallback).
     pub provider: String,
+    /// Its streams translate what they hear.
+    pub translates: AtomicBool,
     starts: SetStarts,
     all_started: watch::Sender<bool>,
     ended: watch::Sender<usize>,
@@ -409,7 +411,7 @@ impl Run {
 
     fn make(serial: u64, chain: Arc<Chain>, sockets: Vec<Socket>, provider: String, asked_at: Instant) -> Arc<Self> {
         let starts = SetStarts::new(sockets.len());
-        Arc::new(Self { serial, chain, sockets, provider, starts, all_started: watch::channel(false).0, ended: watch::channel(0).0, asked_at, began_at: Mutex::new(None) })
+        Arc::new(Self { serial, chain, sockets, provider, translates: AtomicBool::new(false), starts, all_started: watch::channel(false).0, ended: watch::channel(0).0, asked_at, began_at: Mutex::new(None) })
     }
 
     /// One of its sockets started (each says so once): what that is for the stream.
@@ -499,6 +501,10 @@ pub trait Opener: Send + Sync + 'static {
     fn unlist(&self, run: &Run);
     /// `next` is the stream's run now (its engine is the one shown from here).
     fn took_over(&self, _next: &Run) {}
+    /// Resolves once `run` must hand over long before its grant ends; at once again as long as it must. Never by default.
+    fn until_early(&self, _run: &Arc<Run>) -> BoxFuture<'static, ()> {
+        Box::pin(std::future::pending())
+    }
 }
 
 /// `run`'s hand-over to the next run before its grant ends (the module's description), once; then the next run's, in
@@ -513,18 +519,34 @@ pub async fn hand_over(opener: Arc<dyn Opener>, run: Arc<Run>, timing: HandoverT
     if !run.until_started().await {
         return Outcome::NotDue;
     }
-    let Some(due) = handover(&run.limits(), &timing) else { return Outcome::NotDue };
-    // Until it is time to ask, unless the run ends first.
-    tokio::select! {
-        () = tokio::time::sleep_until(tokio::time::Instant::from_std(due.ask_at)) => {}
-        () = run.until_one_ended() => return Outcome::NotDue,
-    }
-    let next = match opener.open_next(&run).await {
-        Ok(next) => next,
-        Err(e) => {
-            // Counts and the kind of trouble only: the run ends at its limit and the stream reconnects, as before.
-            eprintln!("[echoledger] live stream: no hand-over ({e}); the run ends at its grant's limit");
-            return Outcome::FellBack;
+    let Some(mut due) = handover(&run.limits(), &timing) else { return Outcome::NotDue };
+    let next = loop {
+        // Until it is time to ask, unless the run ends first.
+        let early = tokio::select! {
+            () = tokio::time::sleep_until(tokio::time::Instant::from_std(due.ask_at)) => false,
+            () = opener.until_early(&run) => true,
+            () = run.until_one_ended() => return Outcome::NotDue,
+        };
+        match opener.open_next(&run).await {
+            Ok(next) => {
+                if early {
+                    due = due.brought_forward(Instant::now(), &timing);
+                }
+                break next;
+            }
+            Err(e) if early => {
+                // It still must: asked again in a while, and at the latest when its grant ends.
+                eprintln!("[echoledger] live stream: no early hand-over ({e}); asked again");
+                tokio::select! {
+                    () = tokio::time::sleep(timing.lead) => {}
+                    () = run.until_one_ended() => return Outcome::NotDue,
+                }
+            }
+            Err(e) => {
+                // Counts and the kind of trouble only: the run ends at its limit and the stream reconnects, as before.
+                eprintln!("[echoledger] live stream: no hand-over ({e}); the run ends at its grant's limit");
+                return Outcome::FellBack;
+            }
         }
     };
     if next.channels() != run.channels() || !opener.list(&run, &next) {

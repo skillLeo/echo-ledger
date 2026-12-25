@@ -1,6 +1,7 @@
 //! What the second hearing of a call needs of this app (`madad::call::Here`).
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use futures_util::future::BoxFuture;
@@ -71,7 +72,16 @@ fn languages(reads: &str, speaks: Option<&str>, is_picked: bool) -> Option<Langu
 /// `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket with which this call goes to the relay.
 pub async fn ticket(api: &ApiClient, session: &str, pins: Vec<String>) -> Result<RelayGrant, NoTicket> {
     let answer = api.account_request("POST", &format!("madad/calls/{session}/ticket"), &serde_json::json!({})).await;
+    if answer.as_ref().is_ok_and(is_turned_off) {
+        ears().turned_off(Instant::now());
+    }
     read(answer, pins)
+}
+
+/// Whether Madad in calls is switched off for everybody (pure). A part that is off for this person or not in the plan ends
+/// no stream that runs.
+fn is_turned_off(reply: &AccountReply) -> bool {
+    (reply.status, reply.code.as_deref(), reply.feature.as_deref()) == (403, Some("turned_off"), Some("madad"))
 }
 
 /// What the server's answer means (pure). A no of the server is one for this call: the person, the plan, the money, or a
@@ -98,6 +108,16 @@ fn read(answer: AppResult<AccountReply>, pins: Vec<String>) -> Result<RelayGrant
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_switch_for_everybody_ends_the_translated_streams() {
+        let no = |status, code: &str, feature: &str| AccountReply::from_answer(status, serde_json::json!({"message": "Off.", "code": code, "feature": feature}), None);
+        assert!(is_turned_off(&no(403, "turned_off", "madad")));
+        for (status, code, feature) in [(403, "turned_off", "call_checks"), (403, "feature_not_in_plan", "madad"), (503, "turned_off", "madad"), (404, "not_found", "")] {
+            assert!(!is_turned_off(&no(status, code, feature)), "{status} {code} {feature}");
+        }
+        assert!(!is_turned_off(&AccountReply::from_answer(200, serde_json::json!({"code": "turned_off", "feature": "madad"}), None)));
+    }
 
     #[test]
     fn each_side_is_translated_into_what_the_record_shows_it_in() {

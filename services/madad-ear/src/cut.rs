@@ -318,5 +318,5 @@ fn units(text: &str) -> usize {
 }
 
 fn ends_with_a_comma(word: &str) -> bool {
-    shared::strip(word).ends_with(|c: char| matches!(c, ',' | ';' | ':' | '\u{60c}' | '\u{61b}'))
+    shared::strip(word).ends_with([',', ';', ':', '\u{60c}', '\u{61b}'])
 }

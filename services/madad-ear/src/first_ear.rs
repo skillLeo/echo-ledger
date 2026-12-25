@@ -251,7 +251,7 @@ impl FirstEar {
         }
         let Some(caption) = Caption::of(&event, base_ms, now.rec_ms.saturating_sub(base_ms)) else { return };
         let part = stream.ear.part(&caption, now.rec_ms);
-        let said = Said::of(&caption).with(part.as_ref());
+        let Some(said) = Said::of(&caption).map(|said| said.with(part.as_ref())) else { return };
         let seam = self.seams[channel.index()].as_mut().and_then(|seam| Some((seam.side(run)?, seam)));
         let (before, treat) = match seam {
             Some((side, seam)) => seam.said(side, &said, now.steady_ms),

@@ -684,7 +684,8 @@ impl LineWords {
     }
 }
 
-const SONIOX_REFUSED: &str = "soniox refused the stream (";
+/// How a stream that Soniox refused ends; its code comes next.
+pub const SONIOX_REFUSED: &str = "soniox refused the stream (";
 
 /// A Soniox error reply as the stream's end (pure): its code first; its words are for the logs only.
 pub fn soniox_error(code: i64, message: &str) -> String {
