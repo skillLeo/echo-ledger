@@ -26,7 +26,8 @@ KeptCall ─► Keeper ─► KeeperLibrary ──► java.rs ─► call.rs ─
 ```
 
 It needs `rustup` and the Android SDK, and fetches the pinned Rust and the pinned NDK itself. Nothing in `out/` is ever committed. The
-same source gives the same bytes in every folder on one kind of machine; GitHub builds it twice and compares.
+same source gives the same bytes in the same folder on one kind of machine; GitHub builds it twice and compares. In another folder
+the bytes differ: cargo makes the place of a crate that lies outside of this one a part of its names.
 
 A new crate in here also goes into the paths of `android-release.yml`, `android-tests.yml` and `madad-phone.yml`.
 

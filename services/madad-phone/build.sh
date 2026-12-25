@@ -14,7 +14,7 @@ MIN_SDK=29
 OUT=$PWD/out
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/target}
 
-# The same source gives the same bytes on every computer: no path of who built it, no random mark of the linker.
+# No path of who built it and no random mark of the linker in it: two builds in one folder are equal, byte for byte.
 FLAGS="--remap-path-prefix=$(cd .. && pwd)=services --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"
 
 # This crate and every crate it is made of, as their Cargo.toml say.
