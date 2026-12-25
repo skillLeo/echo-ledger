@@ -209,6 +209,8 @@
     <string name="v2_rec_call_notes">کال نوٹس</string>
     <string name="v2_rec_write_notes">کال نوٹس لکھیں</string>
     <string name="v2_rec_write_notes_roman">رومن اردو میں</string>
+    <string name="v2_rec_notes_again_roman">رومن اردو میں دوبارہ لکھیں</string>
+    <string name="v2_rec_notes_again_english">انگریزی میں دوبارہ لکھیں</string>
     <string name="v2_rec_notes_need_project">کال نوٹس پروجیکٹ کی ریکارڈنگز کے لیے لکھے جاتے ہیں۔ پہلے اسے کسی پروجیکٹ میں منتقل کریں۔</string>
     <string name="v2_rec_notes_need_transcript">ٹرانسکرپٹ تیار ہونے کے بعد کال نوٹس لکھے جاتے ہیں۔</string>
     <string name="v2_rec_notes_locked">کال نوٹس اوپر والے پلان میں ہیں۔</string>
