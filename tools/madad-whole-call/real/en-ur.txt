@@ -4,8 +4,8 @@ project: Paper Boat website
 me: ur ur matcha urdu-matcha-tts
 them: en en supertonic M3 David
 names: person Bilal; بلال | person David; ڈیوڈ | company Paper Boat; پیپر بوٹ
-them | 1500 | Good morning Bilal, can you hear me well? |
-me | 900 | جی ڈیوڈ، آپ کی آواز بالکل صاف آ رہی ہے۔ |
+them | 1500 | Good morning Bilal, can you hear me well? | name bilal = Bilal
+me | 900 | جی ڈیوڈ، آپ کی آواز بالکل صاف آ رہی ہے۔ | name david = ڈیوڈ
 them | 800 | Great. I looked at the first pages last night, and my sister likes the colours a lot. |
 me | 1000 | شکریہ، آپ کی بہن کی رائے ہمارے لیے بہت اہم ہے۔ |
 them | 900 | One thing first. The logo is too small on my phone, I can hardly read our name. |
@@ -36,7 +36,9 @@ them | 900 | Yes, I will send you the list tomorrow at half past nine. | time 9:
 me | 800 | بہت اچھا، اور دکان کے کھلنے کا وقت بھی لکھ دیجیے گا۔ |
 them | 1000 | We are open from seven in the morning until six in the evening, but we are not open on Sundays. | time 7:00 = seven in the morning; time 18:00 = six in the evening; not
 me | 1200 | ٹھیک ہے، میں یہ سب صفحے کے نیچے لکھ دوں گا۔ |
+them | 900 | Please write the bill to Paper Boat. | name paperboat = Paper Boat
+me | 800 | جی، بل پیپر بوٹ کے نام پر ہوگا۔ | name paperboat = پیپر بوٹ
 them | 800 | So, four thousand five hundred for the website, three hundred and fifty for the photos, and twenty percent today. | number 4500; number 350; percent 20
 me | 900 | جی بالکل، آج ہی آپ کو بل مل جائے گا۔ |
-them | 700 | Perfect. Thank you, Bilal. Have a nice day. |
-me | 600 | آپ کا بھی شکریہ ڈیوڈ، اللہ حافظ۔ |
+them | 700 | Perfect. Thank you, Bilal. Have a nice day. | name bilal = Bilal
+me | 600 | آپ کا بھی شکریہ ڈیوڈ، اللہ حافظ۔ | name david = ڈیوڈ

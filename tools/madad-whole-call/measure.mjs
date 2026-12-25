@@ -14,6 +14,11 @@ const TOGETHER = 0.3;
 const RED = ['checking', 'ask', 'unsure'];
 /** What a user takes for right and is not, and what is gone without a word (tools/madad-bench/counting.py). */
 const [UNWARNED, GONE] = [['wrong', 'never said'], ['lost', 'part lost']];
+const SAID = ['right', 'marked', ...GONE, 'wrong'];
+
+/** The key facts as our user would name them. Every other kind of the bench is a number: 4,500, 20%, two weeks. */
+const KINDS = { 'prices and numbers': [], 'dates and times': ['date', 'time', 'day', 'weekday', 'month'], names: ['name'], 'a "not"': ['not'] };
+const NAMED = Object.values(KINDS).flat();
 
 /** The Python of the bench: counting needs nothing but its own library. */
 const PYTHON = process.env.MADAD_PYTHON ?? 'python3';
@@ -60,6 +65,9 @@ export function spread(values) {
   return { n: sorted.length, middle: at(0.5), most: at(0.95) };
 }
 
+/** What was said. A practice has lines that the first ear is made to hear wrong: there the call itself says which value is true. */
+const truthOf = ({ text, again, red }) => (red?.value !== undefined && again ? again : text);
+
 /** One group as a row of the bench (without facts when the script has none: then the reader of the bench finds them): what was said, what stands there, and where it is red. */
 function rowOf({ lines, rows }, call) {
   const [marked, texts] = [[], []];
@@ -69,7 +77,7 @@ function rowOf({ lines, rows }, call) {
     texts.push(line.shown.text);
     at += line.shown.text.length + 1;
   }
-  return { lang: call.sides[lines[0].side].speaks, truth: lines.map(({ text }) => text).join(' '), facts: lines.every(({ facts }) => facts) ? lines.flatMap(({ facts }) => facts) : null, heard: texts.join(' '), marked };
+  return { lang: call.sides[lines[0].side].speaks, truth: lines.map(truthOf).join(' '), facts: lines.every(({ facts }) => facts) ? lines.flatMap(({ facts }) => facts) : null, heard: texts.join(' '), marked };
 }
 
 /** The bench's count of these rows; an empty list tells whether the bench can be asked at all. */
@@ -133,12 +141,18 @@ export async function measure({ call, bytes, count: counted_by = count }) {
     first: spread(first), settled: spread([...settled, ...changed]), as_heard: spread(settled), changed: spread(changed), translated: spread(translated), untranslated,
     lost: groups.filter((group) => !group.rows.length).map(({ lines: [line] }) => line.n),
     doubled: groups.filter((group) => twice(group)).map(({ lines: [line] }) => line.n), strange: strange.length,
-    words, facts: { said: which(['right', 'marked', ...GONE, 'wrong']).length, right: which(['right']).length, marked: which(['marked']).length, wrong: which(UNWARNED), gone: which(GONE) },
+    words, kinds: Object.fromEntries(Object.entries(KINDS).map(([name, kinds]) => {
+      const mine = facts.filter(({ kind }) => (kinds.length ? kinds.includes(kind) : !NAMED.includes(kind)));
+      const n = (verdicts) => mine.filter(({ verdict }) => verdicts.includes(verdict)).length;
+      return [name, { said: n(SAID), right: n(['right']), marked: n(['marked']), wrong: n(UNWARNED), gone: n(GONE) }];
+    })),
+    facts: { said: which(SAID).length, right: which(['right']).length, marked: which(['marked']).length, wrong: which(UNWARNED), gone: which(GONE) },
     red: { ...spread(lasted), longest: lasted.length ? Math.max(...lasted) : undefined, still },
   };
 }
 
 const seconds = (ms) => (Number.isFinite(ms) ? (ms / 1000).toFixed(2) : '-');
+const whole = (ms) => (Number.isFinite(ms) ? Math.round(ms).toLocaleString('en') : '-');
 const cents = (usd) => (usd * 100).toFixed(2);
 const places = (rows) => rows.map(({ kind, line }) => `${kind} in line ${line}`).join(', ');
 const percent = ({ all, wrong }) => (all ? `${((100 * (all - wrong)) / all).toFixed(1)}% of ${all}` : '-');
@@ -153,28 +167,29 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
   const said_no = asked.filter(({ status }) => status !== 101 && !(status >= 200 && status < 300));
   add('the companies answered', Object.entries(Object.groupBy(said_no, ({ route, status }) => `${route}: ${status}`)).map(([what, all]) => `${all.length} times ${what}`), `${asked.length} requests`);
 
-  const { first, settled, as_heard, changed, translated, untranslated, lost, doubled, strange, words, facts, red } = numbers;
+  const { first, settled, as_heard, changed, translated, untranslated, lost, doubled, strange, words, kinds, facts, red } = numbers;
   const ear2 = spread(asked.filter(({ company, status }) => company === 'assemblyai' && status === 200).map(({ ms }) => ms));
   const row = (what, value, more = '', goal = '', reached = undefined, gate = '') => ({ what, value, more, goal, reached, gate });
   const gate = (name, { n, most }) => (n ? `${GATE_A[name] / 1000} s: ${most <= GATE_A[name] ? 'reached' : 'NOT YET'}` : '-');
   const table_rows = [
-    row('first grey word, s', seconds(first.middle), seconds(first.most), `${GOAL.first / 1000} s`, first.most <= GOAL.first, gate('first', first)),
-    row('settled line, s', seconds(settled.middle), seconds(settled.most)),
-    row('  one that stayed as it was', seconds(as_heard.middle), seconds(as_heard.most), '', undefined, gate('settled', as_heard)),
-    row('  one that the second ear changed', seconds(changed.middle), `${seconds(changed.most)}, ${changed.n} of ${settled.n}`, '', undefined, gate('changed', changed)),
-    row('settled translation, s', seconds(translated.middle), seconds(translated.most), `${GOAL.translated / 1000} s`, translated.most <= GOAL.translated && !untranslated),
+    row('first grey word, ms', whole(first.middle), whole(first.most), whole(GOAL.first), first.most <= GOAL.first, gate('first', first)),
+    row('settled line, ms', whole(settled.middle), whole(settled.most)),
+    row('  one that stayed as it was', whole(as_heard.middle), whole(as_heard.most), '', undefined, gate('settled', as_heard)),
+    row('  one that the second ear changed', whole(changed.middle), `${whole(changed.most)}, ${changed.n} of ${settled.n}`, '', undefined, gate('changed', changed)),
+    row('settled translation, ms', whole(translated.middle), whole(translated.most), whole(GOAL.translated), translated.most <= GOAL.translated && !untranslated),
     row('their lines without a translation', untranslated),
     row('lines lost', lost.length, lost.join(', '), '0', !lost.length),
     row('lines doubled', doubled.length, doubled.join(', '), '0', !doubled.length),
     row('captions of nothing that was said', strange),
     row(`words right, ${call.sides.me.speaks} (our user)`, percent(words.me)),
     row(`words right, ${call.sides.them.speaks} (them)`, percent(words.them)),
-    row('numbers right', `${facts.right} of ${facts.said}`, `${facts.marked} with a red line`),
-    row('wrong numbers without a red line', facts.wrong.length, places(facts.wrong), '0', !facts.wrong.length),
-    row('numbers gone without a red line', facts.gone.length, places(facts.gone)),
-    row('a red line stays, s', seconds(red.middle), red.n ? `${seconds(red.longest)} the longest of ${red.n}` : ''),
+    row('key facts right', `${facts.right} of ${facts.said}`, `${facts.marked} with a red line`),
+    ...Object.entries(kinds).map(([name, one]) => row(`  ${name}`, `${one.right} of ${one.said}`, `${one.marked} with a red line, ${one.wrong} wrong without, ${one.gone} gone without`)),
+    row('wrong facts without a red line', facts.wrong.length, places(facts.wrong), '0', !facts.wrong.length),
+    row('facts gone without a red line', facts.gone.length, places(facts.gone)),
+    row('a red line stays, s', seconds(red.middle), red.n ? `${seconds(red.most)}, ${seconds(red.longest)} the longest of ${red.n}` : ''),
     row('red lines still there at the end', red.still),
-    row('second ear answers, s', seconds(ear2.middle), `${seconds(ear2.most)}, ${ear2.n} clips`),
+    row('second ear answers, ms', whole(ear2.middle), `${whole(ear2.most)}, ${ear2.n} clips`),
     row('cost, US cents', cents(usd.live_captions + usd.call_checks), `${cents(usd.live_captions)} live, ${cents(usd.call_checks)} second ear`),
   ];
   return { checks, rows: table_rows, numbers: { ...numbers, ear2, usd } };
