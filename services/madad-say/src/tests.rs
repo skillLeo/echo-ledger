@@ -784,11 +784,23 @@ fn nothing_prints_what_it_holds() {
     }
 }
 
+/// A value from a page or a deal that is written in free words may be said. The words of a rule may not, also when it holds them.
+#[test]
+fn a_value_in_free_words_is_no_name_beside_a_rule() {
+    let value = from(json!({"kind": "text", "names": {"en": "paint comes from Dammam"}}));
+    let allowed = Allowed::new(&world().today).value_for(Part::Page, &value, &[]);
+    let say = Sentence::new(Lang::En, "The paint comes from Dammam.");
+    let rule = |text: &str| -> Rule { from(json!({"op": "at_least", "value": {"kind": "amount", "value": 7777, "unit": "SAR"}, "text": text})) };
+    let refused = |text: &str| run(&say, &allowed, &[rule(text)], None).map(|(_, why)| why);
+    assert_eq!(refused("never say that the paint comes from Dammam"), Some(Reason::Private));
+    assert_eq!(refused("never without a contract"), None);
+}
+
 /// A table with a wrong name would be empty, and an empty table finds nothing.
 #[test]
 fn every_table_of_words_is_there_and_used() {
     let d: J = serde_json::from_str(include_str!("../data/words.json")).unwrap();
-    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "one_unit", "counted", "counted_fine", "generic", "in_order", "things", "for_fine", "small", "urdu", "arabic", "known"];
+    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "one_unit", "counted", "counted_fine", "generic", "in_order", "called", "acts", "things", "for_fine", "small", "urdu", "arabic", "known"];
     let mut wrong: Vec<String> = TABLES.iter().filter(|t| ["en", "ar", "ur"].iter().any(|l| !d[**t][*l].is_array())).map(|t| format!("{t} is not in words.json in three languages")).collect();
     let used = |k: &&String| TABLES.contains(&k.as_str()) || sets.contains(&k.as_str()) || ["version", "about"].contains(&k.as_str());
     wrong.extend(d.as_object().unwrap().keys().filter(|k| !used(k)).map(|k| format!("nobody reads {k}")));

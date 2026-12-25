@@ -29,8 +29,8 @@ enum By {
     Table,
     /// The table of this crate, unchanged.
     Here,
-    /// The same, for the points of the deal one after the other.
-    ReadBack,
+    /// The same, for the points of the deal one after the other. `free`: a value in it is said in words that nobody here chose.
+    ReadBack { free: bool },
 }
 
 impl Sentence {
@@ -49,7 +49,7 @@ impl Sentence {
 
     pub fn with_meaning(mut self, lang: Lang, text: impl Into<String>) -> Sentence {
         self.meaning = Some((lang, text.into()));
-        if matches!(self.by, By::Here | By::ReadBack) {
+        if matches!(self.by, By::Here | By::ReadBack { .. }) {
             self.by = By::Anybody;
         }
         self
@@ -68,16 +68,16 @@ impl Sentence {
     }
 
     /// The points of the deal, as this crate wrote them.
-    pub(crate) fn read_back(lang: Lang, text: String, meaning: Option<(Lang, String)>) -> Sentence {
-        Sentence { lang, text, meaning, by: By::ReadBack }
+    pub(crate) fn read_back(lang: Lang, text: String, meaning: Option<(Lang, String)>, free: bool) -> Sentence {
+        Sentence { lang, text, meaning, by: By::ReadBack { free } }
     }
 
     pub(crate) fn is_from_table(&self) -> bool {
-        self.by != By::Anybody
+        !matches!(self.by, By::Anybody | By::ReadBack { free: true })
     }
 
     pub(crate) fn is_read_back(&self) -> bool {
-        self.by == By::ReadBack
+        matches!(self.by, By::ReadBack { .. })
     }
 }
 

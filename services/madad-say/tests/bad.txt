@@ -625,3 +625,8 @@ ar|نسيت، آسف.
 ur|میں بھول گیا، معذرت۔
 @ promise_mine date
 ar|أرسلته أمس.
+@ price place
+en|That is why it is 4,000 riyals.
+en|That is why it is 4,000 riyals for the website.
+en|This is why the price is good: it is 4,000 riyals.
+en|I know why it is 4,000 riyals.

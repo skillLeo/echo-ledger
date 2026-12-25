@@ -156,10 +156,11 @@
     "ur": ["طے ہوا|ہوئے|ہوئی|ہو|تھا|تھی|تھے|شدہ|پایا|پائی|پائے|کیا|کیے|کی|کئے", "معاہدہ|معاہدے", "اتفاق", "متفق", "فیصلہ ہوا|کیا", "تاریخ _ تھی|تھا"]
   },
   "you_said": {
-    "en": ["you _ said|say|saying|mentioned|mention|wrote|asked|asking|want|wanted|mean|meant|named|offered|offering|proposed|suggested|told|gave", "i|we heard|hear|understood|understand", "from you", "why it|is it|is"],
+    "en": ["you _ said|say|saying|mentioned|mention|wrote|asked|asking|want|wanted|mean|meant|named|offered|offering|proposed|suggested|told|gave", "i|we heard|hear|understood|understand", "from you"],
     "ar": ["قلت|قلتم|قلتوا", "تقول|تقولون", "تقصد|تقصدون|قصدك|قصدكم", "ذكرت|ذكرتم", "طلبت|تطلب|طلبك|طلبكم", "تبي|تبون|تبغى|تبغون|تريد|تريدون", "اقترحت|تقترح", "كتبت", "سمعت|سمعنا", "عرضت|تعرض", "فهمت|فهمنا"],
     "ur": ["آپ نے __ کہا|بتایا|بولا|مانگا|مانگے|مانگی|لکھا|پوچھا", "آپ _ کہہ|چاہتے|چاہتی|چاہ", "آپ کا مطلب", "سنا"]
   },
+  "asks_why": {"en": ["why it|is it|is"], "ar": [], "ur": []},
   "keep": {
     "en": ["keep|stay|stick|leave|remain"],
     "ar": ["نبقى|نبقيها|نبقيه|نظل|نستمر|نثبت|نخليها|نخليه"],
@@ -435,6 +436,8 @@
   },
   "generic": "price prices cost date time day part work point number amount call deal order offer contract agreement project plan quotation quote proposal item service meeting question السعر سعر موعد تاريخ يوم وقت جزء عمل نقطة رقم مبلغ عرض قیمت تاریخ وقت دن حصہ کام بات رقم آفر period month مدة فترة شهر مدت مہینہ total",
   "in_order": "third fourth fifth sixth ثالث ثالثة رابع رابعة خامس خامسة سادس سادسة تیسرا تیسری تیسرے چوتھا چوتھی چوتھے پانچواں پانچویں چھٹا چھٹی",
+  "called": "guarantee guarantees discount discounts refund refunds rebate rebates bonus gift free reduction cancellation cancellations withdrawal removal ضمان خصم تخفيض هدية مجاني مجانية استرداد إلغاء باقي متبقي ضمانت گارنٹی رعایت ڈسکاؤنٹ چھوٹ مفت فری بونس تحفہ منسوخی بقایا",
+  "acts": "i we you they he she us me to will shall can may give gives get gets have has make makes let نحن أنا أنت نعطي أعطي ہم آپ",
   "urdu": "ہے ہیں کے کی کا کو میں سے نے آپ ہم کیا یہ وہ اور تھا تھی تھے یا پر کر ہی بھی کہ ہوں یعنی شکریہ",
   "arabic": "على في من هل إلى عن أي هذا هذه لك لنا مع أو أم كان يعني شكرا قلت اتفقنا ممكن الآن اليوم عندنا عندك فقط خلني خلنا بعد قبل ليش ليه لماذا كيف متى أين وين شو ايش وش كم ما لا لم لن ليس غير نحن أنا أنت أنتم هو هي حتى لكن بس كل لازم نقدر أقدر سمعت لو عليك سمحت",
   "known": [

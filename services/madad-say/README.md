@@ -50,6 +50,11 @@ riyals. The mobile app is not included. Is that right?" It comes already checked
 - `Private`: it would tell a rule of the person. Only our own user may see this reason: whoever else learns it knows that there
   is a rule.
 
+A value in free words ("Colour: Dark blue") is no name and has none of its rights. It stands under every guard, so "Paid" and "Free of
+charge" are `Unclear`. It is `Private` when a rule holds all its words in any of the three languages, and beside every rule that no
+code can compare, unless that rule is about another point. The name of a point may hold a word such as "Discount" or "Guarantee"
+(`called` in `data/words.json`), but not "paid", "owed" or "any price", and it may not be a sentence.
+
 ## Modules
 
 | Module | What it does |
