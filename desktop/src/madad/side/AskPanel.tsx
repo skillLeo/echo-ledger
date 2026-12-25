@@ -1,10 +1,10 @@
 // The tab Ask: what our user asked in this call, and each answer with its source. What to say stands apart from what is only for our
 // user, so nobody reads a hint aloud.
 import { useEffect, useRef } from "react";
-import { langProps } from "../bidi";
 import { Proofs } from "../cards/Proofs";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
+import { menuProps } from "../frame/menuText";
 import type { Proof, Say } from "../store/events";
 import { ASK_LETTERS, ProofButton, sayFor } from "../strip";
 import { word, type WindowLang } from "../words";
@@ -32,14 +32,14 @@ export function AskPanel({ lang, digits, assistant, questions, text, onText, onA
   const place = word("L.askPh", lang, { assistant });
   const send = () => { if (text.trim() && onAsk?.(text.trim())) onText(""); };
   return (
-    <div className="mdx mdx-ask" {...langProps(lang)}>
+    <div className="mdx mdx-ask" {...menuProps(lang)}>
       <div ref={list} className="mdx-list" role="group" aria-label={word("side.questions", lang)} tabIndex={0}>
-        {questions.length === 0 ? <p className="mdx-quiet"><Said text={word("window.emptyAsk", lang)} lang={lang} /></p> : (
+        {questions.length === 0 ? <p className="mdx-quiet"><Said own text={word("window.emptyAsk", lang)} lang={lang} /></p> : (
           <ol>
             {questions.map((one) => (
               <li key={one.id} className="mdx-question">
-                {one.text !== undefined && <p className="mdx-asked"><span className="mdf-only-heard">{word("side.youAsked", lang)}: </span><Said text={one.text} lang="" /></p>}
-                {one.state === "looking" && <p className="mdx-quiet mdx-looking" role="status"><FrameIcon name="again" /><Said text={word("side.looking", lang)} lang={lang} /></p>}
+                {one.text !== undefined && <p className="mdx-asked"><span className="mdf-only-heard">{word("side.youAsked", lang)}: </span><Said own text={one.text} lang="" /></p>}
+                {one.state === "looking" && <p className="mdx-quiet mdx-looking" role="status"><FrameIcon name="again" /><Said own text={word("side.looking", lang)} lang={lang} /></p>}
                 {one.state === "unsure" && <Hint text={word("side.unsure", lang)} said={lang} lang={lang} />}
                 {one.state === "answered" && <Answer say={one.say} lang={lang} digits={digits} onHear={onHear} onOpen={onOpen} />}
               </li>
@@ -48,7 +48,7 @@ export function AskPanel({ lang, digits, assistant, questions, text, onText, onA
         )}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>
-        {!onAsk && <p className="mdx-quiet"><Said text={word("after.notYet", lang)} lang={lang} /></p>}
+        {!onAsk && <p className="mdx-quiet"><Said own text={word("after.notYet", lang)} lang={lang} /></p>}
         <input type="text" enterKeyHint="send" aria-label={place} placeholder={place} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} disabled={!onAsk} onChange={(e) => onText(e.target.value)} />
       </form>
     </div>
@@ -56,7 +56,7 @@ export function AskPanel({ lang, digits, assistant, questions, text, onText, onA
 }
 
 const Hint = ({ text, said, lang }: { text: string; said: string; lang: WindowLang }) => (
-  <div className="mdx-hint"><span className="mdx-quiet"><FrameIcon name="eye" />{word("side.onlyYou", lang)}</span><Said as="p" text={text} lang={said} /></div>
+  <div className="mdx-hint"><span className="mdx-quiet"><FrameIcon name="eye" />{word("side.onlyYou", lang)}</span><Said own as="p" text={text} lang={said} /></div>
 );
 
 function Answer({ say: given, lang, digits, onHear, onOpen }: { say: Say | undefined; lang: WindowLang; digits?: Digits } & Pick<AskPanelProps, "onHear" | "onOpen">) {
@@ -72,7 +72,7 @@ function Answer({ say: given, lang, digits, onHear, onOpen }: { say: Say | undef
           {say.meaning && <Said as="p" className="mdx-quiet" text={say.meaning.text} lang={say.meaning.lang} digits={digits} />}
         </div>
       )}
-      {say.sources && <div className="mdc mdx-sources" {...langProps(lang)}><Proofs proofs={say.sources} lang={lang} digits={digits} action={(n) => <ProofButton proof={say.sources![n]} lang={lang} onHear={onHear} onOpen={onOpen} />} /></div>}
+      {say.sources && <div className="mdc mdx-sources" {...menuProps(lang)}><Proofs proofs={say.sources} lang={lang} digits={digits} action={(n) => <ProofButton proof={say.sources![n]} lang={lang} onHear={onHear} onOpen={onOpen} />} /></div>}
     </>
   );
 }

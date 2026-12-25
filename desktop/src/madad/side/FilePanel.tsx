@@ -1,8 +1,8 @@
 // The tab File: what is read for this call and in which order, and what is known about the person or project, each value with where it
 // is from.
-import { langProps } from "../bidi";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
+import { menuProps } from "../frame/menuText";
 import type { PrivacyKind } from "../frame/privacy";
 import { Act } from "../pages/Act";
 import type { AgreedItem, CallState, Names } from "../store/events";
@@ -41,12 +41,12 @@ export interface FilePanelProps {
 const READS: readonly { key: WordKey; count?: keyof FileCounts }[] = [{ key: "reads.0" }, { key: "reads.1", count: "calls" }, { key: "reads.2", count: "documents" }, { key: "reads.3", count: "rules" }];
 
 export function FilePanel({ lang, digits = "latin", assistant, name, live, pack, counts = {}, items = [], open = [], privacy, onOpenFile }: FilePanelProps) {
-  const say = (text: string, className?: string) => <Said className={className} text={text} lang={lang} digits={digits} />;
+  const say = (text: string, className?: string) => <Said own className={className} text={text} lang={lang} digits={digits} />;
   // What both said yes to stands here also while one side wants something else: that is in the strip and in Agreed.
   const known: (Tile & { id: string; about: string })[] = items.filter(({ deal, offer }) => deal ?? offer).map((item) => ({ id: item.id, about: item.topic.names[lang], ...tileOf(item.deal ? { deal: item.deal } : item, lang, name) }));
   const all = [...known, ...open.map(({ id, about, value }): (typeof known)[number] => ({ id, about: about[lang], value: value[lang], state: word("W.open", lang), icon: "clock", tone: "care" }))];
   return (
-    <div className="mdx" {...langProps(lang)}>
+    <div className="mdx" {...menuProps(lang)}>
       <section>
         <h2>{say(word("L.reads", lang, { assistant }))}</h2>
         <ol className="mdx-reads">
@@ -71,7 +71,7 @@ export function FilePanel({ lang, digits = "latin", assistant, name, live, pack,
         <ul className="mdx-facts">
           {all.map(({ id, about, value, state, icon, tone }) => (
             <li key={id} data-tone={tone}>
-              <span className="mdx-fact-head"><Said className="mdx-quiet" text={about} lang={lang} /><span className="mdx-state"><FrameIcon name={icon} />{say(state)}</span></span>
+              <span className="mdx-fact-head"><Said own className="mdx-quiet" text={about} lang={lang} /><span className="mdx-state"><FrameIcon name={icon} />{say(state)}</span></span>
               {say(value ?? "…", "mdx-value")}
             </li>
           ))}

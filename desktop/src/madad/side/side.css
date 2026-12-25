@@ -8,7 +8,7 @@
 .mdx :is(h2, p, ol, ul, dl, dd, blockquote) { margin: 0; padding: 0; font: inherit; list-style: none; }
 .mdx .mdf-icon, .mdx-unsure > .mdc-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mdx-quiet, .mdx p.mdx-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: 1.55; }
-.mdx-quiet[data-face="ur"], .mdx-quiet > [data-face="ur"], .mdx :is(.mdx-line, .mdx-asked, .mdx-hint, .mdx-say) > [data-face="ur"] { line-height: 1.95; }
+.mdx :is(.mdx-line, .mdx-say) > [data-face="ur"] { line-height: 1.95; }
 /* What is said stands on the page's side, whatever way it runs. */
 .mdx[dir="rtl"] :is(.mdx-line > p, .mdx-sentence, .mdx-say > p, .mdx-hint > p, .mdx-value, .mdx-site *, dd > span) { text-align: right; }
 .mdx[dir="ltr"] :is(.mdx-line > p, .mdx-sentence, .mdx-say > p, .mdx-hint > p, .mdx-value, .mdx-site *) { text-align: left; }
@@ -19,7 +19,6 @@
 .mdx-head { display: flex; align-items: flex-start; gap: var(--el-space-8); }
 .mdx-head > span:first-child { flex: 1; min-inline-size: 0; }
 .mdx-head h2 { font-size: var(--el-desktop-text-panel-title-size); line-height: 1.5; }
-.mdx-head h2 > [data-face="ur"] { line-height: 1.95; }
 .mdx .mdx-head .mdf-icon { inline-size: var(--el-icon-md); block-size: var(--el-icon-md); }
 
 .mdx-play { display: flex; align-items: center; gap: var(--el-space-12); padding: var(--el-space-12); border: var(--mdx-line); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
@@ -68,7 +67,6 @@
 .mdx-facts > [data-tone="good"] .mdx-state { color: var(--el-role-success-default); }
 .mdx-facts > [data-tone="care"] .mdx-state { color: var(--el-role-warning-default); }
 .mdx-value { display: block; font-size: var(--el-desktop-text-row-title-size); font-weight: 600; font-variant-numeric: tabular-nums; }
-.mdx-value[data-face="ur"] { line-height: 1.95; }
 .mdx-wide .mdf-holder { display: block; }
 .mdx-wide .mdp-act { inline-size: 100%; }
 
