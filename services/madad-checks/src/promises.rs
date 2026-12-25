@@ -166,6 +166,12 @@ impl Promise {
         known.lines[at.saturating_sub(LINES_BACK)..=at].iter().any(|seen| self.named_in(known, seen).is_some())
     }
 
+    /// "Did you get the photos?" from the one who promised them: he means that he sent them, so a day after that is for something else.
+    fn sounded_kept(&self, known: &Known, at: usize) -> bool {
+        let is_so = |seen: &Seen| seen.line.side == self.by && self.named_in(known, seen).is_some() && kept(seen) != Kept::No;
+        known.lines[at.saturating_sub(LINES_BACK)..at].iter().any(is_so)
+    }
+
     /// People speak of their website for many reasons, but of their "logo payment" only when they mean the promise.
     fn is_all_there_is_to_its_topic(&self, known: &Known) -> bool {
         let topic = self.topic.as_deref().and_then(|id| known.topic(id));
@@ -186,7 +192,7 @@ impl Promise {
     fn new_day(&self, case: &Case, answer: &Answer, places: &Places) -> Option<(Date, usize)> {
         let seen = case.seen;
         let is_promised = matches!(answer.act, Act::Promise | Act::Accept) && answer.when == Use::Now;
-        if seen.line.side != self.by || !is_promised || seen.holds(List::Maybe) || !self.came_up(case.known, case.at) {
+        if seen.line.side != self.by || !is_promised || seen.holds(List::Maybe) || !self.came_up(case.known, case.at) || self.sounded_kept(case.known, case.at) {
             return None;
         }
         let its: Vec<_> = answer.facts.iter().filter(|pointed| pointed.topic == self.topic).collect();
