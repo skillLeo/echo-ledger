@@ -32,7 +32,7 @@
                 <p class="muted">{{ __(':view view, written by AI from the transcript. The transcript itself is unchanged.', ['view' => $viewLabel]) }}</p>
             @endif
             @foreach ($lines as $line)
-                <p class="line" dir="{{ ($rtlLines ?? false) && \App\Services\TranscriptExporter::isArabicViewLine($line['text']) ? 'rtl' : 'auto' }}"><span class="at">{{ \App\Services\TranscriptExporter::clock($line['start_ms']) }}</span><span class="who spk-{{ $line['channel'] === 2 ? 2 : 1 }}">{{ $line['speaker'] }}</span><span>{!! \App\Services\Views\CheckMarks::html($line, $spokenCode ?? null) !!}</span></p>
+                <p class="line" dir="{{ ($rtlLines ?? false) && \App\Services\TranscriptExporter::isArabicViewLine($line['text']) ? 'rtl' : 'auto' }}"><span class="at">{{ \App\Services\TranscriptExporter::clock($line['start_ms']) }}</span> <span class="who spk-{{ $line['channel'] === 2 ? 2 : 1 }}">{{ $line['speaker'] }}</span> <span>{!! \App\Services\Views\CheckMarks::html($line, $spokenCode ?? null) !!}</span></p>
             @endforeach
         @endif
     </div>

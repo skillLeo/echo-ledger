@@ -318,6 +318,24 @@ class UsageAndCaptionsTest : AppTest() {
         assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.UNAVAILABLE, null), fetch(v11 = false))
     }
 
+    /** As the desktop's `open_failure`: silence and a failing server are asked again, a limit after its own time, a no never. */
+    @Test
+    fun `only what may be different later is asked again`() {
+        fun api(status: Int, code: String? = null, after: Long? = null) = com.echoledger.mobile.net.ApiException(status, "no", code, after)
+        assertEquals(0L, CaptionTokens.againMs(java.net.UnknownHostException("no network")))
+        assertEquals(0L, CaptionTokens.againMs(java.net.SocketTimeoutException()))
+        assertEquals(0L, CaptionTokens.againMs(api(408)))
+        assertEquals(0L, CaptionTokens.againMs(api(502, "provider_error")))
+        assertEquals(7_000L, CaptionTokens.againMs(api(429, after = 7)))
+        assertEquals("a limit without a time", 15_000L, CaptionTokens.againMs(api(429)))
+        assertEquals("a minute at most", 60_000L, CaptionTokens.againMs(api(429, after = 3_600)))
+        for (final in listOf(api(403, "budget_exceeded"), api(422), api(503, "provider_not_configured"), NotPairedException())) {
+            assertNull("$final", CaptionTokens.againMs(final))
+        }
+        server.on("POST", "/api/stt/token", FakeServer.json(502, """{"message":"Bad gateway","code":"provider_error"}"""))
+        assertEquals("the answer carries it", 0L, (fetch(v11 = false) as CaptionTokens.Outcome.Refused).againMs)
+    }
+
     /** A Call Assistant start waits for the recording's session: it hears why there is none, and nothing when there is. */
     @Test
     fun `what went wrong is told only while the recording has no session on the server`() {

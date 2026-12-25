@@ -11,11 +11,11 @@ import { newWords } from "./newWords";
 export const PAINTS = 12;
 /** So many go one directly behind the other, so a new word is there with the next frame. What is left of the second is shared
  *  out evenly, and nothing stands still for long. */
-const AT_ONCE = 5;
+const AT_ONCE = 6;
 /** When the next paint may be, after these of the last second. */
 function nextPaint(paints: readonly number[]): number {
+  if (paints.length < AT_ONCE) return -Infinity;
   const left = PAINTS - paints.length;
-  if (left >= PAINTS - AT_ONCE) return -Infinity;
   const last = paints[paints.length - 1];
   return last + (paints[0] + 1000 - last) / (left + 1);
 }

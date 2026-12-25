@@ -134,6 +134,8 @@ describe('the rules', function () {
         expect(CallRules::normalizeNumber('+44 (0)20 7946 0958'))->toBe('+442079460958')
             ->and(CallRules::normalizeNumber('+92 (0)300 1234567'))->toBe('+923001234567')
             ->and(CallRules::normalizeNumber('0044 (0)20 7946 0958'))->toBe('+442079460958')
+            ->and(CallRules::normalizeNumber('0011 966 50 123 4567'))->toBe('+966501234567')
+            ->and(CallRules::sameNumber((string) CallRules::normalizeNumber('011 966 50 123 4567'), '+966501234567'))->toBeTrue()
             ->and(CallRules::normalizeNumber('(0300) 123-4567'))->toBe('03001234567');
         $rule = callRule($this, ['kind' => 'contact', 'number' => '+92 (0)300 1234567', 'action' => 'dont_record']);
         expect($rule['number'])->toBe('+923001234567')
