@@ -63,6 +63,9 @@
         .list { list-style: none; margin: 0; padding: 0; }
         .list li { display: grid; gap: 2px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
         .list li:first-child { border-top: 0; }
+        /* A name keeps its own direction (dir=auto) and starts where the page does: "Retainer check-in" stands on the right in Urdu. */
+        h1[dir="auto"], .list a[dir="auto"] { display: block; text-align: left; }
+        [dir="rtl"] h1[dir="auto"], [dir="rtl"] .list a[dir="auto"] { text-align: right; }
         .list .muted { font-size: 13px; }
         .open-app { margin: 14px 0 0; text-align: center; font-size: 14px; }
         .brand { display: flex; align-items: center; gap: 7px; margin: 0 0 16px; font-weight: 600; font-size: 18px; letter-spacing: -0.4px; }

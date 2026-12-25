@@ -279,6 +279,14 @@ describe('a share link\'s pages', function () {
             ->and(publicLangEnglish($empty))->toBe([]);
     });
 
+    it('start a name where the page starts, whatever letters it is in', function () {
+        $page = (string) publicLangOpen($this, publicLangShare($this, $this->project), 'ur')->assertOk()->getContent();
+        expect($page)->toContain('<h1 dir="auto">')
+            ->toMatch('#<a href="[^"]+" dir="auto">#')
+            ->toContain('[dir="rtl"] h1[dir="auto"], [dir="rtl"] .list a[dir="auto"] { text-align: right; }')
+            ->toContain('h1[dir="auto"], .list a[dir="auto"] { display: block; text-align: left; }');
+    });
+
     it('ask for a password in Urdu, and say in Urdu that one is wrong', function () {
         $recording = publicLangShare($this, $this->call, ['audience' => 'password', 'password' => 'kholo-123']);
         $project = publicLangShare($this, $this->project, ['audience' => 'password', 'password' => 'kholo-123']);
