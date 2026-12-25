@@ -141,6 +141,16 @@ final class TranscriptStore
         }
 
         $this->applyVocabulary($transcript->refresh());
+        // A short recording's checks and views may ask an engine at once: never while the caller holds the transcript's row
+        // (a second run that stopped, TranscribeFinalJob), and never before the words are saved.
+        DB::afterCommit(fn () => $this->follow($transcript));
+
+        return $transcript->refresh();
+    }
+
+    /** What follows a finished transcript: its new version chosen, Improve, the score, the checks, views, title and notes. */
+    private function follow(Transcript $transcript): void
+    {
         // "Re-transcribe as …": the new version becomes the transcript as soon as it is ready (the old one is kept).
         // Since 2.1 (RTX-01) the transcript it replaced is kept as an earlier version for 30 days; a run stopped while it
         // was finishing is gone, and the recording keeps the transcript it had.
@@ -171,8 +181,6 @@ final class TranscriptStore
         app(AutoTitles::class)->afterTranscript($transcript);
         // A client's recording gets its call notes and memory lines (v1.4), on the queue.
         app(ClientWorkspace::class)->afterTranscript($transcript);
-
-        return $transcript->refresh();
     }
 
     /**

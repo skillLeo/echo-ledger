@@ -7,6 +7,7 @@ use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\EngineFallbackJob;
+use App\Jobs\ShortNoteCheckJob;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\Plan;
 use App\Models\Transcript;
@@ -26,6 +27,9 @@ use App\Stt\Data\Word;
 use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\Fixtures;
@@ -299,4 +303,23 @@ it('takes no minutes for a first run that was stopped while its engine finished'
 
     expect((int) UsageLedgerEntry::query()->sole()->billed_ms)->toBe(0);
     Queue::assertNotPushed(TranscribeFinalJob::class);
+});
+
+it('asks no engine about the transcript given back while its row is held', function () {
+    secondRunPlan($this, 'business', []);
+    $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => null, 'duration_ms' => 20_000, 'final_provider' => 'groq'], ['channels' => 2, 'duration_ms' => 20_000]);
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Pending, 'attempts' => 1, 'meta' => []]);
+    app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
+    Http::fake(fn () => Http::response(['detail' => ['message' => 'Unsupported audio']], 400));
+    $open = [];
+    Event::listen(JobProcessing::class, function (JobProcessing $event) use (&$open): void {
+        $open[$event->job->resolveName()] = DB::transactionLevel();
+    });
+    $before = DB::transactionLevel();
+    Queue::fakeExcept([ShortNoteCheckJob::class]);
+
+    secondRunJob($transcript->refresh());
+
+    expect($transcript->status)->toBe(TranscriptStatus::Completed)->and($transcript->provider)->toBe('groq')
+        ->and($open)->toBe([ShortNoteCheckJob::class => $before]);
 });
