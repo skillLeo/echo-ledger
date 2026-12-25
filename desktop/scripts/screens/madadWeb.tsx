@@ -13,7 +13,7 @@ import type { Say } from "../../src/madad/store/events";
 import { fastCall, snapshotParts } from "../../src/madad/store/testCall";
 import { createLineStore } from "../../src/madad/store/lineStore";
 import type { WindowLang } from "../../src/madad/words";
-import { CallPage } from "../../src/madad/web/CallPage";
+import { startCallPage } from "../../src/madad/web/start";
 import { follow } from "../../src/madad/web/follow";
 import { pretendCall, type CallListener, type CallSource } from "../../src/madad/web/source";
 import "./madadWeb.css";
@@ -37,7 +37,7 @@ const NAME = { en: "James", ar: "جيمس", ur: "جیمز" }[lang];
 const button = (text: string) => <button type="button" className="mdt-button">{text}</button>;
 const actions = params.has("buttons") ? { end: button("Not important"), proof: () => button("Hear it"), choices: <span className="mdt-choices">{button("15%")}{button("50%")}</span> } : undefined;
 
-const root = ReactDOM.createRoot(document.getElementById("root")!);
+const here = document.getElementById("root")!;
 const hands: Window & { madadHand?: (what: "lost" | "found" | "over" | "refused") => void; madadState?: () => unknown } = window;
 
 /** Two hours of call, about 1,500 lines, in one answer. */
@@ -75,10 +75,10 @@ if (board !== "cards") {
     };
   } else {
     // Not in StrictMode: it would open the stream twice, and the check counts them.
-    root.render(<CallPage source={source} lang={lang} assistant="Madad" file={params.get("file") === "none" ? null : { name: `${NAME} · Harbor Foods` }} links={{ home: "/", file: "/people/1", recording: (id) => `/recordings/${encodeURIComponent(id)}` }} />);
+    startCallPage(here, { source, lang, assistant: "Madad", file: params.get("file") === "none" ? null : { name: `${NAME} · Harbor Foods` }, links: { home: "/", file: "/people/1", recording: (id) => `/recordings/${encodeURIComponent(id)}` } });
   }
 } else {
-  root.render(
+  ReactDOM.createRoot(here).render(
     <React.StrictMode>
       <main className="mdw mdt" data-place={place} data-lang={lang}>
         {all.map(([name, card], i) => (

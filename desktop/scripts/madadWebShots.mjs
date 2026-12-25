@@ -118,7 +118,7 @@ async function shoot(browser, engine, theme, lang, [name, query, width, height])
 /** Every picture of one engine, a few pages at a time. */
 async function run(engine) {
   const browser = await (engine === "webkit" ? webkit : chromium).launch();
-  const waiting = arg("themes", "dark,light").flatMap((theme) => arg("langs", "en,ar,ur").flatMap((lang) => SHOTS.filter(([name]) => wanted(name)).map((shot) => [theme, lang, shot])));
+  const waiting = arg("themes", "dark,light").flatMap((theme) => arg("langs", "en,ar,ur").flatMap((lang) => SHOTS.filter(([name, query]) => wanted(name) && (calls || !query.includes("board=page"))).map((shot) => [theme, lang, shot])));
   const worker = async () => { for (let next = waiting.shift(); next; next = waiting.shift()) await shoot(browser, engine, ...next); };
   try {
     await Promise.all(Array.from({ length: Number(arg("jobs", "4")[0]) }, worker));

@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CallEvent, CallState, CheckCard } from "../store/events";
+import { fastCall } from "../store/testCall";
+import { word, type WindowLang } from "../words";
+import { CallPage, TITLE, type CallPageProps } from "./CallPage";
+import type { CallListener, CallSource } from "./source";
+import { startCallPage } from "./start";
+
+const CALL = fastCall({ minutes: 1, facts: true });
+const [first] = CALL;
+if (first.type !== "call.state") throw new Error("a call says first how it stands");
+const NAME = "Marker Name";
+const stateOf = (change: Partial<CallState>): CallState => ({ ...first.data, ...change, sides: { ...first.data.sides, them: { ...first.data.sides.them, name: NAME } } });
+const says = (seq: number, change: Partial<CallState>): CallEvent => ({ ...first, seq, data: stateOf(change) });
+
+let opened: { from: number | undefined; open: boolean }[];
+let line: CallListener;
+const source: CallSource = {
+  open(from, listener) {
+    const stream = { from, open: true };
+    opened.push(stream);
+    line = listener;
+    return () => void (stream.open = false);
+  },
+};
+
+function show(more: Partial<CallPageProps> = {}) {
+  return render(<CallPage source={source} lang="en" assistant="Madad" file={{ name: "Marker File" }} links={{ home: "/home", file: "/people/7", recording: (id) => `/recordings/${encodeURIComponent(id)}` }} {...more} />);
+}
+/** Gives messages and lets the page paint. */
+const give = (...messages: CallEvent[]) => act(() => {
+  messages.forEach((message) => line.message(message));
+  vi.advanceTimersByTime(300);
+});
+const tell = (what: "lost" | "found" | "over" | "refused") => act(() => {
+  line[what]();
+  vi.advanceTimersByTime(300);
+});
+const text = () => document.body.textContent ?? "";
+
+beforeEach(() => {
+  opened = [];
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "requestAnimationFrame", "cancelAnimationFrame"] });
+  localStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("the page that follows a call", () => {
+  it("opens one stream and closes it when the page goes", () => {
+    const page = show();
+    give(...CALL.slice(0, 60));
+    expect(opened).toEqual([{ from: undefined, open: true }]);
+    page.unmount();
+    expect(opened).toEqual([{ from: undefined, open: false }]);
+  });
+
+  it("says that it can be seen and that it follows, in three languages", () => {
+    for (const lang of ["en", "ar", "ur"] as WindowLang[]) {
+      const page = show({ lang });
+      give(says(1, { state: "live" }));
+      expect(text()).toContain(word("web.follows", lang));
+      expect(screen.getAllByRole("button", { name: new RegExp(word("web.seen", lang)) }).length).toBeGreaterThan(0);
+      expect(text()).not.toContain(word("window.privacy.private", lang));
+      expect(text()).toContain(word("web.onComputer", lang));
+      page.unmount();
+    }
+  });
+
+  it("has no button that would change the call", () => {
+    show();
+    give(...CALL.slice(0, 200));
+    const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent ?? "");
+    for (const key of ["bar.0", "bar.1", "bar.2", "bar.3", "bar.4", "bar.5", "bar.6", "bar.7", "bar.8", "bar.9", "bar.10", "bar.11", "bar.12"] as const) expect(names).not.toContain(word(key, "en"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("tab", { name: word("tab.2", "en") })).toBeNull();
+  });
+
+  it("waits while nobody records, and starts by itself", () => {
+    show();
+    expect(text()).toContain(word("web.opening", "en"));
+    give(says(1, { state: "before" }));
+    expect(text()).toContain(word("web.notRecording", "en"));
+    give(says(2, { state: "live" }), { ...(CALL[1] as CallEvent), seq: 3 });
+    expect(text()).not.toContain(word("web.notRecording", "en"));
+    expect(document.querySelectorAll(".mdwl").length).toBe(1);
+  });
+
+  it("keeps the lines when the line to the call is lost, and says that the call goes on", () => {
+    show();
+    give(...CALL.slice(0, 200));
+    const lines = document.querySelectorAll(".mdwl").length;
+    expect(lines).toBeGreaterThan(3);
+    tell("lost");
+    expect(text()).toContain(word("web.reconnecting", "en"));
+    expect(document.querySelectorAll(".mdwl").length).toBe(lines);
+    tell("found");
+    expect(text()).not.toContain(word("web.reconnecting", "en"));
+  });
+
+  it("offers the recording after the call, beside this page", () => {
+    show();
+    give(says(1, { state: "live" }));
+    expect(screen.queryByRole("link", { name: word("bar.12", "en") })).toBeNull();
+    give(says(2, { state: "after", recording_id: "r/22 dec" }));
+    const link = screen.getByRole("link", { name: word("bar.12", "en") });
+    expect(link.getAttribute("href")).toBe("/recordings/r%2F22%20dec");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("takes everything of the call away when the right is gone", () => {
+    show();
+    give(says(1, { state: "live" }), ...CALL.slice(1, 200));
+    expect(text()).toContain("Marker File");
+    tell("refused");
+    expect(text()).toBe(word("web.refused", "en") + word("web.home", "en"));
+    expect(document.title).toBe(TITLE);
+  });
+
+  it("keeps names and words out of the title", () => {
+    show();
+    give(says(1, { state: "live" }), ...CALL.slice(1, 200));
+    expect(document.title).toBe("Call · EchoLedger");
+  });
+
+  it("shows only the title of a card with a rule of your own, whatever the message holds", () => {
+    const card = { id: "card-1", check: 6, level: "care", title_key: "check.your_rule", vars: { rule: "RULE 40,000" }, proof: [{ kind: "rule", text: "RULE 40,000" }] } as unknown as CheckCard;
+    show();
+    give(says(1, { state: "live" }), { ...first, seq: 2, type: "check.card", data: { card } } as CallEvent);
+    expect(text()).toContain(word("card.checkRule", "en"));
+    expect(text()).not.toContain("40,000");
+    expect(document.body.innerHTML).not.toContain("40,000");
+  });
+
+  it("shows and hides parts for this page alone, and remembers it here", () => {
+    show();
+    give(says(1, { state: "live" }), { ...first, seq: 2, type: "check.card", data: { card: { id: "c", check: 6, level: "care", title_key: "check.your_rule", private: true } } } as unknown as CallEvent);
+    const strip = screen.getAllByRole("group", { name: word("L.show", "en") })[0];
+    fireEvent.click(within(strip).getByRole("switch", { name: word("switch.check", "en") }));
+    expect(document.querySelector(".mdww-card--check")).toBeNull();
+    expect(Object.keys(localStorage)).toEqual(["echoledger.callWindow.v1"]);
+    expect(opened).toHaveLength(1);
+  });
+
+  it("shows fixed words when the page itself breaks, and says nothing of the call, not even in the console", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const Broken = () => { throw new Error("Marker words of the call"); };
+    const place = document.body.appendChild(document.createElement("div"));
+    let stop: () => void = () => undefined;
+    act(() => void (stop = startCallPage(place, { source, lang: "en", assistant: "Madad", file: { name: "Marker File" }, links: { home: "/home" }, filePanel: <Broken /> })));
+    give(says(1, { state: "live" }));
+    expect(place.textContent).toContain(word("web.broken", "en"));
+    expect(place.textContent).not.toContain("Marker");
+    expect(said.mock.calls.map((call) => call.map((part) => (part instanceof Error ? part.message : String(part))).join(" ")).join("\n")).not.toContain("Marker");
+    expect(opened.filter(({ open }) => open)).toHaveLength(0);
+    act(() => stop());
+    place.remove();
+    said.mockRestore();
+  });
+});

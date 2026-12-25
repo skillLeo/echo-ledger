@@ -254,6 +254,39 @@ describe("what a web page may know of a card", () => {
   });
 });
 
+describe("a rule in other places", () => {
+  const RULE = "never below 40,000";
+  const rule = { kind: "rule", rule_id: "r1", text: RULE };
+  const heard = { kind: "this_call", line_id: "me-1", fact_id: "f" };
+  const say = { id: "say-1", text: `We go ${RULE}`, lang: "en", why: { line_id: "me-1" }, sources: [heard, rule] };
+  const clean = { ...say, id: "say-0", text: "Fine.", sources: [heard] };
+  const agreed = { state: "open", items: [{ id: "a", version: 1, deal: { value: {}, proof: [heard, rule] }, offer: { value: {}, by: "me", state: "proposed", proof: [rule] } }] };
+  const message = (seq: number, type: string, data: unknown) => ({ ...CALL[0], seq, type, data }) as CallEvent;
+  const known = () => follower.store().call();
+
+  it("shows no sentence that leans on a rule, nor the one before it", () => {
+    give([CALL[0], message(2, "say.text", clean)]);
+    expect(known().say?.id).toBe("say-0");
+    give([message(3, "say.text", say)]);
+    expect(known().say).toBeUndefined();
+    expect(follower.store().last()).toBe(3);
+  });
+
+  it("keeps an agreed point without its rule", () => {
+    give([CALL[0], message(2, "agreed.changed", agreed)]);
+    expect(known().agreed?.items[0].deal?.proof).toEqual([heard]);
+    expect(known().agreed?.items[0].offer?.proof).toEqual([]);
+  });
+
+  it("cuts both from the whole call too", () => {
+    const [part] = answer(65_536);
+    give([{ ...part, data: { ...part.data, say, agreed } } as unknown as CallEvent]);
+    expect(known().say).toBeUndefined();
+    expect(known().agreed?.items).toHaveLength(1);
+    expect(JSON.stringify(known())).not.toContain(RULE);
+  });
+});
+
 describe("reading a message", () => {
   it("takes only a message of the contract, and says nothing about the rest", () => {
     const good = { v: 1, seq: 4, type: "line.final", call: "c", at_ms: 5, data: { line: {} as LineRecord } };
