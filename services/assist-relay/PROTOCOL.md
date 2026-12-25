@@ -1217,7 +1217,8 @@ names of the list that are said in these five, and with `again` the words in `ke
 rule or a name that nobody said. The first try goes to `first` of relay.toml, `[translate]`, the one with `again` to `again`.
 
 - Both are asked only while the server names `translation` in `asks`, with that model, gives the relay a key and room at the
-  company, and the call has money for the highest price of this line. The room is a quarter of what the relay has there.
+  company, and the call has money for the highest price of this line. The room is a quarter of what the relay has
+  there; the checks have the rest.
 - The app gets the text at most 3.0 s after its job, or sooner when the server's `timeout_ms` is shorter. An answer that is late,
   refused, cut off or empty is no translation: `not_here`. So is every job that nobody may do now. The relay never tries twice;
   after five faults of the company in a row it asks nothing for this call for 30 s.

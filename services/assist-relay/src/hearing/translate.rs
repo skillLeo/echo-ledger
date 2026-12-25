@@ -67,8 +67,6 @@ const EFFORTS: [&str; 3] = ["low", "medium", "high"];
 /// The room for an answer beside twice the line, and for what a model thinks before it.
 const SPARE_TOKENS: u32 = 200;
 const THINKING_TOKENS: u32 = 1_000;
-/// This part of the room at the company is for translations. The checks count in a room of their own.
-const PART: u32 = 4;
 /// A US cent in millionths of a dollar.
 const CENT: u64 = 10_000;
 const NO_RETRY: Retry = Retry {
@@ -288,7 +286,7 @@ impl Translator {
     pub fn take_rows(&self, rows: &Rows) {
         let share = rows.share(COMPANY);
         if let Some(share) = share {
-            self.rooms.told(COMPANY, share.part(PART));
+            self.rooms.told(COMPANY, share.for_translations());
         }
         self.row
             .set(share.and_then(|_| rows.asks.get(TRANSLATION).cloned()));
