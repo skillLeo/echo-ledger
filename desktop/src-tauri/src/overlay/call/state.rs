@@ -45,6 +45,9 @@ pub enum Event {
     Open,
     /// The page was given up (`crash::Step::GiveUp`).
     Failed,
+    /// The account that was signed in here goes, and another one may come: a window no call is recorded for goes with it. It
+    /// shows that account's page before a call, or its last call.
+    SignInEnds,
     /// The window's switch went off (`super::FLAG`): both windows go, whatever is recorded.
     TurnedOff,
 }
@@ -76,7 +79,8 @@ impl Call {
             Event::Open => Self { recording, shows: Shows::Window },
             Event::Close => self.without_window(Why::Closed),
             Event::Failed => self.without_window(Why::Failed),
-            Event::TurnedOff => Self::default(),
+            Event::SignInEnds if recording != Recording::Off => self,
+            Event::SignInEnds | Event::TurnedOff => Self::default(),
         }
     }
 
@@ -200,6 +204,17 @@ mod tests {
         assert_eq!(play(&[START, Event::Close, END]).shows, Shows::Nothing, "no bar without a recording");
         assert_eq!(play(&[START, Event::Close, END, START]).shows, Shows::Window, "the next call has its window again");
         assert_eq!(play(&[Event::Open, START]).shows, Shows::Window);
+    }
+
+    #[test]
+    fn a_window_no_call_is_recorded_for_goes_with_the_sign_in() {
+        for before in [&[][..], &[Event::Open], &[START, END], &[START, Event::Close, END]] {
+            assert_eq!(play(before).after(Event::SignInEnds), Call::default(), "{before:?}");
+        }
+        // A call that is recorded goes on, and so does what shows of it.
+        for before in [&[START][..], &[START, PAUSE], &[START, Event::Close], &[START, Event::Failed]] {
+            assert_eq!(play(before).after(Event::SignInEnds), play(before), "{before:?}");
+        }
     }
 
     #[test]

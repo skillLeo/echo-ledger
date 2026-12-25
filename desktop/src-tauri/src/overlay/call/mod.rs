@@ -278,6 +278,14 @@ pub fn ask_for_it() {
     note(Event::Open);
 }
 
+/// A sign-in ends: what was typed for a call goes, with the page it was typed on. The window of a call that is recorded
+/// stays, as its recording does.
+pub fn sign_in_ends() {
+    // The window first: a page that is still there could write the words again.
+    note(Event::SignInEnds);
+    goal::goal_now().forget();
+}
+
 /// What `recording:state` says. A call that ran before the switch went on is left alone until it ends. True when a call
 /// starts with it.
 fn hear(payload: &str) -> bool {
@@ -1246,7 +1254,22 @@ mod tests {
         assert_eq!(goal::goal_now().text(one(None)), "a lower price");
         note(Event::Close);
         assert!(*goal::goal_now() == goal::Goal::default() && !stands());
+        // Typed for a call to come: the X leaves it, the end of the sign-in does not, nor the page it was typed on.
+        let next = goal::Of { call: None, runs: None };
+        note(Event::Open);
+        assert!(goal::goal_now().set(nowhere, next, "a higher price"));
+        note(Event::Close);
+        assert_eq!(goal::goal_now().text(next), "a higher price");
+        note(Event::Open);
+        sign_in_ends();
+        assert!(*goal::goal_now() == goal::Goal::default() && !stands());
         assert!(hear(&call(100)), "the next call starts");
+        // Somebody signs in while a call is recorded: its window stays.
+        sign_in_ends();
+        assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window });
+        let madad = include_str!("../../madad/mod.rs");
+        let ends = &madad[madad.find("pub fn sign_in_ends() {").unwrap()..];
+        assert!(ends[..ends.find("\n}\n").unwrap()].contains("crate::overlay::call::sign_in_ends();"));
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
         assert!(!inner().on && !stands());
