@@ -208,10 +208,15 @@ impl Recorder {
         let silence = start.saturating_sub(std::mem::replace(&mut self.sound_end[side], start + body.len() as u64));
         let Some(sink) = &self.checks[side] else { return };
         // The slot first: a full sink costs no copy.
-        match sink.try_reserve() {
-            Ok(slot) => slot.send(Piece { channel, start, silence, broken, samples: body.iter().map(|&s| f32_to_i16(s)).collect() }),
-            Err(TrySendError::Full(())) => {}
-            Err(TrySendError::Closed(())) => self.checks[side] = None,
+        let is_gone = match sink.try_reserve() {
+            Ok(slot) => {
+                slot.send(Piece { channel, start, silence, broken, samples: body.iter().map(|&s| f32_to_i16(s)).collect() });
+                false
+            }
+            Err(error) => error == TrySendError::Closed(()),
+        };
+        if is_gone {
+            self.checks[side] = None;
         }
     }
 
