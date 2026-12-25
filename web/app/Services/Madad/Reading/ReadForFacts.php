@@ -56,6 +56,9 @@ final class ReadForFacts
     /** What an hour of talk costs, a little more than was measured. A sum the person sees first is never too low. */
     private const USD_AN_HOUR = 0.40;
 
+    /** And what the shortest note costs: its question carries the whole instruction too. */
+    private const USD_A_QUESTION = 0.03;
+
     public function __construct(
         private readonly InterfaceFlags $flags,
         private readonly ClientWorkspace $workspace,
@@ -70,8 +73,9 @@ final class ReadForFacts
             return;
         }
         $isNew = $transcript->wasChanged(['status', 'kind']) || ($transcript->wasRecentlyCreated && $transcript->getChanges() === []);
-        if ($isNew || $transcript->wasChanged('segments')) {
-            self::later($transcript->capture_session_id, static fn (self $reading, CaptureSession $session) => $reading->heard($session, edited: ! $isNew));
+        $hasOthers = $transcript->wasChanged('segments');
+        if ($isNew || $hasOthers) {
+            self::later($transcript->capture_session_id, static fn (self $reading, CaptureSession $session) => $reading->heard($session, edited: $hasOthers));
         }
     }
 
@@ -88,6 +92,12 @@ final class ReadForFacts
         }
         $from = $isMoved ? $session->getOriginal('client_id') : null;
         self::later($session->id, static fn (self $reading, CaptureSession $now) => $isMoved ? $reading->moved($now, $from) : $reading->heard($now));
+    }
+
+    /** CaptureSession::forceDeleted: a call was deleted for good, whoever did it and whatever is switched off. */
+    public static function callErased(CaptureSession $session): void
+    {
+        DB::afterCommit(static fn () => self::quietly($session->id, static fn () => ProjectFacts::callErased($session)));
     }
 
     /**
@@ -142,7 +152,10 @@ final class ReadForFacts
         }
     }
 
-    /** Once a night: files with a call that still waits, and calls of the last days that no job was told about. */
+    /**
+     * Once a night: files with a call that still waits, calls of the last days that no job was told about, and those that
+     * were moved or corrected while nobody had the page.
+     */
     public function nightly(): void
     {
         if (! self::isOpen()) {
@@ -152,6 +165,16 @@ final class ReadForFacts
             self::quietly($id, function () use ($id): void {
                 $call = CaptureSession::acrossPeople()->find($id);
                 $call === null ? null : $this->heard($call);
+            });
+        }
+        foreach (ProjectFacts::changed(self::MISSED) as $changed) {
+            self::quietly($changed['recording'], function () use ($changed): void {
+                $call = CaptureSession::acrossPeople()->find($changed['recording']);
+                match (true) {
+                    $call === null => null,
+                    $call->client_id !== $changed['client'] => $this->moved($call, $changed['client']),
+                    default => $this->heard($call, edited: true),
+                };
             });
         }
         // In turn: files whose calls cannot be read now (switched off, somebody left) never stand in front of the others.
@@ -173,9 +196,9 @@ final class ReadForFacts
     public function priceOf(Client $file): array
     {
         $calls = $this->door($file)->unreadCalls();
-        $minutes = (int) ceil(array_sum(array_column($calls, 'ms')) / 60_000);
+        $usd = array_sum(array_map(static fn (array $call): float => max(self::USD_A_QUESTION, $call['ms'] / 3_600_000 * self::USD_AN_HOUR), $calls));
 
-        return ['calls' => count($calls), 'minutes' => $minutes, 'usd' => $calls === [] ? 0.0 : max(0.01, ceil(round($minutes / 60 * self::USD_AN_HOUR * 100, 6)) / 100)];
+        return ['calls' => count($calls), 'minutes' => (int) ceil(array_sum(array_column($calls, 'ms')) / 60_000), 'usd' => ceil(round($usd * 100, 6)) / 100];
     }
 
     /**
@@ -226,16 +249,18 @@ final class ReadForFacts
         $file = $this->workspace->projectOf($session);
         $person = $file === null ? null : User::query()->find($session->user_id);
         $transcript = $file === null ? null : $session->finalTranscript()->first();
-        if ($file === null || $person === null || $transcript === null || $transcript->status !== TranscriptStatus::Completed || ! $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, (int) $file->workspace_id)) {
+        if ($file === null || $person === null || $transcript === null || $transcript->status !== TranscriptStatus::Completed) {
             return;
         }
         $door = $this->door($file);
-        if ($edited && $door->wordsChanged($session->id, $transcript->id)) {
-            self::start($file);
+        $isOn = $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, (int) $file->workspace_id);
+        // Also for somebody who does not have the page now: no deal stands on old words when they get it back.
+        if ($edited && $door->wordsChanged($session->id, $transcript->id, CallReader::hash($transcript->segments ?? []))) {
+            $isOn ? self::start($file) : null;
 
             return;
         }
-        if (! $this->mayAsk($file, $person) || (! $wanted && ! self::isNew($session) && ! $door->knows($session->id))) {
+        if (! $isOn || ! $this->mayAsk($file, $person) || (! $wanted && ! self::isNew($session) && ! $door->knows($session->id))) {
             return;
         }
         // Nobody knows the day of a recording that was uploaded or sent, and without it no fact has its place.
