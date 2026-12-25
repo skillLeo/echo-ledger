@@ -1,8 +1,10 @@
 /* The pages before and after a call and the choice of the person. Every colour and size is a token (frame.test.ts reads this file too). */
 
 .mdp { --mdp-care: color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); --mdp-good: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); display: flex; flex: 1; min-block-size: 0; }
-.mdp-side { display: flex; flex: 1; flex-direction: column; gap: var(--el-space-8); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-24) var(--el-space-16); overflow: hidden auto; background: var(--el-role-bg-call-raised); }
-.mdp-side--me { background: var(--el-role-bg-call); flex: 0 0 calc(var(--el-call-window-split) * 100%); border-inline-end: var(--mdf-line); }
+.mdp-side { --mdp-gap: var(--el-space-8); display: flex; flex: 1; flex-direction: column; gap: var(--mdp-gap); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-24) var(--el-space-16); overflow: hidden auto; background: var(--el-role-bg-call-raised); }
+/* Where a side goes on under its edge, its end is soft: a veil over the padding, so it never lies on the last line. */
+.mdf:not([data-stacked], [data-side]) .mdp-side::after { content: ""; position: sticky; inset-block-end: calc(-1 * var(--el-space-16)); flex: none; block-size: var(--el-space-16); margin: calc(-1 * var(--mdp-gap)) calc(-1 * var(--el-space-24)) calc(-1 * var(--el-space-16)); background: linear-gradient(transparent, var(--mdp-ground, var(--el-role-bg-call-raised))); pointer-events: none; }
+.mdp-side--me { --mdp-ground: var(--el-role-bg-call); background: var(--mdp-ground); flex: 0 0 calc(var(--el-call-window-split) * 100%); border-inline-end: var(--mdf-line); }
 :where(.mdp, .mdp-pick, .mdp-learned, .mdp-practice) :where(h2, h3, p, ol, ul, dl, dd) { margin: 0; padding: 0; font: inherit; list-style: none; }
 :where(.mdp, .mdp-pick, .mdp-learned) :where(input:not([type="checkbox"])) { appearance: none; inline-size: 100%; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
 :where(.mdp, .mdp-pick, .mdp-learned) :where(input):focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
@@ -41,6 +43,13 @@
 .mdp-where-find { display: flex; flex: 1 0 100%; flex-direction: column; gap: var(--el-space-4); }
 .mdp-where-place { min-block-size: var(--mdf-press); padding-inline: var(--el-space-12); border-radius: var(--el-radius-md); text-align: start; }
 .mdp-where-place:hover { background: var(--el-role-state-hover); }
+/* One question at a time above what is known. */
+.mdp-first { flex: none; }
+.mdp-which { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) solid var(--mdp-care); border-radius: var(--el-radius-lg); background: var(--el-role-warning-soft); }
+.mdp-which strong { font-weight: 600; overflow-wrap: anywhere; }
+.mdp-which-two { display: grid; flex: 1 0 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(3 * var(--el-space-64))), 1fr)); gap: var(--el-space-8); }
+.mdp-which-one { display: flex; flex-direction: column; min-block-size: var(--mdf-press); padding: var(--el-space-8) var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); text-align: start; }
+.mdp-which-one:hover { border-color: var(--el-role-accent-default); background: var(--el-role-state-hover); }
 .mdp-two { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--el-space-8); }
 .mdp-brief { display: flex; flex-direction: column; gap: var(--el-space-4); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
 .mdp-brief > h3 { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
@@ -63,9 +72,11 @@
 .mdp-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--el-space-16); padding: var(--el-space-24); color: var(--el-role-text-secondary); text-align: center; }
 
 /* After */
-.mdp--after .mdp-side { gap: var(--el-space-12); }
+.mdp--after .mdp-side { --mdp-gap: var(--el-space-12); }
 .mdp-wanted { display: flex; flex: none; flex-direction: column; padding-block-end: var(--el-space-12); border-block-end: var(--mdf-line); overflow-wrap: anywhere; }
-.mdp-step { min-block-size: calc(var(--el-space-48) + var(--el-space-12)); cursor: pointer; }
+.mdp-step { min-block-size: calc(var(--el-space-48) + var(--el-space-12)); }
+label.mdp-step { cursor: pointer; }
+.mdp-step > .mdf-icon { color: var(--el-role-text-secondary); }
 .mdp-step > input { flex: none; inline-size: var(--el-icon-md); block-size: var(--el-icon-md); margin: 0; accent-color: var(--el-role-accent-default); }
 .mdp-step[data-done] .mdp-value { color: var(--el-role-text-secondary); text-decoration: line-through; }
 .mdp-open { flex-wrap: wrap; border-color: var(--mdp-care); background: var(--el-role-warning-soft); }
@@ -73,10 +84,12 @@
 .mdp-open > .mdp-words { flex-basis: calc(var(--el-space-64) * 2); }
 .mdp-card { display: grid; flex: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--el-space-64) * 3.5)), 1fr)); border: var(--el-border-hairline) solid var(--mdp-care); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
 .mdp-card[data-agreed] { border-color: var(--mdp-good); }
-.mdp-card-side { min-inline-size: 0; padding: var(--el-space-16) var(--el-space-20); }
+/* Both halves share their rows, so each row is as high as the higher of the two and the lines meet. A card has fewer rows than this. */
+.mdp-card-side { display: grid; grid-row: span 16; grid-template: subgrid / minmax(0, 1fr); min-inline-size: 0; padding: var(--el-space-16) var(--el-space-20); }
+.mdp-card-side > dl { display: contents; }
 .mdp-card-side > h3 { display: flex; align-items: center; gap: var(--el-space-8); padding-block-end: var(--el-space-8); color: var(--el-role-warning-default); font-size: var(--el-text-section-size); font-weight: 600; }
 .mdp-card[data-agreed] h3 { color: var(--el-role-success-default); }
-.mdp-card-side dl > div { display: flex; justify-content: space-between; gap: var(--el-space-12); padding-block: var(--el-space-8); border-block-start: var(--mdf-line); }
+.mdp-card-side dl > div { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding-block: var(--el-space-8); border-block-start: var(--mdf-line); }
 .mdp-card-side[data-face="ur"] dl > div { padding-block: 0; }
 .mdp-card-side dt { color: var(--el-role-text-secondary); }
 .mdp-card-side dd { font-weight: 600; text-align: end; }
@@ -94,7 +107,7 @@
 .mdp-act--outlined { border-color: var(--el-role-border-strong); background: var(--el-role-bg-surface); }
 .mdp-act--quiet { color: var(--el-role-text-secondary); }
 .mdp-act--main:hover { background: var(--el-role-accent-hover); }
-.mdp-act:is(.mdp-act--outlined, .mdp-act--quiet):hover, .mdp-check:hover, .mdp-step:hover, .mdp-person:hover { background: var(--el-role-state-hover); }
+.mdp-act:is(.mdp-act--outlined, .mdp-act--quiet):hover, .mdp-check:hover, label.mdp-step:hover, .mdp-person:hover { background: var(--el-role-state-hover); }
 .mdp-act[aria-pressed="true"]:not(.mdp-act--tint) { border-color: var(--el-role-accent-default); color: var(--el-role-accent-text); }
 .mdp-act[aria-disabled="true"] { border-color: var(--el-role-border-default); background: transparent; color: var(--el-role-text-secondary); cursor: default; }
 
@@ -104,6 +117,8 @@
 .mdf[data-strip="row"] .mdp-practice { flex: none; }
 .mdf[data-strip="row"] .mdp-practice .mdp-act { min-block-size: var(--el-space-32); }
 .mdf[data-side] .mdp-practice { flex: none; order: -1; }
+.mdf[data-side] .mdf-strip:has(.mdp-practice[data-alone]) { flex: none; }
+.mdf[data-side] .mdf-strip:has(.mdp-practice[data-alone]) > .mdf-strip-cards { block-size: auto; }
 .mdp-learned { display: flex; flex: 1 0 calc(var(--el-space-64) * 3.5); flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
 .mdp-learned-acts { display: flex; align-items: center; gap: var(--el-space-4); min-block-size: var(--mdf-press); margin-block-start: auto; }
 .mdp-learned-acts > .mdf-holder { flex: 1 1 auto; }
@@ -132,7 +147,8 @@
 /* Small windows: one side under the other, and the page of the middle scrolls as one. */
 .mdf:is([data-stacked], [data-side]) .mdp { flex-direction: column; overflow: hidden auto; }
 .mdf:is([data-stacked], [data-side]) .mdp-side { flex: none; padding-inline: var(--el-space-16); overflow: visible; }
-.mdf:is([data-stacked], [data-side]) .mdp-side--me { border-inline-end: 0; border-block-end: var(--mdf-line); }
+.mdf:is([data-stacked], [data-side]) .mdp-side--me { border-inline-end: 0; }
+.mdf:is([data-stacked], [data-side]) .mdp-side + .mdp-side { border-block-start: var(--mdf-line); }
 .mdf[data-side] .mdp-two { grid-template-columns: minmax(0, 1fr); }
 .mdf:is([data-stacked], [data-side]) :is(.mdp-sentences, .mdp-sentence) { flex: none; max-block-size: none; }
 /* At 200% text the list keeps the room of the explanation. */

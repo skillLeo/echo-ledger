@@ -41,6 +41,7 @@ const SHOTS = [
   ["page-1440", "board=page", 1440, 900],
   ["page-1024", "board=page", 1024, 700],
   ["page-390", "board=page", 390, 844],
+  ["page-low", "board=page", 1024, 560],
 ];
 /** The message at which picture 32 stands. */
 const MOMENT = 147;
@@ -226,9 +227,13 @@ async function longCall(browser, engine) {
     await page.waitForSelector(".mdw-line", { timeout: 60000 });
     const ms = await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(() => done(Math.round(performance.now() - performance.getEntriesByName("sent")[0].startTime))))));
     found(engine, "two hours of call: the newest lines within 1 s", ms < 1000, `at most ${ms} ms`);
-    // To the very first line of the other side: what a drag of the scroll bar to the top does, once the letters are there.
+    // To the very first line of the other side: what a drag of the scroll bar to the top does, once the letters are there. A turn of
+    // the wheel first: only a person's own scrolling leaves the newest line, never a script's.
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(300);
+    await page.hover('[data-list="them"] .mdb-box');
+    await page.mouse.wheel(0, -600);
+    await page.waitForTimeout(100);
     const up = await page.evaluate(async () => {
       const box = document.querySelector('[data-list="them"] .mdb-box');
       const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
