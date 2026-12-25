@@ -1180,10 +1180,14 @@ class ApiClient(
     // ---- Projects, filing rules and sharing (since v1.5) ----------------------------------------------------------
 
     /** `POST /api/clients` with a parent: a new project, inside [parentId] when given. */
-    suspend fun createProject(name: String, parentId: String?): ClientDto {
+    suspend fun createProject(name: String, parentId: String?, look: com.echoledger.mobile.data.ProjectLookEdit? = null): ClientDto {
         val body = buildJsonObject {
             put("name", name)
             parentId?.let { put("parent_id", it) }
+            // The redesigned New project (2.0.0-cd): its icon, colour and line, each only when chosen.
+            look?.icon?.let { put("icon", it) }
+            look?.colorToken?.let { put("color_token", it) }
+            look?.description?.trim()?.takeIf { it.isNotEmpty() }?.let { put("description", it) }
         }.toString().toRequestBody(jsonType)
         return call(request("clients").post(body).build(), ClientResponse.serializer())!!.data
     }
@@ -1321,6 +1325,63 @@ class ApiClient(
 
     suspend fun revokeRequestLink(id: String) {
         call(request("request-links/$id").delete().build(), null as KSerializer<Unit>?)
+    }
+
+    // ---- Request submissions (since 2.0.0-cc, flag request_messages) -----------------------------------------------
+
+    /** `GET /api/request-submissions`: newest first; [clientId] a project's, or `none` for the Library's Submissions. */
+    suspend fun submissions(clientId: String?, cursor: String?): com.echoledger.mobile.data.SubmissionsPage {
+        val target = url("request-submissions").toHttpUrl().newBuilder()
+            .apply {
+                clientId?.let { addQueryParameter("client_id", it) }
+                cursor?.let { addQueryParameter("cursor", it) }
+            }
+            .build()
+        val req = Request.Builder().url(target).header("Accept", "application/json")
+            .apply { token?.let { header("Authorization", "Bearer $it") } }.get().build()
+        return call(req, com.echoledger.mobile.data.SubmissionsPage.serializer())!!
+    }
+
+    suspend fun submission(id: String): com.echoledger.mobile.data.SubmissionDto =
+        call(request("request-submissions/$id").get().build(), com.echoledger.mobile.data.SubmissionResponse.serializer())!!.data
+
+    /** Moves the whole submission to [clientId] (null: back to No project), or only [partIds]. */
+    suspend fun moveSubmission(id: String, clientId: String?, partIds: List<String>?): com.echoledger.mobile.data.SubmissionDto {
+        val body = buildJsonObject {
+            put("client_id", clientId?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+            partIds?.let { ids -> put("part_ids", buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } }) }
+        }.toString().toRequestBody(jsonType)
+        val req = request("request-submissions/$id/move").post(body).build()
+        return call(req, com.echoledger.mobile.data.SubmissionResponse.serializer())!!.data
+    }
+
+    /** Takes one part out to Trash for 7 days. */
+    suspend fun removeSubmissionPart(id: String, part: String): com.echoledger.mobile.data.SubmissionDto {
+        val req = request("request-submissions/$id/parts/$part").delete().build()
+        return call(req, com.echoledger.mobile.data.SubmissionResponse.serializer())!!.data
+    }
+
+    suspend fun restoreSubmissionPart(id: String, part: String): com.echoledger.mobile.data.SubmissionDto {
+        val req = request("request-submissions/$id/parts/$part/restore").post("{}".toRequestBody(jsonType)).build()
+        return call(req, com.echoledger.mobile.data.SubmissionResponse.serializer())!!.data
+    }
+
+    suspend fun deleteSubmission(id: String) {
+        call(request("request-submissions/$id").delete().build(), null as KSerializer<Unit>?)
+    }
+
+    /**
+     * `GET /api/request-submissions/{id}/zip`: the message and the originals, written straight into [dir] under the
+     * server's file name (no folder in it). Never held in memory: a ZIP holds every original, each up to the link's size.
+     */
+    suspend fun submissionZip(id: String, dir: File): File = withContext(Dispatchers.IO) {
+        http.newCall(request("request-submissions/$id/zip").get().build()).execute().use { resp ->
+            if (!resp.isSuccessful) parse(resp, null as KSerializer<Unit>?)
+            val name = ExportNames.fromDisposition(resp.header("Content-Disposition"))
+                ?.replace('/', '_')?.replace('\\', '_')
+                ?.takeUnless { it.isBlank() || it.all { c -> c == '.' } }
+            saveBody(resp, dir, name ?: "Submission.zip")
+        }
     }
 
     // ---- Client workspaces (since 1.4) -------------------------------------------------------------------------
