@@ -13,6 +13,7 @@ import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.V2Testing
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -23,6 +24,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
@@ -33,6 +35,9 @@ class ShareDoorTest : AppTest() {
     private val card = cardOf(DealNow(SavedCall.at("ar", SavedCall.AGREED).agreed, "ar", "en", "James"), SavedCall.words("en").texts)!!
     private val door by lazy { ShareDoor(app) }
     private val root get() = ShareDoor.root(app)
+
+    @Before
+    fun freshFileProvider() = V2Testing.freshFileProvider()
 
     private fun files() = root.walkTopDown().filter(File::isFile).toList()
 
