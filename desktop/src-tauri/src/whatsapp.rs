@@ -112,7 +112,7 @@ mod tests {
     /// The text of an address, without the "…".
     fn said(url: &str) -> String {
         let mut bytes = Vec::new();
-        let mut rest = url[BASE.len()..].as_bytes();
+        let mut rest = &url.as_bytes()[BASE.len()..];
         while let [first, more @ ..] = rest {
             if *first == b'%' {
                 bytes.push(u8::from_str_radix(std::str::from_utf8(&more[..2]).unwrap(), 16).unwrap());
