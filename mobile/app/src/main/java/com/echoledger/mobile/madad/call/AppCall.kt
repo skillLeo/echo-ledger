@@ -68,14 +68,16 @@ internal class AppCall(
     private val streams: () -> OkHttpClient,
     /** It outlives the recording service: the last answers come after the recording. */
     private val scope: CoroutineScope,
-    private val networks: Networks = PhoneNetworks(context)
+    private val networks: Networks = PhoneNetworks(context),
+    /** Whether the library with the rules is here. A test loads its own, by its place. */
+    private val library: () -> Boolean = { Keeper.load() }
 ) : CallParts {
     override fun record(first: Recorded, recordedMs: () -> Long, relay: ToRelay, watcher: Watcher) =
         KeptCall.start(context, first, recordedMs, relay, watcher)
 
     override fun ear(heard: Heard): Ear = AppEar(heard)
 
-    override fun way(call: String, tap: SoundTap, back: FromRelay): Way? = if (Keeper.load()) AppWay(call, tap, back) else null
+    override fun way(call: String, tap: SoundTap, back: FromRelay): Way? = if (library()) AppWay(call, tap, back) else null
 
     /** [FirstEar] with both sides of the recording at 16 kHz. */
     private inner class AppEar(private val heard: Heard) : Ear {
@@ -96,7 +98,7 @@ internal class AppCall(
 
         private val ear = FirstEar(
             everybody = false,
-            makeRules = { if (Keeper.load()) LibraryEar(false) else null },
+            makeRules = { if (library()) LibraryEar(false) else null },
             door = object : EarDoor {
                 override fun heard(line: Long, input: String) = heard.words(line, input)
 

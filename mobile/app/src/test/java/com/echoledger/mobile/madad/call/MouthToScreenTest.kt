@@ -312,7 +312,7 @@ class MouthToScreenTest {
         private val client = SttStreamer.client()
         private val queue = UsageQueue(File(folder, "usage.json"))
         private val usage = LiveUsage(StreamingCheckpoints(File(folder, "streaming.json"), queue), ticks = null)
-        private val real = AppCall(app, host, usage, { client }, scope, networks = { AutoCloseable {} })
+        private val real = AppCall(app, host, usage, { client }, scope, networks = { AutoCloseable {} }, library = { true })
 
         override fun record(first: Recorded, recordedMs: () -> Long, relay: ToRelay, watcher: Watcher) =
             KeptCall(first, recordedMs, relay, { Keeper() }, steadyMs = ::steadyMs, watcher = watcher)
@@ -377,7 +377,9 @@ class MouthToScreenTest {
     private fun goesOn(what: String, forMs: Long = 60_000, until: () -> Boolean) {
         val end = System.nanoTime() + forMs * 1_000_000
         while (!until()) {
-            if (System.nanoTime() > end) throw AssertionError("it takes longer than $forMs ms: $what, ${faults.distinct()}, $streams\n${missing()}")
+            if (System.nanoTime() > end) {
+                throw AssertionError("it takes longer than $forMs ms: $what, ${faults.distinct()}, $streams\n${missing()}")
+            }
             shadowOf(Looper.getMainLooper()).idle()
             LockSupport.parkNanos(200_000)
         }
@@ -452,7 +454,8 @@ class MouthToScreenTest {
 
     /** The words that are not on the screen, how far each came, and what stands there. All of them are invented here. */
     private fun missing() = words.filter { it.drawn == 0L }.take(8).joinToString("\n", postfix = "\n" + newest(feed.now.value)) {
-        val steps = listOf("taken" to it.taken, "sent" to it.sent, "answered" to it.answered, "recorded" to it.recorded, "shown" to it.shown)
+        val steps = listOf("taken" to it.taken, "sent" to it.sent, "answered" to it.answered) +
+            listOf("recorded" to it.recorded, "shown" to it.shown)
         "${name(it.side)} ${it.text} at ${it.endPiece} of $piece: ${steps.lastOrNull { (_, at) -> at != 0L }?.first ?: "not said"}"
     }
 
