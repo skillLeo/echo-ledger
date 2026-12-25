@@ -15,6 +15,8 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,8 +60,14 @@ internal val TheirVoice: ImageVector get() = Icons.AutoMirrored.Outlined.VolumeU
 internal fun CheckCard(card: CallCard, text: CardText, actions: CallActions, modifier: Modifier = Modifier) {
     val tone = toneOf(card.level)
     Part(tone, modifier, closes = true) {
+        val says = answers(card, actions)
         PartTitle(signOf(card.check), text.title, tone.ink, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-            Cross { actions.send(CallCommand.closeCard(card.id)) }
+            if (says == null) {
+                Cross { actions.send(CallCommand.closeCard(card.id)) }
+            } else {
+                if (!largeText()) Wrong { says(CallCommand.wrong(card.id)) }
+                Cross("L.notImp") { says(CallCommand.notImportant(card.id)) }
+            }
         }
         if (text.boxes.isNotEmpty()) SideBySide(text.boxes) { box, place -> ValueBox(box, tone, place) }
         val why = card.why
@@ -71,12 +79,39 @@ internal fun CheckCard(card: CallCard, text: CardText, actions: CallActions, mod
         // A card about a private rule says nothing more than its text does.
         if (!card.ofRule) card.proof.take(PROOFS).forEach { ProofRow(it, actions) }
         if (card.check == CHECK_BOTH_YES) SendCard(actions)
+        // Beside the title there is no room for it with large letters.
+        if (says != null && largeText()) Wrong(Modifier.fillMaxWidth()) { says(CallCommand.wrong(card.id)) }
     }
 }
 
+/** Only a warning can be wrong or not important, and one press answers it. Null: the card is no warning. */
 @Composable
-internal fun Cross(onClick: () -> Unit) =
-    SignButton(EchoIcons.Close, CallLook.words.word("phone.closeCard"), CallLook.colors.app.textSecondary, onClick)
+private fun answers(card: CallCard, actions: CallActions): ((CallCommand) -> Unit)? {
+    val answered = remember(card.id) { mutableStateOf(false) }
+    if (card.level != "amber" && card.level != "red") return null
+    return { says ->
+        if (!answered.value) {
+            answered.value = true
+            actions.send(says)
+        }
+    }
+}
+
+/** The card itself is a mistake. */
+@Composable
+private fun Wrong(modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    modifier
+        .heightIn(min = EchoTokens.Layout.controlTouchMin)
+        .clip(RoundedCornerShape(EchoTokens.Phone.rowRadius))
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = EchoTokens.Space.s8),
+    contentAlignment = Alignment.Center
+) { Word(CallLook.words.word("card.wrong"), EchoTokens.Phone.callNote, CallLook.colors.app.textSecondary) }
+
+/** The way to put a part away. [says]: what it stands for, for who hears the screen. */
+@Composable
+internal fun Cross(says: String = "phone.closeCard", onClick: () -> Unit) =
+    SignButton(EchoIcons.Close, CallLook.words.word(says), CallLook.colors.app.textSecondary, onClick)
 
 @Composable
 private fun ValueBox(box: CardBox, tone: Tone, modifier: Modifier) {

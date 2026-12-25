@@ -401,6 +401,12 @@
       "ar": "غير مهم",
       "ur": "ضروری نہیں"
     },
+    "card.wrong": {
+      "en": "Wrong",
+      "ar": "خطأ",
+      "ur": "غلط ہے",
+      "note": "New text, not in the design: beside \"Not important\". The card itself is a mistake. Each press is counted, and a check that is wrong too often goes off by itself"
+    },
     "L.okQuiet": {
       "en": "Nothing to fix",
       "ar": "كل شيء سليم",

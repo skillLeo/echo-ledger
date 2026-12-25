@@ -289,14 +289,40 @@ class CallScreensTest {
     }
 
     @Test
+    fun `a warning is answered once, wrong or not important, and only a warning`() {
+        show(SavedCall.at("ur", SavedCall.PRICE))
+        val card = now.card!!
+        assertTrue("amber or red", card.level == "amber" || card.level == "red")
+        tap(words("card.wrong"))
+        tap(words("card.wrong"))
+        tap(hasContentDescription(words("L.notImp")))
+        assertEquals(listOf(CallCommand.wrong(card.id)), sent)
+        val message = """{"v":1,"command":"card.wrong","command_id":"k-1","call":"c_1","data":{"card_id":"${card.id}"}}"""
+        assertEquals(message, sent.single().message("c_1", "k-1"))
+
+        now = now.copy(card = card.copy(id = "the-next"))
+        compose.waitForIdle()
+        tap(hasContentDescription(words("L.notImp")))
+        assertEquals("the next warning can be answered again", CallCommand.notImportant("the-next"), sent.last())
+
+        for (level in listOf("green", "teal")) {
+            now = now.copy(card = card.copy(id = level, level = level))
+            compose.waitForIdle()
+            assertFalse("$level is no warning", has(words("card.wrong")))
+            tap(hasContentDescription(words("phone.closeCard")))
+            assertEquals(CallCommand.closeCard(level), sent.last())
+        }
+    }
+
+    @Test
     fun `the buttons of a card, a sentence and the level say what they do`() {
         show(SavedCall.at("ur", SavedCall.PRICE))
         val card = now.card!!
         val say = now.say!!
         assertTrue("the sentence in their language and its meaning", has("ديسمبر") && has("دسمبر"))
         tap(words("L.another"))
-        tap(hasContentDescription(words("phone.closeCard")))
-        assertEquals(listOf(CallCommand.another(say.id), CallCommand.closeCard(card.id)), sent)
+        tap(hasContentDescription(words("L.notImp")))
+        assertEquals(listOf(CallCommand.another(say.id), CallCommand.notImportant(card.id)), sent)
         tap(words("L.hear"))
         assertEquals(listOf("hear"), taps)
 
