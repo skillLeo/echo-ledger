@@ -212,8 +212,10 @@ object AssistHub {
         recording.value = id
         when {
             recordingOver -> recordingUnderWay(null)
+
             // A session of a recording nobody announced: a call's.
             id != null && recorded.value == null -> recordingUnderWay(Recording(id, call = true))
+
             else -> followCall()
         }
         if (id == null) current.value?.takeIf { !it.practice }?.end()
