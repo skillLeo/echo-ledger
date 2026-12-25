@@ -46,6 +46,13 @@ it('shows each language alone: engines, right, wrong, tries, seconds and money',
         ->and(substr_count($html, 'data-language='))->toBe(2);
 });
 
+it('shows a dash, not 0, for a job that is asked about no facts', function (): void {
+    CallNumbers::count([['language' => 'hi', 'engine' => 'claude-sonnet-5-6', 'job' => 'answers', 'tries' => 4, 'within_1200' => 1, 'within_2500' => 2, 'within_6000' => 4, 'cost_micro_usd' => 20_000]], [], now());
+    $html = Livewire::actingAs($this->admin)->test(CallNumbersPage::class)->assertOk()->html();
+
+    expect(numbersOf($html, 'hi'))->toContain('Claude Sonnet 5.6 What to say — — — — 4 25% 50% 100% 0 — 0 s $0.0200');
+});
+
 it('has no line for all languages together', function (): void {
     $html = Livewire::actingAs($this->admin)->test(CallNumbersPage::class)->html();
 
