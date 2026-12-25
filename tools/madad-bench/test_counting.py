@@ -154,6 +154,30 @@ class Lines(unittest.TestCase):
             self.assertEqual(self.verdicts("en", truth, [fact], heard), [(fact[0], "part lost")], heard)
         self.assertEqual(self.verdicts("en", "it costs 9,000 riyals", [("amount", 9000, "riyal", "9,000 riyals")], "it costs 9,000 dollars"), [("coin", "wrong")])
 
+    def test_a_right_value_among_wrong_words_is_right(self):
+        said = ("code", "07904", None, "zero seven nine zero four")
+        for heard, verdict in (("الأمر مرحباً بكم في مرحلة 07904", "right"), ("الأمر مرحباً بكم في مرحلة 07905", "wrong"), ("الأمر مرحباً بكم في مرحلة", "lost")):
+            self.assertEqual(line("ar", "الـ order number zero seven nine zero four.", [said], heard)[0], [("code", verdict)], heard)
+        self.assertEqual(line("en", "We ordered five chairs.", [("number", 5, None, "five")], "We ordered 8-5 chairs.")[0], [("number", "wrong")])
+
+    def test_two_words_that_are_numbers_are_never_glued_into_a_third(self):
+        said = ("amount", 61000, "rupee", "sixty-one thousand rupees")
+        for heard, verdict in (("سکسٹی ون تاؤزند روپیز", "right"), ("سکسٹین تاؤزند روپیز", "wrong"), ("سکسٹی ٹو تاؤزند روپیز", "wrong")):
+            self.assertEqual(line("ur", "website کی price sixty-one thousand rupees ہوگی۔", [said], f"ویب سائٹ کی پرائز {heard} ہوگی")[0], [("amount", verdict)], heard)
+
+    def test_a_coin_that_only_the_rules_understand_is_lost_for_the_reader(self):
+        for coin, words, ways in (("riyal", "riyals", {"riyals": "right", "rials": "right", "SAR": "right", "reals": "part lost", "reels": "part lost", "riles": "part lost"}),
+                                  ("dirham", "dirhams", {"dirhams": "right", "AED": "right", "derhams": "part lost", "Dohams": "part lost"})):
+            for shown, verdict in ways.items():
+                self.assertEqual(line("en", f"The total is 25,000 {words} with tax.", [("amount", 25000, coin, f"25,000 {words}")], f"The total is 25,000 {shown} with tax.")[0], [("amount", verdict)], shown)
+        for shown, verdict in (("ریالز", "right"), ("رائیلز", "right"), ("ریال", "right"), ("ریلز", "part lost")):
+            self.assertEqual(line("ur", "ہم eighty thousand riyals دیں گے۔", [("amount", 80000, "riyal", "eighty thousand riyals")], f"ہم 80,000 {shown} دیں گے")[0], [("amount", verdict)], shown)
+
+    def test_a_time_with_a_point_is_a_time(self):
+        self.assertEqual(line("ur", "ہم ڈیڑھ بجے ملتے ہیں۔", [("time", 90, None, "ڈیڑھ بجے")], "ہم 1.30 بجے ملتے ہیں")[0], [("time", "right")])
+        self.assertEqual(line("en", "Call me at half past nine.", [("time", 570, None, "half past nine")], "Call me at 9.30.")[0], [("time", "right")])
+        self.assertEqual(line("en", "Call me at half past nine.", [("time", 570, None, "half past nine")], "Call me at 9.13.")[0], [("time", "wrong")])
+
     def test_the_reader_is_not_the_captions_fault(self):
         """The reader does not know "ستر لوگ" as 70 people. It stands there as it was said, so the caption is right."""
         got, wrong, c = line("ur", "ستر لوگ ہیں", [("number", 70, None, "ستر")], "ستر لوگ ہیں")

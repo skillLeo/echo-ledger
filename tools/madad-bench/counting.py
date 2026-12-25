@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from itertools import product
 
@@ -138,6 +138,8 @@ def spelled(word: str, shown: str) -> bool:
     """Is it this English word in Arabic or Urdu letters? A plural may stand there without its s, hundred and thousand without their d or with a t."""
     if word in SHORT:
         return shown in SHORT[word]
+    if shown == "ريلز" and word != "reels":                    # ریلز: whoever reads it reads reels, never riyals
+        return False
     if shown in KNOWN or not re.fullmatch("[\u0600-\u06ff]+", shown):
         return False
     ways = [(word, 3 if word in NUMBERS else 2)] + [(word[:-1], 3)] * (word[-1] == "s") + [(word[:-1], 3), (word[:-1] + "t", 3)] * (word in NUMBERS and word[-1] == "d")
@@ -161,6 +163,7 @@ def number_of(word: str, lang: str):
 
 # ---------------------------------------------------------------- facts
 CLOCK = {letters(w) for w in DATA["units"]["clock_after"] if " " not in w} | {"oclock"}
+CLOCK_TIME = re.compile(r"(?<![\d.:])(\d{1,2})[.:](\d\d)(?![\d.:])")
 MONEY = {frozenset(p) for p in DATA["units"]["same_currency"]}
 
 
@@ -175,6 +178,8 @@ def same(said: Fact, shown: Fact) -> str:
     if said.kind == "date" and shown.kind == "date":
         x, y = str(said.value).split("-"), str(shown.value).split("-")
         return ("full" if x == y else "part" if len(y) < len(x) and x[: len(y)] == y else "") if said.unit == shown.unit else ""
+    if said.kind == "time" and (m := CLOCK_TIME.search(shown.text)) and (int(m[1]) * 60 + int(m[2])) % 720 == said.value % 720:          # 9.30, 1.30 بجے
+        return "full" if said.unit in (None, shown.unit) else "part"
     if said.kind == "time" and shown.kind == "time":
         return "" if said.value % 720 != shown.value % 720 or shown.unit and shown.unit != said.unit else "full" if said.unit == shown.unit else "part"
     if said.kind == "time" and shown.kind == "number" and isinstance(shown.value, (int, float)) and shown.value * 60 % 720 == said.value % 720:
@@ -261,6 +266,16 @@ for _a, _b in DATA["units"]["same_currency"]:
 MONTHS = {letters(w) for table in DATA["when"]["month"].values() for w in table if " " not in w}
 
 
+def as_read(g: Fact, shown: tuple[Word, ...], reference: list[Fact]) -> Fact:
+    """The rules under test may know that 25,000 reals, reels or derhams are riyals and dirhams. Whoever reads the screen sees another word there, so
+    the coin is lost for them. The more the rules forgive, the better the table would look, and the screen would be the same."""
+    if g.kind not in ("amount", "duration") or not g.unit or any((g.kind, g.value, g.unit) == (x.kind, x.value, x.unit) for x in reference):
+        return g
+    ways = UNITS.get(g.unit, set())
+    stands = any(w.word in ways or any(spelled(x, w.word) for x in ways if x.isascii() and x.isalpha()) for w in shown)
+    return g if stands or not any(re.search(r"[^\W\d]", w.word) for w in shown) else replace(g, kind="number", unit=None)
+
+
 def unread(facts: list[tuple[Fact, int, int]], W: tuple[Word, ...], text: str, lang: str) -> list[tuple[Fact, int, int]]:
     """Dates that stand there, but that the reader takes apart: of "يوم 14th April" it reads the 14th and April, of "14th April" the date."""
     out = []
@@ -297,6 +312,8 @@ def back(said: tuple[str, ...], shown: tuple[str, ...], lang: str) -> tuple[Fact
     out, x, found = [], 0, False
     while x < len(shown):
         for k in (2, 1):                         # سیٹر ڈے is one word: Saturday
+            if k == 2 and letters(shown[x]) in KNOWN:  # سکسٹی ون is sixty one, never sixteen
+                continue
             word = MONTH_NAMES.get(letters(shown[x])) if k == 1 else None
             word = word or next((w for w in (*said, *sorted(NUMBERS)) if x + k <= len(shown) and spelled(w, letters("".join(shown[x:x + k])))), None)
             if word:
@@ -331,6 +348,7 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str, nam
             taken |= set(range(a, b))
     on_truth = [spans(read(truth, lang), T) for read in readers()]
     on_heard = [spans(read(heard, lang), H) for read in readers()]
+    on_heard[0] = [(as_read(g, H[a:b], [x for x, _, _ in on_heard[-1]]), a, b) for g, a, b in on_heard[0]]
     G = [g for group in on_heard for g in group]
     ways = with_helpers(G + unread(G, H, heard, lang), H)
     by_start: dict[int, list] = {}
@@ -430,6 +448,8 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str, nam
                     inside = [g for g, a, b in sorted(ways, key=lambda w: w[1] - w[2]) if j <= a and b <= e and not g.soft and g.kind != "not"] if k else []
                     if english and 0 < k <= size + 1 and not inside:
                         inside = [g for g in back(english, shown[j:e], lang) if g.kind in COUNT]
+                    if any(same(f, g) == "full" for g in inside):         # it stands there: the words around it are wrong, the value is not
+                        continue
                     pair = next((g for g in inside if g.kind == f.kind), None) or next((g for g in inside if (g.kind in COUNT) == (f.kind in COUNT)), None) or (inside[0] if inside else None)
                     near = 0 if pair is None else 2 if pair.kind == f.kind else 1
                     what = "lost" if pair is None else "part lost" if same(f, pair) == "part" else "wrong"          # 15,000 reels: the number is right
@@ -477,7 +497,7 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str, nam
             result = "wrong"
         if f.kind == "name" and not f.unit:
             kind = "new name"
-        known = result != "right" or f.kind in ("not", "name") or any(same(f, x) == "full" and p < j and b < q for x, p, q in on_heard[0])
+        known = result != "right" or f.kind in ("not", "name") or any(same(f, x) == "full" and p < j and b < q and not (f.kind == x.kind == "time" and f.value % 720 != x.value % 720) for x, p, q in on_heard[0])
         out.facts.append(Verdict(kind, result if result == "right" else "marked" if red else result, f, g, place, red, known, heard[place[0]:place[1]] if place and j > b else ""))
 
     for k, group in enumerate(on_heard):

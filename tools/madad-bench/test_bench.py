@@ -129,5 +129,28 @@ class Voices(unittest.TestCase):
                     self.assertIn("stdin=subprocess.DEVNULL", line, f"{path.name}:{n}")
 
 
+class Programs(unittest.TestCase):
+    """The rules of an older commit were once built with the tables of a newer one, and the two looked equally good."""
+
+    def test_a_program_with_the_tables_of_another_commit_is_found(self):
+        import subprocess
+        import rules
+        with tempfile.TemporaryDirectory() as d:
+            repo, sha = Path(d) / "repo", {}
+            for folder in ("src", "data"):
+                (repo / rules.CRATE / folder).mkdir(parents=True)
+            git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            (repo / rules.CRATE / "src/data.rs").write_text('pub const A: &str = include_str!("../data/words.json");\n#[cfg(test)]\nmod t { const B: &str = include_str!("../data/cases.json"); }\n')
+            for name in ("old", "new"):
+                (repo / rules.CRATE / "data/words.json").write_text(f'{{"riyal": "{name}"}}')
+                (repo / rules.CRATE / "data/cases.json").write_text(name)
+                git("add", "-A")
+                git("commit", "-q", "-m", name)
+                sha[name] = git("rev-parse", "HEAD")
+                (Path(d) / name).write_bytes(b"\x00code" + (repo / rules.CRATE / "data/words.json").read_bytes() + b"\x00")
+            self.assertEqual([rules.holds(Path(d) / program, repo, sha[commit]) for program in ("old", "new") for commit in ("old", "new")], [True, False, False, True])
+
+
 if __name__ == "__main__":
     unittest.main()
