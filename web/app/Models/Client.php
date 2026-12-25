@@ -35,6 +35,9 @@ use Illuminate\Support\Carbon;
  * @property bool $ai_notes call notes and memory after each call (v1.4); off = no Claude request for this client
  * @property bool $screens the desktop keeps screen moments of its meetings (v1.5); default on
  * @property Carbon|null $archived_at archived, with every subproject in it (2.0.0-ai, UX-09); hidden from the default list
+ * @property string|null $icon a name from ProjectLooks::ICONS; null = the initials (2.0.0-cd)
+ * @property string|null $color_token a name from ProjectLooks::COLOR_TOKENS; null = the one picked from the name (2.0.0-cd)
+ * @property string|null $description one line of at most 140 characters (2.0.0-cd)
  */
 class Client extends Model
 {
@@ -44,7 +47,7 @@ class Client extends Model
     /** Projects nest at most this many levels (docs/API.md "Projects", `too_deep`). */
     public const MAX_DEPTH = 4;
 
-    protected $fillable = ['workspace_id', 'user_id', 'parent_id', 'name', 'color', 'avatar', 'pinned', 'language', 'retention_days', 'keep_forever', 'notes', 'speaker_names', 'replacements', 'ai_notes', 'screens', 'transcribe_calls'];
+    protected $fillable = ['workspace_id', 'user_id', 'parent_id', 'name', 'color', 'avatar', 'pinned', 'language', 'retention_days', 'keep_forever', 'notes', 'speaker_names', 'replacements', 'ai_notes', 'screens', 'transcribe_calls', 'icon', 'color_token', 'description'];
 
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
