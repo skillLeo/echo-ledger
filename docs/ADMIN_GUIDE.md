@@ -401,7 +401,8 @@ Server settings (`.env`):
   phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result). People's apps pick
   up a change the next time they read their settings; "Switch back to classic" leaves these as they are. At launch
   all but `ca_project_folder` go on for everyone, `ca_mic_prompt_v2` and `ca_privacy_v2` after a check in a call on a
-  Mac (services/assist-relay/DEPLOY.md, "Step 3: the apps and the launch flags").
+  Mac, `ca_privacy_v2` after one on Windows too (services/assist-relay/DEPLOY.md, "Step 3: the apps and the launch
+  flags").
 - **Their voice on Windows 10** (since 2.3): **Interface flags › Desktop on Windows 10: Their voice recorded from the
   speaker or headphones the call app plays on** (`aud_win10_follow`) is the one flag that is on until you turn it off.
   With it, the desktop on a Windows 10 computer records the other side of the call from the speaker or headphones the

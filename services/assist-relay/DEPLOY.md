@@ -446,7 +446,7 @@ Once the app builds that declare `upgrade_hint` are out, set the flags in Admin 
 | `ca_phone_view` | Show on my phone | Off: the phone app's side comes after launch |
 | `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then **Everyone**, with the plans set to Business only first |
 | `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone**, after a check in a call on a Mac |
-| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | **Everyone**, after a check in a call on a Mac |
+| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | **Everyone**, after a check in a call on a Mac and one on Windows |
 
 Turn each flag on for one test account first (its list), check the feature in an app there, then set it to Everyone.
 docs/runbooks/LAUNCH_DAY.md, step 4, says what to check for each condition. The pricing rows for screen help (the screen

@@ -104,7 +104,7 @@ it off reaches the apps the next time they read their settings.
 | `ca_phone_view` | Show on my phone (needs the relay's `/healthz` to list `companion`) | Off: the phone app's side comes after launch |
 | `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then **Everyone**, with the plans set to Business only first (below) |
 | `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone**, after a check in a call on a Mac (below) |
-| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | **Everyone**, after a check in a call on a Mac (below) |
+| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | **Everyone**, after a check in a call on a Mac and one on Windows (below) |
 | `v21_aftercall_notify` | The phone's after-call notification with Transcribe and Delete | **Everyone** |
 | `v21_aftercall_card` | The desktop's small after-call card | **Everyone** |
 | `v21_panel_flyout` | The panel opens over the page under 1200 px (desktop and web) | **Everyone** |
@@ -134,6 +134,10 @@ same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and 
      was. One click changes it, the next one changes it back.
 
   If either fails, both flags stay off until a fixed build passes.
+- `ca_privacy_v2` also on a Windows PC: run docs/MANUAL_QA.md, S-14 and S-15, in Zoom, Teams and Google Meet. While you
+  share the whole screen, a transcript becomes ready: the others must not see its notification, which has the
+  recording's title. EchoLedger knows a share only by the meeting app's sharing bar. If it misses one, the flag stays
+  off until web/resources/data/share-bars.json has that bar.
 - `ca_project_folder`: the flag has only lists or Everyone. Which plans get the folder is set in Admin › Plans, in each
   plan's Call Assistant section, **Project folder**: until someone changes it there, it is on for Business and for
   Personal. Before the flag goes on, check that it is on for Business and off for every other plan.
