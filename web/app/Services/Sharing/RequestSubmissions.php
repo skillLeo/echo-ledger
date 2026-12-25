@@ -74,10 +74,6 @@ final class RequestSubmissions
             if (trim($text) === '' && $uploads === []) {
                 throw new ApiError(422, 'empty_submission', 'Write a message or add a file to send.');
             }
-            // Its text is kept, and filed as a file: a message needs room in the owner's storage too.
-            if ($text !== '') {
-                app(RequestLinks::class)->assertMessageRoom($link, strlen($text));
-            }
             $count = fn (callable $is): int => count(array_filter($uploads, $is));
             $submission = RequestSubmission::acrossPeople()->create([
                 'request_link_id' => $link->id,
@@ -95,6 +91,11 @@ final class RequestSubmissions
                 'recordings' => $count(fn (RequestUpload $u): bool => $u->part === null && $u->kind === 'recording'),
                 'files' => $count(fn (RequestUpload $u): bool => $u->part === null && $u->kind !== 'recording'),
             ]);
+            // A message is kept as stored (encrypted, its HTML and its plain text): it needs room in the owner's storage
+            // too, with the messages kept before it (RequestLinks::assertRoom); a refusal rolls the submission back.
+            if ($clean !== '' || $text !== '') {
+                app(RequestLinks::class)->assertMessageRoom($link, 0);
+            }
             if ($ids !== []) {
                 RequestUpload::query()->whereIn('id', $ids)->update(['request_submission_id' => $submission->id]);
             }

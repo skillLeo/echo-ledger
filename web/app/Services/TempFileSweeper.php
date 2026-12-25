@@ -113,9 +113,9 @@ final class TempFileSweeper
         }
         RequestSubmission::acrossPeople()->whereNotNull('message_removed_at')->where('message_removed_at', '<=', $over)->whereNotNull('message_text')
             ->update(['message_html' => null, 'message_text' => null]);
-        // A send whose token has ended, once nothing of it is left to clear and it made no submission: it goes, with the
-        // rows of its files that were refused or cleared.
-        $spent = RequestSend::query()->where('expires_at', '<=', now())
+        // A send whose token ended a day ago, once nothing of it is left to clear and it made no submission: it goes, with
+        // the rows of its files that were refused or cleared.
+        $spent = RequestSend::query()->where('expires_at', '<=', now()->subDay())
             ->whereNotIn('id', RequestSubmission::acrossPeople()->whereNotNull('request_send_id')->select('request_send_id'))
             ->whereNotIn('id', RequestUpload::query()->whereNotNull('request_send_id')
                 ->where(fn ($q) => $q->where('status', 'uploading')->orWhereNotNull('path')->orWhereNotNull('request_submission_id'))->select('request_send_id'))

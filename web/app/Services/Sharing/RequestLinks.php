@@ -17,6 +17,7 @@ use App\Models\Client;
 use App\Models\Recording;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
+use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
 use App\Models\Workspace;
@@ -288,6 +289,10 @@ final class RequestLinks
         $coming += (int) RequestUpload::query()->whereIn('request_link_id', $links)->whereNotNull('request_send_id')->where($alive)
             ->get(['size_bytes', 'chunk_size_bytes', 'received_chunks'])
             ->sum(fn (RequestUpload $held): int => min($held->size_bytes, count($held->received_chunks ?? []) * $held->chunk_size_bytes));
+        // A message kept with its submission (not filed as a file) holds its words, as stored (encrypted): they count
+        // too, so messages alone cannot pass the storage either (RequestSubmissions checks each one).
+        $coming += (int) RequestSubmission::acrossPeople()->where('user_id', $link->user_id)->whereNull('message_file_id')
+            ->sum(DB::raw('COALESCE(LENGTH(message_html), 0) + COALESCE(LENGTH(message_text), 0)'));
         try {
             app(PlanLimits::class)->assertStorage($link->workspace_id, $coming + $incoming, (int) $link->user_id);
         } catch (ApiError $e) {
@@ -296,7 +301,7 @@ final class RequestLinks
         }
     }
 
-    /** `507 storage_full` when the owner's storage cannot also hold a message's text of [$bytes] (RequestSubmissions). */
+    /** `507 storage_full` when the owner's storage cannot also hold [$bytes] more with the messages kept (RequestSubmissions). */
     public function assertMessageRoom(RequestLink $link, int $bytes): void
     {
         try {

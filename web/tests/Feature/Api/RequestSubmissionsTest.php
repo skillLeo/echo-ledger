@@ -178,14 +178,23 @@ it('takes no more files on a send once it made its submission, and still answers
     submitUpload($this, 'more', 'more.txt');
 });
 
-it('takes a message only while its maker\'s storage has room for its text', function () {
+it('takes messages only while their maker\'s storage has room for them, with the messages kept before', function () {
     Plan::personal()->update(['storage_bytes' => 10]);
-    submitPost($this, ['message_html' => '<p>Here are the invoices for March.</p>'])->assertStatus(507)
+    $message = ['message_html' => '<p>Here are the invoices for March.</p>'];
+    submitPost($this, $message)->assertStatus(507)
         ->assertJsonPath('code', 'storage_full')->assertJsonPath('message', 'This link cannot take messages right now.');
     expect(RequestSubmission::acrossPeople()->count())->toBe(0);
 
     Plan::personal()->update(['storage_bytes' => 1000]);
-    submitPost($this, ['message_html' => '<p>Here are the invoices for March.</p>'])->assertCreated();
+    submitPost($this, $message)->assertCreated();
+    // As stored (encrypted): room for one more as large, so the third does not fit with the two kept.
+    $bytes = (int) DB::table('request_submissions')->selectRaw('LENGTH(message_html) + LENGTH(message_text) AS bytes')->value('bytes');
+    Plan::personal()->update(['storage_bytes' => 2 * $bytes + 10]);
+    $this->sendToken = submitNewSend($this);
+    submitPost($this, $message)->assertCreated();
+    $this->sendToken = submitNewSend($this);
+    submitPost($this, $message)->assertStatus(507)->assertJsonPath('code', 'storage_full');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(2);
 });
 
 it('needs the flag and the send token', function () {

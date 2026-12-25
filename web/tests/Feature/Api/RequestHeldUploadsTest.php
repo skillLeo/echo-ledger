@@ -270,8 +270,12 @@ it('deletes an ended send once nothing of it is left to clear, never one that ma
     app(TempFileSweeper::class)->sweep();
     expect(RequestSend::query()->count())->toBe(2);
 
+    // Its token ended: its file is cleared at once, and a day later the send goes too.
     $this->travel(RequestSends::HOURS)->hours();
     $this->travel(1)->minutes();
+    app(TempFileSweeper::class)->sweep();
+    expect(RequestSend::query()->count())->toBe(2)->and(RequestUpload::query()->sole()->status)->toBe('failed');
+    $this->travel(1)->days();
     app(TempFileSweeper::class)->sweep();
     expect(RequestSend::query()->pluck('id')->all())->toBe([$sent->id])
         ->and(RequestUpload::query()->count())->toBe(0)
