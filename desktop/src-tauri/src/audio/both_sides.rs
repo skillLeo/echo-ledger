@@ -7,7 +7,7 @@
 //! passes, never in one piece at the end of a pause: a speech engine that gets a long piece at once falls behind for
 //! minutes, and it closes a sentence only when it hears the silence after it.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -52,6 +52,8 @@ pub struct Link {
     levels: [AtomicU32; 2],
     /// How loud each side was a moment ago: it tells on which side a sentence was said that both heard (`stt::echo`).
     were: Mutex<LevelHistory>,
+    /// The sides the person switched off, index [`Channel::index`]: their streams get silence in place of their sound.
+    quiet: [AtomicBool; 2],
 }
 
 impl Link {
@@ -72,6 +74,23 @@ impl Link {
     /// No stream any more: what is said until the next one is heard by nobody and kept nowhere.
     pub fn detach(&self) {
         self.attach(Vec::new());
+    }
+
+    /// From now on this side is heard by nobody, or heard again. It holds for every stream until [`Link::hear_both`], also
+    /// after a pause and when the captions connect again. When this is back, nothing more of a side that is off goes out.
+    pub fn keep_quiet(&self, channel: Channel, quiet: bool) {
+        let _sending = self.sinks();
+        self.quiet[channel.index()].store(quiet, Ordering::SeqCst);
+    }
+
+    /// Another call begins: it has both sides.
+    pub fn hear_both(&self) {
+        [Channel::Mic, Channel::System].map(|channel| self.keep_quiet(channel, false));
+    }
+
+    /// Which sides are switched off ([the microphone, the computer]).
+    pub fn quiet(&self) -> [bool; 2] {
+        [0, 1].map(|side: usize| self.quiet[side].load(Ordering::SeqCst))
     }
 
     /// How loud each side is now ([the microphone, the computer]), for a meter.
@@ -96,6 +115,8 @@ impl Link {
     fn send(&self, side: usize, silence: u64, sound: &[f32]) {
         let mut sinks = self.sinks();
         let Some(stream) = &sinks[side] else { return };
+        // Silence as long as the sound: a word's time stays its time.
+        let (silence, sound) = if self.quiet[side].load(Ordering::SeqCst) { (silence + sound.len() as u64, &[][..]) } else { (silence, sound) };
         let mut bytes = Vec::with_capacity((silence as usize + sound.len()) * 2);
         bytes.resize(silence as usize * 2, 0);
         for &sample in sound {
@@ -420,6 +441,39 @@ mod tests {
         assert_eq!(me.read(), RATE, "only what was said since");
         assert_eq!(other.read(), RATE);
         assert!(other.sound[0].0 <= TOLERANCE, "the other side's words are at their time: {:?}", other.sound);
+    }
+
+    #[test]
+    fn a_side_that_is_switched_off_gives_silence_as_long_as_its_sound() {
+        let link = Link::default();
+        let [mut me, mut other] = streams(&link);
+        let mut sides = BothSides::new(0);
+        let mut both_speak = |from: u64, to: u64, link: &Link| {
+            for at in (from..to).step_by(20) {
+                sides.push(&chunk(Channel::Mic, at, 20, 0.2), (at + 20) * MS, link);
+                sides.push(&chunk(Channel::System, at, 20, 0.2), (at + 20) * MS, link);
+            }
+        };
+        both_speak(0, 1_000, &link);
+        link.keep_quiet(Channel::Mic, true);
+        assert_eq!(link.quiet(), [true, false]);
+        both_speak(1_000, 3_000, &link);
+        link.keep_quiet(Channel::Mic, false);
+        both_speak(3_000, 4_000, &link);
+        assert_eq!(me.read(), other.read(), "no moment is missing");
+        assert_eq!((me.sound.len(), other.sound.len()), (2, 1), "{:?} and {:?}", me.sound, other.sound);
+        assert!(off_ms(me.sound[0].1, 1_000) <= 20 && off_ms(me.sound[1].0, 3_000) <= 20, "in its place again: {:?}", me.sound);
+
+        // The captions connect again: who is off stays off. Only another call has both sides.
+        link.keep_quiet(Channel::System, true);
+        let [mut me, mut other] = streams(&link);
+        both_speak(4_000, 5_000, &link);
+        (me.read(), other.read());
+        assert!(!me.sound.is_empty() && other.sound.is_empty() && other.frames > 0);
+        link.hear_both();
+        both_speak(5_000, 6_000, &link);
+        other.read();
+        assert!(!other.sound.is_empty());
     }
 
     #[test]

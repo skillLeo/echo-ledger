@@ -223,7 +223,10 @@ impl Hands for Hand {
 
     fn step(&self, step: Step) {
         match step {
-            Step::AskForYes { .. } => *lock(&self.agreed) = Agreed::default(),
+            Step::AskForYes { .. } => {
+                *lock(&self.agreed) = Agreed::default();
+                self.link.hear_both();
+            }
             Step::OpenCall { run } => self.open_call(run),
             Step::NoteCall { call } => self.note_call(&call),
             Step::OpenCaptions { run, call } => {
@@ -476,6 +479,23 @@ pub enum Does {
     StopAndRecord,
 }
 
+/// "Your voice" and "Their voice" in a call that is read only: a side that is off goes to nobody. False when none is read now.
+pub fn mute(app: &AppHandle, side: Channel, off: bool) -> bool {
+    let Some(hand) = hand(app) else { return false };
+    let call = lock(&hand.call);
+    if call.is_some() {
+        hand.link.keep_quiet(side, off);
+    }
+    call.is_some()
+}
+
+/// Which sides are off in the call that is read now; None when none is.
+pub fn muted(app: &AppHandle) -> Option<[bool; 2]> {
+    let hand = hand(app)?;
+    let call = lock(&hand.call);
+    call.as_ref().map(|_| hand.link.quiet())
+}
+
 /// The call window's buttons for it. The answer is how it stands right after; what changes later comes as [`EVENT`].
 #[tauri::command]
 pub async fn read_only(window: WebviewWindow, does: Does, run: Option<u64>) -> AppResult<Facts> {
@@ -483,6 +503,10 @@ pub async fn read_only(window: WebviewWindow, does: Does, run: Option<u64>) -> A
         return Err(AppError::msg("Only the call window can do that."));
     }
     let app = window.app_handle().clone();
+    // With EchoLedger locked nobody starts to listen. To stop is never refused.
+    if matches!(does, Does::Choose | Does::Yes | Does::GoOn) && app.state::<crate::AppState>().lock.is_locked() {
+        return Err(AppError::msg("EchoLedger is locked."));
+    }
     let Some(runner) = runner(&app) else { return Err(AppError::msg("Only the call window can do that.")) };
     let hand = runner.hands();
     match does {
