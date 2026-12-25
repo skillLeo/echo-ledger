@@ -1,7 +1,13 @@
 package com.echoledger.mobile.madad.call
 
 import android.content.Context
+import android.os.SystemClock
 import com.echoledger.mobile.data.SttTokenResponse
+import com.echoledger.mobile.madad.CallTexts
+import com.echoledger.mobile.madad.agreed.CardSender
+import com.echoledger.mobile.madad.agreed.CardServer
+import com.echoledger.mobile.madad.agreed.SavedAgreement
+import com.echoledger.mobile.madad.agreed.ShareDoor
 import com.echoledger.mobile.madad.ear.EarCaptions
 import com.echoledger.mobile.madad.ear.EarDoor
 import com.echoledger.mobile.madad.ear.EarLanguages
@@ -77,6 +83,19 @@ internal class AppCall(
 
     override fun way(call: String, tap: SoundTap, back: FromRelay): Way? = if (Keeper.load()) AppWay(call, tap, back) else null
 
+    override fun card() = CardSender(AppCards(), ShareDoor(context), CallTexts.of(context), SystemClock::elapsedRealtime)
+
+    /** The saved agreement of this recording, asked for as the person who made it. */
+    private inner class AppCards : CardServer {
+        override suspend fun saved(): SavedAgreement? = host.session()?.let { api().callAgreement(it) }
+
+        override suspend fun page(agreement: String) = api().agreementPage(agreement)
+
+        override suspend fun address(agreement: String, press: String) = api().agreementAddress(agreement, press)
+
+        private suspend fun api() = host.api() ?: throw IOException("signed out")
+    }
+
     /** [FirstEar] with both sides of the recording at 16 kHz. */
     private inner class AppEar(private val heard: Heard) : Ear {
         private val reports = ReportedUsage(usage, host::session)
@@ -88,7 +107,7 @@ internal class AppCall(
             plain = host::plainTicket,
             unused = reports::unused,
             scope = scope,
-            steadyMs = android.os.SystemClock::elapsedRealtime
+            steadyMs = SystemClock::elapsedRealtime
         )
 
         @Volatile

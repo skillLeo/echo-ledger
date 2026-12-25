@@ -48,6 +48,10 @@ import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.UnreadAnswer
 import com.echoledger.mobile.data.UploadState
 import com.echoledger.mobile.data.UsageReport
+import com.echoledger.mobile.madad.agreed.AgreementAddress
+import com.echoledger.mobile.madad.agreed.AgreementPage
+import com.echoledger.mobile.madad.agreed.SavedAgreement
+import com.echoledger.mobile.madad.agreed.ServerAnswer
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -1658,6 +1662,28 @@ class ApiClient(
         request("madad/calls/${segment(session)}/ear1").post(body.toString().toRequestBody(jsonType)).build(),
         SttTokenResponse.serializer()
     )!!
+
+    /** `GET /api/madad/calls/{session}/agreement` (docs/MADAD_API.md): what both sides agreed in this call; null: nothing is saved. */
+    internal suspend fun callAgreement(session: String): SavedAgreement? = try {
+        call(
+            request("madad/calls/${segment(session)}/agreement").get().build(),
+            ServerAnswer.serializer(SavedAgreement.serializer())
+        )!!.data
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
+
+    /** `GET /api/madad/agreements/{agreement}/links`: whether the client's page is open, and what came back. */
+    internal suspend fun agreementPage(agreement: String): AgreementPage = call(
+        request("madad/agreements/${segment(agreement)}/links").get().build(),
+        ServerAnswer.serializer(AgreementPage.serializer())
+    )!!.data
+
+    /** `POST /api/madad/agreements/{agreement}/links`: an address for the client. The same [press] asked again gets the same one. */
+    internal suspend fun agreementAddress(agreement: String, press: String): AgreementAddress = call(
+        request("madad/agreements/${segment(agreement)}/links").post(jsonBody { put("client_ref", press) }).build(),
+        ServerAnswer.serializer(AgreementAddress.serializer())
+    )!!.data
 
     /** `POST /api/assist/sessions/{id}/turns`: final turns in a batch (a repeated `client_ref` is ignored). */
     suspend fun assistTurns(id: String, rows: List<com.echoledger.mobile.assist.TurnRow>) {

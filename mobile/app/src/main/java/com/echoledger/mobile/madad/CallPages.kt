@@ -21,6 +21,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import com.echoledger.mobile.madad.agreed.ClientAnswer
+import com.echoledger.mobile.madad.agreed.SendCard
+import com.echoledger.mobile.madad.agreed.cardLanguage
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
@@ -137,7 +140,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
     val app = CallLook.colors.app
     val tone = toneOf("green")
     val sides = now.state?.sides
-    val theirs = sides?.them?.lang?.let(::writtenIn)?.takeIf { it != words.code }
+    val theirs = sides?.them?.lang?.let(::cardLanguage)?.takeIf { it != words.code }
     Column(
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(EchoTokens.Space.s16),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16, Alignment.CenterVertically)
@@ -164,7 +167,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
             // deal's proof also holds the line with the value, and that is no yes.
             card.proof.lastOrNull { it.saidBy == "them" }?.let { ProofRow(it, actions, quote = true) }
         }
-        actions.sendCard?.let { SendCard(it) }
+        SendCard(actions)
         val name = sides?.them?.name
         if (actions.sendCard != null && name != null && theirs != null) {
             val language = { code: String -> words.texts.words.language(code, words.code) }
@@ -176,6 +179,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
                 align = TextAlign.Center
             )
         }
+        actions.card?.news?.let { ClientAnswer(it) }
     }
 }
 

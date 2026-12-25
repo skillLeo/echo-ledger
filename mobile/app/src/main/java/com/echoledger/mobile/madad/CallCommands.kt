@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad
 
 import androidx.compose.runtime.Immutable
+import com.echoledger.mobile.madad.agreed.CardNow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -67,6 +68,8 @@ internal class CallActions(
     val openAndCall: (() -> Unit)? = null,
     /** Opens the card for the other side. The person sends it, nothing goes out by itself. */
     val sendCard: (() -> Unit)? = null,
+    /** How that card stands: why it cannot go yet, and what came back from the client's page. */
+    val card: CardNow? = null,
     /** Plays the moment a proof stands on, only into the person's own ear. */
     val hear: ((Proof) -> Unit)? = null
 )

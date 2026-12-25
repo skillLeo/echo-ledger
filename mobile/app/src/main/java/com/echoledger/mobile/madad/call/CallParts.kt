@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad.call
 
+import com.echoledger.mobile.madad.agreed.CardSender
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.KeptCall
 import com.echoledger.mobile.madad.keeper.Leaves
@@ -102,4 +103,7 @@ internal interface CallParts {
 
     /** The way of the record [call]. It fetches the sound from [tap]. Null: there is no relay for this phone. */
     fun way(call: String, tap: SoundTap, back: FromRelay): Way?
+
+    /** What sends the card of an agreement. Null: nobody can from here. */
+    fun card(): CardSender? = null
 }
