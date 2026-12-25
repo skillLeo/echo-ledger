@@ -128,7 +128,7 @@ class CallBubbleTest {
 
     @Test
     fun `it says why nothing comes, and one thing at a time`() {
-        val notes = listOf("window.pausedStrip", "window.crashed", "strip.noChecks")
+        val notes = listOf("window.pausedStrip", "window.crashed", "strip.noChecks", "strip.checksUsedUp")
         fun says() = notes.filter { has(word(it)) }
         for (language in listOf("ur", "ar", "en")) {
             val good = Look("talk", SavedCall.TALK, language)
@@ -140,6 +140,8 @@ class CallBubbleTest {
             assertEquals(language, listOf(notes[1]), says())
             turns(Look("no-checks", SavedCall.TALK, language) { it.copy(checks = "paused") })
             assertEquals(language, listOf(notes[2]), says())
+            turns(Look("no-checks-left", SavedCall.TALK, language) { it.copy(checks = "paused", checksWhy = "used_up") })
+            assertEquals(language, listOf(notes[3]), says())
         }
     }
 

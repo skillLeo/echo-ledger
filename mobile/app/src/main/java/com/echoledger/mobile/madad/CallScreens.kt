@@ -22,6 +22,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -189,20 +192,29 @@ private fun OnlyYou() {
 /** What is different right now, and that the recording goes on. */
 @Composable
 private fun Notice(state: CallState?) {
-    val key = when {
-        state?.state == "paused" -> "window.pausedStrip"
-        state?.state == "live" && state.captions == "reconnecting" -> "window.crashed"
-        state?.state == "live" && state.captions == "off" -> "phone.captionsOff"
-        state?.state == "live" && state.checks != "on" -> "strip.noChecks"
+    val words = CallLook.words
+    val text = when {
+        state?.state == "paused" -> words.word("window.pausedStrip")
+        state?.state == "live" && state.captions == "reconnecting" -> words.word("window.crashed")
+        state?.state == "live" && state.captions == "off" -> words.word("phone.captionsOff")
+        state?.state == "live" && state.checks != "on" -> noChecksText(state)
         else -> return
     }
     val app = CallLook.colors.app
     Word(
-        CallLook.words.word(key),
+        text,
         EchoTokens.Phone.callNote,
         app.warning,
         Modifier.fillMaxWidth().background(app.warningSoft).padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8)
     )
+}
+
+/** Why nothing is checked while the captions go on. A pause for a moment ends by itself; checks that are used up do not. */
+@Composable
+internal fun noChecksText(state: CallState): String {
+    val words = CallLook.words
+    val keys = if (state.checksUsedUp) listOf("strip.checksUsedUp", "strip.captionsGoOn") else listOf("strip.noChecks")
+    return keys.joinToString(" ") { words.word(it) }
 }
 
 /** One place of the bar. One with a ground of its own has the stronger words too. */
@@ -277,6 +289,7 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
     val card = now.card
     val name = now.state?.sides?.them?.name
     val about = card?.why?.let { why -> now.lines.lastOrNull { it.line.id == why.lineId }?.line }
+    val told = remember(now.state?.usedUp) { mutableStateOf(false) }
     val text = remember(card, words, name, about, around.hidden) { card?.let { cardText(it, words, name, about, around.hidden) } }
     Edge()
     Column(
@@ -301,13 +314,42 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
             HelpHead(now, around)
             LevelSwitch(now.state?.level, actions)
             val ask = words.word("L.whatT")
-            SideBySide(listOfNotNull("ask".takeIf { now.state?.state == "live" }, "mark".takeIf { actions.mark != null })) { item, place ->
-                if (item == "ask") {
-                    CallButton(ask, EchoIcons.Ask, ButtonLook.SOFT, place) { actions.send(CallCommand.ask(ask)) }
-                } else {
-                    CallButton(words.word("bar.6"), EchoIcons.Moment, ButtonLook.LINED, place) { actions.mark?.invoke() }
+            val asks = now.state?.state == "live" && now.state.sentences != "off"
+            if (now.state?.usedUp == true) {
+                UsedUpRow(now.state, told, actions)
+            } else {
+                SideBySide(listOfNotNull("ask".takeIf { asks }, "mark".takeIf { actions.mark != null })) { item, place ->
+                    if (item == "ask") {
+                        CallButton(ask, EchoIcons.Ask, ButtonLook.SOFT, place) { actions.send(CallCommand.ask(ask)) }
+                    } else {
+                        MarkButton(actions, place)
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MarkButton(actions: CallActions, modifier: Modifier) =
+    CallButton(CallLook.words.word("bar.6"), EchoIcons.Moment, ButtonLook.LINED, modifier) { actions.mark?.invoke() }
+
+/** The words get all the room the mark leaves, so they need no more height than the two buttons did. */
+@Composable
+private fun UsedUpRow(state: CallState, told: MutableState<Boolean>, actions: CallActions) {
+    // It comes back after each card: a screen reader says it by itself only the first time.
+    val first = remember { !told.value }
+    LaunchedEffect(Unit) { told.value = true }
+    val gap = Arrangement.spacedBy(EchoTokens.Space.s8)
+    if (largeText()) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = gap) {
+            UsedUp(state, Modifier.fillMaxWidth(), first)
+            if (actions.mark != null) MarkButton(actions, Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+            UsedUp(state, Modifier.weight(1f), first)
+            if (actions.mark != null) MarkButton(actions, Modifier)
         }
     }
 }

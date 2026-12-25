@@ -36,7 +36,23 @@ class CallShotsTest {
     private val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/call")
     private val record = System.getProperty("roborazzi.test.record") == "true"
 
-    private class Shot(val name: String, val ms: Long, val language: String, val dark: Boolean = true, val scale: Float = 1f)
+    private class Shot(
+        val name: String,
+        val ms: Long,
+        val language: String,
+        val dark: Boolean = true,
+        val scale: Float = 1f,
+        val used: Boolean = false,
+        val checksUsed: Boolean = false
+    ) {
+        /** [used]: with suggested answers that are used up, [checksUsed]: with checks that are. */
+        fun call(): CallNow {
+            var call = SavedCall.at(language, ms)
+            if (used) call = call.copy(state = call.state?.copy(sentences = "off", sentencesWhy = "used_up"))
+            if (checksUsed) call = call.copy(state = call.state?.copy(checks = "paused", checksWhy = "used_up"))
+            return call
+        }
+    }
 
     private var shot by mutableStateOf(Shot("first", SavedCall.BEFORE, "ur"))
 
@@ -48,7 +64,7 @@ class CallShotsTest {
             CompositionLocalProvider(LocalDensity provides density, LocalConfiguration provides config) {
                 key(one) {
                     CallTheme(one.language, one.dark) {
-                        val call = SavedCall.at(one.language, one.ms)
+                        val call = one.call()
                         CallScreen(call, CallAround(hidden = true, "Madad", { one.ms }, myVoice = true, theirVoice = true), everything)
                     }
                 }
@@ -86,5 +102,31 @@ class CallShotsTest {
             val on = "narrow-$name"
             listOf(Shot(on, ms, "ur"), Shot(on, ms, "ur", scale = 1.5f), Shot(on, ms, "en", scale = 2f))
         }
+    )
+
+    private val used = SavedCall.run { listOf("used-up" to TALK, "used-up-sentence" to PRICE) }
+
+    @Test
+    fun `suggested answers that are used up`() = take(
+        used.flatMap { (name, ms) ->
+            listOf("ur", "ar", "en").map { Shot(name, ms, it, used = true) } + Shot(name, ms, "ur", dark = false, used = true)
+        }
+    )
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun `suggested answers that are used up, on a narrow phone, with large letters too`() = take(
+        used.flatMap { (name, ms) ->
+            val on = "narrow-$name"
+            listOf(1f, 1.5f, 2f).map { Shot(on, ms, "ur", scale = it, used = true) } + Shot(on, ms, "en", used = true)
+        }
+    )
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun `checks that are used up, and with them the suggested answers`() = take(
+        listOf("ur", "ar", "en").map { Shot("narrow-checks-used-up", SavedCall.TALK, it, checksUsed = true) } +
+            Shot("narrow-checks-used-up", SavedCall.TALK, "ur", dark = false, scale = 2f, checksUsed = true) +
+            Shot("narrow-both-used-up", SavedCall.TALK, "ur", used = true, checksUsed = true)
     )
 }
