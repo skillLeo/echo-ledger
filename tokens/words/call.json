@@ -2260,7 +2260,7 @@
     "yes.stopped.recording": {
       "en": "Someone said no. What was recorded of this call is deleted.",
       "ar": "رفض أحدهم. حُذِف ما سُجِّل من هذه المكالمة.",
-      "ur": "کسی نے منع کیا۔ اس کال کی جو ریکارڈنگ ہوئی تھی، وہ حذف کر دی گئی ہے۔",
+      "ur": "کسی نے منع کیا۔ اس کال کی جو ریکارڈنگ ہوئی تھی، وہ ڈیلیٹ کر دی گئی ہے۔",
       "note": "Draft for Hassam and the lawyer; after a no in the middle of the call"
     },
     "yes.stopped.read_only": {
