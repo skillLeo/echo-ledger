@@ -14,7 +14,8 @@ use Illuminate\Support\Carbon;
  * questions and how much money one call may take of it. The kinds that listen are not here: they are rows of Engines.
  *
  * Everything is off until somebody switches it on in Admin › AI in calls. A row that is missing, broken or out of range is off
- * too, and never "without a limit". A kind is asked only while one of its models is open in Engines.
+ * too, and never "without a limit". A kind is asked only while one of its models is open in Engines, and none is while Madad
+ * in calls is switched off (CallSwitch).
  *
  * The relay gets its kinds with give(). What this server asks itself goes through ask(), before every single question.
  */
@@ -52,6 +53,7 @@ final class AiSteps
         private readonly Engines $engines,
         private readonly CredentialVault $vault,
         private readonly CompanyRoom $room,
+        private readonly CallSwitch $calls,
     ) {}
 
     /** @return list<string> a kind that is new in CallCosts::STEPS is here by itself, off */
@@ -131,6 +133,9 @@ final class AiSteps
      */
     public function give(): array
     {
+        if (! $this->calls->on()) {
+            return [];
+        }
         $give = [];
         foreach (array_diff($this->ids(), self::OURS) as $id) {
             if ($this->missing($id) === []) {
@@ -155,7 +160,7 @@ final class AiSteps
     {
         $this->settings->flush();
         $this->vault->flush();
-        if (! in_array($id, self::OURS, true) || $this->missing($id) !== []) {
+        if (! $this->calls->on() || ! in_array($id, self::OURS, true) || $this->missing($id) !== []) {
             return null;
         }
         $row = (array) $this->row($id);

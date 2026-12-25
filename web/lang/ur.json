@@ -3918,7 +3918,6 @@
     "Left out, because nobody said this in the call:": "یہ شامل نہیں کیا گیا، کیونکہ کال میں یہ کسی نے نہیں کہا:",
     "This is not in your plan": "یہ آپ کے پلان میں شامل نہیں",
     "Madad in calls": "کالز میں مدد",
-    "This switch stops more than the ones below: everything Madad does in calls, also the translated captions and the checks by code. Off: no call gets any of it. Running calls lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.": "یہ سوئچ نیچے والوں سے زیادہ کچھ بند کرتا ہے: کالز میں مدد کا ہر کام، ترجمے والے کیپشنز اور کوڈ سے ہونے والی جانچ سمیت۔ آف: کسی کال کو ان میں سے کچھ نہیں ملتا۔ جاری کالز میں جانچ ایک منٹ کے اندر بند ہو جاتی ہے اور ترجمے والے کیپشنز زیادہ سے زیادہ 15 منٹ میں۔ عام کیپشنز اور ریکارڈنگ چلتی رہتی ہیں۔",
     "While it is off, the switches below do nothing. They stay as they are.": "جب تک یہ آف ہے، نیچے کے سوئچ کچھ نہیں کرتے۔ وہ جیسے ہیں ویسے ہی رہتے ہیں۔",
     "The limits of one call": "ایک کال کی حدیں",
     "When a kind has used up its questions or its money, it is quiet for the rest of that call. The other kinds, the captions and the checks by code go on.": "جب کسی قسم کے سوال یا رقم ختم ہو جائے تو وہ اس کال کے باقی حصے میں خاموش رہتی ہے۔ باقی قسمیں، کیپشنز اور کوڈ سے ہونے والی جانچ چلتی رہتی ہیں۔",
@@ -4196,5 +4195,7 @@
     "request links": "درخواست کے لنکس",
     "This recording is saved. Delete it from your Library.": "یہ ریکارڈنگ محفوظ ہو چکی ہے۔ اسے اپنی لائبریری سے حذف کریں۔",
     "Pick one model of :engine: a recording keeps one run per engine.": ":engine کا ایک ہی ماڈل چنیں: ایک ریکارڈنگ پر ہر انجن کا ایک ہی رن رہتا ہے۔",
-    ":engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.": ":engine ایک وقت میں ایک ہی طرف کی آواز سنتا ہے: اسے یہ سٹیریو ریکارڈنگ WAV میں یا ہر طرف کی الگ فائل کی صورت میں چاہیے۔"
+    ":engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.": ":engine ایک وقت میں ایک ہی طرف کی آواز سنتا ہے: اسے یہ سٹیریو ریکارڈنگ WAV میں یا ہر طرف کی الگ فائل کی صورت میں چاہیے۔",
+    "The translation and the checks are turned off for now, but everything else in your call goes on.": "ترجمہ اور جانچ ابھی بند ہیں، مگر آپ کی کال میں باقی سب کچھ چلتا رہے گا۔",
+    "This switch stops more than the ones below: the translated captions and the checks by code too. Off: no call starts with them, and none of the questions below is asked. Calls that run now lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.": "یہ سوئچ نیچے والوں سے زیادہ کچھ بند کرتا ہے: ترجمے والے کیپشنز اور کوڈ سے ہونے والی جانچ بھی۔ آف: کوئی کال ان کے ساتھ شروع نہیں ہوتی، اور نیچے کا کوئی سوال نہیں پوچھا جاتا۔ جو کالز ابھی جاری ہیں ان میں جانچ ایک منٹ کے اندر بند ہو جاتی ہے اور ترجمے والے کیپشنز زیادہ سے زیادہ 15 منٹ میں۔ عام کیپشنز اور ریکارڈنگ چلتی رہتی ہیں۔"
 }
