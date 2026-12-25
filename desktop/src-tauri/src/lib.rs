@@ -23,6 +23,7 @@ pub mod dictation;
 pub mod error;
 pub mod error_reports;
 pub mod files;
+pub mod hearing;
 pub mod help;
 pub mod identity;
 pub mod lifecycle;

@@ -1,10 +1,11 @@
 //! Two-channel recorder: places packets on per-channel timelines anchored at a shared T0, writes
-//! `mic.wav` + `system.wav`, forwards live PCM to caption streams, and on finish pads both channels to equal
-//! length and encodes the stereo upload file (Ogg Opus since STO-E).
+//! `mic.wav` + `system.wav`, forwards live PCM to caption streams and to a call's checks, and on finish pads both
+//! channels to equal length and encodes the stereo upload file (Ogg Opus since STO-E).
 
 use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::error::TrySendError;
 
 use super::dsp::{f32_to_i16, rms};
 use super::health::HEARD_LEVEL;
@@ -33,6 +34,22 @@ pub struct RecordingOutput {
     pub speech_ms: [u64; 2],
 }
 
+/// Sound of one side as it was just written into its file, for the checks of a call (`crate::hearing`). It has no
+/// `Debug`: one debug line would put pieces of a call into a log.
+pub struct Piece {
+    pub channel: Channel,
+    /// Where it starts in the side's file, in samples: its place on the recording clock.
+    pub start: u64,
+    /// The silence the recorder wrote just before it, in samples: a small step of the device's clock, or a gap.
+    pub silence: u64,
+    /// The device itself said that something is missing before it.
+    pub broken: bool,
+    pub samples: Vec<i16>,
+}
+
+/// Takes the pieces of a side. It has a fixed length: the recorder never waits for it.
+pub type CheckSink = tokio::sync::mpsc::Sender<Piece>;
+
 pub struct Recorder {
     dir: PathBuf,
     mic: MonoWav,
@@ -41,6 +58,9 @@ pub struct Recorder {
     sys_tl: Timeline,
     t0_ns: Option<u64>,
     live: [Option<UnboundedSender<Vec<u8>>>; 2],
+    checks: [Option<CheckSink>; 2],
+    /// Where each side's last packet ended in its file (what follows is silence until the next one).
+    sound_end: [u64; 2],
     levels: [f32; 2],
     /// Frames heard per channel (see [`RecordingOutput::speech_ms`]).
     heard: [u64; 2],
@@ -76,6 +96,8 @@ impl Recorder {
             sys_tl: Timeline::new(TARGET_RATE),
             t0_ns: None,
             live: [None, None],
+            checks: [None, None],
+            sound_end: [0, 0],
             levels: [0.0, 0.0],
             heard: [0, 0],
             mono,
@@ -93,6 +115,11 @@ impl Recorder {
 
     pub fn set_live_sink(&mut self, channel: Channel, sink: Option<UnboundedSender<Vec<u8>>>) {
         self.live[channel.index()] = sink;
+    }
+
+    /// Where a side's pieces go for the checks, beside the captions' sink; `None` sends that side nowhere.
+    pub fn set_check_sink(&mut self, channel: Channel, sink: Option<CheckSink>) {
+        self.checks[channel.index()] = sink;
     }
 
     pub fn levels(&self) -> [f32; 2] {
@@ -149,6 +176,7 @@ impl Recorder {
             wav.write_silence(placement.pad)?;
         }
         let body = &chunk.samples[placement.skip..placement.skip + placement.take];
+        let start = wav.frames();
         wav.write(body)?;
         let level = rms(body);
         self.levels[chunk.channel.index()] = level;
@@ -166,7 +194,25 @@ impl Recorder {
                 self.live[chunk.channel.index()] = None; // caption stream ended
             }
         }
+        self.pass_on(chunk.channel, start, chunk.discontinuity, body);
         Ok(())
+    }
+
+    /// Hands what was just written to the checks, last of all and without ever waiting: a sink that is full loses this
+    /// piece (the next one's place shows it), a sink whose other end is gone is forgotten.
+    fn pass_on(&mut self, channel: Channel, start: u64, broken: bool, body: &[f32]) {
+        if body.is_empty() {
+            return;
+        }
+        let side = channel.index();
+        let silence = start.saturating_sub(std::mem::replace(&mut self.sound_end[side], start + body.len() as u64));
+        let Some(sink) = &self.checks[side] else { return };
+        // The slot first: a full sink costs no copy.
+        match sink.try_reserve() {
+            Ok(slot) => slot.send(Piece { channel, start, silence, broken, samples: body.iter().map(|&s| f32_to_i16(s)).collect() }),
+            Err(TrySendError::Full(())) => {}
+            Err(TrySendError::Closed(())) => self.checks[side] = None,
+        }
     }
 
     /// Pads the shorter channel so both end at the same frame (the common cursor).

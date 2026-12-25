@@ -1205,6 +1205,7 @@ dependencies = [
  "keyring",
  "libc",
  "mac-notification-sys",
+ "madad-sound",
  "muda",
  "objc2",
  "objc2-app-kit",
@@ -2780,6 +2781,14 @@ dependencies = [
  "objc2-foundation",
  "time",
  "uuid",
+]
+
+[[package]]
+name = "madad-sound"
+version = "0.1.0"
+dependencies = [
+ "unsafe-libopus",
+ "zeroize",
 ]
 
 [[package]]
