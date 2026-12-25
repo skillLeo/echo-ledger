@@ -1243,9 +1243,12 @@ gets `Access-Control-Allow-Origin`. `OPTIONS` answers the browser's question whe
 | 503 | `relay_busy`, `calls_unavailable` | 1,000 pages are open here, or no key is known |
 
 **What no page gets.** A private card keeps `id`, `check`, `level`, `title_key` and `private`, and nothing else (contract,
-6.1); a card of the person's own rules (check 6, or a rule among its proof) is private also when it does not say so. A rule
-in any other place is taken out. A type that this relay does not know comes as `hidden`, with its number and without its
-content, so that no page takes the number for lost. A message without a number, as a job, never goes to a page.
+6.1); a card of the person's own rules (check 6, or a rule among its proof) is private also when it does not say so. A
+sentence with a rule among its sources goes whole: `say.text` comes with an empty `data`, and a snapshot without `say`. Of the
+deal a value goes when only a rule proves it, and with its last value the whole point; with another proof it stays, without
+the rule. Whatever else names a rule goes whole. `meta` of a line (the names, times and costs of the engines) never goes. A
+type that is not in the contract's section 6 comes as `hidden`, with its number and without its content, so that no page takes
+the number for lost. A message without a number, as a job, never goes to a page.
 
 ### Limits of a call
 
