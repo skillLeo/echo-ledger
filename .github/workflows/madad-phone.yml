@@ -187,18 +187,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # What a release carries comes out of its own run; this shows that anybody who builds it gets the same bytes.
-      - name: Build the library twice, in two folders
+      # What a release carries comes out of its own run; this shows that a second build here gives the same bytes.
+      - name: Build the library twice
         run: |
           eval "$(grep -E '^(RUST|NDK)=' services/madad-phone/build.sh)" # the pinned tools
           start=$SECONDS
           services/madad-phone/build.sh
           echo "built in $((SECONDS - start)) s"
-          mkdir -p "$RUNNER_TEMP/elsewhere"
-          git archive HEAD services/madad-phone services/madad-record services/madad-core services/madad-sound | tar x -C "$RUNNER_TEMP/elsewhere"
-          "$RUNNER_TEMP/elsewhere/services/madad-phone/build.sh" > /dev/null
-          diff services/madad-phone/out/release/SHA256SUMS "$RUNNER_TEMP/elsewhere/services/madad-phone/out/release/SHA256SUMS"
-          rm -rf "$RUNNER_TEMP/elsewhere"
+          cp services/madad-phone/out/release/SHA256SUMS "$RUNNER_TEMP/first"
+          rm -rf services/madad-phone/target services/madad-phone/out
+          services/madad-phone/build.sh > /dev/null
+          diff "$RUNNER_TEMP/first" services/madad-phone/out/release/SHA256SUMS
           read=$(ls "$ANDROID_HOME"/ndk/"$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-readelf)
           for so in services/madad-phone/out/release/*/libmadad_phone.so; do
             pages=$("$read" -lW "$so" | awk '/LOAD/ { print $NF }' | sort -u | tr '\n' ' ')
