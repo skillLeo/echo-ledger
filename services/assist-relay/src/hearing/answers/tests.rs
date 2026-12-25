@@ -288,7 +288,7 @@ fn a_paper_and_a_price_of_this_call_in_one_answer_go_with_the_price() {
     let mut talk = Talk::new();
     talk.answers.pack(&pack.to_string());
     talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
-    talk.asks("How much is the website and the hosting?");
+    talk.asks("What did we agree for the website and the hosting?");
     let say = talk.answer();
     let note = note(&say);
     assert!(note.contains("5,000") && note.contains("300"), "{note}");
@@ -345,6 +345,25 @@ fn an_answer_names_a_line_that_the_app_takes() {
     talk.asks(PRICE);
     let say = talk.answer();
     assert_eq!(say["item"]["why"], json!({"line_id": "me-1"}));
+    // Without the words of that line the app cannot see whether they are others now, and does not show the answer.
+    let line = json!([{"line_id": "me-1", "text": "Hello, James."}]);
+    assert_eq!(say["made_from"], line);
+}
+
+/// After half an hour the words of old lines go, but not those that an answer can stand on.
+#[test]
+fn a_price_from_the_beginning_of_a_long_call_is_still_known() {
+    let mut talk = Talk::new();
+    talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
+    for n in 0..3 * MOST_LINES {
+        talk.hears_a_line(&format!("me-{n}"), Side::Me, "And how are the children?");
+        assert!(talk.answers.lines.len() <= MOST_LINES + 1, "{n}");
+    }
+    talk.asks(PRICE);
+    let say = talk.answer();
+    assert!(note(&say).contains("5,000"), "{say:#}");
+    let line = json!([{"line_id": "them-1", "text": "The website is 5,000 riyals."}]);
+    assert_eq!(say["made_from"], line);
 }
 
 /// The call goes on without memory for it. An answer then says that it does not know, never half of it.
@@ -361,6 +380,8 @@ fn without_memory_an_answer_knows_nothing_of_the_call() {
             "{most}: {}",
             note(&say)
         );
+        let line = json!([{"line_id": "them-1", "text": "The website is 5,000 riyals."}]);
+        assert_eq!(say["made_from"], line, "{most}: the app takes it");
     }
 }
 

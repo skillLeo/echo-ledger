@@ -18,7 +18,7 @@
 mod tests;
 
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::pending;
 use std::mem;
@@ -28,7 +28,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use madad_answers::{Answer, By, Call, Item, Known, Pack, Question, Reply};
 use madad_lookup::{Bound, Date, Found, Outcome, Search, Value as OnPage};
 use madad_record::input::Command;
-use madad_record::record::{Agreed, CallState, Fact, Line, Names, Proof, Side, State, Worth};
+use madad_record::record::{
+    Agreed, AgreedItem, CallState, Fact, Line, Names, Proof, Side, State, Worth,
+};
 use madad_say::Lang;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -44,11 +46,14 @@ use crate::time::wall;
 
 /// No question to a file or to the web needs more. A longer text is no question.
 const LONGEST: usize = 400;
-/// What the checks find in a line comes at the latest with the answer of a model to it. Then its words are not needed.
+/// What the checks find in a line comes at the latest with the answer of a model to it. Then its words are needed only when an
+/// answer can stand on them.
 const KEPT_MS: u64 = 120_000;
 /// Of a call of three hours these are the newest ones. An answer tells the newest word about a topic.
 const MOST_SAID: usize = 500;
 const MOST_LINES: usize = 500;
+/// The words of the newest line are held also when there is no memory for them, up to this length: every answer names a line.
+const MOST_WORDS: usize = 4_000;
 /// What a line costs in memory for each byte of its words, and what it costs without any.
 const BYTE_COST: usize = 3;
 const LINE_COST: usize = 400;
@@ -124,8 +129,10 @@ pub(super) struct CallAnswers {
     said_in: Vec<(String, Hold)>,
     held: Arc<Meter>,
     lines: HashMap<String, Heard>,
-    /// The newest line that an answer may name, also when there was no memory for its words.
-    newest: Option<String>,
+    /// The lines with what is agreed in this call.
+    agreed_in: Vec<String>,
+    /// The newest line that an answer may name, and its words, also when there was no memory for them.
+    newest: Option<(String, String)>,
     ms: u64,
     asked: Option<Asked>,
     given: Vec<Given>,
@@ -179,6 +186,7 @@ impl CallAnswers {
             said_in: Vec::new(),
             held,
             lines: HashMap::new(),
+            agreed_in: Vec::new(),
             newest: None,
             ms: 0,
             asked: None,
@@ -300,8 +308,17 @@ impl CallAnswers {
                 proof.any(|proof| matches!(proof, Proof::ThisCall { .. }))
             })
         });
+        let items: Vec<&AgreedItem> = items.collect();
+        let proofs = items.iter().filter_map(|item| item.deal.as_ref());
+        let lines = proofs
+            .flat_map(|deal| &deal.proof)
+            .filter_map(|proof| match proof {
+                Proof::ThisCall { line_id, .. } => Some(line_id.clone()),
+                _ => None,
+            });
+        self.agreed_in = lines.collect();
         let read = |item| serde_json::from_value::<Item>(json!(item)).ok();
-        self.known.agreed = items.filter_map(read).collect();
+        self.known.agreed = items.into_iter().filter_map(read).collect();
     }
 
     /// A message of the app, word for word, sent at `at_ms` of the recording.
@@ -327,7 +344,7 @@ impl CallAnswers {
             "line.gone" => {
                 if let Ok(Gone { line_id }) = serde_json::from_str(data) {
                     self.lines.remove(&line_id);
-                    self.newest.take_if(|newest| *newest == line_id);
+                    self.newest.take_if(|(newest, _)| *newest == line_id);
                     self.unsaid(&line_id);
                     self.take_back("line_gone", |given| given.lines.contains(&line_id));
                 }
@@ -524,12 +541,7 @@ impl CallAnswers {
             return;
         }
         if self.lines.len() >= MOST_LINES {
-            let ms = self.ms;
-            self.lines
-                .retain(|_, heard| heard.at_ms.saturating_add(KEPT_MS) > ms);
-            if self.lines.len() >= MOST_LINES {
-                self.lines.clear();
-            }
+            self.forget_old_lines();
         }
         let lang = line.lang.filter(|lang| lang.len() <= MOST_LANG);
         let lang = lang.unwrap_or_default();
@@ -546,10 +558,10 @@ impl CallAnswers {
         let turns = |fact: &Fact| matches!(fact.kind.as_str(), "not" | "yesno");
         let is_open = |fact: &Fact| turns(fact) && fact.state != State::Clear;
         let is_ground = is_settled && line.side != Side::Both && !line.facts.iter().any(is_open);
-        if is_ground {
-            self.newest = Some(line.id.clone());
+        if is_ground && line.shown.text.len() <= MOST_WORDS {
+            self.newest = Some((line.id.clone(), line.shown.text.clone()));
         } else {
-            self.newest.take_if(|newest| *newest == line.id);
+            self.newest.take_if(|(newest, _)| *newest == line.id);
         }
         let Ok(held) = held else {
             self.lines.remove(&line.id);
@@ -568,6 +580,20 @@ impl CallAnswers {
         self.lines.insert(line.id, heard);
     }
 
+    /// The words of a line stay as long as an answer can stand on them: also those of a price from an hour ago.
+    fn forget_old_lines(&mut self) {
+        let said_in = self.said_in.iter().map(|(line, _)| line.as_str());
+        let agreed_in = self.agreed_in.iter().map(String::as_str);
+        let is_needed: HashSet<&str> = said_in.chain(agreed_in).collect();
+        let ms = self.ms;
+        self.lines.retain(|id, heard| {
+            heard.at_ms.saturating_add(KEPT_MS) > ms || is_needed.contains(id.as_str())
+        });
+        if self.lines.len() >= 3 * MOST_LINES {
+            self.lines.clear();
+        }
+    }
+
     /// Nothing of this line counts any more.
     fn unsaid(&mut self, line_id: &str) {
         let mut lines = self.said_in.iter();
@@ -581,6 +607,7 @@ impl CallAnswers {
     fn forget_topics(&mut self) {
         self.known = Call::default();
         self.said_in.clear();
+        self.agreed_in.clear();
     }
 
     fn forget_call(&mut self) {
@@ -638,7 +665,8 @@ impl CallAnswers {
         let newest = || {
             let lines = self.lines.iter().filter(|(_, heard)| heard.is_ground);
             let newest = lines.max_by_key(|(_, heard)| heard.start_ms);
-            let newest = newest.map(|(id, _)| id).or(self.newest.as_ref());
+            let newest = newest.map(|(id, _)| id);
+            let newest = newest.or(self.newest.as_ref().map(|(id, _)| id));
             newest.map(|id| json!({"line_id": id}))
         };
         let Some(why) = why.or_else(newest) else {
@@ -648,10 +676,12 @@ impl CallAnswers {
         };
         self.count += 1;
         let id = format!("ans-{}", self.count);
-        // The app shows it only while these lines still say so.
-        let made_from: Vec<Value> = lines
-            .iter()
-            .filter_map(|id| Some(json!({"line_id": id, "text": self.lines.get(id)?.text})))
+        // The app shows it only while these lines still say so, and only when the line in its `why` is one of them.
+        let named = why["line_id"].as_str().unwrap_or_default();
+        let others = lines.iter().map(String::as_str).filter(|id| *id != named);
+        let made_from: Vec<Value> = std::iter::once(named)
+            .chain(others)
+            .filter_map(|id| Some(json!({"line_id": id, "text": self.words_of(id)?})))
             .collect();
         let mut item = json!({"id": id, "purpose": "answer", "note": note, "command_id": command_id, "why": why});
         if !sources.is_empty() {
@@ -670,6 +700,15 @@ impl CallAnswers {
             lines: lines.to_vec(),
             of_file,
         });
+    }
+
+    fn words_of(&self, line_id: &str) -> Option<&str> {
+        let held = self.lines.get(line_id).map(|heard| heard.text.as_str());
+        let newest = || {
+            let newest = self.newest.as_ref().filter(|(id, _)| id == line_id);
+            newest.map(|(_, words)| words.as_str())
+        };
+        held.or_else(newest)
     }
 
     fn take_back(&mut self, reason: &str, goes: impl Fn(&Given) -> bool) {
