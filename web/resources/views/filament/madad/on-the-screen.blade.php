@@ -42,7 +42,7 @@
         .el-beside .el-b-note svg { width: 1rem; height: 1rem; flex: none; }
         .el-beside .el-b-note.el-is-fact { color: var(--danger); font-weight: 500; }
         .el-beside .el-b-check { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-        .el-beside .el-b-check h2 { margin: 0; font-size: 1.125rem; line-height: 1.5; font-weight: 600; color: var(--text); }
+        .el-beside .el-b-check h2 { margin: 0; font-size: 1.25rem; line-height: 1.5; font-weight: 600; color: var(--text); }
         .el-beside .el-b-check h2:lang(ur) { margin-bottom: var(--space-3); }
         .el-beside .el-b-check ol { border: 0; border-radius: 0; display: flex; flex-direction: column; gap: var(--space-4); overflow: visible; }
         .el-beside .el-b-point { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-2) var(--space-5); align-items: start; padding-top: var(--space-4); border-top: 1px solid var(--border); }
@@ -52,7 +52,7 @@
         @media (hover: hover) { .el-beside .el-b-choice:hover { border-color: var(--accent); background: var(--accent-soft); } }
         .el-beside .el-b-choice.el-is-neither { flex: 0 0 auto; justify-content: center; color: var(--text-muted); }
         /* A value stands on the page's side, also when it takes two lines in the other direction. */
-        .el-beside .el-b-choice b { font-size: 1.125rem; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; text-align: left; }
+        .el-beside .el-b-choice b { font-size: 1.25rem; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; text-align: left; }
         [dir="rtl"] .el-beside .el-b-choice b { text-align: right; }
         .el-beside .el-b-choice b:lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); }
         .el-beside .el-b-choice b:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); line-height: 2.2; }
