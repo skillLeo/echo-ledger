@@ -10,6 +10,7 @@ use std::time::Duration;
 use madad_sound::Side;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use serde_json::value::RawValue;
 use tokio::time::Instant;
 
 /// A line is of no use here once its sound is gone.
@@ -20,11 +21,28 @@ const MAX_LINES: usize = 100;
 pub(crate) const MAX_LINES_BYTES: usize = 64 * 1024;
 /// The longest text of a line: the contract's 2,000 UTF-16 units, at most 3 bytes each.
 const MAX_LINE_BYTES: usize = 6_000;
+/// The longest job, and the most words and facts in one. A line of 18 s with all of them is about 6,000 bytes, 70 words and
+/// a few facts. A job waits in memory, and is counted there by its length: so its parts must not weigh much more.
+const MAX_JOB: usize = 16 * 1024;
+const MAX_WORDS: usize = 200;
+const MAX_FACTS: usize = 32;
+/// A recording's own name: this, and at most so many letters, digits, `-` and `_`.
+const NAME: &str = "c_";
+const MAX_NAME: usize = 64;
 /// The longest id that is given back in an answer.
 const MAX_ID_BYTES: usize = 40;
 
-/// A message of the recording app, as far as this relay uses it.
-#[derive(Debug)]
+/// One message of the recording app.
+pub(super) struct Sent {
+    /// The record it belongs to. The app names each one itself, and takes a new name when a record has to begin again. The
+    /// `sid` of the ticket is another thing: nobody compares the two. The name never goes into a log.
+    pub record: String,
+    /// Where the recording is.
+    pub at_ms: u64,
+    pub heard: Heard,
+}
+
+/// What a message says, as far as this relay uses it.
 pub(super) enum Heard {
     State(State),
     /// The whole line, as it is now.
@@ -41,13 +59,28 @@ pub(super) enum Heard {
     Other,
 }
 
+/// What kind of message it is. Never what is in it: a line, or a ticket.
+impl std::fmt::Debug for Heard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Heard::State(_) => "State",
+            Heard::Line(_) => "Line",
+            Heard::Gone(_) => "Gone",
+            Heard::SecondEar(_) => "SecondEar",
+            Heard::NotHere(_) => "NotHere",
+            Heard::Ticket(_) => "Ticket",
+            Heard::Other => "Other",
+        })
+    }
+}
+
 /// Why a message was not taken. The answer to the app is a fixed sentence: a parser's own words can quote the message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Unread {
     /// Not a message of the contract.
     Broken,
-    /// It names another call.
-    OtherCall,
+    /// A job that is too long, or has too many words or facts.
+    BadJob,
 }
 
 /// What the app says about the recording and the checks.
@@ -126,8 +159,8 @@ pub(super) struct SecondEar {
     /// The engine that wrote the words live.
     pub ear1: Option<String>,
     pub words: Vec<Word>,
-    /// The facts of the line with their ids, as the app wrote them.
-    pub facts: Vec<Value>,
+    /// The facts of the line with their ids, each as the app wrote it.
+    pub facts: Vec<Box<RawValue>>,
 }
 
 impl std::fmt::Debug for SecondEar {
@@ -147,14 +180,14 @@ pub(super) struct NotHere {
 }
 
 #[derive(Deserialize)]
-struct Envelope {
+struct Envelope<'m> {
     #[serde(rename = "type")]
     kind: String,
     call: String,
     at_ms: u64,
-    /// Of a job.
-    #[serde(rename = "do")]
-    job: Option<Value>,
+    /// Of a job. It may be anything.
+    #[serde(rename = "do", borrow)]
+    job: Option<&'m RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -207,7 +240,7 @@ struct SecondEarData {
     #[serde(default)]
     words: Vec<Word>,
     #[serde(default)]
-    facts: Vec<Value>,
+    facts: Vec<Box<RawValue>>,
 }
 
 #[derive(Deserialize)]
@@ -215,22 +248,26 @@ struct TicketData {
     token: String,
 }
 
-/// Reads one message for the call `call`: where the recording is, and what it says.
-pub(super) fn read(message: &[u8], call: &str) -> Result<(u64, Heard), Unread> {
+/// Reads one message.
+pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
     let envelope: Envelope = parse(message)?;
-    if envelope.call != call {
-        return Err(Unread::OtherCall);
+    if !is_record(&envelope.call) {
+        return Err(Unread::Broken);
     }
     let heard = match envelope.kind.as_str() {
         "call.state" => Heard::State(parse::<With<StateData>>(message)?.data.into()),
         "line.final" | "line.settled" | "line.translation" => sent_line(message)?,
         kind if kind.starts_with("fact.") => sent_line(message)?,
         "line.gone" => Heard::Gone(parse::<With<GoneData>>(message)?.data.line_id),
-        "job" => job(message, envelope.job.as_ref().and_then(Value::as_str))?,
+        "job" => job(message, envelope.job.map_or("", RawValue::get))?,
         "ticket" => Heard::Ticket(parse::<With<TicketData>>(message)?.data.token),
         _ => Heard::Other,
     };
-    Ok((envelope.at_ms, heard))
+    Ok(Sent {
+        record: envelope.call,
+        at_ms: envelope.at_ms,
+        heard,
+    })
 }
 
 fn parse<'m, T: Deserialize<'m>>(message: &'m [u8]) -> Result<T, Unread> {
@@ -258,10 +295,16 @@ fn sent_line(message: &[u8]) -> Result<Heard, Unread> {
 }
 
 /// A job without a known `do` is for another relay, a later one perhaps, and no mistake.
-fn job(message: &[u8], job: Option<&str>) -> Result<Heard, Unread> {
-    let job = match job {
-        Some("second_ear") => {
+fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
+    let job = match job.trim_matches('"') {
+        "second_ear" => {
+            if message.len() > MAX_JOB {
+                return Err(Unread::BadJob);
+            }
             let sent = parse::<With<SecondEarData>>(message)?.data;
+            if sent.words.len() > MAX_WORDS || sent.facts.len() > MAX_FACTS {
+                return Err(Unread::BadJob);
+            }
             let place = (sent.start_ms, sent.end_ms);
             let line = line(sent.line_id, &sent.side, place, sent.lang, sent.heard)?;
             return Ok(line.map_or(Heard::Other, |line| {
@@ -273,9 +316,9 @@ fn job(message: &[u8], job: Option<&str>) -> Result<Heard, Unread> {
                 })
             }));
         }
-        Some("listen_again") => "listen_again",
-        Some("stop_listening") => "stop_listening",
-        Some("translate") => "translate",
+        "listen_again" => "listen_again",
+        "stop_listening" => "stop_listening",
+        "translate" => "translate",
         _ => return Ok(Heard::Other),
     };
     let asked = parse::<With<NotHere>>(message)?.data;
@@ -322,6 +365,15 @@ fn is_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
 }
 
+fn is_record(name: &str) -> bool {
+    name.strip_prefix(NAME).is_some_and(|rest| {
+        (1..=MAX_NAME).contains(&rest.len())
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    })
+}
+
 /// `<side>-<n>`, so that an id can stand in a log.
 fn is_line_id(id: &str, side: &str) -> bool {
     id.strip_prefix(side)
@@ -364,8 +416,8 @@ impl std::fmt::Debug for Answer {
     }
 }
 
-/// How far the relay is with a line.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How far the relay is with a line. It cannot be printed, and nor can what has it: the results are words of the call.
+#[derive(Clone, PartialEq, Eq)]
 enum Work {
     /// No job came for it, or its work was stopped.
     Idle,
@@ -381,7 +433,6 @@ enum Work {
     Gone,
 }
 
-#[derive(Debug)]
 struct Kept {
     line: Line,
     work: Work,
@@ -400,7 +451,7 @@ impl Kept {
 }
 
 /// What a job for a line comes to.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) enum Start {
     /// It is heard now.
     Now,
@@ -410,8 +461,19 @@ pub(super) enum Start {
     No,
 }
 
+/// How many results there are. Never what was heard.
+impl std::fmt::Debug for Start {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Start::Now => f.write_str("Now"),
+            Start::Again(results) => write!(f, "Again({})", results.len()),
+            Start::No => f.write_str("No"),
+        }
+    }
+}
+
 /// The lines of the last 90 seconds of one call, the oldest first.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(super) struct Lines(VecDeque<Kept>);
 
 impl Lines {
@@ -493,6 +555,15 @@ impl Lines {
         }
     }
 
+    /// No result that is there already is given again.
+    pub(super) fn forget_results(&mut self) {
+        for kept in &mut self.0 {
+            if let Work::Done { results, told } = &mut kept.work {
+                (*results, *told) = (Vec::new(), 0);
+            }
+        }
+    }
+
     /// The app took the line back. Its id is kept, so that a job that was on its way is not done.
     pub(super) fn remove(&mut self, id: &str) {
         if let Some(kept) = self.find(id) {
@@ -533,20 +604,23 @@ impl Lines {
     }
 }
 
-/// A message of the relay to the recording app. It has no `seq`, no `at_ms` and no `rev`: those are the app's.
-#[derive(Debug, Serialize)]
+/// A message of the relay to the recording app. It has no `seq`, no `at_ms` and no `rev`: those are the app's. `call` is the
+/// name of the record it belongs to, once the app has named one.
+#[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(super) enum Reply<'a> {
     /// The first message: whether the relay still knows this call, and what this ticket allows.
     Ready {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         resumed: bool,
         rights: Vec<&'static str>,
         sound: bool,
     },
     /// What one part found for one line. `text` is what it was made from: a result for other words is dropped.
     Result {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         line_id: &'a str,
         text: &'a str,
         of: &'static str,
@@ -554,20 +628,23 @@ pub(super) enum Reply<'a> {
     },
     /// The newer ticket is taken: what it allows.
     Ticket {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         rights: Vec<&'static str>,
         sound: bool,
     },
     /// The checks of this call pause or go on.
     Checks {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         state: &'static str,
         code: &'static str,
         message: &'static str,
     },
     /// This relay does not do this job yet: the app ends it itself.
     NotHere {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         #[serde(rename = "do")]
         job: &'static str,
         line_id: &'a str,
@@ -577,7 +654,8 @@ pub(super) enum Reply<'a> {
         round: Option<u32>,
     },
     Error {
-        call: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
         code: &'static str,
         message: &'static str,
     },
@@ -596,9 +674,9 @@ mod tests {
     use super::*;
 
     fn read_one(message: &Value) -> Result<Heard, Unread> {
-        read(message.to_string().as_bytes(), "c_1").map(|(at_ms, heard)| {
-            assert_eq!(at_ms, 5);
-            heard
+        read(message.to_string().as_bytes()).map(|sent| {
+            assert_eq!((sent.record.as_str(), sent.at_ms), ("c_1", 5));
+            sent.heard
         })
     }
 
@@ -665,9 +743,14 @@ mod tests {
             (asked.words[1].text.as_str(), asked.words[1].conf),
             ("fifteen", Some(0.71))
         );
-        assert_eq!(asked.facts[0]["id"], "them-2/f1");
+        let fact: Value = serde_json::from_str(asked.facts[0].get()).unwrap();
+        assert_eq!(fact, second_ear()["facts"][0], "as it was sent");
         assert_eq!(asked.ear1, None, "today's app does not say it");
-        let printed = format!("{asked:?} {:?}", asked.words);
+        let printed = format!(
+            "{asked:?} {:?} {:?}",
+            asked.words,
+            job(json!("second_ear"), second_ear())
+        );
         assert!(!printed.contains("fifteen") && !printed.contains("pay"));
 
         let with = |field: &str, value: Value| {
@@ -690,6 +773,47 @@ mod tests {
         ] {
             assert!(matches!(with(field, value), Err(Unread::Broken)), "{field}");
         }
+    }
+
+    /// What waits in memory is counted by the length of the job: nothing in it may weigh many times more than that.
+    #[test]
+    fn a_job_with_more_than_a_line_can_have_is_refused() {
+        let with = |field: &str, one: &str, count: usize| {
+            let mut data = second_ear();
+            data[field] = Value::Array(vec![serde_json::from_str(one).unwrap(); count]);
+            job(json!("second_ear"), data)
+        };
+        let word = r#"{"text": "a", "start_ms": 1, "end_ms": 2, "conf": 1}"#;
+        for (field, one, most) in [("facts", "{}", MAX_FACTS), ("words", word, MAX_WORDS)] {
+            assert!(
+                matches!(with(field, one, most), Ok(Heard::SecondEar(_))),
+                "{field}"
+            );
+            assert!(
+                matches!(with(field, one, most + 1), Err(Unread::BadJob)),
+                "{field}"
+            );
+        }
+        // 16 KiB of nothing but empty objects, and more than that of anything.
+        assert!(matches!(with("facts", "{}", 5_000), Err(Unread::BadJob)));
+        assert!(matches!(with("facts", "{}", 6_000), Err(Unread::BadJob)));
+        let long = format!("{:?}", "x".repeat(MAX_JOB));
+        assert!(matches!(with("facts", &long, 1), Err(Unread::BadJob)));
+        // Lists in lists stay the text they are.
+        let deep = format!("{}{}", "[".repeat(5_000), "]".repeat(5_000));
+        let message = json!({"type": "job", "call": "c_1", "at_ms": 5, "do": "second_ear", "data": second_ear()});
+        let message =
+            message
+                .to_string()
+                .replacen("\"facts\":[", &format!("\"facts\":[{deep},"), 1);
+        let Ok(Sent {
+            heard: Heard::SecondEar(asked),
+            ..
+        }) = read(message.as_bytes())
+        else {
+            panic!("a job")
+        };
+        assert_eq!((asked.facts.len(), asked.facts[0].get().len()), (2, 10_000));
     }
 
     #[test]
@@ -745,10 +869,7 @@ mod tests {
             with("lang", json!("seven thousand")),
             Ok(Heard::Line(Line { lang: None, .. }))
         ));
-        assert!(matches!(
-            read(b"seven thousand", "c_1"),
-            Err(Unread::Broken)
-        ));
+        assert!(matches!(read(b"seven thousand"), Err(Unread::Broken)));
         assert!(matches!(
             read_one(&json!({"type": "check.card", "call": "c_1", "at_ms": 5, "data": {}})),
             Ok(Heard::Other)
@@ -757,10 +878,36 @@ mod tests {
             read_one(&json!({"type": "check.card", "call": "c_1", "data": {}})),
             Err(Unread::Broken)
         ));
-        assert!(matches!(
-            read_one(&json!({"type": "check.card", "call": "c_2", "at_ms": 5, "data": {}})),
-            Err(Unread::OtherCall)
-        ));
+    }
+
+    #[test]
+    fn a_record_has_a_name_of_one_fixed_form() {
+        let with = |name: &str| {
+            let message = json!({"type": "check.card", "call": name, "at_ms": 5, "data": {}});
+            read(message.to_string().as_bytes()).map(|sent| sent.record)
+        };
+        let longest = format!("c_{}", "x".repeat(64));
+        for name in ["c_1", "c_7f3k", "c_0B5e2c7a-1f_3", longest.as_str()] {
+            assert_eq!(with(name), Ok(name.to_owned()));
+        }
+        let too_long = format!("{longest}x");
+        for name in [
+            "",
+            "c",
+            "c_",
+            "c-1",
+            "C_1",
+            "r_1",
+            " c_1",
+            "c_1 ",
+            "c_1\n",
+            "c_\u{e4}",
+            "c_../x",
+            "c_a.b",
+            too_long.as_str(),
+        ] {
+            assert_eq!(with(name), Err(Unread::Broken), "{name:?}");
+        }
     }
 
     #[test]
@@ -820,7 +967,9 @@ mod tests {
         assert_eq!(lines.start(&line, now), Start::Again(vec!["late".into()]));
         lines.untold();
         let both = vec!["result".into(), "late".into()];
-        assert_eq!(lines.start(&line, now), Start::Again(both));
+        let again = lines.start(&line, now);
+        assert_eq!(format!("{again:?}"), "Again(2)", "they are not printed");
+        assert_eq!(again, Start::Again(both));
         assert_eq!(lines.start(&line, now), Start::No);
 
         // A pause stopped it: the app may ask again.
@@ -835,6 +984,15 @@ mod tests {
         lines.done("me-2", None, true);
         lines.untold();
         assert_eq!(lines.start(&line, now), Start::No);
+
+        // Something it was made from is gone: it does not come again, and the line is not heard again.
+        lines.untold();
+        lines.forget_results();
+        assert_eq!(lines.start(&a_line("me-1", 0, "a", 10), now), Start::No);
+        let Work::Done { results, .. } = &lines.find("me-1").unwrap().work else {
+            panic!("it was heard")
+        };
+        assert!(results.is_empty());
 
         lines.remove("me-2");
         lines.keep(a_line("me-2", 9, "b", 10), now);
