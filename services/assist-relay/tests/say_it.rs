@@ -1928,3 +1928,79 @@ async fn a_late_faulty_sentence_is_not_kept() {
     let (call, _) = call_with_a_late_one(&claude, &json!([a_rule()])).await;
     assert_eq!(call.counts().kept, 0);
 }
+
+// ---- a question that gives its place away stands before the one that is asked anew
+
+/// Their line before anybody knows whether it counts, or the same line with its last words.
+fn heard(call: &mut Call, id: &str, text: &str, is_settled: bool) {
+    call.texts.insert(id.into(), text.into());
+    call.facts.line(&serde_json::from_value(line(id, text)).expect("a line"), is_settled);
+}
+
+/// One question goes on only for "Another". Then a sentence for "Help me" lies here, because its line does not count yet.
+async fn one_behind_and_help_that_lies(claude: &Claude) -> (Call, SayId) {
+    let mut call = Call::new(claude);
+    for n in 1..=4_u32 {
+        call.line(&format!("them-{n}"), &format!("So the website is 40{n}0 riyals."));
+        call.card(&price_card(&format!("card-{n}"), &format!("them-{n}"), 4_000 + n * 10));
+    }
+    claude.mood(Mood::Never);
+    call.ask_card("card-1");
+    call.until_asked(claude, 1).await;
+    later(IN_TIME).await;
+    assert_eq!(call.next().await.why_not(), Some(WhyNot::Model(NoAnswer::Late)));
+    heard(&mut call, "them-9", "Can you tell me how you are today?", false);
+    let help = help_that_lies(&mut call, claude, 2).await;
+    (call, help)
+}
+
+/// "Help me" is tapped, and its sentence comes at once. It waits until its line counts.
+async fn help_that_lies(call: &mut Call, claude: &Claude, times: usize) -> SayId {
+    let _still = Still::new();
+    claude.mood(Mood::Well);
+    let help = call.ask_help();
+    call.until_asked(claude, times).await;
+    for _ in 0..600 {
+        assert!(at_once(call.sayings.next()).await.is_none(), "its line does not count yet");
+        others_work().await;
+    }
+    claude.mood(Mood::Never);
+    help
+}
+
+#[tokio::test]
+async fn a_sentence_that_is_asked_anew_goes_to_who_asked_for_it() {
+    let claude = Claude::says("I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟").await;
+    let _still = Still::new();
+    let (mut call, help) = one_behind_and_help_that_lies(&claude).await;
+    let cards: Vec<SayId> = (2..=4).map(|n| call.ask_card(&format!("card-{n}"))).collect();
+    call.until_asked(&claude, 5).await;
+    claude.mood(Mood::Well);
+    heard(&mut call, "them-9", "Can you tell me how your day was?", true);
+    assert!(call.sayings.keep_good(&call.facts).is_empty());
+    assert!(cards.iter().chain([&help]).all(|id| call.sayings.still_good(id, &call.facts)));
+    later(IN_TIME).await;
+    let mut said = HashMap::new();
+    for _ in 0..4 {
+        let answer = call.next().await;
+        let card_id = answer.say().and_then(|say| say.item.card_id.clone());
+        said.insert(answer.id().clone(), (answer.source(), card_id));
+    }
+    for (id, card_id) in cards.iter().zip(["card-2", "card-3", "card-4"]) {
+        assert_eq!(said[id].1.as_deref(), Some(card_id), "the sentence of another one: {said:?}");
+    }
+    assert_eq!(said[&help], (Some(Source::Model), None), "{said:?}");
+}
+
+#[tokio::test]
+async fn two_taps_for_help_on_a_line_that_changes_end_no_call() {
+    let claude = Claude::says("I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟").await;
+    let _still = Still::new();
+    let (mut call, first) = one_behind_and_help_that_lies(&claude).await;
+    let cards = [call.ask_card("card-2"), call.ask_card("card-3")];
+    call.until_asked(&claude, 4).await;
+    let second = help_that_lies(&mut call, &claude, 5).await;
+    heard(&mut call, "them-9", "Can you tell me how your day was?", true);
+    call.sayings.keep_good(&call.facts);
+    assert!(cards.iter().chain([&first, &second]).all(|id| call.sayings.still_good(id, &call.facts)));
+}
