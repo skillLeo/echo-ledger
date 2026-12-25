@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use common::{DIRECTIONS, names, shared_cases, table, text, texts};
 use madad_core::names::NameList;
-use madad_translate::{believable, certain, fault, suspicion};
+use madad_translate::{believable, certain, fault, says, suspicion};
 
 /// `check` of a wrong row is what must be found; a row with only `doubts` is found by madad-record, by its numbers.
 #[test]
@@ -156,6 +156,18 @@ fn every_way_to_say_a_not_in_every_direction() {
     assert!(bad.is_empty(), "{} pairs:\n{}", bad.len(), bad[..bad.len().min(40)].join("\n"));
 }
 
+/// For a sentence that may only be shown together with its whole line.
+#[test]
+fn what_a_text_says_for_certain() {
+    let all = |text: &str, lang: &str| says(text, lang).expect("a table");
+    assert_eq!(all("نعم، نحن موافقون على السعر", "ar"), ["agreed", "yes"]);
+    assert_eq!(all("أنا مو موافق", "ar"), ["agreed", "not"]);
+    assert_eq!(all("یہ آرڈر منسوخ کر دیں", "ur"), ["cancelled"]);
+    assert_eq!(all("Do we agree if the price drops?", "en"), ["agreed", "if"]);
+    assert_eq!(all("The meeting is in the new office", "en"), Vec::<&str>::new());
+    assert_eq!(says("Oui, d'accord", "fr"), None);
+}
+
 /// "Our money", "surprised", "inspector" and "free of charge" begin or end like a "not".
 #[test]
 fn words_that_only_look_like_a_not() {
@@ -198,11 +210,12 @@ fn the_live_translation_is_a_witness() {
 #[test]
 fn a_little_of_the_live_translation_is_not_enough() {
     let none = NameList::new(&[]);
-    let line = "نحتاج التصاميم النهائية قبل اجتماع المقاول في المكتب الجديد يوم الخميس";
-    let live = "We need the final drawings before the contractor meeting in the new office on Thursday";
-    let far = "The office sends drinks before somebody opens windows upstairs";
+    let line = "نحتاج التصاميم النهائية قبل الاجتماع في المكتب الجديد";
+    let live = "We need the final drawings before the meeting in the new office";
+    let far = "The office sends drinks whenever somebody opens windows upstairs";
     assert_eq!(fault(line, Some(live), far, "ar", "en", &none), Some("live"));
-    let half = "The final office drinks arrive before somebody opens windows upstairs";
+    let half = "The final drinks arrive before somebody opens windows upstairs";
+    assert_eq!(fault(line, Some(live), half, "ar", "en", &none), None);
     assert_eq!(suspicion(line, Some(live), half, "ar", "en", &none), Some("live"));
 }
 

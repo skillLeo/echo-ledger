@@ -5,7 +5,7 @@
 //! stays, marked. Both work on any answer and any text.
 
 use madad_core::key_facts::wrong_script;
-use madad_core::names::NameList;
+use madad_core::names::{Found as Name, NameList, sounds};
 use madad_core::text::arabic_letters;
 
 use crate::content;
@@ -32,6 +32,13 @@ pub fn fault(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str,
 pub fn suspicion(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> Option<&'static str> {
     let pair = Pair::new(line, answer, from, to);
     pair.fault(live, names).or_else(|| pair.looks_different(live))
+}
+
+/// The groups of data/words.json of which the text surely says a word ("yes", "agreed", "cancelled", "not", "if", "only",
+/// "until", "order"), a question too. `None`: a language without a table.
+pub fn says(text: &str, lang: &str) -> Option<Vec<&'static str>> {
+    let text = WORDS.read(text, Lang::of(lang)?);
+    Some(WORDS.groups.iter().filter(|group| Found::of(group, &text).any == SURE).map(|group| group.name).collect())
 }
 
 struct Pair<'a> {
@@ -170,13 +177,17 @@ impl<'a> Pair<'a> {
         WORDS.opposites.iter().find_map(|[one, two]| turned(one, two, said, shown).or_else(|| turned(two, one, said, shown)))
     }
 
-    /// Every listed name that is surely in one text is in the other one. A name that only sounds nearly like it ("Alisha"
-    /// for Aisha) is another name; a word that fits two names of the list counts for both.
+    /// Every listed name that is surely in one text is in the other one. A name that only sounds nearly like it is another
+    /// name; a word that fits two names of the list counts for both.
     fn name(&self, names: &NameList) -> Option<&'static str> {
         let (said, shown) = (names.find(self.line, self.from), names.find(self.answer, self.to));
-        let missing = |a: &[madad_core::names::Found], b: &[madad_core::names::Found]| {
-            a.iter().filter(|name| name.how == "same").any(|name| !b.iter().any(|other| (other.how == "same" || other.ids.len() > 1) && other.ids.contains(&name.ids[0])))
+        // Names of two sounds: the list goes by their letters alone there, and "Alisha" would pass for Aisha.
+        let differs = |a: &Name, b: &Name| {
+            let (a, b) = (sounds(&a.text).len(), sounds(&b.text).len());
+            a.min(b) <= 2 && a != b
         };
+        let partner = |name: &Name, other: &Name| (other.how == "same" || other.ids.len() > 1) && other.ids.contains(&name.ids[0]) && !differs(name, other);
+        let missing = |a: &[Name], b: &[Name]| a.iter().filter(|name| name.how == "same").any(|name| !b.iter().any(|other| partner(name, other)));
         (missing(&said, &shown) || missing(&shown, &said)).then_some("name")
     }
 
