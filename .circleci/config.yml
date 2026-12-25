@@ -1,0 +1,258 @@
+# The Linux tests on CircleCI's machines, beside GitHub's. Only a branch named cc/… starts anything, and its name says what:
+#   git push origin <commit>:refs/heads/cc/web-<name>      Web: both modes, and money and locks on MariaDB
+#                                       cc/maria-<name>    the whole Web suite on MariaDB, both modes
+#                                       cc/desk-<name>     the desktop app: its types, its core, its three modes
+#                                       cc/rust-<name>     the relay and the Madad crates
+#                                       cc/<any other>     all of it
+# Any commit that has this folder; delete the branch afterwards.
+#
+# No command of a test stands here. Every job is one of .github/workflows, done by .circleci/run-job.py, so a change there is
+# a change here; desktop/src/circleci.test.ts holds the two together (every part of every mode has its job).
+# No secrets: the project has none, nothing is deployed, and a pull request from a fork has no branch of this name.
+version: 2.1
+
+jobs:
+  github-job:
+    parameters:
+      workflow:
+        type: string
+      job:
+        type: string
+      # What run-job.py gets after the two names: which combination of the matrix, which part.
+      more:
+        type: string
+        default: ''
+      size:
+        type: string
+        default: large
+      # Another job reads how this one ended.
+      told:
+        type: boolean
+        default: false
+    machine:
+      image: ubuntu-2404:current
+    resource_class: << parameters.size >>
+    environment:
+      JOB_OUT: /tmp/job
+      JOB_BEFORE: /tmp/jobs-before
+    steps:
+      - checkout
+      - run:
+          name: What run-job.py needs
+          command: |
+            mkdir -p "$JOB_BEFORE" ~/.cache/composer
+            /usr/bin/python3 -c 'import yaml' 2> /dev/null || bash .github/scripts/apt-install.sh python3-yaml
+      - attach_workspace:
+          at: /tmp/jobs-before
+      - restore_cache:
+          keys:
+            - composer-1-{{ checksum "web/composer.lock" }}
+      # It never stops here: what is kept, and how it ended, is taken along first.
+      - run:
+          name: << parameters.workflow >>, << parameters.job >>
+          command: |
+            status=0
+            /usr/bin/python3 .circleci/run-job.py << parameters.workflow >> << parameters.job >> << parameters.more >> || status=$?
+            echo "$status" > "$JOB_OUT/status"
+          no_output_timeout: 20m
+      - when:
+          condition:
+            matches:
+              pattern: '^web.*'
+              value: << parameters.workflow >>
+          steps:
+            - save_cache:
+                key: composer-1-{{ checksum "web/composer.lock" }}
+                paths:
+                  - ~/.cache/composer
+      - store_artifacts:
+          path: /tmp/job/kept
+      - when:
+          condition: << parameters.told >>
+          steps:
+            - persist_to_workspace:
+                root: /tmp/job
+                paths:
+                  - kept
+                  - done
+      - run:
+          name: Result
+          command: |
+            cat "$JOB_OUT/result.txt"
+            exit "$(cat "$JOB_OUT/status")"
+
+workflows:
+  # The whole suite as GitHub runs it on every joined branch, in two parts of each mode.
+  web:
+    when:
+      and:
+        - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
+        - not:
+            matches: { pattern: '^cc/(maria|desk|rust)-.*', value: << pipeline.git.branch >> }
+    jobs:
+      - github-job:
+          name: web-ships-1
+          workflow: web
+          job: tests
+          more: --matrix '{"label":"as it ships","flags_on":""}' --part 1/2
+      - github-job:
+          name: web-ships-2
+          workflow: web
+          job: tests
+          more: --matrix '{"label":"as it ships","flags_on":""}' --part 2/2
+      - github-job:
+          name: web-flags-1
+          workflow: web
+          job: tests
+          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 1/2
+      - github-job:
+          name: web-flags-2
+          workflow: web
+          job: tests
+          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 2/2
+      - github-job:
+          name: web-money
+          workflow: web
+          job: money
+
+  maria:
+    when:
+      and:
+        - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
+        - not:
+            matches: { pattern: '^cc/(web|desk|rust)-.*', value: << pipeline.git.branch >> }
+    jobs:
+      - github-job:
+          name: maria-as-it-ships-1
+          workflow: web-mariadb
+          job: tests
+          more: --pick mode=as-it-ships --pick part=1
+          told: true
+      - github-job:
+          name: maria-as-it-ships-2
+          workflow: web-mariadb
+          job: tests
+          more: --pick mode=as-it-ships --pick part=2
+          told: true
+      - github-job:
+          name: maria-as-it-ships-3
+          workflow: web-mariadb
+          job: tests
+          more: --pick mode=as-it-ships --pick part=3
+          told: true
+      - github-job:
+          name: maria-ca-flags-on-1
+          workflow: web-mariadb
+          job: tests
+          more: --pick mode=ca-flags-on --pick part=1
+          told: true
+      - github-job:
+          name: maria-ca-flags-on-2
+          workflow: web-mariadb
+          job: tests
+          more: --pick mode=ca-flags-on --pick part=2
+          told: true
+      - github-job:
+          name: maria-ca-flags-on-3
+          workflow: web-mariadb
+          job: tests
+          more: --pick mode=ca-flags-on --pick part=3
+          told: true
+      - github-job:
+          name: maria-summary
+          workflow: web-mariadb
+          job: summary
+          size: medium
+          requires:
+            - maria-as-it-ships-1: [success, failed]
+            - maria-as-it-ships-2: [success, failed]
+            - maria-as-it-ships-3: [success, failed]
+            - maria-ca-flags-on-1: [success, failed]
+            - maria-ca-flags-on-2: [success, failed]
+            - maria-ca-flags-on-3: [success, failed]
+
+  desktop:
+    when:
+      and:
+        - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
+        - not:
+            matches: { pattern: '^cc/(web|maria|rust)-.*', value: << pipeline.git.branch >> }
+    jobs:
+      - github-job:
+          name: desk-types
+          workflow: desktop-tests
+          job: types
+          told: true
+      - github-job:
+          name: desk-core
+          workflow: desktop-tests
+          job: core
+          told: true
+      - github-job:
+          name: desk-plain-1
+          workflow: desktop-tests
+          job: tests
+          more: --pick mode=plain --pick part=1
+          told: true
+      - github-job:
+          name: desk-plain-2
+          workflow: desktop-tests
+          job: tests
+          more: --pick mode=plain --pick part=2
+          told: true
+      - github-job:
+          name: desk-ca-flags-on-1
+          workflow: desktop-tests
+          job: tests
+          more: --pick mode=ca-flags-on --pick part=1
+          told: true
+      - github-job:
+          name: desk-ca-flags-on-2
+          workflow: desktop-tests
+          job: tests
+          more: --pick mode=ca-flags-on --pick part=2
+          told: true
+      - github-job:
+          name: desk-launch-flags-1
+          workflow: desktop-tests
+          job: tests
+          more: --pick mode=launch-flags --pick part=1
+          told: true
+      - github-job:
+          name: desk-launch-flags-2
+          workflow: desktop-tests
+          job: tests
+          more: --pick mode=launch-flags --pick part=2
+          told: true
+      - github-job:
+          name: desk-summary
+          workflow: desktop-tests
+          job: summary
+          size: medium
+          requires:
+            - desk-types: [success, failed]
+            - desk-core: [success, failed]
+            - desk-plain-1: [success, failed]
+            - desk-plain-2: [success, failed]
+            - desk-ca-flags-on-1: [success, failed]
+            - desk-ca-flags-on-2: [success, failed]
+            - desk-launch-flags-1: [success, failed]
+            - desk-launch-flags-2: [success, failed]
+
+  rust:
+    when:
+      and:
+        - matches: { pattern: '^cc/.+', value: << pipeline.git.branch >> }
+        - not:
+            matches: { pattern: '^cc/(web|maria|desk)-.*', value: << pipeline.git.branch >> }
+    jobs:
+      - github-job:
+          name: relay
+          workflow: relay
+          job: relay
+      # Every folder services/madad-* with a Cargo.toml, one after the other; v1.1 has none.
+      - github-job:
+          name: crates
+          workflow: madad-crates
+          job: crate
+          more: --each 'crate=services/madad-*' --may-lack
