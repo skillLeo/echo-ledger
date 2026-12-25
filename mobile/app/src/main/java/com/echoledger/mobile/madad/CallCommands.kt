@@ -28,6 +28,10 @@ internal data class CallCommand(val name: String, val data: JsonObject = JsonObj
         val SEND_CARD = CallCommand("agreed.send_card")
 
         fun closeCard(id: String) = about("card.close", id, key = "card_id")
+
+        /** What our user says to a warning. Both are counted, and a check that is wrong too often goes off by itself. */
+        fun notImportant(id: String) = about("card.not_important", id, key = "card_id")
+        fun wrong(id: String) = about("card.wrong", id, key = "card_id")
         fun another(id: String) = about("say.another", id)
         fun closeSay(id: String) = about("say.close", id)
         fun ask(text: String) = about("say.ask", text, key = "text")

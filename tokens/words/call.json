@@ -2969,6 +2969,12 @@
       "ar": "الترجمة مستمرة.",
       "ur": "ترجمہ جاری ہے۔",
       "note": "New text, not in the design: behind strip.checksUsedUp, while it is true. The same words as in strip.noChecks"
+    },
+    "card.wrong": {
+      "en": "Wrong",
+      "ar": "خطأ",
+      "ur": "غلط ہے",
+      "note": "New text, not in the design: beside \"Not important\". The card itself is a mistake. Each press is counted, and a check that is wrong too often goes off by itself"
     }
   }
 }
