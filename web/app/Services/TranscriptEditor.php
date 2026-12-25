@@ -306,7 +306,6 @@ final class TranscriptEditor
      * word with a number (KeytermPolicy::toSend), none is offered: "it gets it right next time" would not be true.
      *
      * @param  bool  $neverNumbers  Madad ("Remember for Khalid:"): no word with a number, whatever the server's switch says
-     *
      * @return list<string>
      */
     public static function newTerms(string $before, string $after, bool $neverNumbers = false): array
