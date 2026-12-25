@@ -1,0 +1,356 @@
+// tools/madad-pretend-call/: the checker, the player, the reader and the made calls, against docs/MADAD_CONTRACT.md.
+//   node --test tools/madad-pretend-call.test.mjs
+
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { networkInterfaces } from 'node:os';
+import { PassThrough } from 'node:stream';
+import { after, before, describe, test } from 'node:test';
+import { checkRecord } from './madad-pretend-call/line.mjs';
+import { acceptKey, frame, inTime, serve, toStream } from './madad-pretend-call/play.mjs';
+import { checker } from './madad-pretend-call/schema.mjs';
+
+const DOCS = new URL('../docs/', import.meta.url);
+const CONTRACT = readFileSync(new URL('MADAD_CONTRACT.md', DOCS), 'utf8');
+const SCHEMA = JSON.parse(readFileSync(new URL('madad-contract.schema.json', DOCS), 'utf8'));
+
+describe('schema checker', () => {
+  test('each keyword refuses what it should, and says where', () => {
+    for (const [schema, good, bad, path, text] of [
+      [{ type: 'integer' }, 3, 3.5, '', 'is not integer'],
+      [{ type: ['string', 'null'] }, null, 3, '', 'is not string or null'],
+      [{ type: 'object' }, {}, [], '', 'is not object'],
+      [{ const: 1 }, 1, 2, '', 'is not 1'],
+      [{ enum: ['me', 'them'] }, 'me', 'us', '', 'is not one of me, them'],
+      [{ minimum: 1 }, 1, 0, '', 'is below 1'],
+      [{ maximum: 3 }, 3, 4, '', 'is above 3'],
+      [{ minLength: 2 }, '🙂🙂', '🙂', '', 'has fewer than 2 characters'],
+      [{ pattern: '^[a-z]{2}$' }, 'ar', 'arabic', '', 'does not match ^[a-z]{2}$'],
+      [{ minItems: 1 }, [0], [], '', 'has 0 entries and needs at least 1'],
+      [{ maxItems: 2 }, [4, 8], [4, 8, 9], '', 'has 3 entries and takes at most 2'],
+      [{ uniqueItems: true }, [{ a: 1 }, { a: 2 }], [{ a: 1, b: 2 }, { b: 2, a: 1 }], '', 'has the same entry twice'],
+      [{ items: { type: 'string' } }, ['a'], ['a', 1], '[1]', 'is not string'],
+      [{ required: ['seq'] }, { seq: 1 }, { sep: 1 }, '', 'has no "seq"'],
+      [{ properties: { a: { properties: { b: false } } } }, { a: { c: 1 } }, { a: { b: 1 } }, 'a.b', 'is not allowed here'],
+      [{ allOf: [{ minimum: 1 }, { maximum: 3 }] }, 2, 4, '', 'is above 3'],
+      [{ contains: { const: 'rule' } }, ['call', 'rule'], ['call'], '', 'has no entry of the kind needed here'],
+      [{ if: { type: 'string' }, then: { minLength: 2 }, else: { const: 0 } }, 'ab', 'a', '', 'has fewer than 2 characters'],
+      [{ if: { type: 'string' }, then: { minLength: 2 }, else: { const: 0 } }, 0, 1, '', 'is not 0'],
+      [{ $ref: '#/$defs/side', $defs: { side: { enum: ['me'] } } }, 'me', 'I', '', 'is not one of me'],
+    ]) {
+      const check = checker(schema);
+      assert.deepEqual(check(good).errors, [], JSON.stringify(schema));
+      assert.deepEqual(check(bad).errors.map((e) => [e.path, e.text]), [[path, text]], JSON.stringify(schema));
+    }
+  });
+
+  test('a keyword it does not know stops it, so no rule of the schema is ever left out', () => {
+    assert.throws(() => checker({ properties: { a: { maxLength: 3 } } }), /"maxLength" is not known/);
+    assert.throws(() => checker({ additionalProperties: false }), /a reader ignores fields it does not know/);
+    assert.throws(() => checker({ $ref: '#/$defs/nobody' }), /there is no #\/\$defs\/nobody/);
+    assert.throws(() => checker({ $ref: 'https://example.com/other.json' }), /is not in this file/);
+  });
+
+  test('a field no part of the schema names is allowed and listed, except where any field is welcome', () => {
+    const check = checker({
+      properties: { data: { properties: { vars: { additionalProperties: true } } }, list: { items: { $ref: '#/$defs/fact' } } },
+      allOf: [{ if: { required: ['more'] }, then: { properties: { more: true } } }],
+      $defs: { fact: { properties: { id: {} } } },
+    });
+    const { errors, unknown } = check({ data: { vars: { price: { value: 5 } }, wrds: 1 }, list: [{ id: 1, conf: 1 }], more: 1, moer: 1 });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(unknown.sort(), ['data.wrds', 'list[0].conf', 'moer']);
+  });
+});
+
+/** The rows of the table of the contract that starts with `head`, each as its cells. */
+function table(head) {
+  const start = CONTRACT.indexOf(`\n${head}`) + 1;
+  assert.ok(start > 0, `the contract has no table ${head}`);
+  const rows = CONTRACT.slice(start).split('\n\n')[0].split('\n').slice(2);
+  return rows.map((row) => row.split('|').slice(1, -1).map((cell) => cell.trim()));
+}
+/** What stands between backticks: `end_ms?` and `heard` → [end_ms?, heard]. */
+const named = (cell) => [...cell.matchAll(/`([^`]+)`/g)].map(([, name]) => name);
+const firstColumn = (head) => table(head).flatMap(([cell]) => named(cell));
+
+/** Which part of the schema an example of the contract shows, by a field only that part has. */
+const PART_WITH = {
+  madad_call: 'header', command: 'command', seq: 'envelope', side: 'line', readings: 'fact', title_key: 'card', purpose: 'say.text',
+  items: 'agreed.changed', contract: 'call.state', part: 'call.snapshot',
+};
+
+describe('the contract and its schema', () => {
+  const { $defs } = SCHEMA;
+  /** The fields a part of the schema names, the ones that may be missing with a ? as in the text. */
+  const fields = ({ properties = {}, required = [] }) =>
+    Object.keys(properties).filter((name) => properties[name] !== false).map((name) => (required.includes(name) ? name : `${name}?`));
+  const sameNames = (names, said, what) => assert.deepEqual([...new Set(names)].sort(), [...new Set(said)].sort(), what);
+
+  test('every example in the text passes the schema', () => {
+    const seen = new Set();
+    for (const [block, json] of CONTRACT.matchAll(/^```json\n([^]*?)^```/gm)) {
+      const example = JSON.parse(json);
+      const [, part] = Object.entries(PART_WITH).find(([field]) => field in example) ?? assert.fail(`an example of no known part: ${block}`);
+      assert.deepEqual(checker(SCHEMA, `#/$defs/${part}`)(example), { errors: [], unknown: [] }, block);
+      seen.add(part);
+    }
+    sameNames(seen, Object.values(PART_WITH), 'the text has an example of each');
+  });
+
+  test('the tables of the text and the schema name the same things', () => {
+    // Fields that come later than the first message about a line, or as soon as one reading has a value.
+    const later = (names) => names.map((name) => ({ end_ms: 'end_ms?', heard: 'heard?', value: 'value?' })[name] ?? name);
+    for (const [names, head] of [
+      [SCHEMA.allOf.map((part) => part.if.properties.type.const), '| Type | When |'],
+      [$defs.kind.enum, '| `kind` | `value` |'],
+      [$defs.command.properties.command.enum, '| Command |'],
+      [$defs.line.properties.state.enum, '| State | Meaning |'],
+      [$defs.proof.properties.kind.enum, '| `kind` | Fields |'],
+      [fields($defs.envelope), '| Field | Rule |\n|---|---|\n| `v`'],
+      [fields($defs.line), '| Field | Rule |\n|---|---|\n| `id` | `"<side>'],
+      [fields($defs.fact), '| Field | Rule |\n|---|---|\n| `id` | `"<line id>'],
+    ]) sameNames(names, later(firstColumn(head)), head);
+
+    for (const [check, titles, level, vars] of table('| `check` |')) {
+      const { then: card } = $defs.card.allOf.find((part) => part.if.properties?.check?.const === Number(check));
+      sameNames(JSON.stringify(card).match(/check\.\w+/g), named(titles).filter((name) => name.startsWith('check.')), `the titles of check ${check}`);
+      assert.equal(card.properties.level.const, level, `the level of check ${check}`);
+      sameNames(fields(card.properties.vars ?? {}), named(vars.replace(/\([^)]*\)/g, '')), `the vars of check ${check}`);
+    }
+  });
+
+  test('each value and unit in the table of the kinds passes, and each name the schema lists stands in the text', () => {
+    const passes = checker(SCHEMA, '#/$defs/valueByKind');
+    for (const [kind, value, unit] of table('| `kind` | `value` |')) {
+      const values = (value.startsWith('`"') ? named(value) : []).map((name) => ({ value: JSON.parse(name) }));
+      for (const example of [...values, ...named(unit).map((name) => ({ unit: name }))]) {
+        assert.deepEqual(passes({ kind: named(kind)[0], ...example }).errors, [], `${kind} ${JSON.stringify(example)}`);
+      }
+    }
+    const listed = (part) => (part instanceof Object ? [...(Array.isArray(part.enum) ? part.enum : []), ...Object.values(part).flatMap(listed)] : []);
+    const names = new Set(listed(SCHEMA).filter((name) => typeof name === 'string'));
+    const stands = (name) => [`\`${name}\``, `"${name}"`, `| ${name} |`].some((form) => CONTRACT.includes(form));
+    // The text says "monday" … "sunday", and shows only "pm" for the half of a day.
+    assert.deepEqual([...names].filter((name) => !stands(name)).sort(), ['am', 'friday', 'saturday', 'thursday', 'tuesday', 'wednesday']);
+  });
+});
+
+describe('samples', () => {
+  const read = (file) => JSON.parse(readFileSync(new URL(`madad-samples/${file}`, DOCS), 'utf8'));
+  const files = readdirSync(new URL('madad-samples/', DOCS), { recursive: true }).filter((name) => name.endsWith('.json')).map((name) => name.replaceAll('\\', '/'));
+  const [good, bad] = [files.filter((name) => !name.startsWith('bad/')), files.filter((name) => name.startsWith('bad/'))];
+  const [asMessage, asCommand] = [checker(SCHEMA), checker(SCHEMA, '#/$defs/command')];
+  const check = (sample) => ('command' in sample ? asCommand : asMessage)(sample);
+
+  test('each good one passes, names no field the contract does not know, and its lines are right', () => {
+    for (const name of good) {
+      const sample = read(name);
+      assert.deepEqual(check(sample), { errors: [], unknown: [] }, name);
+      const { line, lines = line ? [line] : [] } = sample.data;
+      for (const record of lines) checkRecord(record, (rule, text) => assert.fail(`${name}: ${rule}: ${text}`));
+    }
+  });
+
+  test('each bad one is refused, at the one place it names in "wrong"', () => {
+    assert.ok(bad.length > 50);
+    for (const name of bad) {
+      const sample = read(name);
+      const { errors, unknown } = check(sample);
+      assert.deepEqual(errors.map(({ path }) => path), [sample.wrong.split(': ')[0]], `${name}: ${JSON.stringify(errors)}`);
+      assert.deepEqual(unknown, ['wrong'], name);
+    }
+  });
+
+  test('there is one for every message, command, kind and card, and for every field of the schema', () => {
+    const samples = good.map(read);
+    const all = (values) => [...new Set(values)].sort();
+    assert.deepEqual(all(samples.map(({ type }) => type).filter(Boolean)), firstColumn('| Type | When |').sort());
+    assert.deepEqual(all(samples.map(({ command }) => command).filter(Boolean)), firstColumn('| Command |').sort());
+    assert.deepEqual(all(samples.flatMap(({ data }) => data.line?.facts ?? []).map(({ kind }) => kind)), firstColumn('| `kind` | `value` |').sort());
+    assert.deepEqual(all(samples.map(({ data }) => data.card?.check).filter(Boolean)).join(), table('| `check` |').map(([check]) => check).join());
+
+    const names = (schema) => Object.entries(schema ?? {}).flatMap(([key, part]) => {
+      const inside = typeof part === 'object' ? names(part) : [];
+      return key === 'properties' ? [...Object.keys(part).filter((name) => part[name] !== false), ...inside] : inside;
+    });
+    const fields = (value) => (typeof value === 'object' && value !== null ? Object.entries(value).flatMap(([key, part]) => [key, ...fields(part)]) : []);
+    const used = new Set(samples.flatMap(fields));
+    const ofFiles = [...Object.keys(SCHEMA.$defs.header.properties), ...Object.keys(SCHEMA.$defs.row.properties)];
+    assert.deepEqual(all(names(SCHEMA)).filter((name) => !used.has(name) && !ofFiles.includes(name)), [], 'no sample shows these fields');
+  });
+});
+
+/** Messages of a pretend call, 1 ms apart. */
+const numbered = (texts) => texts.map((text, i) => ({ id: i + 1, at: i, text }));
+
+/** What a web socket client gives after the call: its texts and how it was closed. */
+function readWebSocket(url) {
+  return new Promise((resolve, reject) => {
+    const texts = [];
+    const socket = new WebSocket(url);
+    socket.onmessage = (event) => texts.push(event.data);
+    socket.onerror = (event) => reject(event.error ?? new Error(`cannot read ${url}`));
+    socket.onclose = ({ code, wasClean }) => resolve({ texts, code, wasClean });
+  });
+}
+
+/** The events of an event stream: [id, text]. */
+const events = (body) => [...body.matchAll(/^id: (\d+)\ndata: (.*)\n\n/gm)].map(([, id, text]) => [Number(id), text]);
+
+/** A reader that speaks the web socket's own language: sends `bytes` when the call has begun and gives all it got. */
+async function rawReader(port, bytes, path = '/') {
+  const socket = connect(port, '127.0.0.1');
+  const parts = [];
+  socket.on('data', (part) => parts.push(part));
+  socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`);
+  socket.write('Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+  await once(socket, 'data');
+  for (const part of bytes) socket.write(part);
+  await once(socket, 'close');
+  const all = Buffer.concat(parts);
+  const end = all.indexOf('\r\n\r\n') + 4;
+  return { head: all.subarray(0, end).toString(), body: all.subarray(end) };
+}
+
+/** A frame as a reader must send it: masked. */
+function masked(first, payload) {
+  const mask = Buffer.from([7, 11, 13, 17]);
+  const data = Buffer.from(payload);
+  const length = data.length < 126 ? [0x80 | data.length] : [0x80 | 126, data.length >> 8, data.length & 0xff];
+  return Buffer.concat([Buffer.from([first, ...length]), mask, data.map((byte, i) => byte ^ mask[i % 4])]);
+}
+
+describe('player', () => {
+  // The lengths where a web socket writes the length in another form, and letters of more than one byte.
+  const messages = numbered(['', 'a', 'نعم 🙂 ٹھیک ہے', ...[125, 126, 127, 65535, 65536, 200_000].map((n) => 'x'.repeat(n))]);
+  let server;
+  let address;
+
+  before(async () => {
+    server = await serve({ messagesFor: ({ from = 1 }) => messages.filter((m) => m.id >= from), speed: Infinity });
+    address = `127.0.0.1:${server.address().port}`;
+  });
+  after(() => server.close());
+
+  test('a web socket gets every message once and in order, also in the longest form of a frame', async () => {
+    const { texts, code, wasClean } = await readWebSocket(`ws://${address}/`);
+    assert.deepEqual(texts, messages.map((m) => m.text));
+    assert.deepEqual([code, wasClean], [1000, true]);
+  });
+
+  test('an event stream gets the same, each with its seq as the id', async () => {
+    const response = await fetch(`http://${address}/`);
+    assert.equal(response.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+    assert.deepEqual(events(await response.text()), messages.map((m) => [m.id, m.text]));
+  });
+
+  test('standard output gets the same, one message on each line, also when its reader is slow', async () => {
+    const out = new PassThrough({ highWaterMark: 16 });
+    const read = out.toArray();
+    await toStream(messages, Infinity, out);
+    out.end();
+    assert.equal(Buffer.concat(await read).toString(), messages.map((m) => `${m.text}\n`).join(''));
+  });
+
+  test('a reader may ask for the messages from any seq, and an event stream that comes back asks by itself', async () => {
+    assert.equal((await readWebSocket(`ws://${address}/?from=8`)).texts.length, 2);
+    assert.deepEqual(events(await (await fetch(`http://${address}/?from=8`)).text()).map(([id]) => id), [8, 9]);
+    const back = (last) => fetch(`http://${address}/?from=1`, { headers: { 'last-event-id': last } });
+    assert.deepEqual(events(await (await back('7')).text()).map(([id]) => id), [8, 9]);
+    assert.equal((await back('9')).status, 204, 'nothing is left, so a browser stops asking');
+  });
+
+  test('a question it cannot answer is refused in both ways of asking', async () => {
+    for (const [path, status] of [['?from=0', 400], ['?from=two', 400], ['?from=1.5', 400], ['?from=', 400], ['call', 404]]) {
+      assert.equal((await fetch(`http://${address}/${path}`)).status, status, path);
+      assert.match((await rawReader(server.address().port, [], `/${path}`)).head, new RegExp(`^HTTP/1.1 ${status} `), path);
+    }
+    assert.equal((await fetch(`http://${address}/`, { method: 'POST' })).status, 405);
+  });
+
+  test('the handshake and the frames are those of RFC 6455', async () => {
+    assert.equal(acceptKey('dGhlIHNhbXBsZSBub25jZQ=='), 's3pPLMBiTxaQ9kYGzzhZRbK+xOo=', 'the example in the RFC');
+    assert.deepEqual([...frame(1, 'Hi')], [0x81, 2, 0x48, 0x69]);
+    assert.deepEqual([...frame(1, 'x'.repeat(126)).subarray(0, 4)], [0x81, 126, 0, 126]);
+    assert.deepEqual([...frame(1, 'x'.repeat(65536)).subarray(0, 10)], [0x81, 127, 0, 0, 0, 0, 0, 1, 0, 0]);
+  });
+});
+
+describe('a reader that speaks', () => {
+  // One message now and one in an hour, so the connection stays open until the reader does something.
+  const waiting = [{ id: 1, at: 0, text: 'now' }, { id: 2, at: 3_600_000, text: 'later' }];
+  let server;
+  let port;
+
+  before(async () => {
+    server = await serve({ messagesFor: () => waiting });
+    port = server.address().port;
+  });
+  after(() => server.close());
+
+  const now = [...frame(1, 'now')];
+  const closed = (code) => [...frame(8, [code >> 8, code & 0xff])];
+
+  test('gets a pong for each ping, and its own close code back; what it says is dropped', async () => {
+    const { head, body } = await rawReader(port, [
+      masked(0x81, 'hello'), masked(0x01, 'in two '), masked(0x89, 'still here?'), masked(0x80, 'parts'), masked(0x82, 'x'.repeat(300)), masked(0x88, [0x0f, 0xa1]),
+    ]);
+    assert.match(head, /^HTTP\/1\.1 101 [\s\S]*\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=\r\n/);
+    assert.deepEqual([...body], [...now, ...frame(10, 'still here?'), ...closed(4001)]);
+  });
+
+  test('is understood when its frames come in small pieces', async () => {
+    const bytes = Buffer.concat([masked(0x82, 'x'.repeat(130)), masked(0x89, 'ping'), masked(0x88, [])]);
+    const { body } = await rawReader(port, [...bytes].map((byte) => Buffer.from([byte])));
+    assert.deepEqual([...body], [...now, ...frame(10, 'ping'), ...closed(1000)]);
+  });
+
+  test('is refused when it breaks the protocol', async () => {
+    const huge = Buffer.from([0x82, 0xff, 0, 0, 0, 1, 0, 0, 0, 0]);
+    for (const [what, bytes, code] of [
+      ['a frame without a mask', Buffer.from([0x81, 0x02, 0x48, 0x69]), 1002],
+      ['a long ping', masked(0x89, 'x'.repeat(126)), 1002],
+      ['a ping in parts', masked(0x09, 'x'), 1002],
+      ['an extension nobody agreed on', masked(0xc1, 'x'), 1002],
+      ['four gigabytes', huge, 1009],
+    ]) {
+      assert.deepEqual([...(await rawReader(port, [bytes])).body], [...now, ...closed(code)], what);
+    }
+  });
+});
+
+describe('time and place', () => {
+  const at = (...times) => times.map((time, i) => ({ id: i + 1, at: time, text: '' }));
+  const lasts = async (messages, speed) => {
+    const start = performance.now();
+    await inTime(messages, speed, () => {});
+    return performance.now() - start;
+  };
+
+  test('messages come at their moment, or as many times faster as asked', async () => {
+    // From the first message on, not from 0: a call that is joined late does not wait for its past.
+    assert.ok((await lasts(at(9_000_000, 9_000_030, 9_000_060), 1)) >= 59, 'real time');
+    const fast = await lasts(at(0, 2_500, 5_000), 100);
+    assert.ok(fast >= 49 && fast < 5_000, `100 times faster took ${fast} ms`);
+    assert.ok((await lasts(at(0, 36_000_000), Infinity)) < 5_000, 'max does not wait');
+  });
+
+  test('the server is not reachable on another interface', async () => {
+    const server = await serve({ messagesFor: () => [] });
+    const { address, port } = server.address();
+    assert.equal(address, '127.0.0.1');
+    const others = Object.values(networkInterfaces()).flat().filter((a) => a.family === 'IPv4' && !a.internal);
+    for (const host of ['::1', ...others.map((a) => a.address)]) {
+      const socket = connect({ host, port, timeout: 1000 });
+      const answer = await new Promise((resolve) => {
+        for (const event of ['connect', 'error', 'timeout']) socket.on(event, () => resolve(event));
+      });
+      socket.destroy();
+      assert.notEqual(answer, 'connect', host);
+    }
+    server.close();
+  });
+});

@@ -1,0 +1,25 @@
+{
+  "wrong": "data.sides.me.country: SA",
+  "v": 1,
+  "seq": 1,
+  "type": "call.state",
+  "call": "c_7f3k",
+  "at_ms": 0,
+  "data": {
+    "contract": "1.1.0",
+    "state": "live",
+    "captions": "on",
+    "checks": "on",
+    "wall": "2026-12-25T11:02:10+03:00",
+    "level": "needed",
+    "sides": {
+      "me": {"lang": "ar", "tz": "Asia/Riyadh", "country": "sa"},
+      "them": {"lang": "en", "name": "James", "tz": "Europe/London", "country": "GB"}
+    },
+    "file_id": "p_james",
+    "recording_id": "r_25dec",
+    "pack": {"state": "ready", "read": 7, "of": 7},
+    "app": "Zoom",
+    "device": "Headset"
+  }
+}
