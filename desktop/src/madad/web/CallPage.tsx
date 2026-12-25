@@ -7,7 +7,7 @@
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AdjustPanel, useCallTheme, useChoices, type CallChoices } from "../adjust";
 import { SHOWN, Switch } from "../adjust/Switch";
-import { AgreedPanel } from "../agreed";
+import { AgreedPanel } from "../agreed/AgreedPanel"; // not from "../agreed": that also loads the sending of a card, which only the computer app has
 import { answersOf, CheckCardView, SayCard, type AnyCard } from "../cards";
 import { EmptyStrip, FrameView, type Moment } from "../frame/FrameView";
 import { FrameIcon } from "../frame/icons";

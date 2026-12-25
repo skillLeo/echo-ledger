@@ -13,7 +13,8 @@
 // names, status; never a header, a body or a query value); a path with no answer here is answered 404, as an older
 // server answers what it doesn't have.
 //   SOAK_TOKEN=… node desktop/scripts/soak-stand-in.mjs --log requests.jsonl --ready ready.json --files dir --summary uploads.jsonl
-// Plain Node, no packages.
+// --captions <file>: the app gets live captions too, made up here (madad-window/captions.mjs); what became of each sentence
+// is noted in that file. Only the tests of the call window ask for it. Plain Node, no packages.
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { appendFileSync, createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -33,6 +34,7 @@ const files = options.files ?? join(process.cwd(), "uploads");
 const summary = options.summary ?? join(process.cwd(), "uploads.jsonl");
 const token = process.env.SOAK_TOKEN ?? "";
 mkdirSync(files, { recursive: true });
+const captions = options.captions ? (await import("./madad-window/captions.mjs")).captions(options.captions) : null;
 
 /** Nothing is ever written to the console (the job starts it without one): what goes wrong goes to the log. */
 const note = (entry) => appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
@@ -154,6 +156,8 @@ async function assemble(upload) {
 /** The answer to a request: its status and body. */
 async function answer(method, path, query, headers, body) {
   if (path !== "auth/options" && headers.authorization !== `Bearer ${token}`) return [401, { message: "Unauthenticated." }];
+  const captioned = captions?.answer(method, path, body, headers.host);
+  if (captioned) return captioned;
   let m;
   if (method === "GET") {
     if (path === "config") return [200, config()];
@@ -243,6 +247,9 @@ const server = createServer((request, response) => {
     note({ method: request.method, path: url.pathname, query: [...new Set(url.searchParams.keys())], status, ...(error ? { error } : {}) });
   });
 });
+
+// A stream carries its own made-up key and no device token, as the real service's.
+if (captions) server.on("upgrade", captions.upgrade);
 
 server.listen(Number(options.port ?? 0), "127.0.0.1", () => {
   const { port } = server.address();

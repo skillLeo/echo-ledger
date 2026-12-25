@@ -102,6 +102,8 @@
 .mdf[data-strip="stack"] .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
 .mdf[data-strip="stack"] .mds-good .mds-tile { display: contents; }
 .mdf[data-strip="stack"] .mds-good .mds-tile > * { align-self: center; }
+/* A value such as "50%" has its own direction; its place in the row is the window's. */
+.mdf[data-strip="stack"] .mds-good .mds-tile-value { justify-self: start; }
 .mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet { display: none; }
 /* The heading of the green card says it for every tile that agrees. */
 .mdf[data-strip="stack"] .mds-in .mdc[data-tone="green"] .mds-tile[data-tone="good"] > .mds-tile-state { display: none; }

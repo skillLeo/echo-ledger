@@ -1,15 +1,17 @@
 // The real page of the call window (src/main.tsx with the label "call"), with a core that plays a saved call. The call itself
 // lives outside of the page, on the script's own address, as the core does: the page can die and come back.
-//   madadLive.html?core=<address of a pretend call | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
+//   madadLive.html?core=<address of a pretend call | hand | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
+//     hand: the call of window.__story goes on to where window.madadTo(ms) says; window.madadAsked: the lines that were asked for again
 //     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
-//     side=1: the narrow window beside the call
+//     side=1: the narrow window beside the call · around=picked,shared: what is known before and after the call (madadAround.ts)
 //   window.madadLive: show(on) as the core opens and closes the window · follow(address) the next call on the same channel ·
 //     told: the commands of its buttons · state() what the page knows · painted: how often something on it changed, by the second
 import type { Channel } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { CallCommand, CallMessage } from "../../src/lib/ipc";
+import type { CallCommand, CallMessage, SavedCard } from "../../src/lib/ipc";
 import { KEPT_LANGUAGE_KEY } from "../../src/i18n/language";
+import { around } from "./madadAround";
 
 const params = new URLSearchParams(location.search);
 const core = params.get("core") ?? "silent";
@@ -37,11 +39,23 @@ function play(address: string, from?: number, lines?: number) {
   mine.onerror = () => mine.close();
 }
 
+/** The call in the script's hand. */
+const hand = window as Window & { __story?: CallMessage[]; madadTo?: (ms: number) => void; madadAsked?: unknown[] };
+let given = 0;
+if (core === "hand") hand.madadTo = (ms) => {
+  const all = hand.__story ?? [];
+  while (channel && given < all.length && all[given].at_ms <= ms) channel.onmessage(all[given++]);
+};
+
 const nobody = new Promise<never>(() => undefined);
 /** "What do you want from this call?", as the core keeps it. */
 let goal = "";
+/** The saved agreement of the call and its client's page, as the server has them. */
+let card: SavedCard | null = null;
 const facts = { side: params.get("side") === "1", onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true };
 const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  // Who the running call is with is the core's to say: the page hears it with the call's state.
+  ...around((params.get("around") ?? "").split(","), (params.get("spoken") ?? "en") as "en", (file_id) => hands.give("call.state", { ...theCall().store().call().state, file_id })),
   call_window: ({ does }) => {
     if (does === "ready" && params.get("shown") !== "0") void emit("call:show", true);
   },
@@ -51,11 +65,19 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   ui_flags: () => ({ ui_flags: {} }),
   call_goal: () => goal,
   call_goal_set: ({ text }) => void (goal = text as string),
-  madad_command: ({ command }) => void told.push(command as CallCommand),
-  madad_follow: ({ from, lines, channel: given }) => {
+  madad_card: () => card,
+  madad_card_link: () => { card = card && { ...card, page: { ...card.page, state: "open", sent: { version: card.version, at: "2026-12-22T08:12:00+00:00" } } }; return "https://agreed.example/a/7F3K"; },
+  madad_card_share: () => ({ kind: "paste", keys: platform === "macos" ? "⌘V" : "Ctrl+V" }),
+  madad_card_take_back: () => { card = card && { ...card, page: { ...card.page, state: "taken_back" } }; },
+  madad_command: ({ command }) => {
+    told.push(command as CallCommand);
+    if ((command as CallCommand).command === "line.listen_again") (hand.madadAsked ??= []).push((command as CallCommand).data);
+  },
+  madad_follow: ({ from, lines, channel: mine }) => {
     if (core === "silent") return nobody;
     if (core === "off") throw new Error("The call window is off.");
-    channel = given as Channel<CallMessage>;
+    channel = mine as Channel<CallMessage>;
+    if (core === "hand") return;
     play(core, from as number | undefined, lines as number | undefined);
   },
 };
@@ -87,6 +109,12 @@ const hands = {
     channel?.onmessage({ v: 1, seq: store.last() + 1, type, call: store.callId(), at_ms: theCall().now().time.ms, data } as CallMessage);
   },
   goal: () => goal,
+  /** The server has this agreement now. */
+  saved(now: Partial<SavedCard["page"]> = {}) {
+    const { agreed_at = null } = theCall().store().call().agreed ?? {};
+    card = { agreement: "01J00000000000000000000000", version: 1, langs: ["en", "ar"], agreed_at, taken_back: false, page: { state: null, sent: null, first_yes: null, answers: [], ...now } };
+    window.dispatchEvent(new Event("focus"));
+  },
   asked,
   told,
   painted,

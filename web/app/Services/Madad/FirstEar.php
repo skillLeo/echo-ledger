@@ -81,6 +81,7 @@ final class FirstEar
 
     public function __construct(
         private readonly SettingsRepository $settings,
+        private readonly CallSwitch $calls,
         private readonly Entitlements $entitlements,
         private readonly SttGrants $grants,
         private readonly StreamingGrants $reports,
@@ -207,7 +208,8 @@ final class FirstEar
     private function longest(Device $device, int $streams, bool $reportsAll): int
     {
         [$userId, $workspaceId] = [(int) $device->user_id, (int) $device->workspace_id];
-        if (! $this->entitlements->allows($workspaceId, $userId, self::FEATURE)) {
+        // While Madad in calls is switched off, no plan has it.
+        if (! $this->calls->on() || ! $this->entitlements->allows($workspaceId, $userId, self::FEATURE)) {
             throw Entitlements::locked(self::FEATURE);
         }
         $this->grants->requireReports($reportsAll, 'live captions');

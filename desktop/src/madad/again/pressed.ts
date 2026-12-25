@@ -2,9 +2,12 @@
 // place is found by where the words stand on the screen, not by the pieces.
 import type { TextRange } from "../store/events";
 
+/** The row's own words. Under your newest line "{name} hears:" stands before them. */
+const wordsIn = (row: Element) => row.querySelector(".mdw-hears + bdi") ?? row;
+
 /** A place in the row's text as a range of the page. Nothing when the row has no such place. */
 function rangeOf(row: Element, [from, to]: TextRange): Range | undefined {
-  const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  const walk = document.createTreeWalker(wordsIn(row), NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   let at = 0;
   let begun = false;

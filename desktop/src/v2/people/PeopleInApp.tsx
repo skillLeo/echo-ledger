@@ -73,6 +73,6 @@ export function PeopleInApp({ lang, project, projectId, onProject, onOpenRecordi
     <People lang={lang} source={source} at={projectId} onAt={onProject} version={version} onOpenRecording={onOpenRecording}
       // A document is read in the project's Files, where it can be taken out too.
       onOpenFile={page ? () => setToday({ over: projectId, files: true }) : undefined}
-      listMenu={listItems.length > 0 && <Menu {...more} items={listItems} />} personMenu={() => personItems.length > 0 && <Menu {...more} items={personItems} />} />
+      listMenu={listItems.length > 0 && <Menu {...more} items={listItems} />} personMenu={personItems.length > 0 && <Menu {...more} items={personItems} />} />
   );
 }

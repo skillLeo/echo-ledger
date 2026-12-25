@@ -4193,5 +4193,10 @@
     "request links": "درخواست کے لنکس",
     "This recording is saved. Delete it from your Library.": "یہ ریکارڈنگ محفوظ ہو چکی ہے۔ اسے اپنی لائبریری سے حذف کریں۔",
     "Pick one model of :engine: a recording keeps one run per engine.": ":engine کا ایک ہی ماڈل چنیں: ایک ریکارڈنگ پر ہر انجن کا ایک ہی رن رہتا ہے۔",
-    ":engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.": ":engine ایک وقت میں ایک ہی طرف کی آواز سنتا ہے: اسے یہ سٹیریو ریکارڈنگ WAV میں یا ہر طرف کی الگ فائل کی صورت میں چاہیے۔"
+    ":engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.": ":engine ایک وقت میں ایک ہی طرف کی آواز سنتا ہے: اسے یہ سٹیریو ریکارڈنگ WAV میں یا ہر طرف کی الگ فائل کی صورت میں چاہیے۔",
+    "Madad in calls": "کالز میں مدد",
+    "This switch stops more than the ones below: everything Madad does in calls, also the translated captions and the checks by code. Off: no call gets any of it. Running calls lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.": "یہ سوئچ نیچے والوں سے زیادہ کچھ بند کرتا ہے: کالز میں مدد کا ہر کام، ترجمے والے کیپشنز اور کوڈ سے ہونے والی جانچ سمیت۔ آف: کسی کال کو ان میں سے کچھ نہیں ملتا۔ جاری کالز میں جانچ ایک منٹ کے اندر بند ہو جاتی ہے اور ترجمے والے کیپشنز زیادہ سے زیادہ 15 منٹ میں۔ عام کیپشنز اور ریکارڈنگ چلتی رہتی ہیں۔",
+    "While it is off, the switches below do nothing. They stay as they are.": "جب تک یہ آف ہے، نیچے کے سوئچ کچھ نہیں کرتے۔ وہ جیسے ہیں ویسے ہی رہتے ہیں۔",
+    "Changed by :name on :date": "تبدیلی: :name، :date",
+    "somebody who is gone": "کوئی جو اب یہاں نہیں"
 }

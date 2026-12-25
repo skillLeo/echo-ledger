@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Assist\RelayHealth;
 use App\Services\Assist\RelaySecret;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\CallSwitch;
 use App\Services\Madad\CallTicket;
 use App\Services\Madad\TrySentence;
 use App\Services\SettingsRepository;
@@ -146,6 +147,7 @@ it('needs what the checks of a call need, and says why there is none', function 
         app(InterfaceFlags::class)->set(InterfaceFlags::MD_CHECK, false, 0, [], [], 'off');
         app(InterfaceFlags::class)->forget();
     }, 403, 'turned_off'],
+    'Madad in calls is switched off' => [fn (Device $d) => app(CallSwitch::class)->set(false, 1), 403, 'feature_not_in_plan'],
     'the plan has none' => [fn (Device $d) => callChecksFor($d, CALL_FLAGS, 'free'), 403, 'feature_not_in_plan'],
     'no engine is open' => [fn () => config(['madad.MA-04d.rights.checks.engines' => ['openai']]), 503, 'relay_unavailable'],
     'the relay is on a private address' => [fn () => RelayHealth::$resolveUsing = fn (string $host): array => ['93.184.215.14', '10.0.0.5'], 503, 'relay_unavailable'],
