@@ -288,7 +288,16 @@ it('keeps the page as it was with the flag off', function () {
     $html = ($this->page)('/app/clients/'.$this->acme->id);
 
     expect(projectPageTabs($html))->toBe(['overview', 'recordings', 'screens', 'files', 'ask', 'rules', 'members'])
-        ->and($html)->not->toContain('v2-pp-head')->not->toContain('data-project-record');
+        ->and($html)->not->toContain('v2-pp-head')->not->toContain('data-project-record')
+        // The Recordings tab counts the project's own recordings, as it did.
+        ->and($html)->toMatch('~id="tab-recordings"[^>]*>[^<]*<span class="el-tab-count" aria-label=", 6">6</span>~');
+});
+
+it('counts its folders\' recordings on the Recordings tab, as its header and View all do', function () {
+    $html = ($this->page)('/app/clients/'.$this->acme->id);
+
+    expect($html)->toMatch('~id="tab-recordings"[^>]*>[^<]*<span class="el-tab-count" aria-label=", 7">7</span>~')
+        ->toContain('7 recordings')->toContain('View all 7');
 });
 
 it('says the tabs and the Overview in Urdu', function () {

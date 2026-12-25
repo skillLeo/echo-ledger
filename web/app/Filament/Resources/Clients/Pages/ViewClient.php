@@ -228,7 +228,7 @@ class ViewClient extends ViewRecord
         // card's line on All projects, its folders' recordings and files included.
         if (ConsoleV2::projectsV2()) {
             $ids = $this->withDescendants();
-            $recordings = CaptureSession::query()->where('workspace_id', $this->client()->workspace_id)->where('user_id', $this->client()->user_id)->whereIn('client_id', $ids);
+            $recordings = $this->folderRecordings($ids);
             $line = AllProjectsV2::line((clone $recordings)->count(), ClientFile::query()->whereIn('client_id', $ids)->count(),
                 ($last = (clone $recordings)->max('started_at')) !== null ? (string) $last : null);
             $description = Looks::description($this->client()->description);
@@ -797,7 +797,9 @@ class ViewClient extends ViewRecord
             'tabView' => ConsoleV2::projectsV2() ? (['overview' => 'overview-v2', 'memory' => 'overview', 'settings' => 'settings-v2'][$this->tab] ?? $this->tab) : $this->tab,
             // Since v1.6 (P4.4): the tabs with their counts, as in the desktop app.
             'tabCounts' => [
-                'recordings' => $client->captureSessions()->count(),
+                // projects_v2: its folders' recordings too, as its header, its Overview's View all and its card on All
+                // projects count them (its folders are rows of the tab).
+                'recordings' => ConsoleV2::projectsV2() ? $this->folderRecordings($this->withDescendants())->count() : $client->captureSessions()->count(),
                 'files' => ClientFile::query()->where('client_id', $client->id)->count(),
                 'rules' => FilingRule::query()->where('client_id', $client->id)->count(),
             ],
@@ -874,7 +876,7 @@ class ViewClient extends ViewRecord
     private function overviewV2(Client $client): array
     {
         $ids = $this->withDescendants();
-        $recordings = CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->whereIn('client_id', $ids);
+        $recordings = $this->folderRecordings($ids);
         $total = (clone $recordings)->count();
         $empty = $total === 0 && ! ClientFile::query()->whereIn('client_id', $ids)->exists();
         $open = ! ConsoleAccess::readOnly() && $client->archived_at === null;
@@ -1000,6 +1002,19 @@ class ViewClient extends ViewRecord
     private function withDescendants(): array
     {
         return [$this->client()->id, ...ProjectTree::below($this->client()->id, $this->tree())];
+    }
+
+    /**
+     * The recordings of these projects (the project and its folders) that are its owner's in its workspace.
+     *
+     * @param  list<string>  $ids
+     * @return Builder<CaptureSession>
+     */
+    private function folderRecordings(array $ids): Builder
+    {
+        $client = $this->client();
+
+        return CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->whereIn('client_id', $ids);
     }
 
     /** "Projects > Acme > Website > Name": the folders above it, each a link. */
