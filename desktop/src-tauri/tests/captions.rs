@@ -68,9 +68,22 @@ fn events_serialise_with_a_kind_tag_and_camel_case_fields() {
             recording: false,
             provider: Some("assemblyai".into()),
             message: None,
-            retry: false
+            retry: false,
+            plan: None
         }),
-        json!({"kind": "status", "live": true, "recording": false, "provider": "assemblyai", "message": null, "retry": false})
+        json!({"kind": "status", "live": true, "recording": false, "provider": "assemblyai", "message": null, "retry": false, "plan": null})
+    );
+    // Refused for the plan (API 2.0.0-ch): the plan that has live captions, its key and its name.
+    assert_eq!(
+        json_of(&CaptionEvent::Status {
+            live: false,
+            recording: true,
+            provider: None,
+            message: Some("Captions aren't available right now. Your recording is safe.".into()),
+            retry: true,
+            plan: Some(desktop_lib::stt::captions::PlanOffer { plan: "pro".into(), name: "Pro".into() })
+        })["plan"],
+        json!({"plan": "pro", "name": "Pro"})
     );
     assert_eq!(json_of(&CaptionEvent::Clear), json!({"kind": "clear"}));
 }
@@ -219,6 +232,7 @@ fn live() -> CaptionEvent {
         provider: None,
         message: None,
         retry: false,
+        plan: None,
     }
 }
 

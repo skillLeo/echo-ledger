@@ -483,7 +483,7 @@ impl RunSpec {
                     if let SttEvent::Error(error) = &event {
                         if spec.hooks.is_none() && run.chain.is_current(run.serial) {
                             let line = one_stream::plain_end(&spec.use_case, error).to_string();
-                            app.state::<CaptionHub>().send(spec.targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false });
+                            app.state::<CaptionHub>().send(spec.targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false, plan: None });
                         }
                         return;
                     }
@@ -512,7 +512,7 @@ impl RunSpec {
                             report_refusal(&app, kind, source);
                         }
                         let line = one_stream::plain_end(&spec.use_case, &e).to_string();
-                        app.state::<CaptionHub>().send(spec.targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false });
+                        app.state::<CaptionHub>().send(spec.targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false, plan: None });
                     }
                     (None, Ok(())) => {}
                 }
@@ -736,7 +736,7 @@ impl LiveCaptions {
             senders
         };
         let state = app.state::<crate::AppState>();
-        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: true, recording: state.capture.is_recording(), provider, message: None, retry: false });
+        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: true, recording: state.capture.is_recording(), provider, message: None, retry: false, plan: None });
         Ok(senders)
     }
 

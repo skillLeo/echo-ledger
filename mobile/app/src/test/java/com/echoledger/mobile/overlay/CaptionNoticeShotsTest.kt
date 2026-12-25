@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.CaptionStyle
+import com.echoledger.mobile.net.CaptionTokens
 import com.echoledger.mobile.ui.EchoLedgerTheme
 import com.echoledger.mobile.ui.LiveTranscript
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -58,6 +59,38 @@ class CaptionNoticeShotsTest {
     fun `the same lines in Urdu, right to left`() {
         shots(suffix = "-ur")
         compose.onNodeWithText("کیپشنز ابھی دستیاب نہیں۔ آپ کی ریکارڈنگ محفوظ ہے۔", substring = true).assertExists()
+    }
+
+    @Test
+    fun `live captions refused for the plan name the plan with See plans in the caption bubble, light and dark`() {
+        planShots(suffix = "")
+    }
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w393dp-h852dp-hdpi")
+    fun `the plan line and See plans in Urdu, right to left`() {
+        planShots(suffix = "-ur")
+        compose.onNodeWithText("پلان دیکھیں").assertExists()
+    }
+
+    private fun planShots(suffix: String) {
+        val words = ApplicationProvider.getApplicationContext<Application>().resources
+        val refused = CaptionTokens.Outcome.Refused(CaptionTokens.Why.NOT_IN_PLAN, null, "pro")
+        feed = CaptionRefusal.feed(CaptionFeed(), refused, words, emptyList())
+        compose.setContent {
+            EchoLedgerTheme(themeMode = theme) {
+                Surface {
+                    Box(Modifier.testTag("shot").width(393.dp).padding(16.dp)) {
+                        CaptionPanelBody(feed, "EN", CaptionStyle(), 240.dp, false, { _, _ -> }, {}, {})
+                    }
+                }
+            }
+        }
+        for (t in listOf("light", "dark")) {
+            theme = t
+            compose.waitForIdle()
+            compose.onNodeWithTag("shot").captureRoboImage(File(outDir, "caption-panel-plan-$t$suffix.png"))
+        }
     }
 
     private fun shots(suffix: String) {

@@ -12,7 +12,7 @@
     @foreach (['TranscriptIcon' => 'transcript', 'PinIcon' => 'pin', 'PinOffIcon' => 'pin-off', 'StarIcon' => 'star', 'StarOffIcon' => 'star-off',
         'MailIcon' => 'mail', 'MailOpenIcon' => 'mail-open', 'LabelIcon' => 'label', 'MoveIcon' => 'move',
         'RenameIcon' => 'rename', 'DownloadIcon' => 'download', 'TrashIcon' => 'trash', 'PlusIcon' => 'plus', 'ShareIcon' => 'share', 'LinkIcon' => 'link',
-        'UsersIcon' => 'users', 'SendIcon' => 'chat', 'check' => 'check', 'more' => 'chevron-end'] as $icon => $glyph)
+        'UsersIcon' => 'users', 'SendIcon' => 'chat', 'SelectIcon' => 'list-checks', 'check' => 'check', 'more' => 'chevron-end'] as $icon => $glyph)
         <template data-icon="{{ $icon }}"><x-el.v2.icon :name="$glyph" :mirror="$icon === 'SendIcon'" /></template>
     @endforeach
 </div>
