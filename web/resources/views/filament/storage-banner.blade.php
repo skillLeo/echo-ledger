@@ -6,7 +6,7 @@
     storage.
 --}}
 @php
-    $banner = app(\App\Services\Storage\StorageAccount::class)->banner(auth()->user());
+    $banner = app(\App\Services\Storage\StorageBanners::class)->of(auth()->user());
 @endphp
 @if ($banner)
     @php
