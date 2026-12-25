@@ -1110,7 +1110,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `sub`, `ws`, `sid`, `dev` | the person, the workspace, the recording at the server, and the device that records: these four belong together. `sid` only ties the connection to that recording. It is not the `call` of a message, and the two are never compared |
 | `n`, `jti` | the number of this ticket among those of the call, from 1, and its own id. The highest number counts |
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
-| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. A missing list, a missing name and an unknown name are each a no |
+| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. A missing list, a missing name and an unknown name are each a no |
 | `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
 
 All of them are needed; a ticket with a `role` is of another kind and is refused here. Claims this relay does not know are
@@ -1189,7 +1189,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again. For a line older than 90 seconds also `start_ms`, `end_ms`, `heard`, `ear1` and `piece` ("An older line", below) | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
 | `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
-| `translate` | `line_id`, and more | `not_here`: this relay does not do it yet, and the app ends it itself |
+| `translate` | `line_id`, `text`, `from`, `to`, `keep`; and `again: true` for the second try | A `result` of `translation`, or `not_here`, at most 3.0 s later ("Translating a line", below) |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
 what they have said since their last line. If the line turns out to be just that, in the language of the line before it,
@@ -1210,6 +1210,23 @@ ordinary word). When nobody may or can listen (no right, switched off, no engine
 comes at once. News that is lost with the connection does not come again: the app ends the doubt itself after its six
 seconds. A clip goes out with the language and at most 100 names, to a judge without the names, and never with a word
 about who, which call or which file it is. relay.toml, `[again]`.
+
+**Translating a line.** The live engine translates as it writes. The app gives the job `translate` when it did not, when its
+translation is not right, or when other words stand in the line now. It needs the right `translate`; it needs no sound, and
+goes on while the checks are paused or off. What a model gets: the line, the four lines before it as this relay has them, the
+names of the list that are said in these five, and with `again` the words in `keep`. Never whose call it is, a brief, a fact, a
+rule or a name that nobody said. The first try goes to `first` of relay.toml, `[translate]`, the one with `again` to `again`.
+
+- Both are asked only while the server names `translation` in `asks`, with that model, gives the relay a key and room at the
+  company, and the call has money for the highest price of this line. The room is a quarter of what the relay has
+  there; the checks have the rest.
+- The app gets the text at most 3.0 s after its job, or sooner when the server's `timeout_ms` is shorter. An answer that is late,
+  refused, cut off or empty is no translation: `not_here`. So is every job that nobody may do now. The relay never tries twice;
+  after five faults of the company in a row it asks nothing for this call for 30 s.
+- A line that is only "yes", "okay", "thank you" or a greeting has its translation at once, without a model.
+- The text is not checked here: the app compares the numbers, the names, every "not" and every yes by code before it shows it.
+- The same job again, after a break for example, is not a second question. A job with other words for the same line takes the
+  place of the one before, `line.gone` ends it, and nothing more is said of either.
 
 **An older line.** After 90 seconds the relay has neither the line nor its sound, and it does not keep them longer for this.
 When our user wants an older line heard again, the app hands over that one line once more, out of the recording on the
@@ -1278,8 +1295,8 @@ The relay believes its own ears and not the app:
 
 For its weekly table, and to book what a call cost, the relay sends plain counts to the server (`POST
 /api/internal/madad/calls/numbers`, docs/MADAD_API.md), signed as every report of the relay: for each language, engine and
-job (`ear1`, `ear2`, `again`, `judge`) how many facts were asked and heard right or wrong, how many clips were sent, why
-there was no answer, how fast the answers were, how much sound went out and what it cost. Never a word, a name or a time of
+job (`ear1`, `ear2`, `again`, `judge`, `translation` and the other questions to a model) how many facts were asked and heard
+right or wrong, how many clips or questions were sent, why there was no answer, how fast the answers were, how much sound went out and what it cost. Never a word, a name or a time of
 the call: the names of languages, engines and jobs are the relay's own, and a language it has no row for is `other`.
 
 - **When:** every minute, half a second after a call has ended, and before the relay itself ends. While calls are switched
@@ -1321,6 +1338,8 @@ it passes on.
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
     `data.made_from` is what the app shows.
+  - `of: "translation"`: `data` is `{"text": "…"}`, the line in the language that the job asked for. `text` is that of the job here,
+    and not the line's `heard`.
   - `of: "card"`, without `line_id` and `text`: a card of the checks, `{"made_from": [{"line_id", "text"}], "item": {…}}`
     (`FromChecks` in services/madad-record/src/input.rs). `made_from` names every line it stands on, with the exact words the
     app showed; when one of them says something else by now, the app drops the card. With an `id` the app has already it is the
@@ -1331,7 +1350,8 @@ it passes on.
     ids of points that were agreed before this relay was there: the app keeps what it has of them.
   - `of: "card_gone"`, without `line_id` and `text`: `{"id", "reason"}`, with a reason of the contract (section 6): `answered`,
     `fact_changed`, `line_gone`, `file_changed`, or `expired` when the ticket allows no checks any more.
-- `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do, or cannot read.
+- `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do now, or cannot read, or that came to
+  nothing (`translate`).
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
   `too_much_sound`, `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop:
   the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `paused`
@@ -1347,7 +1367,8 @@ it passes on.
   above 0 the app sends every message it numbers, also with the checks off. With `whole` it sends the whole call now, as
   `call.snapshot` in parts (docs/MADAD_CONTRACT.md, section 8), the newest lines first. An app that knows of no page gets
   no such message; one that comes back, or gives its record another name, hears of the pages again.
-- `error` `{"code", "message"}`: `bad_message`, `bad_job` (a job over 16 KiB, or with more than 200 words or 32 facts),
+- `error` `{"code", "message"}`: `bad_message`, `bad_job` (a job over 16 KiB, with more than 200 words or 32 facts,
+  or a text above 6,000 bytes),
   `bad_sound`, `not_allowed` (sound although `sound` is false: once for a ticket), `ticket_refused`. At most one a second,
   never with anything of what was sent.
 
@@ -1420,6 +1441,7 @@ the number for lost. A message without a number, as a job, never goes to a page.
 | Facts listened to again | 4 at a time, 40 for all calls (`[again]`), at most 8 of one line | the question comes at once |
 | Money for everything but the captions | the ticket's `cents`, counted for the call and not for each ticket; a ticket without `cents` gives none. With less than a fifth left, only lines with a fact are heard again | nothing leaves that is not paid for; the checks pause with `no_money`, once; the recording and the captions go on |
 | Money for listening again, inside that | 0.30 US dollars for a call, 2 for a person and 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
+| Lines translated at a time | 4 of one call, and 16 that wait | `not_here`; the live translation stays |
 | Early starts | 1 at a time, 2 for a line; their clips count as clips cut | the line is heard when it is finished |
 | An older line | 1 at a time, 20 s of sound, gone 10 s after its first message; its clip counts as a clip cut | `busy`, `too_long`; the question comes at once |
 | Web pages | 5 of one call, 1,000 in all | the oldest of the call goes; 503 |

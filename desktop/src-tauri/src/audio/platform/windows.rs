@@ -380,6 +380,14 @@ pub fn input_devices() -> Vec<super::InputDevice> {
     DeviceEnumerator::new().map(|e| input_devices_with(&e)).unwrap_or_default()
 }
 
+/// How many samples a second the capture endpoint sends (`PKEY_AudioEngine_DeviceFormat` of its property store, so nothing
+/// is opened).
+pub fn mic_rate(id: &str) -> Option<u32> {
+    let _ = initialize_mta();
+    let format = DeviceEnumerator::new().ok()?.get_device(id).ok()?.get_device_format().ok()?;
+    Some(format.get_samplespersec())
+}
+
 /// Pids with an Active audio session on any active endpoint of `direction` (EchoLedger and the idle process
 /// excluded). Sessions come from `IAudioSessionManager2::GetSessionEnumerator` / `IAudioSessionEnumerator`, the pid
 /// from `IAudioSessionControl2::GetProcessId` (wasapi-0.26.0 `src/api.rs`: `get_device_collection` line 375,

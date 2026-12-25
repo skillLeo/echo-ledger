@@ -159,6 +159,15 @@ it('gives a price and a day of one thing two topics, and the next call the same 
         ->and(readCallFile($w))->toBe(['website-date monday said', 'website-date thursday said', 'website-price 5000 offered', 'website-price 6000 offered']);
 });
 
+it('puts a price to the very topic that was named when another one has the same name', function () {
+    $w = factsWorld();
+    readCallDoor($w)->saveTopic('website-old', 'price', ['en' => 'Website'], 'code');
+    $second = readCallDoor($w)->saveTopic('website-new', 'price', ['en' => 'Website'], 'code');
+    [, $taken] = readCallTaken($w, [['Me', 'The website is five thousand riyals.'], ['Client', 'Okay, agreed.']]);
+    readCallSaved($w, $taken, [new Claim('L1', 'five thousand riyals', 'price', 'offered', topic: $second)], []);
+    expect(ClientFact::query()->where('kind', 'price')->sole()->topic_id)->toBe($second);
+});
+
 it('adds nothing twice when a call is read again, and what nobody answered and nobody says any more is gone', function () {
     $w = factsWorld();
     [, $taken] = readCallTaken($w);
@@ -189,10 +198,12 @@ it('saves nothing of words that changed, and what was there stands as before', f
     readCallDoor($w)->takeToRead($source, ['text_hash' => 'h3', 'reader' => 'kf-1', 'prompt' => 'p-1']);
     expect(readCallSaved($w, $taken, [readCallClaims()[0][1]], readCallClaims()[1]))->toBeNull()->and(readCallFile($w))->toBe($before);
 
-    // The call goes to Trash.
+    // The call goes to Trash. It waits there, and is read when it comes back: its job is not a lost one.
     [, $taken] = readCallTaken($w, hash: 'h4');
     $w['session']->delete();
-    expect(readCallSaved($w, $taken, ...readCallClaims()))->toBeNull()->and(ClientFactSource::query()->sole()->state)->toBe('reading');
+    $facts = ClientFact::query()->count();
+    expect(readCallSaved($w, $taken, ...readCallClaims()))->toBeNull()->and(ClientFact::query()->count())->toBe($facts)
+        ->and(ClientFactSource::query()->sole()->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => null]);
 });
 
 it('saves a long call part by part, and shows two values both sides said yes to newest first', function () {

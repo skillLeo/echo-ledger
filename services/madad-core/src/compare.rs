@@ -914,17 +914,25 @@ impl<'l> Limits<'l> {
         self.count(side) >= other.count(side) || (self.all.len() < other.all.len() && (0..self.l.toks.len()).any(word))
     }
 
+    fn is_of_a_limit(&self, not: &Fact) -> bool {
+        self.all.iter().any(|x| x.not == Some(not.uid))
+    }
+
+    /// A no that answers. The نہیں of سے زیادہ نہیں only looks like one, where it ends the sentence.
+    fn is_reply(&self, not: &Fact) -> bool {
+        not.reply && !self.is_of_a_limit(not)
+    }
+
     /// The "nots" of the sentence, a polite one only when it makes a limit: "not more than".
     fn nots(&self) -> usize {
-        self.l.every.iter().filter(|f| f.kind == "not" && !f.reply && (!f.soft || self.all.iter().any(|x| x.not == Some(f.uid)))).count()
+        self.l.every.iter().filter(|f| f.kind == "not" && !self.is_reply(f) && (!f.soft || self.is_of_a_limit(f))).count()
     }
 
     /// Every "not" of the sentence stands before a limit or belongs to one: "I don't think it will take more than". In "more
     /// than 5,000, not 4,000" it belongs to something else.
     fn nots_in_front(&self) -> bool {
         let last = self.all.iter().map(|x| x.at.start).max().unwrap_or(0);
-        let own = |f: &Fact| self.all.iter().any(|x| x.not == Some(f.uid));
-        self.l.every.iter().filter(|f| f.kind == "not" && !f.reply && !f.soft && !own(f)).all(|f| span(&self.l.toks, f).start < last)
+        self.l.every.iter().filter(|f| f.kind == "not" && !f.reply && !f.soft && !self.is_of_a_limit(f)).all(|f| span(&self.l.toks, f).start < last)
     }
 
     fn fact(&self, limit: &Limit) -> Option<Fact> {
@@ -953,7 +961,9 @@ fn not_of(l: &Line, lang: &str, facts: &[(&Fact, Range<usize>)], limit: &Range<u
         let free = !l.toks[between.start..=between.end].iter().any(mark) && !l.toks[between.clone()].iter().any(|t| clause.contains(&t.word));
         (free && between.len() <= most && (between.is_empty() || !f.soft)).then_some(between.len())
     };
-    facts.iter().filter(|(f, _)| f.kind == "not" && !f.reply).filter_map(|x| far(x).map(|n| (n, x.0.uid))).min_by_key(|(n, _)| *n).map(|(_, uid)| uid)
+    // a نہیں right behind the limit belongs to it, also where it ends the sentence
+    let is_not = |(f, r): &&(&Fact, Range<usize>)| f.kind == "not" && (!f.reply || (lang.starts_with("ur") && r.start == limit.end));
+    facts.iter().filter(is_not).filter_map(|x| far(x).map(|n| (n, x.0.uid))).min_by_key(|(n, _)| *n).map(|(_, uid)| uid)
 }
 
 /// "At least 5,000" that became "at most", or "will not be more than" that became "will not be less than": the numbers are
@@ -1241,7 +1251,7 @@ impl Nots {
             let mut limits = own.all.iter().filter(|x| x.not == Some(f.uid)).peekable();
             if limits.peek().is_some() { limits.all(|x| other.says(x.means(), own)) } else { f.soft }
         };
-        let (sure, reply) = (find(&|f| !soft(f) && !f.reply), find(&|f| f.reply));
+        let (sure, reply) = (find(&|f| !soft(f) && !own.is_reply(f)), find(&|f| own.is_reply(f)));
         Nots {
             only_reply: l.toks.len() <= 2 && sure.is_none(),
             maybe: find(&|f| soft(f)).or_else(|| l.maybe_not.first().cloned()),

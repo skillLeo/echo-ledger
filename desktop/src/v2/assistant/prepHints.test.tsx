@@ -1,10 +1,11 @@
-// The names typed for a meeting are listened for, and no number ever is (lib/hintWords.ts): with a number in a name, a quiet
-// line under the field says what is listened for. The name is saved as it was typed.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// The names typed for a meeting are listened for, and while gt_numbers is on no number is (lib/hintWords.ts): with a number in
+// a name, a quiet line under the field says what is listened for. The name is saved as it was typed.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements, makeSettings } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
+import { setNumbersKept } from "../../lib/hintWords";
 import type { AssistPrepV2 } from "../../lib/ipc";
 import { PrepForm } from "./PrepForm";
 
@@ -20,6 +21,7 @@ const PREP = {
 const heard = (name: string) => `We listen for “${name}”. Numbers are never suggested to the engine.`;
 
 beforeEach(() => {
+  setNumbersKept(true);
   resetTauriMock();
   localStorage.clear();
   resetEntitlementsForTests(makeEntitlements());
@@ -28,6 +30,7 @@ beforeEach(() => {
   respond("assist_library_list", []);
   for (const command of ["assist_prep_save", "assist_prep_get", "assist_prep_set_fields"]) respond(command, PREP);
 });
+afterEach(() => setNumbersKept(false));
 
 async function open() {
   render(<PrepForm kind="client" prep={PREP} projects={[]} callRef={null} entitlements={makeEntitlements()} tiersOn={false} profileName="Sara" onBack={vi.fn()} onStarted={vi.fn()} />);
@@ -59,5 +62,18 @@ describe("a meeting's names with a number in them", () => {
     expect(mine).toHaveAccessibleDescription(heard("Sara"));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Room 12" } });
     expect(screen.getByLabelText("Title")).not.toHaveAccessibleDescription();
+  });
+
+  it("every field stays as it was while the engines get numbers too", async () => {
+    setNumbersKept(false);
+    await open();
+    const mine = screen.getByLabelText("Your name");
+    fireEvent.change(mine, { target: { value: "Sara 7" } });
+    expect(mine).toHaveAccessibleDescription("How you introduce yourself.");
+    for (const label of ["With", "Company"]) {
+      const input = screen.getByLabelText(label);
+      fireEvent.change(input, { target: { value: "Studio 54" } });
+      expect(input).not.toHaveAccessibleDescription();
+    }
   });
 });

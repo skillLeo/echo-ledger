@@ -37,6 +37,8 @@ const SHOTS = [
   ["cards-web", "board=cards&digits=local", 1116, 900],
   ["cards-row", "board=cards&place=row", 1024, 700],
   ["cards-side", "board=cards&place=side&buttons=1", 418, 860],
+  // The same window with letters at 200%: half as much room.
+  ["cards-side-200", "board=cards&place=side&buttons=1", 209, 430],
   // The page at the moment of picture 32, in the story of each language.
   ["page-1440", "board=page", 1440, 900],
   ["page-1024", "board=page", 1024, 700],
@@ -78,6 +80,23 @@ function measure() {
         if (getComputedStyle(el).textOverflow === "ellipsis") shortened.push(`${name}: ${el.textContent.slice(0, 40)}`);
         else problems.push(`${name}: ${el.className || el.tagName} is wider than its place`);
       }
+    }
+    // A title breaks between its words, never inside of one.
+    for (const title of card.querySelectorAll(".mdc-title")) {
+      const text = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+      while (text.nextNode()) for (const word of text.currentNode.data.matchAll(/\S+/g)) {
+        const letters = document.createRange();
+        letters.setStart(text.currentNode, word.index);
+        letters.setEnd(text.currentNode, word.index + word[0].length);
+        const lines = new Set([...letters.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+        if (lines.size > 1) { problems.push(`${name}: "${word[0]}" in the title is broken into ${lines.size} lines`); break; }
+      }
+    }
+    // "· page 2" and a minute stand whole: not cut, and not under the button beside them.
+    for (const place of card.querySelectorAll(".mdc-source-place")) {
+      const b = place.getBoundingClientRect();
+      const line = place.closest(".mdc-proof-text").getBoundingClientRect();
+      if (b.width >= 1 && (b.right > line.right + 0.5 || b.left < line.left - 0.5)) problems.push(`${name}: "${place.textContent.trim()}" is cut`);
     }
     const parts = [...card.querySelectorAll(".mdc-main > *, .mdc-proofs > *")].map((el) => [el, el.getBoundingClientRect()]);
     for (const [a, r] of parts) for (const [b, q] of parts) if (a !== b && a.parentElement === b.parentElement && r.top < q.top && r.bottom > q.top + 0.5) problems.push(`${name}: ${a.className} lies on ${b.className}`);

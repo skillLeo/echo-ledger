@@ -1,6 +1,6 @@
-//! People & projects (flag `md_people`, docs/MADAD_API.md: MM-04a, MM-04b, MM-05, MM-15a and MM-15b): the list of
-//! everybody, one person's page and label, where they are, the private rules, a sentence to try, and the answers to what
-//! was found. The page gets the server's answer as it came.
+//! People & projects (flag `md_people`, docs/MADAD_API.md: MM-04a, MM-04b, MM-05, MM-15a, MM-15b and MM-15c): the
+//! list of everybody, one person's page and label, where they are, the private rules, a sentence to try, earlier calls and
+//! what reading them costs, and the answers to what was found. The page gets the server's answer as it came.
 //!
 //! What the person typed (a rule, a correction, a sentence) and what is known about somebody are private: nothing here is logged, and
 //! an error goes to the page as the server's code alone, never with a sentence that could repeat a word of it.
@@ -128,6 +128,30 @@ pub async fn person_rule_delete(state: State<'_, AppState>, id: String, rule: St
 #[tauri::command]
 pub async fn person_try(state: State<'_, AppState>, id: String, text: String) -> AppResult<Value> {
     ask(&state, Method::POST, project_path(&id, "/try"), Some(json!({ "text": text }))).await
+}
+
+/// Earlier calls that nobody read for facts yet: what reading them costs, how far it is, and whose voice is whose.
+#[tauri::command]
+pub async fn old_calls(state: State<'_, AppState>, id: String) -> AppResult<Value> {
+    ask(&state, Method::GET, project_path(&id, "/old-calls"), None).await
+}
+
+/// The yes to one offer: so many calls for that sum. When they cost more by now the server reads none of them.
+#[tauri::command]
+pub async fn old_calls_read(state: State<'_, AppState>, id: String, calls: u32, usd: f64) -> AppResult<Value> {
+    ask(&state, Method::POST, project_path(&id, "/old-calls/read"), Some(json!({ "calls": calls, "usd": usd }))).await
+}
+
+/// Those that wait do so no more; what was read stays.
+#[tauri::command]
+pub async fn old_calls_stop(state: State<'_, AppState>, id: String) -> AppResult<Value> {
+    ask(&state, Method::POST, project_path(&id, "/old-calls/stop"), Some(json!({}))).await
+}
+
+/// "Which one is you?": one of the two voices, or none for "Not sure", for the sum that stood beside the question.
+#[tauri::command]
+pub async fn old_calls_voice(state: State<'_, AppState>, id: String, recording: String, voice: Option<String>, usd: f64) -> AppResult<Value> {
+    ask(&state, Method::POST, project_path(&id, "/old-calls/voice"), Some(json!({ "recording_id": recording, "voice": voice, "usd": usd }))).await
 }
 
 /// Right, Fix or Not important, for one fact.
