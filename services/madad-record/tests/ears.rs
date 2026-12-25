@@ -666,3 +666,120 @@ fn a_grey_word_is_never_red_before_it_ends() {
         assert_eq!(seen(&call, "word"), (json!("partner"), "unsure".into(), vec![1; if third.is_some() { 3 } else { 2 }]));
     }
 }
+
+const HARD_TO_HEAR: [&str; 3] = ["quiet", "clipped", "gaps"];
+
+/// The other side says the line, and this is how it sounded.
+fn sounded(line: &str, sound: Option<&str>) -> Call {
+    let mut call = Call::new("en", "ar", &[vec!["Khalid"]]);
+    call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": line, "lang": "en", "sound": sound}));
+    call
+}
+
+/// The quiet check heard the same.
+fn heard_the_same(call: &mut Call, at: u64, kind: &str) {
+    let mut now = fact(call, kind).clone();
+    (now["state"], now["ears"], now["readings"][0]["ears"]) = (json!("clear"), json!(3), json!(3));
+    call.put(at, "fact", json!({"line_id": "them-1", "made_from": shown(call), "round": 1, "by": "listen_again", "fact": now}));
+}
+
+/// A price, a date, a name and a "not": what goes wrong when two ears write the same wrong word.
+const KEY_FACTS: [(&str, &str); 4] = [
+    ("We can pay 9,000 riyals first", "amount"),
+    ("We can start on 13 January", "date"),
+    ("You have to ask Khalid about it", "name"),
+    ("We will not pay for the logo", "not"),
+];
+
+#[test]
+fn what_both_ears_heard_in_bad_sound_waits_for_a_quiet_check() {
+    for ((line, kind), sound) in KEY_FACTS.into_iter().flat_map(|row| HARD_TO_HEAR.map(|sound| (row, sound))) {
+        for is_checked in [true, false] {
+            let mut call = sounded(line, Some(sound));
+            call.heard(2_900, line);
+            let fact_id = id(&call, kind);
+            let settled = call.lines("line.settled").next_back().expect("the line is settled");
+            assert_eq!((&settled["sound"], &settled["state"], &settled["ears"]), (&json!(sound), &json!("held"), &json!(2)), "{line}");
+            assert_eq!((seen(&call, kind).1, seen(&call, kind).2), ("held".into(), vec![2]), "{line}, {sound}");
+            if is_checked {
+                heard_the_same(&mut call, 3_500, kind);
+            }
+            call.until(20_000);
+            // Nobody checked it: at the end two ears are enough, as for a word that ear 1 was not sure of.
+            assert_eq!(story(&call, &fact_id), [("held".into(), 2_100), ("clear".into(), if is_checked { 3_500 } else { 7_950 })], "{line}, {sound}");
+        }
+    }
+}
+
+/// The messages of a whole call without the word for the sound.
+fn without_sound(call: &Call) -> Vec<Value> {
+    let mut sent = call.sent.clone();
+    for message in &mut sent {
+        if let Some(line) = message["data"]["line"].as_object_mut() {
+            line.remove("sound");
+        }
+    }
+    sent
+}
+
+#[test]
+fn a_line_with_normal_sound_is_treated_as_one_whose_sound_nobody_knows() {
+    for (line, kind) in KEY_FACTS {
+        for ear2_at in [2_900, 4_500] {
+            let [normal, unknown] = [Some("normal"), None].map(|sound| {
+                let mut call = sounded(line, sound);
+                call.heard(ear2_at, line);
+                assert_eq!(seen(&call, kind).1, "clear", "{line}: at once when both ears agree");
+                call.until(20_000);
+                call
+            });
+            assert_eq!(normal.now()["sound"], "normal");
+            assert!(unknown.now().get("sound").is_none());
+            assert_eq!(without_sound(&normal), without_sound(&unknown));
+        }
+    }
+}
+
+/// One ear is enough for a value that sounds like no other one, but not when it was hard to hear.
+#[test]
+fn one_ear_is_not_enough_for_bad_sound() {
+    let line = "We can pay 2,000 riyals first";
+    for sound in [None, Some("normal")].into_iter().chain(HARD_TO_HEAR.map(Some)) {
+        let is_bad = sound.is_some_and(|sound| sound != "normal");
+        // Nobody can hear it again.
+        let mut call = sounded(line, sound);
+        call.put(2_500, "not_heard_again", json!({"line_id": "them-1", "why": "no_ear"}));
+        assert_eq!(seen(&call, "amount").1, if is_bad { "not_checked" } else { "clear" }, "{sound:?}");
+        // Ear 2 is late.
+        let mut call = sounded(line, sound);
+        call.until(4_000);
+        assert_eq!(seen(&call, "amount").1, if is_bad { "held" } else { "clear" }, "{sound:?}");
+        // Somebody calls it clear whom only one ear stands behind.
+        if is_bad {
+            let now = fact(&call, "amount").clone();
+            let alone = json!({"id": now["id"], "kind": "amount", "value": now["value"], "unit": now["unit"], "state": "clear", "ears": 1, "tries": 0,
+                "in_heard": now["in_heard"], "in_shown": now["in_shown"], "readings": now["readings"]});
+            call.put(4_100, "fact", json!({"line_id": "them-1", "made_from": line, "round": 1, "by": "ears", "fact": alone}));
+            assert_eq!(seen(&call, "amount").1, "held", "{sound:?}");
+        }
+    }
+}
+
+#[test]
+fn a_late_second_ear_does_not_end_the_wait_of_a_line_with_bad_sound() {
+    for ((line, kind), sound) in KEY_FACTS.into_iter().flat_map(|row| HARD_TO_HEAR.map(|sound| (row, sound))) {
+        for is_checked in [true, false] {
+            let mut call = sounded(line, Some(sound));
+            call.until(4_000);
+            let fact_id = id(&call, kind);
+            call.heard(4_500, line);
+            assert_eq!(seen(&call, kind).1, "held", "{line}, {sound}");
+            if is_checked {
+                heard_the_same(&mut call, 5_500, kind);
+            }
+            call.until(20_000);
+            assert_eq!(story(&call, &fact_id), [("held".into(), 2_100), ("clear".into(), if is_checked { 5_500 } else { 7_950 })], "{line}, {sound}");
+            assert_eq!(call.now()["ears"], 2);
+        }
+    }
+}
