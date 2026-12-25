@@ -1518,6 +1518,30 @@
       "ar": "الأحدث",
       "ur": "تازہ ترین",
       "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
+    },
+    "agreed.heardByYou": {
+      "en": "You heard the yes",
+      "ar": "أنت سمعت الموافقة",
+      "ur": "ہاں آپ نے خود سنی",
+      "note": "New text, not in the design: the second ear was off, and the user said that they heard the yes"
+    },
+    "phone.youReadIt": {
+      "en": "You read it aloud",
+      "ar": "قرأته بصوت عالٍ",
+      "ur": "آپ نے پڑھ کر سنایا",
+      "note": "New text: a proof of your own yes, given by hand (contract 1.3.0, said_by: me)"
+    },
+    "phone.missed": {
+      "en": "What did I miss?",
+      "ar": "ماذا فاتني؟",
+      "ur": "مجھ سے کیا رہ گیا؟",
+      "note": "New text: the last minute in at most three points (contract 1.3.0, say.missed)"
+    },
+    "missed.nothing": {
+      "en": "There is nothing to tell from the last minute.",
+      "ar": "لا شيء يُذكر من الدقيقة الأخيرة.",
+      "ur": "پچھلے ایک منٹ میں بتانے والی کوئی بات نہیں۔",
+      "note": "New text, not in the design: after 'What did I miss?', when nothing came within 5 seconds (contract 1.3.0). It is no error and looks like none"
     }
   }
 }
