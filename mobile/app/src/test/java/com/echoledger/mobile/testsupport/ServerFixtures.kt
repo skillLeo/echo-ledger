@@ -189,13 +189,17 @@ object ServerFixtures {
     fun sonioxGrants(
         channels: List<String> = listOf("me"),
         wsUrl: String = "wss://stt-rt.soniox.com/transcribe-websocket",
-        grantId: String? = null
+        grantId: String? = null,
+        /** API 2.0.0-ck's grant (`soniox_rt_header`): the key beside the configuration, never in it (MA-01). */
+        keyOnConnect: Boolean = false
     ): String {
+        val key = """"api_key":"temp:${"t".repeat(16)}""""
         val grants = channels.joinToString(",") { channel ->
-            val config = """{"api_key":"temp:${"t".repeat(16)}","model":"stt-rt-v5","audio_format":"pcm_s16le","sample_rate":16000,""" +
+            val config = """{${if (keyOnConnect) "" else "$key,"}"model":"stt-rt-v5","audio_format":"pcm_s16le","sample_rate":16000,""" +
                 """"num_channels":1,"enable_endpoint_detection":true,"language_hints":["ur","en"],"context":{"terms":["Acme Holdings"]}}"""
-            """{"channel":"$channel","transport":"websocket","protocol":"soniox_rt","ws_url":"$wsUrl",
-                "redeem_by":"2026-10-24T09:01:00+00:00","max_session_seconds":null,
+            val protocol = if (keyOnConnect) "soniox_rt_header" else "soniox_rt"
+            """{"channel":"$channel","transport":"websocket","protocol":"$protocol","ws_url":"$wsUrl",
+                "redeem_by":"2026-10-24T09:01:00+00:00","max_session_seconds":null,${if (keyOnConnect) "$key," else ""}
                 "audio":{"encoding":"pcm_s16le","sample_rate":16000,"channels":1,"frame_ms":50},"init_messages":[$config]}"""
         }
         return """{"provider":"soniox","mode":"cloud","expires_at":"2026-10-24T09:01:00+00:00",""" +
