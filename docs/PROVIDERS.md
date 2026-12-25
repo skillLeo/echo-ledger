@@ -21,8 +21,8 @@ Changes apply to the next token request or job; nothing in flight is interrupted
 separate channel files (Azure MAI, whisper.cpp), `GET /api/config` tells devices to upload `channel_1` and
 `channel_2` in addition to the stereo recording.
 
-**Captions channels** (`captions.channels`): `both` (Me + Client), `client_only` (halves the live-caption cost) or
-`off`.
+**Captions channels** (`captions.channels`): `both` (Me + Client), `client_only` (halves the live-caption cost of a
+call; a note on the microphone keeps its one side) or `off`.
 
 ## Credentials
 
