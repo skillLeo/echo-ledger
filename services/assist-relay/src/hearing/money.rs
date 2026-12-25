@@ -159,7 +159,13 @@ impl Money {
             since: Instant::now(),
             end: End::None("other"),
             sound_ms: 0,
+            is_unused: false,
         }
+    }
+
+    /// Whether `price` could still fit when everything that is set aside comes back.
+    pub fn could_pay(&self, price: u64) -> bool {
+        price > 0 && price <= self.purse().with_aside()
     }
 
     /// An engine hears a clip, when there is money for it. Without, nothing is sent, and the answer is that of an engine that
@@ -298,9 +304,22 @@ pub struct Held {
     since: Instant,
     end: End,
     sound_ms: u64,
+    is_unused: bool,
 }
 
 impl Held {
+    /// The question leaves now, some time after its money was set aside.
+    pub fn sent(mut self) -> Self {
+        self.since = Instant::now();
+        self
+    }
+
+    /// It never left: all of it comes back, and it counts nowhere.
+    pub fn unused(mut self) {
+        self.is_unused = true;
+        self.cost = 0;
+    }
+
     /// So much sound goes with it.
     pub fn with_sound(mut self, sound_ms: u64) -> Self {
         self.sound_ms = sound_ms;
@@ -329,9 +348,11 @@ impl Drop for Held {
             .used
             .saturating_sub(self.price)
             .saturating_add(self.cost);
-        purse
-            .numbers
-            .tried(self.row, self.end, self.sound_ms, self.cost);
+        if !self.is_unused {
+            purse
+                .numbers
+                .tried(self.row, self.end, self.sound_ms, self.cost);
+        }
     }
 }
 
@@ -486,6 +507,45 @@ mod tests {
         assert!(money.hold(ROW, 34_000).is_none());
         assert!(!money.is_used_up());
         assert!(money.hold_for_a_clip(ROW, CLIP).is_some());
+    }
+
+    #[test]
+    fn a_question_to_a_model_is_in_the_numbers_for_the_server_under_its_job() {
+        let money = Money::of(5);
+        for job in [Job::Checks, Job::Answers, Job::Missed] {
+            let row = Row {
+                engine: "claude-haiku-5-5",
+                job,
+                ..ROW
+            };
+            let hold = || money.hold(row, 900).expect("it fits").sent();
+            hold().answered(400);
+            hold().failed("timeout", 500);
+        }
+        let part = money.purse().numbers.part("c-1", 1_000, true);
+        let body: serde_json::Value = serde_json::from_slice(&part.expect("rows").1).unwrap();
+        let rows = body["rows"].as_array().unwrap();
+        let told = rows.iter().map(|row| {
+            assert_eq!(row["engine"], "claude-haiku-5-5");
+            assert_eq!((&row["tries"], &row["no_timeout"]), (&2.into(), &1.into()));
+            assert_eq!(row["cost_micro_usd"], 900);
+            row["job"].as_str().unwrap()
+        });
+        assert_eq!(told.collect::<Vec<_>>(), ["checks", "answers", "missed"]);
+        assert_eq!(money.used(), 2_700);
+    }
+
+    #[test]
+    fn a_question_that_never_left_costs_nothing_and_counts_nowhere() {
+        let money = Money::of(1);
+        money.hold(ROW, 9_000).expect("it fits").unused();
+        assert_eq!(money.used(), 0);
+        assert!(money.purse().numbers.part("c-1", 1_000, true).is_none());
+        assert!(money.could_pay(10_000) && !money.could_pay(10_001) && !money.could_pay(0));
+        let first = money.hold(ROW, 9_000).expect("it fits");
+        assert!(money.could_pay(10_000), "it may all come back");
+        first.sent().answered(9_000);
+        assert!(!money.could_pay(1_001));
     }
 
     #[test]

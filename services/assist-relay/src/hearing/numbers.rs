@@ -89,7 +89,7 @@ pub enum Job {
     Ear2,
     Again,
     Judge,
-    /// A model reads a line for the checks ([`crate::checks::used`]).
+    /// A model reads a line for the checks ([`crate::checks::used::Kind`]).
     Checks,
     /// It writes what our user could say.
     Answers,

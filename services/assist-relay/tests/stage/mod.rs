@@ -372,12 +372,12 @@ pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
         n: 1,
         rights: Some(rights.iter().map(|right| (*right).to_owned()).collect()),
         cents: Some(50),
-        file_id: None,
-        file_v: None,
         iat: now,
         exp: now + 600,
         jti: "t-1".into(),
         role: None,
+        file_id: None,
+        file_v: None,
     }
 }
 
