@@ -22,6 +22,7 @@ Every journey runs in eight projects: 1440 and 390 wide, light and dark, English
 | `12-admin` | customers, plans, diagnostics; a customer cannot open the admin panel |
 | `13-appearance` | each Appearance option visibly changes what it says, in the light and dark themes; Reset |
 | `14-sweep` | every console and admin page, with each button and menu pressed (see below) |
+| `15-required-fields` | what a form needs: the sign-in steps and a new project, reached from the Projects panel or a phone's +; an empty form is not sent |
 | `known-bugs` | one test per bug, named by its id: `test.fail()` while it is open, a plain test that keeps it fixed after (bugs in Appearance are in `13-appearance`, on its own account; a sign-in bug in `02-sign-in`) |
 
 Each screen is also checked for: right-to-left in Urdu, no sideways scrolling, no serious or critical axe-core
