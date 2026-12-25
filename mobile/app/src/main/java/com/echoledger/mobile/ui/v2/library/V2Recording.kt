@@ -490,12 +490,21 @@ private fun V2RecordingPage(
     // Edit line (the computer's Edit text), then "Always write X as Y" for the project, else new words for the vocabulary.
     editing?.let { line ->
         val before = line.segment.text
-        EditLineSheet(before, onSave = { words ->
-            editing = null
+        var saving by remember(line) { mutableStateOf(false) }
+        var failed by remember(line) { mutableStateOf(false) }
+        EditLineSheet(before, saving, failed, onSave = { words ->
             val id = t?.id
-            if (id != null) {
+            if (id != null && !saving) {
+                saving = true
+                failed = false
                 scope.launch {
-                    val edited = vm.editLine(id, line.index, words) ?: return@launch
+                    val edited = vm.editLine(id, line.index, words)
+                    saving = false
+                    if (edited == null) {
+                        failed = true
+                        return@launch
+                    }
+                    if (editing == line) editing = null
                     page.transcript = edited
                     learn = edited.learn
                     val offered = com.echoledger.mobile.core.VocabularyTerms.newTerms(before, words)

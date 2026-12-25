@@ -60,9 +60,12 @@ fun SpeakerNameSheet(current: String, onSave: (String) -> Unit, onDismiss: () ->
     }
 }
 
-/** Edit line: the line's own words (never a Show as view's), saved when they changed. */
+/**
+ * Edit line: the line's own words (never a Show as view's), saved when they changed. The sheet stays, with the words as
+ * typed, while they are [saving] and when the save [failed]; the caller closes it once they are saved.
+ */
 @Composable
-fun EditLineSheet(text: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+fun EditLineSheet(text: String, saving: Boolean, failed: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var words by remember { mutableStateOf(text) }
     val changed = words.trim().isNotEmpty() && words.trim() != text.trim()
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_line_edit)) {
@@ -70,8 +73,21 @@ fun EditLineSheet(text: String, onSave: (String) -> Unit, onDismiss: () -> Unit)
             Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
-            EchoTextField(words, { words = it.take(LINE_MAX) }, stringResource(R.string.v2_line_edit), singleLine = false)
-            EchoButton(stringResource(R.string.v2_rec_save), { onSave(words.trim()) }, Modifier.fillMaxWidth(), enabled = changed)
+            EchoTextField(
+                words,
+                { words = it.take(LINE_MAX) },
+                stringResource(R.string.v2_line_edit),
+                error = if (failed) stringResource(R.string.v2_vm_ws_the_line_could_not_be_saved) else null,
+                enabled = !saving,
+                singleLine = false
+            )
+            EchoButton(
+                stringResource(R.string.v2_rec_save),
+                { onSave(words.trim()) },
+                Modifier.fillMaxWidth(),
+                enabled = changed,
+                loading = saving
+            )
         }
     }
 }

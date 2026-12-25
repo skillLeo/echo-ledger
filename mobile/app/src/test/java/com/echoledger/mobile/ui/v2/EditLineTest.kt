@@ -1,6 +1,8 @@
 package com.echoledger.mobile.ui.v2
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -142,6 +144,35 @@ class EditLineTest : ScreenTest() {
         val sent = server.requestsTo("POST", "/api/vocabulary/keyterms").single().bodyText()
         assertEquals("""{"term":"Farooq","client_id":"$project"}""", sent)
         awaitText("Added “Farooq” to your custom words")
+    }
+
+    @Test
+    fun aRefusedSaveKeepsTheSheetAndTheWordsUntilTheyAreSaved() {
+        val words = "Hi, thanks for calling again."
+        page(edited(words))
+        val gate = server.hold()
+        server.on("PATCH", "/api/transcripts/.+") {
+            gate.await()
+            FakeServer.json(503, """{"message":"Try again."}""")
+        }
+        compose.onAllNodes(hasContentDescription("Line actions") and hasClickAction())[1].performClick()
+        compose.waitForIdle()
+        press("Edit line")
+        compose.onNode(hasSetTextAction()).performTextReplacement(words)
+        press("Save")
+        // While it saves: the words stay in the sheet and Save waits.
+        compose.onNode(hasText(words)).assertIsNotEnabled()
+        assertTrue(compose.onAllNodes(hasText("Save") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        gate.open()
+        awaitText("The line could not be saved.")
+        compose.onNode(hasText(words)).assertIsEnabled()
+
+        server.on("PATCH", "/api/transcripts/.+", FakeServer.json(200, edited(words)))
+        press("Save")
+        awaitText("Line saved")
+        assertTrue("the sheet closes once saved", compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
+        val sent = """{"edits":[{"index":1,"text":"$words"}]}"""
+        assertEquals(listOf(sent, sent), server.requestsTo("PATCH", edit).map { it.bodyText() })
     }
 
     @Test
