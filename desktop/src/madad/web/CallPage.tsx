@@ -7,12 +7,12 @@
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AdjustPanel, useCallTheme, useChoices, type CallChoices } from "../adjust";
 import { SHOWN, Switch } from "../adjust/Switch";
-import { CheckCardView, SayCard } from "../cards";
+import { answersOf, CheckCardView, SayCard, type AnyCard } from "../cards";
 import { EmptyStrip, FrameView, type Moment } from "../frame/FrameView";
 import { FrameIcon } from "../frame/icons";
 import { menuProps } from "../frame/menuText";
-import { LineStoreProvider, useCall, useLineStore } from "../store/hooks";
-import type { CallState } from "../store/events";
+import { LineStoreProvider, useCall, useLine, useLineStore } from "../store/hooks";
+import type { CallState, Fact } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
 import "../styles";
 import { follow, type FollowStatus, type Follower } from "./follow";
@@ -94,7 +94,7 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
       stripHead={<Shown lang={lang} level={state?.level} choices={choices} onChange={change} />}
       strip={(as) => {
         const cards = [
-          choices.check && card && <CardGuard key="check" of={card}><div className="mdww-card mdww-card--check"><CheckCardView card={card} lang={lang} name={state?.sides.them.name} digits={choices.digits} row={as === "row"} /></div></CardGuard>,
+          choices.check && card && <CardGuard key="check" of={card}><div className="mdww-card mdww-card--check"><Check card={card} lang={lang} name={state?.sides.them.name} digits={choices.digits} row={as === "row"} /></div></CardGuard>,
           choices.say && say && <CardGuard key="say" of={say}><div className="mdww-card"><SayCard say={say} lang={lang} name={state?.sides.them.name} lineStart={(id) => store.line(id)?.record.start_ms} digits={choices.digits} row={as === "row"} /></div></CardGuard>,
         ].filter(Boolean);
         if (!cards.length) return <EmptyStrip lang={lang} as={as} />;
@@ -116,6 +116,15 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
       )}
     </FrameView>
   );
+}
+
+/** What a check found. A question names the two things it is between, and they stand in the line the card is about. */
+function Check({ card, lang, ...rest }: { card: AnyCard; lang: WindowLang; name?: string; digits: CallChoices["digits"]; row: boolean }) {
+  const line = useLine(card.why?.line_id ?? "");
+  // While a line still moves nothing in it is asked yet.
+  const record = card.check === 7 && line?.record.state !== "moving" ? line?.record : undefined;
+  const fact = record?.facts.find(({ id }) => id === card.why?.fact_id) as Fact | undefined;
+  return <CheckCardView card={card} lang={lang} readings={answersOf(fact, lang).map(({ text }) => text)} {...rest} />;
 }
 
 const LEVELS: Record<CallState["level"], WordKey> = { captions: "level.captionsOnly", needed: "level.whenNeeded", every_line: "level.everyLine" };

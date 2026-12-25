@@ -189,6 +189,22 @@ describe("the page that follows a call", () => {
     quiet.mockRestore();
   });
 
+  it("names the two things an open question is between, as they stand in its line", () => {
+    const call = fastCall({ minutes: 3, facts: true });
+    const at = call.findIndex((message) => message.type === "check.card" && message.data.card.check === 7);
+    const card = call[at];
+    if (card?.type !== "check.card" || !card.data.card.why) throw new Error("the test call has an open question");
+    const { line_id, fact_id } = card.data.card.why;
+    const readings = [{ value: 15, text: "fifteen", ears: 1 }, { value: null, text: "", ears: 1 }, { value: 50, text: "fifty", ears: 1 }];
+    show();
+    give(...call.slice(0, at + 1));
+    expect(document.querySelector(".mdww-card--check")).toHaveTextContent(word("card.unclear", "en"));
+    const { record } = [...call.slice(0, at)].reverse().flatMap((message) => (message.type === "fact.ask" && message.data.line.id === line_id ? { record: message.data.line } : []))[0];
+    const facts = record.facts.map((fact) => (fact.id === fact_id ? { ...fact, readings } : fact));
+    give({ ...card, seq: card.seq + 1, type: "fact.ask", data: { fact_id, line: { ...record, rev: record.rev + 1, facts } } } as CallEvent);
+    expect(document.querySelector(".mdww-card--check")).toHaveTextContent(word("card.wasIt", "en", { a: "15%", b: "50%" }));
+  });
+
   it("shows fixed words when the page itself breaks, and says nothing of the call, not even in the console", () => {
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const Broken = () => { throw new Error("Marker words of the call"); };

@@ -41,6 +41,7 @@ const SHOTS = [
   ["page-1440", "board=page", 1440, 900],
   ["page-1024", "board=page", 1024, 700],
   ["page-390", "board=page", 390, 844],
+  ["page-low", "board=page", 1024, 560],
 ];
 /** The message at which picture 32 stands. */
 const MOMENT = 147;

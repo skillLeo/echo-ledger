@@ -15,6 +15,7 @@
 .mdww-card { display: flex; flex: 1; min-inline-size: 0; container: mdc-place / inline-size; }
 .mdww-card > .mdc { flex: 1; block-size: auto; }
 .mdww-card--check { flex: 1.32; }
+.mdf[data-strip="row"] .mdww-card > .mdc { min-block-size: var(--el-space-32); }
 .mdf[data-strip="stack"] .mdww-card { flex: none; inline-size: 100%; }
 
 .mdww-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--el-space-8) var(--el-space-16); }
