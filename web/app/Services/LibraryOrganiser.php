@@ -405,8 +405,8 @@ final class LibraryOrganiser
     private function replaceLabels(CaptureSession $session, array $labels): void
     {
         // Since 2.0.0-ce, while labels_v2 is on for the person: a new label is at most 30 characters and the 101st list is
-        // refused, before anything changes.
-        app(LabelLists::class)->admit((int) $session->workspace_id, (int) $session->user_id, array_map(self::spacedLabel(...), $labels), 'labels');
+        // refused, before anything changes (and counted again under the lists' lock below).
+        $adding = app(LabelLists::class)->admit((int) $session->workspace_id, (int) $session->user_id, array_map(self::spacedLabel(...), $labels), 'labels');
         $clean = [];
         foreach ($labels as $label) {
             $value = self::cleanLabel($label);
@@ -422,7 +422,7 @@ final class LibraryOrganiser
             $session->labels()->create(['label' => $label]);
         }
         // Since 2.0.0-m: a new label is a new list of the person's, at the end of their row.
-        app(LabelLists::class)->ensure((int) $session->workspace_id, (int) $session->user_id, $clean);
+        app(LabelLists::class)->ensure((int) $session->workspace_id, (int) $session->user_id, $clean, $adding);
     }
 
     /**
@@ -441,12 +441,13 @@ final class LibraryOrganiser
         if ($sessions->isEmpty()) {
             return 0;
         }
+        $adding = [];
         if ($action === 'label') {
             // Since 2.0.0-ce, while labels_v2 is on for the person: a new label is at most 30 characters and the 101st list
-            // is refused, before anything changes.
+            // is refused, before anything changes (and counted again under the lists' lock below).
             foreach ($sessions->map(fn (CaptureSession $s): string => $s->workspace_id.'|'.$s->user_id)->unique() as $person) {
                 [$personWorkspace, $personId] = array_map('intval', explode('|', $person));
-                app(LabelLists::class)->admit($personWorkspace, $personId, [self::spacedLabel($label)], 'label');
+                $adding[$person] = app(LabelLists::class)->admit($personWorkspace, $personId, [self::spacedLabel($label)], 'label');
             }
         }
         $label = in_array($action, ['label', 'unlabel'], true) ? self::cleanLabel($label) : null;
@@ -455,7 +456,7 @@ final class LibraryOrganiser
         }
         $client = $action === 'move' ? $this->ownedClient($workspaceId, $clientId) : null;
 
-        DB::transaction(function () use ($sessions, $action, $client, $label): void {
+        DB::transaction(function () use ($sessions, $action, $client, $label, $adding): void {
             foreach ($sessions as $session) {
                 match ($action) {
                     'move' => $session->client_id = $client?->id,
@@ -481,7 +482,7 @@ final class LibraryOrganiser
             if ($action === 'label') {
                 foreach ($sessions->map(fn (CaptureSession $s): string => $s->workspace_id.'|'.$s->user_id)->unique() as $person) {
                     [$workspaceId, $userId] = array_map('intval', explode('|', $person));
-                    app(LabelLists::class)->ensure($workspaceId, $userId, [(string) $label]);
+                    app(LabelLists::class)->ensure($workspaceId, $userId, [(string) $label], $adding[$person] ?? false);
                 }
             }
         });

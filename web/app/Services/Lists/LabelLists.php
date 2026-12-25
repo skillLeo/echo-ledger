@@ -102,8 +102,10 @@ final class LabelLists
      * spelt as a fixed chip ("Important", "Unread", written before 2.0.0-m) stays on its recordings but is never a list.
      *
      * @param  iterable<string>  $labels  labels as stored (LibraryOrganiser::cleanLabel)
+     * @param  bool  $capped  since 2.0.0-ce: the labels bring one new to the person (admit() said so), so the 100 is
+     *                        counted again under the lock below
      */
-    public function ensure(int $workspaceId, int $userId, iterable $labels): void
+    public function ensure(int $workspaceId, int $userId, iterable $labels, bool $capped = false): void
     {
         $wanted = [];
         foreach ($labels as $label) {
@@ -117,7 +119,7 @@ final class LabelLists
         if ($wanted === [] || array_diff_key($wanted, $person()->pluck('label_key')->flip()->all()) === []) {
             return;
         }
-        DB::transaction(function () use ($workspaceId, $userId, $wanted, $person): void {
+        DB::transaction(function () use ($workspaceId, $userId, $wanted, $person, $capped): void {
             // The person's lists, locked before the end of the row is read: two devices labelling at once queue here,
             // so each new list gets a place of its own.
             $have = $person()->lockForUpdate()->get(['label_key', 'position']);
@@ -130,6 +132,11 @@ final class LabelLists
             }
             if ($rows === []) {
                 return;
+            }
+            // Since 2.0.0-ce, while labels_v2 is on: admit() counted without a lock, and another device's new list may
+            // have come in since. Counted again here, the 101st is refused and the caller's transaction rolls back.
+            if ($capped && $have->count() + count($rows) > self::MAX_LISTS) {
+                throw self::full();
             }
             // Two devices labelling at once: the unique index keeps one list, the other insert is skipped.
             LabelList::query()->insertOrIgnore($rows);
@@ -280,17 +287,19 @@ final class LabelLists
      */
     public function delete(int $workspaceId, int $userId, string $key): array
     {
-        $list = $this->find($workspaceId, $userId, $key);
+        $found = $this->find($workspaceId, $userId, $key);
         $until = null;
         if ($this->v2($workspaceId, $userId)) {
             $this->forgetExpired($workspaceId, $userId);
             $until = Carbon::now()->startOfSecond()->addSeconds(self::UNDO_SECONDS);
         }
         $changed = 0;
-        DB::transaction(function () use ($workspaceId, $userId, $list, $until, &$changed): void {
-            // Locked first: when two devices delete it at once, the second finds it gone (and keeps no empty Undo over
-            // the first one's).
-            if (! LabelList::query()->whereKey($list->id)->lockForUpdate()->exists()) {
+        $list = DB::transaction(function () use ($workspaceId, $userId, $found, $until, &$changed): LabelList {
+            // Read again under the lock, and worked on as it is now: when two devices delete it at once, the second
+            // finds it gone (and keeps no empty Undo over the first one's); when another device renamed it meanwhile,
+            // its new name comes off the recordings with it.
+            $list = LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->whereKey($found->id)->lockForUpdate()->first();
+            if (! $list instanceof LabelList) {
                 throw new ApiError(404, 'list_not_found', 'List not found.');
             }
             $carriers = $this->carriers($workspaceId, $userId, $list->label_key);
@@ -311,6 +320,8 @@ final class LabelLists
             $list->delete();
             // The row keeps no gaps.
             $this->renumber($workspaceId, $userId);
+
+            return $list;
         });
         app(LibraryOrganiser::class)->forgetColors($workspaceId, $userId);
         app(AuditLog::class)->record('list_deleted', null, null, "List deleted: {$list->name}");
@@ -328,7 +339,8 @@ final class LabelLists
      * device of the person in this workspace, the list comes back with its name, colour, icon and place, and its label
      * goes back on the recordings that lost it and are still there (Trash too). After the minute, once it was restored,
      * or with nothing deleted under this key (another person's or another workspace's delete is none of theirs),
-     * 410 restore_expired; when a list of that name was made meanwhile, 409 list_exists, and nothing changes.
+     * 410 restore_expired; when a list of that name was made meanwhile, 409 list_exists, and nothing changes. It works
+     * whatever the number of lists: it brings back what was there a minute ago, and the 100 counts new labels only.
      *
      * @return array{data: array{key: string, name: string, color: string|null, icon: string|null, position: int, count: int}, changed: int}
      */
@@ -350,10 +362,6 @@ final class LabelLists
                 $taken = $have->first(fn (LabelList $l): bool => $l->label_key === $key);
                 if ($taken instanceof LabelList) {
                     throw self::exists($taken->name);
-                }
-                // The limit holds for a list brought back too: a delete, a new list and an Undo never make a 101st.
-                if ($have->count() >= self::MAX_LISTS) {
-                    throw self::full();
                 }
                 $position = min($undo->position, $have->count());
                 LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('position', '>=', $position)->increment('position');
@@ -433,11 +441,12 @@ final class LabelLists
      * Since 2.0.0-ce, while labels_v2 is on for the person: a label new to them (no list or label of theirs has it, a
      * fixed chip's word aside) is at most 30 characters, and makes at most 100 lists. Checked before a recording is
      * labelled (PATCH /api/sessions/{id} `labels`, POST /api/sessions/bulk `label`): 422 validation_failed under
-     * [$field], or 409 label_limit_reached, and nothing changes.
+     * [$field], or 409 label_limit_reached, and nothing changes. A quick check without a lock: true when the labels
+     * bring one new to the person, and the caller's ensure() then counts the 100 again under its lock.
      *
      * @param  iterable<string|null>  $labels  as given, spaces cleaned but not cut (LibraryOrganiser::spacedLabel)
      */
-    public function admit(int $workspaceId, int $userId, iterable $labels, string $field): void
+    public function admit(int $workspaceId, int $userId, iterable $labels, string $field): bool
     {
         $given = [];
         foreach ($labels as $label) {
@@ -446,7 +455,7 @@ final class LabelLists
             }
         }
         if ($given === [] || ! $this->v2($workspaceId, $userId)) {
-            return;
+            return false;
         }
         $known = $this->knownKeys($workspaceId, $userId);
         $new = array_diff_key($given, $known);
@@ -458,6 +467,8 @@ final class LabelLists
         if ($new !== [] && count($known) + count($new) > self::MAX_LISTS) {
             throw self::full();
         }
+
+        return $new !== [];
     }
 
     /**
