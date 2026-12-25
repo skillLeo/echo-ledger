@@ -201,6 +201,9 @@ const OWN_EXPORT_NOT = [
     // That something was asked, read, opened or missed, without what was said in it.
     'marks of the work' => ['account_exports', 'ai_exports', 'client_fact_sources', 'retranscribe_jobs', 'webhook_events', 'session_opens', 'unsaved_calls', 'missed_recordings', 'call_declined_offers',
         'device_reports', 'share_check_results', 'notifications'],
+    // The export has the thing itself: a list with its colour (library.json). The table from before the lists is kept for a rollback,
+    // an Undo is gone after a while, and what a company still has to delete is no copy of anything.
+    'told another way' => ['label_colors', 'label_list_undos', 'provider_deletions'],
     // Written by the staff, or the record of what happened in an account.
     'the staff\'s records' => ['admin_notes', 'audit_events'],
     // Who is in a team, and links to what the export has. A link itself opens a door, so it is never given.
