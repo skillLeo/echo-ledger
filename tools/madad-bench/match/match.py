@@ -354,7 +354,7 @@ def add_up(rules, rows: list[dict]) -> dict:
     part = sum(once.values()) / max(1, sum(len(r["truth_facts"]) for r in rows))          # the same sentence in three sounds is not three facts
     share = lambda k, of: rules.share(k, of, math.ceil(of * part))
     p, m = words["wrong"] / max(1, words["all"]), len(by)
-    spread = 1.96 * math.sqrt(m / max(1, m - 1) * sum((w - p * k) ** 2 for w, k, _ in by.values())) / max(1, words["all"])
+    spread = 1.96 * math.sqrt(m / max(1, m - 1) * sum((w - p * k) ** 2 for w, k, *_ in by.values())) / max(1, words["all"])
     bad, shown = n["wrong"] + n["never said"], n["right"] + n["wrong"] + n["never said"]
     return {"words wrong %": {"%": round(100 * p, 1), "from": round(100 * max(0, p - spread), 1), "to": round(100 * min(1, p + spread), 1), "good": words["wrong"], "of": words["all"]} if words["all"] else None,
             "right %": share(n["right"] + n["still red"], n["said"]), "still red": n["still red"], "red line %": share(n["marked"], n["said"] + n["never said"]), "wrong %": share(n["wrong"], n["said"]),
