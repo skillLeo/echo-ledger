@@ -10,7 +10,10 @@
 //! **The time.** 1.2 seconds from [`Looks::ask`], all together: the wait for one of the four places of the call, the
 //! connection, the answer. Then the request is dropped and the way without the model goes on. There is no second try.
 //!
-//! **What is no answer, and what is a wrong one.** Late, busy, down, refused, unreadable or no key: `no_look`, and the checks
+//! **The money.** Before a question leaves, [`super::used::Door`] says whether it may: the switch of the server, the room at the
+//! company, and the money of the call. Its highest price is set aside, and what it did not cost comes back.
+//!
+//! **What is no answer, and what is a wrong one.** Late, busy, down, refused, unreadable, no key or no money: `no_look`, and the checks
 //! decide from the line and the file alone. An answer that can be read but has another shape than [`form`] goes to the checks
 //! as an empty one: they count it as a lie, and the line stays quiet.
 //!
@@ -37,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::{Instant, Sleep, sleep_until, timeout};
 
+use super::used::{Door, Paid};
 use crate::budget::cost_micros;
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
@@ -46,6 +50,9 @@ use crate::provider::{ProviderError, Usage};
 use crate::text::estimate_tokens;
 
 pub const MODEL: &str = "claude-haiku-5-5";
+/// The names of the two kinds of question, as the server switches them and as they stand on the bill.
+pub const FIRST_LOOK: &str = "first_look";
+pub const KEEP_WARM: &str = "keep_warm";
 /// All the time there is for one line.
 pub const IN_TIME: Duration = Duration::from_millis(1_200);
 /// Questions of one call that are on their way at the same moment.
@@ -175,6 +182,10 @@ pub enum WhyNot {
     NoKey,
     /// Not asked: too many faults in a row a moment ago.
     Paused,
+    /// Not asked: the server has switched these questions off.
+    Off,
+    /// Not asked: what this call may spend on them is used up.
+    NoMoney,
 }
 
 fn why(error: ProviderError) -> WhyNot {
@@ -417,12 +428,20 @@ struct Bill {
     first: Option<Duration>,
     used: Option<Usage>,
     guess: Usage,
+    /// The company said "too many".
+    is_busy: bool,
+    paid: Option<Paid>,
 }
 
 impl Drop for Bill {
     fn drop(&mut self) {
         let ms = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
         let usage = self.used.unwrap_or(self.guess);
+        let micro_usd = self.look.price_of(&usage);
+        // The call pays what the line says.
+        if let Some(paid) = self.paid.take() {
+            paid.settle(micro_usd, self.is_busy);
+        }
         self.look.costs.wrote(&CostLine {
             call: self.call.to_string(),
             kind: self.kind,
@@ -434,7 +453,7 @@ impl Drop for Bill {
             output: usage.output_tokens,
             first_ms: self.first.map(ms),
             total_ms: ms(self.sent.elapsed()),
-            micro_usd: self.look.price_of(&usage),
+            micro_usd,
             how: if self.used.is_some() { "measured" } else { "estimated" },
         });
     }
@@ -461,6 +480,7 @@ struct Request {
     key: HeaderValue,
     body: Bytes,
     guess: Usage,
+    paid: Paid,
 }
 
 impl FirstLook {
@@ -484,10 +504,10 @@ impl FirstLook {
     }
 
     async fn send(self: Arc<Self>, request: Request) -> Result<Reply, WhyNot> {
-        let Request { call, kind, clock, key, body, guess } = request;
+        let Request { call, kind, clock, key, body, guess, paid } = request;
         let sent = Instant::now();
         let at_ms = u64::try_from(sent.saturating_duration_since(clock).as_millis()).unwrap_or(u64::MAX);
-        let mut bill = Bill { look: self.clone(), call, kind, at_ms, sent, first: None, used: None, guess };
+        let mut bill = Bill { look: self.clone(), call, kind, at_ms, sent, first: None, used: None, guess, is_busy: false, paid: Some(paid) };
         let build = || {
             let post = self.http.post(&self.url).header("x-api-key", key.clone()).header("anthropic-version", API_VERSION);
             post.header(CONTENT_TYPE, "application/json").body(body.clone())
@@ -497,6 +517,7 @@ impl FirstLook {
             if error != ProviderError::Unavailable {
                 bill.used = Some(Usage::default());
             }
+            bill.is_busy = error == ProviderError::RateLimited;
             why(error)
         })?;
         bill.first = Some(sent.elapsed());
@@ -521,12 +542,15 @@ pub struct LookCounts {
     pub unreadable: u32,
     pub no_key: u32,
     pub paused: u32,
+    pub off: u32,
+    pub no_money: u32,
     pub stopped: u32,
 }
 
 /// The first looks of one call. It lives in the task of the call, which waits for [`Looks::next`] beside its messages.
 pub struct Looks {
     look: Arc<FirstLook>,
+    door: Door,
     call: Arc<str>,
     /// The moment when the clock of the call stood at 0.
     clock: Instant,
@@ -601,9 +625,10 @@ impl Answered {
 }
 
 impl Looks {
-    pub fn new(look: Arc<FirstLook>, call: &str, clock: Instant) -> Self {
+    /// `door`: what this call may ask, and its money.
+    pub fn new(look: Arc<FirstLook>, door: Door, call: &str, clock: Instant) -> Self {
         let counts = LookCounts::default();
-        Looks { look, call: call.into(), clock, pick: 0, questions: Vec::new(), faults: 0, closed_until: None, kept: None, counts }
+        Looks { look, door, call: call.into(), clock, pick: 0, questions: Vec::new(), faults: 0, closed_until: None, kept: None, counts }
     }
 
     pub fn counts(&self) -> LookCounts {
@@ -623,14 +648,17 @@ impl Looks {
             return Vec::new();
         }
         let Some(question) = checks.question(id) else { return Vec::new() };
+        let time = self.door.time(FIRST_LOOK, MODEL);
         if self.look.key().is_none() {
             self.counts.no_key += 1;
         } else if self.is_closed() {
             self.counts.paused += 1;
-        } else {
-            let over = Box::pin(sleep_until(Instant::now() + IN_TIME));
+        } else if let Some(time) = time {
+            let over = Box::pin(sleep_until(Instant::now() + IN_TIME.min(time)));
             self.questions.push(Question { id: id.clone(), over, state: State::Waits(question) });
             return Vec::new();
+        } else {
+            self.counts.off += 1;
         }
         checks.no_look(id)
     }
@@ -685,22 +713,26 @@ impl Looks {
             if at >= AT_ONCE {
                 break;
             }
-            self.send(at);
+            if let Err(why) = self.send(at) {
+                return Poll::Ready(self.end(at, Err(why)));
+            }
         }
         self.keep_alive(cx);
         Poll::Pending
     }
 
-    fn send(&mut self, at: usize) {
-        let State::Waits(question) = &self.questions[at].state else { return };
+    /// An error: it did not leave.
+    fn send(&mut self, at: usize) -> Result<(), WhyNot> {
+        let State::Waits(question) = &self.questions[at].state else { return Ok(()) };
         let (file, call) = (Arc::from(question.file()), question.call());
-        let answer = self.request("first_look", &file, &call, MOST_TOKENS);
+        let answer = self.request(FIRST_LOOK, &file, &call, MOST_TOKENS)?;
         self.counts.sent += 1;
         self.questions[at].state = State::Sent { file, at: Instant::now(), answer };
+        Ok(())
     }
 
-    fn request(&self, kind: &'static str, file: &Arc<str>, call: &str, most_tokens: u32) -> Asking {
-        let Some(key) = self.look.key() else { return Box::pin(std::future::ready(Err(WhyNot::NoKey))) };
+    fn request(&self, kind: &'static str, file: &Arc<str>, call: &str, most_tokens: u32) -> Result<Asking, WhyNot> {
+        let key = self.look.key().ok_or(WhyNot::NoKey)?;
         // What it costs when nobody sees how it ends.
         let kept = estimate_tokens(INSTRUCTION) + estimate_tokens(file);
         let is_warm = self.kept.as_ref().is_some_and(|kept| kept.file == *file && kept.since.elapsed() < CACHE_LIVES);
@@ -710,8 +742,12 @@ impl Looks {
             (false, true) => guess.cached_input_tokens = kept,
             (false, false) => guess.cache_write_tokens = kept,
         }
-        let request = Request { call: self.call.clone(), kind, clock: self.clock, key, body: body(file, call, most_tokens), guess };
-        Box::pin(self.look.clone().send(request))
+        let body = body(file, call, most_tokens);
+        // The most it can cost: a word has no more tokens than bytes, and nothing of it is in the cache any more.
+        let most = Usage { cache_write_tokens: u32::try_from(body.len()).unwrap_or(u32::MAX), output_tokens: most_tokens, ..Usage::default() };
+        let paid = self.door.open(kind, MODEL, self.look.price_of(&most))?;
+        let request = Request { call: self.call.clone(), kind, clock: self.clock, key, body, guess, paid };
+        Ok(Box::pin(self.look.clone().send(request)))
     }
 
     fn end(&mut self, at: usize, reply: Result<Reply, WhyNot>) -> Answered {
@@ -738,6 +774,8 @@ impl Looks {
             Err(WhyNot::Unreadable) => &mut self.counts.unreadable,
             Err(WhyNot::NoKey) => &mut self.counts.no_key,
             Err(WhyNot::Paused) => &mut self.counts.paused,
+            Err(WhyNot::Off) => &mut self.counts.off,
+            Err(WhyNot::NoMoney) => &mut self.counts.no_money,
         } += 1;
         Answered { id, answer }
     }
@@ -757,7 +795,11 @@ impl Looks {
                 return;
             } else {
                 let file = kept.file.clone();
-                let asking = self.request("keep_warm", &file, NOTHING_NEW, 1);
+                // Without leave for it the file goes out of the cache. The next question writes it anew.
+                let Ok(asking) = self.request(KEEP_WARM, &file, NOTHING_NEW, 1) else {
+                    self.kept = None;
+                    return;
+                };
                 let asking: Asking = Box::pin(async move { timeout(KEEP_WAITS, asking).await.unwrap_or(Err(WhyNot::Late)) });
                 if let Some(kept) = &mut self.kept {
                     (kept.since, kept.times, kept.asking) = (Instant::now(), kept.times + 1, Some(asking));

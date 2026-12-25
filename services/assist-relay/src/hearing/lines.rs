@@ -773,6 +773,15 @@ pub(super) enum Reply<'a> {
         of: &'static str,
         data: &'a Value,
     },
+    /// The same for something that stands on more than one line, and names them itself: a card of the checks (`card`), or its
+    /// end (`card_gone`).
+    #[serde(rename = "result")]
+    Checked {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        of: &'static str,
+        data: &'a Value,
+    },
     /// The newer ticket is taken: what it allows.
     Ticket {
         #[serde(skip_serializing_if = "Option::is_none")]

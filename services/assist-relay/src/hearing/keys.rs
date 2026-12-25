@@ -20,6 +20,7 @@ use serde::Deserialize;
 use super::again::{AgainConfig, Listeners};
 use super::room::{InRoom, Open, Rooms, Rows};
 use super::row::{LONGEST_PATIENCE, Rests, Row, Seat};
+use crate::config::Secret;
 
 /// The server's name for each company, and the one the engines have.
 const COMPANIES: [(&str, &str); 9] = [
@@ -109,6 +110,14 @@ pub struct Given {
 struct CompanyKey {
     key: String,
     region: Option<String>,
+}
+
+impl Given {
+    /// The key of a company that hears nothing: a model that reads the words of a call.
+    pub(crate) fn of(&self, company: &str) -> Option<Secret> {
+        let given = self.keys.get(company).filter(|given| !given.key.is_empty())?;
+        Some(Secret::new(given.key.as_str()))
+    }
 }
 
 impl fmt::Debug for Given {

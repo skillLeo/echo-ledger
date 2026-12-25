@@ -12,7 +12,10 @@ use assist_relay::budget::cost_micros;
 use assist_relay::checks::look::{
     AT_ONCE, CostLine, Costs, FAULTS_IN_A_ROW, FirstLook, IN_TIME, KEEP_AFTER, KEEP_MOST, LogCosts, LookCounts, Looks, MODEL, PAUSE, WhyNot, form,
 };
+use assist_relay::checks::used::{Asks, COMPANY, Door, Kinds};
 use assist_relay::config::{MockLatency, RelayConfig, Secret, Shared};
+use assist_relay::hearing::money::Money;
+use assist_relay::hearing::room::{Rooms, Share};
 use assist_relay::provider::Usage;
 use axum::body::Bytes;
 use axum::extract::State as Of;
@@ -291,6 +294,21 @@ fn look_of(claude: &Claude, key: Arc<Shared<Option<Secret>>>, costs: Arc<dyn Cos
     FirstLook::new(&claude.base, key, Arc::new(Shared::new(RelayConfig::built_in())), costs)
 }
 
+/// Both kinds of question are on, and there is money for more than a test asks. What happens without that stands in the last
+/// part of this file.
+fn wide_open() -> Door {
+    door(Money::of(1_000), json!({"timeout_ms": 1_200, "most_asks": 5_000, "most_cents": 1_000}))
+}
+
+fn door(money: Money, limits: Value) -> Door {
+    let mut row = limits;
+    row["models"] = json!([MODEL]);
+    let asks: Asks = serde_json::from_value(json!({"first_look": row, "keep_warm": row})).expect("two rows");
+    let rooms = Arc::new(Rooms::default());
+    rooms.told(COMPANY, Share::default());
+    Door::new(Arc::new(Shared::new(asks)), rooms, money, Kinds::default())
+}
+
 /// A call with its questions, and what they cost.
 struct Call {
     checks: Checks,
@@ -309,7 +327,7 @@ impl Call {
     }
 
     fn of(look: Arc<FirstLook>, purse: Arc<Purse>) -> Call {
-        Call { checks: open_call(), looks: Looks::new(look, "c_1", Instant::now()), purse }
+        Call { checks: open_call(), looks: Looks::new(look, wide_open(), "c_1", Instant::now()), purse }
     }
 
     /// A line that needs the first look. It waits only when somebody was asked.
@@ -888,7 +906,7 @@ async fn a_question_ends_with_its_line_its_file_the_checks_and_the_call() {
             let clock = Instant::now();
             let nobody = Shared::new(None);
             let look = FirstLook::new("http://127.0.0.1:9", Arc::new(nobody), Arc::new(Shared::new(RelayConfig::built_in())), Arc::new(Purse::default()));
-            drop(std::mem::replace(&mut call.looks, Looks::new(look, "c_2", clock)));
+            drop(std::mem::replace(&mut call.looks, Looks::new(look, wide_open(), "c_2", clock)));
         }),
     ];
     for (why, end) in ends {

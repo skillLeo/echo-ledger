@@ -37,6 +37,7 @@ use super::lines::{Answer, Word};
 use super::money::Money;
 use super::room::Rows;
 use super::row::Question;
+use crate::checks::used::COMPANY;
 use crate::internal::InternalApi;
 use crate::session::SessionDeps;
 
@@ -480,6 +481,11 @@ fn heard_word(word: Word) -> HeardWord {
 }
 
 impl Calls {
+    fn take_engine_keys(&self, given: Given) {
+        self.checks.take_key(given.of(COMPANY));
+        self.ears.take_keys(given);
+    }
+
     /// Asks the server for the companies' keys, now and every minute, for as long as calls are switched on. While they are
     /// off, no key is kept.
     pub fn fetch_engine_keys(self: &Arc<Self>, server: Arc<InternalApi>) {
@@ -488,19 +494,19 @@ impl Calls {
             let mut known = Instant::now();
             loop {
                 if !calls.enabled() {
-                    calls.ears.take_keys(Given::default());
+                    calls.take_engine_keys(Given::default());
                     sleep(LOOK_AT_SWITCH).await;
                     continue;
                 }
                 match server.engine_keys().await {
                     Ok(given) => {
                         known = Instant::now();
-                        calls.ears.take_keys(given);
+                        calls.take_engine_keys(given);
                     }
                     Err(error) => {
                         tracing::warn!(event = "engine_keys_not_fetched", reason = %error);
                         if known.elapsed() >= KEYS_LAST {
-                            calls.ears.take_keys(Given::default());
+                            calls.take_engine_keys(Given::default());
                         }
                     }
                 }
