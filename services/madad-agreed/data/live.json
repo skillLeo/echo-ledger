@@ -64,8 +64,8 @@
   "yes_strong": {
    "en": ["let's start", "let's get started", "let's close", "i'll do it", "we'll do it"],
    "ar": ["اتفاق", "بارك الله", "خلنا نبدأ", "خلينا نبدأ", "يلا نبدأ", "يلا بينا", "صفقة", "نمضي", "بسم الله نبدأ", "خلينا نتوكل على الله", "خلنا نتوكل على الله"],
-   "ur": ["فائنل کریں", "ڈن کریں", "کنفرم کریں", "کنفرم کر دیں", "اللہ کا نام لے کر", "اللہ کا نام لیں", "اللہ کا نام لے کے"],
-   "ur-Latn": ["final karein", "done karein", "confirm karein", "confirm kar dein", "allah ka naam le kar", "allah ka naam lein", "allah ka naam le ke"]
+   "ur": ["فائنل کریں", "ڈن کریں", "کنفرم کریں", "کنفرم کر دیں", "اللہ کا نام لے کر", "اللہ کا نام لے کے"],
+   "ur-Latn": ["final karein", "done karein", "confirm karein", "confirm kar dein", "allah ka naam le kar", "allah ka naam le ke"]
   },
   "yes_weak": {
    "en": ["all good", "awesome", "brilliant", "by all means", "can do that", "can work with that", "cool", "excellent", "fair enough", "fair price", "fantastic", "go for it", "great", "lovely", "no trouble", "no worries", "proceed", "that's fair", "wonderful"],
@@ -89,8 +89,8 @@
   "yes_strong": {
    "en": [80, 981],
    "ar": [61, 520],
-   "ur": [54, 537],
-   "ur-Latn": [57, 699]
+   "ur": [53, 522],
+   "ur-Latn": [56, 681]
   },
   "yes_weak": {
    "en": [78, 770],
