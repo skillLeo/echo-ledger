@@ -722,7 +722,6 @@ ar|قلت 4,000 ريال. ما رأيك، هل أكتبها؟
 ar|قلت 4,000 ريال. كم يوم، وهل أكتبها؟
 ur|آپ نے 4,000 ریال کہا۔ کیا میں اسے طے شدہ لکھ لوں؟
 ur|آپ نے 4,000 ریال کہا۔ کون سا دن ٹھیک ہے، کیا میں یہ لکھ لوں؟
-en|You said 4,000 riyals a moment ago, can I write that down?
 en|You said 4,000 riyals for the website. Can I note that as I wrote earlier?
 en|We agreed 5,000 riyals for the website. You said 4,000 riyals. You already accepted that.
 @ price discount
@@ -731,6 +730,7 @@ en|You said 4,000 riyals for the website. Shall I note that in our agreement?
 en|You said 30% for the advance payment. Shall I write it down?
 @ price place
 ar|قلت 4,000 ريال، والمبلغ 4,000 ريال أنسب لنا.
+en|You said 4,000 riyals a moment ago, can I write that down?
 en|You said 4,000 riyals, so the price is 4,000 riyals.
 en|You said 4,000 riyals for the website, and the price of the website is 4,000 riyals.
 ur|آپ نے 4,000 ریال کہا، اور 4,000 ریال ہو سکتا ہے۔

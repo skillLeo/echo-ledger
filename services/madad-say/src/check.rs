@@ -958,7 +958,7 @@ impl<'a> Ctx<'a> {
     /// A day off, also in "Friday is a day off here. Sunday too.": a clause that says nothing of its own goes with the one before it.
     fn off(&self, at: Span) -> bool {
         let named = (at.from..at.to).any(|i| self.v.words[i].named == Some(Role::Off));
-        let before = || self.v.clauses.iter().filter(|c| c.to <= at.from).next_back().copied();
+        let before = || self.v.clauses.iter().rfind(|c| c.to <= at.from).copied();
         named || self.has(&words().off, at) || (!self.v.line(at.from).question && self.bare(at, false) && before().is_some_and(|b| self.off(b)))
     }
 
