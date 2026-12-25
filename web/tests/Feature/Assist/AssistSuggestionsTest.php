@@ -515,8 +515,8 @@ it('reserves the worst case for Urdu: every character of it a token', function (
 
     // Every byte of Urdu is a token at worst (an Urdu letter is two UTF-8 bytes: about 180,000 tokens here with the tenth
     // on top, billed on the long-context card above its threshold), where the same length of English is about a third
-    // of the characters (two cents).
-    expect($reserved[0])->toBe(0.02)->and($reserved[1])->toBe(0.15);
+    // of the characters (two cents). The backup model's share is in both: 0.33 a million tokens at Groq.
+    expect($reserved[0])->toBe(0.02)->and($reserved[1])->toBe(0.19);
 });
 
 it('keeps an all-Urdu context under its reservation, even if every byte were a token', function () {

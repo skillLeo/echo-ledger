@@ -531,6 +531,27 @@ describe("Microphone & audio v2", () => {
     expect(screen.getByRole("meter", { name: "Microphone level" })).toHaveAttribute("aria-valuenow");
   });
 
+  it("says of each device whether it is a headset, only with the call window, and changes it", async () => {
+    respond("madad_headsets", [{ device: "External Headphones", headset: true }, { device: "Living Room", headset: false }]);
+    const page = (on: boolean) => render(<div className="el-root"><SettingsPagesV2 section={{ id: "mic", seq: 1 }} onHome={vi.fn()} run={run} onUnpaired={vi.fn()}
+      status={makeStatus({ platform: "macos" })} available={(entry) => !entry.requires?.callWindow || on} /></div>);
+    page(false).unmount();
+    expect(callsOf("madad_headsets")).toEqual([]);
+    page(true);
+    await act(flushAsync);
+    const chosen = (device: string) => within(screen.getByRole("radiogroup", { name: device })).getByRole("radio", { checked: true }).textContent;
+    expect([chosen("External Headphones"), chosen("Living Room")]).toEqual(["Headset", "Speakers"]);
+    respond("madad_headset", null);
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "External Headphones" })).getByRole("radio", { name: "Speakers" }));
+    await act(flushAsync);
+    expect(callsOf("madad_headset")).toEqual([{ device: "External Headphones", headset: false }]);
+    expect(chosen("External Headphones")).toBe("Speakers");
+    fail("madad_headset", "This could not be saved. Please try again.");
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Living Room" })).getByRole("radio", { name: "Headset" }));
+    await act(flushAsync);
+    expect([screen.getByRole("alert").textContent, chosen("Living Room")]).toEqual(["This could not be saved. Please try again.", "Speakers"]);
+  });
+
   it("while recording the test waits and says why; a permission not given has its Fix, on a Mac for system audio too", async () => {
     respond("permissions_status", { microphone: "denied", systemAudio: "denied", screen: "allowed", browserAutomation: true, platform: "macos" });
     respond("open_privacy_settings", null);

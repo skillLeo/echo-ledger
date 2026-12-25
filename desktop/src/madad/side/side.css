@@ -34,6 +34,9 @@
 .mdx-wave > [data-played] { stroke: var(--el-role-accent-default); }
 .mdx-length { flex: none; font-variant-numeric: tabular-nums; }
 .mdx p.mdx-why { padding-block-start: var(--el-space-8); }
+.mdx-headset { margin-block-start: var(--el-space-8); padding: var(--el-space-12); border: var(--mdx-line); border-radius: var(--el-radius-lg); }
+.mdx-headset > p { overflow-wrap: anywhere; }
+.mdx-headset > div { display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin-block-start: var(--el-space-12); }
 
 .mdx-lines { display: flex; flex-direction: column; gap: var(--el-space-4); }
 .mdx .mdx-line { padding: var(--el-space-8) var(--el-space-12); border: var(--el-border-hairline) solid transparent; border-radius: var(--el-radius-lg); color: var(--el-role-text-secondary); }
