@@ -1,10 +1,13 @@
-//! Work that may break without taking the app with it: it is done on a thread of its own ([`Apart`]), and a panic there
-//! ends that thread and nothing else.
+//! Work that may break without taking the app with it: it is done on a thread of its own ([`Apart`], [`guarded`]), and a
+//! panic there ends that thread and nothing else.
 //!
 //! In a release build nothing can catch a panic: it ends the whole app (`panic = "abort"`, Cargo.toml), and a recording
 //! that runs with it. But the panic hook runs first. So on such a thread the hook tells the one who waits that the work
 //! broke, and then never returns: the thread stays where it is, asleep, with what it had in hand, and the app goes on.
 //! Where a panic unwinds (debug and test builds) the thread simply ends. For the one who waits both are the same.
+//!
+//! One thing is not the same, and no test shows it: what the sleeping thread had locked stays locked for ever, and whoever
+//! wants that lock waits for ever too. So while a lock that others need is held there, only what can't break is done.
 //!
 //! The text of a panic can hold what the work was busy with (a text cut in the wrong place is printed whole), and here
 //! that is what people said. So only the place in the code is told. The hooks from before, which print the text or send
@@ -100,26 +103,41 @@ impl<S: 'static> Apart<S> {
     }
 }
 
+/// Does `work` on a new thread. When it breaks, `broke` hears where, and nobody else hears of it.
+pub fn guarded(
+    name: &str,
+    work: impl FnOnce() + Send + 'static,
+    broke: impl FnOnce(Broke) + Send + 'static,
+) -> std::io::Result<()> {
+    listen();
+    let run = move || {
+        caught(Box::new(broke), work);
+    };
+    thread::Builder::new().name(name.to_string()).spawn(run)?;
+    Ok(())
+}
+
 /// Does the work and sends what it gives, or where it broke. `false`: it broke.
 fn careful<R: 'static>(answer: Sender<Result<R, Broke>>, work: impl FnOnce() -> R) -> bool {
     let broke = answer.clone();
-    TELL.set(Some(Box::new(move |why| drop(broke.send(Err(why))))));
-    let given = panic::catch_unwind(AssertUnwindSafe(work));
-    let tell = TELL.take();
-    match given {
-        Ok(given) => {
-            // Nobody waits any more: nothing to say.
-            let _ = answer.send(Ok(given));
-            true
-        }
-        Err(_) => {
-            // Told by the hook already, unless another hook has taken its place (a test's own).
-            if let Some(tell) = tell {
-                tell(Broke::at(None));
-            }
-            false
-        }
+    let given = caught(Box::new(move |why| drop(broke.send(Err(why)))), work);
+    let is_done = given.is_some();
+    if let Some(given) = given {
+        // Nobody waits any more: nothing to say.
+        let _ = answer.send(Ok(given));
     }
+    is_done
+}
+
+/// Does the work, and says where it broke when it gives nothing.
+fn caught<R>(tell: Tell, work: impl FnOnce() -> R) -> Option<R> {
+    TELL.set(Some(tell));
+    let given = panic::catch_unwind(AssertUnwindSafe(work)).ok();
+    // Told by the hook already, unless another hook has taken its place (a test's own).
+    if let Some(tell) = TELL.take().filter(|_| given.is_none()) {
+        tell(Broke::at(None));
+    }
+    given
 }
 
 /// Puts the hook in front of the one that is there: once, with the first such thread. Until then nothing is changed.

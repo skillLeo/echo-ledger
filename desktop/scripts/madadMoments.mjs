@@ -3,7 +3,7 @@
 //     [--sizes=1440,1024] [--built=<folder>] [--no-frames]
 // The call goes on in one window (scripts/screens/madadFrame.html, window.madadTo). At each message about a doubt the places of all
 // lines, of their rows and of the strip are read just before it and just after it; the same with the lines scrolled up, and when the
-// button that asks for a line again comes and goes. The window speaks the language in the call's name. One table: moment, picture, what moved.
+// button that asks for a line again comes and goes; in Chromium axe-core reads the list while the button is seen. The window speaks the language in the call's name. One table: moment, picture, what moved.
 // The pictures of the same moments with every other check are made by madadFrameShots.mjs, which this script starts at the end
 // (--no-frames: not now; the pictures of the button are made always).
 import { build, preview } from "vite";
@@ -61,6 +61,7 @@ const built = kept ?? (await mkdtemp(join(tmpdir(), "madad-moments-")));
 if (!existsSync(join(built, "scripts/screens/madadFrame.html"))) await build({ root: desktop, base: "./", mode: "development", logLevel: "error", build: { outDir: built, emptyOutDir: true, minify: false, reportCompressedSize: false, rollupOptions: { input: join(desktop, "scripts/screens/madadFrame.html") } } });
 const server = await preview({ root: desktop, base: "/", logLevel: "error", build: { outDir: built }, preview: { port: 5246, strictPort: false } });
 const table = [];
+let hidden = 0;
 
 /** One call in one window, from its first doubt to its last. `up`: the reader has scrolled up before each doubt. */
 async function watch(browser, engine, theme, [width, height], call, up) {
@@ -95,13 +96,34 @@ async function watch(browser, engine, theme, [width, height], call, up) {
   }
 }
 
+/** axe-core on one list while its button is seen: its name, its colours, what it stands in. One engine is enough for that. */
+async function axe(page, side) {
+  if (page.context().browser().browserType() !== chromium) return [];
+  if (!(await page.evaluate(() => "axe" in window))) await page.addScriptTag({ path: join(desktop, "node_modules/axe-core/axe.min.js") });
+  return page.evaluate(async (list) => {
+    const rules = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
+    return (await window.axe.run(document.querySelector(`.mdb-column[data-list=${list}]`), { runOnly: rules })).violations.map((v) => `${v.impact} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
+  }, side);
+}
+
 /** The button on the newest line that has one: seen when one points at the line, reached with the keyboard, and nothing moves. */
 async function button(page, name, moment, say, side) {
   const lines = page.locator(`.mdb-column[data-list=${side}] .mdw-line:has(.mdg-again)`);
   if ((await lines.count()) === 0) return say(moment, ["no line has it here"]);
   const line = lines.last();
   const before = await page.evaluate(places);
-  await line.locator(".mdw-big").hover();
+  // A long line in a narrow list stands partly behind the list's head: a person points at what they see of it.
+  const at = await line.locator(".mdw-big").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    for (const r of [...range.getClientRects()].reverse()) {
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      if (r.width > 4 && el.contains(document.elementFromPoint(x, y))) return { x, y };
+    }
+    return null;
+  });
+  if (!at) { hidden++; return say(`${moment} (the line is out of sight)`, []); }
+  await page.mouse.move(at.x, at.y);
   const seen = await line.locator(".mdg-again").evaluate((el) => {
     const problems = [];
     if (getComputedStyle(el).opacity !== "1") problems.push("not seen when the line is pointed at");
@@ -119,7 +141,10 @@ async function button(page, name, moment, say, side) {
   });
   const picture = `${name}-button.png`;
   await page.screenshot({ path: join(out, picture) });
+  seen.push(...(await axe(page, side)));
   await page.mouse.move(2, 2);
+  // The same line may have been asked a moment ago (the call goes by faster here): then it waits, as a person would have to.
+  await line.locator(".mdg-again:not([aria-busy])").waitFor({ state: "attached", timeout: 10_000 });
   await line.locator(".mdg-again").focus();
   const marked = await line.locator(".mdg-again").evaluate((el) => { const own = getComputedStyle(el); return own.opacity === "1" && own.outlineStyle !== "none"; });
   const wrong = [...seen, ...(marked ? [] : ["the keyboard is on it and nothing shows it"]), ...moved(before, await page.evaluate(places))];
@@ -153,5 +178,5 @@ try {
 await writeFile(join(out, "moments.json"), JSON.stringify(table, null, 2));
 for (const { where, moment, picture, wrong } of table) console.log(`${wrong.length ? "WRONG" : "ok   "} ${where} | ${moment} | ${picture || "-"} | ${wrong.length ? wrong.slice(0, 4).join(" · ") : "0 px"}`);
 const bad = table.filter(({ wrong }) => wrong.length > 0).length;
-console.log(`${table.length} moments, ${bad} with something wrong`);
+console.log(`${table.length} moments, ${bad} with something wrong${hidden ? `, ${hidden} times the button's line was out of sight` : ""}`);
 process.exitCode = bad > 0 || shots > 0 ? 1 : 0;

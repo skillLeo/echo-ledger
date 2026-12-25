@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callsOf, resetTauriMock, respondAll } from "../../test/tauri";
+import { PRIVACY, type PrivacyKind } from "../frame/privacy";
 import type { Agreed, AgreedItem, CallEvent, CallState, Proof } from "../store/events";
 import { LineStoreProvider } from "../store/hooks";
 import { createLineStore } from "../store/lineStore";
@@ -21,11 +22,11 @@ const state = (more: Partial<CallState> = {}): CallState => ({ ...callState, sta
 const text = () => document.body.textContent ?? "";
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-function start(lang: WindowLang = "en") {
+function start(lang: WindowLang = "en", privacy: PrivacyKind = "private") {
   let paint = () => {};
   let seq = 0;
   const store = createLineStore({ clock: { now: () => 0, later: () => {}, frame: (run) => { paint = run; } } });
-  const view = render(<LineStoreProvider value={store}><LiveBefore lang={lang} assistant="Madad" /></LineStoreProvider>);
+  const view = render(<LineStoreProvider value={store}><LiveBefore lang={lang} assistant="Madad" privacy={privacy} /></LineStoreProvider>);
   const tell = (type: CallEvent["type"], data: unknown) => act(() => { seq += 1; store.push({ v: 1, seq, type, call: "c_1", at_ms: 0, data } as CallEvent); paint(); });
   return { ...view, tell, say: (data: CallState) => tell("call.state", data) };
 }
@@ -56,7 +57,7 @@ describe("what was agreed before this call", () => {
     const { lastAgreed, open } = shown();
     expect(lastAgreed!.text).toBe("Website: 5,000 SAR");
     expect(lastAgreed!.from).toMatch(/^Call · .*1 Dec.* · minute 14:32$/);
-    expect(open.map(({ text: what }) => what)).toEqual(["First payment", "Go live", "Mobile app: you offered Separate price. No answer yet"]);
+    expect(open.map(({ text: what }) => what)).toEqual(["First payment", "Go live", "Mobile app: you offered “Separate price”. No answer yet"]);
     for (const lang of ["ar", "ur"] as const) expect(JSON.stringify(shown({}, lang))).not.toMatch(/\{\w+\}|undefined|NaN/);
   });
 
@@ -125,6 +126,36 @@ describe("the page before a call in the real window", () => {
     await pass(GOAL_PAUSE_MS - 1);
     expect(callsOf("call_goal_set")).toEqual([]);
     unmount();
-    expect(callsOf("call_goal_set")).toEqual([{ text: "Agree on the price" }]);
+    expect(callsOf("call_goal")).toEqual([{ call: "c_1" }]);
+    expect(callsOf("call_goal_set")).toEqual([{ call: "c_1", text: "Agree on the price" }]);
+  });
+
+  it("keeps the goal covered where others may see the window, except while it is written", async () => {
+    for (const privacy of (Object.keys(PRIVACY) as PrivacyKind[]).filter((kind) => kind !== "private")) {
+      const { say, unmount } = start("en", privacy);
+      say(state());
+      await pass(0);
+      const field = screen.getByRole<HTMLInputElement>("textbox");
+      expect(field.outerHTML + text(), privacy).not.toContain("A signed offer");
+      act(() => field.focus());
+      expect(field.value, privacy).toBe("A signed offer");
+      act(() => field.blur());
+      expect(field.value, privacy).toBe("");
+      unmount();
+    }
+    expect(callsOf("call_goal_set"), "a covered goal is not an empty one").toEqual([]);
+  });
+
+  it("says that a goal is for the next call while there is none, and for that call once it has begun", async () => {
+    const { say } = start();
+    await pass(NO_CALL_MS);
+    const type = async (value: string) => { fireEvent.change(screen.getByRole("textbox"), { target: { value } }); await pass(GOAL_PAUSE_MS); };
+    await type("Agree on the price");
+    say(state());
+    await pass(0);
+    expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("Agree on the price");
+    await type("Agree on the price and a date");
+    expect(callsOf("call_goal")).toEqual([{ call: null }]);
+    expect(callsOf("call_goal_set")).toEqual([{ call: null, text: "Agree on the price" }, { call: "c_1", text: "Agree on the price and a date" }]);
   });
 });

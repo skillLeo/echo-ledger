@@ -7,6 +7,7 @@ namespace App\Stt\Drivers;
 use App\Enums\CompletionMode;
 use App\Enums\SttProviderKey;
 use App\Models\Transcript;
+use App\Services\Accuracy\EnginePick;
 use App\Services\CredentialVault;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
@@ -23,6 +24,7 @@ use App\Stt\Data\Word;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
+use App\Stt\Exceptions\SttException;
 use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
@@ -87,7 +89,9 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
 
         // Multipart booleans must be the strings 'true'/'false' (PHP false becomes '').
         $parts = [
-            ['name' => 'model_id', 'contents' => (string) $this->settings->get('elevenlabs.model_id', 'scribe_v2')],
+            // The model set on Settings, or the one a comparison run was started with (Accuracy Lab, EnginePick).
+            ['name' => 'model_id', 'contents' => EnginePick::chosenModel($this->key(), EnginePick::choiceOf($request->transcript))
+                ?? (string) $this->settings->get('elevenlabs.model_id', 'scribe_v2')],
             ['name' => 'use_multi_channel', 'contents' => $request->isStereo() ? 'true' : 'false'],
             // Since 2.1: speakers told apart on one channel, for a recording in one room (REC-02) or Improve's Speakers.
             ['name' => 'diarize', 'contents' => $request->separatesSpeakers() ? 'true' : 'false'],
@@ -297,7 +301,7 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
     {
         $id = $transcript->provider_transcript_id;
         if ($id === null || $id === '') {
-            return; // It gave no id for a transcript (the job failed there): there is nothing to ask for.
+            throw new SttException('ElevenLabs gave no id for the transcript it may keep.'); // Not deleted: nobody was asked.
         }
         // May run inside a device's DELETE /api/sessions request: at most 10 seconds, stt:reconcile retries failures.
         $response = $this->http()->connectTimeout(5)->timeout(10)->delete('/v1/speech-to-text/transcripts/'.rawurlencode($id));

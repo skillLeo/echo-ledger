@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.echoledger.mobile.R
+import com.echoledger.mobile.ui.PlaceNames
+import com.echoledger.mobile.ui.placeText
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoCountBadge
 import com.echoledger.mobile.ui.v2.components.EchoDestination
@@ -18,18 +20,25 @@ import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
-/** Each tab's name on the bar, in More and in Settings › Bottom bar (Live is "Assistant", Call Assistant's tab, D1). */
+/** Each tab's name, in More and in Settings › Bottom bar (Live is "Assistant", Call Assistant's tab, D1). */
 @Composable
 fun barWords(): Map<V2Tab, String> {
     val text = v2Text
     return mapOf(
         V2Tab.Library to text.library,
-        V2Tab.Projects to stringResource(R.string.v2_nav_projects),
+        V2Tab.Projects to placeText(PlaceNames.Line.Nav),
         V2Tab.Live to text.live,
         V2Tab.Ask to text.ask,
         V2Tab.Activity to stringResource(R.string.v2_nav_activity)
     )
 }
+
+/**
+ * What stands under each icon of the bar: [barWords], but "People" for "People & projects". All names of the bar share
+ * one size, so the whole one would make every tab's 8.5 sp on a phone of 360 dp; a screen reader reads it whole.
+ */
+@Composable
+fun barLabels(): Map<V2Tab, String> = barWords() + (V2Tab.Projects to placeText(PlaceNames.Line.Bar))
 
 /** Each tab's icon, the same on the bar, in More and in Settings. */
 fun barIcon(tab: V2Tab): ImageVector = when (tab) {
@@ -40,8 +49,11 @@ fun barIcon(tab: V2Tab): ImageVector = when (tab) {
     V2Tab.Activity -> EchoIcons.Bell
 }
 
-/** [tab] as a destination of the bar. */
-fun barDestination(tab: V2Tab, words: Map<V2Tab, String>): EchoDestination = EchoDestination(tab.name, words.getValue(tab), barIcon(tab))
+/** [tab] as a destination of the bar: its name there ([barLabels]), read whole ([barWords]). */
+fun barDestination(tab: V2Tab, labels: Map<V2Tab, String>, words: Map<V2Tab, String> = labels): EchoDestination {
+    val label = labels.getValue(tab)
+    return EchoDestination(tab.name, label, barIcon(tab), spoken = words.getValue(tab).takeIf { it != label })
+}
 
 /** Activity's number on the bar or in More: [count] above 0, what it says ("Activity, 6 need you"), red when [failed]. */
 data class BarCount(val count: Int, val name: String, val failed: Boolean = false)

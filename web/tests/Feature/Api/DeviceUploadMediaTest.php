@@ -24,6 +24,12 @@ beforeEach(function () {
     $this->asToken($token);
 });
 
+/** [$start] and then the same bytes on every run, with the mark of a disk's boot sector (55 AA) at byte 510. */
+function deviceMediaBootMarked(string $start): string
+{
+    return substr_replace(substr($start.deviceMediaJunk(), 0, 4096), "\x55\xAA", 510, 2);
+}
+
 /** Creates a session whose one recording is [$bytes] (declared as [$mime]) and sends its chunk 0. */
 function deviceMediaFirstChunk(object $test, string $bytes, string $mime = 'audio/ogg'): array
 {
@@ -66,6 +72,7 @@ it('refuses a first chunk that is no sound or video file, and keeps none of it',
     'a PDF' => ['%PDF-1.7'."\n".str_repeat('stream data ', 400)],
     'a ZIP' => ["PK\x03\x04".deviceMediaJunk(4092)],
     'plain text' => [str_repeat('not audio at all ', 300)],
+    'a disk\'s boot sector' => [deviceMediaBootMarked("\xEB\x3C\x90MSDOS5.0")],
 ]);
 
 it('takes the sound files the apps send', function (string $bytes, string $mime) {
@@ -77,6 +84,23 @@ it('takes the sound files the apps send', function (string $bytes, string $mime)
     'FLAC' => ['fLaC'."\x00\x00\x00\x22".random_bytes(4088), 'audio/flac'],
     'WAV' => ['RIFF'.pack('V', 4088).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 16000, 32000, 2, 16).'data'.pack('V', 4044).random_bytes(4044), 'audio/wav'],
     'M4A' => [pack('N', 32).'ftypM4A '.pack('N', 0).'M4A mp42isom'.pack('N', 8).'free'.random_bytes(4052), 'audio/mp4'],
+]);
+
+it('takes a sound or video file whose bytes happen to hold the mark of a disk\'s boot sector', function (string $start, string $mime) {
+    [$id, $response] = deviceMediaFirstChunk($this, deviceMediaBootMarked($start), $mime);
+
+    $response->assertOk();
+    // The finish looks at the assembled bytes once more.
+    $this->postJson("/api/recordings/{$id}/complete")->assertStatus(202);
+    expect(Recording::query()->withoutGlobalScopes()->findOrFail($id)->error)->toBeNull();
+})->with([
+    'Ogg' => [substr(Fixtures::audio(4000), 0, 64), 'audio/ogg'],
+    'FLAC' => ["fLaC\x00\x00\x00\x22\x10\x00\x10\x00", 'audio/flac'],
+    'WAV' => ['RIFF'.pack('V', 4088).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 16000, 32000, 2, 16).'data'.pack('V', 4044), 'audio/wav'],
+    'M4A' => [pack('N', 32).'ftypM4A '.pack('N', 0).'M4A mp42isom'.pack('N', 8).'free', 'audio/mp4'],
+    'MP3 with a tag' => ["ID3\x04\x00\x00\x00\x00\x00\x0ATSSE\x00\x00\x00\x00\x00\x00\xFF\xFB\x90\x64", 'audio/mpeg'],
+    'WebM' => ["\x1A\x45\xDF\xA3\x9F\x42\x86\x81\x01\x42\xF7\x81\x01\x42\xF2\x81\x04\x42\xF3\x81\x08\x42\x82\x84webm\x42\x87\x81\x04\x42\x85\x81\x02", 'audio/webm'],
+    'AMR' => ["#!AMR\n", 'audio/amr'],
 ]);
 
 it('looks at chunk 0 only: the later chunks of a sound file may come first and hold any bytes', function () {

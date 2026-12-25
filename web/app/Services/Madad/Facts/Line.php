@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Facts;
+
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
+
+/** One line a fact can be quoted from: of a finished transcript, or of a page. Its text is ours, never a model's. */
+final class Line
+{
+    /** @var list<Fact>|null */
+    private ?array $facts = null;
+
+    /**
+     * @param  string  $ref  what the model points with: "L12" in a call, "P2:L14" on a page
+     * @param  string|null  $side  me | them; null when it is not known who speaks
+     * @param  string|null  $speaker  the transcript's label, never a name
+     * @param  int|null  $index  its place among the transcript's lines
+     * @param  bool  $clear  false: the engine or the second one was not sure of it, or nobody can see it on the page
+     * @param  list<string>  $unsure  single words the engine was not sure of, as they stand in the text
+     * @param  bool  $written  from a page: its words can be torn apart and joined letters swapped
+     * @param  list<int|float>|null  $numbers  a page: the numbers a second reader saw on it; null: there was no second one
+     * @param  string|null  $second  a call: what a second engine heard here, when it heard something else
+     */
+    public function __construct(
+        public readonly string $ref,
+        public readonly string $text,
+        public readonly ?string $side = null,
+        public readonly ?string $speaker = null,
+        public readonly ?string $language = null,
+        public readonly ?int $index = null,
+        public readonly ?int $page = null,
+        public readonly ?int $startMs = null,
+        public readonly ?int $endMs = null,
+        public readonly bool $clear = true,
+        public readonly array $unsure = [],
+        public readonly bool $written = false,
+        public readonly ?array $numbers = null,
+        public readonly ?string $second = null,
+    ) {}
+
+    /** The language its words are read in: what the engine said when it fits the letters, else told from them. */
+    public function lang(): string
+    {
+        $fits = preg_match('/\p{Arabic}/u', $this->text) === 1 ? ['ar', 'ur'] : ['en', 'ur-Latn'];
+
+        return $this->language !== null && in_array($this->language, $fits, true) ? $this->language : KeyFacts::guessLang($this->text);
+    }
+
+    /**
+     * What the number reader finds in the whole line, never only in a part of it: "five thousand" of "five thousand
+     * five hundred" is another price.
+     *
+     * @return list<Fact>
+     */
+    public function facts(): array
+    {
+        return $this->facts ??= KeyFacts::read($this->text, $this->lang());
+    }
+}

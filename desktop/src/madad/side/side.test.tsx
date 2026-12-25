@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import type { AgreedItem, CallEvent, Proof, Say } from "../store/events";
 import { LineStoreProvider } from "../store/hooks";
 import { createLineStore } from "../store/lineStore";
 import { fastCall } from "../store/testCall";
-import type { WindowLang } from "../words";
+import { word, type WindowLang } from "../words";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, useQuestions, type ProofPanelProps, type ProofSound, type Question } from ".";
 import { ANSWER_MS } from "./questions";
 
@@ -113,6 +113,38 @@ describe("an opened proof", () => {
     cleanup();
     open(call, { sound: null });
     expect(button(/^Hear it: /).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it.each(LANGS)("asks once whether an unknown device is a headset, with two answers of the same weight: %s", (lang) => {
+    const onAnswer = vi.fn();
+    open(call, { lang, sound: still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer } }) });
+    const question = screen.getByRole("group", { name: word("side.isHeadset", lang) });
+    expect(question.textContent).toContain("External Headphones");
+    // A wrong answer would let the other side hear it, so it says why it asks.
+    expect(document.getElementById(question.getAttribute("aria-describedby")!)!.textContent).toBe(word("side.headsetWhy", lang));
+    // The question stands in place of the reason.
+    expect(screen.queryByText(word("side.noHeadphones", lang))).toBeNull();
+    const [headset, speakers, ...more] = within(question).getAllByRole("button");
+    expect([headset.textContent, speakers.textContent, more.length]).toEqual([word("side.headset", lang), word("side.speakers", lang), 0]);
+    expect(headset.className).toBe(speakers.className);
+    fireEvent.click(speakers);
+    fireEvent.click(headset);
+    expect(onAnswer.mock.calls).toEqual([[false], [true]]);
+    expect(screen.getByRole("button", { name: new RegExp(word("L.hear", lang)) }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("puts the keyboard on the play button after the answer, and leaves one that stands somewhere else", () => {
+    const asks = still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer: () => {} } });
+    const { rerender } = open(call, { sound: asks });
+    const answer = () => { const headset = button("Headset"); headset.focus(); fireEvent.click(headset); };
+    answer();
+    rerender(<ProofPanel {...base} proof={call} sound={still()} />);
+    expect(document.activeElement).toBe(button(/^Hear it: /));
+    rerender(<ProofPanel {...base} proof={call} sound={asks} />);
+    answer();
+    button("Close the proof").focus();
+    rerender(<ProofPanel {...base} proof={call} sound={still()} />);
+    expect(document.activeElement).toBe(button("Close the proof"));
   });
 
   it("names a website and when it was looked at, and leads nowhere", () => {
@@ -387,6 +419,19 @@ describe("Ask", () => {
     expect(list()).toEqual(all.slice(2));
     rerender({ say: answer("c", to("k-2")), whole: 200 });
     expect(list()).toEqual([["Second?", "answered", "c"]]);
+  });
+
+  it("keeps the answers that came after a new whole call when an older question gets none", () => {
+    vi.useFakeTimers();
+    const { ask, list, rerender, result } = start();
+    rerender({ whole: 1 });
+    ask("First?");
+    rerender({ whole: 2 });
+    act(() => { result.current.add!("From the strip?"); });
+    rerender({ say: answer("a", to("k-2")), whole: 2 });
+    rerender({ say: answer("b"), whole: 2 });
+    act(() => { vi.advanceTimersByTime(ANSWER_MS); });
+    expect(list()).toEqual([["First?", "unsure", undefined], ["From the strip?", "answered", "a"], [undefined, "answered", "b"]]);
   });
 
   it("says that it is not sure when nothing comes, and still takes a late answer", () => {

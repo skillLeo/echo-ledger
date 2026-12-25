@@ -23,9 +23,9 @@ const ask = vi.fn<Again["ask"]>();
 const again: Again = { ask, now: () => now };
 
 /** A caption line as CaptionLine.tsx draws it: two rows, and the button after them. */
-function Drawn({ id, old, lang }: { id: string; old: boolean; lang: WindowLang }) {
+function Drawn({ id, old, lang, pointed }: { id: string; old: boolean; lang: WindowLang; pointed?: boolean }) {
   const line = useLine(id);
-  const painted = line && paintLine(line, { uiLang: lang, old, call: { ...callState, state: "live", checks: "on" } });
+  const painted = line && paintLine(line, { uiLang: lang, old, pointed, call: { ...callState, state: "live", checks: "on" } });
   if (!line || !painted) return null;
   return (
     <div className={`mdw-line mdw-line--${painted.side}`}>
@@ -36,7 +36,7 @@ function Drawn({ id, old, lang }: { id: string; old: boolean; lang: WindowLang }
   );
 }
 
-function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true }: { state?: Partial<CallState>; lang?: WindowLang; provider?: boolean } = {}) {
+function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true, pointed }: { state?: Partial<CallState>; lang?: WindowLang; provider?: boolean; pointed?: boolean } = {}) {
   const store = createLineStore();
   let seq = 0;
   const send = (type: CallEvent["type"], data: unknown) => act(() => {
@@ -45,7 +45,7 @@ function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true 
   });
   send("call.state", { ...callState, state: "live", checks: "on", ...state });
   for (const line of lines) send("line.settled", { line, changed: false });
-  const all = <div className="mdb-box">{lines.map(({ id }, n) => <Drawn key={id} id={id} old={n < lines.length - 1} lang={lang} />)}</div>;
+  const all = <div className="mdb-box">{lines.map(({ id }, n) => <Drawn key={id} id={id} old={n < lines.length - 1} lang={lang} pointed={pointed} />)}</div>;
   render(<LineStoreProvider value={store}>{provider ? <AgainProvider value={again}>{all}</AgainProvider> : all}</LineStoreProvider>);
   return { send };
 }
@@ -100,6 +100,14 @@ describe("the button that asks for a line again", () => {
     expect(buttons()).toEqual([]);
   });
 
+  it.each(["en", "ar", "ur"] as const)("stands beside \"Not heard clearly\" when one points at a word that stayed red, and the word can be pressed: %s", (lang) => {
+    show([lineOf(1, { facts: [fact("unsure")] })], { lang, pointed: true });
+    expect(buttons()).toHaveLength(1);
+    expect(document.querySelector(".mdg-place[data-beside] > .mdg-note-room")).toHaveAttribute("data-words", word("line.notHeard", lang));
+    press("small", 11);
+    expect(ask).toHaveBeenCalledExactlyOnceWith("them-1", [10, 13]);
+  });
+
   it("goes by itself when the sound may be gone, also when nobody speaks", () => {
     now = 1000 + STILL_HEARD_MS - 500;
     show([lineOf(1)]);
@@ -144,6 +152,14 @@ describe("a press on a word", () => {
     act(() => void vi.advanceTimersByTime(PRESS_AGAIN_MS));
     press("small", 7);
     expect(ask).toHaveBeenLastCalledWith("them-1", [6, 9]);
+  });
+
+  it("means the whole value where one word of it is pressed", () => {
+    const text = "Then five thousand it is.";
+    const value = { ...fact("clear"), kind: "number", value: 5000, in_heard: [5, 18], in_shown: [5, 18] } as unknown as FinishedLine["facts"][number];
+    show([lineOf(1, { heard: { text }, shown: { text, from: "ear1" }, facts: [value] })]);
+    press("small", text.indexOf("thousand") + 2);
+    expect(ask.mock.calls).toEqual([["them-1", [5, 18]]]);
   });
 
   it("in the translation only a value has a place in what was said", () => {

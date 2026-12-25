@@ -2483,7 +2483,7 @@ need `label`, `delete` makes tombstones exactly like `DELETE /api/sessions/{id}`
 `{"ids": [...], "format": "txt|md|srt|vtt|json|docx|html"}` (`html` since 2.0.0-h, as `GET /api/transcripts/{id}/export` has it) → `200 application/zip` with one file per finished final
 transcript (names as in `GET /api/transcripts/{id}/export`, numbered when two match) and the header
 `X-Export-Count`. Recordings without a finished transcript are skipped; when none has one, `409 nothing_to_export`.
-Since v1.4 an optional `"view"` (roman | english | urdu) exports each transcript in that Show as view when it is
+Since v1.4 an optional `"view"` (roman | english | urdu; `arabic` since Madad, where made) exports each transcript in that Show as view when it is
 ready (the others keep their own words), with the same unsure-word markers.
 
 ### `POST /api/clients` — `sessions:write` (since v1.1)
@@ -2984,7 +2984,7 @@ unless a share link of the recording allows downloads.
 - Labels everywhere (pack, ZIP, text, connector): `Screen N at t — description`, or `Screen N at t` without one.
 
 ### Meeting pack (since v1.5)
-- `GET /api/sessions/{id}/pack?format=html|zip&view=roman|english|urdu|original&include_audio=0|1` — `library:read`:
+- `GET /api/sessions/{id}/pack?format=html|zip&view=roman|english|urdu|arabic|original&include_audio=0|1` — `library:read`:
   - `html`: one self-contained page, ready to print: a title page (title, date, length, people, project), then the
     transcript in the view, each screen placed at its moment with the label "[Screen 7 at 14:32]" (images embedded,
     print CSS, Urdu in Noto Nastaliq right to left). The apps make the **PDF** from it the way transcript PDFs are
@@ -3419,6 +3419,20 @@ starts it again. Apps show "Converting to Roman Urdu… 60%" (with a spinner) wh
 and "Couldn't convert to Roman Urdu · Try again" on `failed`. Copies (Copy text, with timestamps, Copy for AI, WhatsApp
 text) use the default view once it is `ready` and the original words before; Copy for AI's header then says
 `Language: Roman Urdu`.
+**Arabic view (Madad; proposed, the contract revision is given at merge).** While the interface flag `gt_captions` is on
+for the person whose recording it is, English and Urdu calls get one more view, `arabic`: a translation into Modern
+Standard Arabic, as Gulf business email is written, last in `available` (`urdu`, `arabic` for English; `roman`, `urdu`,
+`english`, `arabic` for Urdu). The state gains the key `arabic` (a list aligned with the segments when ready, else
+`null`), `progress` gains its entry while `making`, and Copy for AI's header says `Language: Arabic`. Views made before
+it was offered keep what they had: `available` then lists `arabic` only once the views are made again (an edit). A line
+whose Arabic is written in Urdu letters (ی ک ہ ۃ ے ٹ ڈ ڑ ں ھ), or has no Arabic letter for three words or more, is asked
+once more and then keeps its original words (`kept`); its amounts, dates and times are checked like the other views' (`check`).
+Export (`view=arabic`), share links (`view: "arabic"`), the meeting
+pack and `get_recording` take it; Word marks its lines Arabic and right to left, and the HTML export, the share page and
+the meeting pack set them in Naskh (Noto Naskh Arabic), never in the Urdu Nastaliq. Its words are searchable like the
+other views'. While the flag is off nothing changes: no `arabic` in `available`, `null` for `arabic`, and the AI is asked
+for the same three views as before. Apps: show it as "العربية" (its own name, as اردو), its lines with `lang="ar"`, right
+to left, in Naskh; an app that does not know the key leaves it out.
 
 ### `POST /api/transcripts/{id}/views` — `sessions:write` (since v1.2)
 Starts making the views on the queue: `202` with the state (`making`), or `200` when they are ready.
@@ -3431,7 +3445,7 @@ They start again next month; the transcript is here in its own words."); a trans
 edit the views are made once the transcript has not changed for 2 minutes (Wait after an edit, 0 to 600 seconds), so a
 run of edits makes them once; the state reads `making` meanwhile, and a `POST` makes them at once. Each run's usage row
 is written before each request at its worst case and set right after it, so a run stopped at its time limit is counted. `GET /api/transcripts/{id}/export`
-takes `view=roman|english|urdu` to export a ready view instead of the original words, and `POST /api/sessions/{id}/shares`
+takes `view=roman|english|urdu|arabic` to export a ready view instead of the original words, and `POST /api/sessions/{id}/shares`
 takes `view` (share links have `view`): the page opens in that view once it is made, with a label, and in the original
 words until then.
 
@@ -4554,7 +4568,7 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 |---|---|---|
 | `list_projects` | `parent_id` (optional) | Projects with id, name, path, recording count and last recording date. |
 | `search` | `query` (2–200 characters), `project_id` (optional), `limit` (1–25, default 10) | Matches in titles, transcript text and screen text: recording id, title, date, project, the matching line and its time. |
-| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (10 minutes). |
+| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`, `arabic`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (10 minutes). |
 | `get_project_brief` | `project_id` | The project's brief, notes and instructions, contacts, file names, memory and the latest call notes (memory and call notes only when AI notes are in the plan). |
 | `list_recent` | `n` (1–50, default 10), `project_id` (optional) | The latest recordings: id, title, date, length, project and app. |
 

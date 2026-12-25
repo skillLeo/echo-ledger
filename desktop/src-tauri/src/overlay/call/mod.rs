@@ -213,6 +213,7 @@ fn note(event: Event) {
     };
     if gone {
         goal::goal_now().window_closed();
+        crate::madad::after::forget();
     }
     if changed {
         NEWS.notify_one();
@@ -782,24 +783,31 @@ pub async fn call_share(window: WebviewWindow, shown: bool) -> crate::error::App
     call_facts(window).await
 }
 
-/// "What do you want from this call?" ([`goal`]): what the person typed, empty when nothing.
-#[tauri::command]
-pub async fn call_goal(window: WebviewWindow) -> crate::error::AppResult<String> {
+/// The recording of the call a page names (none on the page before a call), and the call that is recorded now.
+fn goal_of(window: &WebviewWindow, call: Option<&str>) -> crate::error::AppResult<(Option<String>, Option<String>)> {
     if window.label() != CALL {
         return Err(crate::error::AppError::msg("Only the call window can do that."));
     }
-    Ok(goal::goal_now().text().to_owned())
+    let info = window.state::<crate::AppState>().capture.info();
+    let runs = info.filter(|info| info.mode == crate::audio::RecordingMode::Call).map(|info| info.client_ref);
+    let of = call.map(|call| crate::madad::hear::recording_of(call).ok_or_else(|| crate::error::AppError::msg("This call is over.")));
+    Ok((of.transpose()?, runs))
+}
+
+/// "What do you want from this call?" ([`goal`]): what the person typed for `call`, or for the next one; empty when nothing.
+#[tauri::command]
+pub async fn call_goal(window: WebviewWindow, call: Option<String>) -> crate::error::AppResult<String> {
+    let (of, runs) = goal_of(&window, call.as_deref())?;
+    Ok(goal::goal_now().text(goal::Of { call: of.as_deref(), runs: runs.as_deref() }).to_owned())
 }
 
 /// Keeps it, at most [`goal::MOST`] letters; empty takes it back.
 #[tauri::command]
-pub async fn call_goal_set(window: WebviewWindow, text: String) -> crate::error::AppResult<()> {
-    if window.label() != CALL {
-        return Err(crate::error::AppError::msg("Only the call window can do that."));
-    }
+pub async fn call_goal_set(window: WebviewWindow, call: Option<String>, text: String) -> crate::error::AppResult<()> {
+    let (of, runs) = goal_of(&window, call.as_deref())?;
     let recordings = crate::net::sync::paths::recordings(&window.state::<crate::AppState>().data_dir);
-    goal::goal_now().set(&recordings, &text);
-    Ok(())
+    let kept = goal::goal_now().set(&recordings, goal::Of { call: of.as_deref(), runs: runs.as_deref() }, &text);
+    kept.then_some(()).ok_or_else(|| crate::error::AppError::msg("This call is over."))
 }
 
 /// Above ordinary windows, or only where the last click leaves it.
@@ -838,6 +846,34 @@ pub struct Standing {
 pub fn standing() -> Standing {
     let inner = inner();
     Standing { shows: inner.call.shows, drawn: inner.drawn, pages: inner.pages }
+}
+
+/// How the call window stands, for a test from outside (`smoke::stands`): what is shown, where, on which display, whether it
+/// is left out of screen shares, and whether one of the two windows has the keyboard. In physical pixels.
+pub fn how_it_stands<R: Runtime>(app: &AppHandle<R>) -> serde_json::Value {
+    let Standing { shows, drawn, pages } = standing();
+    let shows = match shows {
+        Shows::Window => "window",
+        Shows::Bar(_) => "bar",
+        Shows::Nothing => "nothing",
+    };
+    let window = app.get_webview_window(CALL);
+    let of = |read: fn(&WebviewWindow<R>) -> Option<serde_json::Value>| window.as_ref().and_then(read);
+    serde_json::json!({
+        "shows": shows,
+        "drawn": drawn.0,
+        "pages": pages,
+        "visible": of(|w| w.is_visible().ok().map(Into::into)),
+        "place": of(|w| w.outer_position().ok().map(|at| serde_json::json!([at.x, at.y]))),
+        "size": of(|w| w.outer_size().ok().map(|size| serde_json::json!([size.width, size.height]))),
+        "scale": of(|w| w.scale_factor().ok().map(Into::into)),
+        "display": of(|w| w.current_monitor().ok().flatten().map(|on| {
+            let (at, size) = (on.position(), on.size());
+            serde_json::json!([at.x, at.y, size.width, size.height])
+        })),
+        "left_out": crate::privacy::read_flag(app, CALL).map(|read| format!("{read:?}")),
+        "keyboard": has_keyboard(app),
+    })
 }
 
 /// The X and "Open again" pressed by the smoke test.
@@ -1199,16 +1235,17 @@ mod tests {
         assert_eq!(inner().call.shows, Shows::Window);
         // Closed, the small bar still stands for it: a choice to hide it in screen shares holds.
         let nowhere = std::path::Path::new("no such folder");
+        let one = |runs| goal::Of { call: Some("one"), runs };
         goal::goal_now().starts(nowhere, "one");
-        goal::goal_now().set(nowhere, "a lower price");
+        assert!(goal::goal_now().set(nowhere, one(Some("one")), "a lower price"));
         note(Event::Close);
-        assert!(stands() && goal::goal_now().text() == "a lower price");
+        assert!(stands() && goal::goal_now().text(one(Some("one"))) == "a lower price");
         note(Event::Open);
         // After the call it stands on the window's page, and goes with it.
         note(Event::Recording(Recording::Off));
-        assert_eq!(goal::goal_now().text(), "a lower price");
+        assert_eq!(goal::goal_now().text(one(None)), "a lower price");
         note(Event::Close);
-        assert!(goal::goal_now().text().is_empty() && !stands());
+        assert!(*goal::goal_now() == goal::Goal::default() && !stands());
         assert!(hear(&call(100)), "the next call starts");
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);

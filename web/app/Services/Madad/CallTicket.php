@@ -176,7 +176,9 @@ final class CallTicket
                 ->where('created_at', '>', now()->subHours(self::MAX_CALL_HOURS)->subSeconds(self::STOPPED_SECONDS)))
                 // It is over a moment ago: the relay hears it with its next question, and may spend until then.
                 ->orWhere(fn ($q) => $q->where('ticket_ends_at', '>', now()->subSeconds(self::LEEWAY_SECONDS))
-                    ->whereIn('capture_session_id', $calls()->where('updated_at', '>', now()->subSeconds(self::STOPPED_SECONDS)))))
+                    ->where(fn ($q) => $q->whereIn('capture_session_id', $calls()->where('updated_at', '>', now()->subSeconds(self::STOPPED_SECONDS)))
+                        // Its recording was erased for good, nobody knows when: held until its ticket ends.
+                        ->orWhereNotIn('capture_session_id', $calls()))))
             ->sum('held_cents');
 
         return max(0, (int) config('madad.MA-04d.month_cents') - $this->spent($user) - $held);
@@ -230,9 +232,14 @@ final class CallTicket
     /** The relay's address for these tickets; `503` while there is none, no key, or a relay that would refuse them. */
     private function address(): string
     {
-        $url = RelayToken::url($this->settings->get('relay.url'));
+        $setting = $this->settings->get('relay.url');
+        $beside = self::besideThisServer($setting);
+        $url = $beside ?? RelayToken::url($setting);
         if ($url === null || ! $this->keys->ready()) {
             throw CallKeys::notSetUp();
+        }
+        if ($beside !== null) {
+            return $beside.self::PATH;
         }
         $report = $this->relay->recent() ?? $this->relay->check();
         if (! $report['ok'] || ! in_array(self::RELAY_FEATURE, $report['features'], true)) {
@@ -240,6 +247,21 @@ final class CallTicket
         }
 
         return substr($url, 0, -strlen(RelayToken::PATH)).self::PATH;
+    }
+
+    /**
+     * A relay on the same computer as this server, for a call that is played there as a whole: the setting is exactly
+     * `ws://127.0.0.1:<port>`, and the server runs on somebody's own computer or in the tests. A deployed server never
+     * hands it out, whatever is set, and of the apps only EchoLedger Test takes it. RelayHealth asks public addresses
+     * only, so its health is not asked.
+     */
+    private static function besideThisServer(mixed $setting): ?string
+    {
+        if (! app()->environment('local', 'testing') || ! is_string($setting) || preg_match('/^ws:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/D', $setting, $m) !== 1) {
+            return null;
+        }
+
+        return (int) $m[1] <= 65535 ? $setting : null;
     }
 
     /**

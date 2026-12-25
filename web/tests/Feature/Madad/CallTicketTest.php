@@ -12,12 +12,14 @@ use App\Models\MadadCall;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\AccountEraser;
 use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
 use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallTicket;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use App\Services\Workspaces\WorkspaceEraser;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
@@ -82,6 +84,43 @@ function checksCost(User $user, int $cents, array $attributes = []): void
         'use_case' => CallTicket::USE_CASE, 'provider' => 'azure_mai', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0,
         'cost_usd' => $cents / 100, 'billable' => true, 'occurred_at' => now(), ...$attributes]);
 }
+
+describe('a relay on the same computer', function (): void {
+    /** Asks for a ticket while the server runs as [$env] and its relay's address is [$address]. */
+    $asked = function (string $env, string $address): TestResponse {
+        app(CallKeys::class)->ready() || app(CallKeys::class)->rotate();
+        app(SettingsRepository::class)->set('relay.url', $address);
+        app()->detectEnvironment(fn (): string => $env);
+        try {
+            return test()->api(Fx::token(test()->device))->postJson('/api/madad/calls/'.runningCall(test()->device)->id.'/ticket');
+        } finally {
+            app()->detectEnvironment(fn (): string => 'testing');
+        }
+    };
+
+    it('stands in the ticket of a server that runs beside it', function (string $env) use ($asked): void {
+        expect($asked($env, 'ws://127.0.0.1:8090')->assertOk()->json('url'))->toBe('ws://127.0.0.1:8090/v1/call');
+    })->with(['local', 'testing']);
+
+    it('never stands in the ticket of any other server, even where it was set', function (string $env) use ($asked): void {
+        $answer = $asked($env, 'ws://127.0.0.1:8090');
+        expect($answer->status())->toBe(503)->and($answer->getContent())->not->toContain('127.0.0.1');
+    })->with(['production', 'staging', 'Local', '']);
+
+    it('is that number with a port and nothing else', function (string $address) use ($asked): void {
+        $answer = $asked('local', $address);
+        expect($answer->status())->toBe(503)->and($answer->getContent())->not->toContain('ws:');
+    })->with([
+        'ws://localhost:8090', 'ws://127.0.0.2:8090', 'ws://10.0.0.1:8090', 'ws://127.0.0.1', 'ws://127.0.0.1:0', 'ws://127.0.0.1:65536', 'ws://127.0.0.1:8090/elsewhere',
+        'ws://127.0.0.1:8090@10.0.0.1', "ws://127.0.0.1:8090\n", 'http://127.0.0.1:8090', '127.0.0.1:8090', 'ws://[::1]:8090',
+    ]);
+
+    it('leaves a server with a public relay as it was', function (string $env) use ($asked): void {
+        app(SettingsRepository::class)->set('relay.url', 'relay.example.com');
+        callTicketsSetUp();
+        expect($asked($env, 'relay.example.com')->assertOk()->json('url'))->toBe('wss://relay.example.com/v1/call');
+    })->with(['local', 'production']);
+});
 
 describe('what a ticket says', function (): void {
     it('names the person, the workspace, the call, the device and each right, and nothing a person could be known by', function (): void {
@@ -425,22 +464,62 @@ describe('the money held back', function (): void {
         expect($left())->toBe(30)->and(callClaims(askTicket($this->device, runningCall($this->device))->json('token'))['cents'])->toBe(30);
     });
 
-    it('goes with its recording and its person', function (Closure $delete): void {
+    it('outlives its recording, and goes with its person and its workspace', function (Closure $delete, int $left): void {
         $call = runningCall($this->device);
         askTicket($this->device, $call, ['file_id' => Fx::client($this->device->user)->id])->assertOk();
         expect(MadadCall::acrossPeople()->count())->toBe(1);
         $delete($call);
 
-        expect(DB::table('madad_calls')->count())->toBe(0);
+        expect(DB::table('madad_calls')->count())->toBe($left);
     })->with([
-        'its recording' => [fn (CaptureSession $c) => DB::table('capture_sessions')->where('id', $c->id)->delete()],
-        'its person' => [fn (CaptureSession $c) => DB::table('users')->where('id', $c->user_id)->delete()],
+        'its recording' => [fn (CaptureSession $c) => DB::table('capture_sessions')->where('id', $c->id)->delete(), 1],
+        'its person' => [fn (CaptureSession $c) => DB::table('users')->where('id', $c->user_id)->delete(), 0],
+        'its account, as the app erases it' => [fn (CaptureSession $c) => app(AccountEraser::class)->erase(User::query()->findOrFail($c->user_id)), 0],
+        'its workspace, as the app erases it' => [function (CaptureSession $c): void {
+            $owner = User::query()->findOrFail($c->user_id);
+            app(Workspaces::class)->createFor($owner, 'Another one');
+            app(WorkspaceEraser::class)->erase(Workspace::query()->findOrFail($c->workspace_id), $owner);
+            expect(DB::table('users')->where('id', $owner->id)->exists())->toBeTrue();
+        }, 0],
     ]);
+
+    it('holds the money of a call whose recording was erased for good until its ticket ends', function (): void {
+        $call = runningCall($this->device);
+        askTicket($this->device, $call)->assertOk();
+        $left = fn (): int => app(CallTicket::class)->left($this->device->user);
+        expect($left())->toBe(250);
+        $call->forceDelete();
+
+        expect($left())->toBe(250)->and(app(CallTicket::class)->left(Fx::user()))->toBe(300);
+        $this->travel(CallTicket::SECONDS + CallTicket::LEEWAY_SECONDS - 1)->seconds();
+        expect($left())->toBe(250);
+        $this->travel(1)->seconds();
+        expect($left())->toBe(300);
+    });
+
+    it('is pruned a few days after its last ticket when its recording is gone, and not before', function (): void {
+        [$gone, $kept, $trashed] = [runningCall($this->device), runningCall($this->device), runningCall($this->device)];
+        foreach ([$gone, $kept, $trashed] as $call) {
+            askTicket($this->device, $call)->assertOk();
+        }
+        $gone->forceDelete();
+        $trashed->delete();
+        $prune = function (): array {
+            $this->artisan('model:prune', ['--model' => [MadadCall::class]])->assertSuccessful();
+
+            return DB::table('madad_calls')->pluck('capture_session_id')->all();
+        };
+
+        $this->travel(MadadCall::KEEP_DAYS)->days();
+        expect($prune())->toHaveCount(3);
+        $this->travel(CallTicket::SECONDS + 1)->seconds();
+        expect($prune())->toEqualCanonicalizing([$kept->id, $trashed->id]);
+    });
 
     it('is in no way of deleting a workspace or a file', function (): void {
         $rules = collect(Schema::getForeignKeys('madad_calls'))->mapWithKeys(fn (array $key): array => [$key['columns'][0] => strtolower($key['on_delete'])]);
 
-        expect($rules->all())->toEqualCanonicalizing(['capture_session_id' => 'cascade', 'workspace_id' => 'cascade', 'user_id' => 'cascade', 'client_id' => 'set null'])
+        expect($rules->all())->toEqualCanonicalizing(['workspace_id' => 'cascade', 'user_id' => 'cascade', 'client_id' => 'set null'])->not->toHaveKey('capture_session_id')
             ->and($rules['workspace_id'])->toBe('cascade')->and($rules['client_id'])->toBe('set null');
     });
 

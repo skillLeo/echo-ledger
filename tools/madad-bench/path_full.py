@@ -7,14 +7,16 @@ Time is counted, not waited for: an engine's measured milliseconds move a clock,
 Not in it yet: the translation, the judge, the names of a call, live words (ear 1 answers for the finished line)."""
 from __future__ import annotations
 
+import functools
 import heapq
 import itertools
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from common import key_facts
+from common import CALL_NAMES, key_facts
 import listen_again
+from names import arabic_letters, sounds
 from key_facts import Fact, read, same, sounds_like_another, wrong_script
 from ears import Wanted
 from lineup import change, like, only_the_line, pair_up, value_at, word_at
@@ -139,12 +141,33 @@ class Line:
                "shown": {"text": text, "from": self.origin, **({"corrected": True} if self.corrected else {})}, "facts": facts}
         if self.second:
             rec["ear2"] = self.second
+        if CALL_NAMES:
+            rec["as heard"] = self.heard                 # what each ear wrote before the list of names was asked. Not in the contract, only for the count
         return rec
 
 
 def quiet_alone(doubt) -> bool:
     """One ear only has ever heard it, and nobody else could be asked."""
     return doubt.quiet and len(doubt.votes) < 2
+
+
+@functools.lru_cache(maxsize=1)
+def silence_counts() -> bool:
+    """Do the rules know an ear 2 that listened and heard nothing? Then the line waits as a whole, because an engine can invent a sentence. Older
+    rules take it for an ear that did not answer."""
+    return settle("we will come on Monday", "", "en", {}).word is not None
+
+
+def named(text: str, lang: str) -> str:
+    """The names of the call as its list writes them, where the sound is the same. The list never decides what was said."""
+    return CALL_NAMES.write(text, lang) if CALL_NAMES and text else text
+
+
+def same_name(a: str, b: str, lang: str) -> bool:
+    """Two spellings of one name, as the shared rules see it: Arabic letters must be the same, all others must have the same sounds."""
+    if key_facts.fold(a, lang) == key_facts.fold(b, lang):
+        return True
+    return bool(sounds(a)) and sounds(a) == sounds(b) and not (arabic_letters(a) and arabic_letters(b))
 
 
 class Path:
@@ -210,7 +233,8 @@ class Path:
         if wanted:
             raise wanted
         got = both[0]
-        line.first = line.base = got.get("text", "").strip()
+        line.heard = [got.get("text", "").strip(), None]
+        line.first = line.base = named(line.heard[0], line.item["lang"])
         if not key_facts.tokens(line.first, line.item["lang"]):
             self.count["no words from ear 1"] += 1       # no line, so nothing to check: these facts are missing
             return
@@ -240,12 +264,17 @@ class Path:
             return
         ear = self.row[k]
         got = got or self.hear(ear, line)
-        good = "error" not in got and got["text"].strip() != "" and not wrong_script(got["text"], line.item["lang"])
+        if k == 0 and "error" not in got:
+            line.heard[1] = got["text"]
+        got = {**got, "text": named(got.get("text", ""), line.item["lang"])}
+        good = "error" not in got and (got["text"].strip() != "" or silence_counts()) and not wrong_script(got["text"], line.item["lang"])
         line.waiting += 1
         self.at(self.now + int(got["ms"]), line, lambda: self.answered(line, ear, k, got["text"] if good else None))
 
     def answered(self, line: Line, ear, k: int, text: str | None) -> None:
         line.waiting -= 1
+        if text is not None and (line.settled or line.second_text is not None) and not key_facts.tokens(text, line.item["lang"]):
+            text = None                              # nothing heard, and too late for the line to wait: it says nothing about a single fact
         if line.second_text is not None:             # another engine of the row was faster
             if text is not None and self.now <= line.item["end_ms"] + HELD_MS:
                 self.third(line, text, ear.engine)
@@ -269,8 +298,9 @@ class Path:
 
     def settle(self, line: Line, text: str | None, name: str | None) -> None:
         lang = line.item["lang"]
-        s = settle(line.first, text, lang, line.sure)
+        s = settle(line.first, text, lang, line.sure, **({"names": CALL_NAMES} if CALL_NAMES else {}))
         line.settled = True
+        silent = text is not None and not key_facts.tokens(text, lang)
         if text is not None:
             line.ears = 2
             line.second = {"ms": self.now - line.item["end_ms"], "agrees": not s.doubts and s.word is None and like(line.first, text) > 0.95, "text": text}
@@ -291,7 +321,7 @@ class Path:
                     kept.append(line.new(b.kind, [Reading(b, b.text, text, {name})], (b.start, b.end), where))
                     mine[spot(b)] = kept[-1]
             line.points = kept
-        elif text is not None:
+        elif text is not None and not silent:
             for p in line.points:
                 p.readings[0].ears = {self.ear1.engine, name}
         for f in s.clear:
@@ -317,7 +347,9 @@ class Path:
         lang, out = line.item["lang"], []
         for d in found:
             if d.first:
-                p = next(p for p in line.points if p.readings[0].fact and (p.readings[0].fact.start, p.readings[0].fact.end, p.readings[0].fact.kind) == (d.first.start, d.first.end, d.first.kind))
+                p = self.point_of(line, d.first)
+                if any(p is q for q, _, _ in out):
+                    continue                             # two doubts on one point: it wears its red line already
                 p.readings[0].ears = {self.ear1.engine}
                 words = d.second.text if d.second else word_at(line.first, d.first.start, d.first.end, text, lang)
                 p.readings = [p.readings[0], Reading(d.second, words, text, {name})]
@@ -329,13 +361,26 @@ class Path:
         return out
 
     @staticmethod
+    def point_of(line: Line, f: Fact) -> Point:
+        """Where the line shows this fact. The rules compare word by word, so a doubt may stand on a number word that the line alone does
+        not call a fact: it belongs to the point it lies in, or it is a new one. It is never dropped: nobody would see the doubt."""
+        known = [(p, p.readings[0].fact) for p in line.points if p.readings[0].fact]
+        for p, g in known:
+            if (g.start, g.end, g.kind) == (f.start, f.end, f.kind):
+                return p
+        for p, g in known:
+            if g.start < f.end and f.start < g.end:
+                return p
+        return line.new(f.kind, [Reading(f, f.text, line.first, set())], (f.start, f.end), (f.start, f.end))
+
+    @staticmethod
     def with_it(text: str, place: tuple[int, int], edit: tuple[int, int, str]) -> str:
         """The words at this place as they would read with the lost fact in them: "can't", "ten days"."""
         here, (a, b, new) = text[place[0]:place[1]], edit
         return new if a < b else new + here if a <= place[0] else here + new
 
     def word(self, line: Line, d, text: str, name: str):
-        p = line.new("word", [Reading(d.first, d.first.text, line.first, {self.ear1.engine}), Reading(d.second, d.second.text, text, {name})], (d.first.start, d.first.end), (d.first.start, d.first.end))
+        p = line.new("word", [Reading(d.first, d.first.text, line.first, {self.ear1.engine}), Reading(d.second, d.second.text if d.second else "", text, {name})], (d.first.start, d.first.end), (d.first.start, d.first.end))
         return p, False, True
 
     def nobody(self, line: Line) -> None:
@@ -388,16 +433,19 @@ class Path:
         alike = bool(not quiet and not ordinary and a and b and sounds_like_another(a, lang) and sounds_like_another(b, lang))
         doubt = listen_again.Doubt(p.id, lang, (self.ear1.engine, vote(0)), (second, vote(0 if quiet else 1)), self.now, sounds_alike=alike, not_sure=quiet, off=agreed, ordinary=ordinary)
         doubt.votes.update({e: vote(0) for e in agreed})
-        if quiet and self.ear1.engine not in p.readings[0].ears:      # ear 1 wrote in the wrong letters: only one ear has heard this
-            del doubt.votes[self.ear1.engine]
+        if quiet and (deaf := {self.ear1.engine, second} - p.readings[0].ears):      # one ear wrote in the wrong letters or heard nothing: only the other one has a vote
+            for e in deaf:
+                del doubt.votes[e]
             doubt.need_votes = 2
+            if second in deaf:                       # the longer clip that is asked for the whole line answers for its facts too
+                doubt.plan.insert(0, {"engine": second, "clip": "longer"})
         p.looping = True
         begin = doubt.start(self.now) if not agreed else doubt.show_red() + [a for _ in range(min(2, len(doubt.plan) - 1)) for a in doubt.next_try(self.now)]
         self.act(line, p, doubt, begin)
         self.at(doubt.born + listen_again.LIMIT_MS, line, lambda: self.act(line, p, doubt, doubt.tick(self.now)))
 
     def act(self, line: Line, p: Point, doubt, actions) -> None:
-        if not actions:
+        if not actions or p.gone:
             return
         for k, r in enumerate(p.readings):
             r.ears = {e for e, v in doubt.votes.items() if v == (None if r.fact is None else k)} or r.ears
@@ -418,6 +466,9 @@ class Path:
                 self.change_to(line, p, a.data["to"])
             elif a.do == "clear":
                 p.gone = p.readings[p.now].fact is None
+                for q in line.points if p.gone and p.kind == "word" else ():
+                    if p.place[0] <= q.place[0] and q.place[1] <= p.place[1]:
+                        q.gone, q.state = True, "clear"          # nobody said the words, so nobody said what stands in them
                 p.state = "clear" if p.gone or len(p.readings[p.now].ears) > 1 or not quiet_alone(doubt) else "not_checked"
                 kind = {"clear": "fact.clear", "not_checked": "fact.not_checked"}[p.state]
                 self.tell(line, kind, fact_id=p.id, **({"changed": p.now != 0, "by": "listen_again"} if p.state == "clear" else {}))
@@ -442,8 +493,10 @@ class Path:
         longer = step["clip"] == "longer"
         begin = max(self.now, line.item["end_ms"] + EDGE_MS + LONGER_MS) if longer else self.now     # the longer clip must have been spoken first
         got = self.hear(ear, line, longer)
-        ok = "error" not in got and got["text"].strip() != "" and not wrong_script(got["text"], line.item["lang"])
-        vote = self.vote(line, p, got["text"], longer) if ok else None
+        got = {**got, "text": named(got.get("text", ""), line.item["lang"])}
+        words = "error" not in got and got["text"].strip() != "" and not wrong_script(got["text"], line.item["lang"])
+        ok = words or "error" not in got and got["text"].strip() == "" and p.kind == "word" and p.readings[1].text == ""       # it heard nothing either
+        vote = self.vote(line, p, got["text"], longer) if words else None
         self.at(begin + int(got["ms"]), line, lambda: self.act(line, p, doubt, doubt.heard(name, vote, self.now, ok)))
 
     def vote(self, line: Line, p: Point, text: str, longer: bool) -> int | None:
@@ -451,6 +504,16 @@ class Path:
         lang = line.item["lang"]
         if longer:
             text = only_the_line(text, [r.line for r in p.readings], lang)
+        if p.kind == "name":
+            _, known = next((k, r) for k, r in enumerate(p.readings) if r.fact is not None)
+            words = word_at(known.line, known.fact.start, known.fact.end, text, lang)
+            for k, r in enumerate(p.readings):
+                if r.text and same_name(words, r.text, lang):
+                    return k
+            if not words:
+                return None
+            p.readings.append(Reading(Fact("name", words, text=words, start=(at := max(0, text.find(words))), end=at + len(words)), words, text))
+            return len(p.readings) - 1
         if p.kind == "word":
             words = word_at(line.base, *p.place, text, lang)
             for k, r in enumerate(p.readings):
@@ -462,13 +525,20 @@ class Path:
             return len(p.readings) - 1
         k, known = next((k, r) for k, r in enumerate(p.readings) if r.fact is not None)
         base = read(known.line, lang)
-        fact = value_at(next(f for f in base if (f.start, f.end, f.kind) == (known.fact.start, known.fact.end, known.fact.kind)), base, read(text, lang))
+        words = word_at(known.line, known.fact.start, known.fact.end, text, lang)
+        listed = next((f for f in base if (f.start, f.end, f.kind) == (known.fact.start, known.fact.end, known.fact.kind)), None)
+        if listed:
+            fact = value_at(listed, base, read(text, lang))
+            if fact is listed:
+                return k
+        elif like(key_facts.fold(words, lang), key_facts.fold(known.fact.text, lang)) >= 0.8:
+            return k                                     # a number word the line alone does not call a fact: the words at its place decide
+        else:
+            fact = next(iter(read(words, lang)), None)
         if fact is None:
             if not any(r.fact is None for r in p.readings):
-                p.readings.append(Reading(None, word_at(known.line, known.fact.start, known.fact.end, text, lang), text))
+                p.readings.append(Reading(None, words, text))
             return None
-        if any(fact is f for f in base):
-            return k
         for k, r in enumerate(p.readings):
             if r.fact is not None and same(r.fact, fact):
                 return k

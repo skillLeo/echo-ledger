@@ -18,6 +18,15 @@ const sameValue = (a, b) => (a.kind === 'text' || b.kind === 'text' ? isDeepStri
 
 const ofThisCall = (proof) => (proof ?? []).filter(({ kind }) => kind === 'this_call');
 
+/**
+ * What a sentence stands on: its `why` and its points. An answer with sources and no fact stands on the sources only: the
+ * line in its `why` says when it was asked, not why it is right.
+ */
+const standsOn = ({ purpose, why, sources = [], points = [] }) =>
+  purpose === 'answer' && sources.length > 0 && !why.fact_id
+    ? ofThisCall(sources)
+    : [why, ...points.map(({ line_id }) => ({ line_id, point: true }))];
+
 export class Cards {
   card = null;
   sentence = null;
@@ -239,8 +248,8 @@ export class Cards {
     };
     for (const [what, message, reasons] of [
       [`card ${this.card?.id}`, 'check.gone', this.card ? [this.card.why ?? {}, ...ofThisCall(this.card.proof)] : []],
-      [`sentence ${this.sentence?.id}`, 'say.gone', this.sentence ? [this.sentence.why, ...(this.sentence.points ?? []).map(({ line_id }) => ({ line_id, point: true }))] : []],
-      ...this.#earlier.map(({ id, why }) => [`answer ${id}`, 'say.gone', [why]]),
+      [`sentence ${this.sentence?.id}`, 'say.gone', this.sentence ? standsOn(this.sentence) : []],
+      ...this.#earlier.map((one) => [`answer ${one.id}`, 'say.gone', standsOn(one)]),
       ...this.deal.items.map(({ id, deal, offer }) => [`item ${id}`, 'agreed.changed', [...ofThisCall(deal?.proof), ...ofThisCall(offer?.proof)]]),
     ]) {
       if (reasons.some(touched)) this.refuse('withdrawn', `${what} stands on ${line.id}, which changes now: ${message} has to come first`);

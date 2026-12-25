@@ -83,7 +83,13 @@ final class ProcessSttWebhookJob implements ShouldQueue
         if ($transcript === null || $transcript->status === TranscriptStatus::Pending) {
             return;
         }
-        app(ProviderCopyEraser::class)->eraseAndMark($transcript); // A failed delete is queued for stt:reconcile.
+        $eraser = app(ProviderCopyEraser::class);
+        if (($event->payload['type'] ?? null) === 'webhook_error' && ($transcript->provider_transcript_id ?? '') === '') {
+            $eraser->nothingKept($transcript);
+
+            return;
+        }
+        $eraser->eraseAndMark($transcript); // A failed delete is queued for stt:reconcile.
     }
 
     public function failed(?Throwable $exception): void

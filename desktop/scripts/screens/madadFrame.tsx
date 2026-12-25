@@ -6,7 +6,7 @@
 //             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
 //             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
 //             &missed=1 (the button "What did I miss?") &again=1 (the button that asks for a line again)
-//             &open=<kind of proof> (it stands open in the side panel) &cannot=headphones|computer|no_sound, with a story
+//             &open=<kind of proof> (it stands open in the side panel) &cannot=headphones|computer|no_sound|coming|ask, with a story
 //             &asked=0|rule (the tab Ask: nothing yet, or an answer that leans on a rule)
 //     small:  the small bar in its three states
 //     signs:  the privacy sign in its seven states
@@ -102,7 +102,8 @@ function openedAtFirst(): Proof | null {
 function OpenedProof(props: Omit<ProofPanelProps, "around" | "sound">) {
   const here = useAround(props.proof);
   const [playing, setPlaying] = useState<number | null>(null);
-  return <ProofPanel {...props} around={here ?? (props.proof.kind === "call" ? side.around : undefined)} sound={{ onPlay: () => setPlaying(2000), onStop: () => setPlaying(null), playing, cannot: params.get("cannot") as Cannot | null, levels: side.levels }} now={Date.UTC(2026, 11, 25, 9)} />;
+  const asks = params.get("cannot") === "ask";
+  return <ProofPanel {...props} around={here ?? (props.proof.kind === "call" ? side.around : undefined)} sound={{ onPlay: () => setPlaying(2000), onStop: () => setPlaying(null), playing, cannot: asks ? "headphones" : params.get("cannot") as Cannot | null, ask: asks ? { device: "External Headphones", onAnswer: () => {} } : null, levels: side.levels }} now={Date.UTC(2026, 11, 25, 9)} />;
 }
 
 /** The caption box's place without a call, with one line of each side where it stands, so its room can be measured. */
