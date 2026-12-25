@@ -205,6 +205,27 @@ describe("words of another language inside a sentence", () => {
   });
 });
 
+describe("a name from outside", () => {
+  it("can not end its own place and turn round what stands behind it", () => {
+    const bad = "Ja\u2069\u202Emes";
+    const names = { en: bad, ar: bad, ur: bad };
+    const [changed, promise, clock] = ["2-changed-in-call", "5-promise", "8-other-words-clock"].map((name) => card(name) as unknown as { vars: object });
+    const texts = [
+      titleOf(card("8-other-words"), "en", bad),
+      sentenceOf({ ...changed, topic: { key: "t", names } } as unknown as CheckCard, "en"),
+      sentenceOf({ ...promise, vars: { ...promise.vars, by: "them", what: names } } as unknown as CheckCard, "en", { name: bad }),
+      sentenceOf({ ...clock, vars: { ...clock.vars, said: bad } } as unknown as CheckCard, "en"),
+      proofText({ kind: "document", file_id: "f", name: bad, page: 2, quote: "q", quote_lang: "en" }, "en")?.source,
+      proofText({ kind: "document", file_id: "f", name: "n", page: 2, quote: bad, quote_lang: "en" }, "en")?.quote?.text,
+    ];
+    for (const text of texts) {
+      expect(text).toContain("James");
+      expect(text).not.toMatch(/[\u202A-\u202E]/);
+      expect(text?.split("\u2069")).toHaveLength(text!.split("\u2068").length);
+    }
+  });
+});
+
 describe("an Urdu window", () => {
   const SPOKEN = ["mdc-say", "mdc-meaning", "mdc-quote", "mdc-tile-value", "mdc-point-says"];
   const faces = (within: Element) => new Set([...within.querySelectorAll<HTMLElement>("[data-face='ur']")].map((words) => words.className));
