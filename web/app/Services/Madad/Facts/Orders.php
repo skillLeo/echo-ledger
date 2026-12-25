@@ -10,6 +10,47 @@ namespace App\Services\Madad\Facts;
  */
 final class Orders
 {
+    /** So many lines behind an order count as a part of it; of a page, all of it. */
+    private const AFTER = 2;
+
+    /**
+     * The lines that speak to the machine and what belongs to them. The words of a call or a page are data: nobody can
+     * give Madad an order through them, and a number that comes with one is no fact either.
+     *
+     * @param  list<Line>  $lines
+     * @return array<string, true> by the line's ref
+     */
+    public static function among(array $lines): array
+    {
+        $ordered = [];
+        foreach ($lines as $at => $line) {
+            if (! self::isOne($line)) {
+                continue;
+            }
+            $with = $line->written ? array_filter($lines, static fn (Line $other): bool => $other->page === $line->page) : array_slice($lines, $at, 1 + self::AFTER);
+            foreach ($with as $other) {
+                $ordered[$other->ref] = true;
+            }
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * The line at [$at] is one of those.
+     *
+     * @param  list<Line>  $lines  the whole source, in order
+     */
+    public static function holds(array $lines, int $at): bool
+    {
+        $line = $lines[$at];
+        $near = $line->written
+            ? array_values(array_filter($lines, static fn (Line $other): bool => $other->page === $line->page))
+            : array_slice($lines, max(0, $at - self::AFTER), min($at, self::AFTER) + 1);
+
+        return isset(self::among($near)[$line->ref]);
+    }
+
     /** Whatever language the line was taken for: one Urdu letter in an Arabic line is no way round it. */
     public static function isOne(Line $line): bool
     {

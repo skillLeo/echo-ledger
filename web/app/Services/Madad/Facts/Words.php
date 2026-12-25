@@ -20,11 +20,17 @@ final class Words
     /** From so many letters on ت may stand for ث. */
     private const SPOKEN = 4;
 
+    /** The words of a long call stay: the same few thousand come again and again. */
+    private const WORDS_KEPT = 5000;
+
     /** @var array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>, weekdays: array{before: list<string>, names: array<string, string>}}|null */
     private static ?array $table = null;
 
     /** @var array<string, array{0: array<string, list<list<string>>>, 1: array<string, list<list<string>>>}> phrases as folded words by their first word: all of a list for one language, and the Arabic ones */
     private static array $phrases = [];
+
+    /** @var array<string, list<string>> */
+    private static array $forms = [];
 
     public static function has(string $list, string $text, string $lang): bool
     {
@@ -120,9 +126,14 @@ final class Words
         if (! in_array($lang, ['ar', 'ur'], true)) {
             return [$word];
         }
-        $rest = array_column(Text::arabicPrefixes($word), 1);
+        $key = $lang.' '.$word;
+        if (! isset(self::$forms[$key])) {
+            $rest = array_column(Text::arabicPrefixes($word), 1);
+            self::$forms = count(self::$forms) < self::WORDS_KEPT ? self::$forms : [];
+            self::$forms[$key] = array_values(array_unique([$word, ...($lang === 'ar' ? $rest : array_filter($rest, static fn (string $stem): bool => mb_strlen($stem, 'UTF-8') >= self::STEM))]));
+        }
 
-        return array_values(array_unique([$word, ...($lang === 'ar' ? $rest : array_filter($rest, static fn (string $stem): bool => mb_strlen($stem, 'UTF-8') >= self::STEM))]));
+        return self::$forms[$key];
     }
 
     /** @return array{0: array<string, list<list<string>>>, 1: array<string, list<list<string>>>} */
