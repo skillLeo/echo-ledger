@@ -2,7 +2,8 @@
 # pdftohtml, deploy/poppler/), built from the released source with no line changed, as programs that need no library of
 # the server. Runs when what they are built from changes, or by hand: one job, about ten minutes. It then prints invented
 # pages with LibreOffice, takes their text with the new programs under the limits the server sets, and keeps both for 14
-# days as the run's artifact. Nothing is deployed from here: the programs reach a server only with a deploy. No secrets.
+# days as the run's artifact; the server's page reader is tested with them too. Nothing is deployed from here: the
+# programs reach a server only with a deploy. No secrets.
 name: PDF programs
 
 on:
@@ -10,6 +11,8 @@ on:
     paths:
       - 'deploy/poppler/**'
       - '.github/workflows/poppler-static.yml'
+      - 'web/app/Services/Documents/P*.php'
+      - 'web/tests/Feature/Madad/PageTextTest.php'
   workflow_dispatch:
 
 permissions:
@@ -60,6 +63,23 @@ jobs:
             timeout 10 "$bin/pdftohtml" -xml -hidden -i -stdout "$pdf" | grep -c '<text ' || true
           done
           rm -f out/try.png
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, exif, fileinfo, gd, intl, mbstring, pdo_sqlite, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+
+      # The server's own code with the programs just built, then with Ubuntu's older ones, as the web tests use them.
+      - name: The page reader's tests, with these programs and with Ubuntu's
+        working-directory: web
+        run: |
+          composer install --no-interaction --no-progress --prefer-dist
+          cp .env.example .env && php artisan key:generate
+          MADAD_POPPLER_DIR=$(dirname "$(ls -d "$PWD"/../out/poppler-*/bin)") php vendor/bin/pest tests/Feature/Madad/PageTextTest.php
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          php vendor/bin/pest tests/Feature/Madad/PageTextTest.php
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

@@ -103,9 +103,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # ffmpeg for the audio tests, qpdf for the PDF exports' (docs/DEPLOY_VPS.md "Software"); Node for the player's.
+      # ffmpeg for the audio tests, qpdf for the PDF exports', poppler for a PDF's text (docs/DEPLOY_VPS.md "Software"); Node
+      # for the player's.
       - name: Tools the tests use
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg qpdf
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg qpdf poppler-utils
 
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
