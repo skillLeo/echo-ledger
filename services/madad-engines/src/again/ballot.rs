@@ -84,6 +84,11 @@ impl<'a> Ballot<'a> {
         }
     }
 
+    /// Whether this voter has said something about the place.
+    pub(super) fn has(&self, voter: &str) -> bool {
+        self.votes.iter().any(|(name, _)| name == voter)
+    }
+
     fn same(&self, one: &Vote, two: &Vote) -> bool {
         match (one, two) {
             (None, None) => true,
