@@ -39,12 +39,13 @@ final class PageText
     /**
      * Digits a person may read as one number and a program as several: in threes with a gap ("15 000", "15'000"; "3 100 g"
      * looks the same), or with a sign that nobody sees between them or beside their comma. The parts of a date with such a
-     * sign beside the stroke, as Arabic programs write it, stay parts. No gap after four digits (a year) or a time.
+     * sign beside the stroke, as Arabic programs write it, stay parts. After four digits (a year) or a
+     * time a gap is one only before a 0, which begins no number of its own: "10:30 100 people", but the scale "1:15 000".
      */
     private const DOUBTFUL = '/(?<!\p{Nd})(?<!\p{Nd}[.,:\/٬٫،])\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+(?:(?:'
         .self::UNSEEN.'++[.,٬٫،]?+'.self::UNSEEN.'*+'
         .'|[.,٬٫،]'.self::UNSEEN.'++'
-        .'|(?<!\p{Nd}{4}|:\p{Nd}|:\p{Nd}{2}|:\p{Nd}{3})'.self::UNSEEN.'*+'.self::GAP.self::UNSEEN.'*+(?=\p{Nd}{3}(?!\p{Nd}))'
+        .'|(?:(?<!\p{Nd}{4}|\p{Nd}:\p{Nd}|\p{Nd}:\p{Nd}{2}|\p{Nd}:\p{Nd}{3})|(?='.self::UNSEEN.'*+'.self::GAP.self::UNSEEN.'*+[0٠۰]))'.self::UNSEEN.'*+'.self::GAP.self::UNSEEN.'*+(?=\p{Nd}{3}(?!\p{Nd}))'
         .')\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+)++/u';
 
     /** Seconds for all runs on one file together: with what is left to do here, a file is answered in 10. */

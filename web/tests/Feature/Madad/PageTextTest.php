@@ -223,6 +223,8 @@ describe('every number is read twice', function () {
         'with a direction sign beside the space' => ["15\u{200E} 000", []],
         'three packs of 100 g look the same' => ['3 100 g', []],
         'a year, a time, a row of a list and a phone are none' => ['2026 100, at 10:30 100 people, 1. 500, 123 4567', [2026, 100, 10, 30, 100, 1, 500, 123, 4567]],
+        'behind the colon of a word' => ["Price:15 000 SAR, Total:15'000, السعر:15 000, :1 500", []],
+        'behind a time or a scale, when it begins with a 0' => ['1:15 000 and 10:30:15 000 and 2026 000', []],
         'behind a stroke' => ['15 000/20 000 SAR, 15/20 000 SAR', []],
         'the sign of Swiss papers' => ["15'000 and 15\u{2019}000 and 1\u{2019}234\u{2019}567.50 CHF, 5'11 tall", [5, 11]],
         'with a sign nobody sees beside the comma' => ["1,\u{200B}500 and 1\u{200B},500 and 1,\u{200B}500 000 and 7", [7]],
