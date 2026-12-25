@@ -11,6 +11,7 @@ use App\Services\Documents\PageText;
 use App\Services\Documents\PdfPage;
 use App\Services\Documents\PdfText;
 use App\Services\Documents\PopplerTool;
+use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
@@ -175,7 +176,7 @@ class PageNumbers
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 
     /** @return array<string, mixed> */
