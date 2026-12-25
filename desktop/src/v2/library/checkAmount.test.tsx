@@ -153,6 +153,19 @@ describe("Check amount on the recording page", () => {
     expect(await lines({ ...older, kept: { english: [3] }, check: {} })).toBe(before);
   });
 
+  it("the server decides, the app never compares numbers: a mark stands though both numbers look the same, and none where they differ without one", async () => {
+    await open({
+      ...VIEWS,
+      english: ["Hello", "The budget is 15,000 riyals", "The delivery date is 15 February", "The meeting is at 3:30 pm"],
+      check: { english: { "1": [{ kind: "amount", heard: "15,000 riyals", shown: "15,000 riyals", at: [14, 27] }] } },
+    });
+    expect(marks()).toEqual(["· Check amount: 15,000 riyals"]);
+    expect(doubts()).toEqual(["15,000 riyals"]);
+    expect(lineOf(1)).toHaveTextContent("Check amount");
+    // Said "January", shown "February": the server says nothing about this line, so the app does not either.
+    expect(lineOf(2)).toHaveTextContent(/^The delivery date is 15 February$/);
+  });
+
   it("in Urdu: the label is Urdu, the original's words stay as said", async () => {
     await act(() => setLanguage("ur"));
     await open();
