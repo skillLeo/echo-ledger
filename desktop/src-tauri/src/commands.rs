@@ -1913,6 +1913,7 @@ pub async fn transcript_detail(state: State<'_, AppState>, id: String) -> AppRes
 pub async fn delete_session(app: AppHandle, id: String) -> AppResult<()> {
     app.state::<AppState>().api()?.delete_session(&id).await?;
     forget_playable(&app, Some(std::slice::from_ref(&id)));
+    forget_call_lines(&app, std::slice::from_ref(&id));
     let _ = refresh_library_inner(&app).await;
     Ok(())
 }
@@ -2361,6 +2362,13 @@ fn forget_playable(app: &AppHandle, ids: Option<&[String]>) {
     }
 }
 
+/// The lines of these calls that still wait to be sent go (`madad::last_records`): the recordings were deleted here, and
+/// what was said in them does not stay behind or go out once more.
+fn forget_call_lines(app: &AppHandle, ids: &[String]) {
+    let lines = crate::madad::last_records::here(&app.state::<AppState>().data_dir);
+    ids.iter().for_each(|id| lines.forget(id));
+}
+
 /// Send to WhatsApp → Text and voice (v1.6, P5.5): the recording's audio saved in Downloads under a free name, without
 /// a dialog, so the person can attach it in WhatsApp; returns its path.
 #[tauri::command]
@@ -2741,6 +2749,7 @@ pub async fn bin_erase(app: AppHandle, id: String) -> AppResult<()> {
     ensure_unlocked(&state)?;
     state.api()?.erase_from_bin(&id).await?;
     forget_playable(&app, Some(std::slice::from_ref(&id)));
+    forget_call_lines(&app, std::slice::from_ref(&id));
     Ok(())
 }
 
@@ -2944,6 +2953,7 @@ pub async fn sessions_bulk(app: AppHandle, ids: Vec<String>, action: String, cli
     let answer = app.state::<AppState>().api()?.bulk_sessions(&ids, &action, client_id.as_deref(), label.as_deref()).await?;
     if action == "delete" {
         forget_playable(&app, Some(&ids));
+        forget_call_lines(&app, &ids);
     }
     let _ = refresh_library_inner(&app).await;
     Ok(answer.get("changed").and_then(serde_json::Value::as_u64).unwrap_or(0))
