@@ -474,7 +474,7 @@ final class Reader
     }
 
     /** Nothing more of this part of the line stands at word [$i]. */
-    private function endsPart(int $i): bool
+    public function endsPart(int $i): bool
     {
         return $i >= $this->n || $this->beginsPart($i);
     }
@@ -1513,6 +1513,15 @@ final class Reader
     /** @return Got */
     private function noWord(int $i): ?array
     {
+        $found = $this->takesOut($i);
+        if ($found !== null) {
+            return $found;
+        }
+        // "no one"; ولا ريال زيادة, "not one riyal more", and درهم ولا ريال is "a dirham or a riyal"
+        $nobody = $this->at('nobody', $i)[1] ?? ($this->beginsPart($i) && $this->at('nobody_first', $i) !== null ? 1 : null);
+        if ($nobody !== null) {
+            return [new Fact('not', 'not'), $i + $nobody];
+        }
         $skip = $this->at('not_skip', $i);
         if ($skip !== null) {
             return [null, $i + $skip[1]];
@@ -1529,6 +1538,32 @@ final class Reader
         }
 
         return null;
+    }
+
+    /**
+     * "Everything except the delivery", كل شي إلا التوصيل. Behind another "not" it is "only" (ما عندي إلا ألف), and as the first
+     * word of a line إلا is "by the way".
+     *
+     * @return Got
+     */
+    private function takesOut(int $i): ?array
+    {
+        $skip = $this->at('except_skip', $i);
+        if ($skip !== null) {
+            return [null, $i + $skip[1]];
+        }
+        $sure = $this->at('except', $i);
+        $n = ($sure ?? $this->at('except_soft', $i))[1] ?? null;
+        if ($n === null) {
+            return null;
+        }
+        $from = $i;
+        while ($from > 0 && preg_match('/[.!?؟۔\n]/u', $this->toks[$from]->gap) !== 1) {
+            $from--;
+        }
+        $not = $from < $i && array_any(range($from, $i - 1), fn (int $k): bool => $this->b->has('not', $this->word($k)) || $this->hasNotInside($k, $this->word($k)));
+
+        return $not || ($i === 0 && $this->lang === 'ar' && $n === 1) ? [null, $i + $n] : [new Fact('not', 'not', soft: $sure === null, except: true), $i + $n];
     }
 
     /** ماندفع, ماقدرنا, لاتسلم, نہیںہے; not in كل ماندفع, "whatever we pay". */
@@ -2890,6 +2925,7 @@ final class Reader
         $loose = [];
         $maybeNot = null;
         $include = false;
+        $but = false;
         foreach ($this->toks as $i => $t) {
             $k = $this->look($i)[0] ?? null;
             if (preg_match('/[0-9]/', $t->word)) {
@@ -2899,6 +2935,7 @@ final class Reader
             }
             $loose[$i] = $this->number($i)['value'] ?? null;
             $include = $include || $this->b->has('include', $t->word);
+            $but = $but || $this->b->has('except_but', $t->word);
             $hit = $maybeNot === null ? $this->at('maybe_not', $i) : null;
             if ($hit !== null) {
                 $end = $this->toks[$i + $hit[1] - 1]->end;
@@ -2906,6 +2943,6 @@ final class Reader
             }
         }
 
-        return new Line($this->text, $this->toks, $every, $numbers, $loose, $maybeNot, $include);
+        return new Line($this->text, $this->toks, $every, $numbers, $loose, $maybeNot, $include, $but);
     }
 }

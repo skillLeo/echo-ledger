@@ -67,6 +67,8 @@ pub struct Fact {
     pub odd: bool,
     /// "this one fifty riyals" is 50 riyals. This is the value if the "one" is a part of the number: 150.
     pub with_one: Option<f64>,
+    /// A "not" that takes one thing out: "except", إلا, سوائے. "But" is its partner in another language too.
+    pub except: bool,
     /// Identity (Python `id`), not part of equality.
     pub uid: u64,
 }
@@ -99,6 +101,7 @@ impl Fact {
             per: None,
             odd: false,
             with_one: None,
+            except: false,
             uid: next_uid(),
         }
     }
@@ -603,10 +606,21 @@ pub struct Book {
     answer: Phrases,
     /// "we'll see", نشوف, دیکھتے ہیں: an answer only with little else around it.
     answer_alone: Phrases,
+    /// إي, زين, خلاص: a yes only as a part of the line for itself; what may stand beside it there; and the words of a question.
+    answer_short: (Phrases, HashSet<String>, HashSet<String>),
+    /// "except", إلا, سوائے; "apart from", کے علاوہ, that another language may say without one; اس کے علاوہ, that is none.
+    except: [Phrases; 3],
+    /// "every day but Friday", in the other language.
+    except_but: HashSet<String>,
+    /// "no one"; and ولا ريال, only where a part of the line begins.
+    nobody: [Phrases; 2],
     /// "five thousand is fine"
     accepts: HashSet<String>,
     asks: HashSet<String>,
     buts: HashSet<String>,
+    but: Phrases,
+    /// پر is a "but" only right behind the yes or where a part of the line begins.
+    but_next: HashSet<String>,
     /// ten past five, twenty to six; پانچ بج کر دس منٹ, پانچ بجنے میں دس منٹ
     past: HashSet<String>,
     to: HashSet<String>,
@@ -704,6 +718,8 @@ impl Book {
         let d = number_words();
         let (u, w, m) = (&d["units"], &d["when"], &d["meaning"]);
         let list = |v: &J| strings(v);
+        // the words of the language, and the English ones that stand in every line
+        let both = |v: &J| -> Vec<String> { [Some(lang), Some("en").filter(|en| *en != lang)].into_iter().flatten().flat_map(|l| strings(&v[l])).collect() };
         let mut negation = list(&m["negation"][lang]);
         if lang != "en" {
             negation.extend(list(&m["negation"]["en"]));
@@ -790,9 +806,19 @@ impl Book {
             not_skip: Phrases::new(&Ordered::yes(&negation_skip), lang),
             answer: Phrases::new(&Ordered::flip(&m["answer"]), lang),
             answer_alone: Phrases::new(&Ordered::yes(&strings(&m["answer_alone"]["words"])), lang),
+            answer_short: (
+                Phrases::new(&Ordered::yes(&strings(&m["answer_short"]["words"])), lang),
+                folded(&m["answer_short"]["with"]),
+                folded(&J::from(both(&m["answer_short"]["question"]))),
+            ),
+            except: ["words", "soft", "skip"].map(|k| Phrases::new(&Ordered::yes(&both(&m["except"][k])), lang)),
+            except_but: folded(&m["except"]["but"]),
+            nobody: ["words", "first"].map(|k| Phrases::new(&Ordered::yes(&both(&m["nobody"][k])), lang)),
             accepts: folded(&m["answer_with_value"]["words"]),
             asks: folded(&m["answer_asks"]["words"]),
             buts: folded(&m["answer_but"]["words"]),
+            but: Phrases::new(&Ordered::yes(&strings(&m["answer_but"]["words"])), lang),
+            but_next: folded(&m["answer_but"]["next"]),
             past: folded(&w["clock_minutes"]["past"]),
             to: folded(&w["clock_minutes"]["to"]),
             past_ur: Phrases::new(&Ordered::yes(&list(&w["clock_minutes"]["ur_past"])), lang),
@@ -2141,6 +2167,15 @@ impl<'a> Reader<'a> {
     }
 
     fn no_word(&self, i: usize) -> Got {
+        if let Some(found) = self.takes_out(i) {
+            return Some(found);
+        }
+        // "no one"; ولا ريال زيادة, "not one riyal more", and درهم ولا ريال is "a dirham or a riyal"
+        let [nobody, first] = &self.b.nobody;
+        let nobody = nobody.at(&self.toks, i, false).map(|(_, n)| n);
+        if let Some(n) = nobody.or_else(|| first.at(&self.toks, i, false).filter(|_| self.begins_part(i)).map(|_| 1)) {
+            return Some((Some(Fact::new("not", "not", None)), i + n));
+        }
         if let Some((_, n)) = self.b.not_skip.at(&self.toks, i, false) {
             return Some((None, i + n));
         }
@@ -2165,6 +2200,25 @@ impl<'a> Reader<'a> {
             }
         }
         None
+    }
+
+    /// "Everything except the delivery", كل شي إلا التوصيل. Behind another "not" it is "only" (ما عندي إلا ألف), and as the first
+    /// word of a line إلا is "by the way".
+    fn takes_out(&self, i: usize) -> Got {
+        let at = |k: usize| self.b.except[k].at(&self.toks, i, false).map(|(_, n)| n);
+        if let Some(n) = at(2) {
+            return Some((None, i + n));
+        }
+        let (n, soft) = at(0).map(|n| (n, false)).or_else(|| at(1).map(|n| (n, true)))?;
+        let begins = |k: &usize| *k == 0 || self.toks[*k].gap.contains(['.', '!', '?', '؟', '۔', '\n']);
+        let from = (0..=i).rev().find(begins).unwrap_or(0);
+        let not = (from..i).any(|k| self.b.not.contains(self.word(k)) || self.not_inside(k, self.word(k)));
+        if not || (i == 0 && self.lang == "ar" && n == 1) {
+            return Some((None, i + n));
+        }
+        let mut f = Fact::new("not", "not", None);
+        (f.soft, f.except) = (soft, true);
+        Some((Some(f), i + n))
     }
 
     /// ماندفع, ماقدرنا, لاتسلم, نہیںہے; not in كل ماندفع, "whatever we pay".
@@ -3558,6 +3612,8 @@ pub(crate) struct Line {
     pub maybe_not: Vec<Fact>,
     /// "including", شامل.
     pub include: bool,
+    /// A "but" that takes one thing out may stand in it: "every day but Friday".
+    pub but: bool,
     /// The first word that nobody writes like this, by its characters: digits and letters mixed, or a "not" inside it.
     pub broken: Option<(usize, usize)>,
     /// What [`answer_at`] says of it.
@@ -3599,6 +3655,7 @@ pub(crate) fn line(text: &str, lang: &str) -> Line {
         marks: (0..t.len()).map(mark).collect(),
         loose: (0..t.len()).map(|i| r.number(i).map(|n| n.value)).collect(),
         include: t.iter().any(|x| b.include.contains(&x.word)),
+        but: t.iter().any(|x| b.except_but.contains(&x.word)),
         broken: r.broken_words().first().copied().or_else(|| t.iter().find(|x| b.not_rough.contains(&x.word)).map(|x| (x.start, x.end))),
         maybe_not,
         answer,
@@ -3672,10 +3729,25 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
         let and = toks.get(i + n).is_some_and(|t| b.words.and.contains(&t.word) || (r.lang == "ar" && arabic_prefixes(&t.word).iter().any(|(p, _)| *p == "و")));
         b.answer_alone.at(toks, i, false).is_none() || (i - from <= 2 && (to - (i + n) <= 1 || and))
     };
+    // "yes, but", ولكن; never a word inside an hour or a number (خمسة إلا ربع)
+    let is_but = |i: usize| {
+        let (t, whole) = (&toks[i], |f: &Fact| f.kind != "not" && f.start <= toks[i].start as i64 && f.end >= toks[i].end as i64);
+        let and = || r.lang == "ar" && t.word.strip_prefix(['و', 'ف']).is_some_and(|w| b.buts.contains(w));
+        (b.but.at(toks, i, false).is_some() || and()) && !facts.iter().any(whole)
+    };
+    // إي, زين, خلاص: a part of the line for itself, or right in front of a "but"; طيب شو السعر asks
+    let (short, beside, question) = &b.answer_short;
+    let asked = || r.whole().question || toks.iter().any(|t| question.contains(&t.word));
+    let is_short = |i: usize, n: usize| {
+        let from = (0..=i).rev().find(|k| r.begins_part(*k)).unwrap_or(0);
+        let to = (i + n..toks.len()).find(|k| r.begins_part(*k) || is_but(*k) || b.but_next.contains(&toks[*k].word)).unwrap_or(toks.len());
+        (from..to).all(|k| (i..i + n).contains(&k) || beside.contains(&toks[k].word) || b.answer.at(toks, k, false).is_some()) && !asked()
+    };
     while i < toks.len() {
-        match b.answer.at(toks, i, false).filter(|(_, n)| answers(i, *n)) {
+        let hit = b.answer.at(toks, i, false).filter(|(_, n)| answers(i, *n)).map(|(hit, n)| (hit.name(), n));
+        match hit.or_else(|| short.at(toks, i, false).filter(|(_, n)| is_short(i, *n)).map(|(_, n)| ("yes".to_string(), n))) {
             Some((hit, n)) => {
-                found.push((hit.name(), toks[i].start, toks[i + n - 1].end));
+                found.push((hit, toks[i].start, toks[i + n - 1].end));
                 explained[i..i + n].fill(true);
                 i += n;
             }
@@ -3692,13 +3764,18 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
     let not = facts.iter().any(|f| f.kind == "not" && toks.iter().zip(&explained).any(|(t, known)| t.start as i64 == f.start && !known));
     let fine = (0..toks.len()).find(|n| accepts(*n)).filter(|_| value || (0..toks.len()).all(accepts)).map(|n| (toks[n].start, toks[n].end));
     let said = |x: &str| found.iter().find(|f| f.0 == x).map(|f| (f.1, f.2));
+    // پر is "on" too: only right behind the yes or where a part of the line begins
+    let but = (0..toks.len()).any(|k| is_but(k) || b.but_next.contains(&toks[k].word) && (r.begins_part(k) || k > 0 && explained[k - 1]));
+    // جی ہاں پر آج نہیں: the no belongs to the "but" behind the yes
+    if but && let Some(yes) = found.first().filter(|f| f.0 == "yes") {
+        return Some(("not yet", yes.1, yes.2));
+    }
     for word in ["not yet", "no"] {
         if let Some((start, end)) = said(word) {
             return Some((word, start, end));
         }
     }
     let (start, end) = said("yes").or(fine)?;
-    let but = toks.iter().any(|t| b.buts.contains(&t.word));
     let answer = match (not, said("yes").is_some()) {
         _ if but => "not yet",
         (false, _) => "yes",

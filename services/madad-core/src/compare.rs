@@ -1194,6 +1194,7 @@ struct Nots {
     /// May be a "not" in the other language, or nothing.
     maybe: Option<Fact>,
     include: bool,
+    but: bool,
 }
 
 impl Nots {
@@ -1210,6 +1211,7 @@ impl Nots {
             only_reply: l.toks.len() <= 2 && sure.is_none(),
             maybe: find(&|f| soft(f)).or_else(|| l.maybe_not.first().cloned()),
             include: l.include,
+            but: l.but,
             sure,
             reply,
         }
@@ -1218,7 +1220,9 @@ impl Nots {
     /// The "not" of this line that the other one has lost.
     fn lost_in(&self, o: &Nots) -> Option<Fact> {
         let answered = o.reply.is_some() && o.only_reply;
-        if self.sure.is_some() && o.sure.is_none() && o.maybe.is_none() && !answered {
+        // "every day but Friday" for كل يوم إلا الجمعة
+        let but = o.but && self.sure.as_ref().is_some_and(|f| f.except);
+        if self.sure.is_some() && o.sure.is_none() && o.maybe.is_none() && !answered && !but {
             return self.sure.clone();
         }
         if o.sure.is_some() || o.reply.is_some() || o.maybe.is_some() {

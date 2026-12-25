@@ -3169,8 +3169,14 @@
    "id": "R261",
    "lang": "en",
    "text": "no one told me",
-   "facts": [],
-   "note": "not a refusal"
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a 'not' of the sentence, no answer"
   },
   {
    "id": "R262",
@@ -16606,6 +16612,243 @@
     ]
    ],
    "note": "perhaps one price, perhaps two: both are odd"
+  },
+  {
+   "id": "R1279",
+   "lang": "ar",
+   "text": "محد يدفع خمسة آلاف",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "note": "nobody pays"
+  },
+  {
+   "id": "R1280",
+   "lang": "ar",
+   "text": "ولا ريال زيادة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "not one riyal more"
+  },
+  {
+   "id": "R1281",
+   "lang": "ar",
+   "text": "ما ندفع ولا ريال زيادة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "one 'not' in two words"
+  },
+  {
+   "id": "R1282",
+   "lang": "ar",
+   "text": "درهم ولا ريال",
+   "facts": [],
+   "note": "or"
+  },
+  {
+   "id": "R1283",
+   "lang": "ar",
+   "text": "تبي هذا ولا هذا",
+   "facts": []
+  },
+  {
+   "id": "R1284",
+   "lang": "en",
+   "text": "no one pays five thousand",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     5000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1285",
+   "lang": "en",
+   "text": "house no. 1",
+   "facts": []
+  },
+  {
+   "id": "R1286",
+   "lang": "ar",
+   "text": "كل شي إلا التوصيل",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "all but one thing"
+  },
+  {
+   "id": "R1287",
+   "lang": "ar",
+   "text": "كل شي ما عدا التوصيل",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1288",
+   "lang": "ar",
+   "text": "كل يوم، إلا الجمعة",
+   "facts": [
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "weekday",
+     "friday",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1289",
+   "lang": "ar",
+   "text": "إلا وين أنت",
+   "facts": [],
+   "note": "by the way"
+  },
+  {
+   "id": "R1290",
+   "lang": "ar",
+   "text": "ما عندي إلا خمسة آلاف",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "note": "only: one 'not', not two"
+  },
+  {
+   "id": "R1291",
+   "lang": "ar",
+   "text": "ألف إلا خمسين",
+   "facts": [
+    [
+     "number",
+     950,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1292",
+   "lang": "ar",
+   "text": "الفاتورة اليوم وإلا بكرة",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ],
+   "note": "or"
+  },
+  {
+   "id": "R1293",
+   "lang": "en",
+   "text": "all except the delivery",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1294",
+   "lang": "en",
+   "text": "we come unless it rains",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1295",
+   "lang": "ur",
+   "text": "سب کچھ سوائے ڈیلیوری کے",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1296",
+   "lang": "ur",
+   "text": "ڈیلیوری کے علاوہ سب",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1297",
+   "lang": "ur",
+   "text": "اس کے علاوہ قیمت بھی",
+   "facts": [],
+   "note": "besides"
   }
  ],
  "compare": [
@@ -20265,6 +20508,200 @@
      "قبل"
     ]
    ]
+  },
+  {
+   "id": "C331",
+   "lang": "ar",
+   "first": "محد يدفع خمسة آلاف",
+   "second": "حد يدفع خمسة آلاف",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C332",
+   "lang": "en",
+   "first": "no one pays five thousand",
+   "second": "one pays five thousand",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C333",
+   "lang": "ar",
+   "first": "كل شي إلا التوصيل",
+   "second": "كل شي التوصيل",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C334",
+   "lang": "ar",
+   "first": "كل شي إلا التوصيل",
+   "second": "كل شي ما عدا التوصيل",
+   "doubts": []
+  },
+  {
+   "id": "C335",
+   "lang": "en",
+   "first": "all except the delivery",
+   "second": "all the delivery",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C336",
+   "lang": "ur",
+   "first": "ڈیلیوری کے علاوہ سب",
+   "second": "ڈیلیوری سب",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C337",
+   "lang": "ar",
+   "first": "محد يدفع",
+   "second": "Nobody pays",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C338",
+   "lang": "ar",
+   "first": "محد يدفع",
+   "second": "People pay",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C339",
+   "lang": "en",
+   "first": "no one pays",
+   "second": "محد يدفع",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C340",
+   "lang": "en",
+   "first": "everything except the delivery",
+   "second": "كل شي إلا التوصيل",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C341",
+   "lang": "en",
+   "first": "everything except the delivery",
+   "second": "كل شي مع التوصيل",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C342",
+   "lang": "ar",
+   "first": "كل يوم إلا الجمعة",
+   "second": "every day but Friday",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C343",
+   "lang": "en",
+   "first": "we come unless it rains",
+   "second": "نجي إلا إذا مطرت",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C344",
+   "lang": "en",
+   "first": "we come unless it rains",
+   "second": "نجي إذا ما مطرت",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C345",
+   "lang": "en",
+   "first": "we come unless it rains",
+   "second": "نجي إذا مطرت",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C346",
+   "lang": "en",
+   "first": "we come unless it rains",
+   "second": "بارش نہ ہوئی تو آئیں گے",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C347",
+   "lang": "ur",
+   "first": "ڈیلیوری کے علاوہ سب",
+   "second": "everything, delivery too",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C348",
+   "lang": "ur",
+   "first": "سوائے جمعہ کے ہر دن",
+   "second": "every day except Friday",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C349",
+   "lang": "ar",
+   "first": "ما عندي إلا خمسة آلاف",
+   "second": "I only have five thousand",
+   "second_lang": "en",
+   "doubts": []
   }
  ],
  "alike": [
@@ -20878,6 +21315,244 @@
    "lang": "ur",
    "text": "ٹھیک ہے، دیکھتے ہیں",
    "answer": "not yet"
+  },
+  {
+   "id": "A64",
+   "lang": "ar",
+   "text": "نعم ولكن بعد العيد",
+   "answer": "not yet"
+  },
+  {
+   "id": "A65",
+   "lang": "ar",
+   "text": "موافق، ولكن السعر غالي",
+   "answer": "not yet"
+  },
+  {
+   "id": "A66",
+   "lang": "ar",
+   "text": "تمام، إلا التوصيل",
+   "answer": "not yet",
+   "note": "all of it but one thing"
+  },
+  {
+   "id": "A67",
+   "lang": "ar",
+   "text": "أوكي بشرط التوصيل عليكم",
+   "answer": "not yet"
+  },
+  {
+   "id": "A68",
+   "lang": "ar",
+   "text": "نعم ما عدا التوصيل",
+   "answer": "not yet"
+  },
+  {
+   "id": "A69",
+   "lang": "ar",
+   "text": "نعم باستثناء التوصيل",
+   "answer": "not yet"
+  },
+  {
+   "id": "A70",
+   "lang": "ar",
+   "text": "نعم، الساعة خمسة إلا ربع",
+   "answer": "yes",
+   "note": "إلا is a part of the hour"
+  },
+  {
+   "id": "A71",
+   "lang": "ar",
+   "text": "إي",
+   "answer": "yes",
+   "note": "the yes of the Gulf"
+  },
+  {
+   "id": "A72",
+   "lang": "ar",
+   "text": "هيه",
+   "answer": "yes"
+  },
+  {
+   "id": "A73",
+   "lang": "ar",
+   "text": "إي والله",
+   "answer": "yes"
+  },
+  {
+   "id": "A74",
+   "lang": "ar",
+   "text": "خلاص",
+   "answer": "yes"
+  },
+  {
+   "id": "A75",
+   "lang": "ar",
+   "text": "تم",
+   "answer": "yes"
+  },
+  {
+   "id": "A76",
+   "lang": "ar",
+   "text": "زين بس السعر غالي",
+   "answer": "not yet"
+  },
+  {
+   "id": "A77",
+   "lang": "ar",
+   "text": "خلاص، بس لازم أسأل المدير",
+   "answer": "not yet"
+  },
+  {
+   "id": "A78",
+   "lang": "ar",
+   "text": "طيب، لكن مو اليوم",
+   "answer": "not yet"
+  },
+  {
+   "id": "A79",
+   "lang": "ar",
+   "text": "هيه إلا التوصيل",
+   "answer": "not yet"
+  },
+  {
+   "id": "A80",
+   "lang": "ar",
+   "text": "أي وقت يناسبك",
+   "answer": null,
+   "note": "any time, no yes"
+  },
+  {
+   "id": "A81",
+   "lang": "ar",
+   "text": "طيب شو السعر",
+   "answer": null,
+   "note": "only the beginning of what follows"
+  },
+  {
+   "id": "A82",
+   "lang": "ar",
+   "text": "تم الدفع أمس",
+   "answer": null
+  },
+  {
+   "id": "A83",
+   "lang": "ar",
+   "text": "طيب، كم السعر",
+   "answer": null,
+   "note": "a question behind it"
+  },
+  {
+   "id": "A84",
+   "lang": "ur",
+   "text": "بالکل، مگر پیسے کم کریں",
+   "answer": "not yet",
+   "note": "کم is less, not how much"
+  },
+  {
+   "id": "A85",
+   "lang": "ur",
+   "text": "ضرور، بس تھوڑا کم کر دیں",
+   "answer": "not yet"
+  },
+  {
+   "id": "A86",
+   "lang": "ar",
+   "text": "الجو زين اليوم",
+   "answer": null
+  },
+  {
+   "id": "A87",
+   "lang": "en",
+   "text": "yes, except the delivery",
+   "answer": "not yet"
+  },
+  {
+   "id": "A88",
+   "lang": "en",
+   "text": "agreed, only if you take the old one",
+   "answer": "not yet"
+  },
+  {
+   "id": "A89",
+   "lang": "en",
+   "text": "okay, as long as it is new",
+   "answer": "not yet"
+  },
+  {
+   "id": "A90",
+   "lang": "en",
+   "text": "sure, provided you pay first",
+   "answer": "not yet"
+  },
+  {
+   "id": "A91",
+   "lang": "ur",
+   "text": "جی ہاں پر آج نہیں",
+   "answer": "not yet",
+   "note": "the no belongs to the but"
+  },
+  {
+   "id": "A92",
+   "lang": "ur",
+   "text": "ہاں لیکن آج نہیں",
+   "answer": "not yet"
+  },
+  {
+   "id": "A93",
+   "lang": "ur",
+   "text": "نہیں، لیکن کل ہاں",
+   "answer": "no",
+   "note": "the no came first"
+  },
+  {
+   "id": "A94",
+   "lang": "ur",
+   "text": "جی ہاں، میز پر رکھ دیں",
+   "answer": "yes",
+   "note": "پر is 'on' here"
+  },
+  {
+   "id": "A95",
+   "lang": "ur-Latn",
+   "text": "ji haan, table par rakh dein",
+   "answer": "yes"
+  },
+  {
+   "id": "A96",
+   "lang": "ur-Latn",
+   "text": "haan par aaj nahi",
+   "answer": "not yet"
+  },
+  {
+   "id": "A97",
+   "lang": "ur",
+   "text": "جی ہاں، ڈیلیوری کے علاوہ",
+   "answer": "not yet"
+  },
+  {
+   "id": "A98",
+   "lang": "ur",
+   "text": "بالکل",
+   "answer": "yes"
+  },
+  {
+   "id": "A99",
+   "lang": "ur",
+   "text": "ضرور",
+   "answer": "yes"
+  },
+  {
+   "id": "A100",
+   "lang": "ur",
+   "text": "بالکل نہیں",
+   "answer": "no"
+  },
+  {
+   "id": "A101",
+   "lang": "ur",
+   "text": "بالکل نیا ہے",
+   "answer": null
   }
  ],
  "which_day": [

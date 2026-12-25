@@ -165,7 +165,7 @@ final class Book
         $to = static fn (array $list, string $value): array => array_fill_keys(array_map('strval', $list), $value);
         $make = static fn (array $table): Phrases => new Phrases($table, $lang, $notIn);
         // The list of this language and the English one: an Urdu speaker says "not" and "until" too.
-        $both = static fn (array $lists): array => $lang === 'en' ? $lists['en'] : array_merge($lists[$lang], $lists['en']);
+        $both = static fn (array $lists): array => array_merge($lang === 'en' ? [] : $lists[$lang] ?? [], $lists['en'] ?? []);
         // A "not" written into the next word or the one before (ماندفع, نہیںہے), and "not" only right before a word (نا کریں).
         $joined = $rough = $apart = [];
         foreach ($m['joined_not'][$lang] ?? [] as $group) {
@@ -222,6 +222,13 @@ final class Book
             'no_limit' => $make($true($m['limits']['neither'])),
             'answer' => $make(self::flip($m['answer'])),
             'answer_alone' => $make($true($m['answer_alone']['words'])), // "we'll see": an answer only with little else around it
+            'answer_short' => $make($true($m['answer_short']['words'])), // إي, زين, خلاص: a yes only as a part of the line for itself
+            'but' => $make($true($m['answer_but']['words'])),
+            'except' => $make($true($both($m['except']['words']))),
+            'except_soft' => $make($true($both($m['except']['soft']))), // "apart from", کے علاوہ: may be said without one
+            'except_skip' => $make($true($both($m['except']['skip']))), // اس کے علاوہ is "besides"
+            'nobody' => $make($true($both($m['nobody']['words']))),
+            'nobody_first' => $make($true($both($m['nobody']['first']))), // ولا ريال, only where a part of the line begins
         ];
         $this->smallMoney = array_values(array_map(
             static fn (array $money): array => [$make($true($money['words'])), $money['in']],
@@ -317,6 +324,10 @@ final class Book
             'accepts' => $folded($m['answer_with_value']['words']),
             'asks' => $folded($m['answer_asks']['words']),
             'buts' => $folded($m['answer_but']['words']),
+            'but_next' => $folded($m['answer_but']['next']), // پر is a "but" only right behind the yes or where a part of the line begins
+            'answer_short_with' => $folded($m['answer_short']['with']),
+            'except_but' => $folded($m['except']['but']), // "every day but Friday", in the other language
+            'answer_short_question' => $folded($both($m['answer_short']['question'])),
             'point_not_after' => $folded($m['point_not_after']['words']),
             'limit_clause' => $folded($limits['clause'][$lang]), // "but", an Urdu ہے: a "not" does not reach over them to a limit
             // what may stand in one word with digits, before them (و50, رقم5) and behind them (3rd, 5kg, 5م)

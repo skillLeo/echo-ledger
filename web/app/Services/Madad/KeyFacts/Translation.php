@@ -209,7 +209,7 @@ final class Translation
      * The "nots" of a line: the one of the sentence, a "no" that answers, one that may be nothing in the other language, and
      * whether the line is only this answer (it may become "I don't think so").
      *
-     * @return array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool}
+     * @return array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool, but: bool}
      */
     private static function notsOf(Line $line, Limits $own, Limits $other): array
     {
@@ -222,18 +222,20 @@ final class Translation
             'maybe' => array_find($nots, static fn (Fact $f): bool => $own->mayBeNothing($f, $other)) ?? $line->maybeNot,
             'onlyReply' => count($line->toks) <= 2 && $sure === null,
             'include' => $line->include,
+            'but' => $line->but,
         ];
     }
 
     /**
      * The "not" of one line that the other one has lost.
      *
-     * @param  array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool}  $own
-     * @param  array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool}  $other
+     * @param  array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool, but: bool}  $own
+     * @param  array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool, but: bool}  $other
      */
     private static function lostNot(array $own, array $other): ?Fact
     {
-        if ($own['sure'] !== null && $other['sure'] === null && $other['maybe'] === null && ! ($other['reply'] !== null && $other['onlyReply'])) {
+        $but = $other['but'] && ($own['sure']->except ?? false); // "every day but Friday" for كل يوم إلا الجمعة
+        if ($own['sure'] !== null && $other['sure'] === null && $other['maybe'] === null && ! ($other['reply'] !== null && $other['onlyReply']) && ! $but) {
             return $own['sure'];
         }
         if ($other['sure'] !== null || $other['reply'] !== null || $other['maybe'] !== null) {

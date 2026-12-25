@@ -32,6 +32,9 @@ In `number_words.json`:
 | `numbers.<language>.scale_plural` | آلاف, ہزاروں, "thousands": with no number in front nobody said how many |
 | `units.whole_price` | words behind "a thousand riyals and five hundred riyals" that tell that it is one price |
 | `meaning.limits` | "at most", "not more than", "at least", "not less than": which side the limit is on, and which words turn round with a "not" |
+| `meaning.answer_but` | "yes, but", "yes, if": never a plain yes; `next` (پر) only right behind the yes or where a part of the line begins |
+| `meaning.answer_short` | زين, خلاص, بالکل: a yes only as a part of the line for itself or right in front of a "but"; `question` words end it |
+| `meaning.except`, `meaning.nobody` | "except", "unless", إلا, سوائے, "no one", ولا ريال: these count as a "not" |
 | `meaning.turned` | "before" and "after", "no later than": the same without a number |
 
 In `names.json`: `common_names` are first names and places of the Gulf and Pakistan, only to see a مو that was written into the
