@@ -108,13 +108,14 @@ while another value that was said later waits for the person, and while a later 
 What the person answers about a fact goes through the same class. "Right" (`confirm`) makes a yes that waited a deal. "Fix" (`fix`)
 saves what they typed as a fact of their own, of the same moment, in place of the old one, which stays readable. "Not important"
 (`notImportant`) takes a fact out of every list and count, and nothing older comes back. Asked which of two values is right they pick
-one (`choose`), and it stands whichever was said last; it goes with the call or paper its words are from. All of this holds when a
-call is read again, though its old facts go with its old words: `client_topics.answered_at` keeps when the person answered. The same
-value heard once more keeps their answer and is not asked again, another value waits for them, and only a call that is read for the
-first time after their answer brings a newer deal by itself. Everything saved here locks the project's row before it reads, so of two
-presses at the same moment the second sees the first; what decides is read with a lock, because a transaction that began earlier still
-shows a plain read the old rows. The order is the one of all locks: the workspace, the person, the transcript and the recording or
-file of a new fact, then the project.
+one (`choose`), and it stands whichever was said last. What they typed or picked belongs to the call or paper it is about and goes
+with it, so a call that was in the wrong project leaves nothing behind. All of this holds when a call is read again, though its old
+facts go with its old words: `client_topics.answered_at` keeps when the person answered. The same value heard once more keeps their
+answer and is not asked again (the same words on another line of the call are another statement), another value waits for them, and
+only a call that is read for the first time after their answer brings a newer deal by itself. Everything saved here locks the
+project's row before it reads, so of two presses at the same moment the second sees the first; what decides is read with a lock,
+because a transaction that began earlier still shows a plain read the old rows. The order is the one of all locks: the workspace, the
+person, the transcript and the recording or file of a new fact, then the project.
 
 **Money and housekeeping**
 

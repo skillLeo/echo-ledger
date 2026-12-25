@@ -59,7 +59,7 @@ use LogicException;
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
  * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
- * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: Carbon}
+ * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: CarbonInterface}
  * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null}
  * @phpstan-type Taken array{id: string, text_hash: string, try: int, my_speaker: ?string, links: array<string, string>}
  * @phpstan-type Unread array{from: Carbon, to: Carbon}
@@ -336,7 +336,8 @@ final class ProjectFacts
     /**
      * The person taps "Fix" and types what is right. That is a new fact by their own hand, about the same thing and of the
      * same moment, and it stands at once: a deal in place of a deal or of a yes that waited, and still an offer in place of
-     * an offer. The old one stays readable with the value it had.
+     * an offer. The old one stays readable with the value it had. It goes with the call or the paper the old one is from:
+     * a call that was in the wrong file leaves nothing behind.
      *
      * @param  string  $text  what the person typed
      * @param  array<string, mixed>|null  $value  what the number reader found in it
@@ -363,7 +364,7 @@ final class ProjectFacts
             $this->settle($new);
 
             return $new->id;
-        });
+        }, $this->sourceOf($factId));
     }
 
     /**
@@ -396,10 +397,7 @@ final class ProjectFacts
      */
     public function choose(string $topicId, string $factId): ?string
     {
-        // A fact is of the same recording or paper for ever, so what is locked above the project can be read before.
-        $from = $this->rows(ClientFact::class)->whereKey($factId)->first(['capture_session_id', 'client_file_id'])?->only(['capture_session_id', 'client_file_id']) ?? [];
-
-        return $this->saving(function () use ($topicId, $factId, $from): ?string {
+        return $this->saving(function () use ($topicId, $factId): ?string {
             if ($this->one(ClientFact::class, $factId, lock: true)->topic_id !== $this->one(ClientTopic::class, $topicId, lock: true)->id) {
                 throw new LogicException('This fact is about another topic.');
             }
@@ -418,7 +416,7 @@ final class ProjectFacts
                 $picked->update([...$right, ...($picked->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
                 $stands = $picked;
             } else {
-                $stands = $this->ownEntry($picked, 'agreed', [...$picked->only(['quote', 'value', 'language', 'reader']), ...$from]);
+                $stands = $this->ownEntry($picked, 'agreed', $picked->only(['quote', 'value', 'language', 'reader']));
                 $picked->update([...$right, 'replaced_at' => now(), 'replaced_by' => $stands->id]);
             }
             $this->answered($stands);
@@ -430,7 +428,7 @@ final class ProjectFacts
             }
 
             return $stands->id;
-        }, $from);
+        }, $this->sourceOf($factId));
     }
 
     /** The person answers "Later" when they are asked which of two values is right: `asked_at` says when. */
@@ -462,14 +460,24 @@ final class ProjectFacts
     }
 
     /**
-     * What the person says themselves, about the same thing as [$of] and of the same moment.
+     * What the person says themselves, about the same thing as [$of], of the same moment and from the same call or paper.
      *
-     * @param  array<string, mixed>  $words  quote, value, language and reader, and the call or the paper they were picked from
+     * @param  array<string, mixed>  $words  quote, value, language and reader
      */
     private function ownEntry(ClientFact $of, string $status, array $words): ClientFact
     {
-        return ClientFact::query()->create([...$words, ...$of->only(['topic_id', 'kind', 'said_by', 'happened_at']), ...$this->keys(), 'status' => $status,
+        return ClientFact::query()->create([...$words, ...$of->only(['topic_id', 'kind', 'said_by', 'happened_at', 'capture_session_id', 'client_file_id']), ...$this->keys(), 'status' => $status,
             'closed_by' => $status === 'agreed' ? 'user' : null, 'source_type' => 'user', 'made_by' => 'user', 'confirmed_at' => now()]);
+    }
+
+    /**
+     * The call or paper of a fact, to be locked above the project: it is of the same one for ever, so it can be read before.
+     *
+     * @return array<string, string|null>
+     */
+    private function sourceOf(string $factId): array
+    {
+        return $this->rows(ClientFact::class)->whereKey($factId)->first(['capture_session_id', 'client_file_id'])?->only(['capture_session_id', 'client_file_id']) ?? [];
     }
 
     /** The person says what is right about what somebody said yes to: from now on nothing they knew changes it by itself. */
@@ -490,11 +498,10 @@ final class ProjectFacts
      */
     private function keepTheirWord(ClientFact $new): ?ClientFact
     {
-        $away = static fn (ClientFact $old): float => abs($old->happened_at?->diffInSeconds($new->happened_at) ?? 0);
         $was = $this->rows(ClientFact::class)->where($new->only(['capture_session_id', 'client_file_id', 'topic_id', 'kind']))
             ->where(fn (Builder $q) => $q->whereNotNull('verdict')->orWhereNotNull('replaced_at'))->orderByDesc('id')->lockForUpdate()->get()
             ->filter(fn (ClientFact $old): bool => $this->saysTheSame($old, $new))->sortBy([
-                fn (ClientFact $a, ClientFact $b): int => $away($a) <=> $away($b),
+                fn (ClientFact $a, ClientFact $b): int => [self::between($a, $new), self::apart($a, $new)] <=> [self::between($b, $new), self::apart($b, $new)],
                 fn (ClientFact $a, ClientFact $b): int => ($a->verdict === null) <=> ($b->verdict === null),
             ])->first();
         $new->fill(match ($was?->verdict) {
@@ -540,12 +547,29 @@ final class ProjectFacts
 
     /**
      * The same statement in other words of the same call: the same value, and a yes to it or none. Without a value or a
-     * topic only the same words are the same.
+     * topic only the same words are the same. What was said somewhere else in the call is another statement, also when the
+     * call has new words by now: an answer never reaches what nobody was asked about.
      */
     private function saysTheSame(ClientFact $old, ClientFact $new): bool
     {
+        if ($new->transcript_id !== null && self::between($old, $new) > self::SAME_MOMENT_SECONDS) {
+            return false;
+        }
+
         return $old->value == $new->value && ($old->status === 'cancelled') === ($new->status === 'cancelled') && $this->saidYes($old) === $this->saidYes($new)
             && (($new->value !== null && $new->topic_id !== null) || $old->quote === $new->quote);
+    }
+
+    /** Seconds of the call from the one line to the other; none while they overlap, because new words may cut the lines in other places. */
+    private static function between(ClientFact $one, ClientFact $other): float
+    {
+        return $one->start_ms === null || $other->start_ms === null ? self::apart($one, $other)
+            : max(0, $one->start_ms - ($other->end_ms ?? $other->start_ms), $other->start_ms - ($one->end_ms ?? $one->start_ms)) / 1000;
+    }
+
+    private static function apart(ClientFact $one, ClientFact $other): float
+    {
+        return abs($one->happened_at?->diffInSeconds($other->happened_at) ?? 0);
     }
 
     /**
@@ -623,7 +647,7 @@ final class ProjectFacts
      */
     public function addRule(array $rule, ?int $most = null): ?string
     {
-        return $this->saving(fn (): ?string => $most !== null && $this->rows(ClientRule::class)->lockForUpdate()->pluck('id')->count() >= $most
+        return $this->saving(fn (): ?string => $most !== null && $this->rows(ClientRule::class)->lockForUpdate()->count() >= $most
             ? null
             : ClientRule::query()->create([...self::ruleColumns($rule), ...$this->keys()])->id);
     }

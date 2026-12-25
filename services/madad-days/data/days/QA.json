@@ -1,0 +1,28 @@
+{
+  "country": "QA",
+  "name": {"en": "Qatar", "ar": "قطر", "ur": "قطر"},
+  "years": [2027, 2028],
+  "weekend": [{"days": ["fri", "sat"], "by_law": ["fri"], "sources": ["qa-weekend", "qa-labour"]}],
+  "moved": {"given_back": "maybe", "says": "one working day between two holidays is off too in public offices; the central bank names the banks' days", "sources": ["qa-gazette", "qa-banks"]},
+  "days": {
+    "sport_day": {"en": "National Sport Day", "ar": "اليوم الرياضي", "ur": "کھیلوں کا قومی دن"},
+    "eid_al_fitr": {"en": "Eid al-Fitr", "ar": "عيد الفطر", "ur": "عید الفطر"},
+    "eid_al_adha": {"en": "Eid al-Adha", "ar": "عيد الأضحى", "ur": "عید الاضحیٰ"},
+    "national_day": {"en": "National Day", "ar": "اليوم الوطني", "ur": "قومی دن"}
+  },
+  "needs_native_check": ["ar", "ur"],
+  "rows": [
+    {"from": "2027-02-09", "to": "2027-02-09", "day": "sport_day", "who": ["government"], "state": "fixed", "why": "second Tuesday of February", "sources": ["qa-sport"]},
+    {"from": "2027-03-07", "to": "2027-03-12", "day": "eid_al_fitr", "who": ["government"], "state": "expected", "why": "28 Ramadan to 4 Shawwal", "sources": ["qa-gazette", "moon-uq"]},
+    {"from": "2027-03-09", "to": "2027-03-11", "day": "eid_al_fitr", "who": ["private"], "state": "expected", "why": "three working days from 1 Shawwal", "sources": ["qa-labour", "moon-uq"]},
+    {"from": "2027-05-15", "to": "2027-05-19", "day": "eid_al_adha", "who": ["government"], "state": "expected", "why": "9 to 13 Dhu al-Hijjah", "sources": ["qa-gazette", "moon-uq"]},
+    {"from": "2027-05-16", "to": "2027-05-18", "day": "eid_al_adha", "who": ["private"], "state": "expected", "why": "three working days from 10 Dhu al-Hijjah", "sources": ["qa-labour", "moon-uq"]},
+    {"from": "2027-12-18", "to": "2027-12-18", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "18 December every year", "sources": ["qa-day-law", "qa-gazette", "qa-labour"]},
+    {"from": "2028-02-08", "to": "2028-02-08", "day": "sport_day", "who": ["government"], "state": "fixed", "why": "second Tuesday of February", "sources": ["qa-sport"]},
+    {"from": "2028-02-24", "to": "2028-02-29", "day": "eid_al_fitr", "who": ["government"], "state": "expected", "why": "28 Ramadan to 4 Shawwal", "sources": ["qa-gazette", "moon-uq"]},
+    {"from": "2028-02-27", "to": "2028-02-29", "day": "eid_al_fitr", "who": ["private"], "state": "expected", "why": "three working days; 1 Shawwal is a Saturday", "sources": ["qa-labour", "moon-uq"]},
+    {"from": "2028-05-04", "to": "2028-05-08", "day": "eid_al_adha", "who": ["government"], "state": "expected", "why": "9 to 13 Dhu al-Hijjah", "sources": ["qa-gazette", "moon-uq"]},
+    {"from": "2028-05-07", "to": "2028-05-09", "day": "eid_al_adha", "who": ["private"], "state": "expected", "why": "three working days; 10 Dhu al-Hijjah is a Friday", "sources": ["qa-labour", "moon-uq"]},
+    {"from": "2028-12-18", "to": "2028-12-18", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "18 December every year", "sources": ["qa-day-law", "qa-gazette", "qa-labour"]}
+  ]
+}

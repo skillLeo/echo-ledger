@@ -13,6 +13,7 @@ use App\Services\Madad\Pack\CallPack;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Projects\ProjectTree;
 use App\Services\Workspaces\Workspaces;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -152,8 +153,24 @@ it('says how the newest value stood, and with which proof', function (Closure $c
         ['value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'riyal'], 'status' => 'accepted', 'by' => 'them'], ['Four thousand five hundred.', 'Yes, agreed.']],
     'called off, without a number' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'We leave the website.', 0, ['status' => 'cancelled', 'value' => null]),
         ['status' => 'cancelled', 'by' => 'them'], ['We leave the website.', 'Yes, agreed.']],
+    'about so much' => [function (array $s): void {
+        $s['calls']['first']->delete();
+        packSaid($s['calls']['third'], $s['topics']['website'], 1000, 'About six thousand.', ['value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'riyal', 'soft' => true]]);
+    }, ['value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'riyal'], 'soft' => true, 'status' => 'said', 'by' => 'them'], ['About six thousand.']],
     'only in a paper' => [fn (array $s) => $s['calls']['first']->delete(), ['value' => ['kind' => 'amount', 'value' => 5500, 'unit' => 'SAR'], 'status' => 'said'], ['Website 5,500 SAR']],
 ]);
+
+it('has nothing of a line when nobody knows who said it', function (array $more) {
+    $story = packStory();
+    $before = Arr::only(packOf($story['file']), ['topics', 'promises']);
+    foreach (['website' => ['value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'riyal']], 'logo' => ['value' => ['kind' => 'day', 'value' => 'tomorrow', 'due' => '2026-12-16']]] as $topic => $value) {
+        packSaid($story['calls']['third'], $story['topics'][$topic], 900_000, 'Who says this?', ['said_by' => null, 'speaker' => null, ...$value, ...$more]);
+    }
+    $after = Arr::only(packOf($story['file']), ['topics', 'promises']);
+
+    // Without a side the line proves nothing. Once the person says that it is right it is their word, and still nobody's promise.
+    expect($after['promises'])->toBe($before['promises'])->and($after['topics'] === $before['topics'])->toBe($more === []);
+})->with(['heard' => [[]], 'and the person says it is right' => [['verdict' => 'right', 'confirmed_at' => '2026-12-16 10:00:00']]]);
 
 it('says of a price that it stands apart only while the newest word about it says so', function (string $how, ?string $apart) {
     $story = packStory();
@@ -177,6 +194,10 @@ it('counts a promise once for each side, with its newest day and its newest proo
         ->and(array_column($promises[0]['proof'], 'start_ms'))->toBe([224_000, 9000, 5000])
         ->and($promises[1])->toMatchArray(['id' => $mine->id, 'topic' => 'logo-payment'])
         ->and($promises[1])->not->toHaveKey('due');
+
+    // The day comes from the day reader only: other words are no day.
+    packSaid($calls['third'], $topics['logo'], 900_000, 'The logo, soon.', ['value' => ['kind' => 'day', 'value' => 'soon', 'due' => 'soon']]);
+    expect(packOf($file)['promises'][0]['due'] ?? null)->not->toBe('soon');
 });
 
 it('has no promise that was kept or taken back, nor one made before it was kept', function (array $end) {
@@ -216,7 +237,7 @@ it('gives the ears names, and never one with a number in it', function () {
     foreach ([['Bilal Fifty', 'en'], ['بلال أحمد', 'ur'], ['Line 2', null]] as [$name, $language]) {
         $file->contacts()->create(['name' => $name, 'language' => $language]);
     }
-    foreach (['Blue Dunes', 'Falcon CRM', 'iPhone 15', 'Two hundred riyals'] as $term) {
+    foreach (['Blue Dunes', 'Falcon CRM', 'iPhone 15', 'B2B Hub', '3ammar', 'Two hundred riyals'] as $term) {
         $file->keyterms()->create(['term' => $term]);
     }
     packTopic($file, 'nadia', 'person', ['en' => 'Nadia Hussain', 'ar' => 'نادية حسين']);
@@ -261,6 +282,33 @@ it('leaves out the oldest when there is too much, and says so', function () {
     expect(strlen((string) json_encode($pack, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)))->toBeLessThanOrEqual(256 * 1024)
         ->and(count($pack['topics']))->toBeGreaterThan(30)->toBeLessThan(60)->and($pack['cut'])->toBeTrue();
 });
+
+it('says that something was left out, whichever of the lists is too long', function (string $list, int $most, Closure $add) {
+    $story = packStory();
+    $pack = packOf($story['file']);
+    $length = fn (array $pack): int => count($list === 'rules' ? $pack['private']['rules'] : $pack[$list]);
+    $add($story, $most - $length($pack));
+    expect($length($pack = packOf($story['file'])))->toBe($most)->and($pack)->not->toHaveKey('cut');
+
+    $add($story, 1);
+    expect($length($pack = packOf($story['file'])))->toBe($most)->and($pack['cut'])->toBeTrue();
+})->with([
+    'promises' => ['promises', 100, function (array $s, int $more): void {
+        foreach (range(1, $more) as $n) {
+            packSaid($s['calls']['second'], packTopic($s['file'], 'p-'.Str::random(8), 'promise', ['en' => 'Something']), 1_000_000 + $n, 'I do it.');
+        }
+    }],
+    'names' => ['names', 400, function (array $s, int $more): void {
+        foreach (range(1, $more) as $n) {
+            $s['file']->contacts()->create(['name' => Str::of(Str::random(12))->replaceMatches('/\d/', 'x')->ucfirst()->toString(), 'language' => 'en']);
+        }
+    }],
+    'rules' => ['rules', 50, function (array $s, int $more): void {
+        foreach (range(1, $more) as $n) {
+            factsRule(['client' => $s['file']], ['op' => 'at_least', 'topic_id' => $s['topics']['app']->id, 'text' => "Not below {$n}", 'value' => ['kind' => 'amount', 'value' => $n, 'unit' => 'riyal']]);
+        }
+    }],
+]);
 
 it('holds only rules that something said in a call can break', function () {
     ['file' => $file, 'topics' => $topics] = packStory();
@@ -333,7 +381,7 @@ it('opens a file only for a call that runs, of the same person in the same works
         foreach ($files as $other => $o) {
             $answer = packAsk($calls[$name], $o['client']->id);
             if (substr($name, 0, 2) === substr($other, 0, 2)) {
-                expect(factsForeignMarkers($answer->assertOk()->getContent(), $files, $other))->toBe([], "{$name} with {$other}")
+                expect(factsForeignMarkers($answer->assertOk()->assertHeader('Cache-Control', 'no-store, private')->getContent(), $files, $other))->toBe([], "{$name} with {$other}")
                     ->and($answer->getContent())->toContain("MARKFACT{$other}", "MARKRULE{$other}")
                     ->and($answer->json())->toMatchArray(['file_id' => $o['client']->id, 'workspace_id' => $w['client']->workspace_id, 'user_id' => $w['user']->id]);
                 $opened++;
@@ -354,8 +402,10 @@ it('opens a file only for a call that runs, of the same person in the same works
     expect($over->ended_at)->not->toBeNull();
     packAsk($over->id, $file->id)->assertNotFound();
     foreach ([SessionStatus::Completed, SessionStatus::Processing, SessionStatus::Uploading] as $status) {
-        $over->update(['status' => $status]);
-        packAsk($over->id, $file->id)->assertNotFound();
+        foreach ([now(), null] as $ended) {
+            $over->update(['status' => $status, 'ended_at' => $ended]);
+            packAsk($over->id, $file->id)->assertNotFound();
+        }
     }
     CaptureSession::acrossPeople()->whereKey($calls['A1X'])->firstOrFail()->delete();
     packAsk($calls['A1X'], $file->id)->assertNotFound();
@@ -383,6 +433,8 @@ it('writes nothing, and asks the database as often for many facts as for few', f
         // The settings are read once for all, not for a fact.
         return array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn (string $query): bool => ! str_contains($query, 'settings')));
     };
+    // What one process reads once (the workspace, its plan) is read in the first ask.
+    $asked();
     $few = $asked();
     foreach (range(1, 60) as $n) {
         $call = $n % 6 === 0 ? packCall($story['file'], '2026-12-0'.(2 + $n % 5).' 08:00') : $story['calls']['second'];
