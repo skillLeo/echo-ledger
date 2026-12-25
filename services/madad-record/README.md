@@ -178,4 +178,6 @@ After a break the keeper gives the jobs for every line that is still open again.
   a rule among its proofs, or with no proof. A number is no secret when it was said in this call or stands in the quote that proves it.
 - Before a fact in `why` or in a proof changes, or its line goes, the card and the sentence go first, and offers and yeses that stood on it are
   taken back. Everything of another `file_id` is dropped.
+- The deal only goes forward: one in which a point has a lower `version` than in the last `agreed.changed` is dropped, because whoever made it does
+  not know the last yes. So a relay that comes back as `new` has to be given the last `agreed.changed` first.
 - A late reader gets the last 2 minutes as they were, or a snapshot in parts of at most 64 KiB.
