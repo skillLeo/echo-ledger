@@ -147,7 +147,9 @@ private fun JsonObject.meaning(line: String, language: String?, name: String?, w
         val days = sides.mapNotNull { it.text("date") }.distinct().size > 1
         sides.mapNotNull { clock ->
             val time = clock.text("time")?.let { words.texts.values.clock(it, words.code) } ?: return@mapNotNull null
-            CardBox(clock.text("city").orEmpty(), time, clock.text("date")?.takeIf { days }?.let(words::day), marked = true)
+            // An older message has the English name only.
+            val city = clock.read<Names>("names")?.of(words.code) ?: clock.text("city").orEmpty()
+            CardBox(city, time, clock.text("date")?.takeIf { days }?.let(words::day), marked = true)
         }
     }.orEmpty()
     val number = this["number"]?.let { words.value(CallValue("number", it)) }
