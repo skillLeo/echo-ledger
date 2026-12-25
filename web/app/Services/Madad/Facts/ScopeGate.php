@@ -43,13 +43,9 @@ final class ScopeGate
         if (! $answered && Nearby::asks($quote)) {
             return Refusal::Question;
         }
-        foreach (self::AGAINST as [$list, $where, $why]) {
-            if (Nearby::stands($list, $quote, $where)) {
-                return $why;
-            }
-        }
-        if (Nearby::isOnlyAtFirst($quote)) {
-            return Refusal::Condition;
+        $open = self::leftOpen($quote);
+        if ($open !== null) {
+            return $open;
         }
         $said = self::said($quote->sentence(PHP_INT_MAX));
         $mine = array_values(array_filter($said, static fn (array $words): bool => $quote->touches($words[1], $words[2])));
@@ -57,27 +53,57 @@ final class ScopeGate
         if (count($says) !== 1) {
             return $says === [] ? Refusal::NoValue : Refusal::Doubt;
         }
-        $own = array_map(static fn (array $words): array => [$words[1], $words[2]], $mine);
-        $rejected = array_filter(Nearby::free('rejected', $quote->line), static fn (array $span): bool => $quote->clause()->holds($span[0], $span[1]) && ! Nearby::isInside($span[0], $span[1], $own));
-        if ($says[0] === null || $rejected !== []) {
+        if ($says[0] === null || self::isRejected($quote, $mine)) {
             return Refusal::Not;
         }
         if ($says[0] !== 'cancelled' && ! $answered && Nearby::stands('wished', $quote, 'clause')) {
             return Refusal::Doubt;
         }
-        foreach ($mine as [, $from, $to, $list]) {
-            if (in_array($list, ['own_price', 'for_free'], true) && self::isOfAnotherWord($quote->line, $from, $to, $topicWords)) {
-                return Refusal::Doubt;
-            }
+        if (array_filter($mine, static fn (array $words): bool => self::isOfAnotherWord($quote->line, $words, $topicWords)) !== []) {
+            return Refusal::Doubt;
         }
         if (! self::isAbout($quote, $topicWords, $mine[0], $said)) {
             return Refusal::NoValue;
         }
-        if (! InFront::isPlain($quote, $answered, [...array_map(static fn (array $words): array => [$words[1], $words[2]], $said), ...Words::places($topicWords, $quote->line->text, $quote->line->lang())])) {
+        if (! InFront::isPlain($quote, $answered, [...self::places($said), ...Words::places($topicWords, $quote->line->text, $quote->line->lang())])) {
             return Refusal::Doubt;
         }
 
         return self::isHeardTwice($quote->line, $says[0]) ? new Value('scope', $says[0]) : Refusal::Unclear;
+    }
+
+    /** Something in the sentence leaves it open, whatever the words say. */
+    private static function leftOpen(Span $quote): ?Refusal
+    {
+        foreach (self::AGAINST as [$list, $where, $why]) {
+            if (Nearby::stands($list, $quote, $where)) {
+                return $why;
+            }
+        }
+
+        return Nearby::isOnlyAtFirst($quote) ? Refusal::Condition : null;
+    }
+
+    /**
+     * Turned down in the same part of the sentence, by other words than the ones that say it: "we can't" of "we can't
+     * include it" is no second "no".
+     *
+     * @param  list<array{0: string|null, 1: int, 2: int, 3: string}>  $mine
+     */
+    private static function isRejected(Span $quote, array $mine): bool
+    {
+        $clause = $quote->clause();
+
+        return array_filter(Nearby::free('rejected', $quote->line), static fn (array $span): bool => $clause->holds($span[0], $span[1]) && ! Nearby::isInside($span[0], $span[1], self::places($mine))) !== [];
+    }
+
+    /**
+     * @param  array<int, array{0: string|null, 1: int, 2: int, 3: string}>  $said
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function places(array $said): array
+    {
+        return array_values(array_map(static fn (array $words): array => [$words[1], $words[2]], $said));
     }
 
     /**
@@ -143,15 +169,20 @@ final class ScopeGate
     /**
      * "A separate meeting", "a free demo", "اجتماع منفصل": the word belongs to a thing that is no price.
      *
+     * @param  array{0: string|null, 1: int, 2: int, 3: string}  $words
      * @param  list<string>  $topicWords
      */
-    private static function isOfAnotherWord(Line $line, int $from, int $to, array $topicWords): bool
+    private static function isOfAnotherWord(Line $line, array $words, array $topicWords): bool
     {
+        [, $from, $to, $list] = $words;
+        if (! in_array($list, ['own_price', 'for_free'], true)) {
+            return false;
+        }
         $lang = $line->lang();
         $clause = (new Span($line, $from, $to))->clause();
         $names = [...Words::places($topicWords, $line->text, $lang), ...Nearby::nots($clause)];
-        foreach (['fee', 'any', 'links', 'filler', 'tags', 'with_yes', 'after_price', 'harmless'] as $list) {
-            array_push($names, ...Words::spans($list, $line->text, $lang));
+        foreach (['fee', 'any', 'links', 'filler', 'tags', 'with_yes', 'after_price', 'harmless'] as $small) {
+            array_push($names, ...Words::spans($small, $line->text, $lang));
         }
         // Arabic says the thing first and then what it is like.
         $beside = $lang === 'ar' ? Nearby::wordBefore($clause, $from) : Nearby::wordAfter($clause, $to);
