@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,6 +35,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +43,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
@@ -158,7 +162,19 @@ fun uploadRows(
 data class RowGroup(val key: String, val name: String, val rows: List<V2Row>)
 
 /** A transcript match of a search: the recording's row and where in it the words are. */
-data class TranscriptMatch(val row: V2Row, val atMs: Long, val snippet: String)
+data class TranscriptMatch(
+    val row: V2Row,
+    val atMs: Long,
+    val snippet: String,
+    val speaker: String = "",
+    /** The found words in [snippet]: `[start, length]` in characters ([com.echoledger.mobile.core.SnippetParts]). */
+    val highlights: List<List<Int>> = emptyList(),
+    val segment: Int = 0,
+    /** The first line found in its recording: the recording's row heads its lines. */
+    val first: Boolean = true,
+    /** How many lines matched in all when more did than are shown ("12 matches"); 0 when every one is shown. */
+    val total: Int = 0
+)
 
 /**
  * Library on the v2 components, on the existing [MainViewModel] and its repositories, with every classic Library
@@ -186,6 +202,8 @@ fun V2LibraryScreen(
     /** The title menu's Shared ▸ Shared with me and Request files. */
     onSharedWithMe: () -> Unit = {},
     onRequests: () -> Unit = {},
+    /** The title menu's Shared ▸ My links. */
+    onMyLinks: () -> Unit = {},
     /** A call waiting for Transcribe or Delete, listed in Needs you: where the choice is made (Activity). */
     onReviewWaiting: () -> Unit = {},
     /** The tab it opens on, as one kept from before (tests); the person's own choice is kept across a rotation anyway. */
@@ -361,8 +379,13 @@ fun V2LibraryScreen(
             emptyList()
         } else {
             kotlinx.coroutines.delay(350)
+            // Every line the server found in each recording, as the desktop's (its first heads them with the recording).
             vm.search(q).flatMap { hit ->
-                hit.hits.take(1).map { h -> TranscriptMatch(LibraryModel.row(hit.session, now, text, locale), h.startMs, h.snippet) }
+                val row = LibraryModel.row(hit.session, now, text, locale)
+                val total = hit.hitCount.takeIf { it > hit.hits.size } ?: 0
+                hit.hits.mapIndexed { i, h ->
+                    TranscriptMatch(row, h.startMs, h.snippet, h.speaker, h.highlights, h.segmentIndex, first = i == 0, total = total)
+                }
             }
         }
     }
@@ -833,6 +856,10 @@ fun V2LibraryScreen(
                     menuOpen = false
                     onRequests()
                 },
+                onMyLinks = {
+                    menuOpen = false
+                    onMyLinks()
+                },
                 // Unread's own ⋮ (as the desktop's and the web's Unread view): every unread recording it lists.
                 onMarkAllRead = {
                     menuOpen = false
@@ -1133,7 +1160,9 @@ fun V2LibraryContent(
                     if (tools == null) EchoIconButton(EchoIcons.Delete, text.trash, onTrash)
                     if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, ::openSearch)
                     extras?.actions?.invoke()
-                    // The avatar last, at the top end, as on every main screen: it opens the account sheet (DES-08).
+                    // More's dots with sidebar_custom (Activity's number stays on the bell), then the avatar last, at the
+                    // top end, as on every main screen: it opens the account sheet (DES-08).
+                    com.echoledger.mobile.ui.v2.shell.MoreTabsButton(counted = extras == null)
                     val account = com.echoledger.mobile.ui.v2.shell.LocalAccountEntry.current
                     com.echoledger.mobile.ui.v2.shell.AccountAvatarButton(
                         initials,
@@ -1332,15 +1361,24 @@ fun V2LibraryContent(
                             }
                             if (searching && tools.matches.isNotEmpty()) {
                                 item(key = "h-transcripts") { SearchHeader(stringResource(R.string.v2_lib_transcripts)) }
-                                items(tools.matches, key = { "t-" + it.row.id + "-" + it.atMs }) { m ->
-                                    EchoListRow(
-                                        title = m.row.title,
-                                        meta = m.snippet,
-                                        titleEnd = formatClock(m.atMs),
-                                        leading = { RowSourceLogo(m.row) },
-                                        tall = true,
-                                        onClick = { tools.onOpenAt(m) }
-                                    )
+                                // Keyed by place: a live and a final transcript can each find the same line at the same moment.
+                                itemsIndexed(tools.matches, key = { i, m -> "t-$i-" + m.row.id }) { _, m ->
+                                    Column {
+                                        if (m.first) {
+                                            EchoListRow(
+                                                title = m.row.title,
+                                                meta = if (m.total > 0) {
+                                                    pluralStringResource(R.plurals.v2_lib_n_matches, m.total, m.total)
+                                                } else {
+                                                    m.row.meta
+                                                },
+                                                titleEnd = m.row.time,
+                                                leading = { RowSourceLogo(m.row) },
+                                                onClick = { tools.onOpenAt(m) }
+                                            )
+                                        }
+                                        HitLine(m) { tools.onOpenAt(m) }
+                                    }
                                 }
                             }
                         }
@@ -1675,7 +1713,9 @@ private fun LibraryRow(
             } else {
                 emptyList()
             },
-            labelIcons = labelIcons?.let { LibraryModel.rowIcons(row.item, it) }.orEmpty(),
+            labelIcons = labelIcons?.let { icons ->
+                LibraryModel.rowIcons(row.item, icons, com.echoledger.mobile.ui.v2.components.LabelIcons.current::vector)
+            }.orEmpty(),
             unreadWord = stringResource(R.string.v2_lib_not_opened),
             pinnedWord = pinned,
             importantWord = important
@@ -2000,3 +2040,44 @@ internal fun openedProblem(res: android.content.res.Resources, failure: Throwabl
             com.echoledger.mobile.core.Problems.text(failure, "The change could not be saved.")
         )
     }
+
+/**
+ * One line found in a transcript, under its recording (as the desktop's): when it was said, who said it, and the words
+ * with the found ones marked as Find marks them on the recording's page. A tap plays the recording from there.
+ */
+@Composable
+private fun HitLine(m: TranscriptMatch, onOpen: () -> Unit) {
+    val c = EchoV2.colors
+    val at = formatClock(m.atMs)
+    val words = remember(m, c) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            if (m.speaker.isNotBlank()) {
+                withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) {
+                    append(m.speaker + ": ")
+                }
+            }
+            com.echoledger.mobile.core.SnippetParts.of(m.snippet, m.highlights).forEach { (part, found) ->
+                if (found) {
+                    withStyle(
+                        androidx.compose.ui.text.SpanStyle(
+                            background = c.warningSoft,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        )
+                    ) { append(part) }
+                } else {
+                    append(part)
+                }
+            }
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = stringResource(R.string.v2_lib_play_from, at), onClick = onOpen)
+            .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+    ) {
+        Text(at, style = EchoV2.type.mono, color = c.textSecondary)
+        Text(words, style = EchoV2.type.content(m.snippet, EchoV2.type.meta), color = c.textPrimary)
+    }
+}

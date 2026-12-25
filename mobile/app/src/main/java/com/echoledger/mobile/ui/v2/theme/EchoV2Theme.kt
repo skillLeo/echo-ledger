@@ -569,3 +569,9 @@ private fun TextStyle.nastaliqLine(): TextStyle {
     val size = if (fontSize.type == least.type && fontSize.value < least.value) least else fontSize
     return copy(fontSize = size, lineHeight = TextUnit(size.value * ratio, size.type))
 }
+
+/** The end a colour is mixed toward until it reads on the page: white in the dark theme, black in the light one. */
+internal fun shadeEnd(dark: Boolean): Color = if (dark) Color.White else Color.Black
+
+/** No colour of its own: the words keep the one around them. */
+internal val COLOUR_AROUND: Color = Color.Unspecified

@@ -1176,7 +1176,8 @@ person who never changed anything gets the default as it is at the time, so it f
   order; each gets a "New" dot (see Clients). A person's first answer has every id of the time in `seen`, so nothing
   is new when the feature starts.
 - `phone_tabs`: the phone's bottom-bar tabs, 1 to 4, in order, from `library`, `projects`, `live`, `coach`, `ask` and
-  `activity`; everything else is under the bar's More. It does not change the rail, and the rail does not change it.
+  `activity`; everything else is under More, the dots at the top of the phone's main screens. It does not change the
+  rail, and the rail does not change it.
 - `is_default`: `order`, `hidden`, `names` and `phone_tabs` are the default's, so Reset to default has nothing to do.
   `default`: the default layout now, for a preview of Reset and for an app that is offline.
 - `version` goes up by one with every change; `updated_at` is when it last changed (`version` 0 and `updated_at`
