@@ -98,10 +98,11 @@ final class Saver
      */
     private function topic(ProjectFacts $door, array &$topics, NamedTopic $named, string $kind): string
     {
-        foreach ($topics as $topic) {
-            if ($topic['kind'] === $kind && ($topic['id'] === $named->id || NamedTopic::known($topic)->isCalled($named))) {
-                return $topic['id'];
-            }
+        $sameKind = array_filter($topics, static fn (array $topic): bool => $topic['kind'] === $kind);
+        // The very one that was named goes before another one with the same name.
+        $there = array_find($sameKind, static fn (array $topic): bool => $topic['id'] === $named->id) ?? array_find($sameKind, static fn (array $topic): bool => NamedTopic::known($topic)->isCalled($named));
+        if ($there !== null) {
+            return $there['id'];
         }
         $id = $door->saveTopic(self::slug($named, $kind), $kind, $named->names, 'ai', $named->words);
         $topics = $door->topics();

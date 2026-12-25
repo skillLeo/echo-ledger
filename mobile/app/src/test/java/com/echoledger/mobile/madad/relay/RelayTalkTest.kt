@@ -180,6 +180,32 @@ class RelayTalkTest {
     }
 
     @Test
+    fun `whether anybody can write a sentence comes with ready, and used up stays so through a new connection`() {
+        relay.saysReady = false
+        val call = record()
+        fun state() = shown.last { it.type == "call.state" }.let { Json.parseToJsonElement(it.json).jsonObject }.data()
+        waitFor("the connection") { relay.connections.size == 1 }
+        relay.connections[0].socket!!.send("""{"type":"ready","resumed":false,"rights":["ear2"],"sound":true,"sentences":"off"}""")
+        waitFor("nobody can write one") { state().word("sentences") == "off" }
+        assertNull("not used up", state().word("sentences_why"))
+        relay.connections[0].socket!!.send("""{"type":"sentences","state":"on"}""")
+        waitFor("somebody can") { state().word("sentences") == "on" }
+
+        relay.connections[0].socket!!.send("""{"type":"checks","state":"on","code":"no_more_answers"}""")
+        waitFor("used up") { state().word("sentences_why") == "used_up" }
+        assertEquals("off", state().word("sentences"))
+        assertEquals("the checks go on", "on", state().word("checks"))
+
+        relay.cut()
+        waitFor("the second connection") { relay.connections.size == 2 }
+        relay.connections[1].socket!!.send("""{"type":"ready","resumed":true,"rights":["ear2"],"sound":true,"sentences":"on"}""")
+        waitFor("the checks again") { state().word("checks") == "on" && relay.connections[1].came.isNotEmpty() }
+        call.heard(1, said(1, "I need fifteen percent first."))
+        waitFor("a line") { shown.any { it.type == "line.final" } }
+        assertEquals("used_up", state().word("sentences_why"))
+    }
+
+    @Test
     fun `a talk that is closed is a relay that is away`() {
         val talk = RelayTalk("c_1", toRecord, steady)
         assertEquals(Sound.Waits, talk.sound())
