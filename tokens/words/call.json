@@ -2118,6 +2118,12 @@
       "ar": "يظهر فقط في نافذة خاصة",
       "ur": "صرف نجی ونڈو میں نظر آتا ہے",
       "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
+    },
+    "after.gone": {
+      "en": "This call is not here any more.",
+      "ar": "لم تعد هذه المكالمة موجودة هنا.",
+      "ur": "یہ کال اب یہاں نہیں ہے۔",
+      "note": "New text, not in the design"
     }
   }
 }

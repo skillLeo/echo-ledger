@@ -17,12 +17,12 @@ export const isSpoken = (proof: Proof): proof is SpokenProof => proof.kind === "
 export const mayOpen = (proof: Proof, privacy: PrivacyKind) => proof.kind !== "rule" || privacy === "private";
 
 /** The open proof, or none. One that may not be seen any more goes at once and does not come back by itself: after the sign of the
- *  window changed, and after another person or project was picked. */
-export function useOpenProof(privacy: PrivacyKind, file_id: string | undefined, first?: () => Proof | null) {
-  const [open, setOpen] = useState<{ proof: Proof; file_id?: string } | null>(() => { const proof = first?.(); return proof ? { proof, file_id } : null; });
-  const proof = open && open.file_id === file_id && mayOpen(open.proof, privacy) ? open.proof : null;
+ *  window changed, after another person or project was picked, and with the next call (`of`: what stands for this one). */
+export function useOpenProof(privacy: PrivacyKind, file_id: string | undefined, { of, first }: { of?: unknown; first?: () => Proof | null } = {}) {
+  const [open, setOpen] = useState<{ proof: Proof; file_id?: string; of?: unknown } | null>(() => { const proof = first?.(); return proof ? { proof, file_id, of } : null; });
+  const proof = open && open.file_id === file_id && open.of === of && mayOpen(open.proof, privacy) ? open.proof : null;
   useEffect(() => { if (open && !proof) setOpen(null); }, [open, proof]);
-  return { proof, open: (next: Proof) => setOpen({ proof: next, file_id }), close: () => setOpen(null) };
+  return { proof, open: (next: Proof) => setOpen({ proof: next, file_id, of }), close: () => setOpen(null) };
 }
 
 /** Two proofs with the same words are two proofs. */

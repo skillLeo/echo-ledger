@@ -708,7 +708,10 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
 
     let reads: Vec<(&str, Option<crate::privacy::share::Read>)> = [CALL, BAR].map(|label| (label, crate::privacy::read_flag(app, label))).into();
     #[cfg(windows)]
-    let supported = crate::privacy::win::flags_supported(crate::privacy::win::System.build(), crate::privacy::win::session_id(), crate::privacy::win::composition_enabled());
+    let supported = {
+        use crate::privacy::win::{Affinity, System, composition_enabled, flags_supported, session_id};
+        flags_supported(System.build(), session_id(), composition_enabled())
+    };
     #[cfg(not(windows))]
     let supported = true;
     if let Some(problem) = windows_capture_problem(&reads, supported) {
