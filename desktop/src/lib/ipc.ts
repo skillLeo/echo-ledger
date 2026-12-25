@@ -1451,13 +1451,15 @@ export interface ClientFolder {
 
 /** The smart folders of the Library (since v1.5): views the server computes, never copies. */
 export type SmartFolder = "inbox" | "whatsapp" | "whatsapp_business" | "google_meet" | "zoom" | "teams" | "phone" | "voice_notes" | "imported" | "shared";
+/** `GET /api/library/views` `folders`: the smart folders, and (2.0.0-cc) `submissions`, those with no project. */
+export type LibraryFolderKey = SmartFolder | "submissions";
 
 /** `GET /api/library/views`: counts of the smart views and labels and, since v1.5, of the smart folders. */
 export interface LibraryViews {
   views?: Record<string, number>;
   labels?: { label: string; count: number }[];
   /** Missing on an older server, which then shows no smart folders. */
-  folders?: Partial<Record<SmartFolder, number>> | null;
+  folders?: Partial<Record<LibraryFolderKey, number>> | null;
 }
 
 /** A project's filing rule (since v1.5): the title contains `value`, the recording comes from an app, or the caller is a contact. */
@@ -1508,6 +1510,53 @@ export interface RequestLink {
   received: number;
   revoked_at: string | null;
   created_at?: string | null;
+  /** The message page's settings (2.0.0-cc, flag request_messages); absent from an older server. */
+  message_max_chars?: number;
+  voice_note_max_minutes?: number;
+  name_required?: boolean;
+  email_required?: boolean;
+  /** How many messages (submissions) the link received (2.0.0-cc). */
+  submissions?: number;
+}
+
+/** One part of a request submission (2.0.0-cc): where it is now and whether it is in Trash. */
+export interface SubmissionPart {
+  id: string;
+  kind: "message" | "voice_note" | "recording" | "screenshot" | "file" | string;
+  name: string | null;
+  mime: string | null;
+  size_bytes: number | null;
+  /** Where the part is now: a project, or null (the Inbox for a recording, the submission for the rest). */
+  client_id: string | null;
+  /** The recording (voice notes and recordings). */
+  session_id: string | null;
+  /** The project file (the message, screenshots and documents while they are in a project). */
+  file_id: string | null;
+  removed_at: string | null;
+}
+
+/** What someone sent through a request link, as one item (2.0.0-cc, flag request_messages). */
+export interface RequestSubmission {
+  id: string;
+  request_link_id: string;
+  request_link_title: string | null;
+  client_id: string | null;
+  sender: { name: string | null; email: string | null };
+  /** The server's cleaned HTML: shown only through lib/messageHtml (an allow-list of elements), never as HTML. */
+  message_html: string | null;
+  message_text: string | null;
+  message_chars: number | null;
+  counts: { voice_notes: number; recordings: number; screenshots: number; files: number };
+  parts: SubmissionPart[];
+  created_at: string;
+}
+
+/** A request link's message settings (Rust `sharing::RequestLinkSettings`): only those given are sent. */
+export interface RequestLinkSettings {
+  messageMaxChars?: number;
+  voiceNoteMaxMinutes?: number;
+  nameRequired?: boolean;
+  emailRequired?: boolean;
 }
 
 /** What the Request files sheet asks for (Rust `sharing::RequestLinkOptions`); `clientId` null = the Inbox. */
@@ -1517,6 +1566,11 @@ export interface RequestLinkOptions {
   expiresAt: string | null;
   maxFiles: number | null;
   maxMb: number | null;
+  /** The message page's settings (request_messages, 2.0.0-cc); left out = the server's defaults. */
+  messageMaxChars?: number;
+  voiceNoteMaxMinutes?: number;
+  nameRequired?: boolean;
+  emailRequired?: boolean;
 }
 
 /** What a share, project or request link is for this workspace (`GET /api/links/resolve`, since v1.5). */
@@ -1892,11 +1946,14 @@ export interface TranscriptRevision {
 
 export type ExportFormat = "docx" | "html" | "txt" | "md" | "srt" | "vtt" | "json";
 
+/** Live captions refused for the plan (API 2.0.0-ch): the plan that has them (its key and its name), for See plans. */
+export type CaptionPlanOffer = { plan: string; name: string };
+
 export type CaptionEvent =
   | { kind: "partial"; speaker: string; channel: number; text: string }
   | { kind: "final"; speaker: string; channel: number; text: string; startMs: number; endMs: number }
-  /** `retry`: captions are reconnecting or unavailable and the window offers Retry. */
-  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean }
+  /** `retry`: reconnecting or unavailable, the window offers Retry; `plan`: refused for the plan, it offers See plans. */
+  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean; plan: CaptionPlanOffer | null }
   | { kind: "clear" }
   /** The latency probe (development only): the caption just sent carried word `id`; say when it is painted. */
   | { kind: "probe"; id: number }
@@ -2829,6 +2886,8 @@ export const api = {
   hideCaptions: () => invoke<AppStatus>("hide_captions"),
   /** The caption window's Retry: one more try to connect captions (the recording is never affected). */
   retryCaptions: () => invoke<AppStatus>("retry_captions"),
+  /** See plans beside captions refused for the plan: the main window's upgrade sheet at `plan`. */
+  seePlans: (plan: string | null) => invoke<void>("see_plans", { plan }),
   micUsers: () => invoke<MicUser[]>("mic_users"),
   /** The last app not recorded since EchoLedger started, and when; null when there was none. */
   micLastNotRecorded: () => invoke<NotRecordedMic | null>("mic_last_not_recorded"),
@@ -2839,6 +2898,10 @@ export const api = {
   pickImportFiles: () => invoke<string[]>("import_pick"),
   copyLastMinutes: (minutes = 2) => invoke<string>("copy_last_minutes", { minutes }),
   library: () => invoke<LibraryItem[]>("library_list"),
+  /** A recording in a window of its own (the row menu's Open in new window); an open one comes to the front. Up to 8 at
+   * once: one more is refused with `recording_windows_full`. One kept off the screen (EchoLedger's windows hidden, or a
+   * whole-screen share) stays off: `recording_window_away`, its `why` "hidden" or "share". */
+  openRecordingWindow: (id: string) => invoke<void>("recording_window_open", { id }),
   /** `quiet`: an open page's check (every 10 s while the window is in front): library:updated only when something changed. */
   refreshLibrary: (quiet = false) => invoke<LibraryItem[]>("library_refresh", { quiet }),
   session: (id: string) => invoke<Record<string, unknown>>("session_detail", { id }),
@@ -2921,6 +2984,20 @@ export const api = {
   /** null: the server has no request links yet. */
   requestLinks: () => invoke<{ data: RequestLink[] } | null>("request_links"),
   revokeRequestLink: (id: string) => invoke<void>("request_link_revoke", { id }),
+  /** A page of submissions: a project's, "none" (the Library's Submissions) or all; null without them (the flag off). */
+  requestSubmissions: (clientId: string | null, cursor: string | null = null, requestLinkId: string | null = null) =>
+    invoke<{ data: RequestSubmission[]; next_cursor: string | null } | null>("request_submissions", { clientId, requestLinkId, cursor }),
+  /** The whole submission, or only `partIds`, into a project (null: back to the submission; a recording to the Inbox). */
+  moveRequestSubmission: (id: string, clientId: string | null, partIds: string[] = []) => invoke<{ data: RequestSubmission }>("request_submission_move", { id, clientId, partIds }),
+  removeSubmissionPart: (id: string, part: string) => invoke<{ data: RequestSubmission }>("request_submission_part_remove", { id, part }),
+  restoreSubmissionPart: (id: string, part: string) => invoke<{ data: RequestSubmission }>("request_submission_part_restore", { id, part }),
+  deleteRequestSubmission: (id: string) => invoke<void>("request_submission_delete", { id }),
+  /** A link in a request message, in the browser or the mail app: only http, https and mailto (the core checks). */
+  openMessageLink: (url: string) => invoke<void>("message_link_open", { url }),
+  /** Download all: the ZIP saved where the person chooses; the path, or null when they cancel. */
+  saveSubmissionZip: (id: string) => invoke<string | null>("request_submission_zip", { id }),
+  /** Changes a request link's message settings (2.0.0-cc): only those given; the answer is the link. */
+  updateRequestLink: (id: string, settings: RequestLinkSettings) => invoke<{ data: RequestLink }>("request_link_update", { id, settings }),
   /** null: the app cannot open it in place; `openLink` opens its page in the browser. */
   resolveLink: (url: string) => invoke<ResolvedLink | null>("links_resolve", { url }),
   openLink: (url: string) => invoke<void>("link_open", { url }),

@@ -10,6 +10,18 @@
   font-display: swap;
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
 }
+/* The same Nastaliq for Urdu typed into a field (see Fields), with a line tall enough for its tallest and deepest
+   strokes: at the urdu.body size the ink reaches 35 px above the baseline and nearly 10 px below, and a field clips its
+   words at their own line, so that line takes the room a paragraph gets from its leading. */
+@font-face {
+  font-family: "Noto Nastaliq Urdu Field";
+  src: url("../../assets/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+  ascent-override: 225%;
+  descent-override: 68.75%;
+}
 
 /* Code, paths and key chips: after the shared faces, Menlo (every Mac) and Consolas (every Windows) before the generic
    monospace, which Chromium and Windows 10's WebView2 draw as Courier (tokens/ ends at monospace). */
@@ -36,6 +48,10 @@
 .el-root :where(button, input, select, textarea) { font: inherit; color: inherit; }
 /* A v2 page inside today's frame takes the frame's background and scrolling. */
 .el-root.el-embedded { background: transparent; }
+/* A recording in a window of its own (views/recording): the window's whole height, its page scrolling in the main
+   window's frame (.content). */
+.el-recording-window { display: flex; flex-direction: column; block-size: 100%; }
+.el-recording-window > .content { flex: 1 1 auto; min-block-size: 0; }
 
 /* Urdu: Nastaliq at the urdu.body size, with room above and below; titles keep their size and gain line height.
    Latin words and digits inside Urdu use the sans face the token family ends in. */
@@ -177,6 +193,30 @@
 .el-input > input::placeholder { color: var(--el-role-text-secondary); opacity: 1; }
 .el-input > input::-webkit-search-cancel-button { display: none; }
 .el-input .el-button { margin-inline-end: calc(var(--el-space-8) * -1); }
+/* Urdu in a field (D4 §3: no fixed height on a text holder, no clipping a line the box cannot hold). Both engines clip
+   a field's words at the box of their one line, whatever the padding, and WebKit squeezes that box into a shorter
+   field, so Nastaliq lost its lower strokes until the field had focus. The field face's line is the field's least
+   height (47 px at urdu.body), the same at rest and focused, empty or typed in. The start indent keeps a first ک or
+   گ, whose stroke reaches past the words' start, inside the clip; the margin or padding gives the indent back, so
+   the words start where they did. The menu's list search and Understood's answer fields are the same field. */
+:lang(ur) :is(.el-input > input, input.el-input:not([type="date"]), .el-menu__search-field) {
+  font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font);
+  line-height: normal;
+  block-size: auto;
+  min-block-size: calc(var(--el-text-urdu-body-size) * 2.9375);
+  padding-block: 0;
+  text-indent: var(--el-space-8);
+}
+:lang(ur) :is(.el-input > input, input.el-input:not([type="date"]), .el-menu__search-field)::placeholder { line-height: normal; }
+:lang(ur) .el-input > input { margin-inline-start: calc(var(--el-space-8) * -1); }
+:lang(ur) :is(input.el-input:not([type="date"]), .el-menu__search-field) { min-block-size: calc(var(--el-text-urdu-body-size) * 2.9375 + 2 * var(--el-border-hairline)); }
+:lang(ur) input.el-input:not([type="date"]) { padding-inline-start: var(--el-space-4); }
+:lang(ur) .el-menu__search-field { padding-inline-start: 0; }
+/* A textarea scrolls, so it clips at its own padding edge: the frame's padding moves onto the textarea, with more above
+   the first line, whose baseline Chromium puts about 21 px into the 30 px line (WebKit about 25), so the tops of its
+   tallest strokes stay inside. */
+:lang(ur) .el-input--area { padding: 0; }
+:lang(ur) :is(.el-input > textarea, textarea.el-input) { padding: var(--el-space-16) var(--el-space-12) var(--el-space-8); }
 
 /* ---- Select ------------------------------------------------------------------------------------------------- */
 .el-select { position: relative; min-inline-size: 0; }
@@ -3745,3 +3785,58 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-panel-status__action[aria-disabled="true"] { color: var(--el-role-text-secondary); cursor: default; text-decoration: none; }
 /* Shared › By me: your links, then your request links, each under its title. */
 .el-shared-by-me { display: flex; flex-direction: column; gap: var(--el-space-24); }
+
+/* Request link submissions (flag request_messages): one card per submission, its message drawn from the server's
+   cleaned HTML (lib/messageHtml.tsx), then its voice notes and files. Compact: the rows sit tight under small titles. */
+.el-submissions { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-submissions__more { display: flex; justify-content: center; padding-block: var(--el-space-4); }
+.el-submission { display: flex; flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-16); }
+.el-submission__head { display: flex; align-items: flex-start; gap: var(--el-space-12); }
+.el-submission__who { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1; min-inline-size: 0; }
+.el-submission__who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-submission__group { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-submission__group > h4 { display: flex; align-items: center; gap: var(--el-space-8); margin: 0; }
+.el-submission__parts {
+  list-style: none; margin: 0; padding: 0;
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+  border-radius: var(--el-radius-md);
+}
+.el-submission__part { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-40); padding-inline: var(--el-space-12) var(--el-space-4); }
+.el-submission__part + .el-submission__part { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-submission__part-main {
+  display: inline-flex; align-items: center; gap: var(--el-space-8);
+  flex: 1; min-inline-size: 0;
+  font: inherit; color: var(--el-role-text-primary); text-align: start;
+  background: none; border: 0; padding: 0;
+}
+button.el-submission__part-main { cursor: pointer; }
+button.el-submission__part-main:hover .el-submission__part-name { text-decoration: underline; }
+.el-submission__part-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-submission__part-meta { flex: none; }
+.el-submission__part.is-removed .el-submission__part-main { color: var(--el-role-text-secondary); }
+.el-submission__part.is-removed .el-submission__part-name { text-decoration: line-through; }
+
+/* The message itself: the sender's paragraphs, lists, quotes and small tables, at body size. */
+.el-message { display: flex; flex-direction: column; gap: var(--el-space-8); overflow-wrap: anywhere; color: var(--el-role-text-primary); }
+.el-message :where(p, h2, h3, ul, ol, blockquote, table) { margin: 0; }
+.el-message :where(h2) { font-size: var(--el-text-title-s-size); font-weight: var(--el-text-title-s-weight); }
+.el-message :where(h3) { font-size: var(--el-text-body-strong-size); font-weight: var(--el-text-body-strong-weight); }
+.el-message ul { padding-inline-start: var(--el-space-20); list-style: disc; }
+.el-message ol { padding-inline-start: var(--el-space-20); list-style: decimal; }
+.el-message :where(blockquote) { padding-inline-start: var(--el-space-12); border-inline-start: var(--el-space-2) solid var(--el-role-border-strong); color: var(--el-role-text-secondary); }
+.el-message :where(table) { border-collapse: collapse; }
+.el-message :where(th, td) { padding: var(--el-space-4) var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-default); text-align: start; }
+.el-message :where(th) { background: var(--el-role-bg-subtle); }
+.msg-link { color: var(--el-role-accent-text); text-decoration: underline; cursor: pointer; }
+.msg-size-small { font-size: var(--el-text-caption-size); }
+.msg-size-large { font-size: var(--el-text-title-s-size); }
+/* An Urdu window's text is a step bigger, so small and large keep a step either side of it. */
+:lang(ur) .msg-size-small { font-size: var(--el-text-urdu-caption-size); }
+:lang(ur) .msg-size-large { font-size: var(--el-text-urdu-title-m-size); }
+.msg-colour-gray { color: var(--el-role-label-grey-text); }
+.msg-colour-red { color: var(--el-role-label-red-text); }
+.msg-colour-amber { color: var(--el-role-label-amber-text); }
+.msg-colour-green { color: var(--el-role-label-green-text); }
+.msg-colour-blue { color: var(--el-role-label-blue-text); }
+/* The sixth colour a sender may pick is drawn in the pink label's words (lib/messageHtml.tsx says why). */
+.msg-colour-pink { color: var(--el-role-label-pink-text); }

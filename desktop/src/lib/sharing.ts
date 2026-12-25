@@ -3,7 +3,7 @@
 // The words are read when they are asked for, in the account's language (src/i18n), or in English when the caller says
 // `lang` "en": a window not in the account's language yet (classic's) keeps exactly the English it always had, with no
 // Urdu piece in an English sentence. A link's state for a check is its id (linkStatus, requestStatus), never its words.
-import type { FilingRule, LibraryItem, RequestLink, RuleKind, ShareLink } from "./ipc";
+import type { FilingRule, LibraryItem, RequestLink, RequestLinkSettings, RuleKind, ShareLink } from "./ipc";
 import type { ConfirmQuestion } from "./confirm";
 import { formatWhen, sourceAppLabel } from "./format";
 import { choose, fill, t as windowWords, tc as windowCounts, type Lang, type Values } from "../i18n";
@@ -182,4 +182,75 @@ export function limitsText(link: Pick<RequestLink, "max_files" | "max_mb">, lang
   if (link.max_files) return tc("Up to :count file|Up to :count files", link.max_files);
   if (link.max_mb) return tc("Files of up to :mb MB", link.max_mb, { mb: link.max_mb });
   return "";
+}
+
+/** What a request link's message page may be set to, and the server's defaults (2.0.0-cc, flag request_messages). */
+export const MESSAGE_CHARS = { min: 1000, max: 50000, start: 20000 } as const;
+export const VOICE_MINUTES = { min: 1, max: 60, start: 30 } as const;
+
+/** The message settings as a form holds them: the two numbers as typed, the two switches. */
+export interface MessageSettingsDraft {
+  chars: string;
+  minutes: string;
+  nameRequired: boolean;
+  emailRequired: boolean;
+}
+
+/** A form's starting values: a link's own settings, the server's defaults for what it lacks. */
+export function messageDraft(link?: Partial<Pick<RequestLink, "message_max_chars" | "voice_note_max_minutes" | "name_required" | "email_required">>): MessageSettingsDraft {
+  return {
+    chars: String(link?.message_max_chars ?? MESSAGE_CHARS.start),
+    minutes: String(link?.voice_note_max_minutes ?? VOICE_MINUTES.start),
+    nameRequired: !!link?.name_required,
+    emailRequired: !!link?.email_required,
+  };
+}
+
+/** A whole number typed in a field, within a range; null when it is not one (an empty field included). */
+function within(text: string, range: { min: number; max: number }): number | null {
+  const typed = text.trim();
+  if (!/^\d+$/.test(typed)) return null;
+  const n = Number.parseInt(typed, 10);
+  return n >= range.min && n <= range.max ? n : null;
+}
+
+/** The two numbers' problems, if any (each field shows its own). */
+export function messageDraftErrors(draft: MessageSettingsDraft): { chars: boolean; minutes: boolean } {
+  return { chars: within(draft.chars, MESSAGE_CHARS) === null, minutes: within(draft.minutes, VOICE_MINUTES) === null };
+}
+
+/** The settings to send (Rust `sharing::RequestLinkSettings`), or null while a number is out of range. */
+export function messageSettings(draft: MessageSettingsDraft): RequestLinkSettings | null {
+  const messageMaxChars = within(draft.chars, MESSAGE_CHARS);
+  const voiceNoteMaxMinutes = within(draft.minutes, VOICE_MINUTES);
+  if (messageMaxChars === null || voiceNoteMaxMinutes === null) return null;
+  return { messageMaxChars, voiceNoteMaxMinutes, nameRequired: draft.nameRequired, emailRequired: draft.emailRequired };
+}
+
+/** Only what changed from a link's settings (PATCH sends no more); empty when nothing did. */
+export function changedSettings(link: Pick<RequestLink, "message_max_chars" | "voice_note_max_minutes" | "name_required" | "email_required">, next: RequestLinkSettings): RequestLinkSettings {
+  const was = messageSettings(messageDraft(link));
+  const out: RequestLinkSettings = {};
+  if (next.messageMaxChars !== was?.messageMaxChars) out.messageMaxChars = next.messageMaxChars;
+  if (next.voiceNoteMaxMinutes !== was?.voiceNoteMaxMinutes) out.voiceNoteMaxMinutes = next.voiceNoteMaxMinutes;
+  if (next.nameRequired !== was?.nameRequired) out.nameRequired = next.nameRequired;
+  if (next.emailRequired !== was?.emailRequired) out.emailRequired = next.emailRequired;
+  return out;
+}
+
+/** "3 submissions" for a request link's row; empty from a server before 2.0.0-cc (no count). */
+export function submissionsText(count: number | null | undefined, lang?: Lang): string {
+  if (count === undefined || count === null) return "";
+  const { t, tc } = wordsIn(lang);
+  if (count === 0) return t("No submissions yet");
+  return tc(":count submission|:count submissions", count);
+}
+
+/** "Name and email required" and the message limits, for a request link's row; empty without the settings. */
+export function messageRulesText(link: Pick<RequestLink, "message_max_chars" | "voice_note_max_minutes" | "name_required" | "email_required">, lang?: Lang): string {
+  if (link.message_max_chars === undefined || link.message_max_chars === null) return "";
+  const { t } = wordsIn(lang);
+  const asks = link.name_required && link.email_required ? t("Name and email required") : link.name_required ? t("Name required") : link.email_required ? t("Email required") : "";
+  const voice = link.voice_note_max_minutes ? t("Voice notes up to :minutes min", { minutes: link.voice_note_max_minutes }) : "";
+  return [asks, voice].filter(Boolean).join(" · ");
 }

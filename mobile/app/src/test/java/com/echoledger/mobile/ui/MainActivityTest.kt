@@ -682,6 +682,35 @@ class MainActivityTest : AppTest() {
     }
 
     @Test
+    fun `in the v2 shell See plans (open=upgrade pro) opens Plan with the upgrade at that plan`() {
+        serve()
+        server.on("GET", "/api/activity.*", FakeServer.json(200, """{"data":[],"unread_count":0}"""))
+        runBlocking {
+            app.pairLocally(server)
+            app.graph.settings.update {
+                it.copy(
+                    uiFlags = mapOf("ui_v2.shell" to true, "ui_v2.library" to true, "ui_v2.settings" to true),
+                    plan = com.echoledger.mobile.core.PlanState(
+                        name = "Free",
+                        key = "free",
+                        offers = listOf(
+                            com.echoledger.mobile.data.PlanOfferDto("free", "Free"),
+                            com.echoledger.mobile.data.PlanOfferDto("pro", "Pro", priceText = "Rs 2,999 a month")
+                        )
+                    )
+                )
+            }
+            app.graph.library.refresh()
+        }
+        val seePlans = Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_UPGRADE_PREFIX + "pro")
+        val controller = buildActivity(MainActivity::class.java, seePlans).create()
+        controller.get().simulateBiometrics(false)
+        controller.start().postCreate(null).resume().visible()
+        // The upgrade (with prices or without, as this build sells), over Plan: it says the plan the person is on.
+        awaitText(app.getString(com.echoledger.mobile.R.string.v2_up_you_are_on, "Free"))
+    }
+
+    @Test
     fun `in the v2 shell open=pending (the after-call card's title) opens Activity with the call waiting, not the classic list`() {
         serve()
         server.on("GET", "/api/activity.*", FakeServer.json(200, """{"data":[],"unread_count":0}"""))
