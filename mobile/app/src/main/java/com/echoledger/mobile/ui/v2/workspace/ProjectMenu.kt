@@ -209,28 +209,7 @@ internal fun ProjectLookSheet(project: ClientDto, onSave: (ProjectLookEdit) -> U
                 ProjectTile(preview, size = 56.dp)
                 Text(project.name, style = EchoV2.type.content(project.name, EchoV2.type.bodyStrong), color = c.textPrimary)
             }
-            Text(stringResource(R.string.v2_pj_colour), style = EchoV2.type.label, color = c.textSecondary)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
-                verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
-            ) {
-                Swatch(ProjectLook.defaultColour(project.name), stringResource(R.string.v2_pj_colour_auto), "auto", colour == null) {
-                    colour = null
-                }
-                ProjectLook.COLOURS.forEach { name ->
-                    Swatch(name, stringResource(colourWords(name)), name, colour == name) { colour = name }
-                }
-            }
-            Text(stringResource(R.string.v2_pj_icon), style = EchoV2.type.label, color = c.textSecondary)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
-                verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
-            ) {
-                IconChoice(null, stringResource(R.string.v2_pj_icon_initials), icon == null) { icon = null }
-                ProjectLook.ICONS.keys.forEach { name ->
-                    IconChoice(name, name.replace('-', ' '), icon == name) { icon = name }
-                }
-            }
+            ProjectLookPicker(project.name, icon, colour, onIcon = { icon = it }, onColour = { colour = it })
             EchoTextField(
                 description,
                 { description = it.replace('\n', ' ').take(ProjectLook.DESCRIPTION_MAX) },
@@ -241,6 +220,36 @@ internal fun ProjectLookSheet(project: ClientDto, onSave: (ProjectLookEdit) -> U
                 { onSave(ProjectLookEdit(icon, colour, description.trim().ifEmpty { null })) },
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+/**
+ * The colours (the name's own first, as "Automatic"; null) and the icons (the initials first; null) of a project, as
+ * Change icon and the redesigned New project show them.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ProjectLookPicker(name: String, icon: String?, colour: String?, onIcon: (String?) -> Unit, onColour: (String?) -> Unit) {
+    val c = EchoV2.colors
+    Text(stringResource(R.string.v2_pj_colour), style = EchoV2.type.label, color = c.textSecondary)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+    ) {
+        Swatch(ProjectLook.defaultColour(name), stringResource(R.string.v2_pj_colour_auto), "auto", colour == null) { onColour(null) }
+        ProjectLook.COLOURS.forEach { token ->
+            Swatch(token, stringResource(colourWords(token)), token, colour == token) { onColour(token) }
+        }
+    }
+    Text(stringResource(R.string.v2_pj_icon), style = EchoV2.type.label, color = c.textSecondary)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+    ) {
+        IconChoice(null, stringResource(R.string.v2_pj_icon_initials), icon == null) { onIcon(null) }
+        ProjectLook.ICONS.keys.forEach { key ->
+            IconChoice(key, key.replace('-', ' '), icon == key) { onIcon(key) }
         }
     }
 }
