@@ -115,7 +115,9 @@ final readonly class CallPack
     private function topic(array $topic, array $facts): array
     {
         $deal = $this->deal($topic['id']);
-        $newest = array_values(array_filter($facts, static fn (array $fact): bool => in_array($fact['value']['kind'] ?? null, self::LASTING, true)))[0] ?? null;
+        $lasts = static fn (array $fact): bool => in_array($fact['value']['kind'] ?? null, self::LASTING, true);
+        // That it was called off is the newest word about a value too, also without a number.
+        $newest = array_values(array_filter($facts, static fn (array $fact): bool => $lasts($fact) || $fact['status'] === 'cancelled'))[0] ?? null;
         $scope = array_values(array_filter($facts, static fn (array $fact): bool => ($fact['value']['kind'] ?? null) === 'scope'))[0] ?? null;
 
         return array_filter([
@@ -125,9 +127,11 @@ final readonly class CallPack
             'words' => array_filter(array_map(static fn (array $words): array => array_slice($words, 0, self::MAX['words']), $topic['words'])),
             'holds' => array_values(array_filter(array_map(fn (string $id): ?string => $this->known->topics[$id]['slug'] ?? null, $topic['holds']))),
             'deal' => $deal,
-            // Where no value is sure enough to be the deal, the newest one that was said still helps to know what they talk about.
+            // Where no value is sure enough to be the deal, the newest one that was said still helps to know what they talk about,
+            // and to answer "What did we say about it?": with how it stood, and that it was only "about" so much.
             'last' => $newest === null || $newest['id'] === ($deal['fact_id'] ?? null) ? null : array_filter([
-                'value' => Known::value($newest['value']), 'by' => $newest['said_by'], 'at' => $this->known->at($newest['happened_at']),
+                'value' => $lasts($newest) ? Known::value($newest['value']) : null, 'soft' => $newest['value']['soft'] ?? false, 'tax' => $newest['value']['tax'] ?? null, 'status' => $newest['status'],
+                'by' => $newest['said_by'], 'at' => $this->known->at($newest['happened_at']), 'proof' => $newest['proof'],
             ]),
             'apart' => $scope === null || ! in_array($scope['value']['value'] ?? null, self::APART, true) ? null : ['how' => $scope['value']['value'], 'proof' => $scope['proof']],
         ], static fn (mixed $part): bool => $part !== null && $part !== []);

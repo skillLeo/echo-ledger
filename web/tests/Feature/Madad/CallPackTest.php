@@ -87,16 +87,39 @@ it('has a deal only while nothing speaks against it', function (Closure $change,
     'an unread call of another file' => [fn (array $s) => packCall(Client::factory()->create(['user_id' => $s['user']->id]), '2026-12-20 10:00', read: false), 5000],
     'a yes to another price waits for the person' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand five hundred.', 4500, ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null]), null],
     'somebody only said another price later' => [fn (array $s) => packSaid($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand.', ['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal']]), 5000],
-    'the person said "Right" to a later price' => [fn (array $s) => ProjectFacts::of($s['file']->id, $s['file']->workspace_id, $s['user']->id)
+    'the person said "Right" to a later price' => [fn (array $s) => packDoorOf($s)
         ->confirm(packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand eight hundred.', 4800, ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null])->id), 4800],
     'they called it off later' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'We leave the website.', 0, ['status' => 'cancelled', 'value' => null]), null],
     'it was "about five thousand"' => [fn (array $s) => $s['facts']['website']->update(['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal', 'soft' => true]]), null],
     'it is a day, which means another day by now' => [fn (array $s) => $s['facts']['website']->update(['value' => ['kind' => 'weekday', 'value' => 'thursday']]), null],
-    'the person said that it is not important' => [fn (array $s) => $s['facts']['website']->update(['verdict' => 'not_important']), null],
+    'the person fixed a later price that was heard wrong' => [fn (array $s) => packDoorOf($s)
+        ->fix(packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand fifty.', 4050, ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null])->id, 'It was 4,500.', ['kind' => 'amount', 'value' => 4500, 'unit' => 'riyal']), 4500],
+    'the person picked it, not the later one' => [function (array $s) {
+        packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand five hundred.', 4500, ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null]);
+        packDoorOf($s)->choose($s['topics']['website']->id, $s['facts']['website']->id);
+    }, 5000],
+    'the person said that it is not important' => [fn (array $s) => packDoorOf($s)->notImportant($s['facts']['website']->id), null],
     'its words were edited and wait for the gates' => [fn (array $s) => $s['facts']['website']->update(['proof_state' => 'waiting']), null],
     'its call is in Trash' => [fn (array $s) => $s['calls']['first']->delete(), null],
     'its call was moved to another file' => [fn (array $s) => $s['calls']['first']->update(['client_id' => Client::factory()->create(['user_id' => $s['user']->id])->id]), null],
 ]);
+
+it('holds what the person fixed as the deal, with their own words as its proof, and the old value nowhere', function () {
+    $story = packStory();
+    packDoorOf($story)->fix($story['facts']['website']->id, 'It was 4,750 riyals.', ['kind' => 'amount', 'value' => 4750, 'unit' => 'riyal']);
+
+    $pack = packOf($story['file']);
+    $deal = collect($pack['topics'])->firstWhere('id', 'website')['deal'];
+    expect($deal['value'])->toBe(['kind' => 'amount', 'value' => 4750, 'unit' => 'riyal'])
+        ->and(array_column($deal['proof'], 'text'))->toBe(['It was 4,750 riyals.'])->and(array_column($deal['proof'], 'kind'))->toBe(['user'])
+        ->and((string) json_encode($pack))->not->toContain('"value":5000');
+});
+
+/** @param  array<string, mixed>  $story */
+function packDoorOf(array $story): ProjectFacts
+{
+    return ProjectFacts::of($story['file']->id, $story['file']->workspace_id, $story['user']->id);
+}
 
 /** The words of [$call] are written down again: a new final transcript, the old one is put aside. */
 function packNewWords(CaptureSession $call): void
@@ -110,8 +133,27 @@ it('keeps the newest price somebody only said beside the deal, for the first loo
     expect(packTopicOf($story['file'], 'website'))->not->toHaveKey('last');
     packSaid($story['calls']['third'], $story['topics']['website'], 1000, 'About four thousand.', ['said_by' => 'me', 'value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal', 'soft' => true, 'per' => 'month']]);
 
-    expect(packTopicOf($story['file'], 'website')['last'])->toBe(['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal', 'per' => 'month'], 'by' => 'me', 'at' => '2026-12-15T10:00:01+03:00']);
+    expect(packTopicOf($story['file'], 'website')['last'])->toBe(['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal', 'per' => 'month'], 'soft' => true, 'status' => 'said', 'by' => 'me', 'at' => '2026-12-15T10:00:01+03:00',
+        'proof' => [['kind' => 'call', 'recording_id' => $story['calls']['third']->id, 'start_ms' => 1000, 'end_ms' => 4000, 'said_by' => 'me', 'quote' => 'About four thousand.', 'quote_lang' => 'en', 'at' => '2026-12-15T10:00:01+03:00', 'playable' => true]]]);
 });
+
+it('says how the newest value stood, and with which proof', function (Closure $change, array $last, array $quotes) {
+    $story = packStory();
+    $change($story);
+    $topic = packTopicOf($story['file'], 'website');
+
+    expect($topic)->not->toHaveKey('deal')
+        ->and(array_diff_key($topic['last'], ['at' => 0, 'proof' => 0]))->toBe($last)
+        ->and(array_column($topic['last']['proof'], 'quote'))->toBe($quotes);
+})->with(fn (): array => [
+    'closed, and a later call is unread' => [fn (array $s) => packCall($s['file'], '2026-12-20 10:00', read: false),
+        ['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal'], 'tax' => 'plus', 'status' => 'agreed', 'by' => 'them'], ['Five thousand for the website is fine.', 'Yes, agreed.']],
+    'a yes that nobody confirmed' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand five hundred.', 4500, ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null]),
+        ['value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'riyal'], 'status' => 'accepted', 'by' => 'them'], ['Four thousand five hundred.', 'Yes, agreed.']],
+    'called off, without a number' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'We leave the website.', 0, ['status' => 'cancelled', 'value' => null]),
+        ['status' => 'cancelled', 'by' => 'them'], ['We leave the website.', 'Yes, agreed.']],
+    'only in a paper' => [fn (array $s) => $s['calls']['first']->delete(), ['value' => ['kind' => 'amount', 'value' => 5500, 'unit' => 'SAR'], 'status' => 'said'], ['Website 5,500 SAR']],
+]);
 
 it('says of a price that it stands apart only while the newest word about it says so', function (string $how, ?string $apart) {
     $story = packStory();
@@ -240,7 +282,7 @@ it('holds nothing any more that was deleted, moved, renamed or taken back a mome
     ['file' => $file, 'topics' => $topics, 'calls' => $calls] = $story;
     packDoor();
     $ask = fn (): string => (string) packAsk($story['now']->id, $file->id)->assertOk()->getContent();
-    $offer = '"last":{"value":{"kind":"percent","value":50}'; // What was only offered is there as a value, without its line.
+    $offer = 'Fifty percent before we start.';
     expect($ask())->toContain('Five thousand for the website', 'separate price', 'The logo, next week', $offer, 'James Carter', 'Never below 4,321', 'Website');
 
     $calls['first']->delete();

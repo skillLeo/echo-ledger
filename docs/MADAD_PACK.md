@@ -48,7 +48,9 @@ The tests of the server make this pack, and the tests of the checks read it from
     {"id": "first-payment", "kind": "payment",
      "names": {"en": "First payment", "ar": "الدفعة الأولى", "ur": "پہلی ادائیگی"},
      "words": {"en": ["first payment", "advance"], "ar": ["الدفعة الأولى", "مقدم"]},
-     "last": {"value": {"kind": "percent", "value": 50}, "by": "me", "at": "2026-12-08T10:06:10+03:00"}},
+     "last": {"value": {"kind": "percent", "value": 50}, "status": "offered", "by": "me", "at": "2026-12-08T10:06:10+03:00",
+              "proof": [{"kind": "call", "recording_id": "r_8dec", "start_ms": 370000, "end_ms": 373000, "said_by": "me",
+                         "quote": "Fifty percent before we start.", "quote_lang": "en", "at": "2026-12-08T10:06:10+03:00", "playable": true}]}},
     {"id": "website", "kind": "price",
      "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"},
      "words": {"en": ["website", "site"], "ar": ["الموقع", "الويب سايت"], "ur": ["ویب سائٹ", "سائٹ"]},
@@ -100,7 +102,7 @@ The tests of the server make this pack, and the tests of the checks read it from
 | `topics[].words?` | what people say for it, by language (`en`, `ar`, `ur`, `ur-Latn`). Compared as whole words after the shared folding, on both sides also without the Arabic letters that grow onto a word ("للموقع" is "الموقع") |
 | `topics[].holds?` | ids of the topics inside it ("everything" holds the website and the app) |
 | `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof`; `closed_by`: `read_back` or `user`; `tax?`: `plus` or `included`, only when it was said. Never a value that means something else on another day ("tomorrow", "Thursday") or that was said as "about" |
-| `topics[].last?` | the newest value, when it is not the deal: `value`, `by?` (missing for a document), `at`. For the first look only. No check compares with it |
+| `topics[].last?` | the newest word about its value, when that is not the deal: `value?` (missing only when it was called off without a number), `at`, `proof`; `by?`: missing for a document; `status`: `said`, `offered`, `accepted` (the other side said yes, and nobody confirmed it), `agreed` (it was closed, but it is not sure enough to be the deal now) or `cancelled`; `soft?`: `true` when it was said as "about"; `tax?` as in `deal`. For the first look, and for the answer to a question about the file, which also says how it stood. No check compares with it. It is never one of the person's own rules |
 | `topics[].apart?` | it is not part of another price: `how` is `own_price` (it has a price of its own, or "separate price") or `not_included`; `proof`. Found by code from the words of the quote; the newest source about the topic counts. May come from a document, because it only says what was offered |
 | `promises[]` | open promises only, one for each `topic` and side, however often it was made. `by` is `me` or `them`; `times`: how often it was promised; `proof`: the newest three. `due?` is a real date, worked out on the day the newest one was said, and always the last day that fits the words: "next week" lasts to the end of the last day of that week where the one who promised lives (Saudi Arabia: Saturday; every other country and an unknown one: Sunday), so "next week" said on Tuesday 1 December 2026 is 2026-12-13. Without `due` nobody can say that it is late |
 | `names[]` | people, companies and products for the ears: `person`, `company`, `product`. Never a name with a number in it, also not as a word |
@@ -111,8 +113,13 @@ The tests of the server make this pack, and the tests of the checks read it from
 
 A small model points; it never writes a number. The relay asks it about a line only when code found something that can matter, and waits at most 1.2 seconds.
 
-**It gets:** the topics (id, names, kind, value now), first those of the pack, then those that came up in this call; the last lines; the new line with the numbers of its
-facts (`f1`, `f2`, as in the call record). Never anything of `private`, never the file's name.
+**It gets,** in this order, so that the first part is written into the model's cache once and read from it every time after:
+
+1. Before the cache mark, and the same to the letter as long as this file is open: the instruction, then `topics`: those of the pack only (id, names, kind, and the value from before the call: the deal, else `last`).
+2. Behind the mark: `in_this_call`: the topics that came up in this call (`c-1`, …), and for a topic of the pack the value that was said in this call (id and value); the last lines; the new line with the
+   numbers of its facts (`f1`, `f2`, as in the call record). For a topic that stands in both, the value of `in_this_call` counts.
+
+Never anything of `private`, never the file's name. Nothing that a line changes may stand before the mark: one value more there, and the whole file is written anew.
 
 **It answers** in this shape and nothing else:
 
@@ -166,4 +173,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | Version | Date | Why |
 |---|---|---|
 | 1.0 | 2026-12-25 | First version |
-| 1.1 | 2026-12-25 | Where the other side is (`them`). Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A later call that nobody read leaves no older deal. The example is made by the server's test |
+| 1.1 | 2026-12-25 | What the first look gets: the file's topics as they were before the call, then the mark of the cache, then `in_this_call`. Where the other side is (`them`). Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A later call that nobody read leaves no older deal. `last` has its `proof`, how it stood (`status`), `soft` and `tax`, so that it can be told and not only pointed at. The example is made by the server's test |

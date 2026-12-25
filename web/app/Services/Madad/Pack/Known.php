@@ -42,7 +42,7 @@ final readonly class Known
     public static function of(Client $file): self
     {
         $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
-        $stands = static fn (array $fact): bool => $fact['replaced_at'] === null && $fact['verdict'] !== 'not_important' && $fact['proof'] !== [];
+        $stands = static fn (array $fact): bool => $fact['replaced_at'] === null && $fact['proof'] !== [];
 
         return new self(
             door: $door,
