@@ -128,7 +128,7 @@ impl Rule {
         if !is_meant {
             return None;
         }
-        let order = compare(case.known, limit, &number.value)?;
+        let order = value::compare(case.known, limit, &number.value)?;
         match self.op {
             // Less than the least price for one of two things is too little for both, with or without a tax in it.
             "at_least" if order == Ordering::Less => Some(true),
@@ -189,16 +189,6 @@ fn is_kind_of(said: &Worth, forbids: &Worth) -> bool {
 /// Between half and double.
 fn is_near(limit: &Worth, said: &Worth) -> bool {
     value::number(limit).zip(value::number(said)).is_some_and(|(limit, said)| (limit / 2.0..=limit * 2.0).contains(&said))
-}
-
-/// How `said` stands to the limit: section 5 of docs/MADAD_PACK.md. `None`: two values that nobody can compare.
-fn compare(known: &Known, limit: &Worth, said: &Worth) -> Option<Ordering> {
-    let money = known.pack.as_ref().map(|pack| &pack.money);
-    let unit = |worth: &Worth| worth.unit.as_ref().map(|unit| money.and_then(|money| money.get(unit)).unwrap_or(unit).clone());
-    let (a, b) = (value::number(limit)?, value::number(said)?);
-    let is_same_time = limit.per == said.per || (said.per.is_none() && a.min(b) * 2.0 > a.max(b));
-    let is_same_kind = limit.kind == said.kind && matches!(limit.kind.as_str(), "amount" | "percent" | "number" | "duration");
-    (is_same_kind && unit(limit) == unit(said) && is_same_time).then(|| b.partial_cmp(&a)).flatten()
 }
 
 /// What a private card keeps on its way to a web page (section 6.1 of the contract). Every other card goes as it is.

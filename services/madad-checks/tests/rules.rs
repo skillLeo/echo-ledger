@@ -3,6 +3,7 @@
 mod rows;
 mod talk;
 
+use madad_checks::Pack;
 use rows::{all, hear, open};
 use serde_json::{Value, json};
 
@@ -112,4 +113,27 @@ fn the_counts_are_the_same_with_and_without_a_rule_but_for_the_card() {
         let without = all(&file(&[]), None, &row["quiet"]).expect("a row").counts;
         assert!(with == without, "{}", row["about"]);
     }
+}
+
+#[test]
+fn an_entry_that_cannot_be_used_is_counted_and_does_not_say_which_list_it_was_in() {
+    let left_out = |file: &Value| Pack::read(&file.to_string()).expect("a pack").left_out();
+    let every_rule: Vec<Value> = table()["rules"].as_array().expect("rules").clone();
+    assert_eq!(left_out(&file(&every_rule)), 0, "all rules of the table can be used");
+    // A "never" with nothing to compare, a limit without a value, a word that is no rule, and a rule without its text.
+    let neither = json!({"id": "r_1", "kind": "price", "op": "never", "text": "Never work at night."});
+    let no_limit = json!({"id": "r_2", "topic": "website", "kind": "price", "op": "at_least", "text": "Not too cheap."});
+    let other_op = json!({"id": "r_3", "topic": "website", "kind": "price", "op": "about", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "text": "About five thousand."});
+    let no_text = json!({"id": "r_4", "topic": "website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}});
+    for broken in [&neither, &no_limit, &other_op, &no_text] {
+        assert_eq!(left_out(&file(&[every_rule[0].clone(), broken.clone()])), 1, "{broken}");
+    }
+    assert_eq!(left_out(&file(&[neither, no_limit, other_op, no_text])), 4);
+    let mut promise = file(&[]);
+    promise["promises"] = json!([{"id": "p_1", "by": "them", "due": "2026-12-08"}]);
+    assert_eq!(left_out(&promise), 1, "a promise that does not say what was promised");
+    let mut topic = file(&[]);
+    let twice = topic["topics"][0].clone();
+    topic["topics"].as_array_mut().expect("topics").push(twice);
+    assert_eq!(left_out(&topic), 1, "a topic that stands there twice");
 }

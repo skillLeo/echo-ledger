@@ -29,6 +29,7 @@ pub struct Pack {
     pub(crate) promises: Vec<Promise>,
     /// Nobody but `rules.rs` can read them.
     pub(crate) rules: Vec<Rule>,
+    left_out: usize,
 }
 
 /// Why a text is no pack for this call.
@@ -182,6 +183,13 @@ fn topic(entry: &Value) -> Option<Topic> {
     })
 }
 
+/// The entries that can be used; the others are counted.
+fn usable<T>(entries: &Value, read: impl Fn(&Value) -> Option<T>, left_out: &mut usize) -> Vec<T> {
+    let good: Vec<T> = list(entries).filter_map(read).collect();
+    *left_out += list(entries).count() - good.len();
+    good
+}
+
 impl Pack {
     pub fn read(text_of_pack: &str) -> Result<Self, NoPack> {
         if text_of_pack.len() > LARGEST {
@@ -191,15 +199,21 @@ impl Pack {
         if pack["pack"].as_str().and_then(|version| version.split('.').next()) != Some("1") {
             return Err(NoPack::OtherVersion);
         }
+        let mut left_out = 0;
         let mut topics: Vec<Topic> = Vec::new();
         let mut named = TopicWords::default();
         for entry in list(&pack["topics"]) {
-            let Some(topic) = topic(entry).filter(|topic| topics.iter().all(|known| known.id != topic.id)) else { continue };
+            let Some(topic) = topic(entry).filter(|topic| topics.iter().all(|known| known.id != topic.id)) else {
+                left_out += 1;
+                continue;
+            };
             for word in entry["words"].as_object().into_iter().flat_map(|by_lang| by_lang.values()).flat_map(list).filter_map(Value::as_str) {
                 named.put(word, topics.len());
             }
             topics.push(topic);
         }
+        let promises = usable(&pack["promises"], Promise::read, &mut left_out);
+        let rules = usable(&pack["private"]["rules"], Rule::read, &mut left_out);
         Ok(Pack {
             version: pack["version"].as_u64().unwrap_or_default(),
             file_id: text(&pack, "file_id").ok_or(NoPack::NoFile)?,
@@ -211,8 +225,9 @@ impl Pack {
             money: read(&pack["money"]).unwrap_or_default(),
             topics,
             named,
-            promises: list(&pack["promises"]).filter_map(Promise::read).collect(),
-            rules: list(&pack["private"]["rules"]).filter_map(Rule::read).collect(),
+            promises,
+            rules,
+            left_out,
         })
     }
 
@@ -222,5 +237,11 @@ impl Pack {
 
     pub fn file_id(&self) -> &str {
         &self.file_id
+    }
+
+    /// How many topics, promises and rules cannot be used: not 0 is a mistake of the one who made the file, and the app says so.
+    /// One number for all three, because a number of its own would tell that there are rules.
+    pub fn left_out(&self) -> usize {
+        self.left_out
     }
 }
