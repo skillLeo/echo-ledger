@@ -458,11 +458,12 @@ class CallRelayTest {
         assertEquals(1, talk.losses)
         relay.cut()
         waitFor("the loss") { talk.losses == 2 }
-        // The wait for the next try is counted from a moment after the loss was told.
-        // Between two steps the new connection has time to be let in: asleep meanwhile it would be cut off as lost again.
-        waitFor("the next try") {
+        // The wait for the next try is counted from a moment after the loss was told, so one jump may be too early for it.
+        // The phone looks at the clock once a second, and a jump while it opens a connection would lose that one too.
+        waitFor("the next try", seconds = 30) {
             slept += 600_000
-            Thread.sleep(500)
+            val until = System.nanoTime() + 3_000_000_000L
+            while (relay.connections.size < 3 && System.nanoTime() < until) Thread.sleep(5)
             relay.connections.size >= 3
         }
         connected(relay.connections.size)

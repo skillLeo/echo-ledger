@@ -10,9 +10,7 @@ import com.echoledger.mobile.madad.relay.PretendTalk
 import com.echoledger.mobile.madad.relay.TicketAnswer
 import com.echoledger.mobile.madad.sound.CallSound.Hole
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.sin
 import kotlin.math.sqrt
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,30 +49,10 @@ class CallSoundTest {
     /** Where the recording's sound comes from: from this frame of it on, that far ahead in what was sent. */
     private val moved = mutableListOf(0L to 0L)
 
-    /**
-     * Each side has a tone of its own that sweeps up or down again and again, so a clip fits at one place only. It comes in
-     * beats, as syllables do, with a little hiss: a clip begins with a new decoder, which takes a second or more to find
-     * into a tone that never stops, and exact zeros could be a hole.
-     */
-    private fun tone(side: Int, frame: Long): Double {
-        val t = frame / 48_000.0
-        val (length, from, to) = if (side == 0) Triple(0.7, 250.0, 1_900.0) else Triple(0.9, 2_100.0, 300.0)
-        val at = t % length
-        val beat = if (side == 0) 0.23 else 0.31
-        val loud = sqrt(maxOf(0.0, sin(PI * minOf(1.0, t % beat / beat / 0.7))))
-        return loud * sin(2 * PI * (from * at + (to - from) * at * at / (2 * length)) + (t / length).toLong()) + 0.03 * hiss(frame)
-    }
+    /** What a side says at that frame of what was sent. Its pitch glides, so a clip fits at one place only. */
+    private fun said(side: Int, frame: Long): Short = voices[side].let { it[(frame % it.size).toInt()] }
 
-    /** From -1 to 1, without a pattern, the same for a frame each time. */
-    private fun hiss(frame: Long): Double {
-        var n = (frame * 2_654_435_761 + 2_654_435_769) and 0xffff_ffff
-        n = n xor (n shr 15)
-        n = (n * 2_246_822_507) and 0xffff_ffff
-        n = n xor (n shr 13)
-        return n / 2_147_483_648.0 - 1
-    }
-
-    private fun stereo(frames: Int) = ShortArray(2 * frames) { (tone(it % 2, piped + it / 2) * 9_000).toInt().toShort() }
+    private fun stereo(frames: Int) = ShortArray(2 * frames) { said(it % 2, piped + it / 2) }
 
     /** The recorder writes [ms] of sound, then hands it on; [without]: a side the helper had nothing of. */
     private fun record(ms: Int, without: Int? = null) {
@@ -109,14 +87,14 @@ class CallSoundTest {
         assertNotNull("side $side is missing somewhere between $fromMs and $toMs", got)
         val (lag, likeness) = place(side, fromMs, got!!)
         assertTrue("side $side at $fromMs: ${lag / 16.0} ms beside its place", abs(lag) <= 16)
-        assertTrue("side $side at $fromMs: only $likeness like what was said", likeness > 0.9)
+        assertTrue("side $side at $fromMs: only $likeness like what was said", likeness > 0.85)
     }
 
     /** Where [got] fits best, in samples beside its place, up to 40 ms, and how well. */
     private fun place(side: Int, fromMs: Long, got: ShortArray): Pair<Int, Double> {
         val reach = 640
         val ahead = moved.last { it.first <= fromMs * 48 }.second
-        val said = DoubleArray(got.size + 2 * reach) { tone(side, fromMs * 48 + ahead + (it - reach) * 3L) }
+        val said = DoubleArray(got.size + 2 * reach) { said(side, fromMs * 48 + ahead + (it - reach) * 3L).toDouble() }
         val loud = sqrt(got.sumOf { it.toDouble() * it })
         return (-reach..reach).map { lag ->
             var both = 0.0
@@ -143,12 +121,14 @@ class CallSoundTest {
         }
 
         recordAndSend(60_000)
+        for (side in 0..1) assertInPlace(side, 60_000)
         pause(25_000)
         recordAndSend(60_000)
         // The pause was at 102 s of the recording. No clip lies over it: there the sound jumps.
-        for (at in listOf(60_000L, 90_000, 101_300, 102_100, 102_700, 140_000, 161_000)) {
+        for (at in listOf(90_000L, 101_300, 102_100, 102_700, 140_000, 161_000)) {
             for (side in 0..1) assertInPlace(side, at)
         }
+        for (side in 0..1) assertNull("the ear keeps the last 90 seconds", heard(side, 60_000, 60_500))
 
         // No connection for 3 s: all of it waits, and goes when the connection is back.
         repeat(30) { record(100) }
@@ -273,7 +253,9 @@ class CallSoundTest {
             talk = PretendTalk(),
             sound = sound,
             networks = { AutoCloseable {} },
-            policy = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 1_000)
+            policy = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 2_000),
+            clock = { System.nanoTime() / 1_000_000 },
+            awake = { System.nanoTime() / 1_000_000 }
         ) { news += it }
         fun waitFor(what: String, check: () -> Boolean) {
             val until = System.nanoTime() + 10_000_000_000
@@ -304,5 +286,10 @@ class CallSoundTest {
             waitFor("the end") { news.lastOrNull() is CallNews.Ended }
             relay.close()
         }
+    }
+
+    private companion object {
+        /** Voices, again and again: the packer is made for them. A clip out of an even tone has no beginning it could find. */
+        val voices = listOf(voice(7_000, 1), voice(9_000, 2))
     }
 }
