@@ -13,6 +13,7 @@ use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Usage\UsageLedger;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
@@ -153,6 +154,10 @@ final class EngineComparison
         $provider = $transcript->providerKey();
         if ($transcript->provider_job_id !== null && $transcript->provider_job_id !== '' && $provider !== null && $transcript->provider_deleted_at === null) {
             $this->eraser->schedule($provider, $transcript->provider_job_id, $transcript->provider_transcript_id);
+        }
+        if ($transcript->status === TranscriptStatus::Submitted) {
+            // The engine works on and charges for it, and nobody reads its answer: the cost is counted here, as in Retranscriber::discard.
+            app(UsageLedger::class)->recordStopped($transcript);
         }
         $transcript->delete();
     }

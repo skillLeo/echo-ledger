@@ -112,6 +112,8 @@ describe("limits, from the server only", () => {
     expect(refusalWords({ code: "file_too_large" })).toBe("This file is too large to send.");
     expect(refusalWords({ code: "voice_too_long" }, { voice_seconds: 180 })).toBe("Voice notes can be up to 3:00.");
     expect(refusalWords({ code: "voice_too_long" }, null)).toBe("This voice note is too long.");
+    expect(refusalWords({ code: "voice_not_set_up", status: 503 })).toBe("Voice notes are not set up on the server yet.");
+    expect(refusalWords({ code: "prep_not_set_up" })).toBe("Get ready isn’t set up on the server yet.");
     expect(refusalWords({ code: "corrections_used" })).toBe("Press Get ready again.");
     expect(refusalWords({ code: "feature_not_in_plan", feature: "prep_best", lowest_plan: "business" }, null, (k) => (k === "business" ? "Business" : k)))
       .toBe("Best comes with Business.");

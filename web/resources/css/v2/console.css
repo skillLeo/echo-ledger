@@ -98,6 +98,14 @@ html[dir='rtl'] .fi-body .filepond--root :is(.filepond--file-status-main, .filep
     unicode-bidi: plaintext;
 }
 
+/* A line that needs you ("6 days left in your free Pro trial · See plans") takes a second line on a phone; in Urdu the
+   two lines stand as far apart as Nastaliq needs, or the dots of one lie on the letters of the next. */
+@media (max-width: 720px) {
+    html[lang='ur'] .fi-body .fi-sc .el-waiting-chip-label {
+        line-height: var(--el-text-urdu-caption-line);
+    }
+}
+
 /* Notes and hints in the caption sizes wrap in Urdu: the Urdu caption's line keeps Nastaliq's lines from touching, and
    the settings panel's note (two lines, the rest hidden) from cutting its letters off. */
 html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-line, .el-drop-hint, .el-sugg-row, .el-row-meta-wraps, .el-empty,
@@ -4554,6 +4562,13 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
     background-color: var(--lbl-dot);
 }
 
+/* Yellow, bright enough to read as yellow, sits under 3:1 on a light background: its dot has a hairline ring in its text
+   shade, over 3:1 on the dot and the backgrounds (tokens test RINGED_DOTS). */
+.v2-lbl--yellow.v2-lbl-dot,
+.v2-lbl--yellow .v2-lbl-dot {
+    border: var(--el-border-hairline) solid var(--lbl-text);
+}
+
 .v2-lbl-chip {
     display: inline-flex;
     align-items: center;
@@ -4567,6 +4582,11 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
     font-size: var(--el-text-label-size);
     font-weight: var(--el-text-body-strong-weight);
     line-height: var(--el-text-label-line);
+}
+
+/* On its own chip the dot takes the label's text colour: the dot colour is 3:1 on the backgrounds, not on its fill. */
+.v2-lbl-chip .v2-lbl-dot {
+    background-color: var(--lbl-text);
 }
 
 .v2-lbl-chip > bdi {
@@ -4675,10 +4695,13 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
     cursor: pointer;
 }
 
+/* Two rows of seven, grey and Custom ending the second. */
 .v2-swatches {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(7, max-content);
     gap: var(--el-space-8);
+    /* Closer together where seven of them would not fit, as on a phone of 320 px. */
+    column-gap: clamp(var(--el-space-2), calc((100% - 7 * (var(--el-space-24) + 2 * var(--el-space-4))) / 6), var(--el-space-8));
 }
 
 .v2-swatch {

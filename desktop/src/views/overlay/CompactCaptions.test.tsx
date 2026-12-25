@@ -199,6 +199,26 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
     expect(root).not.toHaveClass("el-fcap-root--idle");
   });
 
+  it("faded out, none of it takes a click, its line's Run Share Check neither", async () => {
+    const measured = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ left: 10, top: 10, width: 40, height: 20, right: 50, bottom: 30, x: 10, y: 10, toJSON: () => ({}) } as DOMRect);
+    try {
+      respond("privacy_window_share", shareView({ line: "not_checked", lineWords: "Not checked on this Mac yet" }));
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { container } = await show("S", { ui_compact_floating: true }, makeSettings({ captionStyle: { ...makeSettings().captionStyle, autoHideSeconds: 5 } }));
+      expect(screen.getByRole("button", { name: "Run Share Check" })).toHaveAttribute("data-hit");
+      const regions = () => (callsOf("overlay_set_hit_regions").at(-1) as { regions: unknown[] }).regions;
+      expect(regions()).not.toEqual([]);
+      await act(async () => {
+        vi.advanceTimersByTime(5_100);
+      });
+      expect(container.querySelector(".el-fcap-root")).toHaveClass("el-fcap-root--idle");
+      expect(regions()).toEqual([]);
+    } finally {
+      measured.mockRestore();
+    }
+  });
+
   it("names the plan that has live captions when the plan refused them, with See plans in place of Try again", async () => {
     respond("see_plans", undefined);
     await show("S");

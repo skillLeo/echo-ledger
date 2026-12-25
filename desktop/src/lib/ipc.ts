@@ -1564,6 +1564,9 @@ export interface RequestSubmission {
   /** The server's cleaned HTML: shown only through lib/messageHtml (an allow-list of elements), never as HTML. */
   message_html: string | null;
   message_text: string | null;
+  /** The list cut a very long message (2.0.0-cn): no HTML, and only its first words as text; `requestSubmission` has it
+   *  whole. Missing from an older server, which never cuts one. */
+  message_cut?: boolean;
   message_chars: number | null;
   counts: { voice_notes: number; recordings: number; screenshots: number; files: number };
   parts: SubmissionPart[];
@@ -2611,9 +2614,10 @@ export interface EventPayloads {
   "recovered:changed": null;
   "aftercall:state": AfterCallState;
   "ask:show": AskPayload;
-  "ask:hide": null;
-  /** Whether anything holds the "Record?" prompt now (the pointer over it, its menu, the Automation dialog): the core's. */
-  "ask:held": boolean;
+  /** The "Record?" prompt that is over, by its id: a page that shows another one by then keeps it. */
+  "ask:hide": string;
+  /** Whether anything holds that prompt now (the pointer over it, its menu, the Automation dialog): the core's. */
+  "ask:held": { id: string; held: boolean };
   "uploads:changed": UploadItem[];
   "main:navigate": NavigatePayload;
   "recording:marked": MarkPayload;
@@ -2902,7 +2906,8 @@ export const api = {
   /** "Notify me when ready" (Phase 1C): a notification when this recording's transcript is ready, whatever the switches say. */
   notifyWhenReady: (sessionId: string) => invoke<void>("notify_when_ready", { sessionId }),
   // Notification categories (Phase 1C).
-  notificationTest: (category: NotificationCategory) => invoke<boolean>("notification_test", { category }),
+  /** What became of it: it shows now, it waits for the whole-screen share to end, or the system didn't take it. */
+  notificationTest: (category: NotificationCategory) => invoke<"sent" | "after_share" | "refused">("notification_test", { category }),
   notificationSend: (category: NotificationCategory, title: string, body: string) => invoke<boolean>("notification_send", { category, title, body }),
   hideCaptions: () => invoke<AppStatus>("hide_captions"),
   /** The caption window's Retry: one more try to connect captions (the recording is never affected). */
@@ -3027,6 +3032,8 @@ export const api = {
   /** A page of submissions: a project's, "none" (the Library's Submissions) or all; null without them (the flag off). */
   requestSubmissions: (clientId: string | null, cursor: string | null = null, requestLinkId: string | null = null) =>
     invoke<{ data: RequestSubmission[]; next_cursor: string | null } | null>("request_submissions", { clientId, requestLinkId, cursor }),
+  /** One submission by itself, its message always whole (the list cuts a very long one: `message_cut`). */
+  requestSubmission: (id: string) => invoke<{ data: RequestSubmission }>("request_submission", { id }),
   /** The whole submission, or only `partIds`, into a project (null: back to the submission; a recording to the Inbox). */
   moveRequestSubmission: (id: string, clientId: string | null, partIds: string[] = []) => invoke<{ data: RequestSubmission }>("request_submission_move", { id, clientId, partIds }),
   removeSubmissionPart: (id: string, part: string) => invoke<{ data: RequestSubmission }>("request_submission_part_remove", { id, part }),

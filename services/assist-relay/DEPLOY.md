@@ -407,14 +407,18 @@ set -o pipefail                                                     # a failed m
 BACKUP=~/backups/echoledger-$(date +%F-%H%M).sql.gz
 mysqldump --single-transaction -u <DB_USERNAME> -p <DB_DATABASE> | gzip > "$BACKUP" \
   && gzip -t "$BACKUP" && ls -lh "$BACKUP" || { rm -f "$BACKUP"; echo "NO BACKUP: stop here"; }
-# 2. Maintenance mode while the code and the migrations change
+# 2. While the site is up: upload the release beside the live code, with its public/build, and vendor/ if composer.lock
+#    changed (docs/runbooks/LAUNCH_DAY.md, step 2)
+# 3. Maintenance mode while the code and the migrations change; go on when pgrep prints nothing (no queue worker left)
 $PHP artisan down
-# 3. Upload the release's code over the app folder (.env and public/.htaccess stay as they are); then
-#    composer install --no-dev --optimize-autoloader with the same PHP if composer.lock changed
+pgrep -u "$(id -u)" -f "artisan queue:work"
+# 4. Swap the new code in (.env, public/.htaccess and storage/ stay as they are), then
+$PHP artisan migrate:status --pending                               # the new migrations, by name
 $PHP artisan migrate:status | grep -c Pending                       # write it down: a rollback undoes exactly this many
-$PHP artisan migrate --force && $PHP artisan optimize:clear && $PHP artisan optimize
-$PHP artisan up
-$PHP artisan echoledger:preflight                                   # every check OK
+$PHP artisan migrate --force && $PHP artisan optimize:clear && $PHP artisan optimize && $PHP artisan up
+# 5. Wait 2 minutes: optimize:clear also empties the scheduler's and the workers' heartbeats, which preflight reads
+$PHP artisan echoledger:preflight                                   # "Ready: every check passed."
+bash <release folder>/check-php.sh --php $PHP --url https://<server>   # the script is in the repository's deploy/
 ```
 
 The backup goes outside `public_html` (`~/backups`). Go on only when the last line lists the file with a size; `NO

@@ -13,6 +13,8 @@ use super::RunHooks;
 use super::captions::{CaptionEvent, CaptionHub, PlanOffer};
 use super::one_stream::{Ended, Feature, Phase, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, refusal_kind};
 use super::practice_mic::PracticeRelay;
+use crate::audio::RecordingMode;
+use crate::audio::live_feed::LiveSink;
 use crate::audio::sleep::{SleepClock, SystemClock};
 use crate::audio::types::Channel;
 use crate::error::AppError;
@@ -1119,6 +1121,18 @@ pub fn want_steps(plan: &mut StreamPlan, feature: Feature, recording: Option<&st
     Some(steps)
 }
 
+/// The sides whose words a recording's captions show (pure). A note has one side, which is all that is asked for: a
+/// stream for the other one would hear nothing and cost the same. `policy` is the server's word for a call's two sides
+/// ([`crate::AppState::server_caption_channels`]): "client_only" halves what they cost.
+pub fn sides(mode: RecordingMode, policy: &str) -> Vec<Channel> {
+    match mode {
+        RecordingMode::MicNote => vec![Channel::Mic],
+        RecordingMode::VoiceNote => vec![Channel::System],
+        RecordingMode::Call if policy == "client_only" => vec![Channel::System],
+        RecordingMode::Call => vec![Channel::Mic, Channel::System],
+    }
+}
+
 /// Opens run `hooks.generation` for the running recording: its server session (a v1.1 server gives tokens only for an
 /// open one), a token and one socket per channel, attached to the capture.
 async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
@@ -1137,10 +1151,7 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
         RunKind::Recording => {}
     }
     let Some(info) = info else { return Err(AppError::msg(STALE_RUN).into()) };
-    let channels = match state.server_caption_channels().as_str() {
-        "client_only" => vec![Channel::System],
-        _ => vec![Channel::Mic, Channel::System],
-    };
+    let channels = sides(info.mode, &state.server_caption_channels());
     let session_id = if state.server_is_v1_1() { Some(crate::actions::ensure_server_session(app, &info).await?) } else { None };
     let language = state.recording_language(&info.client_ref);
     let base_offset_ms = state.capture.elapsed_ms();
@@ -1148,8 +1159,12 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
     let senders = state.live.start_shared(app, "live_captions", &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;
     // Attached only while this run is still the stream's (its Terminate detaches them).
     if state.stream.is_current(generation) {
-        for (channel, sink) in senders {
-            state.capture.set_live_sink(channel, Some(sink));
+        // Its words are timed from where the recorder begins to give it sound: a token and a session took their time.
+        let timelines = state.live.timelines(generation);
+        for (channel, to) in senders {
+            let timeline = timelines.iter().find(|(c, _)| *c == channel).map(|(_, timeline)| timeline.clone());
+            let begins = timeline.map(|timeline| Arc::new(move |ms| timeline.begins_at(ms)) as Arc<dyn Fn(u64) + Send + Sync>);
+            state.capture.set_live_sink(channel, Some(LiveSink { to, begins }));
         }
     }
     Ok(())

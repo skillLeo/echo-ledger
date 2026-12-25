@@ -1382,6 +1382,116 @@ async fn while_no_feature_listens_the_audio_is_held_back_and_the_session_kept_al
     client.finish(Duration::from_secs(5)).await.unwrap();
 }
 
+/// An engine that closes a line after every second it hears, timed as engines do it: by the sound it got.
+async fn hearing_assemblyai(mut ws: Ws, log: Log, begin_delay: Duration) {
+    tokio::time::sleep(begin_delay).await;
+    ws.send(Message::text(BEGIN)).await.unwrap();
+    let mut heard = 0;
+    while let Some(Ok(message)) = ws.next().await {
+        match message {
+            Message::Binary(bytes) => {
+                let before = heard / 32_000;
+                heard += bytes.len();
+                log.lock().unwrap().push(Frame::Binary(bytes.to_vec()));
+                for second in before..heard / 32_000 {
+                    let words = json!([{ "text": "five", "start": second * 1_000, "end": (second + 1) * 1_000, "word_is_final": true }]);
+                    let turn = json!({ "type": "Turn", "transcript": format!("five {second}"), "end_of_turn": true, "turn_is_formatted": true, "words": words });
+                    ws.send(Message::text(turn.to_string())).await.unwrap();
+                }
+            }
+            Message::Text(text) if text.as_str().contains("Terminate") => {
+                let _ = ws.send(Message::text(TERMINATION)).await;
+                let _ = ws.close(None).await;
+                return;
+            }
+            Message::Close(_) => return,
+            _ => {}
+        }
+    }
+}
+
+/// The times of the finished lines, as they leave the session.
+fn line_times(client: &Client) -> Vec<(u64, u64)> {
+    let times = client.events().into_iter().filter_map(|event| match event {
+        SttEvent::Final { start_ms: Some(start), end_ms: Some(end), .. } => Some((start, end)),
+        _ => None,
+    });
+    times.collect()
+}
+
+#[tokio::test]
+async fn a_line_after_captions_were_off_for_half_a_minute_has_the_time_it_was_said() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| hearing_assemblyai(ws, server_log, Duration::ZERO)).await;
+    let on = Arc::new(AtomicBool::new(true));
+    let options = desktop_lib::stt::stream::SessionOptions::LIVE.with_audio_gate(on.clone());
+    let client = start_client_with(grant("assemblyai_v3", port, 50, vec![]), options);
+    client.pcm.send(pcm_bytes(32_000, 7)).unwrap();
+    wait_for("the first line", Duration::from_secs(5), || line_times(&client).len() == 1).await;
+    on.store(false, Ordering::SeqCst);
+    client.pcm.send(pcm_bytes(30 * 32_000, 7)).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    on.store(true, Ordering::SeqCst);
+    client.pcm.send(pcm_bytes(32_000, 7)).unwrap();
+    wait_for("the second line", Duration::from_secs(5), || line_times(&client).len() == 2).await;
+    assert_eq!(binaries(&log).iter().map(Vec::len).sum::<usize>(), 64_000, "nothing went out while captions were off");
+    assert_eq!(line_times(&client), [(0, 1_000), (31_000, 32_000)]);
+    client.finish(Duration::from_secs(5)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_line_of_a_stream_that_opened_late_has_the_time_it_was_said() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| hearing_assemblyai(ws, server_log, Duration::from_millis(400))).await;
+    let client = start_client(grant("assemblyai_v3", port, 50, vec![]));
+    // Three seconds were said before the engine began: it hears the last one.
+    for _ in 0..30 {
+        client.pcm.send(pcm_bytes(3_200, 7)).unwrap();
+    }
+    wait_for("the first line", Duration::from_secs(5), || !line_times(&client).is_empty()).await;
+    client.pcm.send(pcm_bytes(32_000, 7)).unwrap();
+    wait_for("the second line", Duration::from_secs(5), || line_times(&client).len() == 2).await;
+    assert_eq!(line_times(&client), [(2_000, 3_000), (3_000, 4_000)]);
+    client.finish(Duration::from_secs(5)).await.unwrap();
+}
+
+/// An ElevenLabs stand-in that times a word by all it was sent, silence too: one word for each second of sound.
+async fn hearing_elevenlabs(mut ws: Ws, log: Log) {
+    ws.send(Message::text(json!({"message_type": "session_started"}).to_string())).await.unwrap();
+    let (mut heard, mut word_from) = (0, None);
+    while let Some(Ok(msg)) = ws.next().await {
+        let Message::Text(text) = msg else { return };
+        let frame: Value = serde_json::from_str(text.as_str()).unwrap();
+        let sound = base64::engine::general_purpose::STANDARD.decode(frame["audio_base_64"].as_str().unwrap()).unwrap();
+        let from = *word_from.get_or_insert(heard);
+        heard += sound.len();
+        log.lock().unwrap().push(Frame::Text(text.to_string()));
+        if sound.iter().all(|byte| *byte == 0) {
+            word_from = None;
+        } else if heard - from == 32_000 {
+            let words = json!([{ "text": "five", "start": from as f64 / 32_000.0, "end": heard as f64 / 32_000.0 }]);
+            let line = json!({ "message_type": "committed_transcript_with_timestamps", "text": "five", "words": words });
+            ws.send(Message::text(line.to_string())).await.unwrap();
+            word_from = None;
+        }
+    }
+}
+
+#[tokio::test]
+async fn silence_that_keeps_the_session_open_moves_no_line() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| hearing_elevenlabs(ws, server_log)).await;
+    let client = start_client(grant("elevenlabs_realtime", port, 100, vec![]));
+    wait_for("the silence", Duration::from_secs(5), || !log.lock().unwrap().is_empty()).await;
+    client.pcm.send(pcm_bytes(32_000, 7)).unwrap();
+    wait_for("the line", Duration::from_secs(5), || line_times(&client).len() == 1).await;
+    assert_eq!(line_times(&client), [(0, 1_000)]);
+}
+
 /// A provider that refuses the session as AssemblyAI does when too many start in a minute: an Error message, then a
 /// close with code 1008 (`reason` as the close reason).
 async fn refusing_assemblyai(mut ws: Ws, error: Option<String>, code: u16, reason: &'static str) {

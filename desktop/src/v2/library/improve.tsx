@@ -22,6 +22,8 @@ function refusalWords(t: (key: string) => string, code: string): string {
       return t("This recording can't be improved yet.");
     case "rate_limited":
       return t("Too many tries. Wait a minute, then try again.");
+    case "improved_often":
+      return t("You can improve a recording 3 times a day. Try again tomorrow.");
     case "offline":
       return t("Check the connection and try again.");
     default:
@@ -77,7 +79,7 @@ export function ImproveBanner({ line, onImprove, onCancel, onTryAgain, cancelPro
       const action = needsKeyAction(line.code)
         ? <Button size="sm" variant="secondary" icon={Icons.SettingsIcon} onClick={() => openSettingsSection("transcription-key")}>
           {line.code === "own_key_rejected" ? t("Check my Groq key") : t("Add my Groq key")}</Button>
-        : canTryAgain(line.code)
+        : canTryAgain(line.refusal ?? line.code)
           ? <Button size="sm" variant="secondary" loading={busy} loadingLabel={t("Starting…")} onClick={() => once(onTryAgain)}>{t("Try again")}</Button>
           : undefined;
       return (
