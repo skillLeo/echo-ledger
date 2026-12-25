@@ -2776,6 +2776,34 @@ it('adds when the person answered about a topic, empty for every topic there is,
     expect($schema->hasColumn('client_topics', 'answered_at'))->toBeTrue();
 });
 
+/** How many pages of a paper may be read for facts (Madad). */
+const CYCLE_PAPER_PAGES = '2027_03_14_000001_a_paper_remembers_its_pages';
+
+it('adds the pages of a paper, unknown for every source there is, and takes them away again keeping the source', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAPER_PAGES)]);
+    expect($schema->hasTable('client_fact_sources'))->toBeTrue()->and($schema->hasColumn('client_fact_sources', 'pages'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $source] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Ahmed', ...$owner, ...$made]);
+    $db->table('client_fact_sources')->insert(['id' => $source, 'client_id' => $project, 'source_type' => 'document', 'state' => 'read', ...$owner, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_fact_sources')->pluck('pages', 'id')->all())->toBe([$source => null]);
+    $db->table('client_fact_sources')->update(['pages' => 100_000]);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAPER_PAGES)]);
+    expect($schema->hasColumn('client_fact_sources', 'pages'))->toBeFalse()->and($db->table('client_fact_sources')->pluck('state')->all())->toBe(['read']);
+    cycleArtisan('migrate');
+    expect($schema->hasColumn('client_fact_sources', 'pages'))->toBeTrue();
+});
+
 /** The calls that got a ticket (Madad). */
 const CYCLE_MADAD_CALLS = '2027_03_02_000001_create_madad_calls';
 

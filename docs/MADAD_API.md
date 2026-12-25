@@ -554,6 +554,20 @@ After the call the server adds `final_checked` and `final_same` (what the best e
 
 ## MM-03d
 
+### When a paper is read for facts
+
+A PDF, a Word file, an Excel file, a text file and pasted text of a project give facts too, with the page, the cell or the line
+as their place. Nothing from a paper is ever "agreed": at most it was offered, and a number that only one of two readers saw
+waits for the person's look (`check`). No address starts it; the server does, for the person who made the project:
+
+- **By itself:** a paper of at most 10 pages that came in the last 7 days, when it fits into what is left of the project's month.
+- **After a yes to its price:** a longer one and every older one. Its pages are counted for nothing (those with a word or a
+  picture on them; 3,000 letters of a file without pages count as one). Until the yes its `state` in the list of sources
+  (MM-15) is `null`. The addresses for the price and the yes come with their page.
+- **Once:** the very same paper twice in one project is read once. A picture is not read for facts yet.
+- A paper that is deleted takes along what it said, also what the person answered. One that moves to another project is
+  forgotten in the old one and counts as new there, or as old when it came more than 7 days ago.
+
 ### `GET /api/madad/projects/{project}/files/{file}/pages/{page}`
 
 One page of a PDF as a picture, for "Check this": the person looks at the page a fact came from. App token, right

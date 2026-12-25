@@ -710,6 +710,7 @@ it('locks before it reads in everything it saves, from the top down', function (
         'couldNotLook' => fn () => $door->couldNotLook($w['session']->id, $w['transcript']->id),
         'iAm' => fn () => $door->iAm($w['session']->id, $w['transcript']->id, 'A'),
         'forgetCall' => fn () => $door->forgetCall($w['session']->id),
+        'forgetPaper' => fn () => $door->forgetPaper('x'),
         'takeToRead' => fn () => $door->takeToRead(Arr::only($call, ['source_type', 'capture_session_id', 'transcript_id']), ['text_hash' => 'x', 'reader' => 'x', 'prompt' => 'x']),
         'takePart' => fn () => $door->takePart(['id' => 'x', 'text_hash' => 'x', 'try' => 1, 'part' => 1, 'lost' => false, 'my_speaker' => null, 'links' => Arr::only($call, ['capture_session_id', 'transcript_id'])], 420),
         'wasRead' => fn () => $door->wasRead(['id' => 'x', 'text_hash' => 'x', 'try' => 1, 'part' => 0, 'lost' => false, 'my_speaker' => null, 'links' => Arr::only($call, ['capture_session_id', 'transcript_id'])], 'read'),
@@ -717,7 +718,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other, and
     // `callErased` drops names that nothing carries any more, when the call is gone.
     $reads = ['topics', 'nameForms', 'withNameForms', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'dismissedPromises', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall', 'callErased',
-        'nextToRead', 'whereCallsWait', 'missed', 'changed', 'knows', 'unreadCalls', 'toLookAt', 'mySpeaker', 'askWho'];
+        'nextToRead', 'whereSourcesWait', 'missed', 'missedPapers', 'changed', 'knows', 'unreadCalls', 'unreadPapers', 'soFar', 'toLookAt', 'mySpeaker', 'askWho'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
 

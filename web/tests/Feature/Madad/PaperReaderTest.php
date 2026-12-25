@@ -280,15 +280,24 @@ it('reads a long text in parts, by its lines and by its letters, and nothing is 
 })->with([
     'many lines' => [paperText(1000, array_fill_keys([1, 440, 450, 451, 900, 901, 1000], 'The website is 5,000 riyals.')), ['L1', 'L440', 'L450', 'L451', 'L900', 'L901', 'L1000'], ['L1', 'L431', 'L881']],
     'exactly one part' => [paperText(450, [450 => 'The website is 5,000 riyals.']), ['L450'], ['L1']],
-    'few lines, very long' => [implode("\n", array_map(static fn (int $n): string => str_repeat('Nothing of money. ', 500).($n % 4 === 1 ? 'The website is 5,000 riyals.' : 'Good.'), range(1, 9))), ['L1', 'L5', 'L9'], ['L1', 'L1', 'L1']],
+    'few lines, very long' => [implode("\n", array_map(static fn (int $n): string => str_repeat('Nothing of money. ', 440).($n % 4 === 1 ? 'The website is 5,000 riyals.' : 'Good.'), range(1, 11))), ['L1', 'L5', 'L9'], ['L1', 'L1', 'L1']],
 ]);
 
-it('leaves a line out that is too long for any paper, and says that something was not read', function () {
-    $paper = paperOf($this->w, str_repeat('Nothing of money. ', 4000)."The website is 9,000 riyals.\nThe app is 3,000 riyals.", null);
+it('asks nobody about a page with a line that is too long to be looked at, and says that something was not read', function () {
+    $long = str_repeat('Nothing of money. ', 460).'The website is 9,000 riyals.';
+    app()->instance(PopplerTool::class, popplerSaying($long."\nThe logo is 700 riyals.", "This offer is for the shop in Riyadh and holds for a month.\nThe app is 3,000 riyals."));
+    $paper = paperOf($this->w, '%PDF-1.7');
 
     readPaper($this->w, $paper, paperReader($this->model));
 
-    expect(paperFacts($paper))->toBe(['L2 app-price 3000 ok'])->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'pages'])->and($this->model->asked)->toBe([['L2']]);
+    // The stand-in for the program makes no picture, so nobody sees the number a second time and it waits.
+    expect(paperFacts($paper))->toBe(['P2:L2 app-price 3000 waiting'])->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'pages'])->and($this->model->asked)->toBe([['P2:L1', 'P2:L2']]);
+});
+
+it('says that a text with such a line is too large, and asks nobody', function () {
+    $paper = paperOf($this->w, str_repeat('Nothing of money. ', 460)."\nThe app is 3,000 riyals.", null);
+
+    expect(readPaper($this->w, $paper, paperReader($this->model)))->toBe('large')->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => 'large'])->and($this->model->asked)->toBe([]);
 });
 
 it('asks nobody about a file with more words than a paper has', function () {
@@ -438,12 +447,39 @@ it('says to look only when no number of any part is sure', function (string $fir
     'none has' => ["The website is 5,000 riyals.\u{202E}", "The app is 3,000 riyals.\u{202E}", 'look'],
 ]);
 
-it('stops when the words are other ones by the next part', function () {
+it('ends with nothing of it when the words are other ones by the next part', function () {
     $paper = paperOf($this->w, paperText(900, [1 => 'The website is 5,000 riyals.', 900 => 'The app is 3,000 riyals.']), null);
     readPaper($this->w, $paper, paperReader($this->model), toItsEnd: false);
     $paper->update(['text' => paperText(900, [1 => 'The website is 4,000 riyals.', 900 => 'The app is 2,000 riyals.'])]);
 
     readPaper($this->w, $paper, paperReader($this->model), going: Queue::pushed(ReadForFactsJob::class)->sole()->going);
 
-    expect($this->model->asked)->toHaveCount(1)->and(paperFacts($paper))->toBe(['L1 website-price 5000 ok'])->and(paperState($paper)['state'])->toBe('reading');
+    expect($this->model->asked)->toHaveCount(1)->and(paperFacts($paper))->toBe([])->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => 'changed']);
+});
+
+it('goes on after the part that was paid when a later one had to wait, and still knows what the first one could not read', function () {
+    requirePoppler();
+    $paper = paperOf($this->w, pagePdf(array_map(static fn (int $n): string => $n === 2 ? "0 0 0 rg 72 600 200 40 re f\n" : paperSheet("The website is {$n},000 riyals."), range(1, 6))));
+    $reader = paperReader($this->model, [array_map(static fn (int $n): array => seenPage($n, ["{$n},000"]), [1, 3, 4, 5]), [seenPage(6, ['6,000'])], [seenPage(6, ['6,000'])]], [[]]);
+    $this->model->during = static fn (int $asked) => $asked === 2 ? throw new NotRead('busy', later: true) : null;
+    readPaper($this->w, $paper, $reader);
+    expect(paperState($paper, 'parts', 'tries', 'pages'))->toBe(['state' => 'waiting', 'reason' => 'busy', 'parts' => 1, 'tries' => 1, 'pages' => 6])->and(paperFacts($paper))->toHaveCount(4);
+
+    $this->travel(11)->minutes();
+    readPaper($this->w, $paper, $reader);
+
+    expect(paperState($paper, 'kept'))->toBe(['state' => 'read', 'reason' => 'pages', 'kept' => 5])->and(paperFacts($paper)[4])->toBe('P6:L2 website-price 6000 ok')
+        ->and($this->model->asked)->toHaveCount(3)->and($this->model->asked[2])->toBe($this->model->asked[1]);
+});
+
+it('asks nobody once more about a part whose worker never came back, and leaves no half of the paper', function () {
+    $paper = paperOf($this->w, paperText(900, [1 => 'The website is 5,000 riyals.', 900 => 'The app is 3,000 riyals.']), null);
+    $reader = paperReader($this->model);
+    readPaper($this->w, $paper, $reader, toItsEnd: false);
+    $going = Queue::pushed(ReadForFactsJob::class)->sole()->going;
+    ProjectFacts::of($this->w['client']->id, (int) $this->w['client']->workspace_id, $this->w['user']->id)->takePart($going['taken'], ReadForFactsJob::SECONDS); // and its worker dies
+    $this->travel(ReadForFactsJob::SECONDS + 1)->seconds();
+
+    expect(readPaper($this->w, $paper, $reader, going: $going))->toBe('lost')->and($this->model->asked)->toHaveCount(1)
+        ->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => 'lost'])->and(paperFacts($paper))->toBe([]);
 });

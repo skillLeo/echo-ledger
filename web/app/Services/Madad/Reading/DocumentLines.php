@@ -40,9 +40,6 @@ final class DocumentLines
     /** Signs that write what comes after them from right to left, or from left to right: 5001 looks like 1005. */
     private const TURNS = '/[\x{202D}\x{202E}]/u';
 
-    /** Nobody writes a line of so many letters, more than three pages: it is not read, or a few of them would take minutes. */
-    public const LONGEST = 10_000;
-
     /**
      * Heads of columns and first cells of rows are said again with each cell, so a small file with one very long one could
      * become a very large text. All that is said again in one file has at most so many letters, or the file is not read.
@@ -335,9 +332,11 @@ final class DocumentLines
      */
     private static function numbered(string $ref, string $text, ?int $page, bool $clear, Closure $isSure, ?array $asked, array $other = []): Line
     {
-        $isShort = mb_strlen($text) <= self::LONGEST;
-        $plain = new Line(ref: $ref, text: $text, page: $page, clear: $clear && $isShort, written: true);
-        if (! $isShort || ($asked !== null && ! in_array($ref, $asked, true))) {
+        $plain = new Line(ref: $ref, text: $text, page: $page, clear: $clear, written: true);
+        if ($plain->isTooLong()) {
+            return new Line(ref: $ref, text: $text, page: $page, clear: false, written: true);
+        }
+        if ($asked !== null && ! in_array($ref, $asked, true)) {
             return $plain;
         }
         $sure = [];

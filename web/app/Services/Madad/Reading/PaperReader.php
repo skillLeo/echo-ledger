@@ -21,6 +21,7 @@ use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Found;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
@@ -28,7 +29,6 @@ use App\Services\Storage\RecordingFiles;
 use App\Services\Usage\PaidCall;
 use Closure;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -40,10 +40,9 @@ use Throwable;
  * transaction. Whatever goes wrong ends here with a fixed word: an error can hold a line of the paper, so its text goes
  * nowhere.
  *
- * @phpstan-import-type Taken from ProjectFacts
+ * @phpstan-import-type Going from CallReader
  *
  * @phpstan-type Part array{why: string|null, lines: list<Line>, sure: Closure(list<string>): list<Line>, from: int, to: int, last: bool, missed: bool}
- * @phpstan-type GoingPaper array{taken: Taken, part: int, key: string, pages?: list<int>|null, missed?: bool, numbers?: int, sure?: int}
  */
 final class PaperReader
 {
@@ -63,6 +62,9 @@ final class PaperReader
 
     /** Seconds the pages may take before the long question is asked: it needs the rest of the job's time. */
     private const FOR_PAGES = 110;
+
+    /** Counted with what the gates drop: a part of the paper with a page or a line that could not be read. */
+    private const NOT_SEEN = 'not_seen';
 
     private const PDF = 'application/pdf';
 
@@ -86,69 +88,76 @@ final class PaperReader
     ) {}
 
     /**
-     * @param  GoingPaper|null  $going  a part of a paper that is being read; null: from its beginning
-     * @param  int  $allowed  so many pages may be read: what goes by itself, or what the person saw the price of
+     * How many pages may be read stands with its row: those the person saw the price of, or as many as go by themselves.
+     *
+     * @param  Going|null  $going  a part of a paper that is being read; null: from its beginning
      * @return string|null the fixed word why it was not read; null when it was, or when it is another job's by now
      */
-    public function read(ProjectFacts $door, Client $file, User $person, ClientFile $paper, ?array $going, int $allowed = PaperPrice::BY_ITSELF): ?string
+    public function read(ProjectFacts $door, Client $file, User $person, ClientFile $paper, ?array $going): ?string
     {
         $start = now();
         $bytes = $this->bytes($paper);
-        $hash = self::hash($bytes ?? '');
-        $part = $going['part'] ?? 0;
-        $taken = $going === null ? $door->takeToRead(self::source($paper), ['text_hash' => $hash, 'reader' => 'kf-'.Book::data()['version'], 'prompt' => $this->model->version()]) : $going['taken'];
-        if ($taken === null || ($bytes !== null && $taken['text_hash'] !== $hash)) {
-            return null;
+        $taken = $going === null ? $door->takeToRead(self::source($paper), ['text_hash' => self::hash($bytes ?? ''), 'reader' => 'kf-'.Book::data()['version'], 'prompt' => $this->model->version()])
+            : $door->takePart($going['taken'], ReadForFactsJob::SECONDS);
+        if ($taken === null) {
+            return null; // Another worker has it, or the very same paper is read already.
         }
-        $over = function (string $state, string $why, bool $asked = true) use ($door, $taken, $part): string {
-            $door->wasRead($taken, $state, ['reason' => $why, 'asked' => $asked], $part === 0);
+        $part = $taken['part'];
+        $count = null;
+        $over = function (string $state, string $why, bool $asked = true) use ($door, $taken, $part, &$count): string {
+            $door->wasRead($taken, $state, ['reason' => $why, 'asked' => $asked, 'pages' => $count], $part === 0);
 
             return $why;
         };
-        // The first part is taken once (takeToRead); the job of another one may come twice.
-        $isFirst = $going === null || Cache::add('madad-read:'.$going['key'], now()->getTimestamp(), now()->addDay());
-        if (! $isFirst && now()->getTimestamp() - (int) Cache::get('madad-read:'.$going['key']) <= ReadForFactsJob::SECONDS) {
-            return null; // Another worker has it.
+        // Its worker died with this very question, maybe because of it, and it is paid: nobody asks it once more by himself.
+        if ($taken['lost']) {
+            return $over('failed', 'lost');
         }
         try {
-            // Its worker died with this very question, maybe because of it: never asked, and paid, over and over.
-            if (! $isFirst || $taken['try'] > self::TRIES) {
-                return $over('failed', 'lost');
-            }
             if ($bytes === null) {
                 return $over('failed', 'gone');
             }
-            // Without the program that opens a PDF the server is not whole: once it is, the paper is read by itself.
-            $not = static fn (string $why): string => $why === 'no_reader' ? $over('waiting', $why, false) : $over($why === 'kind' ? 'skipped' : 'failed', $why);
+            if ($taken['text_hash'] !== self::hash($bytes)) {
+                return $over('failed', 'changed'); // No screen changes a paper; half of one never stands beside half of another.
+            }
+            $not = static fn (string $why): string => match (true) {
+                // Without the program that opens a PDF the server is not whole: once it is, the paper is read by itself.
+                $why === 'no_reader' => $over('waiting', $why, false),
+                // The server may only be busy.
+                $why === 'slow' && $taken['try'] < self::TRIES => $over('waiting', $why),
+                default => $over($why === 'kind' ? 'skipped' : 'failed', $why),
+            };
             // The pages of a PDF are asked about first of all; whatever else there is becomes lines without a question. Only
             // the pages that were counted are ever asked about, and none when they could not be.
-            $pages = $going['pages'] ?? null;
-            if ($paper->mime === self::PDF && $pages === null) {
-                ['state' => $state, 'pages' => $pages, 'count' => $count] = $this->price->ofPdf($bytes);
-                if ($state !== PopplerTool::OK) {
-                    return $not(self::why($state));
+            $pages = [];
+            if ($paper->mime === self::PDF) {
+                $counted = $this->price->ofPdf($bytes);
+                if ($counted['state'] !== PopplerTool::OK) {
+                    return $not(self::why($counted['state']));
                 }
-                if ($pages === []) {
+                if ($counted['pages'] === []) {
                     return $over('skipped', 'empty');
                 }
-                $why = $this->tooMuch($file, $count, $allowed);
+                ['pages' => $pages, 'count' => $count] = $counted;
+                $why = $part === 0 ? $this->tooMuch($file, $count, $taken['pages']) : null;
                 if ($why !== null) {
                     return $over('waiting', $why, asked: false);
                 }
             }
             $pay = fn (string $purpose): Closure => fn (array $worst, Closure $call): array => $this->spend($file, $purpose, $worst, $call);
-            $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pages ?? [], $pay('file')));
+            $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pages, $pay('file')));
             if ($read['why'] !== null) {
                 return $not($read['why']);
             }
             ['lines' => $lines, 'from' => $from, 'to' => $to, 'last' => $isLast] = $read;
             $own = array_slice($lines, $from, $to - $from);
-            $hasWords = array_any($own, static fn (Line $line): bool => $line->clear);
-            $why = $part === 0 && $paper->mime !== self::PDF ? $this->tooMuch($file, PaperPrice::pagesFor($lines), $allowed) : null;
+            $hasWords = array_any(self::readable($own), static fn (Line $line): bool => $line->clear);
+            $count ??= PaperPrice::pagesFor($lines);
+            $why = $part === 0 && $paper->mime !== self::PDF ? $this->tooMuch($file, $count, $taken['pages']) : null;
             if ($why !== null) {
                 return $over('waiting', $why, asked: false);
             }
-            $missed = ($going['missed'] ?? false) || $read['missed'] || count(self::readable($own)) < count($own);
+            $missed = $read['missed'] || count(self::readable($own)) < count($own);
             if (! $hasWords && $part === 0 && $isLast && ! $missed) {
                 return $over('skipped', 'empty');
             }
@@ -163,16 +172,10 @@ final class PaperReader
             // Which numbers of a line are sure takes time, so only the lines that were pointed at are looked at for it.
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
-            $soFar = [
-                'missed' => $missed,
-                'numbers' => ($going['numbers'] ?? 0) + count(array_filter($passed->facts, static fn (Found $found): bool => $found->value !== null)),
-                'sure' => ($going['sure'] ?? 0) + count(array_filter($passed->facts, static fn (Found $found): bool => $found->value !== null && ! $found->value->check)),
-            ];
-            $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => $taken, 'part' => $part + 1, 'key' => (string) Str::ulid(), 'pages' => $pages, ...$soFar]);
-            // Said once for the whole paper: some pages could not be read, or every number of it waits for the person's look.
-            $reason = $soFar['missed'] ? 'pages' : ($soFar['numbers'] > 0 && $soFar['sure'] === 0 ? 'look' : null);
+            $passed = new Passed($passed->facts, [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
-                null, $part === 0, $isLast, $isLast ? null : $next, $isLast ? $reason : null);
+                first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);
 
             return null;
         } catch (NotRead $e) {
@@ -185,6 +188,24 @@ final class PaperReader
 
             return $over('failed', 'error');
         }
+    }
+
+    /**
+     * Said once for the whole paper when its last part is read: `pages` when something of it could not be read, `look` when
+     * every number of it waits for the person.
+     *
+     * @param  array{dropped: array<string, int>, values: int, sure: int}|null  $before  what the parts before this one gave
+     */
+    private static function note(Passed $passed, ?array $before): ?string
+    {
+        $values = array_filter($passed->facts, static fn (Found $found): bool => $found->value !== null);
+        $sure = array_filter($values, static fn (Found $found): bool => ! $found->value->check);
+
+        return match (true) {
+            isset($passed->dropped[self::NOT_SEEN]) || isset($before['dropped'][self::NOT_SEEN]) => 'pages',
+            count($values) + ($before['values'] ?? 0) > 0 && count($sure) + ($before['sure'] ?? 0) === 0 => 'look',
+            default => null,
+        };
     }
 
     /**
@@ -206,13 +227,15 @@ final class PaperReader
     /**
      * `long`: the person has to see the price of so many pages first. `money`: it does not fit into what is left of the month,
      * and half a paper helps nobody. Null for one that may be read.
+     *
+     * @param  int|null  $allowed  so many pages may be read; null: as many as go by themselves
      */
-    private function tooMuch(Client $file, int $pages, int $allowed): ?string
+    private function tooMuch(Client $file, int $pages, ?int $allowed): ?string
     {
         $budget = $this->workspace->budget((int) $file->workspace_id);
 
         return match (true) {
-            $pages > $allowed => 'long',
+            $pages > ($allowed ?? PaperPrice::BY_ITSELF) => 'long',
             PaperPrice::usd($pages) > $budget['budget_usd'] - $budget['spent_usd'] => 'money',
             default => null,
         };
@@ -288,7 +311,8 @@ final class PaperReader
     private static function ofLines(Closure $all, int $part): array
     {
         $lines = $all([]);
-        if (self::letters($lines) > PaperPrice::MOST_LETTERS) {
+        // Without pages, all of it stands beside a line that is too long.
+        if (self::letters($lines) > PaperPrice::MOST_LETTERS || count(self::readable($lines)) < count($lines)) {
             return self::not('large');
         }
         $from = 0;
@@ -306,14 +330,17 @@ final class PaperReader
     }
 
     /**
-     * Without the lines that are too long to be looked at (DocumentLines::LONGEST).
+     * Without the pages on which a line is too long to be looked at: nobody knows what it hides, so the gates believe nothing
+     * that stands beside it (Orders), and nobody pays for a question about it.
      *
      * @param  list<Line>  $lines
      * @return list<Line>
      */
     private static function readable(array $lines): array
     {
-        return array_values(array_filter($lines, static fn (Line $line): bool => mb_strlen($line->text) <= DocumentLines::LONGEST));
+        $dark = array_column(array_filter($lines, static fn (Line $line): bool => $line->isTooLong()), 'page');
+
+        return $dark === [] ? $lines : array_values(array_filter($lines, static fn (Line $line): bool => ! in_array($line->page, $dark, true)));
     }
 
     /** @param  list<Line>  $lines */

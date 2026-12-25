@@ -14,6 +14,7 @@ use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\Claims;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NamedTopic;
+use App\Services\Madad\Reading\PaperPrice;
 use App\Services\Madad\Reading\PaperReader;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Facades\Queue;
@@ -108,15 +109,18 @@ function paperReader(FactModel $model, array $numbers = [], array $words = []): 
  * Reads a paper to its end, or one part of it: each next part comes from the queue, as its job would bring it.
  *
  * @param  array<string, mixed>|null  $going
- * @param  int  $allowed  so many pages may be read
+ * @param  int  $allowed  the person said yes to so many pages; PaperPrice::BY_ITSELF: nobody was asked
  * @return string|null what the reader said last
  */
 function readPaper(array $w, ClientFile $paper, PaperReader $reader, bool $toItsEnd = true, ?array $going = null, int $allowed = 100): ?string
 {
+    $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, $w['user']->id);
+    if ($going === null && in_array(paperState($paper)['reason'] ?? null, [null, 'long'], true)) {
+        $door->waits([...PaperReader::source($paper), 'pages' => $allowed === PaperPrice::BY_ITSELF ? null : $allowed], again: true);
+    }
     do {
         $before = Queue::pushed(ReadForFactsJob::class)->count();
-        $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, $w['user']->id);
-        $said = $reader->read($door, $w['client']->refresh(), $w['user'], $paper, $going, $allowed);
+        $said = $reader->read($door, $w['client']->refresh(), $w['user'], $paper, $going);
         $next = Queue::pushed(ReadForFactsJob::class);
         $going = $next->last()?->going;
     } while ($toItsEnd && $next->count() > $before);
