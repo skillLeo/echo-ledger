@@ -419,10 +419,10 @@
    "ur-Latn": ["lekin aap ke liye", "aap ke liye", "chalein aap", "chalo aap", "aap ko", "kar dete hain", "kar deta hoon", "chalein", "ab"]
   },
   "limit_in_clause": {
-   "en": ["minimum", "maximum", "the most", "at the most", "the least", "at least", "at most", "starting price", "start price", "starts", "starting", "can go higher", "can go up", "go higher", "goes higher", "and more", "or higher", "not less", "no less than", "upwards", "from there", "reach", "reaches", "climb to", "grow to"],
-   "ar": ["أقصى", "أقصى شي", "أقصى حد", "الحد الأدنى", "الحد الأقصى", "كحد أدنى", "كحد أقصى", "أقل شي", "أكثر شي", "على الأقل", "عالأقل", "تبدأ من", "يبدأ من", "يبدأ", "تبدأ", "بتبتدي", "بيبتدي", "ممكن يزيد", "وممكن يزيد", "وطالع", "يوصل", "توصل", "يوصل إلى"],
-   "ur": ["کم از کم", "کم سے کم", "زیادہ سے زیادہ", "سے شروع ہوتی", "سے شروع ہوتا", "سے اسٹارٹ", "شروع ہوتی", "شروع ہوتا", "اسٹارٹ ہوتی", "بڑھ سکتی", "بڑھ سکتا", "تک پہنچ", "تک جا سکتا", "تک جا سکتی"],
-   "ur-Latn": ["kam az kam", "kam se kam", "zyada se zyada", "ziyada se ziyada", "se shuru hoti", "se shuru hota", "se start", "shuru hoti", "shuru hota", "start hoti", "start hota", "barh sakti", "barh sakta", "minimum", "maximum", "tak pohanch", "tak ja sakta", "tak ja sakti"]
+   "en": ["minimum", "maximum", "the most", "at the most", "the least", "at least", "at most", "starting price", "start price", "starts", "starting", "can go higher", "can go up", "go higher", "goes higher", "and more", "or higher", "not less", "no less than", "upwards", "from there", "reach", "reaches", "climb to", "grow to", "very least", "bare minimum", "no lower than", "not lower than"],
+   "ar": ["أقصى", "أقصى شي", "أقصى حد", "الحد الأدنى", "الحد الأقصى", "كحد أدنى", "كحد أقصى", "أقل شي", "أكثر شي", "على الأقل", "عالأقل", "تبدأ من", "يبدأ من", "يبدأ", "تبدأ", "بتبتدي", "بيبتدي", "ممكن يزيد", "وممكن يزيد", "وطالع", "يوصل", "توصل", "يوصل إلى", "أقل حد", "بالقليل"],
+   "ur": ["کم از کم", "کم سے کم", "زیادہ سے زیادہ", "سے شروع ہوتی", "سے شروع ہوتا", "سے اسٹارٹ", "شروع ہوتی", "شروع ہوتا", "اسٹارٹ ہوتی", "بڑھ سکتی", "بڑھ سکتا", "تک پہنچ", "تک جا سکتا", "تک جا سکتی", "کم ترین"],
+   "ur-Latn": ["kam az kam", "kam se kam", "zyada se zyada", "ziyada se ziyada", "se shuru hoti", "se shuru hota", "se start", "shuru hoti", "shuru hota", "start hoti", "start hota", "barh sakti", "barh sakta", "minimum", "maximum", "tak pohanch", "tak ja sakta", "tak ja sakti", "kam tareen"]
   },
   "closes": {
    "en": ["so", "okay", "then"],

@@ -1601,5 +1601,10 @@
 {"w": "a strong yes that is held back in the same breath", "l": "ur", "t": ["them: ویب سائٹ پانچ ہزار ریال کی ہے۔", "me: منظور ہے بھائی"], "c": [["L1", "پانچ ہزار ریال", "price", ["website", "الموقع", "ویب سائٹ"], "L2", "منظور ہے"]], "x": "accepted amount 5000 riyal"},
 {"w": "a strong yes that is held back in the same breath", "l": "ur-Latn", "t": ["them: Website paanch hazaar riyal ki hai.", "me: manzoor hai contract dekh ke"], "c": [["L1", "paanch hazaar riyal", "price", ["website", "الموقع", "ویب سائٹ"], "L2", "manzoor hai"]], "x": "offered amount 5000 riyal"},
 {"w": "a strong yes that is held back in the same breath", "l": "ur-Latn", "t": ["them: Website paanch hazaar riyal ki hai.", "me: manzoor karwana parega"], "c": [["L1", "paanch hazaar riyal", "price", ["website", "الموقع", "ویب سائٹ"], "L2", "manzoor"]], "x": "offered amount 5000 riyal"},
-{"w": "a strong yes that is held back in the same breath", "l": "ur-Latn", "t": ["them: Website paanch hazaar riyal ki hai.", "me: manzoor hai bhai"], "c": [["L1", "paanch hazaar riyal", "price", ["website", "الموقع", "ویب سائٹ"], "L2", "manzoor hai"]], "x": "accepted amount 5000 riyal"}
+{"w": "a strong yes that is held back in the same breath", "l": "ur-Latn", "t": ["them: Website paanch hazaar riyal ki hai.", "me: manzoor hai bhai"], "c": [["L1", "paanch hazaar riyal", "price", ["website", "الموقع", "ویب سائٹ"], "L2", "manzoor hai"]], "x": "accepted amount 5000 riyal"},
+{"w": "a limit further away", "l": "en", "t": ["them: at the very least 5,000 riyals"], "c": [["L1", "5,000 riyals", "price"]], "x": "-"},
+{"w": "a limit further away", "l": "en", "t": ["them: the bare minimum is 5,000 riyals"], "c": [["L1", "5,000 riyals", "price"]], "x": "-"},
+{"w": "a limit further away", "l": "ar", "t": ["them: بالقليل خمسة آلاف ريال"], "c": [["L1", "خمسة آلاف ريال", "price"]], "x": "-"},
+{"w": "a limit further away", "l": "ur-Latn", "t": ["them: kam se kam bhi paanch hazaar riyal"], "c": [["L1", "paanch hazaar riyal", "price"]], "x": "-"},
+{"w": "a promise they do not make", "l": "en", "t": ["them: we will finish it unless something comes up"], "c": [["L1", "we will finish it", "promise"]], "x": "-"}
 ]
