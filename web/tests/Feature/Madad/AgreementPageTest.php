@@ -496,6 +496,29 @@ it('holds at most 500 letters of plain text and keeps them sealed', function () 
     expect(mb_strlen((string) $answer->words))->toBe(500)->and((string) DB::table('client_agreement_answers')->value('words'))->not->toContain('ی');
 });
 
+it('refuses megabytes by their size and sends back no more than 2,000 letters', function () {
+    $w = agreedWorld();
+    $back = fn (string $words): string => html_entity_decode(agreedPart(agreedPress($this, $w['token'], ['answer' => 'different', 'words' => $words])->assertStatus(422)->assertSee('Please write at most 500 letters.'), '<textarea', '</textarea>'));
+
+    foreach (['a', 'ی', '😀', ' ', "\xC3"] as $letter) {
+        $page = $back(str_repeat($letter, (int) (3 * 1024 * 1024 / strlen($letter))));
+        expect(mb_strlen(Str::after($page, '>')))->toBeLessThanOrEqual(2_000)->and(mb_check_encoding($page, 'UTF-8'))->toBeTrue();
+    }
+    expect(Str::after($back(str_repeat('ی', 1_999).'م'.str_repeat('ی', 9)), '>'))->toBe(str_repeat('ی', 1_999).'م')
+        ->and(ClientAgreementAnswer::query()->count())->toBe(0);
+});
+
+it('shows the new text to a client whose network tried many wrong links', function () {
+    $w = agreedWorld();
+    $form = agreedForm($this->get("/m/a/{$w['token']}"));
+    foreach (range(1, 31) as $n) {
+        $this->get('/m/a/'.str_pad((string) $n, 43, 'x'))->assertStatus($n > 30 ? 429 : 404);
+    }
+    agreedNext($w, '6,000');
+
+    $this->post("/m/a/{$w['token']}", ['answer' => 'yes', ...$form])->assertStatus(409)->assertSee('This has changed since you opened it')->assertSee('6,000 SAR');
+});
+
 it('takes five answers a day from one link', function () {
     $w = agreedWorld();
     foreach (range(1, AgreementLinks::ANSWERS_A_DAY) as $n) {

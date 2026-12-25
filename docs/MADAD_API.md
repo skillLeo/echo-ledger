@@ -36,7 +36,8 @@ The locks are those of today's addresses, and `MadadRoutesTest` compares them: a
   unknown, has ended, was taken back, has no link's form, or the flag is off.
 - A right link always opens. Wrong links are counted for each network (an IPv6 address by its /64): 30 in 10 minutes, or the
   card's own `wrong_links` in `config/madad.php`; past that a wrong link gets `429` with `Retry-After`. An answer that is an
-  error counts as wrong, a form sent back (422) does not. One network may make 120 requests a minute.
+  error counts as wrong, but not `409`, `422` or `429`: a card gives those only for a link that opened. One network may make
+  120 requests a minute.
 - Every answer, also 404, 429 and 500, carries `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow` and
   `Referrer-Policy: no-referrer`.
 - There is no session and no cookie. So there is no `$errors` in a view, no `old()`, and no CSRF token, which nothing needs:

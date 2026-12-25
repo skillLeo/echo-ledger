@@ -34,6 +34,9 @@ final class AgreementPageController extends Controller
     /** What the client may write under "Something is different" (ProjectFacts takes no more). */
     public const LETTERS = 500;
 
+    /** Of a text that was too long, this much comes back into the field to be made shorter. */
+    private const LETTERS_BACK = 2_000;
+
     private const RIGHT_TO_LEFT = ['ar', 'fa', 'he', 'ur'];
 
     public function __construct(private readonly AgreementLinks $links) {}
@@ -68,6 +71,10 @@ final class AgreementPageController extends Controller
         }
         $line = $answer === 'different' && is_string($request->post('line')) && ctype_digit($request->post('line')) ? (int) $request->post('line') : null;
         $line = $line !== null && $line < count(array_values($page->shown)[0]['points']) ? $line : null;
+        // Far too long is refused by its size, before anything reads it (a letter has at most four bytes).
+        if ($answer === 'different' && strlen($words) > 8 * self::LETTERS) {
+            return $again('long');
+        }
         $words = $answer === 'different' ? self::plain($words) : null;
         if ($words !== null && mb_strlen($words) > self::LETTERS) {
             return $again('long');
@@ -129,7 +136,7 @@ final class AgreementPageController extends Controller
             'say' => $say,
             'code' => $step === 'done' ? null : $this->links->code($link),
             // What they wrote comes back only when it was not saved.
-            'wrote' => $note !== null && is_string($request->post('words')) ? mb_scrub($request->post('words')) : '',
+            'wrote' => $note !== null && is_string($request->post('words')) ? mb_substr(mb_scrub(substr($request->post('words'), 0, 4 * self::LETTERS_BACK)), 0, self::LETTERS_BACK) : '',
             'tapped' => $note !== null && is_string($request->post('line')) ? $request->post('line') : null,
             'letters' => self::LETTERS,
         ], $status);
