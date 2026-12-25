@@ -1346,7 +1346,8 @@ it passes on.
   is told also when the word stays the same. A connection that comes back has both in `ready`; missing there means `none`, and so
   it is with the first one of a call, for a file is open only when `call.state` names the one of the ticket. `reading`: the server
   was asked for it. `ready`: every price is compared
-  with it. `none`: no file is open here, the server cannot be reached, or nobody can read what it gives; the relay asks again,
+  with it. `none`: no file is open here, or the server gives this one no more; also while the server cannot be reached or nobody
+  can read what it gives, and then the relay asks again,
   after 1 second and then after twice as long each time, 30 seconds at most. An old pack counts while a newer one is on its way.
   The app says in `call.state.pack` never more than this: without `ready` no window says "Nothing to fix" (contract, section 6.4).
 - `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
