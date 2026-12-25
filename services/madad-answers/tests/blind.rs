@@ -21,7 +21,13 @@ fn ask(questions: &str) {
     let today = one_way(questions, &file);
     file["pack"]["topics"].as_array_mut().unwrap().iter_mut().filter(|t| t["last"].is_object()).for_each(|t| t["last"]["status"] = "offered".into());
     file["calls"]["busy"]["said"].as_array_mut().unwrap().iter_mut().for_each(|s| s["act"] = "offer".into());
-    assert!(one_way(questions, &file) >= today);
+    let offered = one_way(questions, &file);
+    assert!(offered >= today);
+    // And where the file says that James is the other side of this call.
+    file["pack"]["names"][0]["contact"] = true.into();
+    let by_name = one_way(questions, &file);
+    println!("{today} right, {offered} with the offers, {by_name} with the name");
+    assert!(by_name >= offered);
 }
 
 fn one_way(questions: &str, file: &J) -> usize {
