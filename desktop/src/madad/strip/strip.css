@@ -31,10 +31,11 @@
 /* "Separate price" takes a second line where one is too short; where it comes from stays at the bottom, in one row with the others. */
 .mdf:not([data-strip="stack"]) .mds-tile-value { white-space: normal; }
 .mdf:not([data-strip="stack"]) .mds-tile-state { margin-block-start: auto; }
-/* After a call the strip is lower: the deal keeps all its rows, each in one line. */
-.mdf[data-moment="after"] .mds-good { gap: var(--el-space-4); padding-block: var(--el-space-8); }
-.mdf[data-moment="after"] .mds-tile { padding-block: var(--el-space-4); }
-.mdf[data-moment="after"]:not([data-strip="stack"]) .mds-tile-value { white-space: nowrap; }
+/* Before and after a call the strip is lower: what the tiles are stands beside "Nothing to fix", and each value has one line. */
+.mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-good { flex-flow: row wrap; align-content: flex-start; align-items: center; gap: var(--el-space-8) var(--el-space-16); }
+.mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tiles { flex: 1 0 100%; }
+.mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile { padding-block: var(--el-space-4); }
+.mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile-value { white-space: nowrap; }
 .mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
 .mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
@@ -72,6 +73,8 @@
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-points { gap: var(--el-space-2); }
 .mds-in[data-fit="scroll"] .mdc { overflow: hidden auto; }
 .mds-in[data-fit="scroll"] :is(.mdc-body, .mdc-main, .mdc-proofs, .mdc-points) { flex: none; min-block-size: auto; }
+/* Beside the two values it keeps to the room that is left, or its longest quote would push the rest out of the card. */
+.mds-in[data-fit="scroll"] .mdc-body > .mdc-main { flex: 1; }
 
 /* The reasons and names of the buttons stay inside the card: it ends at its own edge. */
 :is(.mds-in, .mds-ask) .mdf-holder > .mdf-tip { inset-inline: auto 0; translate: none; }

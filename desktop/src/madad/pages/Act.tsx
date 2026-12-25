@@ -1,6 +1,8 @@
 // A button of the pages. One whose work cannot be done now stays in its place, grey, and says why (on hover and on keyboard focus).
 import { useId, type ReactNode } from "react";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
+// The strip and the side panel draw it too, without the pages.
+import "./pages.css";
 
 interface ActProps {
   look: "main" | "tint" | "outlined" | "quiet";
