@@ -22,8 +22,8 @@ return [
 
     // Sound pieces to the relay: the ticket of a captioned call (App\Services\Madad\CallTicket).
     'MA-04d' => [
-        // US cents for the checks of one person: in a month, and held back for one call. First guesses, until real calls
-        // are measured.
+        // US cents for the checks of one person: in a month, and in one call, however many tickets it gets. First guesses,
+        // until real calls are measured.
         'month_cents' => 300,
         'ticket_cents' => 50,
         'tickets_per_minute' => 30,
@@ -39,6 +39,58 @@ return [
         // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, or a
         // switch in our account is not set. Take one out only when all of that is done.
         'engines_not_allowed' => ['munsit', 'echonova', 'openai', 'assemblyai', 'gemini', 'elevenlabs'],
+    ],
+
+    // The live streams of a translated call (App\Services\Madad\FirstEar). One start of a call is two streams, one for
+    // each side.
+    'MA-06a' => [
+        'starts_per_minute' => ['device' => 4, 'user' => 6, 'workspace' => 20, 'site' => 40],
+        // Open at the same time, for everybody together: three calls. Soniox gives an account 10 until it is asked for
+        // more, and Live Translate and the captions of a busy minute take theirs from the same 10, uncounted here.
+        'open_streams' => 6,
+        // One person's translated calls at the same time, so that nobody takes every place.
+        'calls_per_person' => 1,
+        // One person's streams started in the last 15 minutes (SttGrants::MAX_SESSION_SECONDS), also those reported as
+        // ended, because only the engine ends one for certain. Five short calls in that time are ordinary, so a smaller
+        // number would take the translation from honest people with a message nobody understands. Above the second number
+        // the log says so once.
+        'streams_per_person' => 16,
+        'streams_noticed' => 8,
+    ],
+
+    // The weekly numbers of the calls (App\Services\Madad\CallNumbers): the only words the relay may send, each with its name
+    // on the page. A new engine gets its line here before it hears its first clip.
+    'MA-13a' => [
+        // Arabic also by country, when it is known. `mixed` is with English words inside.
+        'languages' => [
+            'ar' => 'Arabic', 'ar-AE' => 'Arabic, Emirates', 'ar-SA' => 'Arabic, Saudi Arabia', 'ar-QA' => 'Arabic, Qatar', 'ar-KW' => 'Arabic, Kuwait',
+            'ar-OM' => 'Arabic, Oman', 'ar-BH' => 'Arabic, Bahrain', 'ar-mixed' => 'Arabic with English', 'ur' => 'Urdu', 'ur-Latn' => 'Urdu in Latin letters',
+            'ur-mixed' => 'Urdu with English', 'en' => 'English', 'bn' => 'Bengali', 'de' => 'German', 'es' => 'Spanish', 'fa' => 'Persian', 'fil' => 'Filipino',
+            'fr' => 'French', 'gu' => 'Gujarati', 'he' => 'Hebrew', 'hi' => 'Hindi', 'id' => 'Indonesian', 'it' => 'Italian', 'ja' => 'Japanese', 'ko' => 'Korean',
+            'ml' => 'Malayalam', 'mr' => 'Marathi', 'ms' => 'Malay', 'ne' => 'Nepali', 'nl' => 'Dutch', 'pa' => 'Punjabi', 'pl' => 'Polish', 'pt' => 'Portuguese',
+            'ru' => 'Russian', 'sw' => 'Swahili', 'ta' => 'Tamil', 'te' => 'Telugu', 'tr' => 'Turkish', 'uk' => 'Ukrainian', 'vi' => 'Vietnamese', 'zh' => 'Chinese',
+        ],
+        'jobs' => ['ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation'],
+        // The ids of services/madad-engines, the live ear and the translators; `provider` is the usage ledger's name for the
+        // company that is paid.
+        'engines' => [
+            'soniox-rt-v6' => ['name' => 'Soniox v6, live', 'provider' => 'soniox'],
+            'soniox-async-v6' => ['name' => 'Soniox v6', 'provider' => 'soniox'],
+            'mai-2.5' => ['name' => 'MAI-Transcribe-2.5', 'provider' => 'azure_mai'],
+            'assemblyai-sync' => ['name' => 'AssemblyAI', 'provider' => 'assemblyai'],
+            'scribe-v3' => ['name' => 'Scribe v3', 'provider' => 'elevenlabs'],
+            'gpt-transcribe' => ['name' => 'GPT Transcribe', 'provider' => 'openai'],
+            'groq-whisper' => ['name' => 'Whisper on Groq', 'provider' => 'groq'],
+            'sada' => ['name' => 'Sada', 'provider' => 'echonova'],
+            'munsit' => ['name' => 'Munsit', 'provider' => 'munsit'],
+            'munsit-en-ar' => ['name' => 'Munsit, Arabic with English', 'provider' => 'munsit'],
+            'gemini-3.8-flash' => ['name' => 'Gemini 3.8 Flash', 'provider' => 'gemini'],
+            'gpt-6.3-astra' => ['name' => 'GPT-6.3', 'provider' => 'openai'],
+            'claude-haiku-5-5' => ['name' => 'Claude Haiku 5.5', 'provider' => 'anthropic'],
+            'claude-sonnet-5-6' => ['name' => 'Claude Sonnet 5.6', 'provider' => 'anthropic'],
+        ],
+        // How long after its last ticket a call's numbers are still taken: the relay tries again while the server was away.
+        'hours_late' => 24,
     ],
 
     // The web page that follows a call.
