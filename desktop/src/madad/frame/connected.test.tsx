@@ -40,14 +40,14 @@ describe("the parts that the call window's pages load", () => {
 
   it("says of every button whose work is not connected that it does not work yet, and names both sides", () => {
     const { container } = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
-    for (const name of ["Your voice", "Their voice", "Languages", "Start"]) {
+    for (const name of ["Your voice", "Their voice", "Start"]) {
       const b = button(name);
       expect(b.getAttribute("aria-disabled"), name).toBe("true");
       expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent, name).toBe(word("after.notYet", "en"));
       fireEvent.click(b);
     }
     // A call has to come first for these, and that is what they say.
-    expect(document.getElementById(button("Mark").getAttribute("aria-describedby")!)!.textContent).toBe(word("L.needCall", "en"));
+    for (const name of ["Mark", "Languages"]) expect(document.getElementById(button(name).getAttribute("aria-describedby")!)!.textContent, name).toBe(word("L.needCall", "en"));
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(button("Adjust"));
     expect(screen.getByRole("dialog")).toBeTruthy();

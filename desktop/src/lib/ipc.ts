@@ -3594,6 +3594,10 @@ export const api = {
   madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
   /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
   madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
+  /** The two languages of the call that runs. Null: another call runs, or none, so nothing can be changed. */
+  madadLanguages: (call: string) => invoke<CallLanguages | null>("madad_languages", { call }),
+  /** Other languages for it, while it goes on. Answers once the captions go on in them; refused, the ones before go on. */
+  madadLanguagesSet: (call: string, me: string, them: string | null) => invoke<void>("madad_languages_set", { call, me, them }),
   /** The person's own files, by name only. */
   madadPeople: () => invoke<{ id: string; name: string; kind: string | null }[]>("madad_people"),
   /** "Add new" in that list. `validation_failed`: there is one with this name already. */
@@ -3743,6 +3747,9 @@ export interface HearReady {
   device?: string;
 }
 
+/** The languages of a call: what our user speaks and reads, what the other side speaks (null: nobody has said it), and what each can be
+ * changed to. */
+export interface CallLanguages { me: string; them: string | null; choices: string[] }
 export interface HeadsetAnswer {
   device: string;
   headset: boolean;
