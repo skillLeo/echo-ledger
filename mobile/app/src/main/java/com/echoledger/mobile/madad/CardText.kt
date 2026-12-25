@@ -146,7 +146,18 @@ internal fun guess(text: String): String =
     if (text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.ARABIC }) "ar" else ""
 
 private fun JsonObject.topics(key: String, words: CallLanguage): String? =
-    read<List<Topic>>(key)?.map { it.names.of(words.code) }?.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    read<List<Topic>>(key)?.map { it.names.of(words.code) }?.takeIf { it.isNotEmpty() }?.let { listed(it, words.code) }
+
+/** "A, B, and C" as each language writes it, the same as on the computer (Intl.ListFormat). */
+internal fun listed(names: List<String>, language: String): String {
+    val (between, two, last) = when (language) {
+        "ar" -> Triple(" و", " و", " و")
+        "ur" -> Triple("، ", " اور ", "، اور ")
+        else -> Triple(", ", " and ", ", and ")
+    }
+    if (names.size < 2) return names.joinToString()
+    return names.dropLast(1).joinToString(between) + (if (names.size == 2) two else last) + names.last()
+}
 
 private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 

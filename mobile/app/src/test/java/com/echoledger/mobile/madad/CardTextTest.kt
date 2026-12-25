@@ -31,7 +31,7 @@ class CardTextTest {
     @Test
     fun `each card says its title and its values side by side`() {
         assertEquals(
-            listOf("Careful: the deal changed", "Agreed | Separate price | Mobile app", "Now | 4,000 SAR | Website · Mobile app"),
+            listOf("Careful: the deal changed", "Agreed | Separate price | Mobile app", "Now | 4,000 SAR | Website and Mobile app"),
             said("1-deal-changed")
         )
         assertEquals(listOf("This changed in the same call", "Before | 50%", "Now | 30%"), said("2-changed-in-call"))
@@ -65,9 +65,18 @@ class CardTextTest {
             }
         }
         assertEquals(
-            listOf("دھیان دیں: بات بدل گئی ہے", "طے شدہ | الگ قیمت | موبائل ایپ", "ابھی | 4,000 ریال | ویب سائٹ · موبائل ایپ"),
+            listOf("دھیان دیں: بات بدل گئی ہے", "طے شدہ | الگ قیمت | موبائل ایپ", "ابھی | 4,000 ریال | ویب سائٹ اور موبائل ایپ"),
             said("1-deal-changed", "ur")
         )
+    }
+
+    @Test
+    fun `several names are joined as each language does it`() {
+        val names = listOf("A", "B", "C", "D")
+        fun joined(language: String) = (1..4).map { listed(names.take(it), language) }
+        assertEquals(listOf("A", "A and B", "A, B, and C", "A, B, C, and D"), joined("en"))
+        assertEquals(listOf("A", "A وB", "A وB وC", "A وB وC وD"), joined("ar"))
+        assertEquals(listOf("A", "A اور B", "A، B، اور C", "A، B، C، اور D"), joined("ur"))
     }
 
     /** Security demand D-25: on a screen that others may see, a private rule says neither its number nor that it exists. */
