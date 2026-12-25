@@ -218,7 +218,7 @@ ID after an upload, the wrong build was uploaded: fix the build, don't fill in t
 |---|---|---|
 | Microphone | The first time the person taps Record | Recording voice notes and meetings, the voice keyboard, live captions, the Call Assistant |
 | Notifications (Android 13 and later) | Yes | The recording notification with Stop; upload and transcript notices |
-| Camera | The first time | Scanning a sign-in QR code; a photo for Get ready, sent only when the person taps Send |
+| Camera | The first time | Scanning a sign-in QR code; a profile picture; a photo for Get ready, sent only when the person taps Send |
 | Display over other apps | The person turns it on in Android settings | The recording pill, the caption bubble, the Call Assistant's card and translate subtitles |
 | Foreground service: microphone, media projection | No | §3.13 |
 | Detect screen recording (Android 15 and later) | No | Shrinks the app's floating window to a dot while the screen is recorded or shared |

@@ -40,8 +40,8 @@ See `docs/SIGNING.md`: the certificate options and costs, the GitHub secrets the
 ## Signed auto-updates (since v1.5)
 The app looks for updates on the server it is signed in to: `<server>/downloads/desktop.json` (Tauri's static
 manifest, served by the web app from the builds `echoledger:publish-release` stored). It checks soon after it starts
-and every 6 hours (since v1.6), and on Settings → About → Check for updates, downloads a newer version through the
-server's pinned TLS (only from that same server), verifies its minisign signature against the public key in
+and every 6 hours (since v1.6), and on Settings → About → Check for updates, downloads a newer version over HTTPS, only
+from that same server (with its pins, when it lists any), verifies its minisign signature against the public key in
 `tauri.conf.json → plugins.updater.pubkey`, shows "Update ready — Restart", and installs it the next time EchoLedger
 starts, or at once on "Restart" (never while recording).
 

@@ -342,9 +342,11 @@ server {
 ## Moving, step by step
 
 1. **Two days before:** lower the DNS TTL of the console host to 5 minutes.
-2. **Certificate pins:** the phone and desktop apps pin the server's public key (web/DEPLOY.md, "Certificate pins
-   for the device apps"). Make the VPS's TLS key first, add its pin to Settings → Device security on the **current**
-   server, and wait until every device has synced once (a day). Otherwise the apps refuse the new server.
+2. **Certificate pins:** look at Admin → Settings → Privacy & security → Certificate pins on the **current** server
+   (web/DEPLOY.md, "Certificate pins for the device apps"). If the list has pins, the phone and desktop apps accept only
+   those keys: make the VPS's TLS key first, add its pin to the list, and wait until every device has synced once (a
+   day). Otherwise the apps refuse the new server. If the list is empty and always was, there is nothing to do here; if
+   it had pins once, older apps may still hold them (docs/runbooks/CLOUDFLARE.md, "Read first").
 3. Set up the VPS: the software above, the code at the same commit as production, `.env` (copied, with the changes
    above), `composer install --no-dev --optimize-autoloader`, `public/build` uploaded, the connector's keys (above),
    Nginx, Supervisor and cron.
