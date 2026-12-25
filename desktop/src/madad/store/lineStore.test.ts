@@ -115,6 +115,17 @@ describe("the contract's own examples", () => {
     expect(store.call()).toEqual({ state: example.callState, card: example.card, say: example.say, agreed: example.agreed });
   });
 
+  it("a sentence that is taken away says why, also when another one is on the screen already", () => {
+    const { store, say } = open();
+    say("say.text", example.say);
+    say("say.gone", { id: example.say.id, reason: "fact_changed" });
+    expect(store.call()).toEqual({ say: undefined, sayGone: { id: example.say.id, reason: "fact_changed" } });
+    const next = { ...example.say, id: "say-99" };
+    say("say.text", next);
+    say("say.gone", { id: example.say.id, reason: "wrong" });
+    expect(store.call()).toEqual({ say: next, sayGone: { id: example.say.id, reason: "wrong" } });
+  });
+
   it("section 8: a snapshot replaces everything", () => {
     const { store, say, part, paint, ids } = open();
     say("line.final", { line: line("me-1") });
@@ -728,12 +739,14 @@ describe("the call around the lines", () => {
     say("say.text", example.say);
     const before = store.call();
     say("check.gone", { card_id: "c0", reason: "replaced" });
-    say("say.gone", { id: "say-0", reason: "replaced" });
     expect(store.call()).toBe(before);
     say("check.gone", { card_id: "c1", reason: "closed" });
     expect(store.call()).toEqual({ say: example.say });
+    const gone = { id: "say-0", reason: "replaced" } as const;
+    say("say.gone", gone);
+    expect(store.call()).toEqual({ say: example.say, sayGone: gone });
     say("say.gone", { id: "say-12", reason: "closed" });
-    expect(store.call()).toEqual({});
+    expect(store.call()).toEqual({ sayGone: { id: "say-12", reason: "closed" } });
   });
 
   it("a card of an unknown check or title is not kept and marks nothing", () => {

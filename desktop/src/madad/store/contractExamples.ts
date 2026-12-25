@@ -1,4 +1,4 @@
-// The JSON examples of docs/MADAD_CONTRACT.md 1.1.0, letter for letter, for the tests. That they carry the types of
+// The JSON examples of docs/MADAD_CONTRACT.md 1.3.0, letter for letter, for the tests. That they carry the types of
 // events.ts is a check of its own: the type check fails when the two say different things. The contract's words and
 // numbers are invented.
 import type { Agreed, CallState, CheckCard, Command, Fact, FinishedLine, MovingLine, Say, SnapshotPart } from "./events";
@@ -63,15 +63,15 @@ export const agreed: Agreed = {"state": "draft", "items": [
 ]};
 
 /** Section 6.4. */
-export const callState: CallState = {"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:02:10+03:00", "level": "needed",
- "sides": {"me": {"lang": "ar", "tz": "Asia/Riyadh", "country": "SA"},
-           "them": {"lang": "en", "name": "James", "tz": "Europe/London", "country": "GB"}},
+export const callState: CallState = {"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:02:10+03:00", "level": "needed",
+ "sides": {"me": {"lang": "ar", "tz": "Asia/Riyadh", "country": "SA", "city": "riyadh"},
+           "them": {"lang": "en", "name": "James", "tz": "Europe/London", "country": "GB", "city": "london"}},
  "file_id": "p_james", "pack": {"state": "ready", "read": 7, "of": 7}, "app": "Zoom"};
 
 /** Section 7. */
 export const command: Command = {"v": 1, "command": "fact.pick", "command_id": "k-81", "call": "c_7f3k", "data": {"line_id": "them-142", "fact_id": "them-142/f1", "reading": 1}};
 
 /** Section 8. */
-export const snapshot: SnapshotPart = {"part": 1, "last": true, "older": 0, "call": {"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on",
+export const snapshot: SnapshotPart = {"part": 1, "last": true, "older": 0, "call": {"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on",
  "wall": "2026-12-25T11:02:10+03:00", "level": "needed", "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}},
  "agreed": {"state": "none", "items": []}, "lines": []};

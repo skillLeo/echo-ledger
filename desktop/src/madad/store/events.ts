@@ -1,5 +1,5 @@
 // What comes to the call window while a call runs, and the commands it sends back, with the names and shapes of
-// docs/MADAD_CONTRACT.md 1.2.0. Every type of the contract is in this one file, so a new version of the contract changes
+// docs/MADAD_CONTRACT.md 1.3.0. Every type of the contract is in this one file, so a new version of the contract changes
 // only this file and the store beside it. contractExamples.ts holds the contract's own examples against these types.
 // Times are whole milliseconds on the recording's own clock. A place in a text counts UTF-16 units, as JavaScript does.
 
@@ -43,7 +43,8 @@ export type Value =
   | { kind: "month"; value: number }
   | { kind: "per"; value: Per }
   | { kind: "prayer"; value: "fajr" | "dhuhr" | "asr" | "maghrib" | "isha"; unit?: "after" | "before" }
-  | { kind: "event"; value: "ramadan" | "eid" | "national day"; unit?: "after" | "before" }
+  /** `q1` to `q4`: a quarter of the year. */
+  | { kind: "event"; value: "ramadan" | "eid" | "national day" | "q1" | "q2" | "q3" | "q4"; unit?: "after" | "before" }
   | { kind: "code"; value: string }
   | { kind: "not"; value: "not" }
   | { kind: "name"; value: string }
@@ -175,7 +176,8 @@ export type Proof =
   | { kind: "rule"; rule_id: string; text: string }
   | { kind: "calendar"; country: string; date: string; names?: Names; source: string }
   | { kind: "web"; url: string; title: string; place?: string; quote: string; checked_at: string }
-  | { kind: "user"; text: string; at: string };
+  /** `said_by`: whose yes our user tells us about. Then `text` is no quote, and nobody shows it as words of the other side. */
+  | { kind: "user"; text: string; at: string; said_by?: OneSide };
 
 /** A value in a card or in the deal: as in a fact, or words such as "Separate price". */
 export type CardValue = Value | { kind: "text"; names: Names };
@@ -200,7 +202,7 @@ export type CheckCard = {
   | { check: 1; level: "amber"; title_key: "check.price_changed" | "check.deal_changed"; vars: { agreed: CardValue; now: CardValue; agreed_for?: Topic[]; now_for?: Topic[]; difference?: CardValue } }
   | { check: 2; level: "amber"; title_key: "check.changed_in_call"; vars: { before: CardValue; now: CardValue } }
   | { check: 3; level: "amber"; title_key: "check.extra_work"; vars: { part: Topic; own_price?: CardValue } }
-  | { check: 4; level: "amber"; title_key: "check.day_off"; vars: { date: string; country: string; reason: "weekend" | "holiday"; holiday?: Names; better?: string; days?: { date: string; off: boolean }[] } }
+  | { check: 4; level: "amber"; title_key: "check.day_off"; vars: { date: string; country: string; reason: "weekend" | "holiday"; holiday?: Names; expected?: boolean; better?: string; days?: { date: string; off: boolean }[] } }
   | { check: 5; level: "amber"; title_key: "check.promise"; vars: { by: OneSide; what: Names; due: string; new_due?: string; times?: number } }
   | { check: 6; level: "amber"; title_key: "check.your_rule"; vars: { op: "at_least" | "at_most" | "never"; limit?: CardValue; now: CardValue } }
   | { check: 7; level: "red"; title_key: "check.not_sure"; vars?: Record<string, never> }
@@ -211,15 +213,18 @@ export type CheckCard = {
 /** A private card on a web page: all else was taken out on the way. */
 export type HiddenCard = Pick<CheckCard, "id" | "check" | "level" | "title_key"> & { private: true; vars?: undefined; proof?: undefined; why?: undefined };
 
-/** A sentence to say, whole and already checked, or a short note only for our user: at least one of the two. */
+/** A sentence to say, whole and already checked, or a short note only for our user: at least one of the two. "What did I
+ *  miss?" has points instead, the oldest first: who spoke and when stands in each one's line. */
 export type Say = {
   id: string;
-  purpose: "reply" | "read_back" | "answer";
   card_id?: string;
   why: Why;
   sources?: Proof[];
   file_id?: string;
-} & ((Words & { meaning: Words; note?: Words }) | { text?: undefined; note: Words });
+} & (
+  | ({ purpose: "reply" | "read_back" | "answer"; points?: undefined } & ((Words & { meaning: Words; note?: Words }) | { text?: undefined; note: Words }))
+  | { purpose: "missed"; lang: string; points: { line_id: string; text: string }[]; text?: undefined; note?: undefined }
+);
 
 export interface AgreedItem {
   id: string;
@@ -249,7 +254,8 @@ export interface CallState {
   /** The time of day at this message. */
   wall: string;
   level: Level;
-  sides: Record<OneSide, { lang: string; name?: string; tz?: string; country?: string }>;
+  /** `city`: an id of services/madad-days/data/cities.json. */
+  sides: Record<OneSide, { lang: string; name?: string; tz?: string; country?: string; city?: string }>;
   file_id?: string;
   /** How much of the person's file is read. */
   pack?: { state: "none" | "reading" | "ready"; read?: number; of?: number };
@@ -328,13 +334,20 @@ export interface CommandData {
   "card.not_important": { card_id: string };
   "card.wrong": { card_id: string };
   "card.close": { card_id: string };
+  /** Another day of the week on a card about a day off. */
+  "card.day": { card_id: string; date: string };
   "say.another": { id: string };
   "say.close": { id: string };
   "say.ask": { text: string };
+  /** "What did I miss?" When no sentence comes within 5 seconds there was nothing. */
+  "say.missed": Nothing;
   "level.set": { level: Level };
   "file.pick": { file_id: string | null };
   "agreed.read_back": Nothing;
   "agreed.i_said_it": Nothing;
+  /** Only while the checks are paused or off, and only while their yes is waited for. */
+  "agreed.they_said_yes": Nothing;
+  "agreed.stop": Nothing;
   "agreed.send_card": Nothing;
   "agreed.remove": { item_id: string };
 }
