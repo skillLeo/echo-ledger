@@ -147,8 +147,10 @@ it('offers only the maker\'s own projects that take what is moved, and tells a r
     Client::factory()->create(['user_id' => $this->admin->id, 'workspace_id' => $this->admin->current_workspace_id, 'name' => 'Old', 'archived_at' => now()]);
     Client::factory()->create(['user_id' => User::factory()->create()->id, 'workspace_id' => $this->admin->current_workspace_id, 'name' => 'Theirs']);
 
-    $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->mountAction('move', ['submission' => $submission->id])
-        ->assertFormFieldExists('project', 'mountedActionSchema0', fn (Select $field): bool => $field->getOptions() === [Submissions::NO_PROJECT => 'No project', (string) $this->project->id => 'Acme']);
+    $page = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->mountAction('move', ['submission' => $submission->id])
+        ->assertFormFieldExists('project', 'mountedActionSchema0', fn (Select $field): bool => $field->getOptions() === [Submissions::NO_PROJECT => 'No project', (string) $this->project->id => 'Acme']
+            && $field->getPlaceholder() === 'Choose a project');
+    expect($page->instance()->getMountedAction()?->getModalWidth())->toBe('md');
 
     $theirs = Client::query()->withoutGlobalScopes()->where('name', 'Theirs')->sole();
     $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])
@@ -162,19 +164,35 @@ it('takes a part out to Trash and puts it back, and tells when it can no longer 
     $submission = consoleSubmission($this, null);
     $shot = RequestUpload::query()->where('request_submission_id', $submission->id)->sole();
 
+    // At once, as the desktop: it can be restored, so nothing is asked first.
     $page = $this->panelComponent(Submissions::class, ['clientId' => null])
-        ->callAction('removePart', [], ['submission' => $submission->id, 'part' => $shot->id])->assertNotified('Removed &lt;b&gt;shot&lt;/b&gt;.png');
+        ->call('removePart', $submission->id, $shot->id)->assertNotified('Moved to Trash. You can restore it for 7 days.');
     expect($shot->refresh()->removed_at)->not->toBeNull()
-        ->and($page->html())->toContain('In Trash')->toContain('Restore &lt;b&gt;shot&lt;/b&gt;.png');
+        ->and($html = $page->html())->toContain('In Trash')->toContain('is-removed')
+        ->and(substr_count($html, 'wire:click="restorePart('))->toBe(1);
 
     // Its file was never kept, so it cannot come back: said, not thrown.
     $page->call('restorePart', $submission->id, $shot->id)->assertNotified('This part can no longer be restored.');
     expect($shot->refresh()->removed_at)->not->toBeNull();
 
-    $page->callAction('removePart', [], ['submission' => $submission->id, 'part' => RequestSubmissionView::MESSAGE_PART])->assertNotified('Removed Message from Ahmed.txt');
+    // A notice's title is read as HTML: the sender's words in it are escaped.
+    $submission->forceFill(['sender_name' => '<i>Ahmed'])->save();
+    $page->call('removePart', $submission->id, RequestSubmissionView::MESSAGE_PART);
     expect($submission->refresh()->message_removed_at)->not->toBeNull();
-    $page->call('restorePart', $submission->id, RequestSubmissionView::MESSAGE_PART)->assertNotified('Restored Message from Ahmed.txt');
+    $page->call('restorePart', $submission->id, RequestSubmissionView::MESSAGE_PART)->assertNotified('Restored Message from &lt;i&gt;Ahmed.txt');
     expect($submission->refresh()->message_removed_at)->toBeNull();
+});
+
+it('puts a card\'s and each part\'s actions in a ⋮ menu, as the desktop does, with Delete and Remove marked danger', function () {
+    consoleSubmission($this, $this->project);
+
+    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    preg_match_all('/<button[^>]*fi-color-danger[^>]*>.*?<\/button>/s', $html, $danger);
+    expect(substr_count($html, 'data-submission-menu'))->toBe(1)
+        ->and(substr_count($html, 'data-part-menu'))->toBe(2)
+        ->and(substr_count($html, 'Move to project…'))->toBe(3)
+        ->and($html)->toContain('Copy message')->toContain('Delete…')->not->toContain('style="display')
+        ->and(collect($danger[0])->map(fn (string $b): string => trim(strip_tags($b)))->unique()->values()->all())->toBe(['Delete…', 'Remove']);
 });
 
 it('deletes a submission, and copies its message as plain text', function () {
@@ -207,6 +225,7 @@ it('changes only the person\'s own submissions in this list, and only in the who
     expect(ConsoleAccess::readOnly())->toBeTrue();
     $page = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id]);
     expect($page->html())->toContain('Submission from Ahmed')->toContain('data-copy-message')->not->toContain("mountAction('")->not->toContain('restorePart')
-        ->and(fn () => $page->instance()->restorePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class);
-    $page->assertActionHidden('move')->assertActionHidden('removePart')->assertActionHidden('deleteSubmission');
+        ->and(fn () => $page->instance()->restorePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class)
+        ->and(fn () => $page->instance()->removePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class);
+    $page->assertActionHidden('move')->assertActionHidden('deleteSubmission');
 });

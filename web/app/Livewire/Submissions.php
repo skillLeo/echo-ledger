@@ -28,6 +28,7 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Renderless;
 use Livewire\Component;
 use Throwable;
 
@@ -35,9 +36,10 @@ use Throwable;
  * What people sent through request links (docs/API.md "Request messages", since 2.0.0-cc; flag request_messages), as
  * the desktop app shows it: one card per submission with who sent it, when and through which link, the message (its
  * stored HTML cleaned again on the way out) and its parts, each where it is now. A project's Submissions tab shows its
- * own; the Library's Submissions those with no project. Only the link's maker sees them, and in the whole console moves
- * a submission or one of its parts to a project (or none), takes a part out to Trash and puts it back, deletes a
- * submission and copies its message, as the apps do through the API (RequestSubmissionChanges).
+ * own; the Library's Submissions those with no project. Only the link's maker sees them. Each card and each part has a
+ * ⋮ menu, as the desktop's Submissions: in the whole console it moves a submission or one of its parts to a project
+ * (or none), takes a part out to Trash and puts it back, and deletes a submission; everywhere it copies the message.
+ * The changes are the apps' own, through the API's service (RequestSubmissionChanges).
  */
 class Submissions extends Component implements HasActions, HasSchemas
 {
@@ -94,11 +96,12 @@ class Submissions extends Component implements HasActions, HasSchemas
             ->visible(fn (): bool => self::changesShown())
             ->modalHeading(fn (array $arguments): string => isset($arguments['part']) ? __('Move :name', ['name' => $this->partName($arguments)]) : __('Move this submission'))
             ->modalDescription(fn (array $arguments): string => isset($arguments['part'])
-                ? __('Only this part moves; the rest of the submission stays where it is.')
-                : __('The message and every part that is with it move together. Parts you moved before stay where they are.'))
+                ? __('Only this part moves. The rest stays where it is.')
+                : __('Its message, voice notes, screenshots and files move together.'))
             ->modalSubmitActionLabel(__('Move'))
+            ->modalWidth('md')
             ->schema([
-                Select::make('project')->label(__('Project'))->required()->native()->options(fn (): array => $this->projectChoices()),
+                Select::make('project')->label(__('Move to'))->placeholder(__('Choose a project'))->required()->native()->options(fn (): array => $this->projectChoices()),
             ])
             ->action(function (array $arguments, array $data): void {
                 $submission = $this->submission($arguments);
@@ -108,22 +111,13 @@ class Submissions extends Component implements HasActions, HasSchemas
             });
     }
 
-    /** One part out to Trash, as the apps take it out. */
-    public function removePartAction(): Action
+    /** One part out to Trash at once, as the apps take it out: it can be restored, so nothing is asked first. */
+    public function removePart(string $submission, string $part): void
     {
-        return Action::make('removePart')
-            ->visible(fn (): bool => self::changesShown())
-            ->requiresConfirmation()
-            ->color('danger')
-            ->modalHeading(fn (array $arguments): string => __('Remove :name?', ['name' => $this->partName($arguments)]))
-            ->modalDescription(fn (): string => __('It goes to Trash. You can restore it here for :time.', ['time' => CaptureSession::binWords()]))
-            ->modalSubmitActionLabel(__('Remove'))
-            ->action(function (array $arguments): void {
-                $submission = $this->submission($arguments);
-                $name = $this->partName($arguments);
-                $this->change(fn (RequestSubmissionChanges $changes) => $changes->removePart($submission, (string) ($arguments['part'] ?? ''), $this->maker()),
-                    __('Removed :name', ['name' => e($name)]));
-            });
+        abort_unless(self::changesShown(), 404);
+        $found = $this->submission(['submission' => $submission]);
+        $this->change(fn (RequestSubmissionChanges $changes) => $changes->removePart($found, $part, $this->maker()),
+            __('Moved to Trash. You can restore it for :time.', ['time' => CaptureSession::binWords()]));
     }
 
     /** A part taken out, back where the submission is. */
@@ -143,7 +137,7 @@ class Submissions extends Component implements HasActions, HasSchemas
             ->requiresConfirmation()
             ->color('danger')
             ->modalHeading(__('Delete this submission?'))
-            ->modalDescription(fn (): string => __('Its voice notes and recordings go to Trash for :time. Its message, screenshots and files are deleted now. Parts you moved to another project stay there.', ['time' => CaptureSession::binWords()]))
+            ->modalDescription(fn (): string => __('Its recordings go to Trash for :time. Its message, screenshots and files are deleted now. Parts you moved to another project stay there.', ['time' => CaptureSession::binWords()]))
             ->modalSubmitActionLabel(__('Delete'))
             ->action(function (array $arguments): void {
                 $submission = $this->submission($arguments);
@@ -151,7 +145,8 @@ class Submissions extends Component implements HasActions, HasSchemas
             });
     }
 
-    /** The message as plain text, for Copy message. */
+    /** The message as plain text, for Copy message: nothing on the page changes, so nothing is drawn again. */
+    #[Renderless]
     public function messageText(string $submission): string
     {
         abort_unless(self::shownTo(), 404);

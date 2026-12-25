@@ -13,7 +13,23 @@
     // Move, Remove, Restore and Delete: the whole console only (the small one reads); Copy message everywhere.
     $changes = \App\Livewire\Submissions::changesShown();
 @endphp
-<div class="el-submissions">
+{{-- Copy message asks the server for the words on the click, so a long message is not carried twice in the page; the
+     result is told as the desktop tells it, in a toast. --}}
+<div class="el-submissions" x-data="{
+    async copyMessage(id) {
+        const text = $wire.messageText(id);
+        try {
+            if (window.ClipboardItem && navigator.clipboard.write) {
+                await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+            } else {
+                await navigator.clipboard.writeText(await text);
+            }
+            new FilamentNotification().title(@js(__('Copied'))).success().send();
+        } catch (e) {
+            new FilamentNotification().title(@js(__('Copy failed'))).danger().send();
+        }
+    },
+}">
     @if ($submissions === [])
         <div class="el-card el-submissions-empty">
             <p class="el-card-title">{{ __('No submissions yet') }}</p>
@@ -30,28 +46,34 @@
                     $at = \Illuminate\Support\Carbon::parse($submission['created_at'])->setTimezone($zone);
                 @endphp
                 <li class="el-card el-submission" id="submission-{{ $submission['id'] }}" wire:key="submission-{{ $submission['id'] }}">
-                    <header class="el-submission-head">
-                        <h3 class="el-card-title">{{ __('Submission from :name', ['name' => $name]) }}</h3>
-                        <p class="el-row-meta">
-                            <time datetime="{{ $at->toIso8601String() }}">{{ \App\Filament\Support\ConsoleDates::dateTime($at, $time) }}</time>
-                            @if (trim((string) $sender['name']) !== '' && trim((string) $sender['email']) !== '')<span> · {{ $sender['email'] }}</span>@endif
-                            @if ($submission['request_link_title'] !== null)<span> · {{ __('Through :link', ['link' => $submission['request_link_title']]) }}</span>@endif
-                        </p>
-                        <div class="el-submission-actions" style="display: flex; flex-wrap: wrap; gap: 8px">
-                            @if ($submission['message_html'] !== null)
-                                {{-- Asked of the server on the click, so a long message is not carried twice in the page. --}}
-                                <button type="button" class="el-pill" x-data="{ copied: null }" data-copy-message
-                                    x-on:click="(async () => { const text = $wire.messageText(@js($submission['id'])); try { if (window.ClipboardItem && navigator.clipboard.write) { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]) } else { await navigator.clipboard.writeText(await text) } copied = 'ok' } catch (e) { copied = 'failed' } setTimeout(() => copied = null, 2000) })()">
-                                    <span x-show="copied === null">{{ __('Copy message') }}</span>
-                                    <span x-show="copied === 'ok'" x-cloak role="status">{{ __('Copied') }}</span>
-                                    <span x-show="copied === 'failed'" x-cloak role="status">{{ __('Copy failed') }}</span>
-                                </button>
-                            @endif
-                            @if ($changes)
-                                <button type="button" class="el-pill" wire:click="mountAction('move', { submission: @js($submission['id']) })" aria-label="{{ __('Move the submission from :name', ['name' => $name]) }}">{{ __('Move') }}</button>
-                                <button type="button" class="el-pill" wire:click="mountAction('deleteSubmission', { submission: @js($submission['id']) })" aria-label="{{ __('Delete the submission from :name', ['name' => $name]) }}">{{ __('Delete') }}</button>
-                            @endif
+                    <header class="el-submission-head has-menu">
+                        <div class="el-submission-head-main">
+                            <h3 class="el-card-title">{{ __('Submission from :name', ['name' => $name]) }}</h3>
+                            <p class="el-row-meta">
+                                <time datetime="{{ $at->toIso8601String() }}">{{ \App\Filament\Support\ConsoleDates::dateTime($at, $time) }}</time>
+                                @if (trim((string) $sender['name']) !== '' && trim((string) $sender['email']) !== '')<span> · {{ $sender['email'] }}</span>@endif
+                                @if ($submission['request_link_title'] !== null)<span> · {{ __('Through :link', ['link' => $submission['request_link_title']]) }}</span>@endif
+                            </p>
                         </div>
+                        {{-- The card's ⋮, as the desktop's: Move to project…, Copy message and Delete… (marked danger). --}}
+                        @if ($changes || $submission['message_html'] !== null)
+                            <x-filament::dropdown placement="bottom-end" class="el-submission-menu">
+                                <x-slot name="trigger">
+                                    <button type="button" class="el-icon-btn" data-submission-menu aria-label="{{ __('More for :name', ['name' => $name]) }}" title="{{ __('More') }}">@svg('heroicon-m-ellipsis-vertical', ['aria-hidden' => 'true'])</button>
+                                </x-slot>
+                                <x-filament::dropdown.list>
+                                    @if ($changes)
+                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-right-circle" x-on:click="close()" wire:click="mountAction('move', { submission: @js($submission['id']) })">{{ __('Move to project…') }}</x-filament::dropdown.list.item>
+                                    @endif
+                                    @if ($submission['message_html'] !== null)
+                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-document-duplicate" x-on:click="close(); copyMessage(@js($submission['id']))" data-copy-message>{{ __('Copy message') }}</x-filament::dropdown.list.item>
+                                    @endif
+                                    @if ($changes)
+                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-trash" color="danger" x-on:click="close()" wire:click="mountAction('deleteSubmission', { submission: @js($submission['id']) })">{{ __('Delete…') }}</x-filament::dropdown.list.item>
+                                    @endif
+                                </x-filament::dropdown.list>
+                            </x-filament::dropdown>
+                        @endif
                     </header>
                     @if ($submission['message_html'] !== null)
                         <div class="el-message" dir="auto">{!! $message($submission['message_html']) !!}</div>
@@ -73,7 +95,7 @@
                                 $open = $part['session_id'] !== null && $part['removed_at'] === null
                                     ? \App\Filament\Resources\CaptureSessions\CaptureSessionResource::getUrl('view', ['record' => $part['session_id']]) : null;
                             @endphp
-                            <li class="el-row-item" wire:key="submission-{{ $submission['id'] }}-part-{{ $part['id'] }}" @if ($changes) style="display: flex; align-items: center; gap: 4px" @endif>
+                            <li @class(['el-row-item', 'has-menu' => $changes, 'is-removed' => $part['removed_at'] !== null]) wire:key="submission-{{ $submission['id'] }}-part-{{ $part['id'] }}">
                                 @if ($open !== null)<a href="{{ $open }}" wire:navigate class="el-row el-row-btn">@else<div class="el-row el-row-btn el-row-static">@endif
                                     <span class="el-tile {{ $tile }}" aria-hidden="true">@svg($icon)</span>
                                     <span class="el-row-main">
@@ -81,15 +103,21 @@
                                         <span class="el-row-sub"><span class="el-row-meta">{{ $kinds[$part['kind']] ?? $kinds['file'] }}@if ($part['kind'] !== 'message') · {{ $size((int) $part['size_bytes']) }}@endif · {{ $where }}</span></span>
                                     </span>
                                 @if ($open !== null)</a>@else</div>@endif
+                                {{-- The part's ⋮, as the desktop's: Move to project… and Remove (marked danger), or Restore. --}}
                                 @if ($changes)
-                                    <span class="el-row-actions" style="display: flex; gap: 4px">
-                                        @if ($part['removed_at'] !== null)
-                                            <button type="button" class="el-icon-btn" wire:click="restorePart(@js($submission['id']), @js($part['id']))" aria-label="{{ __('Restore :name', ['name' => $part['name']]) }}" title="{{ __('Restore') }}">@svg('heroicon-o-arrow-uturn-left', ['aria-hidden' => 'true'])</button>
-                                        @else
-                                            <button type="button" class="el-icon-btn" wire:click="mountAction('move', { submission: @js($submission['id']), part: @js($part['id']) })" aria-label="{{ __('Move :name', ['name' => $part['name']]) }}" title="{{ __('Move') }}">@svg('heroicon-o-arrow-right-circle', ['aria-hidden' => 'true'])</button>
-                                            <button type="button" class="el-icon-btn" wire:click="mountAction('removePart', { submission: @js($submission['id']), part: @js($part['id']) })" aria-label="{{ __('Remove :name', ['name' => $part['name']]) }}" title="{{ __('Remove') }}">@svg('heroicon-o-trash', ['aria-hidden' => 'true'])</button>
-                                        @endif
-                                    </span>
+                                    <x-filament::dropdown placement="bottom-end" class="el-submission-menu">
+                                        <x-slot name="trigger">
+                                            <button type="button" class="el-icon-btn" data-part-menu aria-label="{{ __('More for :name', ['name' => $part['name']]) }}" title="{{ __('More') }}">@svg('heroicon-m-ellipsis-vertical', ['aria-hidden' => 'true'])</button>
+                                        </x-slot>
+                                        <x-filament::dropdown.list>
+                                            @if ($part['removed_at'] !== null)
+                                                <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-uturn-left" x-on:click="close()" wire:click="restorePart(@js($submission['id']), @js($part['id']))">{{ __('Restore') }}</x-filament::dropdown.list.item>
+                                            @else
+                                                <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-right-circle" x-on:click="close()" wire:click="mountAction('move', { submission: @js($submission['id']), part: @js($part['id']) })">{{ __('Move to project…') }}</x-filament::dropdown.list.item>
+                                                <x-filament::dropdown.list.item tag="button" icon="heroicon-o-trash" color="danger" x-on:click="close()" wire:click="removePart(@js($submission['id']), @js($part['id']))">{{ __('Remove') }}</x-filament::dropdown.list.item>
+                                            @endif
+                                        </x-filament::dropdown.list>
+                                    </x-filament::dropdown>
                                 @endif
                             </li>
                         @endforeach
