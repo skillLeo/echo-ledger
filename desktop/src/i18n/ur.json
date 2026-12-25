@@ -4203,5 +4203,8 @@
   "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔ حوالہ :reference۔",
   "Couldn't show in screen shares": "اسکرین شیئرز میں دکھایا نہیں جا سکا",
   "Loading the names": "نام لوڈ ہو رہے ہیں",
-  "Couldn't load the names.": "نام لوڈ نہیں ہو سکے۔"
+  "Couldn't load the names.": "نام لوڈ نہیں ہو سکے۔",
+  "You're sharing your whole screen. The test notification shows when the share ends.": "آپ اپنی پوری اسکرین شیئر کر رہے ہیں۔ شیئر ختم ہونے پر ٹیسٹ اطلاع نظر آئے گی۔",
+  "This call is recording. “Always record” couldn't be saved, so you may be asked again next time.": "یہ کال ریکارڈ ہو رہی ہے۔ “ہمیشہ ریکارڈ کریں” محفوظ نہیں ہو سکا، اس لیے اگلی بار آپ سے دوبارہ پوچھا جا سکتا ہے۔",
+  "This computer is not signed in to an EchoLedger server yet.": "یہ کمپیوٹر ابھی کسی EchoLedger سرور میں سائن اِن نہیں ہے۔"
 }

@@ -8,6 +8,7 @@ pub mod callers;
 pub mod classify;
 pub mod decide;
 pub mod names;
+pub mod outcome;
 pub mod own;
 pub mod prompt;
 pub mod sites;
@@ -15,6 +16,7 @@ pub mod state;
 pub mod web_calls;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 pub use prompt::{ASK_HOLD_MS, ASK_RESUME_MS, ASK_SECONDS, AskClock, ChipSubject, Hold, PROMPT_SECONDS, always_rule_for, chip_subject, first_look, first_look_rule, hosts_only, never_rule_for, with_site_rule};
@@ -26,6 +28,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::error::{AppError, AppResult};
 use classify::SourceApp;
 use decide::{AskTracker, CallTracker, IgnoreReason, TreeAudio, Verdict, apply_app_switches, apply_call_rules, decide, identify, is_browser_tree, pick_candidate};
+use outcome::Sees;
 use sites::{SiteRule, strip_browser_suffix};
 use state::MicUseEvent;
 /// Shown for a process whose identity cannot be read.
@@ -235,13 +238,16 @@ struct AskTarget {
     v2: bool,
     /// A prep armed for now (its id and title): the prompt offers to start the Assistant with it.
     prep: Option<(String, String)>,
+    /// Answered to record, and nothing records its call: open again with the reason ([`start_refused`]).
+    refused: bool,
 }
 
 impl AskTarget {
-    /// The prompt for the same call once more (Undo after Never for …), its whole time from `now_ms`.
+    /// The prompt for the same call once more (Undo after Never for …, a start that was refused), its whole time from
+    /// `now_ms`.
     fn again(&self, now_ms: u64) -> AskTarget {
         let seconds = if self.v2 { PROMPT_SECONDS } else { ASK_SECONDS };
-        AskTarget { clock: AskClock::new(now_ms, seconds), ..self.clone() }
+        AskTarget { clock: AskClock::new(now_ms, seconds), refused: false, ..self.clone() }
     }
 }
 
@@ -264,6 +270,8 @@ pub struct DetectState {
     missed: Mutex<Vec<NotRecorded>>,
     /// Never for …'s change while its line shows, and the prompt Undo brings back (none when it couldn't be saved).
     undo: Mutex<Option<(NeverUndo, Option<AskTarget>)>>,
+    /// Whether the pointer is over the prompt now (the click-through poll says it only when it changes).
+    pointer_over: AtomicBool,
     /// The trees showing a test or exam page now (the assessment group), refreshed each look.
     test_pages: Mutex<HashSet<u32>>,
     /// The recordings started on a test or exam page: the Assistant never starts on them.
@@ -287,6 +295,11 @@ impl DetectState {
         let kept = lock(&self.missed).clone();
         let now_using = lock(&self.users).clone();
         last_not_recorded(&kept, &now_using)
+    }
+
+    /// Takes out the prompts that say nothing records their call: a call records now.
+    fn take_refused(&self) -> Vec<String> {
+        lock(&self.asks).extract_if(|_, t| t.refused).map(|(id, _)| id).collect()
     }
 
     /// Whether the loop looked at the microphone within `limit` (it stops only if its thread died).
@@ -356,16 +369,10 @@ fn show_target(app: &AppHandle, payload: crate::commands::AskPayload) {
     if payload.v2 { crate::overlay::show_prompt(app, payload) } else { crate::overlay::show_ask(app, payload) }
 }
 
-/// Hides the prompt that showed for `target` (both when it is no longer known: it went meanwhile).
-fn hide_target(app: &AppHandle, target: Option<&AskTarget>) {
-    match target.map(|t| t.v2) {
-        Some(true) => crate::overlay::hide_prompt(app),
-        Some(false) => crate::overlay::hide_ask(app),
-        None => {
-            crate::overlay::hide_prompt(app);
-            crate::overlay::hide_ask(app);
-        }
-    }
+/// The prompt `id` is over, in whichever look it showed: each window goes only while it is still that prompt's.
+fn hide_target(app: &AppHandle, id: &str) {
+    crate::overlay::hide_prompt(app, id);
+    crate::overlay::hide_ask(app, id);
 }
 
 /// The name the system gives a tree's app: its bundle's display name on a Mac, its file's description on Windows. A Mac
@@ -413,7 +420,8 @@ fn address_bars(root_pid: u32) -> Option<Vec<String>> {
 }
 
 /// Goes once its clock says so; looks again often enough to follow what holds it. In the second look, going counts as
-/// Not now (the tree isn't offered again until it lets go of the microphone).
+/// Not now (the tree isn't offered again until it lets go of the microphone), also for a prompt another has replaced on
+/// the screen by then: that one stays, with its own time.
 fn expire_ask_later(app: &AppHandle, id: String) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -434,7 +442,7 @@ fn expire_ask_later(app: &AppHandle, id: String) {
                         if target.v2 {
                             lock(&app.state::<crate::AppState>().detect.ask).suppress(target.root_pid);
                         }
-                        hide_target(&app, Some(&target));
+                        hide_target(&app, &id);
                     }
                     return;
                 }
@@ -453,14 +461,17 @@ pub fn hold_ask(app: &AppHandle, id: &str, open: bool) {
 /// there.
 pub fn pointer_over_prompt<R: tauri::Runtime>(app: &tauri::AppHandle<R>, over: bool) {
     let Some(state) = app.try_state::<crate::AppState>() else { return };
+    // Said first: a prompt being opened again reads it under the lock below ([`ask_again`]).
+    state.detect.pointer_over.store(over, Ordering::SeqCst);
     let ids: Vec<String> = lock(&state.detect.asks).iter().filter(|(_, t)| t.v2).map(|(id, _)| id.clone()).collect();
     for id in ids {
         set_hold(app, &state, &id, Hold::Pointer, over);
     }
 }
 
-/// `why` holds the prompt `id` (`on`), or no longer does. Its page is told whether anything holds it (`ask:held`): it
-/// goes only when the core says so (`ask:hide`), and its line stands still while it is held.
+/// `why` holds the prompt `id` (`on`), or no longer does. Its page is told whether anything holds it (`ask:held`, which
+/// names it: a page showing another one leaves it): it goes only when the core says so (`ask:hide`), and its line stands
+/// still while it is held.
 fn set_hold<R: tauri::Runtime>(app: &tauri::AppHandle<R>, state: &crate::AppState, id: &str, why: Hold, on: bool) {
     let held = {
         let mut asks = lock(&state.detect.asks);
@@ -471,7 +482,7 @@ fn set_hold<R: tauri::Runtime>(app: &tauri::AppHandle<R>, state: &crate::AppStat
         (target.v2 && now != before).then_some(now)
     };
     if let Some(held) = held {
-        let _ = app.emit_to(crate::overlay::MIC_PROMPT, "ask:held", held);
+        let _ = app.emit_to(crate::overlay::MIC_PROMPT, "ask:held", serde_json::json!({ "id": id, "held": held }));
     }
 }
 
@@ -519,7 +530,7 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
                 target.chip = chip_subject(&target.tree, target.system.as_deref(), &web_calls::now());
                 target_payload(&id, target, assist)
             };
-            crate::overlay::show_prompt(&app, payload);
+            crate::overlay::put_prompt(&app, payload);
             set_hold(&app, &state, &id, Hold::Dialog, false);
         })
         .ok();
@@ -552,6 +563,10 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     let detect = &state.detect;
     *lock(&detect.looked) = Some(Instant::now());
     let recording = state.capture.is_recording();
+    // A call records after all (this loop's own second try, a shortcut): a prompt that says it isn't goes.
+    if state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call) {
+        recorded_after_all(app);
+    }
     let rules = &settings.site_rules;
     // A viewer records nothing (v1.5): no automatic start and no "Record?" chip, as if auto-record were off.
     let can_record = state.viewer_refusal().is_none();
@@ -685,7 +700,7 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
         let seconds = if v2 { PROMPT_SECONDS } else { ASK_SECONDS };
         let scriptable = classify::browser_script(&tree.name).is_some();
         let ask_os = asks_automation(cfg!(target_os = "macos"), v2, chip.browser, scriptable, settings.browser_automation, settings.browser_automation_asked);
-        let target = AskTarget { root_pid: pid, name: tree.name.clone(), tree: tree.clone(), system, chip, clock: AskClock::new(steady_ms(), seconds), v2, prep };
+        let target = AskTarget { root_pid: pid, name: tree.name.clone(), tree: tree.clone(), system, chip, clock: AskClock::new(steady_ms(), seconds), v2, prep, refused: false };
         let payload = target_payload(&id, &target, assist);
         // A new prompt takes the window: an Undo still showing is over.
         *lock(&detect.undo) = None;
@@ -705,6 +720,8 @@ pub fn chip_started(before: Option<&str>, after: Option<String>) -> Option<Strin
 
 /// Every answer the prompt takes.
 pub const ANSWERS: [&str; 8] = ["record", "record_assist", "assist", "ignore", "always_ignore", "never", "always_record", "settings"];
+/// The answers that record the call.
+pub const RECORDS: [&str; 4] = ["record", "record_assist", "assist", "always_record"];
 
 /// The prompt's answer:
 /// - `record` starts a call recording labelled `other` that stops when the tree releases the microphone;
@@ -713,6 +730,9 @@ pub const ANSWERS: [&str; 8] = ["record", "record_assist", "assist", "ignore", "
 /// - `never` (and the first look's `always_ignore`) also keeps "Never for" the site or app;
 /// - `always_record` keeps "Always record" the site or app and records now;
 /// - `settings` is Not now with Settings › Calls & meetings opened.
+///
+/// The prompt goes with its answer, but for one that records: it goes once the call records, and stays with the reason when
+/// nothing does ([`outcome`]).
 pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()> {
     if !ANSWERS.contains(&answer) {
         return Err(AppError::msg("Unknown answer."));
@@ -721,9 +741,6 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
     let target = lock(&state.detect.asks).remove(id);
     // Never for … in the second look: the prompt says so for 5 s, with Undo ([`undo_never`]), then goes.
     let confirms = answer == "never" && target.as_ref().is_some_and(|t| t.v2);
-    if !confirms {
-        hide_target(app, target.as_ref());
-    }
     let keep = |rule: Option<SiteRule>| -> AppResult<Option<(Vec<SiteRule>, Vec<SiteRule>)>> {
         let Some(rule) = rule else { return Ok(None) };
         let mut before = Vec::new();
@@ -736,25 +753,44 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
     };
     let test_page = target.as_ref().is_some_and(|t| t.chip.test_page);
     if refuses_on_test_page(answer, test_page) {
-        return Err(AppError::msg(crate::words::tr(&crate::words::named(TEST_PAGE_NO_ASSISTANT))));
+        let e = AppError::msg(crate::words::tr(&crate::words::named(TEST_PAGE_NO_ASSISTANT)));
+        start_refused(app, id, target, &e.to_string());
+        return Err(e);
+    }
+    // Not to be recorded: auto mode no longer tries it by itself either, after a start that was refused.
+    if !RECORDS.contains(&answer)
+        && !state.capture.is_recording()
+        && let Some(t) = &target
+    {
+        lock(&state.detect.call).let_go(t.root_pid);
     }
     match answer {
-        "record" | "record_assist" | "assist" | "always_record" => {
-            if answer == "always_record"
-                && let Some(t) = &target
-            {
-                keep(always_rule_for(uuid::Uuid::new_v4().to_string(), &t.name, &t.chip))?;
-            }
-            record_now(app, target.as_ref()).await?;
-            if test_page {
-                held_off(app);
-            }
-            if answer == "record_assist" || answer == "assist" {
+        answer if RECORDS.contains(&answer) => {
+            let rule = match &target {
+                Some(t) if answer == "always_record" => keep(always_rule_for(uuid::Uuid::new_v4().to_string(), &t.name, &t.chip)).map(|_| ()),
+                _ => Ok(()),
+            };
+            let record = async {
+                record_now(app, target.as_ref()).await?;
+                if test_page {
+                    held_off(app);
+                }
+                Ok::<(), AppError>(())
+            };
+            let assistant = (answer == "record_assist" || answer == "assist").then(|| async {
                 let prep = target.as_ref().and_then(|t| t.prep.clone()).filter(|_| answer == "assist").map(|(id, _)| id);
-                crate::assist::live::start(app, prep, None, false, None).await?;
-            }
+                crate::assist::live::start(app, prep, None, false, None).await.map(|_| ())
+            });
+            outcome::run(rule, record, assistant, |sees| match sees {
+                Sees::Recorded => hide_target(app, id),
+                Sees::NotRecorded(why) => start_refused(app, id, target.clone(), &why),
+                // As a call that isn't recorded is said: at once, never held for the call's end.
+                Sees::Without(why) => crate::refusal::say(app, &why, crate::refusal::Asked::Meeting),
+            })
+            .await?;
         }
         "ignore" | "settings" => {
+            hide_target(app, id);
             if let Some(t) = &target {
                 lock(&state.detect.ask).suppress(t.root_pid);
             }
@@ -776,6 +812,10 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
                     first_look_rule(rule_id, &t.name, is_browser_tree(&t.tree), host.as_deref(), title.as_deref())
                 };
                 let kept = keep(rule);
+                if !confirms {
+                    // The first look goes once its rule is kept; else it stays, its page saying that it wasn't.
+                    if kept.is_ok() { hide_target(app, id) } else { ask_again(app, id, target.clone(), false) }
+                }
                 if confirms {
                     // Kept: the line says so with Undo; not kept: the line says that. Either way the prompt goes in 5 s.
                     let (before, after) = kept.as_ref().ok().cloned().flatten().unwrap_or_default();
@@ -784,11 +824,58 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
                     hide_after_undo_time(app, id.to_string());
                 }
                 kept?;
+            } else {
+                hide_target(app, id);
             }
         }
     }
     Ok(())
 }
+
+/// Nothing records the call the prompt `id` was answered for, and `why`: the prompt is open again with the reason (its page
+/// has it from the answer), and the main window comes to the front with the same words. The call is still followed: auto
+/// mode tries it again by itself within seconds, and the prompt goes once that works ([`recorded_after_all`]).
+fn start_refused(app: &AppHandle, id: &str, target: Option<AskTarget>, why: &str) {
+    ask_again(app, id, target, true);
+    crate::refusal::say_in_front(app, why);
+}
+
+/// The prompt `id`, answered and still on the screen, is open again: its whole time from now, held by a pointer that is over
+/// it (where the press came from). One that was over as it was answered has nothing more to ask.
+fn ask_again(app: &AppHandle, id: &str, target: Option<AskTarget>, refused: bool) {
+    let Some(target) = target else {
+        hide_target(app, id);
+        return;
+    };
+    let state = app.state::<crate::AppState>();
+    let held = {
+        let mut asks = lock(&state.detect.asks);
+        let now = steady_ms();
+        let mut again = AskTarget { refused, ..target.again(now) };
+        again.clock.set(now, Hold::Pointer, again.v2 && state.detect.pointer_over.load(Ordering::SeqCst));
+        let held = again.v2.then(|| again.clock.held());
+        asks.insert(id.to_string(), again);
+        held
+    };
+    if let Some(held) = held {
+        let _ = app.emit_to(crate::overlay::MIC_PROMPT, "ask:held", serde_json::json!({ "id": id, "held": held }));
+    }
+    expire_ask_later(app, id.to_string());
+}
+
+/// A call records after all: the prompts that say it isn't go, and the main window's last message says that it does.
+fn recorded_after_all(app: &AppHandle) {
+    let over = app.state::<crate::AppState>().detect.take_refused();
+    for id in &over {
+        hide_target(app, id);
+    }
+    if !over.is_empty() {
+        crate::actions::toast_to(app, RECORDED_AFTER_ALL, crate::actions::Target::Page("record"));
+    }
+}
+
+/// What the main window says then, in place of why the call was not recorded.
+pub const RECORDED_AFTER_ALL: &str = "Recording this call";
 
 /// Why the prompt refuses the Assistant on a test or exam page, through `words::named` ("Live Assist" without
 /// `ca_names`).
@@ -870,7 +957,7 @@ fn hide_after_undo_time(app: &AppHandle, id: String) {
             if undo.as_ref().is_some_and(|(u, _)| u.id == id) { undo.take() } else { None }
         };
         if mine.is_some() {
-            crate::overlay::hide_prompt(&app);
+            crate::overlay::hide_prompt(&app, &id);
         }
     });
 }
@@ -884,7 +971,7 @@ pub fn undo_never(app: &AppHandle, id: &str) -> AppResult<()> {
         if kept.as_ref().is_some_and(|(u, _)| u.id == id) { kept.take() } else { None }
     };
     let Some((undo, Some(target))) = undo else {
-        crate::overlay::hide_prompt(app);
+        crate::overlay::hide_prompt(app, id);
         return Ok(());
     };
     let settings = match state.update_settings(|s| s.site_rules = undone_rules(&s.site_rules, &undo)) {
@@ -908,7 +995,7 @@ pub fn undo_never(app: &AppHandle, id: &str) -> AppResult<()> {
         holding
     };
     if !holding {
-        crate::overlay::hide_prompt(app);
+        crate::overlay::hide_prompt(app, id);
         return Ok(());
     }
     let again = target.again(steady_ms());
@@ -1249,12 +1336,112 @@ mod tests {
     }
 
     #[test]
+    fn a_prompt_s_end_names_it_and_a_late_word_for_it_never_reaches_the_next_one() {
+        let code = include_str!("mod.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        // Every end says which prompt it means; the windows decide whether it still has them (`overlay::AskedFor`).
+        assert!(body("fn expire_ask_later(").contains("hide_target(&app, &id);"));
+        assert!(body("pub async fn answer_ask(").contains("hide_target(app, id);"));
+        assert!(body("fn hide_after_undo_time(").contains("crate::overlay::hide_prompt(&app, &id);"));
+        assert_eq!(body("pub fn undo_never(").matches("crate::overlay::hide_prompt(app, id);").count(), 2);
+        let hide = body("fn hide_target(");
+        assert!(hide.contains("crate::overlay::hide_prompt(app, id);") && hide.contains("crate::overlay::hide_ask(app, id);"), "{hide}");
+        // A replaced prompt still counts as Not now when its time is over.
+        let over = body("fn expire_ask_later(");
+        assert!(over.find(".suppress(target.root_pid);").unwrap() < over.find("hide_target(&app, &id);").unwrap(), "{over}");
+        // Its site named late (the Automation permission) and what holds it are its own too.
+        let named = body("fn ask_automation_later(");
+        assert!(named.contains("crate::overlay::put_prompt(&app, payload);") && !named.contains("show_prompt("), "{named}");
+        assert!(body("fn set_hold<").contains("\"ask:held\", serde_json::json!({ \"id\": id, \"held\": held }));"));
+    }
+
+    #[test]
+    fn the_prompt_goes_only_once_the_call_records_and_a_refused_start_leaves_it_open_with_the_reason() {
+        let code = include_str!("mod.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        let answer = body("pub async fn answer_ask(");
+        let (before, arms) = answer.split_once("    match answer {\n").expect("the answers");
+        assert!(!before.contains("hide_target("), "never before the start was tried: {before}");
+        let (records, rest) = arms.split_once("\"ignore\" | \"settings\" => {").expect("the answers that record come first");
+        assert!(records.trim_start().starts_with("answer if RECORDS.contains(&answer) => {"), "{records}");
+        assert_eq!(records.matches("hide_target(").count(), 1, "{records}");
+        assert!(records.contains("Sees::Recorded => hide_target(app, id),"));
+        assert!(records.contains("Sees::NotRecorded(why) => start_refused(app, id, target.clone(), &why),"));
+        assert!(records.contains("Sees::Without(why) => crate::refusal::say(app, &why, crate::refusal::Asked::Meeting),"));
+        assert!(RECORDS.iter().all(|a| ANSWERS.contains(a)));
+        // Not now goes at once; a rule that couldn't be kept leaves the first look open.
+        assert!(rest.trim_start().starts_with("hide_target(app, id);"), "{rest}");
+        assert!(rest.contains("if kept.is_ok() { hide_target(app, id) } else { ask_again(app, id, target.clone(), false) }"));
+        // Refused: open again with its whole time, held by the pointer that pressed, and the main window in front.
+        let refused = body("fn start_refused(");
+        assert!(refused.find("ask_again(app, id, target, true);").unwrap() < refused.find("crate::refusal::say_in_front(app, why);").unwrap());
+        let again = body("fn ask_again(");
+        assert!(again.contains("again.v2 && state.detect.pointer_over.load(Ordering::SeqCst)") && again.contains("expire_ask_later(app, id.to_string());"), "{again}");
+        // A call that records after all takes it away: each look of the loop asks.
+        let tick = body("fn tick(app: &AppHandle");
+        assert!(tick.contains("is_some_and(|i| i.mode == crate::audio::RecordingMode::Call) {\n        recorded_after_all(app);"));
+        let tab = browser("com.google.Chrome", &["https://claude.ai/new"], &[]);
+        let target = |refused: bool| AskTarget {
+            root_pid: tab.root_pid,
+            name: tab.name.clone(),
+            tree: tab.clone(),
+            system: None,
+            chip: chip_subject(&tab, None, &web_calls::CallSites::fallback()),
+            clock: AskClock::new(0, PROMPT_SECONDS),
+            v2: true,
+            prep: None,
+            refused,
+        };
+        let detect = DetectState::default();
+        lock(&detect.asks).insert("open".into(), target(false));
+        lock(&detect.asks).insert("refused".into(), target(true));
+        assert_eq!(detect.take_refused(), ["refused"]);
+        assert!(lock(&detect.asks).contains_key("open"), "one nobody answered keeps its own time");
+        assert!(detect.take_refused().is_empty());
+        assert!(!target(true).again(5_000).refused, "Undo's prompt says nothing of a refused start");
+    }
+
+    #[test]
+    fn a_refused_call_is_tried_again_by_itself_until_the_person_says_not_now() {
+        let trees = [native("Softphone.exe")];
+        let pid = trees[0].root_pid;
+        let looks = |tracker: &mut CallTracker, from: u64| -> Vec<(u64, MicUseEvent)> {
+            (from..from + 8).filter_map(|s| tracker.tick(s * 1_000, &trees, &[Verdict::Ask]).map(|e| (s, e))).collect()
+        };
+        // Record pressed: followed from then on, so auto mode starts it itself 3 s later if nothing records it.
+        let mut tracker = CallTracker::new();
+        tracker.adopt(pid);
+        assert_eq!(looks(&mut tracker, 0), [(3, MicUseEvent::Start(SourceApp::Other))]);
+        // Not now on the prompt that says it isn't recorded: before that try, and after it.
+        let mut tracker = CallTracker::new();
+        tracker.adopt(pid);
+        tracker.tick(0, &trees, &[Verdict::Ask]);
+        tracker.let_go(pid);
+        assert_eq!((looks(&mut tracker, 1), tracker.adopted()), (Vec::new(), None));
+        tracker.adopt(pid);
+        looks(&mut tracker, 20);
+        assert!(tracker.recorded().is_some());
+        tracker.let_go(pid + 1);
+        assert!(tracker.recorded().is_some(), "another app's answer changes nothing");
+        tracker.let_go(pid);
+        assert_eq!((tracker.recorded(), looks(&mut tracker, 40)), (None, Vec::new()));
+        let code = include_str!("mod.rs");
+        assert!(code.contains("if !RECORDS.contains(&answer)\n        && !state.capture.is_recording()\n"), "never while something records");
+    }
+
+    #[test]
     fn undo_brings_the_prompt_back_for_that_call_and_a_never_not_kept_still_goes() {
         let tab = browser("com.google.Chrome", &["https://claude.ai/new"], &[]);
         let chip = chip_subject(&tab, None, &web_calls::CallSites::fallback());
         let mut clock = AskClock::new(1_000, PROMPT_SECONDS);
         clock.set(3_000, Hold::Pointer, true);
-        let target = AskTarget { root_pid: tab.root_pid, name: tab.name.clone(), tree: tab.clone(), system: None, chip, clock, v2: true, prep: None };
+        let target = AskTarget { root_pid: tab.root_pid, name: tab.name.clone(), tree: tab.clone(), system: None, chip, clock, v2: true, prep: None, refused: false };
         let again = target.again(60_000);
         assert_eq!((again.root_pid, again.chip.site.as_ref().map(|s| s.host.as_str())), (4_200, Some("claude.ai")));
         assert_eq!(again.clock.left(60_000), Some(PROMPT_SECONDS * 1_000), "its whole time again, nothing holding it");
@@ -1282,11 +1469,11 @@ mod tests {
         let help = &help[..help.find("\n}\n").unwrap()];
         let held = help.find("crate::detect::assistant_held_off(&app, &client_ref)").expect("asked");
         assert!(held < help.find("crate::assist::live::start_automatic(").unwrap());
-        // The prompt's answers: refused before anything records (no recording left behind a refusal).
+        // The prompt's answers: refused before anything records (no recording left behind a refusal), and said.
         let code = include_str!("mod.rs");
         let answer = &code[code.find("pub async fn answer_ask(").unwrap()..];
         let answer = &answer[..answer.find("\n}\n").unwrap()];
-        let refused = answer.find("if refuses_on_test_page(answer, test_page) {\n        return Err(AppError::msg(crate::words::tr(&crate::words::named(TEST_PAGE_NO_ASSISTANT))));").expect("refused");
+        let refused = answer.find("if refuses_on_test_page(answer, test_page) {\n        let e = AppError::msg(crate::words::tr(&crate::words::named(TEST_PAGE_NO_ASSISTANT)));\n        start_refused(app, id, target, &e.to_string());\n        return Err(e);").expect("refused");
         assert!(refused < answer.find("record_now(app, target.as_ref()).await?;").unwrap());
         assert!(refused < answer.find("keep(always_rule_for(").unwrap(), "and nothing kept either");
     }
