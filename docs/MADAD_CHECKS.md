@@ -162,8 +162,8 @@ Behind a question that wants a value (section 8, point 7) some words more are a 
 
 | Version | Date | Why |
 |---|---|---|
-| 1.2 | 2026-12-25 | A question of the other side goes to the first look too, also without a number: half of the questions whose answer stands in the file hold none |
 | 1.3 | 2026-12-25 | Section 8, point 7: a value that is only asked for makes no card until our side says yes to it or both agree on it · a question about what was said is one, whatever else stands in it |
+| 1.2 | 2026-12-25 | A question of the other side goes to the first look too, also without a number: half of the questions whose answer stands in the file hold none |
 | 1.1.1 | 2026-12-25 | After the review: "this or that?" is quiet · a number nobody can use counts as a value · too far away, another length of time and somebody else's price are quiet · without the model every word has to be known, and a card is taken back there too |
 | 1.1 | 2026-12-25 | `Said` and `Unsaid` for "Agreed in the call" · "لا" with a word behind it is a "do not" · a yes is counted by every word of the answer · bare years are 1990 to 2099, without 2000 · one table of words for live and finished calls |
 | 1.0 | 2026-12-25 | First version |
