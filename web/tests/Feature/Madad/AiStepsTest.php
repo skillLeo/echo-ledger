@@ -54,6 +54,7 @@ it('is off at the start, each kind', function (): void {
 });
 
 it('begins with numbers that are in range and leave room for the made-up hour', function (): void {
+    config(['assist.models' => (require config_path('assist.php'))['models']]); // the real prices
     $costs = app(CallCosts::class);
     $costs->engines((string) file_get_contents(resource_path('madad/engines.jsonl')));
     foreach ((array) file(resource_path('madad/made-up-hour.jsonl'), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
@@ -79,7 +80,7 @@ it('tells the relay each kind that is on, with its models and its limits, and ne
     }
     $given = ($this->given)();
 
-    expect(array_keys($given))->toEqualCanonicalizing(array_diff(array_keys(config('madad.MM-14b.asks')), AiSteps::OURS))
+    expect(array_keys($given))->toEqualCanonicalizing(array_values(array_diff(array_keys(config('madad.MM-14b.asks')), AiSteps::OURS)))
         ->and($given['translation'])->toBe(['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 10, 'most_cents' => 20])
         ->and($given['sentence']['models'])->toBe(['claude-opus-5-5']);
 });
