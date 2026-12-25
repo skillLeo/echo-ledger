@@ -2802,6 +2802,7 @@ version = "0.1.0"
 dependencies = [
  "madad-core",
  "madad-record",
+ "madad-sound",
  "serde",
  "serde_json",
 ]

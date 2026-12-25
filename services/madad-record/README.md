@@ -64,7 +64,8 @@ No `seq`, no `at_ms`, no `rev`, and no `id` for a new fact. Each result says whi
 changed since, it is dropped.
 
 Ear 2 has answered (`made_from` is `heard.text`). In time, 1.5 s after the end of the line, its words and facts are taken as they are.
-Later the words stay, and until 6 s after the end only another value still opens a doubt:
+Later the words stay, and until 6 s after the end only another value still opens a doubt. In a line whose `sound` was `quiet`, `clipped`
+or `gaps`, a fact that both ears heard alike stays `held` until somebody has listened to it once more, or until those 6 s are over:
 
 ```json
 {"in": "settled", "data": {"line_id": "them-2", "made_from": "I can pay fifteen percent first.",

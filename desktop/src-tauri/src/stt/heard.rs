@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use madad_core::names::NameList;
 use madad_ear::AsCaption;
 use madad_ear::heard as ear;
+use madad_ear::line_sound::LineSounds;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
@@ -179,6 +180,11 @@ impl Recording {
     /// found out as an echo, so the line is only marked.
     pub fn with_other_side(self, other_side: OtherSide) -> Self {
         Self { other_side: Some(other_side), ..self }
+    }
+
+    /// Where the sound of the recording is measured, for its lines.
+    pub fn sounds(&self) -> &Arc<LineSounds> {
+        self.of.sounds()
     }
 
     /// The ears on the stream of `channel` in run `run`.
