@@ -6,7 +6,7 @@
 //!
 //! macOS: the panel answers yes to `canBecomeKeyWindow` for as long as it was asked, and is made key; it stays a
 //! non-activating panel, so the app in front stays the active app ([`super::macos::keyboard`]). Windows: the window may
-//! activate for as long as it was asked (tao's focusable flag, which is `WS_EX_NOACTIVATE` cleared) and is brought to
+//! activate for as long as it was asked (`WS_EX_NOACTIVATE` cleared, [`super::styles`]) and is brought to
 //! the foreground; given back, the window that was in front before is brought back to the foreground.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -110,17 +110,19 @@ fn apply<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
 fn apply_now<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
-    let Ok(own) = window.hwnd() else { return };
-    let own = own.0 as isize;
+    let Ok(own_window) = window.hwnd() else { return };
+    let own = own_window.0 as isize;
     if on {
         // SAFETY: GetForegroundWindow takes nothing and only answers a handle (null: none).
         let front = unsafe { GetForegroundWindow() }.0 as isize;
         BEFORE.store(if front == own { 0 } else { front }, Ordering::SeqCst);
-        let _ = window.set_focusable(true);
-        // The press on the field was the last input, so the system lets the card come to the foreground.
-        let _ = window.set_focus();
+        let _ = super::styles::keyboard_by_press(window, true);
+        // The press on the field was the last input, so the system lets the card come to the foreground. Not the window
+        // library's `set_focus`: it does nothing for a window that it did not show itself (`styles`).
+        // SAFETY: it takes any handle; the card's own.
+        let _ = unsafe { SetForegroundWindow(own_window) };
     } else {
-        let _ = window.set_focusable(false);
+        let _ = super::styles::keyboard_by_press(window, false);
         let before = BEFORE.swap(0, Ordering::SeqCst);
         // SAFETY: as above.
         let front = unsafe { GetForegroundWindow() }.0 as isize;
@@ -141,7 +143,7 @@ fn apply_now<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
 fn apply<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
     let target = window.clone();
     let _ = window.run_on_main_thread(move || {
-        let _ = target.set_focusable(on);
+        let _ = super::styles::keyboard_by_press(&target, on);
         if on {
             let _ = target.set_focus();
         }
