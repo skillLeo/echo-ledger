@@ -1029,6 +1029,7 @@ fn the_relay_gets_everything_in_order_and_its_results_come_back() {
 
     let mut facts = job["facts"].clone();
     (facts[0]["state"], facts[0]["ears"]) = (json!("clear"), json!(2));
+    facts[0]["readings"][0]["ears"] = json!(2);
     let shown = json!({"text": job["heard"], "from": "ear1"});
     let data = json!({"line_id": job["line_id"], "made_from": job["heard"], "shown": shown, "ears": 2, "ear2": {"ms": 900, "agrees": true}, "facts": facts});
     let result = json!({"in": "settled", "data": data}).to_string();
@@ -1081,14 +1082,16 @@ fn a_web_page_gets_the_whole_call_as_it_is_now() {
     rig.line(1_100, "I can pay fifteen percent now");
     rig.line(3_100, "Good morning");
     let call = lock(&rig.far).calls[0].clone();
+    // What the lines still say by themselves comes first. From here on the time stands still.
+    rig.until(10_000);
     let (before, got) = (window.count(), lock(&rig.far).got.len());
-    for (at, call) in [(5_000, "c_other".into()), (5_100, call)] {
+    for call in ["c_other".into(), call] {
         let says = FromRelay::Whole;
-        rig.put(at, Order::Relay { call, says });
+        rig.put(10_000, Order::Relay { call, says });
     }
     let whole = lock(&rig.far).whole.clone();
     assert_eq!(whole.len(), 1, "another call's page gets nothing");
-    let late = rig.follow(5_200, "side", None);
+    let late = rig.follow(10_000, "side", None);
     let of = |parts: &[Value]| -> Vec<[Value; 3]> {
         let one = |part: &Value| ["type", "seq", "data"].map(|field| part[field].clone());
         parts.iter().map(one).collect()

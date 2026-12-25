@@ -486,6 +486,7 @@ fn heard_the_same(call: &Value, job: &Value) -> Value {
         .map(|fact| {
             let mut fact = fact.clone();
             (fact["state"], fact["ears"]) = (json!("clear"), json!(2));
+            fact["readings"][0]["ears"] = json!(2);
             fact
         })
         .collect();
@@ -800,6 +801,8 @@ async fn no_ticket_is_asked_for_before_the_server_knows_the_call() {
     stage.records(0, |_| {});
     a_moment().await;
     assert_eq!((lock(&app.asked).len(), relay.connections()), (0, 0));
+    // The live engine's first streams are asked for with the session of the call, so they find its languages.
+    assert_eq!(*lock(&app.translated), [Some("rec-1".to_string())]);
     *lock(&app.session) = Some("s-9".into());
     until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
     assert_eq!(*lock(&app.asked), ["s-9"]);
@@ -910,6 +913,27 @@ async fn a_record_that_begins_again_gets_a_way_of_its_own_and_a_forgotten_one_en
     *lock(&app.recording) = None;
     until("the goodbye", || relay.line().closed == Some(1_000)).await;
     assert_eq!(lock(&app.translated).last(), Some(&None));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_language_is_told_to_the_live_engine_only_while_the_call_runs() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), quick(), Duration::from_millis(100));
+    let (door, _orders) = queue();
+    calls.joined(door);
+    let mut link = calls.links()(&"c_1".into());
+    let mut speaks = |lang: &str| {
+        let sides = json!({"me": {"lang": "ar"}, "them": {"lang": lang}});
+        let state = json!({"v": 1, "seq": 1, "type": "call.state", "call": "c_1", "at_ms": 500, "data": {"state": "live", "captions": "on", "checks": "on", "sides": sides}});
+        link.give(Now { steady_ms: 0, rec_ms: 500 }, &said("call.state", state));
+        lock(&app.translated).len()
+    };
+    assert_eq!((speaks("en"), speaks("en"), speaks("ur"), speaks("ur")), (1, 1, 2, 2));
+    calls.end_all();
+    // Chosen in the moment in which the call ends: the one after it must not find it.
+    assert_eq!(speaks("en"), 3);
+    assert_eq!(*lock(&app.translated), [Some("rec-1".to_string()), Some("rec-1".to_string()), None]);
 }
 
 /// A sign-out in the middle of a call, or somebody else signs in: the ticket was of the one who is gone.

@@ -487,7 +487,13 @@ impl Keeper {
         if is_older {
             fact.tries = old.tries;
         }
+        let is_odd = fact.state == State::Clear && reading_of(&fact) == self.standing(i, &old.id) && self.is_odd(i, &old.id);
+        if is_odd {
+            fact.state = State::Held;
+        }
         match (old.state, wanted) {
+            // The quiet check is over, and it has heard the same words.
+            (State::Held, State::Clear) if is_odd => self.end_held(i, &old.id),
             (State::Held | State::Clear | State::Checking, State::Checking) => {
                 let by = if news.by == By::User { By::User } else { By::Ears };
                 self.doubt(i, &old, Change::new(fact, State::Checking, by));
@@ -552,6 +558,15 @@ impl Keeper {
         let is_beside = !fact.readings.iter().enumerate().any(|(other, reading)| other != k && reading.text == *own)
             && [stands.strip_prefix(own.as_str()), stands.strip_suffix(own.as_str())].iter().flatten().any(|rest| rest.starts_with(' ') || rest.ends_with(' '));
         Some(if is_beside { own.clone() } else { String::new() })
+    }
+
+    /// Whether the words of a fact are no value that anybody says ("8-1000 riyals"). Hearing alone never makes it clear, however
+    /// many ears write it so.
+    fn is_odd(&self, i: usize, fact_id: &str) -> bool {
+        let entry = &self.lines[i];
+        let plain = Entry::plain_line(&entry.line, &entry.asked);
+        let lang = self.lang_of(&plain);
+        plain.facts.iter().any(|fact| fact.id == fact_id && facts::nobody_says(&plain.shown.text, &lang, fact.in_shown))
     }
 
     /// Which reading of a fact stands in the text of the line now (without its question).
@@ -981,9 +996,9 @@ impl Keeper {
         let agreed = entry.work.as_ref().and_then(|work| work.agreed.iter().find(|one| one.fact.id == *id)).cloned();
         let heard_by = agreed.as_ref().and_then(|one| one.heard_by.clone());
         let best = Fact { in_shown: fact.in_shown, ..agreed.map_or(fact, |one| one.fact) };
-        let is_clear = best.ears.unwrap_or(1) >= 2 && may_stay_clear(&best) && best.readings.len() == 1;
-        if is_clear || waits.is_some() {
-            let change = waits.and_then(|one| one.change).unwrap_or_else(|| Change { heard_by, ..Change::new(best, State::Clear, By::Ear2) });
+        let is_clear = waits.is_some() || (best.ears.unwrap_or(1) >= 2 && may_stay_clear(&best) && best.readings.len() == 1);
+        let by_two = || (is_clear && !self.is_odd(i, id)).then(|| Change { heard_by, ..Change::new(best, State::Clear, By::Ear2) });
+        if let Some(change) = waits.and_then(|one| one.change).or_else(by_two) {
             self.put(i, &change, None);
         }
         if self.lines[i].fact(id).is_some_and(|fact| fact.state == State::Held) {
@@ -1255,8 +1270,10 @@ fn without_signs(text: &str, place: Place) -> Option<Place> {
 
 #[cfg(test)]
 mod tests {
+    use madad_core::names::NameList;
     use serde_json::{Value, json};
 
+    use crate::facts;
     use crate::keeper::testing::Call;
     use crate::output::Job;
 
@@ -1324,6 +1341,69 @@ mod tests {
                 call.sent.iter().filter_map(|message| Some((message["type"].as_str()?, message["at_ms"].as_u64()?))).filter(|(kind, _)| kind.starts_with("fact.")).collect();
             assert_eq!(news, [("fact.clear", clear)]);
         }
+    }
+
+    /// Sentences with a price that nobody says, though both ears write it so.
+    const ODD: [(&str, &str); 6] = [
+        ("It is 8-1000 riyals.", "en"),
+        ("It costs 6-6,000 dollars.", "en"),
+        ("The rent is 3hirtwo thousand riyals.", "en"),
+        ("السعر 8-1000 ريال.", "ar"),
+        ("السعر ٦-٦٠٠٠ ريال.", "ar"),
+        ("قیمت 8-1000 ریال ہے۔", "ur"),
+    ];
+
+    /// A line that ear 2 wrote with the same words, and what the relay makes of it. `ears`: so many it counts for each value.
+    fn heard_by_both(text: &str, lang: &str, ears: Option<u64>) -> Call {
+        let mut call = Call::new();
+        call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": text, "lang": lang}));
+        let job = call.jobs.iter().rev().find_map(|job| if let Job::SecondEar(job) = job { Some(job.clone()) } else { None }).expect("the second ear is asked");
+        let ear2 = facts::Ear2Words { text: text.into(), lang: None, words: Vec::new(), ms: 700 };
+        let mut settled = serde_json::to_value(facts::with_ear2(&job, &ear2, &NameList::new(&[]))).expect("the line");
+        for fact in settled["facts"].as_array_mut().into_iter().flatten() {
+            if let Some(ears) = ears {
+                (fact["ears"], fact["readings"][0]["ears"]) = (json!(ears), json!(ears));
+            }
+        }
+        call.put(2_900, "settled", settled);
+        call
+    }
+
+    fn facts_of(call: &Call) -> Vec<Value> {
+        call.newest_line()["facts"].as_array().cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_price_that_nobody_says_is_never_clear_because_it_is_heard_again() {
+        for (text, lang) in ODD {
+            // Also from a relay that counts both ears, and when its quiet check says "clear" for the same words.
+            for (ears, check) in [(None, None), (Some(2), None), (None, Some(2)), (Some(2), Some(3))] {
+                let mut call = heard_by_both(text, lang, ears);
+                let held = facts_of(&call);
+                assert!(!held.is_empty() && held.iter().all(|fact| fact["state"] == "held"), "{text}");
+                for mut fact in held.into_iter().filter(|_| check.is_some()) {
+                    (fact["state"], fact["ears"], fact["readings"][0]["ears"]) = (json!("clear"), json!(check), json!(check));
+                    call.put(3_600, "fact", json!({"line_id": "them-1", "made_from": text, "round": 1, "by": "listen_again", "fact": fact}));
+                }
+                if check.is_some() {
+                    assert!(facts_of(&call).iter().all(|fact| fact["state"] == "not_checked"), "{text}: the check is over, so nobody waits");
+                }
+                call.until(20_000);
+                let ends: Vec<Value> = facts_of(&call).iter().map(|fact| fact["state"].clone()).collect();
+                assert!(ends.iter().all(|state| state == "not_checked"), "{text}, {ears:?}, {check:?}: {ends:?}");
+                let all = call.sent.iter().filter_map(|message| message["data"]["line"]["facts"].as_array()).flatten();
+                assert!(all.into_iter().all(|fact| fact["state"] != "clear"), "{text}, {ears:?}, {check:?}");
+            }
+        }
+        // What both ears wrote and can be read is clear, and so is a value that a later ear could read.
+        assert_eq!(facts_of(&heard_by_both("The price is 9,000 riyals.", "en", None))[0]["state"], "clear");
+        let text = "The rent is 3hirtwo thousand riyals.";
+        let mut call = heard_by_both(text, "en", None);
+        let mut fact = facts_of(&call)[0].clone();
+        (fact["state"], fact["value"], fact["ears"]) = (json!("clear"), json!(32), json!(2));
+        fact["readings"].as_array_mut().expect("readings").push(json!({"value": 32, "text": "thirty two", "ears": 2}));
+        call.put(3_600, "fact", json!({"line_id": "them-1", "made_from": text, "round": 1, "by": "listen_again", "words": "thirty two", "fact": fact}));
+        assert_eq!((&facts_of(&call)[0]["state"], &call.newest_line()["shown"]["text"]), (&json!("clear"), &json!("The rent is thirty two thousand riyals.")));
     }
 
     #[test]
