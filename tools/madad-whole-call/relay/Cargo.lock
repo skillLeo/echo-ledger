@@ -51,8 +51,11 @@ dependencies = [
  "hmac",
  "hyper",
  "hyper-util",
+ "madad-agreed",
+ "madad-checks",
  "madad-core",
  "madad-engines",
+ "madad-file",
  "madad-record",
  "madad-sound",
  "reqwest",
@@ -879,12 +882,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "madad-agreed"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "madad-record",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "madad-checks"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "madad-days",
+ "madad-record",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "madad-core"
 version = "0.1.0"
 dependencies = [
  "serde_json",
  "unicode-general-category",
  "unicode-normalization",
+]
+
+[[package]]
+name = "madad-days"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -908,10 +939,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "madad-file"
+version = "0.1.0"
+
+[[package]]
 name = "madad-record"
 version = "0.1.0"
 dependencies = [
  "madad-core",
+ "madad-translate",
  "serde",
  "serde_json",
 ]
@@ -922,6 +958,14 @@ version = "0.1.0"
 dependencies = [
  "unsafe-libopus",
  "zeroize",
+]
+
+[[package]]
+name = "madad-translate"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "serde_json",
 ]
 
 [[package]]
