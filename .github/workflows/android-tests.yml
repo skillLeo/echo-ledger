@@ -2,10 +2,11 @@
 # Mac: ktlint, the Google Play build's own tests (testPlayDebugUnitTest, which runs only the Play classes:
 # app/build.gradle.kts), and every JVM unit test of the website build (testFullDebugUnitTest, the Robolectric and
 # Compose screen tests included) in six parts side by side. Each part builds the app itself and runs only the test
-# classes the init script below gives it: a class, with the classes nested in it, goes to part (CRC32 of its name
-# mod 6) + 1. The parts never overlap, together they run every class, a new class finds its part by itself, and they
-# stay close in size. The JDK (17) is the release build's and the Mac's; the build's own test settings (heap,
-# forkEvery, the 30-minute test timeout) are used as they are.
+# classes the init script below gives it. The slowest classes, listed there with the seconds each took, are dealt out
+# first, the slowest first, each to the part with the fewest of those seconds so far; every other class, with the
+# classes nested in it, goes to part (CRC32 of its name mod 6) + 1. The parts never overlap, together they run every
+# class, a new class finds its part by itself, and they finish close together. The JDK (17) is the release build's
+# and the Mac's; the build's own test settings (heap, forkEvery, the 30-minute test timeout) are used as they are.
 #
 # Heavy, so never on an ordinary push or a pull request: only for a push to a ci/phone-* branch (phone branches
 # combined, to be checked together) and when run by hand (gh workflow run android-tests.yml --ref <branch>). It is not
@@ -15,9 +16,9 @@
 # keeps its test reports (HTML and XML) for 5 days. Maven Central answers GitHub's shared runners with 429 Too Many
 # Requests, to Gradle and to Robolectric alike, so both read Google's mirror of it (Maven Central stays Gradle's last
 # repository, for anything the mirror lacks). Gradle's downloads (the distribution and the dependencies) and the Android
-# jars Robolectric fetches are cached; part 1 saves them after it passed, when no cache matched its key exactly. A
-# branch can read the cache v1.1 saved, never the reverse: after the dependencies change, one run by hand on v1.1 gives
-# every ci/phone-* branch a warm start. No secrets here.
+# jars Robolectric fetches are cached. Part 1 saves them when no cache matched its key exactly, once its tests have all
+# run, passing or not, with every jar they asked for. A branch can read the cache v1.1 saved, never the reverse: after
+# the dependencies change, one run by hand on v1.1 gives every ci/phone-* branch a warm start. No secrets here.
 name: Android tests
 
 on:
@@ -178,13 +179,33 @@ jobs:
         if: matrix.shard != ''
         run: |
           cat > "$RUNNER_TEMP/part.gradle" <<'EOF'
-          // SHARD=<part>/<parts>: a top-level test class, with the classes nested in it, runs in part
-          // (CRC32 of its name, as com/echoledger/mobile/FooTest, mod parts) + 1, and is left out of every other part.
+          // SHARD=<part>/<parts>. A top-level test class, with the classes nested in it, runs in one part and is left
+          // out of every other: a slow one below in the part it is dealt to, any other in part (CRC32 of its name, as
+          // com/echoledger/mobile/FooTest, mod parts) + 1.
           def shard = (System.getenv('SHARD') ?: '').tokenize('/')
           int part = shard.size() == 2 && shard[0].isInteger() ? (shard[0] as int) - 1 : -1
           int parts = shard.size() == 2 && shard[1].isInteger() ? shard[1] as int : 0
           if (part < 0 || part >= parts) {
               throw new GradleException("SHARD must be <part>/<parts>, as 2/4, not '${System.getenv('SHARD')}'")
+          }
+          // The seconds each class took here on 25 Dec 2026 (every class of 30 or more), by its name without the
+          // package. When one part takes much longer than the rest, the summary's slowest classes show what to change.
+          def slow = [
+              AccountLanguageTest: 131, ActivityBadgeRetryTest: 88, SavedViewsRepositoryTest: 88,
+              LibraryOrganiseTest: 87, AssistTransportsTest: 86, RecordingStoreTest: 81, ShareCaptureOverlaysTest: 75,
+              ShareCaptureShotsTest: 73, RecordingServiceTest: 67, SettingsV17Test: 63, StorageFullUploadTest: 61,
+              ProjectsUx09Test: 58, HelperTrustTest: 56, MarkReadManyTest: 47, ProjectsArchiveTest: 47,
+              WorkspaceTest: 46, V2UpgradeParityTest: 44, ClassicSweepUrduTest: 43, ClassicTouchTargetsTest: 41,
+              ClassicSweepSmallPhoneLargeTextTest: 35, DesignSwitchTest: 35, AccountSheetTest: 33,
+              ShareAccountPageTest: 33, ClientWorkspaceTest: 32, DictationTest: 32, V2LibraryFiltersTest: 30,
+          ]
+          // Dealt out the slowest first, each to the part with the fewest of these seconds so far (the first such).
+          int[] dealt = new int[parts]
+          Map<String, Integer> slowPart = [:]
+          slow.entrySet().sort { a, b -> b.value <=> a.value ?: a.key <=> b.key }.each { entry ->
+              int least = (0..<parts).min { dealt[it] }
+              dealt[least] += entry.value
+              slowPart[entry.key] = least
           }
           allprojects {
               tasks.withType(Test).configureEach {
@@ -192,6 +213,8 @@ jobs:
                       if (element.directory || !element.name.endsWith('.class')) return false
                       String name = element.relativePath.pathString - '.class'
                       if (name.contains('$')) name = name.substring(0, name.indexOf('$'))
+                      Integer dealtTo = slowPart[name.substring(name.lastIndexOf('/') + 1)]
+                      if (dealtTo != null) return dealtTo != part
                       def crc = new java.util.zip.CRC32()
                       crc.update(name.getBytes('UTF-8'))
                       crc.value % parts != part
@@ -234,6 +257,7 @@ jobs:
           env = os.environ
           tests = failed = skipped = 0
           classes, failures = [], []
+          unfetched = False
           for path in sorted(glob.glob(f"app/build/test-results/{env['TASK']}/TEST-*.xml")):
               try:
                   suite = ET.parse(path).getroot()
@@ -245,8 +269,16 @@ jobs:
               failed += int(suite.get("failures", 0)) + int(suite.get("errors", 0))
               classes.append((float(suite.get("time") or 0), suite.get("name", "")))
               for case in suite.iter("testcase"):
-                  if case.find("failure") is not None or case.find("error") is not None:
+                  problem = case.find("failure")
+                  if problem is None:
+                      problem = case.find("error")
+                  if problem is not None:
                       failures.append(f"{case.get('classname')} > {case.get('name')}")
+                      # Robolectric could not fetch an Android jar this test needs (MavenArtifactFetcher).
+                      unfetched |= "MavenArtifactFetcher" in f"{problem.get('message')} {problem.text}"
+          # Whether this part's downloads are worth caching (the last step): its tests ran and got every jar.
+          with open(env["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"complete={str(tests > 0 and not unfetched).lower()}\n")
           result = {
               "part": env["PART"], "label": env["LABEL"], "shard": env["SHARD"], "outcome": env["OUTCOME"] or "skipped",
               "classes": len(classes), "tests": tests, "passed": tests - failed - skipped, "failed": failed,
@@ -281,9 +313,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
 
-      # Only after a part that passed: a failed one may lack downloads it never reached, which the key would then keep.
+      # Failing tests or not, but only once the tests have run and fetched every jar they needed: a part stopped
+      # before them, or by a download, lacks some, and the key would keep the gap for every later run.
       - name: Save Gradle's and Robolectric's downloads for later runs
-        if: matrix.save_cache && steps.cache.outputs.cache-hit != 'true' && steps.tests.outcome == 'success'
+        if: >-
+          !cancelled() && matrix.save_cache && steps.cache.outputs.cache-hit != 'true'
+          && steps.results.outputs.complete == 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
