@@ -49,6 +49,8 @@ export async function endServed() {
   served.clear();
 }
 
+const PANEL = ".mdf-top .mdf-icon-button[aria-expanded=false]";
+
 /** whole: it is a window, so it never scrolls as a page. ready: what must stand there first. Of each look: name, query, `open` (what to press
  *  first; a missing one is no mistake, it may be inside "More"), `with` (what the page is given), `sizes` when not all three. */
 export const PAGES = {
@@ -65,6 +67,12 @@ export const PAGES = {
       { name: "adjust", query: "moment=live&core=1", with: story("card"), open: [".mdf-adjust, .mdf-more-place button, .mdf-bottom button[aria-expanded]", ".mdf-adjust-panel, .mdf-more button >> nth=-1"] },
       { name: "choose the person", query: "moment=live", open: [".mdf-file"], sizes: ["1440", "1024"] },
       { name: "who sees it", query: "moment=live&privacy=visible", open: [".mdf-sign"], sizes: ["1440", "1024"] },
+      // At 1024 the panel opens over the page, so its button is pressed first; at 1440 it stands there already.
+      { name: "the file", query: "moment=live&core=1", with: story("card"), open: [PANEL], sizes: ["1024"] },
+      { name: "ask", query: "moment=live&core=1", with: story("card"), open: [PANEL, ".mdf-tab >> nth=2"], sizes: ["1440", "1024"] },
+      { name: "ask, nothing asked yet", query: "moment=live&core=1&asked=0", with: story("card"), open: [PANEL, ".mdf-tab >> nth=2"], sizes: ["1440"] },
+      ...["this_call", "call", "voice_note", "document", "calendar", "web", "user"].map((kind) => ({ name: `proof: ${kind.replace("_", " ")}`, query: `moment=live&core=1&open=${kind}`, with: story("card"), ...(kind === "call" ? {} : { sizes: ["1440"] }) })),
+      { name: "proof: a rule, and others see it", query: "moment=live&core=1&open=rule&privacy=visible", with: story("card"), sizes: ["1440"] },
       { name: "before", query: "moment=before&page=ready" },
       { name: "before, reading", query: "moment=before&page=reading" },
       { name: "before, nobody", query: "moment=before&page=nobody&file=none" },
@@ -108,6 +116,7 @@ export const OWNERS = [
   [/^mdf/, "frame/", "design enhancement 1"],
   [/^mdp/, "pages/", "design enhancement 1"],
   [/^mds/, "strip/", "design enhancement 1"],
+  [/^mdx/, "side/", "design enhancement 1"],
   [/^mdb/, "captions/", "EL-Captions"],
   [/^mdw/, "captions.css, CaptionLine", "EL-Captions"],
 ];
