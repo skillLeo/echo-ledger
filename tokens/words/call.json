@@ -2265,21 +2265,21 @@
     },
     "phone.visible": {
       "en": "Visible",
-      "ar": "مرئية",
-      "ur": "سب کو نظر آتا ہے",
-      "note": "The sign on the small call window while others see it in a screen share (beside side.private). en and ur are the app's words; ar is new"
+      "ar": "يراها الآخرون",
+      "ur": "سب کو نظر آتی ہے",
+      "note": "The sign on the small call window while others see it in a screen share (beside side.private). en is the app's word"
     },
     "phone.hideWindow": {
       "en": "Hide from screen shares",
-      "ar": "إخفاء من مشاركة الشاشة",
+      "ar": "إخفاء عند مشاركة الشاشة",
       "ur": "اسکرین شیئرز سے چھپائیں",
-      "note": "The name of that sign, a switch, for screen readers. en and ur are the app's words; ar is new"
+      "note": "The name of that sign, a switch, for screen readers. en and ur are the app's words"
     },
     "phone.stopAgain": {
       "en": "Tap again to stop",
       "ar": "اضغط مرة أخرى للإنهاء",
-      "ur": "بند کرنے کے لیے دوبارہ ٹیپ کریں",
-      "note": "After the first tap on Stop. en and ur are the app's words; ar is new"
+      "ur": "ختم کرنے کے لیے دوبارہ دبائیں",
+      "note": "After the first tap on Stop. en is the app's words"
     }
   }
 }
