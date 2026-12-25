@@ -128,7 +128,7 @@ fn is_wrong(headers: &HeaderMap, body: &Value) -> bool {
     text("anthropic-version") != "2026-10-21"
         || text("anthropic-beta") != "thinking-token-count-2026-05-13"
         || ![MODEL, SHORT_MODEL].contains(&body["model"].as_str().unwrap_or_default())
-        || is_fast != (body["model"] == MODEL)
+        || (is_fast && body["model"] != MODEL)
         || (is_fast && body["speed"] != "fast")
         || body["max_tokens"] != MOST_TOKENS
         || body["stream"] != true
@@ -416,9 +416,9 @@ fn door(money: &Money, asks: &Value) -> Door {
     Door::new(Arc::new(Shared::new(asks)), rooms, &Books::new(prices(), Arc::new(LogCosts)), money.clone(), Kinds::default())
 }
 
-/// Both kinds are on, and may take more than a test asks.
+/// Both kinds are on, and may take more than a test asks. In the fast way, for the prices here are those; only one model has it.
 fn all_on(timeout_ms: u64) -> Value {
-    let row = |model: &str| json!({"models": [model], "timeout_ms": timeout_ms, "most_asks": 5_000, "most_cents": CENTS});
+    let row = |model: &str| json!({"models": [model], "timeout_ms": timeout_ms, "most_asks": 5_000, "most_cents": CENTS, "fast": true});
     json!({"sentence": row(MODEL), "short_reply": row(SHORT_MODEL)})
 }
 
@@ -666,6 +666,34 @@ async fn one_sentence_as_the_company_and_the_keeper_want_it() {
     assert_eq!((cost.input, cost.written, cost.cached, cost.output, cost.micro_usd), (420, 1_900, 0, 95, 420 * 8 + 1_900 * 10 + 95 * 40));
     assert!(cost.first_ms.is_some());
     assert_eq!(call.money.used(), cost.micro_usd, "what was set aside came back");
+}
+
+/// The fast way costs twice as much, so only the server's word switches it on: without that word the model is asked in its usual way
+/// and paid for that. Nothing else in the question is different.
+#[tokio::test]
+async fn the_fast_way_is_asked_only_when_the_server_says_so() {
+    let usual = 420 * 4 + 1_900 * 5 + 95 * 20;
+    let (mut asked, mut aside) = (Vec::new(), Vec::new());
+    for (fast, price) in [(None, usual), (Some(false), usual), (Some(true), KNOWN)] {
+        let mut rows = all_on(1_500);
+        let row = rows["sentence"].as_object_mut().expect("a row");
+        row.remove("fast");
+        row.extend(fast.map(|fast| ("fast".to_owned(), json!(fast))));
+        let claude = Claude::says(KEEP).await;
+        let mut call = Call::new(&claude);
+        call.sayings = Sayings::new(model(&claude, key(), call.purse.clone()), door(&call.money, &rows), "c_1", Instant::now());
+        call.price(4_000);
+        call.ask_card("card-1");
+        aside.push(call.money.used());
+        assert_eq!(call.next().await.source(), Some(Source::Model), "{fast:?}");
+        assert_eq!((call.purse.lines()[0].micro_usd, call.money.used()), (price, price), "{fast:?}");
+        let mut body: Value = serde_json::from_str(&claude.asked()[0]).expect("JSON");
+        let speed = body.as_object_mut().expect("a question").remove("speed");
+        assert_eq!(speed, (fast == Some(true)).then(|| json!("fast")), "{fast:?}");
+        asked.push(body);
+    }
+    assert!(asked[0] == asked[1] && asked[1] == asked[2], "the same question");
+    assert!(aside[0] == aside[1] && aside[0] * 2 <= aside[2], "{aside:?} were set aside");
 }
 
 /// The company keeps the beginning only when not one letter in it is another. And nothing of a rule is in any question.
@@ -1272,7 +1300,7 @@ async fn a_stopped_question_costs_what_is_known_of_it() {
 async fn twenty_stopped_questions_leave_money_for_the_next() {
     let claude = Claude::says(KEEP).await;
     let mut call = Call::new(&claude);
-    let limits = json!({"sentence": {"models": [MODEL], "timeout_ms": 1_500, "most_asks": 75, "most_cents": 130}});
+    let limits = json!({"sentence": {"models": [MODEL], "timeout_ms": 1_500, "most_asks": 75, "most_cents": 130, "fast": true}});
     call.sayings = Sayings::new(model(&claude, key(), call.purse.clone()), door(&call.money, &limits), "c_1", Instant::now());
     let moods = [Mood::Stuck, Mood::Thinks, Mood::HasThought(211), Mood::HasThought(40)];
     let mut most = 0;
