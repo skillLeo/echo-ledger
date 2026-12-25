@@ -43,6 +43,7 @@
 .mds-in .mds-answers > .mdf-holder > .mdf-tip { inset-inline: 0 auto; }
 
 /* The side view: under each other, as high as they need. */
+.mdf[data-strip="stack"] .mds-in, .mds-over .mds-in { container: mdc-place / inline-size; }
 .mdf[data-strip="stack"] .mds-place { flex: none; }
 .mdf[data-strip="stack"] .mds-tiles, .mdf[data-stacked] .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mdf[data-strip="stack"] .mds-ask-row, .mdf[data-stacked] .mds-ask-row { flex-wrap: wrap; }
