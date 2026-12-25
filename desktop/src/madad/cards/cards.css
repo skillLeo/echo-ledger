@@ -1,5 +1,6 @@
 /* The cards of a call. Every colour and size is a token's. A card is as high as its place (the strip gives it one, the
-   side panel lets it grow) and never higher: a quote and its source end in "…", the sentence and the numbers wrap. */
+   side panel lets it grow) and never higher: a quote and its source end in "…", the sentence and the numbers wrap.
+   The strip (../strip/strip.css) makes cards fit its height by these class names: rename them in both places. */
 .mdc {
   --mdc-tone: var(--el-role-warning-default);
   --mdc-edge: var(--el-role-call-line-warn);
