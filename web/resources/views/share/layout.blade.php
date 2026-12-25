@@ -28,9 +28,9 @@
     <link rel="alternate icon" href="{{ asset('favicon.ico') }}">
     <style>
         /* Urdu in Nastaliq, Arabic in Naskh (Noto, OFL: public/fonts); only Arabic-script letters use them. */
-        @font-face { font-family: "Noto Nastaliq Urdu"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+        @font-face { font-family: "EL Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
         @font-face { font-family: "Noto Naskh Arabic"; src: url("{{ asset('fonts/noto-naskh-arabic-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-        [lang="ur"] .line { font-family: "Noto Nastaliq Urdu", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; line-height: 2.1; }
+        [lang="ur"] .line { font-family: "EL Nastaliq", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; line-height: 2.1; }
         [lang="ar"] .line { font-family: "Noto Naskh Arabic", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; line-height: 1.8; }
         /* The brand's tokens (resources/css/tokens.css), light and dark as the system is: the teal accent, and the
            speakers as in the console (me in the accent, the other side in the text colour). */
@@ -39,7 +39,7 @@
             :root { --text: #EDEDED; --muted: #A1A1A6; --line: #2C2C31; --bg: #111113; --card: #18181B; --me: #3FB8AF; --client: #EDEDED; --brand: #3FB8AF; --accent: #3FB8AF; --on-accent: #0B1F1E; --focus: #3FB8AF; --success: #4ADE80; --danger: #F97066; }
         }
         * { box-sizing: border-box; }
-        body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Nastaliq Urdu", "Noto Sans Devanagari", sans-serif; }
+        body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "EL Nastaliq", "Noto Sans Devanagari", sans-serif; }
         main { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
         .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
         h1 { font-size: 22px; line-height: 1.3; margin: 0 0 6px; overflow-wrap: anywhere; }

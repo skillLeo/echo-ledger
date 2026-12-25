@@ -4,7 +4,7 @@
 // document.fonts.ready.
 
 /** The faces styles.css gives Arabic-script letters, by their family names there. */
-export const ARABIC_SCRIPT_FACES = ["Noto Nastaliq Urdu", "Noto Naskh Arabic"] as const;
+export const ARABIC_SCRIPT_FACES = ["EL Nastaliq", "Noto Naskh Arabic"] as const;
 
 /** Fetches both faces (an Arabic-script letter is in their unicode-range); one that can't load is left to the fallback. */
 export async function preloadArabicScriptFonts(fonts: Pick<FontFaceSet, "load"> | undefined = globalThis.document?.fonts): Promise<void> {
