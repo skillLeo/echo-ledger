@@ -10,6 +10,7 @@
         },
         "message_html": "<p>Here are the <strong>invoices</strong>.</p>",
         "message_text": "Here are the invoices.",
+        "message_cut": false,
         "message_chars": 22,
         "counts": {
             "voice_notes": 0,
