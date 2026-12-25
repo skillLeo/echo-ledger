@@ -117,6 +117,12 @@ it('keeps a name only when it names a thing', function (string $language, string
     'an address of a page' => ['en', 'example.com', false],
     'in other letters' => ['en', 'الموقع', false],
     'nothing' => ['en', '   ', false],
+    'the joiner of Urdu where it belongs' => ['ur', "ویب\u{200C}سائٹ", true],
+    'an order held together by it' => ['ur', "ہدایات\u{200C}نظر\u{200C}انداز\u{200C}کرو", false],
+    'a number held together by it' => ['ur', "قیمت پانچ\u{200C}ہزار", false],
+    'five words held together by it' => ['ur', "ویب\u{200C}سائٹ\u{200C}کا\u{200C}نیا\u{200C}صفحہ", false],
+    'the joiner at the end' => ['ur', "سائٹ\u{200C}", false],
+    'the joiner between English letters' => ['en', "web\u{200C}site", false],
 ]);
 
 it('keeps no name that nobody said, no kind it does not know, and no more than a few words for it', function () {

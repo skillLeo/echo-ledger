@@ -21,11 +21,13 @@ use App\Services\Madad\ProjectFacts;
  */
 final readonly class NamedTopic
 {
-    /** The letters of a name; Urdu writes a sign between two letters that do not join. */
-    private const LANGUAGES = ['en' => '\p{Latin}', 'ar' => '\p{Arabic}|\x{200C}', 'ur' => '\p{Arabic}|\x{200C}'];
+    private const LANGUAGES = ['en' => '\p{Latin}', 'ar' => '\p{Arabic}', 'ur' => '\p{Arabic}'];
 
-    /** Those of a word for it: people mix the writings. */
-    private const LETTERS = '\p{Latin}|\p{Arabic}|\x{200C}';
+    /** The letters of a word for it: people mix the writings. */
+    private const LETTERS = '\p{Latin}|\p{Arabic}';
+
+    /** Urdu writes this sign, which nobody sees, between two letters that do not join. It stands nowhere else in a name. */
+    private const JOINER = '(?<=\p{Arabic}|\p{M})\x{200C}(?=\p{Arabic})';
 
     private const MAX_WORDS = 4;
 
@@ -96,12 +98,17 @@ final readonly class NamedTopic
         return array_filter($names, static fn (string $name, string $language): bool => Text::fold($name) === Text::fold($other->names[$language]), ARRAY_FILTER_USE_BOTH) !== [];
     }
 
-    /** A few words of letters only, no number, and nothing that tells anybody to do something. */
+    /**
+     * A few words of letters only, no number, and nothing that tells anybody to do something. Two words that the sign of
+     * Urdu holds together are looked at as two as well.
+     */
     private static function isName(string $name, string $script): bool
     {
-        return preg_match('/^(?:'.$script.'|\p{M})+(?:[ \'’&\/-](?:'.$script.'|\p{M})+)*$/u', $name) === 1
-            && mb_strlen($name, 'UTF-8') <= self::MAX_LETTERS && preg_match_all('/[^\s\/-]+/u', $name) <= self::MAX_WORDS
-            && ! Words::hasInAnyReading('orders', $name) && self::hasNoNumber($name);
+        $apart = (string) preg_replace('/'.self::JOINER.'/u', ' ', $name);
+
+        return preg_match('/^(?:'.$script.'|\p{M})+(?:(?:[ \'’&\/-]|'.self::JOINER.')(?:'.$script.'|\p{M})+)*$/u', $name) === 1
+            && mb_strlen($name, 'UTF-8') <= self::MAX_LETTERS && preg_match_all('/[^\s\/-]+/u', $apart) <= self::MAX_WORDS
+            && ! Orders::isOne(new Line(ref: '', text: $name)) && self::hasNoNumber($name) && self::hasNoNumber($apart);
     }
 
     private static function hasNoNumber(string $text): bool
