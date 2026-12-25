@@ -12,6 +12,8 @@ type PlaceLine = { off: string; on: string; ur: string };
 /** Every line that says the place's name: today's, the new one, and the new one's Urdu. */
 export const PLACE_LINES = {
   name: { off: "Projects", on: "People & projects", ur: "لوگ اور پروجیکٹ" },
+  /** Under its icon in the narrow rail, where the whole name does not fit; its tooltip and its spoken name say it whole. */
+  rail: { off: "Projects", on: "People", ur: "لوگ" },
   open: { off: "Open Projects", on: "Open People & projects", ur: "لوگ اور پروجیکٹ کھولیں" },
   column: { off: "Projects in the column", on: "People & projects in the column", ur: "کالم میں لوگ اور پروجیکٹ" },
   keys: {
@@ -45,7 +47,10 @@ export function peopleNames(): boolean {
   return on;
 }
 
-/** One of the place's lines in English, as the flag says (what may be typed to find it, beside its translated name). */
+/**
+ * One of the place's lines in English, as the flag says: for the classic pages, which speak English in every window, and
+ * for what may be typed to find the place beside its translated name.
+ */
 export function placeEnglish(id: PlaceLineId): string {
   return on ? PLACE_LINES[id].on : PLACE_LINES[id].off;
 }

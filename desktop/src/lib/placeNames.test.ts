@@ -55,19 +55,19 @@ describe("the place's name by the flag", () => {
     for (const [id, line] of LINES) expect(placeText(id)).toBe((ur as Record<string, string>)[line.off] ?? line.off);
   });
 
-  it("on, every line says the new name and never the old one, in English and in Urdu", async () => {
+  it("on, every line says the new name (the rail its first word) and never the old one, in English and in Urdu", async () => {
     setPeopleNames(true);
     expect(placeText("name")).toBe("People & projects");
     for (const [id, line] of LINES) {
       expect(placeText(id)).toBe(line.on);
-      expect(line.on).toContain("People & projects");
+      expect(line.on).toContain(id === "rail" ? "People" : "People & projects");
       expect(line.on).not.toMatch(OLD_NAME);
     }
     await setLanguage("ur", { root: false });
     expect(placeText("name")).toBe("لوگ اور پروجیکٹ");
     for (const [id, line] of LINES) {
       expect(placeText(id)).toBe(line.ur);
-      expect(line.ur).toContain("لوگ اور پروجیکٹ");
+      expect(line.ur).toContain(id === "rail" ? "لوگ" : "لوگ اور پروجیکٹ");
       expect(line.ur).not.toContain(OLD_NAME_UR);
       expect(placeEnglish(id)).toBe(line.on);
     }
@@ -247,6 +247,18 @@ describe("the screens as they are drawn", () => {
     expect(shown().join("\n")).not.toContain("People & projects");
   });
 
+  it.each(["the classic sidebar", "the classic Library's column", "the classic page's column", "a classic project"])("%s stays in English in an Urdu window, off and on", async (name) => {
+    await act(() => setLanguage("ur", { root: false }));
+    for (const [on, says] of [[false, /^Projects\b/], [true, /^People & projects\b/]] as const) {
+      setPeopleNames(on);
+      render(SCREENS[name]());
+      await act(flushAsync);
+      expect(shown().filter((part) => says.test(part)).length).toBeGreaterThan(0);
+      expect(shown().filter((part) => part.includes("پروجیکٹ"))).toEqual([]);
+      cleanup();
+    }
+  });
+
   it("the search finds the place by its new name and still by the old one, and a group's name reaches its rows", async () => {
     setPeopleNames(true);
     for (const typed of ["people", "projects"]) {
@@ -263,6 +275,27 @@ describe("the screens as they are drawn", () => {
     expect(placeName("projects")).toBe("People & projects");
     expect(placeList(["library", "projects", "ask"])).toBe("Library, People & projects and Ask");
     expect(navKeys("macos")[0][1]).toBe("Library, People & projects, Live, Ask, Activity, Settings");
+  });
+
+  it("the rail: the short name under the icon, the whole one in the tooltip and for a screen reader, in English and Urdu", async () => {
+    const item = () => {
+      const { container } = render(SCREENS["the rail and its panel"]());
+      return container.querySelector<HTMLElement>('.el-rail [data-place="projects"]')!;
+    };
+    const says = async (label: string, whole: string) => {
+      const button = item();
+      expect(button.querySelector(".el-rail__label")!.textContent).toBe(label);
+      expect(button).toHaveAttribute("aria-label", whole);
+      fireEvent.focus(button);
+      await act(flushAsync);
+      expect(stripIsolates((await screen.findByRole("tooltip")).textContent ?? "")).toContain(whole);
+      cleanup();
+    };
+    await says("Projects", "Projects");
+    setPeopleNames(true);
+    await says("People", "People & projects");
+    await act(() => setLanguage("ur", { root: false }));
+    await says("لوگ", "لوگ اور پروجیکٹ");
   });
 
   it("the whole app in the new design: the rail's item opens the page, both by the new name", async () => {
