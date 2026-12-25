@@ -353,16 +353,36 @@ pub fn madad_voice(window: WebviewWindow, voice: Option<Voice>, off: bool) -> Ap
         if !calls.as_ref().is_some_and(|calls| calls.mute(side, off)) {
             return Err(AppError::msg("No recording is running."));
         }
+        if side == Side::System {
+            *theirs_off() = recording_now(window.app_handle()).filter(|_| off);
+        }
     }
     let off = calls.map_or([false; 2], |calls| calls.muted());
     Ok(VoicesOff { me: off[Side::Mic.index()], them: off[Side::System.index()] })
 }
 
-/// Whether "Their voice" is off in the call that runs. Whatever else hears them on this computer asks here first. None: the
-/// call window's switch is off, and nobody can say it here.
-pub fn their_voice_off() -> Option<bool> {
-    let calls = runs().as_ref().map(|runs| runs.calls.clone());
-    calls.map(|calls| calls.muted()[Side::System.index()])
+/// The recording in which "Their voice" is off. It stands beside [`RUNS`]: with the window's switch gone in the middle of a
+/// call nobody turned the voice on again.
+static THEIRS_OFF: Mutex<Option<String>> = Mutex::new(None);
+
+fn theirs_off() -> MutexGuard<'static, Option<String>> {
+    THEIRS_OFF.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn recording_now(app: &AppHandle) -> Option<String> {
+    app.try_state::<crate::AppState>()?.capture.info().map(|info| info.client_ref)
+}
+
+/// Whether "Their voice" is off in the recording that runs, from the press on until it is on again or the recording is over.
+/// Whatever else hears them on this computer asks here before anything leaves.
+pub fn their_voice_off(app: &AppHandle) -> bool {
+    let off = theirs_off().clone();
+    is_off(off, || recording_now(app))
+}
+
+/// Off in one recording is not off in the next (pure).
+fn is_off(off: Option<String>, now: impl FnOnce() -> Option<String>) -> bool {
+    off.is_some_and(|off| now() == Some(off))
 }
 
 /// "Captions" in the bottom bar. The recording goes on either way, and captions that gave up connect again.
