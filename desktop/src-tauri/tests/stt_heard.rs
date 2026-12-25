@@ -3,6 +3,8 @@
 //! `fixtures/heard`: one reply in each row with the moment it came, and beside each stream the messages the caption
 //! windows got for it before any of this was there.
 
+mod speech;
+
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -11,8 +13,8 @@ use desktop_lib::stt::captions::{CaptionBuffer, CaptionEvent, FinalTurn, Heard};
 use desktop_lib::stt::echo::PartialShow;
 use desktop_lib::error::AppError;
 use desktop_lib::net::api::EarSide;
-use desktop_lib::stt::heard::{Became, Ear, Ears, Languages, Recording, Told, ask_again_after, wanted};
-use desktop_lib::stt::protocol::{SonioxLines, SttEvent, TRANSLATION_WAIT, TurnWords, parse_assemblyai, parse_elevenlabs};
+use desktop_lib::stt::heard::{Became, Ear, Ears, Languages, Recording, Told, ask_again_after, in_urdu_letters, is_the_other_side, wanted};
+use desktop_lib::stt::protocol::{HeardWord, SonioxLines, SttEvent, TRANSLATION_WAIT, TurnWords, parse_assemblyai, parse_elevenlabs};
 use desktop_lib::stt::seam::{Said, Seams, Words};
 use desktop_lib::stt::{caption_event, shown_events};
 use desktop_lib::ui_flags::UiFlags;
@@ -20,6 +22,7 @@ use madad_record::input::{End, GoneReason, Relay, Words as LineSoFar};
 use madad_record::record::Side;
 use madad_record::{Input, Keeper, Now, Out, Settings};
 use serde_json::{Value, json};
+use speech::{ARABIC, Dice, ENGLISH, URDU, names, speech, text};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const TRANSLATED: &str = include_str!("fixtures/heard/soniox_translated.jsonl");
@@ -385,10 +388,14 @@ fn a_late_translation_goes_after_a_second_and_a_half_with_what_has_come_and_agai
 
 /// The stream cut in two: the replies up to `ms`, ended there as Soniox ends a stream, and the rest as a stream of its own.
 fn cut_at(ms: u64) -> (Vec<(u64, String)>, Vec<(u64, String)>) {
+    cut_stream(&replies(TRANSLATED), ms)
+}
+
+fn cut_stream(replies: &[(u64, String)], ms: u64) -> (Vec<(u64, String)>, Vec<(u64, String)>) {
     let mut first = Vec::new();
     let mut second = Vec::new();
     let mut closing: Vec<Value> = Vec::new();
-    for (at, reply) in replies(TRANSLATED) {
+    for (at, reply) in replies.iter().cloned() {
         let mut reply: Value = serde_json::from_str(&reply).unwrap();
         if at <= ms {
             first.push((at, reply.to_string()));
@@ -643,6 +650,376 @@ fn a_name_that_says_nothing_about_the_speaker_is_left_out() {
         Record::of(&call.told()).ends[0].speaker.clone()
     };
     assert_eq!((speaker("B").as_deref(), speaker("UNKNOWN"), speaker("")), (Some("s2"), None, None));
+}
+
+// ---- a long line is cut ---------------------------------------------------------------------------------------------
+
+/// What a long turn is made of: its words, the runs of them that belong together, and its translation.
+struct Speech {
+    words: Vec<HeardWord>,
+    together: Vec<(usize, usize)>,
+    /// Each word of the translation with the sentence (from 0) it is in.
+    ours: Vec<(String, usize)>,
+    /// The sentence each word is in.
+    sentence: Vec<usize>,
+    replies: Vec<(u64, String)>,
+}
+
+/// `ms` of speech without a pause as Soniox streams it: a reply every 300 ms, the newest two to five words still
+/// changing, words in pieces of a few letters, and each sentence's translation in two chunks a moment after its words.
+fn long_speech(sentences: &[&str], ms: u64, seed: u64, marks: bool) -> Speech {
+    let (words, together) = speech(sentences, ms, seed, |dice| dice.roll(40), marks);
+    let mut dice = Dice(seed + 7);
+    let starts: std::collections::HashSet<String> = sentences.iter().map(|s| s.split(' ').next().unwrap().trim_matches(['[', ']']).to_string()).collect();
+    let mut sentence = Vec::new();
+    let mut at = 0;
+    // A sentence begins behind a full stop, or (without marks) where `speech` began one.
+    let mut left = 0;
+    for word in &words {
+        if left == 0 {
+            let same = |s: &&&str| s.split(' ').next().unwrap().trim_matches(['[', ']']) == word.text.trim_end_matches('.');
+            assert!(starts.contains(word.text.trim_end_matches('.')));
+            let from = sentence.len();
+            let whole = sentences.iter().filter(same).find(|s| s.split(' ').enumerate().all(|(i, w)| words.get(from + i).is_some_and(|said| said.text.trim_end_matches('.') == w.trim_matches(['[', ']'])))).unwrap();
+            left = whole.split(' ').count();
+            at += 1;
+        }
+        left -= 1;
+        sentence.push(at - 1);
+    }
+    let mut ours = Vec::new();
+    for n in 0..at {
+        let said: Vec<&HeardWord> = words.iter().zip(&sentence).filter(|(_, s)| **s == n).map(|(word, _)| word).collect();
+        let letters: usize = said.iter().map(|word| word.text.chars().count()).sum();
+        let count = letters.div_ceil(5).max(2);
+        for i in 0..count {
+            let stop = if marks && i + 1 == count { "." } else { "" };
+            ours.push((format!("{}{n:03}{stop}", ["to", "of", "in", "at"][i % 4]), n));
+        }
+    }
+    let (mut settled, mut sent, mut replies) = (0, 0, Vec::new());
+    let mut waiting: std::collections::VecDeque<(u64, usize)> = std::collections::VecDeque::new();
+    let end = words.last().unwrap().end_ms.unwrap();
+    let mut now = 1_200;
+    while now < end + 300 {
+        let heard = words.iter().take_while(|word| word.start_ms.unwrap() < now).count();
+        let next = settled.max(heard.saturating_sub(2 + dice.roll(4) as usize));
+        let mut tokens = Vec::new();
+        for (at, word) in words[settled..heard].iter().enumerate() {
+            tokens.extend(pieces(word, settled + at < next, settled + at > 0));
+        }
+        // The first half of a sentence's translation comes once half of it is settled, the rest with its last word.
+        for n in 0..=sentence[heard.max(1) - 1] {
+            let from = sentence.iter().position(|s| *s == n).unwrap();
+            let to = sentence.iter().rposition(|s| *s == n).unwrap() + 1;
+            let mine = ours.iter().filter(|(_, s)| *s == n).count();
+            let first = ours.iter().position(|(_, s)| *s == n).unwrap();
+            for (after, upto) in [((from + to) / 2, first + mine / 2), (to, first + mine)] {
+                if settled < after && after <= next {
+                    waiting.push_back((now + 200 + dice.roll(500), upto));
+                }
+            }
+        }
+        while waiting.front().is_some_and(|(at, _)| *at <= now) {
+            let (_, upto) = waiting.pop_front().unwrap();
+            tokens.extend(translated(&ours[sent..upto], sent > 0));
+            sent = upto;
+        }
+        settled = next;
+        replies.push((now, json!({"tokens": tokens}).to_string()));
+        now += 300;
+    }
+    let mut tokens: Vec<Value> = words[settled..].iter().enumerate().flat_map(|(at, word)| pieces(word, true, settled + at > 0)).collect();
+    tokens.extend(translated(&ours[sent..], sent > 0));
+    tokens.push(json!({"text": "<end>", "is_final": true}));
+    replies.push((now, json!({"tokens": tokens}).to_string()));
+    Speech { words, together, ours, sentence, replies }
+}
+
+fn pieces(word: &HeardWord, settled: bool, space: bool) -> Vec<Value> {
+    let letters: Vec<char> = word.text.chars().collect();
+    let (start, end) = (word.start_ms.unwrap(), word.end_ms.unwrap());
+    let count = letters.len().div_ceil(4) as u64;
+    let piece = |(at, piece): (usize, &[char])| {
+        let text = format!("{}{}", if at == 0 && space { " " } else { "" }, piece.iter().collect::<String>());
+        let part = (end - start) / count;
+        let (from, to) = (start + part * at as u64, if at as u64 + 1 == count { end } else { start + part * (at as u64 + 1) });
+        json!({"text": text, "start_ms": from, "end_ms": to, "confidence": 0.95, "is_final": settled, "translation_status": "original"})
+    };
+    letters.chunks(4).enumerate().map(piece).collect()
+}
+
+fn translated(words: &[(String, usize)], space: bool) -> Vec<Value> {
+    let token = |(at, (word, _)): (usize, &(String, usize))| json!({"text": format!("{}{word}", if at > 0 || space { " " } else { "" }), "is_final": true, "translation_status": "translation"});
+    words.iter().enumerate().map(token).collect()
+}
+
+/// The lines of a record as places in the speech: the words from .. to of each.
+fn places(record: &Record, said: &Speech) -> Vec<(usize, usize)> {
+    let mut at = 0;
+    let mut places = Vec::new();
+    for end in &record.ends {
+        let to = at + end.words.len();
+        assert_eq!(end.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), said.words[at..to].iter().map(|w| w.text.as_str()).collect::<Vec<_>>());
+        assert_eq!((end.start_ms, end.end_ms), (said.words[at].start_ms.unwrap(), said.words[to - 1].end_ms.unwrap()));
+        places.push((at, to));
+        at = to;
+    }
+    assert_eq!(at, said.words.len(), "none lost, none twice");
+    places
+}
+
+/// Every line at most 18 s long and no fact cut in two, and the translation shared out whole.
+fn check_long(name: &str, record: &Record, said: &Speech) {
+    let places = places(record, said);
+    for (&(from, to), end) in places.iter().zip(&record.ends) {
+        assert!(end.end_ms - end.start_ms <= 18_000, "{name}: {} ms", end.end_ms - end.start_ms);
+        for &(first, last) in &said.together {
+            assert!(last < from || first >= to || (first >= from && last < to), "{name}: {} is cut in two", text(&said.words[first..=last]));
+        }
+    }
+    let ours: Vec<&str> = record.ends.iter().flat_map(|end| record.translations.get(&end.ear_line).map_or("", String::as_str).split_whitespace()).collect();
+    assert_eq!(ours, said.ours.iter().map(|(word, _)| word.as_str()).collect::<Vec<_>>(), "{name}: every translated word is there once");
+}
+
+#[test]
+fn five_minutes_of_speech_are_cut_into_lines_and_every_word_and_translated_word_is_in_one_of_them() {
+    for (name, sentences) in [("English", &ENGLISH[..]), ("Arabic", &ARABIC[..]), ("Urdu", &URDU[..])] {
+        // The hard case for five minutes: nothing says where a sentence ends.
+        for (marks, ms) in [(true, 120_000), (false, 300_000)] {
+            let said = long_speech(sentences, ms, 3, marks);
+            let mut call = Call::new(true);
+            call.ears.names(names());
+            let mut socket = call.socket(Channel::System, 0, 0);
+            for (ms, reply) in &said.replies {
+                call.hear(&mut socket, *ms, reply);
+            }
+            call.ears.tick(call.at(3_600_000));
+            let told = call.told();
+            let record = Record::of(&told);
+            check_long(name, &record, &said);
+            assert!(record.ends.len() as u64 >= ms.div_ceil(18_000), "{name}: {} lines", record.ends.len());
+            // While it is spoken no line grows beyond its limit either, and a line keeps its beginning.
+            let mut begins = std::collections::HashMap::new();
+            for words in so_far(&told) {
+                assert_eq!(*begins.entry(words.ear_line).or_insert(words.start_ms), words.start_ms);
+            }
+            // With full stops every line ends with its sentence and has just the translation of its sentences.
+            let mut right = 0;
+            for (&(from, to), end) in places(&record, &said).iter().zip(&record.ends) {
+                let ours = record.translations.get(&end.ear_line).map_or("", String::as_str);
+                let numbers: Vec<usize> = ours.split_whitespace().map(|word| word[2..5].parse().unwrap()).collect();
+                let (first, last) = (said.sentence[from], said.sentence[to - 1]);
+                assert!(numbers.iter().all(|n| *n + 1 >= first && *n <= last + 1), "{name}: sentences {first} to {last} have {numbers:?}");
+                right += usize::from(numbers.first() == Some(&first) && numbers.last() == Some(&last));
+            }
+            if marks {
+                assert_eq!(right, record.ends.len(), "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_long_line_that_was_an_echo_goes_with_all_it_was_cut_into() {
+    // No sentence twice: the echo filter looks for words that were said once.
+    let once = |said: &Speech| {
+        let sentences: Vec<String> = (0..=*said.sentence.last().unwrap()).map(|n| said.words.iter().zip(&said.sentence).filter(|(_, s)| **s == n).map(|(w, _)| w.text.as_str()).collect::<Vec<_>>().join(" ")).collect();
+        sentences.iter().enumerate().all(|(at, sentence)| !sentences[..at].contains(sentence))
+    };
+    let said = (1..).map(|seed| long_speech(&ENGLISH, 30_000, seed, true)).find(once).unwrap();
+    let mut call = Call::new(true);
+    call.kept.lock().unwrap().levels = [Some(0.02), Some(0.09)];
+    let (mut theirs, mut mine) = (call.socket(Channel::System, 0, 0), call.socket(Channel::Mic, 0, 300));
+    for (ms, reply) in &said.replies {
+        call.hear(&mut mine, *ms, reply);
+        call.hear(&mut theirs, *ms, reply);
+    }
+    call.ears.tick(call.at(3_600_000));
+    let told = call.told();
+    let record = Record::of(&told);
+    assert!(record.ends.iter().all(|end| end.side == Side::Them), "nothing of the echo is left");
+    assert!(record.ends.len() >= 2 && record.ended_gone >= 2, "both were cut");
+    check_long("the other side", &record, &said);
+}
+
+#[tokio::test]
+async fn a_hand_over_in_the_middle_of_a_long_line_loses_nothing() {
+    let said = long_speech(&ENGLISH, 60_000, 9, true);
+    for ms in [9_000, 21_000, 33_300] {
+        let mut call = Call::new(true);
+        let (mut old, mut new) = (call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, ms));
+        let (first, second) = cut_stream(&said.replies, ms);
+        let (last, before) = first.split_last().unwrap();
+        for (at, reply) in before {
+            call.hear(&mut old, *at, reply);
+        }
+        old.moved_on = true;
+        call.seams.moved(Channel::System, 0, 1, call.at(ms));
+        call.hear(&mut old, last.0, &last.1);
+        call.seams.ended(Channel::System, 0);
+        for (at, reply) in &second {
+            call.hear(&mut new, *at, reply);
+        }
+        call.ears.tick(call.at(3_600_000));
+        let record = Record::of(&call.told());
+        let words: Vec<&str> = record.ends.iter().flat_map(|end| end.text.split(' ')).collect();
+        assert_eq!(words, said.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), "at {ms}");
+        assert!(record.ends.iter().all(|end| end.end_ms - end.start_ms <= 18_000));
+        let ours: Vec<&str> = record.ends.iter().flat_map(|end| record.translations.get(&end.ear_line).map_or("", String::as_str).split_whitespace()).collect();
+        assert_eq!(ours, said.ours.iter().map(|(word, _)| word.as_str()).collect::<Vec<_>>(), "at {ms}");
+    }
+}
+
+#[tokio::test]
+async fn a_second_hand_over_in_one_long_line_says_no_word_twice() {
+    // The half of the first run waits, the second run speaks on past a cut, and then its audio moves on as well.
+    let mut call = Call::new(true);
+    let mut runs: Vec<Socket> = (0..3).map(|run| call.socket(Channel::System, run, run * 6_000)).collect();
+    let word = |at: u64, base: u64, is_final: bool| json!({"text": format!(" word{at:02}"), "start_ms": at * 600 - base, "end_ms": at * 600 + 560 - base, "is_final": is_final});
+    let reply = |tokens: &[Value]| json!({"tokens": tokens}).to_string();
+    let end = json!({"text": "<end>", "is_final": true});
+    for at in 0..10 {
+        call.hear(&mut runs[0], at * 600 + 600, &reply(&[word(at, 0, true)]));
+    }
+    runs[0].moved_on = true;
+    call.seams.moved(Channel::System, 0, 1, call.at(6_000));
+    call.hear(&mut runs[0], 6_050, &reply(std::slice::from_ref(&end)));
+    for at in 10..36 {
+        call.hear(&mut runs[1], at * 600 + 600, &reply(&[word(at, 6_000, true)]));
+    }
+    runs[2].base_ms = 21_600;
+    runs[1].moved_on = true;
+    call.seams.moved(Channel::System, 1, 2, call.at(21_600));
+    call.hear(&mut runs[1], 21_650, &reply(std::slice::from_ref(&end)));
+    for at in 36..40 {
+        call.hear(&mut runs[2], at * 600 + 600, &reply(&[word(at, 21_600, true)]));
+    }
+    call.hear(&mut runs[2], 24_700, &reply(&[end]));
+    let record = Record::of(&call.told());
+    let words: Vec<&str> = record.ends.iter().flat_map(|end| end.text.split(' ')).collect();
+    assert_eq!(words, (0..40).map(|at| format!("word{at:02}")).collect::<Vec<_>>());
+    assert!(record.ends.len() >= 2 && record.ends.iter().all(|end| end.end_ms - end.start_ms <= 18_000));
+}
+
+// ---- Hindi letters -----------------------------------------------------------------------------------------------------
+
+#[test]
+fn urdu_in_hindi_letters_is_written_in_urdu_letters_and_the_translation_is_not_touched() {
+    let mut call = Call::new(true);
+    let mut socket = call.socket(Channel::System, 0, 0);
+    let said = |text: &str, start: u64| json!({"text": text, "start_ms": start, "end_ms": start + 200, "confidence": 0.8, "language": "hi", "is_final": true, "translation_status": "original"});
+    let ours = json!({"text": "वह is Hindi.", "language": "en", "is_final": true, "translation_status": "translation"});
+    let tokens = [said("मैं", 0), said(" ठी", 300), said("क", 400), said(" हूँ।", 600), ours, json!({"text": "<end>", "is_final": true})];
+    call.hear(&mut socket, 900, &json!({"tokens": tokens}).to_string());
+    let record = Record::of(&call.told());
+    assert_eq!(record.lines(), [("میں ٹھیک ہوں۔", "वह is Hindi.")]);
+    assert_eq!((record.ends[0].lang.as_deref(), record.ends[0].words[1].end_ms), (Some("ur"), Some(600)));
+    assert!(call.windows().contains("मैं ठीक हूँ।"), "today's window gets what it always got, and writes it itself");
+}
+
+#[test]
+fn the_urdu_letters_are_the_caption_window_s() {
+    // Every pair of the window's tables, and its own tests.
+    let window = include_str!("../../src/lib/devanagari.ts");
+    let quoted = |text: &str| text.split('"').skip(1).step_by(2).map(str::to_string).collect::<Vec<_>>();
+    let table = |name: &str| {
+        let from = window.find(name).unwrap_or_else(|| panic!("{name}"));
+        quoted(&window[from..from + window[from..].find("};").unwrap()])
+    };
+    let mut seen = 0;
+    for (name, before) in [("const CONSONANTS", ""), ("const VOWEL_START", ""), ("const VOWEL_INSIDE", "क")] {
+        for two in table(name).chunks(2) {
+            assert_eq!(in_urdu_letters(&format!("{before}{}", two[0])), format!("{}{}", if before.is_empty() { "" } else { "ک" }, two[1]), "{}", two[0]);
+            seen += 1;
+        }
+    }
+    assert!(seen > 60, "{seen}");
+    let tests = include_str!("../../src/lib/devanagari.test.ts");
+    let cases: Vec<_> = tests.lines().filter(|line| line.contains("expect(devanagariToUrdu(")).map(quoted).collect();
+    assert!(cases.len() >= 8);
+    for case in cases {
+        assert_eq!(in_urdu_letters(&case[0]), case[1]);
+    }
+    // No letter of Hindi is left, whichever it is.
+    for c in ('\u{0904}'..='\u{0939}').chain('\u{093e}'..='\u{094d}').chain('\u{0958}'..='\u{096f}') {
+        let written = in_urdu_letters(&format!("क{c}"));
+        assert!(!written.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c)), "{c} in {written}");
+    }
+}
+
+/// AssemblyAI's message of a turn: `words` with the first `settled` of them settled, `end`: its written end.
+fn turn_message(words: &[HeardWord], settled: usize, end: bool, text: &str) -> String {
+    let list: Vec<Value> = words.iter().enumerate().map(|(at, word)| json!({"text": word.text, "start": word.start_ms, "end": word.end_ms, "confidence": 0.9, "word_is_final": at < settled})).collect();
+    json!({"type": "Turn", "turn_order": 0, "turn_is_formatted": end, "end_of_turn": end, "transcript": text, "words": list, "language_code": "en"}).to_string()
+}
+
+#[test]
+fn a_long_turn_of_assemblyai_is_cut_and_its_end_written_anew_says_no_word_twice() {
+    let (words, together) = (1..).map(|seed| speech(&ENGLISH, 60_000, seed, |dice| dice.roll(40), false)).find(|(words, _)| text(words).contains("fifteen thousand")).unwrap();
+    let mut call = Call::new(true);
+    call.ears.names(names());
+    let socket = call.socket(Channel::System, 0, 0);
+    let mut turn = TurnWords::new(true);
+    let mut say = |ms: u64, message: &str| {
+        let caption = parse_assemblyai(message).unwrap();
+        call.event(&socket, ms, turn.of(message, &caption).unwrap());
+        call.event(&socket, ms, caption);
+    };
+    for heard in 1..=words.len() {
+        let now = words[heard - 1].end_ms.unwrap() + 250;
+        say(now, &turn_message(&words[..heard], heard.saturating_sub(3), false, &text(&words[..heard])));
+    }
+    // At its end the turn is written anew: numbers in digits, so there are fewer words than before.
+    let mut written: Vec<HeardWord> = Vec::new();
+    let mut at = 0;
+    while at < words.len() {
+        if text(&words[at..(at + 2).min(words.len())]) == "fifteen thousand" {
+            written.push(HeardWord { text: "15,000".into(), end_ms: words[at + 1].end_ms, ..words[at].clone() });
+            at += 2;
+        } else {
+            written.push(words[at].clone());
+            at += 1;
+        }
+    }
+    assert!(written.len() < words.len());
+    say(words.last().unwrap().end_ms.unwrap() + 900, &turn_message(&written, written.len(), true, &text(&written)));
+    let record = Record::of(&call.told());
+    assert!(record.ends.len() >= 4 && record.ends.iter().all(|end| end.end_ms - end.start_ms <= 18_000));
+    // The words' times tell each word apart, however it is written: every moment that was spoken is there once.
+    let times: Vec<u64> = record.ends.iter().flat_map(|end| &end.words).map(|w| w.start_ms.unwrap()).collect();
+    assert!(times.windows(2).all(|two| two[0] < two[1]), "in order, none twice");
+    let digits = |line: &str| line.replace("fifteen thousand", "15,000");
+    let said = record.ends.iter().map(|end| end.text.as_str()).collect::<Vec<_>>().join(" ");
+    assert_eq!(digits(&said), digits(&text(&words)), "none lost");
+    for (first, last) in together {
+        let whole = [words[first].start_ms.unwrap(), words[last].end_ms.unwrap()];
+        assert!(record.ends.iter().any(|end| end.start_ms <= whole[0] && whole[1] <= end.end_ms), "{} is cut in two", text(&words[first..=last]));
+    }
+}
+
+#[test]
+fn a_short_line_said_while_the_other_side_was_louder_is_marked() {
+    let ears = Arc::new(Ears::default());
+    let mut told = ears.listen();
+    let louder = Arc::new(Mutex::new(true));
+    let is_louder = louder.clone();
+    let recording = ears.start("rec", false).with_other_side(Arc::new(move |_, _| *is_louder.lock().unwrap()));
+    let mut say = |channel: Channel, text: &str| {
+        let ear = recording.ear(channel, 0);
+        let caption = CaptionEvent::Final { speaker: String::new(), channel: 1, text: text.into(), start_ms: 10, end_ms: 900 };
+        let part = ear.part(Some(&caption), 900).unwrap();
+        ear.became(part, &desktop_lib::stt::seam::Treat::Whole, &Became::default(), false, Instant::now());
+        let Input::End(end) = told.try_recv().unwrap().input else { panic!("an end") };
+        end.echo
+    };
+    assert!(say(Channel::Mic, "Yes, okay."));
+    assert!(!say(Channel::Mic, "Yes, okay then."), "three words are enough to find an echo out");
+    *louder.lock().unwrap() = false;
+    assert!(!say(Channel::Mic, "Yes."));
+    // The levels decide: known on both sides, and the other one's higher.
+    assert!(is_the_other_side(Channel::Mic, [Some(0.02), Some(0.09)]) && is_the_other_side(Channel::System, [Some(0.09), Some(0.02)]));
+    assert!(!is_the_other_side(Channel::Mic, [Some(0.09), Some(0.02)]) && !is_the_other_side(Channel::Mic, [None, Some(0.09)]) && !is_the_other_side(Channel::Mic, [Some(0.02), None]));
 }
 
 // ---- what stays in memory, and what the streams are asked for with ------------------------------------------------------

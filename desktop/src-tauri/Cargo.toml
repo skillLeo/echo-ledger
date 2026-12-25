@@ -67,6 +67,8 @@ qrcodegen = "1.8.0"
 # The record of a call (docs/MADAD_CONTRACT.md): the shapes the engines' words go into (`stt::heard`).
 # It asks serde_json for objects that keep the order they were written in, which then holds for the whole app.
 madad-record = { path = "../../services/madad-record" }
+# Numbers, prices, dates and names in a line: where a long one may be cut (`stt::cut`).
+madad-core = { path = "../../services/madad-core" }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 # The native open and save dialogs, used from the core only (the webview never picks a path). Not through

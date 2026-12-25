@@ -5,6 +5,7 @@
 //! to the next one before its grant runs out, unseen (API 2.0.0-by, `handover`).
 
 pub mod captions;
+pub mod cut;
 pub mod echo;
 pub mod handover;
 pub mod heard;
@@ -810,7 +811,12 @@ impl LiveCaptions {
         let state = app.state::<crate::AppState>();
         heard::wanted(&crate::ui_flags::cached(&state)).then(|| {
             let everybody = state.capture.info().is_some_and(|info| info.mode == crate::audio::RecordingMode::MicNote);
-            heard::ears().start(recording, everybody)
+            // A line of one or two words is too short to be found out as an echo: the levels over it say which side spoke.
+            let app = app.clone();
+            heard::ears().start(recording, everybody).with_other_side(Arc::new(move |channel: Channel, length_ms: u64| {
+                let (from, to) = echo::heard_span(&FinalTurn { wall_ms: now_ms(), channel, text: String::new(), start_ms: 0, end_ms: length_ms });
+                heard::is_the_other_side(channel, app.state::<crate::AppState>().capture.levels_between(from, to))
+            }))
         })
     }
 
