@@ -284,7 +284,7 @@ impl FrontDoor {
             has_key,
             enabled: AtomicBool::new(settings.enabled),
             time_limit: settings.time_limit(info.kind),
-            gate: Gate::new(&info.quota, settings.relays, 1),
+            gate: Gate::new(&settings.quota(info), settings.relays, 1),
             waits: false,
             eraser,
             clean_up: CleanUp::default(),

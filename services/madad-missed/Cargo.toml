@@ -1,0 +1,21 @@
+[package]
+name = "madad-missed"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "'What did I miss?': the last minute of a call in at most three points, in the words that were said. No network, no clock."
+
+[dependencies]
+madad-core = { path = "../madad-core" }
+madad-record = { path = "../madad-record" }
+madad-translate = { path = "../madad-translate" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# The tests go through every line of three calls. The checks of a test build stay on.
+[profile.dev]
+opt-level = 1

@@ -599,8 +599,8 @@ async fn a_call_full_of_doubts_never_costs_more_than_its_limit_and_its_captions_
     never_agrees(&relay);
     let mut app = App::new(&relay, AGAIN).await;
     let mut after = Vec::new();
-    // All of it within the ten minutes of the ticket.
-    // The judge is the first one there is no money for. The engines go on for the rest of it, down to the last small clip.
+    // The judge is the first one there is no money for. The engines go on for the rest of it, down to the last small clip:
+    // that is the 65th line. All of them fit into one ticket.
     for _ in 0..75 {
         app.line(FOUR, "en", "").await;
         app.pass(4_000).await;
@@ -628,7 +628,7 @@ async fn three_calls_at_once_never_cost_more_than_the_limit_of_a_day() {
         let relay = &relay;
         async move {
             let mut app = App::in_call(relay, AGAIN, call).await;
-            for _ in 0..28 {
+            for _ in 0..30 {
                 app.line(FOUR, "en", "").await;
                 app.pass(3_000).await;
             }

@@ -818,7 +818,10 @@ pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt
     out.retain(|d| !for_one(d, &a, &b));
     month_by_number(&mut out, (&a, lang), (&b, to));
     out.extend(codes_in_translation(&a, &b));
-    out.extend(not_in_translation(&a, &b));
+    let (x, y) = (Limits::of(&a, lang), Limits::of(&b, to));
+    let not = not_in_translation(&x, &y);
+    let turned = limit_turned(&x, &y, not.as_ref());
+    out.extend(not.into_iter().chain(turned));
     out.extend(turned_round((&a, lang), (&b, to)));
     out
 }
@@ -838,8 +841,129 @@ fn prayer_said(a: &mut Line, b: &mut Line, to: &str) {
     }
 }
 
-/// "At least 5,000" that became "at most", "before Friday" that became "after": the numbers are right and the meaning is
-/// turned round. Only when each text has nothing but its own side. "Before" a prayer is a part of that fact.
+/// How far a "not" reaches to its limit, in words: in front of it, and behind it in Urdu.
+const NOT_REACHES: [usize; 2] = [8, 5];
+
+/// A limit in a text: "at least", "more than" (side 0), "at most", "less than" (side 1).
+struct Limit {
+    at: Range<usize>,
+    side: usize,
+    /// The "not" that makes it the other side: "not more than", "will not take longer than", سے زیادہ نہیں.
+    not: Option<u64>,
+}
+
+impl Limit {
+    fn means(&self) -> usize {
+        self.side ^ usize::from(self.not.is_some())
+    }
+}
+
+/// The limits of a text, in its order.
+struct Limits<'l> {
+    l: &'l Line,
+    lang: &'l str,
+    all: Vec<Limit>,
+}
+
+impl<'l> Limits<'l> {
+    fn of(l: &'l Line, lang: &'l str) -> Self {
+        let words = &book(lang).limits;
+        let facts: Vec<(&Fact, Range<usize>)> = l.every.iter().map(|f| (f, span(&l.toks, f))).collect();
+        let (mut all, mut i) = (Vec::new(), 0);
+        while i < l.toks.len() {
+            let mut hit = (words.neither.at(&l.toks, i, false).map_or(0, |(_, n)| n), None);
+            for g in &words.groups {
+                if let Some((_, n)) = g.words.at(&l.toks, i, true).filter(|(_, n)| *n > hit.0) {
+                    hit = (n, Some(g));
+                }
+            }
+            let at = i..i + hit.0.max(1);
+            i = at.end;
+            let Some(g) = hit.1 else { continue };
+            let count = |f: &Fact| matches!(f.kind.as_str(), "amount" | "percent" | "number" | "duration");
+            let beside = |r: &Range<usize>| r.start == at.end || (lang.starts_with("ur") && r.end == at.start);
+            let inside = facts.iter().any(|(f, r)| f.kind != "not" && r.contains(&at.start)); // "before" a prayer
+            if !inside && (!g.number || facts.iter().any(|(f, r)| count(f) && beside(r))) {
+                all.push(Limit { side: g.side, not: if g.turns { not_of(l, lang, &facts, &at) } else { None }, at });
+            }
+        }
+        Limits { l, lang, all }
+    }
+
+    fn count(&self, side: usize) -> usize {
+        self.all.iter().filter(|x| x.means() == side).count()
+    }
+
+    /// Whether this text says what a "not more than" of the other one means: by its own limits, or by a word such as تک
+    /// beside a number when it has fewer of them.
+    fn says(&self, side: usize, other: &Limits) -> bool {
+        let words = &book(self.lang).limits.says[side];
+        let facts: Vec<Range<usize>> = self.l.every.iter().filter(|f| f.kind != "not").map(|f| span(&self.l.toks, f)).collect();
+        let word = |i: usize| words.at(&self.l.toks, i, false).is_some_and(|(_, n)| facts.iter().any(|r| r.start == i + n || r.end == i));
+        self.count(side) >= other.count(side) || (self.all.len() < other.all.len() && (0..self.l.toks.len()).any(word))
+    }
+
+    /// The "nots" of the sentence, a polite one only when it makes a limit: "not more than".
+    fn nots(&self) -> usize {
+        self.l.every.iter().filter(|f| f.kind == "not" && !f.reply && (!f.soft || self.all.iter().any(|x| x.not == Some(f.uid)))).count()
+    }
+
+    fn fact(&self, limit: &Limit) -> Option<Fact> {
+        said(self.l, &limit.at)
+    }
+}
+
+/// The "not" in the same part of the sentence: in front of the limit, in Urdu mostly behind it. One that may be no "not" at
+/// all in the other language counts only right beside it.
+fn not_of(l: &Line, lang: &str, facts: &[(&Fact, Range<usize>)], limit: &Range<usize>) -> Option<u64> {
+    let clause = &book(lang).limits.clause;
+    let mark = |t: &Token| t.gap.chars().any(|c| matches!(c, ',' | '،' | '.' | '!' | '?' | '؟' | ';' | '؛' | ':' | '۔' | '—' | '–'));
+    let far = |(f, r): &(&Fact, Range<usize>)| -> Option<usize> {
+        let (between, most) = match () {
+            _ if limit.contains(&r.start) => return Some(0), // مايزيد عن
+            _ if r.end <= limit.start => (r.end..limit.start, NOT_REACHES[0]),
+            _ if r.start >= limit.end && lang.starts_with("ur") => (limit.end..r.start, NOT_REACHES[1]),
+            _ => return None,
+        };
+        let free = !l.toks[between.start..=between.end].iter().any(mark) && !l.toks[between.clone()].iter().any(|t| clause.contains(&t.word));
+        (free && between.len() <= most && (between.is_empty() || !f.soft)).then_some(between.len())
+    };
+    facts.iter().filter(|(f, _)| f.kind == "not" && !f.reply).filter_map(|x| far(x).map(|n| (n, x.0.uid))).min_by_key(|(n, _)| *n).map(|(_, uid)| uid)
+}
+
+/// "At least 5,000" that became "at most", or "will not be more than" that became "will not be less than": the numbers are
+/// right and the limit is turned round. `not`: the "not" that is already a doubt.
+fn limit_turned(a: &Limits, b: &Limits, not: Option<&Doubt>) -> Option<Doubt> {
+    let one_side = |l: &Limits| (!l.all.is_empty()).then(|| l.count(0).min(l.count(1))) == Some(0);
+    let turned = match a.all.len() == b.all.len() {
+        true => a.count(0) != b.count(0),
+        false => one_side(a) && one_side(b) && (a.count(0) == 0) != (b.count(0) == 0),
+    };
+    // "I don't think it will take more than" and مجھے نہیں لگتا کہ: the same "nots" and the same words
+    let written = |l: &Limits| l.all.iter().filter(|x| x.side == 0).count();
+    if !turned || (a.all.len() == b.all.len() && written(a) == written(b) && a.nots() == b.nots()) {
+        return None;
+    }
+    let more = usize::from(a.count(0) <= b.count(0)); // the side that the first text has more of
+    let (x, y) = a.all.iter().zip(&b.all).find(|(x, y)| x.means() == more && y.means() != more)?;
+    let doubted = not.and_then(|d| d.first.as_ref().or(d.second.as_ref())).map(|f| f.uid);
+    if doubted.is_some_and(|uid| x.not == Some(uid) || y.not == Some(uid)) {
+        return None;
+    }
+    Some(Doubt::new("word", a.fact(x), b.fact(y)))
+}
+
+/// Words of a line as a fact, for a doubt.
+fn said(l: &Line, r: &Range<usize>) -> Option<Fact> {
+    let words: Vec<&str> = l.toks[r.clone()].iter().map(|t| t.word.as_str()).collect();
+    let mut f = Fact::new("word", words.join(" "), None);
+    (f.start, f.end) = place(&l.toks, r)?;
+    f.text = slice(&l.chars, f.start as usize, f.end as usize);
+    Some(f)
+}
+
+/// "Before Friday" that became "after": the days are right and the meaning is turned round. Only when each text has nothing
+/// but its own side. "Before" a prayer is a part of that fact.
 fn turned_round(a: (&Line, &str), b: (&Line, &str)) -> Option<Doubt> {
     let side = |(l, lang): (&Line, &str), p: &Phrases| {
         let free = |r: &Range<usize>| {
@@ -848,18 +972,11 @@ fn turned_round(a: (&Line, &str), b: (&Line, &str)) -> Option<Doubt> {
         };
         (0..l.toks.len()).filter_map(|i| p.at(&l.toks, i, false).map(|(_, n)| i..i + n)).find(free)
     };
-    let fact = |l: &Line, r: &Range<usize>| {
-        let words: Vec<&str> = l.toks[r.clone()].iter().map(|t| t.word.as_str()).collect();
-        let mut f = Fact::new("word", words.join(" "), None);
-        (f.start, f.end) = place(&l.toks, r)?;
-        f.text = slice(&l.chars, f.start as usize, f.end as usize);
-        Some(f)
-    };
     let pairs = book(a.1).turned.iter().zip(&book(b.1).turned);
     pairs.flat_map(|(x, y)| [(&x[0], &x[1], &y[0], &y[1]), (&x[1], &x[0], &y[1], &y[0])]).find_map(|(own, other, theirs, turned)| {
         let (here, there) = (side(a, own)?, side(b, turned)?);
         let both = side(a, other).is_some() || side(b, theirs).is_some();
-        (!both).then(|| Doubt::new("word", fact(a.0, &here), fact(b.0, &there)))
+        (!both).then(|| Doubt::new("word", said(a.0, &here), said(b.0, &there)))
     })
 }
 
@@ -1080,12 +1197,18 @@ struct Nots {
 }
 
 impl Nots {
-    fn of(l: &Line) -> Self {
+    fn of(own: &Limits, other: &Limits) -> Self {
+        let l = own.l;
         let find = |fits: &dyn Fn(&Fact) -> bool| l.every.iter().find(|f| f.kind == "not" && fits(f)).cloned();
-        let (sure, reply) = (find(&|f| !f.soft && !f.reply), find(&|f| f.reply));
+        // "not more than" is "at most" or another "not" in the other language, and never "more than"
+        let soft = |f: &Fact| {
+            let mut limits = own.all.iter().filter(|x| x.not == Some(f.uid)).peekable();
+            if limits.peek().is_some() { limits.all(|x| other.says(x.means(), own)) } else { f.soft }
+        };
+        let (sure, reply) = (find(&|f| !soft(f) && !f.reply), find(&|f| f.reply));
         Nots {
             only_reply: l.toks.len() <= 2 && sure.is_none(),
-            maybe: find(&|f| f.soft).or_else(|| l.maybe_not.first().cloned()),
+            maybe: find(&|f| soft(f)).or_else(|| l.maybe_not.first().cloned()),
             include: l.include,
             sure,
             reply,
@@ -1107,8 +1230,8 @@ impl Nots {
 }
 
 /// "No, we can deliver" for لا، ما نقدر نسلم: the answer is there, the "not" of the sentence is lost.
-fn not_in_translation(a: &Line, b: &Line) -> Option<Doubt> {
-    let (na, nb) = (Nots::of(a), Nots::of(b));
+fn not_in_translation(a: &Limits, b: &Limits) -> Option<Doubt> {
+    let (na, nb) = (Nots::of(a, b), Nots::of(b, a));
     let first = na.lost_in(&nb).map(|f| Doubt::new("not", Some(f), None));
     first.or_else(|| nb.lost_in(&na).map(|f| Doubt::new("not", None, Some(f))))
 }
@@ -1219,7 +1342,7 @@ pub fn sound_alike(a: &Fact, b: &Fact, lang: &str) -> bool {
     let (x, y) = (a.value.py_str(), b.value.py_str());
     match (a.kind.as_str(), b.kind.as_str()) {
         ("name", _) | (_, "name") => true,
-        _ if a.kind == b.kind && x == y => false, // riyals and dirhams, am and pm
+        _ if x == y => false, // riyals and dirhams, am and pm, 15 and 15%
         ("weekday", "weekday") | ("month", "month") => named(&a.kind, &x, &y),
         ("time", "time") => {
             let clock = |f: &Fact| f.value.num().map(|v| (py_mod((v / 60.0).floor() + 11.0, 12.0) + 1.0, py_mod(v, 60.0)));
@@ -1258,7 +1381,8 @@ fn numbers_alike(x: f64, y: f64, lang: &str, pair: &dyn Fn(f64, f64) -> bool) ->
         (Some(s), Some(t)) => x / s == y / t && pair(s, t),
         (None, None) if !urdu && x > 20.0 && y > 20.0 && is_whole(x) && is_whole(y) => {
             let (tens, ones) = (|v: f64| v - py_mod(v, 10.0), |v: f64| py_mod(v, 10.0));
-            again(ones(x), ones(y)) && again(tens(x), tens(y))
+            let alike = |x: f64, y: f64| x == y || (x > 0.0 && y > 0.0 && pair(x, y)); // the tens of 50 are 50 again
+            alike(ones(x), ones(y)) && alike(tens(x), tens(y))
         }
         _ => false,
     }
