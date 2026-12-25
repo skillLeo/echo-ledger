@@ -52,6 +52,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the Assistant page shows over the tab: a prep, or a practice. */
 sealed interface AssistantPage {
@@ -182,7 +183,7 @@ class AssistantHost internal constructor(
         hub = hub.copy(starting = prep.id, problem = null)
         scope.launch {
             try {
-                if (AssistHub.recordingSessionId.value != null) {
+                if (AssistHub.onCall.value) {
                     val result = startOnCall(prep.id, prep.mode, endOther = false)
                     started(result, onHub = true)
                 } else {
@@ -328,14 +329,16 @@ class AssistantHost internal constructor(
         val s = session ?: return
         if (start.starting) return
         lastAsk = { start(endOther = true) }
-        if (AssistHub.recordingSessionId.value == null) {
+        if (!AssistHub.onCall.value) {
             start = StartUi()
             s.armForCall()
             return
         }
         start = StartUi(starting = true)
         scope.launch {
-            val id = runCatching { s.ensure().id }.getOrNull()
+            // A prep the server never had: made first, but a slow answer never holds the start (it goes on being made).
+            val making = scope.async { runCatching { s.ensure().id }.getOrNull() }
+            val id = withTimeoutOrNull(PREP_WAIT_MS) { making.await() }
             val page = s.page.value
             val mode = page.tier?.mode ?: page.prep?.mode
             val result = startOnCall(id, mode, endOther)
@@ -698,6 +701,9 @@ class AssistantHost internal constructor(
         /** Coming up lists this many. */
         const val COMING_UP = 20
 
+        /** How long Start waits for a prep the server is still making: nothing was put in it yet, so none is missed. */
+        private const val PREP_WAIT_MS = 10_000L
+
         internal fun graphOf(context: Context) =
             (context.applicationContext as? EchoLedgerApp)?.let { app -> runCatching { app.graph }.getOrNull() }
     }
@@ -764,14 +770,14 @@ fun AssistantPageView(host: AssistantHost, page: AssistantPage, modifier: Modifi
     when (page) {
         is AssistantPage.PrepOpen -> {
             val state by page.session.page.collectAsState()
-            val recording by AssistHub.recordingSessionId.collectAsState()
+            val onCall by AssistHub.onCall.collectAsState()
             PrepScreen(
                 state,
                 page.session,
                 host.box,
                 host,
                 modifier,
-                onCall = recording != null,
+                onCall = onCall,
                 start = host.start,
                 projects = host.projects
             )
@@ -815,17 +821,18 @@ fun AssistantPageView(host: AssistantHost, page: AssistantPage, modifier: Modifi
 }
 
 /**
- * Whether "Get help on this call" is what the assistant's button does now (pure): a call is recorded and no assistant is
- * on it, the start screen's own case for starting on the call ([com.echoledger.mobile.ui.v2.assist.V2AssistStart]).
+ * Whether "Get help on this call" is what the assistant's button does now (pure): a call is recorded ([AssistHub.onCall])
+ * and no assistant is on it, the start screen's own case for starting on the call
+ * ([com.echoledger.mobile.ui.v2.assist.V2AssistStart]).
  */
-fun helpsOnCall(recordingSessionId: String?, active: Any?): Boolean = recordingSessionId != null && active == null
+fun helpsOnCall(onCall: Boolean, active: Any?): Boolean = onCall && active == null
 
 /** [helpsOnCall] now, followed as the recording and the session change: the hub's, the Record sheet's and the Live tab's one condition. */
 @Composable
 fun helpOnCallOffered(): Boolean {
-    val recording by AssistHub.recordingSessionId.collectAsState()
+    val onCall by AssistHub.onCall.collectAsState()
     val active by AssistHub.active.collectAsState()
-    return helpsOnCall(recording, active)
+    return helpsOnCall(onCall, active)
 }
 
 /** For the tab's hub: the recording under way and its time, while no assistant is on it ([helpOnCallOffered]). */

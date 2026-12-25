@@ -282,6 +282,8 @@ class RecordingService : LifecycleService() {
         set(value) {
             field = value
             liveId = value?.id
+            // Call Assistant can start on it from now on, whether captions were ever opened or not.
+            AssistHub.recordingUnderWay(value?.let { AssistHub.Recording(it.id, call = !it.voiceNote) })
         }
     private var pill: ControlPill? = null
     private var panel: CaptionPanel? = null
@@ -590,7 +592,7 @@ class RecordingService : LifecycleService() {
         val session = capture ?: return null
         return com.echoledger.mobile.assist.AssistQuickStart.noticeAction(
             settings,
-            voiceNote = session.sourceApp == SourceApp.VOICE_NOTE.wire && !session.fromCall,
+            voiceNote = session.voiceNote,
             running = AssistHub.active.value != null
         )
     }
@@ -1668,7 +1670,7 @@ class RecordingService : LifecycleService() {
     }
 
     private suspend fun startCaptions(session: Capture, clientId: String?) {
-        val api = graph.api() ?: return
+        val api = graph.api() ?: return AssistHub.recordingNotOpened(com.echoledger.mobile.core.Problems.SIGN_IN)
         // Captions stopped while this start waited (Help on every call let go of them) start no stream.
         val run = session.captionsRun
         val channels = if (session.channels == 2) listOf("me", "client") else listOf("me")
@@ -1676,11 +1678,13 @@ class RecordingService : LifecycleService() {
         // Only while this recording runs: a stop, Discard or the call's end during the server's queue asks for nothing
         // more and leaves no "Connecting…" for the next recording.
         val stillWanted = { session.active && capture === session }
+        // Said while these captions run: once they stopped with the start they were turned on for, no line of theirs comes.
         val notice = { words: String, calm: Boolean ->
-            main.post { if (stillWanted()) captionFeed.value = captionFeed.value.noticed(words, calm) }
+            main.post { if (stillWanted() && run == session.captionsRun) captionFeed.value = captionFeed.value.noticed(words, calm) }
         }
         // The Call Assistant session's names reach these captions (V23-32): noted before the token is asked for.
         val askedAt = session.assistCaptions.asking()
+        var unopened: Exception? = null
         val outcome = CaptionTokens(api, terms = com.echoledger.mobile.net.AssistTerms.shared).fetch(
             settings.serverIsV1_1,
             open,
@@ -1694,7 +1698,10 @@ class RecordingService : LifecycleService() {
             onSession = { id ->
                 session.serverSessionId = id
                 if (!stillWanted()) thread(name = "el-late-session") { lateCaptionSession(session.id, id, session.discarded) }
+                // A Call Assistant start waits for no more than this: a token may still queue on the server.
+                if (stillWanted()) AssistHub.recordingSession(id, bothSides = session.channels == 2)
             },
+            onUnopened = { unopened = it },
             // The server queuing new live sessions (429 streaming_busy): "Starting…" until it lets this one start, or
             // "Connecting…" for captions that were live already.
             onBusy = { notice(captionWords(CaptionTokens.words(session.capacity.queued())), true) },
@@ -1709,7 +1716,12 @@ class RecordingService : LifecycleService() {
             (outcome as? CaptionTokens.Outcome.Token)?.let { session.reportUnopened(it.token) }
             return
         }
-        if (capture === session) AssistHub.recordingSession(outcome.sessionId, bothSides = session.channels == 2)
+        val opened = outcome.sessionId
+        if (opened != null) {
+            AssistHub.recordingSession(opened, bothSides = session.channels == 2)
+        } else if (run == session.captionsRun) {
+            AssistHub.recordingNotOpened(com.echoledger.mobile.core.Problems.text(unopened, AssistHub.NOT_STARTED))
+        }
         val token = when (outcome) {
             is CaptionTokens.Outcome.Token -> {
                 session.assistCaptions.running()
@@ -1945,6 +1957,8 @@ class RecordingService : LifecycleService() {
         if (capture !== session || !session.active) return
         session.captionsRun++
         session.captionsStarted = false
+        // Their "Starting…" goes with them: nothing starts any more.
+        if (captionFeed.value.calm) captionFeed.value = captionFeed.value.noticed(null, calm = false)
         val old = session.streamers.values.toList()
         session.streamers.clear()
         CaptureLog.add(this, "call assistant", "on every call: captions stopped")
@@ -1956,16 +1970,23 @@ class RecordingService : LifecycleService() {
     }
 
     /**
-     * A start on the call recording now (Get help in the notification or the hub, Start on a prep) once the captions a
-     * session started stopped with it: the captions start again first, as On every call's do, and for that session
-     * alone; they stop again when nothing starts or its session ends, unless the person opened them meanwhile. With
-     * captions off in Settings the session would hear nothing, so the start says so and nothing starts. Nothing changes
-     * while they run already or nothing records. Done on the main thread, and never left half done by a start that was
-     * cancelled meanwhile (paid captions would run for nobody).
+     * A start on the recording now (Get help in the notification or the hub, Start on a prep, the start screen) while its
+     * captions are off, because nobody opened them or because they stopped with the session that had them: they start
+     * first, as On every call's do, and for that session alone. No caption panel opens and no setting changes; they stop
+     * again when nothing starts or its session ends, unless the person opened them meanwhile. With captions off in
+     * Settings the session would hear nothing, so the start says so and nothing starts. Nothing changes while they run
+     * already or nothing records; ones that could not open the recording's session (no connection then) try once more.
+     * Done on the main thread, and never left half done by a start that was cancelled meanwhile (paid captions would run
+     * for nobody).
      */
     private val captionsForStart = AssistHub.Captions {
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.Main.immediate) {
-            val session = capture?.takeIf { it.active && !it.captionsStarted } ?: return@withContext AssistHub.ForStart.Running
+            val session = capture?.takeIf { it.active } ?: return@withContext AssistHub.ForStart.Running
+            val again = AssistHub.openAgain()
+            if (session.captionsStarted) {
+                if (again) lifecycleScope.launch { startCaptions(session, session.clientId) }
+                return@withContext AssistHub.ForStart.Running
+            }
             if (!settings.captionsEnabled) return@withContext AssistHub.ForStart.Off
             session.captionsStarted = true
             session.everyCallCaptions = true
@@ -2043,8 +2064,7 @@ class RecordingService : LifecycleService() {
     private fun publish(session: Capture?) {
         // A call under way (a voice note is not one): the account's "During calls, keep EchoLedger windows private"
         // changed now applies from the next call (V23-12).
-        val voiceNote = session != null && session.sourceApp == SourceApp.VOICE_NOTE.wire && !session.fromCall
-        com.echoledger.mobile.core.ShareGuard.setCall(session != null && !voiceNote)
+        com.echoledger.mobile.core.ShareGuard.setCall(session != null && !session.voiceNote)
         live.value = if (session == null) {
             LiveRecording()
         } else {
@@ -2506,6 +2526,9 @@ class RecordingService : LifecycleService() {
         private val startNanos = System.nanoTime()
         val file = File(cacheDir, "rec-$id.ogg")
 
+        /** A voice note, not a call. */
+        val voiceNote: Boolean get() = sourceApp == SourceApp.VOICE_NOTE.wire && !fromCall
+
         /**
          * 2 = me and the other side apart, 1 = one track (the microphone, or a phone line that gives both voices
          * together). Settled before the first audio arrives; the encoder is made with it.
@@ -2607,8 +2630,14 @@ class RecordingService : LifecycleService() {
         /** The chip changes, sent with the upload (v1.2). */
         val languageMarks = mutableListOf<LanguageMarkDto>()
 
-        /** The open server session captions used on a v1.1 server (Keep finishes it, Discard deletes it). */
+        /**
+         * The open server session captions used on a v1.1 server (Keep finishes it, Discard deletes it). Once known it
+         * stays: a slow request for captions given up meanwhile may still come back without one.
+         */
         @Volatile var serverSessionId: String? = null
+            set(value) {
+                if (value != null) field = value
+            }
 
         /** Discarded (by you, or a call shorter than 3 s): a caption session that opens after this is deleted. */
         @Volatile var discarded = false
