@@ -451,6 +451,11 @@ pub fn drive(app: tauri::AppHandle) {
                 say("failed: a floating window could not be read");
                 finish(&dir, EXIT_MAC_APP);
             }
+            if !catches_the_system() {
+                say("failed: an exception of the system on a worker could not be caught");
+                finish(&dir, EXIT_MAC_APP);
+            }
+            say("ok: an exception of the system on a worker is caught, and the app goes on");
             // Built at the same time as the floating panels: still an ordinary window with its buttons.
             let main = app.get_webview_window(MAIN).and_then(|window| overlay::macos::window_facts(&window, MAIN)).unwrap_or_else(|| crate::mac_check::WindowFacts::missing(MAIN));
             if let Some(problem) = mac_app_problem(crate::app_life::mac::answers_quits(), &main, &windows) {
@@ -488,6 +493,21 @@ pub fn drive(app: tauri::AppHandle) {
     if let Err(e) = watcher {
         say(&format!("failed: the watcher could not start: {e}"));
     }
+}
+
+/// Whether an exception that the system throws on a worker of the runtime can be caught, as the web view library does for
+/// an answer to a page that is gone. A build that cannot do it ends here, and the smoke test with it (`crate::panics`).
+#[cfg(target_os = "macos")]
+fn catches_the_system() -> bool {
+    tauri::async_runtime::block_on(tauri::async_runtime::spawn(async {
+        let none = objc2_foundation::NSArray::<objc2_foundation::NSObject>::new();
+        let asked = std::panic::AssertUnwindSafe(|| {
+            // SAFETY: NSArray's own method. There is no sixth object, so it throws and gives nothing back.
+            let _: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![&*none, objectAtIndex: 5usize] };
+        });
+        objc2::exception::catch(asked).is_err()
+    }))
+    .unwrap_or(false)
 }
 
 /// `--smoke-test --share-check`: the real Share Check in the smoke test's isolation (its own folder, no account, a

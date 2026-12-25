@@ -40,6 +40,7 @@ pub mod net;
 pub mod notifications;
 pub mod overlay;
 pub mod owner;
+pub mod panics;
 pub mod pending;
 pub mod playback_cache;
 pub mod permissions;
@@ -706,6 +707,10 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before every other hook. A debug build goes on after a panic, so that it can be looked at.
+    if !cfg!(debug_assertions) {
+        panics::end_the_app();
+    }
     // Explicit crypto provider before any TLS use (reqwest/websocket would otherwise disagree).
     let _ = rustls::crypto::ring::default_provider().install_default();
 
