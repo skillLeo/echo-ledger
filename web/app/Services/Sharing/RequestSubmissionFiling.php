@@ -21,6 +21,7 @@ use App\Services\RecordingIngestor;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\CurrentWorkspace;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -36,18 +37,24 @@ final class RequestSubmissionFiling
 {
     public function __construct(private readonly RequestLinks $links, private readonly RecordingFiles $files) {}
 
-    /** Files what is left of [$submission]; [$only]: that part alone (an upload's id, or `message`). */
-    public function file(RequestSubmission $submission, ?string $only = null): void
+    /**
+     * Files what is left of [$submission]; [$only]: that part alone (an upload's id, or `message`); [$into]: into that
+     * project, not where the submission is (a part move; else each part goes where the submission is as it is filed).
+     * [$since]: a run again (the queue's retry) leaves alone what changed after its job was queued, so a part its
+     * maker moved back to the submission stays there, and the message while the submission changed.
+     */
+    public function file(RequestSubmission $submission, ?string $only = null, ?Client $into = null, ?CarbonInterface $since = null): void
     {
         $link = $submission->link;
-        CurrentWorkspace::runAs($link->workspace_id, function () use ($submission, $link, $only): void {
-            $project = $this->projectOf($submission);
+        CurrentWorkspace::runAs($link->workspace_id, function () use ($submission, $link, $only, $into, $since): void {
+            // Where the submission is as the run starts: each part reads it again as it is filed (a move meanwhile).
+            $project = $into ?? $this->projectOf($submission);
             $failure = null;
             $voice = 0;
             foreach ($submission->uploads()->orderBy('created_at')->orderBy('id')->get() as $upload) {
                 $voice += $upload->part === 'voice_note' ? 1 : 0;
                 if (($only !== null && $upload->id !== $only) || $upload->path === null || $upload->removed_at !== null
-                    || ($upload->kind !== 'recording' && $project === null)) {
+                    || ($upload->kind !== 'recording' && $project === null) || ($since !== null && $upload->updated_at?->gt($since))) {
                     continue;
                 }
                 // Deleted meanwhile: what is left is its delete's to erase.
@@ -55,7 +62,7 @@ final class RequestSubmissionFiling
                     return;
                 }
                 try {
-                    $upload->kind === 'recording' ? $this->record($submission, $link, $project, $upload, $voice) : $this->store($submission, $project, $upload);
+                    $upload->kind === 'recording' ? $this->record($submission, $link, $into, $upload, $voice) : $this->store($submission, $into, $upload);
                 } catch (ApiError) {
                     // The maker's storage cannot hold it now: it stays with the submission.
                 } catch (Throwable $e) {
@@ -64,8 +71,8 @@ final class RequestSubmissionFiling
             }
             // Once only: a message whose file its maker deleted (message_removed_at) is not filed again.
             if (($only === null || $only === RequestSubmissionView::MESSAGE_PART) && $project !== null && $submission->message_text !== null
-                && $submission->message_file_id === null && $submission->message_removed_at === null) {
-                $this->storeMessage($submission, $project);
+                && $submission->message_file_id === null && $submission->message_removed_at === null && ($since === null || ! $submission->updated_at?->gt($since))) {
+                $this->storeMessage($submission, $into);
             }
             app(StorageMeter::class)->refresh($link->user_id);
             // The others are filed; the job runs again for this one.
@@ -75,16 +82,19 @@ final class RequestSubmissionFiling
         });
     }
 
-    private function record(RequestSubmission $submission, RequestLink $link, ?Client $project, RequestUpload $upload, int $voice): void
+    private function record(RequestSubmission $submission, RequestLink $link, ?Client $into, RequestUpload $upload, int $voice): void
     {
         $held = (string) $upload->path;
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile($held, $plain, $upload->id);
-            $session = DB::transaction(function () use ($submission, $link, $project, $upload, $voice, $plain, $held): ?CaptureSession {
-                if (! self::waiting($submission, $upload, $held)) {
+            $session = DB::transaction(function () use ($submission, $link, $into, $upload, $voice, $plain, $held): ?CaptureSession {
+                $now = self::waiting($submission, $upload, $held);
+                if ($now === null) {
                     return null;
                 }
+                // Where the submission is now (none: the Inbox), unless a part move named the project.
+                $project = $into ?? $this->projectOf($now);
                 $session = CaptureSession::acrossPeople()->create([
                     'workspace_id' => $link->workspace_id,
                     'user_id' => $link->user_id,
@@ -117,14 +127,17 @@ final class RequestSubmissionFiling
         app(FinalTranscriptCoordinator::class)->maybeStart($session);
     }
 
-    private function store(RequestSubmission $submission, Client $project, RequestUpload $upload): void
+    private function store(RequestSubmission $submission, ?Client $into, RequestUpload $upload): void
     {
         $held = (string) $upload->path;
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile($held, $plain, $upload->id);
-            $filed = DB::transaction(function () use ($submission, $project, $upload, $plain, $held): bool {
-                if (! self::waiting($submission, $upload, $held)) {
+            $filed = DB::transaction(function () use ($submission, $into, $upload, $plain, $held): bool {
+                $now = self::waiting($submission, $upload, $held);
+                // Moved to no project meanwhile: it stays with the submission.
+                $project = $now === null ? null : $into ?? $this->projectOf($now);
+                if ($project === null) {
                     return false;
                 }
                 // Its bytes are counted already, held with the submission (StorageMeter): moving them adds nothing.
@@ -143,16 +156,17 @@ final class RequestSubmissionFiling
     }
 
     /** The message as a text file named from the sender, holding its plain-text copy. */
-    private function storeMessage(RequestSubmission $submission, Client $project): void
+    private function storeMessage(RequestSubmission $submission, ?Client $into): void
     {
         $plain = RecordingFiles::tempPath('request');
         try {
             file_put_contents($plain, (string) $submission->message_text);
             // The file and its mark together, so a run again never makes a second one.
-            DB::transaction(function () use ($submission, $project, $plain): void {
-                // Read again under the lock: taken out or filed a moment ago, it is not filed (again).
+            DB::transaction(function () use ($submission, $into, $plain): void {
+                // Read again under the lock: taken out, filed or moved to no project a moment ago, it is not filed (again).
                 $now = self::held($submission);
-                if ($now === null || $now->message_file_id !== null || $now->message_removed_at !== null) {
+                $project = $now === null ? null : $into ?? $this->projectOf($now);
+                if ($now === null || $project === null || $now->message_file_id !== null || $now->message_removed_at !== null) {
                     return;
                 }
                 $file = app(ClientWorkspace::class)->storeFile($project, $plain, self::messageName($submission->sender_name), 'text/plain', (int) filesize($plain), $submission->user_id);
@@ -189,15 +203,19 @@ final class RequestSubmissionFiling
         return RequestSubmission::acrossPeople()->whereKey($submission->id)->lockForUpdate()->first();
     }
 
-    /** Whether [$upload] still waits, under its submission's lock, at [$held]: not filed, taken out or deleted meanwhile. */
-    private static function waiting(RequestSubmission $submission, RequestUpload $upload, string $held): bool
+    /**
+     * [$submission] under its lock while [$upload] still waits at [$held] (not filed, taken out or deleted meanwhile),
+     * else null.
+     */
+    private static function waiting(RequestSubmission $submission, RequestUpload $upload, string $held): ?RequestSubmission
     {
-        if (self::held($submission) === null) {
-            return false;
+        $now = self::held($submission);
+        if ($now === null) {
+            return null;
         }
-        $now = RequestUpload::query()->whereKey($upload->id)->lockForUpdate()->first();
+        $part = RequestUpload::query()->whereKey($upload->id)->lockForUpdate()->first();
 
-        return $now instanceof RequestUpload && $now->path === $held && $now->removed_at === null;
+        return $part instanceof RequestUpload && $part->path === $held && $part->removed_at === null ? $now : null;
     }
 
     /** A safe file name from a stranger's words: no slashes, control or direction characters, at most 100 characters. */
