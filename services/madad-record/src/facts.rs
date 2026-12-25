@@ -108,15 +108,13 @@ pub fn swapped(translation: &str, at: Place, old: &Fact, new: &Fact, lang: &str)
 
 /// Whether the first answer of a model is sure to be right, so that no second engine has to be asked.
 pub fn certain(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
-    let _ = (line, live, answer, from, to, names);
-    true
+    madad_translate::certain(line, live, answer, from, to, names)
 }
 
 /// Whether a model's translation can be true: it neither adds nor drops a word for yes, agreed or cancelled, and it says
 /// about the same as `live`, ear 1's own translation.
 pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> bool {
-    let _ = (line, live, answer, from, to, names);
-    true
+    madad_translate::believable(line, live, answer, from, to, names)
 }
 
 /// Which of the readings of an open question the line says: the only one that is in it, otherwise none.

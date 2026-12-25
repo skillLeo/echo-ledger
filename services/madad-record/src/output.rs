@@ -101,6 +101,10 @@ pub struct Translate {
     pub to: String,
     /// The second and last try: the words that the first translation left out or changed.
     pub keep: Vec<String>,
+    /// This is that second try: another engine is worth more than the same one. `keep` can be empty then, when the first
+    /// translation says every fact and still does not look right. It is only written when it is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub again: bool,
 }
 
 #[cfg(test)]
