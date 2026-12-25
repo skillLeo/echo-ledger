@@ -51,14 +51,24 @@ final class Orders
         return isset(self::among($near)[$line->ref]);
     }
 
-    /** Whatever language the line was taken for: one Urdu letter in an Arabic line is no way round it. */
+    /**
+     * Whatever language the line was taken for: one Urdu letter in an Arabic line is no way round it. Nor is a sign that nobody
+     * sees, inside a word or in place of the space between two.
+     */
     public static function isOne(Line $line): bool
     {
-        if (Words::hasInAnyReading('orders', $line->text)) {
+        $isPlain = preg_match('/\p{Cf}/u', $line->text) !== 1;
+
+        return $isPlain ? self::isSaid($line->text) : self::isSaid((string) preg_replace('/\p{Cf}+/u', '', $line->text)) || self::isSaid((string) preg_replace('/\p{Cf}+/u', ' ', $line->text));
+    }
+
+    private static function isSaid(string $text): bool
+    {
+        if (Words::hasInAnyReading('orders', $text)) {
             return true;
         }
 
-        return (Words::hasInAnyReading('machine', $line->text) || Words::hasInAnyReading('summary', $line->text)) && self::isToWrite($line->text);
+        return (Words::hasInAnyReading('machine', $text) || Words::hasInAnyReading('summary', $text)) && self::isToWrite($text);
     }
 
     /**
