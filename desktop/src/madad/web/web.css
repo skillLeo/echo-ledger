@@ -1,5 +1,6 @@
 /* What the web page has beside the call window's own parts. Every colour and size is a token's. */
 .mdww-follows { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-desktop-control-height); padding-inline: var(--el-space-12); border-radius: var(--el-radius-lg); background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); font-weight: 500; white-space: nowrap; }
+.mdww-follows:last-child { margin-inline-end: var(--el-space-8); }
 .mdww-follows .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 /* No room for its words beside the others: the picture stays, and a screen reader still says them. */
 .mdf:is([data-stacked], [data-side], [data-panel="over"]) .mdww-follows > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
@@ -10,7 +11,9 @@
 .mdww-quiet { margin: auto; max-inline-size: 60%; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-page-title-size); line-height: 1.6; text-align: center; text-wrap: balance; }
 
 .mdww-level { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); white-space: nowrap; }
-.mdww-card { flex: 1; min-inline-size: 0; container: mdc-place / inline-size; }
+/* Both cards are as high as the higher one. */
+.mdww-card { display: flex; flex: 1; min-inline-size: 0; container: mdc-place / inline-size; }
+.mdww-card > .mdc { flex: 1; block-size: auto; }
 .mdww-card--check { flex: 1.32; }
 .mdf[data-strip="stack"] .mdww-card { flex: none; inline-size: 100%; }
 
