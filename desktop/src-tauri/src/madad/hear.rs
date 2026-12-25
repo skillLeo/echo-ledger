@@ -437,9 +437,15 @@ static FETCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// The record of a call opens under this name, for the recording that runs now. A record that begins again after a fault
 /// has a new name and the same recording.
 pub fn named(app: &AppHandle, call: &str) {
+    // The recorder first: nobody holds this list while he asks it.
+    let runs = recorded_now(app);
+    lock(&NEWEST).is(call, runs);
+}
+
+/// The call this computer records now, by its recording. Who only wants to know it asks here, and never holds the recorder.
+pub fn recorded_now(app: &AppHandle) -> Option<String> {
     let runs = app.state::<AppState>().capture.info();
-    let call_runs = runs.filter(|info| info.mode == RecordingMode::Call);
-    lock(&NEWEST).is(call, call_runs.map(|info| info.client_ref));
+    runs.filter(|info| info.mode == RecordingMode::Call).map(|info| info.client_ref)
 }
 
 /// The recording of the newest call, by the name its record gave it. None: another call, or it had no recording.

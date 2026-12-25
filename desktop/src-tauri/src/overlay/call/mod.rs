@@ -118,7 +118,7 @@ fn closed_stays() -> bool {
     #[cfg(windows)]
     {
         use crate::privacy::win::{Affinity, EXCLUDE_BUILD, System};
-        return System.build().is_some_and(|build| build >= EXCLUDE_BUILD);
+        System.build().is_some_and(|build| build >= EXCLUDE_BUILD)
     }
     #[cfg(not(windows))]
     true
@@ -787,8 +787,7 @@ fn goal_of(window: &WebviewWindow, call: Option<&str>) -> crate::error::AppResul
     if window.label() != CALL {
         return Err(crate::error::AppError::msg("Only the call window can do that."));
     }
-    let info = window.state::<crate::AppState>().capture.info();
-    let runs = info.filter(|info| info.mode == crate::audio::RecordingMode::Call).map(|info| info.client_ref);
+    let runs = crate::madad::hear::recorded_now(window.app_handle());
     let of = call.map(|call| crate::madad::hear::recording_of(call).ok_or_else(|| crate::error::AppError::msg("This call is over.")));
     Ok((of.transpose()?, runs))
 }
@@ -826,7 +825,7 @@ fn is_on_top<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     {
         use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TOPMOST};
         // SAFETY: it takes any handle and only reads.
-        return window.hwnd().is_ok_and(|own| unsafe { GetWindowLongPtrW(own, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize != 0);
+        window.hwnd().is_ok_and(|own| unsafe { GetWindowLongPtrW(own, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize != 0)
     }
     #[cfg(target_os = "macos")]
     return mac::is_on_top(window);

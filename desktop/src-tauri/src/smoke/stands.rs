@@ -135,10 +135,12 @@ fn page_says(app: &tauri::AppHandle) -> Value {
     told.recv_timeout(ANSWERS_WITHIN).map_or(Value::Null, |answer| page_of(&answer))
 }
 
-/// The made-up call begins: from here on its record can be there.
+/// The made-up call begins: from here on its record is there, whatever the switch says ([`made_up_call_runs`]). It is asked
+/// for at once, because a call that is five seconds old when it is first heard of is left alone.
 pub fn begin_made_up_call(app: &tauri::AppHandle) {
+    use tauri::Manager;
     SINCE.get_or_init(Instant::now);
-    crate::madad::follow_flag(app, true);
+    crate::madad::follow_flag(app, crate::ui_flags::cached(&app.state::<crate::AppState>()).is_on(crate::madad::FLAG));
 }
 
 /// Runs the made-up call for `stands` and says every second how the window stands, one line of JSON behind "stands ".
