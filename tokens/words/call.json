@@ -1866,6 +1866,18 @@
       "ar": "تحقّق مرة أخرى: {words}",
       "ur": "دوبارہ جانچیں: {words}",
       "note": "New text. The button's name for people who listen to the screen, with the words of the line"
+    },
+    "line.corrected": {
+      "en": "Correction:",
+      "ar": "تصحيح:",
+      "ur": "تصحیح:",
+      "note": "New text, not in the design: only for people who listen to the screen. After it the whole sentence is read again with the right words"
+    },
+    "line.correctedOf": {
+      "en": "Correction, {name}:",
+      "ar": "تصحيح، {name}:",
+      "ur": "تصحیح، {name}:",
+      "note": "The same for a sentence of the other side: {name} said it"
     }
   }
 }

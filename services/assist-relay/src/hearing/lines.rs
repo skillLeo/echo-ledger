@@ -1,0 +1,1024 @@
+//! The lines of one call as the recording app sends them, its jobs, and the results that go back to it.
+//!
+//! The messages are those of docs/MADAD_CONTRACT.md. The recording app alone gives the numbers (`seq`, `at_ms`, `rev`),
+//! holds the whole line, and says with a job what is to be done for it. What the relay sends is a result: the call, the
+//! line, and the exact text it was made from.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use madad_sound::Side;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use serde_json::value::RawValue;
+use tokio::time::Instant;
+
+/// A line is of no use here once its sound is gone.
+const KEPT_FOR: Duration = Duration::from_secs(90);
+/// What is kept of the lines of one call at most: nobody speaks 100 lines in 90 seconds, and their words with the results
+/// made from them are a few thousand bytes.
+const MAX_LINES: usize = 100;
+pub(crate) const MAX_LINES_BYTES: usize = 64 * 1024;
+/// The longest text of a line: the contract's 2,000 UTF-16 units, at most 3 bytes each.
+const MAX_LINE_BYTES: usize = 6_000;
+/// The longest job, and the most words and facts in one. A line of 18 s with all of them is about 6,000 bytes, 70 words and
+/// a few facts. A job waits in memory, and is counted there by its length: so its parts must not weigh much more.
+const MAX_JOB: usize = 16 * 1024;
+const MAX_WORDS: usize = 200;
+const MAX_FACTS: usize = 32;
+/// A recording's own name: this, and at most so many letters, digits, `-` and `_`.
+const NAME: &str = "c_";
+const MAX_NAME: usize = 64;
+/// The longest id that is given back in an answer.
+const MAX_ID_BYTES: usize = 40;
+
+/// One message of the recording app.
+pub(super) struct Sent {
+    /// The record it belongs to. The app names each one itself, and takes a new name when a record has to begin again. The
+    /// `sid` of the ticket is another thing: nobody compares the two. The name never goes into a log.
+    pub record: String,
+    /// Where the recording is.
+    pub at_ms: u64,
+    pub heard: Heard,
+}
+
+/// What a message says, as far as this relay uses it.
+pub(super) enum Heard {
+    State(State),
+    /// The whole line, as it is now.
+    Line(Line),
+    /// The line is taken back.
+    Gone(String),
+    /// Hear this line again.
+    SecondEar(SecondEar),
+    /// A job for a part this relay does not have yet.
+    NotHere(NotHere),
+    /// A newer ticket for this call.
+    Ticket(String),
+    /// For another part, or of a type this relay does not know.
+    Other,
+}
+
+/// What kind of message it is. Never what is in it: a line, or a ticket.
+impl std::fmt::Debug for Heard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Heard::State(_) => "State",
+            Heard::Line(_) => "Line",
+            Heard::Gone(_) => "Gone",
+            Heard::SecondEar(_) => "SecondEar",
+            Heard::NotHere(_) => "NotHere",
+            Heard::Ticket(_) => "Ticket",
+            Heard::Other => "Other",
+        })
+    }
+}
+
+/// Why a message was not taken. The answer to the app is a fixed sentence: a parser's own words can quote the message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unread {
+    /// Not a message of the contract.
+    Broken,
+    /// A job that is too long, or has too many words or facts.
+    BadJob,
+}
+
+/// What the app says about the recording and the checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct State {
+    pub recording: Recording,
+    pub checks: Checks,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Recording {
+    /// It runs, or is about to.
+    On,
+    /// Paused, or over with its last results still to come, or a state this relay does not know: no sound is taken.
+    Still,
+    /// The last message of the call.
+    Ended,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Checks {
+    On,
+    /// Paused, or a word this relay does not know.
+    Paused,
+    Off,
+}
+
+/// A finished line of one side.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Line {
+    pub id: String,
+    pub side: Side,
+    /// The app's count of its changes. A job does not carry it.
+    pub rev: u64,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub lang: Option<String>,
+    /// The words as the live engine finished them. They never change.
+    pub heard: String,
+}
+
+/// A line's id and places. Never its words.
+impl std::fmt::Debug for Line {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Line")
+            .field("id", &self.id)
+            .field("rev", &self.rev)
+            .field("start_ms", &self.start_ms)
+            .field("end_ms", &self.end_ms)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One word of the live engine, with its place in the recording and how sure that engine was.
+#[derive(Clone, PartialEq, Deserialize)]
+pub struct Word {
+    pub text: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub conf: Option<f64>,
+}
+
+/// Its place. Never the word.
+impl std::fmt::Debug for Word {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Word")
+            .field("start_ms", &self.start_ms)
+            .field("end_ms", &self.end_ms)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The job to hear a line again.
+pub(super) struct SecondEar {
+    pub line: Line,
+    /// The engine that wrote the words live.
+    pub ear1: Option<String>,
+    pub words: Vec<Word>,
+    /// The facts of the line with their ids, each as the app wrote it.
+    pub facts: Vec<Box<RawValue>>,
+}
+
+impl std::fmt::Debug for SecondEar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.line.fmt(f)
+    }
+}
+
+/// A job that is done here later: what it asked for, and for what.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct NotHere {
+    #[serde(skip)]
+    pub job: &'static str,
+    pub line_id: String,
+    pub fact_id: Option<String>,
+    pub round: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct Envelope<'m> {
+    #[serde(rename = "type")]
+    kind: String,
+    call: String,
+    at_ms: u64,
+    /// Of a job. It may be anything.
+    #[serde(rename = "do", borrow)]
+    job: Option<&'m RawValue>,
+}
+
+#[derive(Deserialize)]
+struct With<T> {
+    data: T,
+}
+
+#[derive(Deserialize)]
+struct StateData {
+    state: String,
+    checks: String,
+}
+
+#[derive(Deserialize)]
+struct LineData {
+    line: SentLine,
+}
+
+#[derive(Deserialize)]
+struct SentLine {
+    id: String,
+    side: String,
+    #[serde(default)]
+    rev: u64,
+    start_ms: u64,
+    end_ms: Option<u64>,
+    lang: Option<String>,
+    heard: Option<SentText>,
+}
+
+#[derive(Deserialize)]
+struct SentText {
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct GoneData {
+    line_id: String,
+}
+
+#[derive(Deserialize)]
+struct SecondEarData {
+    line_id: String,
+    side: String,
+    start_ms: u64,
+    end_ms: u64,
+    lang: Option<String>,
+    ear1: Option<String>,
+    heard: String,
+    #[serde(default)]
+    words: Vec<Word>,
+    #[serde(default)]
+    facts: Vec<Box<RawValue>>,
+}
+
+#[derive(Deserialize)]
+struct TicketData {
+    token: String,
+}
+
+/// Reads one message.
+pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
+    let envelope: Envelope = parse(message)?;
+    if !is_record(&envelope.call) {
+        return Err(Unread::Broken);
+    }
+    let heard = match envelope.kind.as_str() {
+        "call.state" => Heard::State(parse::<With<StateData>>(message)?.data.into()),
+        "line.final" | "line.settled" | "line.translation" => sent_line(message)?,
+        kind if kind.starts_with("fact.") => sent_line(message)?,
+        "line.gone" => Heard::Gone(parse::<With<GoneData>>(message)?.data.line_id),
+        "job" => job(message, envelope.job.map_or("", RawValue::get))?,
+        "ticket" => Heard::Ticket(parse::<With<TicketData>>(message)?.data.token),
+        _ => Heard::Other,
+    };
+    Ok(Sent {
+        record: envelope.call,
+        at_ms: envelope.at_ms,
+        heard,
+    })
+}
+
+fn parse<'m, T: Deserialize<'m>>(message: &'m [u8]) -> Result<T, Unread> {
+    serde_json::from_slice(message).map_err(|_| Unread::Broken)
+}
+
+fn sent_line(message: &[u8]) -> Result<Heard, Unread> {
+    let sent = parse::<With<LineData>>(message)?.data.line;
+    let (Some(end_ms), Some(SentText { text: heard })) = (sent.end_ms, sent.heard) else {
+        return Err(Unread::Broken);
+    };
+    let line = line(
+        sent.id,
+        &sent.side,
+        (sent.start_ms, end_ms),
+        sent.lang,
+        heard,
+    )?;
+    Ok(line.map_or(Heard::Other, |line| {
+        Heard::Line(Line {
+            rev: sent.rev,
+            ..line
+        })
+    }))
+}
+
+/// A job without a known `do` is for another relay, a later one perhaps, and no mistake.
+fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
+    let job = match job.trim_matches('"') {
+        "second_ear" => {
+            if message.len() > MAX_JOB {
+                return Err(Unread::BadJob);
+            }
+            let sent = parse::<With<SecondEarData>>(message)?.data;
+            if sent.words.len() > MAX_WORDS || sent.facts.len() > MAX_FACTS {
+                return Err(Unread::BadJob);
+            }
+            let place = (sent.start_ms, sent.end_ms);
+            let line = line(sent.line_id, &sent.side, place, sent.lang, sent.heard)?;
+            return Ok(line.map_or(Heard::Other, |line| {
+                Heard::SecondEar(SecondEar {
+                    line,
+                    ear1: sent.ear1.filter(|name| is_name(name)),
+                    words: sent.words,
+                    facts: sent.facts,
+                })
+            }));
+        }
+        "listen_again" => "listen_again",
+        "stop_listening" => "stop_listening",
+        "translate" => "translate",
+        _ => return Ok(Heard::Other),
+    };
+    let asked = parse::<With<NotHere>>(message)?.data;
+    let ids = [Some(&asked.line_id), asked.fact_id.as_ref()];
+    if ids.into_iter().flatten().any(|id| id.len() > MAX_ID_BYTES) {
+        return Err(Unread::Broken);
+    }
+    Ok(Heard::NotHere(NotHere { job, ..asked }))
+}
+
+/// `None`: one microphone that hears everybody, captions only.
+fn line(
+    id: String,
+    side_name: &str,
+    (start_ms, end_ms): (u64, u64),
+    lang: Option<String>,
+    heard: String,
+) -> Result<Option<Line>, Unread> {
+    let side = match side_name {
+        "me" => Side::Me,
+        "them" => Side::Them,
+        _ => return Ok(None),
+    };
+    if !is_line_id(&id, side_name) || heard.len() > MAX_LINE_BYTES {
+        return Err(Unread::Broken);
+    }
+    let lang = lang.filter(|tag| is_name(tag));
+    Ok(Some(Line {
+        id,
+        side,
+        rev: 0,
+        start_ms,
+        end_ms,
+        lang,
+        heard,
+    }))
+}
+
+/// A language tag, or the name of an engine.
+fn is_name(name: &str) -> bool {
+    name.len() <= 35
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
+}
+
+fn is_record(name: &str) -> bool {
+    name.strip_prefix(NAME).is_some_and(|rest| {
+        (1..=MAX_NAME).contains(&rest.len())
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    })
+}
+
+/// `<side>-<n>`, so that an id can stand in a log.
+fn is_line_id(id: &str, side: &str) -> bool {
+    id.strip_prefix(side)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|n| (1..=10).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+impl From<StateData> for State {
+    fn from(sent: StateData) -> Self {
+        State {
+            recording: match sent.state.as_str() {
+                "before" | "live" => Recording::On,
+                "ended" => Recording::Ended,
+                _ => Recording::Still,
+            },
+            checks: match sent.checks.as_str() {
+                "on" => Checks::On,
+                "off" => Checks::Off,
+                _ => Checks::Paused,
+            },
+        }
+    }
+}
+
+/// The result of one part for one line.
+#[derive(Clone, PartialEq)]
+pub struct Answer {
+    /// Which part it comes from: `ear2`.
+    pub of: &'static str,
+    /// What it found, in that part's own shape.
+    pub data: Value,
+}
+
+/// Which part it comes from. Never what was heard.
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Answer")
+            .field("of", &self.of)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How far the relay is with a line. It cannot be printed, and nor can what has it: the results are words of the call.
+#[derive(Clone, PartialEq, Eq)]
+enum Work {
+    /// No job came for it, or its work was stopped.
+    Idle,
+    Running,
+    /// It was heard.
+    Done {
+        /// The whole messages with the results. None: no engine had an answer.
+        results: Vec<String>,
+        /// How many of them the app that is connected now has had.
+        told: usize,
+    },
+    /// The app took the line back.
+    Gone,
+}
+
+struct Kept {
+    line: Line,
+    work: Work,
+    /// When it came.
+    since: Instant,
+}
+
+impl Kept {
+    fn bytes(&self) -> usize {
+        let results = match &self.work {
+            Work::Done { results, .. } => results.iter().map(String::len).sum(),
+            _ => 0,
+        };
+        self.line.heard.len() + results
+    }
+}
+
+/// What a job for a line comes to.
+#[derive(PartialEq, Eq)]
+pub(super) enum Start {
+    /// It is heard now.
+    Now,
+    /// It was heard, and the app that is connected now does not know these results.
+    Again(Vec<String>),
+    /// The line is gone, it is being heard, or the app has its results.
+    No,
+}
+
+/// How many results there are. Never what was heard.
+impl std::fmt::Debug for Start {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Start::Now => f.write_str("Now"),
+            Start::Again(results) => write!(f, "Again({})", results.len()),
+            Start::No => f.write_str("No"),
+        }
+    }
+}
+
+/// The lines of the last 90 seconds of one call, the oldest first.
+#[derive(Default)]
+pub(super) struct Lines(VecDeque<Kept>);
+
+impl Lines {
+    /// Keeps the newest state of a line. Its words stay those it ended with: a result is made from them.
+    pub(super) fn keep(&mut self, line: Line, now: Instant) {
+        match self.find(&line.id) {
+            Some(kept) if kept.line.rev < line.rev && kept.work != Work::Gone => {
+                let heard = std::mem::take(&mut kept.line.heard);
+                kept.line = Line { heard, ..line };
+            }
+            Some(_) => {}
+            None => self.add(line, Work::Idle, now),
+        }
+    }
+
+    /// A job came for this line. It is heard once, however often the app asks: after a break it asks again for every line
+    /// that is still open.
+    pub(super) fn start(&mut self, line: &Line, now: Instant) -> Start {
+        let Some(kept) = self.find(&line.id) else {
+            self.add(line.clone(), Work::Running, now);
+            return Start::Now;
+        };
+        match &mut kept.work {
+            Work::Idle => {
+                let rev = kept.line.rev;
+                (kept.line, kept.work) = (
+                    Line {
+                        rev,
+                        ..line.clone()
+                    },
+                    Work::Running,
+                );
+                Start::Now
+            }
+            Work::Done { results, told } if *told < results.len() => {
+                let missed = results.split_off(*told);
+                results.extend_from_slice(&missed);
+                *told = results.len();
+                Start::Again(missed)
+            }
+            Work::Running | Work::Done { .. } | Work::Gone => Start::No,
+        }
+    }
+
+    /// The line, when a result for it still counts: it is being heard, or has a result already and gets one more.
+    pub(super) fn heard(&mut self, id: &str) -> Option<&Line> {
+        self.find(id)
+            .filter(|kept| matches!(kept.work, Work::Running | Work::Done { .. }))
+            .map(|kept| &kept.line)
+    }
+
+    /// It was heard, with one more result or with none. `told`: an app is there to take it.
+    pub(super) fn done(&mut self, id: &str, result: Option<String>, told: bool) {
+        let Some(kept) = self.find(id) else { return };
+        if kept.work == Work::Running {
+            kept.work = Work::Done {
+                results: Vec::new(),
+                told: 0,
+            };
+        }
+        if let Work::Done {
+            results, told: had, ..
+        } = &mut kept.work
+        {
+            results.extend(result);
+            if told {
+                *had = results.len();
+            }
+        }
+        self.fit();
+    }
+
+    /// Another app is connected: it has none of the results yet.
+    pub(super) fn untold(&mut self) {
+        for kept in &mut self.0 {
+            if let Work::Done { told, .. } = &mut kept.work {
+                *told = 0;
+            }
+        }
+    }
+
+    /// No result that is there already is given again.
+    pub(super) fn forget_results(&mut self) {
+        for kept in &mut self.0 {
+            if let Work::Done { results, told } = &mut kept.work {
+                (*results, *told) = (Vec::new(), 0);
+            }
+        }
+    }
+
+    /// The app took the line back. Its id is kept, so that a job that was on its way is not done.
+    pub(super) fn remove(&mut self, id: &str) {
+        if let Some(kept) = self.find(id) {
+            (kept.work, kept.line.heard) = (Work::Gone, String::new());
+        }
+    }
+
+    /// What was running does not run any more.
+    pub(super) fn stop(&mut self) {
+        for kept in &mut self.0 {
+            if kept.work == Work::Running {
+                kept.work = Work::Idle;
+            }
+        }
+    }
+
+    /// Forgets the lines whose sound is gone.
+    pub(super) fn age(&mut self, now: Instant) {
+        self.0
+            .retain(|kept| now.saturating_duration_since(kept.since) < KEPT_FOR);
+    }
+
+    fn find(&mut self, id: &str) -> Option<&mut Kept> {
+        self.0.iter_mut().find(|kept| kept.line.id == id)
+    }
+
+    fn add(&mut self, line: Line, work: Work, since: Instant) {
+        self.0.push_back(Kept { line, work, since });
+        self.fit();
+    }
+
+    fn fit(&mut self) {
+        while self.0.len() > MAX_LINES
+            || self.0.iter().map(Kept::bytes).sum::<usize>() > MAX_LINES_BYTES
+        {
+            self.0.pop_front();
+        }
+    }
+}
+
+/// A message of the relay to the recording app. It has no `seq`, no `at_ms` and no `rev`: those are the app's. `call` is the
+/// name of the record it belongs to, once the app has named one.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum Reply<'a> {
+    /// The first message: whether the relay still knows this call, and what this ticket allows.
+    Ready {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        resumed: bool,
+        rights: Vec<&'static str>,
+        sound: bool,
+    },
+    /// What one part found for one line. `text` is what it was made from: a result for other words is dropped.
+    Result {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        line_id: &'a str,
+        text: &'a str,
+        of: &'static str,
+        data: &'a Value,
+    },
+    /// The newer ticket is taken: what it allows.
+    Ticket {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        rights: Vec<&'static str>,
+        sound: bool,
+    },
+    /// The checks of this call pause or go on.
+    Checks {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        state: &'static str,
+        code: &'static str,
+        message: &'static str,
+    },
+    /// This relay does not do this job yet: the app ends it itself.
+    NotHere {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        #[serde(rename = "do")]
+        job: &'static str,
+        line_id: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fact_id: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        round: Option<u32>,
+    },
+    Error {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        code: &'static str,
+        message: &'static str,
+    },
+}
+
+impl Reply<'_> {
+    pub(super) fn text(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn read_one(message: &Value) -> Result<Heard, Unread> {
+        read(message.to_string().as_bytes()).map(|sent| {
+            assert_eq!((sent.record.as_str(), sent.at_ms), ("c_1", 5));
+            sent.heard
+        })
+    }
+
+    fn sent(kind: &str, line: Value) -> Value {
+        json!({"v": 1, "seq": 9, "type": kind, "call": "c_1", "at_ms": 5, "data": {"line": line}})
+    }
+
+    fn finished() -> Value {
+        json!({"id": "them-4", "side": "them", "n": 4, "rev": 7, "state": "held", "start_ms": 1000, "end_ms": 2500, "lang": "ar",
+               "ears": 1, "heard": {"text": "سبعة آلاف"}, "shown": {"text": "سبعة آلاف", "from": "ear1"}, "facts": []})
+    }
+
+    #[test]
+    fn a_finished_line_is_read_with_the_exact_words_it_ended_with() {
+        let Ok(Heard::Line(line)) = read_one(&sent("line.final", finished())) else {
+            panic!("a line")
+        };
+        assert_eq!(
+            (line.id.as_str(), line.side, line.rev),
+            ("them-4", Side::Them, 7)
+        );
+        assert_eq!(
+            (line.start_ms, line.end_ms, line.lang.as_deref()),
+            (1000, 2500, Some("ar"))
+        );
+        assert_eq!(line.heard, "سبعة آلاف");
+        assert!(
+            !format!("{line:?}").contains("سبعة"),
+            "its words are not printed"
+        );
+        assert!(matches!(
+            read_one(&sent("fact.clear", finished())),
+            Ok(Heard::Line(_))
+        ));
+    }
+
+    fn job(job: Value, data: Value) -> Result<Heard, Unread> {
+        read_one(&json!({"type": "job", "call": "c_1", "at_ms": 5, "do": job, "data": data}))
+    }
+
+    /// As the app's keeper writes it (services/madad-record/README.md).
+    fn second_ear() -> Value {
+        json!({"line_id": "them-2", "side": "them", "start_ms": 20400, "end_ms": 23800, "lang": "en",
+               "heard": "I can pay fifteen percent first.",
+               "words": [{"text": "I", "start_ms": 20400, "end_ms": 20520, "conf": 0.99}, {"text": "fifteen", "start_ms": 21300, "end_ms": 21700, "conf": 0.71}],
+               "facts": [{"id": "them-2/f1", "kind": "percent", "value": 15, "state": "held", "ears": 1, "tries": 0, "in_heard": [10, 25], "in_shown": [10, 25], "sound": [21300, 22100]}]})
+    }
+
+    #[test]
+    fn a_job_for_a_second_ear_brings_the_line_with_its_words_and_facts() {
+        let Ok(Heard::SecondEar(asked)) = job(json!("second_ear"), second_ear()) else {
+            panic!("a job")
+        };
+        assert_eq!(
+            (
+                asked.line.id.as_str(),
+                asked.line.start_ms,
+                asked.line.end_ms
+            ),
+            ("them-2", 20_400, 23_800)
+        );
+        assert_eq!(asked.line.heard, "I can pay fifteen percent first.");
+        assert_eq!(
+            (asked.words[1].text.as_str(), asked.words[1].conf),
+            ("fifteen", Some(0.71))
+        );
+        let fact: Value = serde_json::from_str(asked.facts[0].get()).unwrap();
+        assert_eq!(fact, second_ear()["facts"][0], "as it was sent");
+        assert_eq!(asked.ear1, None, "today's app does not say it");
+        let printed = format!(
+            "{asked:?} {:?} {:?}",
+            asked.words,
+            job(json!("second_ear"), second_ear())
+        );
+        assert!(!printed.contains("fifteen") && !printed.contains("pay"));
+
+        let with = |field: &str, value: Value| {
+            let mut data = second_ear();
+            data[field] = value;
+            job(json!("second_ear"), data)
+        };
+        assert!(matches!(with("side", json!("both")), Ok(Heard::Other)));
+        for (name, ear1) in [("soniox", Some("soniox")), ("seven thousand", None)] {
+            let Ok(Heard::SecondEar(asked)) = with("ear1", json!(name)) else {
+                panic!("a job")
+            };
+            assert_eq!(asked.ear1.as_deref(), ear1);
+        }
+        for (field, value) in [
+            ("line_id", json!("me-2")),
+            ("heard", json!("x".repeat(6_001))),
+            ("end_ms", Value::Null),
+            ("words", json!(["fifteen"])),
+        ] {
+            assert!(matches!(with(field, value), Err(Unread::Broken)), "{field}");
+        }
+    }
+
+    /// What waits in memory is counted by the length of the job: nothing in it may weigh many times more than that.
+    #[test]
+    fn a_job_with_more_than_a_line_can_have_is_refused() {
+        let with = |field: &str, one: &str, count: usize| {
+            let mut data = second_ear();
+            data[field] = Value::Array(vec![serde_json::from_str(one).unwrap(); count]);
+            job(json!("second_ear"), data)
+        };
+        let word = r#"{"text": "a", "start_ms": 1, "end_ms": 2, "conf": 1}"#;
+        for (field, one, most) in [("facts", "{}", MAX_FACTS), ("words", word, MAX_WORDS)] {
+            assert!(
+                matches!(with(field, one, most), Ok(Heard::SecondEar(_))),
+                "{field}"
+            );
+            assert!(
+                matches!(with(field, one, most + 1), Err(Unread::BadJob)),
+                "{field}"
+            );
+        }
+        // 16 KiB of nothing but empty objects, and more than that of anything.
+        assert!(matches!(with("facts", "{}", 5_000), Err(Unread::BadJob)));
+        assert!(matches!(with("facts", "{}", 6_000), Err(Unread::BadJob)));
+        let long = format!("{:?}", "x".repeat(MAX_JOB));
+        assert!(matches!(with("facts", &long, 1), Err(Unread::BadJob)));
+        // Lists in lists stay the text they are.
+        let deep = format!("{}{}", "[".repeat(5_000), "]".repeat(5_000));
+        let message = json!({"type": "job", "call": "c_1", "at_ms": 5, "do": "second_ear", "data": second_ear()});
+        let message =
+            message
+                .to_string()
+                .replacen("\"facts\":[", &format!("\"facts\":[{deep},"), 1);
+        let Ok(Sent {
+            heard: Heard::SecondEar(asked),
+            ..
+        }) = read(message.as_bytes())
+        else {
+            panic!("a job")
+        };
+        assert_eq!((asked.facts.len(), asked.facts[0].get().len()), (2, 10_000));
+    }
+
+    #[test]
+    fn a_job_for_a_later_part_is_named_and_an_unknown_one_is_no_mistake() {
+        for name in ["listen_again", "stop_listening", "translate"] {
+            let data =
+                json!({"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "shown": "words"});
+            let Ok(Heard::NotHere(asked)) = job(json!(name), data) else {
+                panic!("{name}")
+            };
+            assert_eq!(
+                asked,
+                NotHere {
+                    job: name,
+                    line_id: "them-2".into(),
+                    fact_id: Some("them-2/f1".into()),
+                    round: Some(2)
+                }
+            );
+            assert!(matches!(
+                job(json!(name), json!({"line_id": "x".repeat(41)})),
+                Err(Unread::Broken)
+            ));
+        }
+        for unknown in [json!("command"), json!("dance"), json!(7), Value::Null] {
+            assert!(matches!(job(unknown, json!(7)), Ok(Heard::Other)));
+        }
+        let without = json!({"type": "job", "call": "c_1", "at_ms": 5});
+        assert!(matches!(read_one(&without), Ok(Heard::Other)));
+    }
+
+    #[test]
+    fn what_is_not_a_line_of_one_side_starts_nothing() {
+        let with = |field: &str, value: Value| {
+            let mut line = finished();
+            line[field] = value;
+            read_one(&sent("line.final", line))
+        };
+        assert!(matches!(with("side", json!("both")), Ok(Heard::Other)));
+        for (field, value) in [
+            ("id", json!("me-4")),
+            ("id", json!("them-")),
+            ("id", json!("them-4 seven thousand")),
+            ("id", json!("them-12345678901")),
+            ("end_ms", Value::Null),
+            ("heard", Value::Null),
+            ("heard", json!({"text": "x".repeat(6_001)})),
+            ("start_ms", json!(-1)),
+        ] {
+            assert!(matches!(with(field, value), Err(Unread::Broken)), "{field}");
+        }
+        assert!(matches!(
+            with("lang", json!("seven thousand")),
+            Ok(Heard::Line(Line { lang: None, .. }))
+        ));
+        assert!(matches!(read(b"seven thousand"), Err(Unread::Broken)));
+        assert!(matches!(
+            read_one(&json!({"type": "check.card", "call": "c_1", "at_ms": 5, "data": {}})),
+            Ok(Heard::Other)
+        ));
+        assert!(matches!(
+            read_one(&json!({"type": "check.card", "call": "c_1", "data": {}})),
+            Err(Unread::Broken)
+        ));
+    }
+
+    #[test]
+    fn a_record_has_a_name_of_one_fixed_form() {
+        let with = |name: &str| {
+            let message = json!({"type": "check.card", "call": name, "at_ms": 5, "data": {}});
+            read(message.to_string().as_bytes()).map(|sent| sent.record)
+        };
+        let longest = format!("c_{}", "x".repeat(64));
+        for name in ["c_1", "c_7f3k", "c_0B5e2c7a-1f_3", longest.as_str()] {
+            assert_eq!(with(name), Ok(name.to_owned()));
+        }
+        let too_long = format!("{longest}x");
+        for name in [
+            "",
+            "c",
+            "c_",
+            "c-1",
+            "C_1",
+            "r_1",
+            " c_1",
+            "c_1 ",
+            "c_1\n",
+            "c_\u{e4}",
+            "c_../x",
+            "c_a.b",
+            too_long.as_str(),
+        ] {
+            assert_eq!(with(name), Err(Unread::Broken), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_state_this_relay_does_not_know_takes_no_sound() {
+        let state = |state: &str, checks: &str| {
+            let message = json!({"type": "call.state", "call": "c_1", "at_ms": 5, "data": {"state": state, "checks": checks}});
+            let Ok(Heard::State(state)) = read_one(&message) else {
+                panic!("a state")
+            };
+            (state.recording, state.checks)
+        };
+        assert_eq!(state("live", "on"), (Recording::On, Checks::On));
+        assert_eq!(state("before", "off"), (Recording::On, Checks::Off));
+        assert_eq!(
+            state("paused", "paused"),
+            (Recording::Still, Checks::Paused)
+        );
+        assert_eq!(state("after", "new"), (Recording::Still, Checks::Paused));
+        assert_eq!(state("ended", "on"), (Recording::Ended, Checks::On));
+        assert_eq!(state("new", "on"), (Recording::Still, Checks::On));
+    }
+
+    fn a_line(id: &str, rev: u64, heard: &str, end_ms: u64) -> Line {
+        Line {
+            id: id.into(),
+            side: Side::Me,
+            rev,
+            start_ms: 0,
+            end_ms,
+            lang: None,
+            heard: heard.into(),
+        }
+    }
+
+    #[test]
+    fn a_line_keeps_its_words_and_an_older_copy_changes_nothing() {
+        let now = Instant::now();
+        let mut lines = Lines::default();
+        for (rev, heard, end_ms) in [(2, "a", 10), (3, "b", 20), (1, "c", 30)] {
+            lines.keep(a_line("me-1", rev, heard, end_ms), now);
+        }
+        let kept = &lines.find("me-1").unwrap().line;
+        assert_eq!((kept.rev, kept.heard.as_str(), kept.end_ms), (3, "a", 20));
+    }
+
+    #[test]
+    fn a_line_is_heard_once_and_its_result_given_once_to_each_connection() {
+        let now = Instant::now();
+        let line = a_line("me-1", 0, "a", 10);
+        let mut lines = Lines::default();
+        assert_eq!(lines.start(&line, now), Start::Now);
+        assert_eq!(lines.start(&line, now), Start::No, "it is being heard");
+        lines.done("me-1", Some("result".into()), true);
+        assert_eq!(lines.start(&line, now), Start::No, "the app has it");
+        // The next answer comes while nobody is connected.
+        lines.done("me-1", Some("late".into()), false);
+        assert_eq!(lines.start(&line, now), Start::Again(vec!["late".into()]));
+        lines.untold();
+        let both = vec!["result".into(), "late".into()];
+        let again = lines.start(&line, now);
+        assert_eq!(format!("{again:?}"), "Again(2)", "they are not printed");
+        assert_eq!(again, Start::Again(both));
+        assert_eq!(lines.start(&line, now), Start::No);
+
+        // A pause stopped it: the app may ask again.
+        let line = a_line("me-2", 0, "a", 10);
+        lines.keep(a_line("me-2", 4, "a", 10), now);
+        assert_eq!(lines.start(&line, now), Start::Now);
+        lines.stop();
+        assert!(lines.heard("me-2").is_none());
+        assert_eq!(lines.start(&line, now), Start::Now);
+        assert!(lines.heard("me-2").is_some());
+        // Its engine had no answer: it is not paid twice.
+        lines.done("me-2", None, true);
+        lines.untold();
+        assert_eq!(lines.start(&line, now), Start::No);
+
+        // Something it was made from is gone: it does not come again, and the line is not heard again.
+        lines.untold();
+        lines.forget_results();
+        assert_eq!(lines.start(&a_line("me-1", 0, "a", 10), now), Start::No);
+        let Work::Done { results, .. } = &lines.find("me-1").unwrap().work else {
+            panic!("it was heard")
+        };
+        assert!(results.is_empty());
+
+        lines.remove("me-2");
+        lines.keep(a_line("me-2", 9, "b", 10), now);
+        assert_eq!(lines.start(&line, now), Start::No, "it was taken back");
+        assert_eq!(lines.find("me-2").unwrap().line.heard, "");
+    }
+
+    #[test]
+    fn lines_go_with_their_sound_and_never_take_more_than_their_share() {
+        let now = Instant::now();
+        let mut lines = Lines::default();
+        lines.keep(a_line("me-0", 1, "a", 10), now);
+        lines.keep(a_line("me-1", 1, "a", 10), now + Duration::from_secs(1));
+        lines.age(now + Duration::from_secs(90));
+        assert!(lines.find("me-0").is_none() && lines.find("me-1").is_some());
+        for n in 2..=MAX_LINES + 1 {
+            lines.keep(a_line(&format!("me-{n}"), 1, "a", 10), now);
+        }
+        assert_eq!(lines.0.len(), MAX_LINES);
+        assert!(lines.find("me-1").is_none(), "the oldest goes first");
+        for n in 0..30 {
+            let id = format!("them-{n}");
+            lines.start(&a_line(&id, 1, &"w".repeat(MAX_LINE_BYTES), 10), now);
+            lines.done(&id, Some("r".repeat(3_000)), true);
+            assert!(lines.0.iter().map(Kept::bytes).sum::<usize>() <= MAX_LINES_BYTES);
+        }
+        assert!(lines.find("them-29").is_some());
+    }
+}
