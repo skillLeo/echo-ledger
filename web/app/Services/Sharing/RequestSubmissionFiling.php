@@ -1,0 +1,151 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Sharing;
+
+use App\Enums\RecordingRole;
+use App\Enums\SessionStatus;
+use App\Enums\SourceApp;
+use App\Enums\SourceDevice;
+use App\Exceptions\ApiError;
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\RequestLink;
+use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
+use App\Services\ClientAi\ClientWorkspace;
+use App\Services\ConsoleUploads;
+use App\Services\FinalTranscriptCoordinator;
+use App\Services\RecordingIngestor;
+use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\StorageMeter;
+use App\Services\Workspaces\CurrentWorkspace;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Where a sent submission's parts go (docs/API.md "Request messages", since 2.0.0-cc), run by FileRequestSubmissionJob:
+ * sound and video become recordings (the link's project, else the Inbox), transcribed like any; with a project the
+ * message (a text file of its plain-text copy), screenshots and documents go to its Files. Without one they stay with
+ * the submission. Each part is filed once: a run again files only what is left.
+ */
+final class RequestSubmissionFiling
+{
+    public function __construct(private readonly RequestLinks $links, private readonly RecordingFiles $files) {}
+
+    public function file(RequestSubmission $submission): void
+    {
+        $link = $submission->link;
+        CurrentWorkspace::runAs($link->workspace_id, function () use ($submission, $link): void {
+            $project = $this->links->project($link);
+            $failure = null;
+            $voice = 0;
+            foreach ($submission->uploads()->orderBy('created_at')->orderBy('id')->get() as $upload) {
+                $voice += $upload->part === 'voice_note' ? 1 : 0;
+                if ($upload->path === null || ($upload->kind !== 'recording' && $project === null)) {
+                    continue;
+                }
+                try {
+                    $upload->kind === 'recording' ? $this->record($submission, $link, $project, $upload, $voice) : $this->store($submission, $project, $upload);
+                } catch (ApiError) {
+                    // The maker's storage cannot hold it now: it stays with the submission.
+                } catch (Throwable $e) {
+                    $failure ??= $e;
+                }
+            }
+            // Once only: a message whose file its maker deleted (message_removed_at) is not filed again.
+            if ($project !== null && $submission->message_text !== null && $submission->message_file_id === null && $submission->message_removed_at === null) {
+                $this->storeMessage($submission, $project);
+            }
+            app(StorageMeter::class)->refresh($link->user_id);
+            // The others are filed; the job runs again for this one.
+            if ($failure !== null) {
+                throw $failure;
+            }
+        });
+    }
+
+    private function record(RequestSubmission $submission, RequestLink $link, ?Client $project, RequestUpload $upload, int $voice): void
+    {
+        $held = (string) $upload->path;
+        $plain = RecordingFiles::tempPath('request');
+        try {
+            $this->files->decryptToFile($held, $plain, $upload->id);
+            $session = DB::transaction(function () use ($submission, $link, $project, $upload, $voice, $plain): CaptureSession {
+                $session = CaptureSession::acrossPeople()->create([
+                    'workspace_id' => $link->workspace_id,
+                    'user_id' => $link->user_id,
+                    'device_id' => null,
+                    'client_id' => $project?->id,
+                    'origin' => CaptureSession::ORIGIN_REQUESTED,
+                    'client_ref' => (string) Str::uuid(),
+                    'source_device' => SourceDevice::Web,
+                    'source_app' => SourceApp::VoiceNote,
+                    'title' => $upload->part === 'voice_note' ? 'Voice note '.$voice : ConsoleUploads::titleFromFileName($upload->name),
+                    'file_name' => ConsoleUploads::fileName($upload->name),
+                    'started_at' => now(),
+                    'ended_at' => now(),
+                    'status' => SessionStatus::Uploading,
+                    'final_provider' => $this->links->providerFor($project),
+                    'request_submission_id' => $submission->id,
+                ]);
+                $recording = app(RecordingIngestor::class)->ingestLocalFile($session, $plain, RecordingRole::Primary, (string) $upload->mime);
+                $upload->update(['recording_id' => $recording->id, 'path' => null]);
+
+                return $session;
+            });
+        } finally {
+            @unlink($plain);
+        }
+        $this->files->erase($held);
+        app(FinalTranscriptCoordinator::class)->maybeStart($session);
+    }
+
+    private function store(RequestSubmission $submission, Client $project, RequestUpload $upload): void
+    {
+        $held = (string) $upload->path;
+        $plain = RecordingFiles::tempPath('request');
+        try {
+            $this->files->decryptToFile($held, $plain, $upload->id);
+            DB::transaction(function () use ($submission, $project, $upload, $plain): void {
+                // Its bytes are counted already, held with the submission (StorageMeter): moving them adds nothing.
+                $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, (string) $upload->mime, $upload->size_bytes, $submission->user_id, $upload->size_bytes);
+                $file->update(['request_submission_id' => $submission->id]);
+                $upload->update(['client_file_id' => $file->id, 'path' => null]);
+            });
+        } finally {
+            @unlink($plain);
+        }
+        $this->files->erase($held);
+    }
+
+    /** The message as a text file named from the sender, holding its plain-text copy. */
+    private function storeMessage(RequestSubmission $submission, Client $project): void
+    {
+        $plain = RecordingFiles::tempPath('request');
+        try {
+            file_put_contents($plain, (string) $submission->message_text);
+            // The file and its mark together, so a run again never makes a second one.
+            DB::transaction(function () use ($submission, $project, $plain): void {
+                $file = app(ClientWorkspace::class)->storeFile($project, $plain, self::messageName($submission->sender_name), 'text/plain', (int) filesize($plain), $submission->user_id);
+                $file->update(['request_submission_id' => $submission->id]);
+                $submission->update(['message_file_id' => $file->id]);
+            });
+        } catch (ApiError) {
+            // No room: the message stays with the submission.
+        } finally {
+            @unlink($plain);
+        }
+    }
+
+    /** A safe file name from a stranger's words: no slashes, control or direction characters, at most 100 characters. */
+    public static function messageName(?string $sender): string
+    {
+        $name = trim((string) preg_replace('/[\/\\\\\p{C}]+/u', ' ', (string) $sender));
+        $name = $name === '' ? 'Message' : 'Message from '.$name;
+
+        return mb_substr($name, 0, 96).'.txt';
+    }
+}

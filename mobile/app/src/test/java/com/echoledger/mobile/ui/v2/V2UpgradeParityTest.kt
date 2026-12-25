@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2
 
 import android.content.ClipboardManager
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -10,7 +11,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.FeatureDto
@@ -29,16 +32,20 @@ import com.echoledger.mobile.ui.FlowStep
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.plan.V2UpgradeFlow
+import com.echoledger.mobile.ui.v2.plan.payShareText
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Upgrading in the new design does what classic's flow does (parity.csv PH-OTH-041): the plans above yours with their
@@ -74,7 +81,17 @@ class V2UpgradeParityTest : ScreenTest() {
         )
     )
 
-    private fun request(stage: String, proofs: List<ProofDto> = emptyList(), paidAt: String? = null) = UpgradeRequestDto(
+    /** The bank account as a server from before 2.0.0-bw sends it (no `method`). */
+    private val bank =
+        PaymentAccountDto("Example Bank", "Main Branch (0001)", "EXAMPLE PRIVATE LIMITED", "0123456789", "PK00XXXX0000000123456789")
+    private val jazzCash = PaymentAccountDto("JazzCash", null, "EXAMPLE PRIVATE LIMITED", "03001234567", null, PaymentAccountDto.JAZZCASH)
+
+    private fun request(
+        stage: String,
+        proofs: List<ProofDto> = emptyList(),
+        paidAt: String? = null,
+        accounts: List<PaymentAccountDto> = listOf(bank)
+    ) = UpgradeRequestDto(
         id = "01JREQ",
         plan = "pro",
         status = if (stage == "approved") "approved" else "pending",
@@ -84,9 +101,7 @@ class V2UpgradeParityTest : ScreenTest() {
         createdAt = "2026-11-09T10:10:00Z",
         payment = PaymentDto(
             stage = stage,
-            accounts = listOf(
-                PaymentAccountDto("Example Bank", "Main Branch (0001)", "EXAMPLE PRIVATE LIMITED", "0123456789", "PK00XXXX0000000123456789")
-            ),
+            accounts = accounts,
             reviewHours = "We check receipts every day.",
             paidAt = paidAt,
             reference = paidAt?.let { "FT26313ABC7781" },
@@ -241,6 +256,124 @@ class V2UpgradeParityTest : ScreenTest() {
         assertEquals("EL-7K2Q9M", clipboard())
         press("Add payment receipt")
         await("A screenshot or PDF of your receipt.")
+    }
+
+    @Test
+    fun aJazzCashAccountAloneIsItsNameAndNumberWithItsOwnLines() {
+        open(request("awaiting_payment", accounts = listOf(jazzCash.copy(title = "AYESHA KHAN"))), FlowStep.Pay)
+        await("0300 1234567")
+        assertTrue(seen("Pay to") && seen("Account name") && seen("JazzCash number"))
+        listOf("Pay by JazzCash", "IBAN", "Account title", "Account number", "Pay from any bank app", "Your bank app").forEach {
+            assertFalse(it, seen(it))
+        }
+        assertTrue(seen("Send to this JazzCash number from JazzCash or any app that sends to JazzCash."))
+        val nameCheck = "Your app shows the account name before you confirm. It should say AYESHA KHAN. If it doesn't, stop and contact us."
+        assertTrue(seen(nameCheck))
+        press("Copy JazzCash number")
+        assertEquals("03001234567", clipboard())
+        press("Copy Account name")
+        assertEquals("AYESHA KHAN", clipboard())
+    }
+
+    @Test
+    fun aBankAndJazzCashEachSayHowTheyArePaid() {
+        open(request("awaiting_payment", accounts = listOf(bank.copy(method = PaymentAccountDto.BANK), jazzCash)), FlowStep.Pay)
+        await("Pay by bank transfer")
+        assertTrue(seen("Pay by JazzCash") && !seen("Pay to"))
+        assertTrue(seen("PK00 XXXX 0000 0001 2345 6789") && seen("0300 1234567"))
+        assertTrue(seen("Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay."))
+        assertTrue(seen("Your bank app shows the account title before you confirm. It should say EXAMPLE PRIVATE LIMITED."))
+        // The same name on both is checked once.
+        assertFalse(seen("Your app shows the account name"))
+        press("Copy JazzCash number")
+        assertEquals("03001234567", clipboard())
+        press("Copy IBAN")
+        assertEquals("PK00XXXX0000000123456789", clipboard())
+    }
+
+    @Test
+    fun shareDetailsListsEveryAccountWithItsOwnLabels() {
+        val both = request("awaiting_payment", accounts = listOf(bank, jazzCash))
+        assertEquals(
+            """
+            Pay for EchoLedger Pro
+            Amount: Rs 2,999
+            Pay by bank transfer
+            Account title: EXAMPLE PRIVATE LIMITED
+            IBAN: PK00XXXX0000000123456789
+            Account number: 0123456789
+            Bank: Example Bank
+            Pay by JazzCash
+            Account name: EXAMPLE PRIVATE LIMITED
+            JazzCash number: 03001234567
+            Reference: EL-7K2Q9M
+            """.trimIndent(),
+            payShareText(app.resources, both, "Pro")
+        )
+        // The bank alone, as an older server sends it: as before.
+        assertEquals(
+            """
+            Pay for EchoLedger Pro
+            Amount: Rs 2,999
+            Account title: EXAMPLE PRIVATE LIMITED
+            IBAN: PK00XXXX0000000123456789
+            Account number: 0123456789
+            Bank: Example Bank
+            Reference: EL-7K2Q9M
+            """.trimIndent(),
+            payShareText(app.resources, request("awaiting_payment"), "Pro")
+        )
+        assertEquals(
+            """
+            Pay for EchoLedger Pro
+            Amount: Rs 2,999
+            Account name: EXAMPLE PRIVATE LIMITED
+            JazzCash number: 03001234567
+            Reference: EL-7K2Q9M
+            """.trimIndent(),
+            payShareText(app.resources, request("awaiting_payment", accounts = listOf(jazzCash)), "Pro")
+        )
+    }
+
+    @Test
+    fun inUrduBothAccountsSayHowTheyArePaid() {
+        open(request("awaiting_payment", accounts = listOf(bank, jazzCash)), FlowStep.Pay, EchoLanguage.Urdu)
+        await("بینک ٹرانسفر سے ادائیگی")
+        assertTrue(seen("JazzCash سے ادائیگی"))
+        assertTrue(seen("اکاؤنٹ کا نام") && seen("JazzCash نمبر"))
+    }
+
+    /** Where [part] of the first text holding [whole] starts, as drawn (its left edge). */
+    private fun leftOf(whole: String, part: String): Float {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onAllNodesWithText(whole, substring = true, useUnmergedTree = true).onFirst()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        return layout.getBoundingBox(layout.layoutInput.text.text.indexOf(part)).left
+    }
+
+    /**
+     * BW-77: a number on its own has no letter to set its direction, so a phone set to Urdu would draw its groups the
+     * other way round ("1234567 0300"); on the Urdu screens they stay in order.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun inUrduANumberKeepsItsGroupsInOrder() {
+        val was = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("ur-PK"))
+        try {
+            val spaced = bank.copy(accountNumber = "0123 4567 8901", method = PaymentAccountDto.BANK)
+            open(request("awaiting_payment", accounts = listOf(spaced, jazzCash)), FlowStep.Pay, EchoLanguage.Urdu)
+            await("0300 1234567")
+            assertTrue("0300 before 1234567", leftOf("0300 1234567", "0300") < leftOf("0300 1234567", "1234567"))
+            assertTrue("0123 before 8901", leftOf("0123 4567 8901", "0123") < leftOf("0123 4567 8901", "8901"))
+            assertTrue("PK00 before 6789", leftOf("PK00 XXXX", "PK00") < leftOf("PK00 XXXX", "6789"))
+            // What Copy copies has no marks.
+            press("JazzCash نمبر کاپی کریں")
+            assertEquals("03001234567", clipboard())
+        } finally {
+            Locale.setDefault(was)
+        }
     }
 
     @Test

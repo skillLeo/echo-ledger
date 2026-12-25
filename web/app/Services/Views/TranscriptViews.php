@@ -16,6 +16,7 @@ use App\Services\FastPath;
 use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\Titles\AutoTitles;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Usage\UsagePeriod;
@@ -584,11 +585,15 @@ final class TranscriptViews
     }
 
     /**
-     * Why the views of [$transcript] may not be made now, or null (since launch, 2.3): the month's AI spend at its stop
-     * (AiPause), a transcript longer than views.max_chars, or the workspace's views this month at views.monthly_usd.
+     * Why the views of [$transcript] may not be made now, or null (since launch, 2.3): turned off by the admin (AiOff,
+     * since 2.0.0-bv), the month's AI spend at its stop (AiPause), a transcript longer than views.max_chars, or the
+     * workspace's views this month at views.monthly_usd.
      */
     public function refusal(Transcript $transcript): ?string
     {
+        if (AiOff::is(AiOff::VIEWS)) {
+            return (string) AiOff::FEATURES[AiOff::VIEWS][1];
+        }
         if (AiPause::on()) {
             return AiPause::VIEWS;
         }

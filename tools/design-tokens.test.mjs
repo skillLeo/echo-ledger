@@ -86,7 +86,9 @@ test("a colour named by another property of the same set compares by the colour 
   assert.equal(resolve(set, set.gone), "#3fb8af");
   assert.equal(resolve(set, "#111113"), "#111113");
   assert.equal(resolve(set, set.loop), "var(--loop)");
-  assert.deepEqual(rgba(resolve(themes.dark.desktop, themes.dark.desktop.me)).slice(0, 3), rgba(resolve(themes.dark.desktop, themes.dark.desktop.text)).slice(0, 3));
+  // A real one: the console names the new design's speaker colour, which its own set lacks, so its fallback counts.
+  assert.match(themes.dark.web.me, /^var\(--el-role-speaker-me, #[0-9a-f]{6}\)$/i);
+  assert.deepEqual(rgba(resolve(themes.dark.web, themes.dark.web.me)).slice(0, 3), [0x9c, 0xc0, 0xff]);
 });
 
 for (const [theme, apps] of Object.entries(themes)) {

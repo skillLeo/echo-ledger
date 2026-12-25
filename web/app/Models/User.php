@@ -64,6 +64,9 @@ use Laravel\Passport\HasApiTokens;
  * @property int|null $retention_days Settings › Storage › Keep recordings for (STO-A): 1-3650 days, 0 = Never delete; null = never chose
  * @property string|null $retention_scope Settings › Storage › What to delete (STO-A): audio | all; null = audio
  * @property array<string, mixed>|null $call_settings After each call, When to ask, short calls, the rules' version (since 2.0.0-w)
+ * @property string|null $sidebar the person's own sidebar, JSON text read by SidebarLayout (since 2.0.0-cg)
+ * @property int $sidebar_version one higher with every change to it (since 2.0.0-cg)
+ * @property Carbon|null $sidebar_updated_at
  * @property array{features?: array<string, bool>, limits?: array<string, int|float|null>}|null $entitlement_overrides the super admin's own settings for this person (since v1.6)
  * @property string|null $transcription_key the person's own Groq key, encrypted (since v1.6; never sent back)
  * @property string|null $transcription_key_provider
@@ -295,6 +298,9 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'avatar_version' => 'integer',
             'avatar_color' => 'integer',
             'retention_days' => 'integer',
+            // Since 2.0.0-cg: the person's own sidebar (SidebarLayout); its text is read there, a broken row included.
+            'sidebar_version' => 'integer',
+            'sidebar_updated_at' => 'datetime',
             'email_restore' => 'encrypted:array',
             'email_restore_until' => 'datetime',
             'recovery_codes_generated_at' => 'datetime',

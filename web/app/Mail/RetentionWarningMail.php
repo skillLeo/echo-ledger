@@ -75,7 +75,7 @@ final class RetentionWarningMail extends AccountMail
             'recordingsUrl' => $this->recordingsUrl,
             'recordingsLabel' => __('Open recordings', [], $l),
             'settingsUrl' => $this->settingsUrl,
-            'settingsLabel' => __('Change Keep recordings for', [], $l),
+            'settingsLabel' => __('Choose how long to keep recordings', [], $l),
             'why' => __('You get this email because recordings of yours are about to be deleted. It comes even when usage emails are off, so nothing is lost without a warning.', [], $l),
         ];
     }

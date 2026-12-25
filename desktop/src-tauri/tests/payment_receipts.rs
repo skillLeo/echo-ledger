@@ -67,6 +67,27 @@ async fn the_request_carries_how_to_pay_and_what_was_sent() {
 }
 
 #[tokio::test]
+async fn a_jazzcash_account_reads_next_to_the_bank_and_an_account_without_a_method_is_a_bank() {
+    // 2.0.0-bw: the bank first, then JazzCash (its name and number, no branch or IBAN); an older server sends no method.
+    let mut body = request_body("awaiting_payment");
+    body["payment"]["accounts"] = json!([
+        {"bank": "Example Bank", "branch": "Main Branch (0001)", "title": "EXAMPLE PRIVATE LIMITED", "account_number": "0123456789", "iban": "PK00XXXX0000000123456789"},
+        {"method": "jazzcash", "bank": "JazzCash", "branch": null, "title": "EXAMPLE PRIVATE LIMITED", "account_number": "03001234567", "iban": null},
+        {"method": 7, "bank": "Other Bank"}
+    ]);
+    let server = MockServer::start(Router::new().fixed("GET", "/api/upgrade-requests/latest", Reply::json(200, body)));
+    let request = authed(&server).latest_upgrade_request().await.unwrap().unwrap();
+    let accounts = &request.payment.as_ref().unwrap().accounts;
+    let methods: Vec<Option<&str>> = accounts.iter().map(|a| a.method.as_deref()).collect();
+    assert_eq!(methods, vec![None, Some("jazzcash"), None], "a method of the wrong shape reads as none, the account kept");
+    assert_eq!(accounts[1].account_number.as_deref(), Some("03001234567"));
+    assert_eq!((accounts[1].branch.as_deref(), accounts[1].iban.as_deref()), (None, None));
+    let wire = serde_json::to_value(&request).unwrap();
+    assert_eq!(wire["payment"]["accounts"][1]["method"], "jazzcash");
+    assert!(wire["payment"]["accounts"][0]["method"].is_null());
+}
+
+#[tokio::test]
 async fn a_receipt_goes_as_multipart_without_its_metadata() {
     let proof = json!({"data": {"id": "01P2", "kind": "image", "mime": "image/jpeg", "name": "Receipt.jpg", "bytes": 10, "locked": false, "created_at": "2026-11-09T10:13:00Z"}});
     let server = MockServer::start(Router::new().fixed("POST", "/api/upgrade-requests/01JF/proofs", Reply::json(201, proof)));

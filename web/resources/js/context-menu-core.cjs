@@ -34,6 +34,24 @@
         '-', 'recording.moveToTrash',
     ];
 
+    /**
+     * Since 2.0.0-cf (row_menu_v2, ROW_MENU.md 5 and RM5), a row's one menu, as the apps' (desktop contextMenus.ts
+     * ROW_MENU_ONE): Open · Transcribe (Audio only) | Pin · Important · Unread · Labels › · Move to project › | Select ·
+     * Rename… · Share › · Export › · For AI, with screens › | Move to Trash.
+     */
+    const ROW_MENU_ONE = [
+        'recording.open', 'recording.transcribe',
+        '-', 'recording.pin', 'recording.important', 'recording.unread', 'recording.labels', 'recording.moveToProject',
+        '-', 'recording.select', 'file.rename', 'file.share', 'recording.exportAs', 'recording.exportForAi',
+        '-', 'recording.moveToTrash',
+    ];
+    /** The same for several rows (titled "3 recordings"): Pin · Important · Unread · Labels › · Move › | Export › | Move to Trash. */
+    const ROW_MENU_MANY = [
+        'recording.pin', 'recording.important', 'recording.unread', 'recording.labels', 'recording.moveToProject',
+        '-', 'recording.exportAs',
+        '-', 'recording.moveToTrash',
+    ];
+
     /** UX-22 3b, the other objects (desktop: contextMenus.ts, ProjectMenu.tsx, ActivityV2.tsx). An Activity item: Open · Mark as read | Retry (an upload that failed). */
     const ACTIVITY_ITEM = ['place.open', 'activity.markRead', '-', 'activity.retry'];
     /** A project: Open · Pin | Rename… · Instructions & memory… · Request files… · Members… | Archive | Delete project…. */
@@ -146,7 +164,9 @@
      * is so; Transcribe is there while one of them is Audio only; Labels › ticks each label every one has, then New
      * label…; Move to project › ticks where every one is (No project when none is in one); Share › is one recording's;
      * Export › lists the formats. Several are titled with their count; more than the console takes at a time
-     * (data.max) get one greyed line saying how many to unselect, and nothing to pick. Returns {items, title, targets}.
+     * (data.max) get one greyed line saying how many to unselect, and nothing to pick. With row_menu_v2 (data.rowMenu)
+     * the lists are ROW_MENU_ONE and ROW_MENU_MANY: Select, and For AI, with screens › (data.aiFormats) for one row with a
+     * finished transcript (ai), and Mark as important and Remove important by bothImportant. Returns {items, title, targets}.
      */
     function recordingMenu(data, rows) {
         const n = rows.length;
@@ -159,8 +179,9 @@
             return { items: [{ label: limit, disabled: true }], title: many, targets };
         }
         const silent = rows.some((r) => r.audio === false);
+        const v2 = !! data.rowMenu;
         const runnable = (data.runnable || []).filter((id) => (id !== 'recording.transcribe' || rows.some((r) => r.state === 'audio_only'))
-            && ! (silent && NEEDS_AUDIO.includes(id)));
+            && ! (silent && NEEDS_AUDIO.includes(id)) && (id !== 'recording.exportForAi' || (n === 1 && rows[0].ai === true)));
         const ctx = { targets, runnable, say: data.say };
         const has = (r, value) => (r.labels || []).includes(String(value).toLowerCase());
         const labels = choices('recording.labels', (data.labels || []).map((l) => ({ value: l.value, label: l.label, checked: every((r) => has(r, l.value)) })));
@@ -173,11 +194,28 @@
                 ...(data.projects || []).map((p) => ({ value: p.value, label: p.label, checked: every((r) => String(r.project) === String(p.value)) })),
             ]),
             'recording.exportAs': choices('recording.exportAs', data.formats || []),
+            'recording.exportForAi': choices('recording.exportForAi', data.aiFormats || []),
         };
         const state = { pinned: every((r) => r.pinned), important: every((r) => r.important), unread: every((r) => r.opened === false) };
-        const items = menu(data.actions, n > 1 ? RECORDING_MANY : RECORDING_ONE, { ...ctx, state, children });
+        const items = menu(data.actions, v2 ? (n > 1 ? ROW_MENU_MANY : ROW_MENU_ONE) : (n > 1 ? RECORDING_MANY : RECORDING_ONE), { ...ctx, state, children });
 
-        return { items, title: many, targets };
+        return { items: v2 ? bothImportant(items, data, rows) : items, title: many, targets };
+    }
+
+    /**
+     * row_menu_v2, as the apps': Mark as important while any of the rows is not, Remove important while any is, both for
+     * a mix; each says which it is (choice "on" or "off"), so a mix is never toggled the wrong way.
+     */
+    function bothImportant(items, data, rows) {
+        const at = items.findIndex((item) => item.action === 'recording.important');
+        const a = (data.actions || []).find((x) => x.id === 'recording.important');
+        if (at < 0 || ! a) return items;
+        const both = [
+            ...(rows.some((r) => ! r.important) ? [{ action: a.id, choice: 'on', label: said(a.label, data.say), icon: a.icon || null, danger: false }] : []),
+            ...(rows.some((r) => r.important) ? [{ action: a.id, choice: 'off', label: said('Remove important', data.say), icon: (a.state && a.state.onIcon) || a.icon || null, danger: false }] : []),
+        ];
+        if (items[at].separator && both.length) both[0] = { ...both[0], separator: true };
+        return [...items.slice(0, at), ...both, ...items.slice(at + 1)];
     }
 
     /**
@@ -214,5 +252,97 @@
         return { x: Math.max(0, Math.min(x, W - w - 4)), y: Math.max(0, Math.min(y, H - h - 4)) };
     }
 
-    return { RECORDING_ONE, RECORDING_MANY, SHARE, OBJECTS, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place };
+    /** How far a menu keeps from every edge of the window, and from what it opened on (row_menu_v2, ROW_MENU.md 4). */
+    const MARGIN = 8;
+    const GAP = 4;
+    /** A sub-menu takes no pick this soon after it opened (ms): the tap that opened it lands on its item, never in it. */
+    const SUB_SETTLE = 400;
+
+    /** Whether a pick in a sub-menu opened at `openedAt` comes too soon to be meant (BW-79). */
+    function tooSoon(openedAt, now) {
+        return Number.isFinite(openedAt) && now - openedAt < SUB_SETTLE;
+    }
+
+    /**
+     * Where the page stands as a menu opens (BW-85): the window's scrollX and scrollY, and the scrollLeft and scrollTop
+     * of each element from `from` (what the menu was opened on) up to the page. Read once the menu is placed and has the
+     * focus, so a scroll its own opening or placing caused is already in it.
+     */
+    function scrollsAt(win, from) {
+        const els = new Map();
+        for (let el = from; el && el.nodeType === 1; el = el.parentElement) els.set(el, [el.scrollLeft, el.scrollTop]);
+        return { win: [win.scrollX, win.scrollY], els };
+    }
+
+    /**
+     * Whether a scroll event on `target` (the document for the window's own) while a menu is open is the page moving
+     * away from it, so the menu closes (BW-85): the window, or the element that scrolled, is a pixel or more from where
+     * it stood as the menu opened (`seen`, from scrollsAt). A scroll event that moved nothing (the browser's own as the
+     * menu opens at the end of the list) leaves it open, and so does a scroll in the menu's own `layer` (a sub-menu as
+     * tall as the room scrolling). A scroll of an element it did not see (another part of the page) closes it, as every
+     * scroll did before.
+     */
+    function scrolledAway(seen, target, win, layer) {
+        const moved = (was, now) => ! was || Math.abs(now[0] - was[0]) >= 1 || Math.abs(now[1] - was[1]) >= 1;
+        if (! seen || moved(seen.win, [win.scrollX, win.scrollY])) return true;
+        if (! target || target === win || target.nodeType === 9) return false;
+        if (layer && layer.contains(target)) return false;
+        return moved(seen.els.get(target), [target.scrollLeft, target.scrollTop]);
+    }
+
+    /**
+     * Where a menu of w × h opens inside a window of W × H (window px, as getBoundingClientRect gives them), at least
+     * MARGIN from every edge. From a row's arrow (anchor: its box): just below it, GAP apart, with the menu's end edge on
+     * the arrow's (right; left right to left), else above it. From a right-click (point): at the pointer, growing
+     * towards the line's end and down. A sub-menu (item: its parent item's box): beside the item, overlapping the parent
+     * by GAP, its top level with the item's. Each way first; the other way (flipped, up) where the first would cross the
+     * margin and the other does not; with no room either way, the side that crosses less, kept inside from the margin.
+     * A sub-menu is never over its own item (BW-79): with no room beside it on either side (a long project name at 390
+     * px), it opens just under the item, start edges level (over it when there is more room above), and is no taller than
+     * that room (`maxHeight` when less than h; it scrolls), so a tap on the item never lands in it. Returns {x, y, up,
+     * flipped}, with `under: true` and `maxHeight` (a number or null) for a sub-menu under or over its item.
+     */
+    function position({ w, h, W, H, rtl = false, anchor = null, point = null, item = null }) {
+        const num = (v) => (Number.isFinite(v) ? v : MARGIN);
+        const over = (at, size, total) => Math.max(0, MARGIN - at) + Math.max(0, at + size - (total - MARGIN));
+        // [the first place, the other], along one axis: which one, and whether it is the other.
+        const pick = ([first, other], size, total) => {
+            const turn = over(first, size, total) > 0 && over(other, size, total) < over(first, size, total);
+            return [Math.max(MARGIN, Math.min(turn ? other : first, total - MARGIN - size)), turn];
+        };
+        let xs;
+        let ys;
+        if (anchor || item) {
+            const b = anchor || item;
+            const [left, right, top, bottom] = [num(b.left), num(b.right), num(b.top), num(b.bottom)];
+            if (anchor) {
+                xs = rtl ? [left, right - w] : [right - w, left];
+                ys = [bottom + GAP, top - GAP - h];
+            } else {
+                xs = rtl ? [left - w + GAP, right - GAP] : [right - GAP, left - w + GAP];
+                ys = [top - GAP, bottom + GAP - h];
+            }
+        } else {
+            const [px, py] = [num(point && point.x), num(point && point.y)];
+            xs = rtl ? [px - w, px] : [px, px - w];
+            ys = [py, py - h];
+        }
+        const [x, flipped] = pick(xs, w, W);
+        if (item && x < num(item.right) - GAP && x + w > num(item.left) + GAP) {
+            const [left, right, top, bottom] = [num(item.left), num(item.right), num(item.top), num(item.bottom)];
+            // Touching the item, with no gap: a pointer going from the item into it crosses no other item on the way.
+            const below = H - MARGIN - bottom;
+            const above = top - MARGIN;
+            const down = below >= h || below >= above;
+            const tall = Math.max(0, Math.min(h, down ? below : above));
+
+            return { x: Math.max(MARGIN, Math.min(rtl ? right - w : left, W - MARGIN - w)), y: down ? bottom : top - tall,
+                up: ! down, flipped: false, under: true, maxHeight: tall < h ? tall : null };
+        }
+        const [y, up] = pick(ys, h, H);
+
+        return { x, y, up, flipped };
+    }
+
+    return { RECORDING_ONE, RECORDING_MANY, ROW_MENU_ONE, ROW_MENU_MANY, SHARE, OBJECTS, MARGIN, SUB_SETTLE, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place, position, tooSoon, scrollsAt, scrolledAway };
 });

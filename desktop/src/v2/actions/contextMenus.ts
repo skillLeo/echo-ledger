@@ -40,6 +40,25 @@ export const RECORDING_ONE = [
   "-", "file.rename", "file.share", "recording.exportAs", "recording.exportForAi",
   "-", "recording.moveToTrash",
 ] as const;
+/**
+ * A row's one menu with row_menu_v2 (ROW_MENU.md 5 and RM5), the same on every system: Open · Open in new window ·
+ * Transcribe (Audio only) | Pin · Important · Unread · Labels › · Move to project › | Select · Rename… · Share › ·
+ * Export › · For AI, with screens › | Move to Trash.
+ */
+export const ROW_MENU_ONE = [
+  "recording.open", "recording.openWindow", "recording.transcribe",
+  "-", "recording.pin", "recording.important", "recording.unread", "recording.labels", "recording.moveToProject",
+  "-", "recording.select", "file.rename", "file.share", "recording.exportAs", "recording.exportForAi",
+  "-", "recording.moveToTrash",
+] as const;
+/** Share › in the row menu (RM5, as the website's): Copy link, Share with people…, Send to WhatsApp…. */
+export const ROW_SHARE = ["file.copyLink", "file.shareWithPeople", "file.sendToWhatsApp"] as const;
+/** The same for several rows (titled "3 recordings"): Pin · Important · Unread · Labels › · Move › | Export › | Move to Trash. */
+export const ROW_MENU_MANY = [
+  "recording.pin", "recording.important", "recording.unread", "recording.labels", "recording.moveToProject",
+  "-", "recording.exportAs",
+  "-", "recording.moveToTrash",
+] as const;
 /** Several (titled "3 recordings"): Transcribe | Pin · Important · Unread · Labels › · Move › | Export › | Move to trash. */
 export const RECORDING_MANY = [
   "recording.transcribe",
@@ -58,6 +77,8 @@ export const LIST_SPACE = [
 export const MY_VIEW = ["place.open", "-", "file.rename", "view.editFilters", "view.duplicate", "view.moveUp", "view.moveDown", "-", "view.delete"] as const;
 /** A label: Show recordings | Rename… · Colour › · Move up · Move down | Delete label…. */
 export const LABEL = ["label.showRecordings", "-", "file.rename", "label.colour", "view.moveUp", "view.moveDown", "-", "label.delete"] as const;
+/** labels_v2: a label in the sidebar: Show recordings | Edit label… · Move up · Move down | Delete label…. */
+export const LABEL_V2 = ["label.showRecordings", "-", "label.edit", "view.moveUp", "view.moveDown", "-", "label.delete"] as const;
 /** A built-in view (All recordings, Needs you, Unread…): Open; Unread's Mark all as read, Audio only's Transcribe all…. */
 export const LIBRARY_VIEW = ["place.open", "view.markAllRead", "view.transcribeAll"] as const;
 /** A recording in Trash: Restore | Delete immediately…; Trash itself: Empty trash…. */

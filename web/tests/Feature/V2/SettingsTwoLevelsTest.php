@@ -127,7 +127,7 @@ it('titles each page of a group of several as a level-2 heading, with its own se
 it('doesn\'t title a group of one page, or the page named as its group, twice', function () {
     twoLevelsAs($this);
     $notifications = twoLevelsHtml($this, '/app/settings/notifications');
-    expect(twoLevelsHeadings($notifications))->toBe([[1, 'Notifications'], [2, 'Email me about']])
+    expect(twoLevelsHeadings($notifications))->toBe([[1, 'Notifications'], [2, 'Notify me about'], [2, 'Email me about']])
         ->and($notifications)->not->toContain('class="el-set-part-head"');
     // Privacy & data: its own rows, untitled. Since STO-C Storage is a group of its own, titled once.
     $privacy = twoLevelsHtml($this, '/app/settings/privacy');

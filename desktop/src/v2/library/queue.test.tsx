@@ -7,8 +7,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PendingItem, UploadItem } from "../../lib/ipc";
-import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makePendingItem, makeUploadItem } from "../../test/fixtures";
+import { dayMonth } from "../../lib/format";
 import { answerConfirm } from "../../test/confirm";
 import { LibraryV2 } from "./LibraryV2";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -277,6 +278,143 @@ describe("uploads at the top of the v2 Library", () => {
     expect(confirm).toHaveBeenCalledWith("Discard all 2 recordings? It can't be undone.");
     expect(callsOf("upload_discard")).toEqual([{ id: "h1" }, { id: "h2" }]);
     expect(screen.queryByTestId("held-uploads")).toBeNull();
+  });
+
+  describe("the claim row: recordings made on this computer before the sign-in", () => {
+    // Made here while nobody's account on this server was known: they wait for the server's name, and the account
+    // signed in now can take them.
+    const made = (id: string, title: string, startedAt: string) => makeUploadItem(id, { title, heldFor: "ledger.example.test", claimable: true, startedAt });
+    const three = [made("c1", "First", "2026-10-21T10:00:00Z"), made("c2", "Second", "2026-10-23T10:00:00Z"), made("c3", "Third", "2026-10-24T10:00:00Z")];
+    const claimRow = () => screen.getByTestId("claim-row").closest("li") as HTMLElement;
+    const ACCOUNT = "sign-in-1 ayesha@example.test";
+    // The core counts what the row lists (its ids) in the sign-in it names (account).
+    const signedIn = (hidden = false, ids = ["c1", "c2", "c3", "m0", "m1", "m2", "m3", "m4"]) => respond("upload_claim_state", { addTo: "ayesha@example.test", hidden, account: ACCOUNT, ids });
+
+    it("one row in Waiting for another account, with their days, instead of a group for the server; Add gives them to the account", async () => {
+      signedIn();
+      respond("upload_claim", 3);
+      await show([], three);
+      expect(screen.getByRole("heading", { name: "Waiting for another account · 3" })).toBeInTheDocument();
+      expect(claimRow()).toHaveTextContent("3 recordings made on this computer before you signed in");
+      expect(claimRow()).toHaveTextContent(`${dayMonth(new Date(2026, 9, 21))} · Yesterday · Today`);
+      expect(screen.queryByTestId("held-uploads")).toBeNull();
+      expect(screen.queryByText("First")).toBeNull();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Needs you3$/);
+      const buttons = within(claimRow()).getAllByRole("button").map((b) => b.textContent);
+      expect(buttons).toEqual(["Delete", "Keep waiting", "Add to ayesha@example.test"]);
+      fireEvent.click(within(claimRow()).getByRole("button", { name: "Add to ayesha@example.test" }));
+      await act(flushAsync);
+      expect(callsOf("upload_claim")).toEqual([{ account: ACCOUNT, ids: ["c1", "c2", "c3"] }]);
+      expect(screen.getByText("Added 3 recordings to ayesha@example.test")).toBeInTheDocument();
+      expect(screen.queryByTestId("claim-uploads")).toBeNull();
+      expect(callsOf("upload_discard")).toEqual([]);
+    });
+
+    it("Add refused by the core (the account changed meanwhile): its sentence, and the row asked about again", async () => {
+      signedIn();
+      fail("upload_claim", "Sign in to your account on this server to add these recordings to it.");
+      await show([], three);
+      expect(callsOf("upload_claim_state")).toHaveLength(1);
+      fireEvent.click(within(claimRow()).getByRole("button", { name: "Add to ayesha@example.test" }));
+      await act(flushAsync);
+      expect(screen.getByText("Sign in to your account on this server to add these recordings to it.")).toBeInTheDocument();
+      expect(callsOf("upload_list").length).toBeGreaterThan(1);
+      expect(callsOf("upload_claim_state")).toHaveLength(2);
+    });
+
+    it("lists what the core counted: a recording it didn't count isn't on the row, and Add doesn't send it", async () => {
+      signedIn(false, ["c1", "c2"]);
+      respond("upload_claim", 2);
+      await show([], three);
+      expect(screen.getByRole("heading", { name: "Waiting for another account · 2" })).toBeInTheDocument();
+      expect(claimRow()).toHaveTextContent("2 recordings made on this computer before you signed in");
+      fireEvent.click(within(claimRow()).getByRole("button", { name: "Add to ayesha@example.test" }));
+      await act(flushAsync);
+      expect(callsOf("upload_claim")).toEqual([{ account: ACCOUNT, ids: ["c1", "c2"] }]);
+      expect(screen.getByText("Added 2 recordings to ayesha@example.test")).toBeInTheDocument();
+    });
+
+    it("Keep waiting hides it for this sign-in, and they don't come back as a group for the server", async () => {
+      signedIn();
+      respond("upload_claim_keep_waiting", undefined);
+      await show([], three);
+      fireEvent.click(within(claimRow()).getByRole("button", { name: "Keep waiting" }));
+      await act(flushAsync);
+      expect(callsOf("upload_claim_keep_waiting")).toEqual([{}]);
+      expect(screen.queryByTestId("claim-uploads")).toBeNull();
+      expect(screen.queryByTestId("held-uploads")).toBeNull();
+      expect(screen.getByRole("region", { name: "Nothing needs you" })).toBeInTheDocument();
+    });
+
+    it("hidden in this sign-in already: no row; a new sign-in asks again", async () => {
+      signedIn(true);
+      await show([], three);
+      expect(screen.queryByTestId("claim-uploads")).toBeNull();
+      expect(callsOf("upload_claim_state")).toHaveLength(1);
+      signedIn(false);
+      await act(() => emitEvent("signin:done", {}));
+      await act(flushAsync);
+      expect(callsOf("upload_claim_state")).toHaveLength(2);
+      expect(claimRow()).toHaveTextContent("3 recordings made on this computer before you signed in");
+    });
+
+    it("Delete asks first, says it can't be undone, and deletes their files here", async () => {
+      const confirm = answerConfirm().mockReturnValueOnce(false).mockReturnValue(true);
+      signedIn();
+      await show([], three.slice(0, 2));
+      fireEvent.click(within(claimRow()).getByRole("button", { name: "Delete" }));
+      await act(flushAsync);
+      expect(confirm).toHaveBeenLastCalledWith("Delete all 2 recordings? It can't be undone.");
+      expect(callsOf("upload_discard")).toEqual([]);
+      fireEvent.click(within(claimRow()).getByRole("button", { name: "Delete" }));
+      await act(flushAsync);
+      expect(callsOf("upload_discard")).toEqual([{ id: "c1" }, { id: "c2" }]);
+      expect(screen.getByText("Deleted 2 recordings")).toBeInTheDocument();
+      expect(screen.queryByTestId("claim-uploads")).toBeNull();
+    });
+
+    it("one recording: its own words and question", async () => {
+      const confirm = answerConfirm().mockReturnValue(false);
+      signedIn();
+      await show([], three.slice(2));
+      expect(screen.getByRole("heading", { name: "Waiting for another account · 1" })).toBeInTheDocument();
+      expect(claimRow()).toHaveTextContent("1 recording made on this computer before you signed in");
+      expect(claimRow()).toHaveTextContent("Today");
+      fireEvent.click(within(claimRow()).getByRole("button", { name: "Delete" }));
+      await act(flushAsync);
+      expect(confirm).toHaveBeenLastCalledWith("Delete this recording? It's only on this computer and was never saved to your account. This can't be undone.");
+    });
+
+    it("many days: the first and the last", async () => {
+      signedIn();
+      await show([], [1, 3, 5, 8, 12].map((d, i) => made(`m${i}`, `Call ${i}`, `2026-10-${String(d).padStart(2, "0")}T10:00:00Z`)));
+      expect(claimRow()).toHaveTextContent(`${dayMonth(new Date(2026, 9, 1))} – ${dayMonth(new Date(2026, 9, 12))}`);
+    });
+
+    it("no known account signed in (no claim state): the group for the server, as before", async () => {
+      respond("upload_claim_state", null);
+      await show([], three);
+      expect(screen.queryByTestId("claim-uploads")).toBeNull();
+      expect(screen.getByLabelText("Waiting for ledger.example.test")).toHaveTextContent("3 recordings made while signed in as ledger.example.test");
+    });
+
+    it("in Urdu: the heading, the row, its days and its buttons", async () => {
+      signedIn();
+      await show([], three);
+      try {
+        await act(() => setLanguage("ur", { root: false }));
+        await act(flushAsync);
+        const plain = (text: string | null | undefined) => text?.replace(/[\u2066-\u2069]/g, "");
+        expect(plain(screen.getByTestId("claim-uploads").textContent)).toBe("کسی اور اکاؤنٹ کا انتظار · 3");
+        expect(plain(claimRow().textContent)).toContain("آپ کے سائن اِن کرنے سے پہلے اس کمپیوٹر پر بنی 3 ریکارڈنگز");
+        expect(within(claimRow()).getByText("کل")).toBeInTheDocument();
+        const names = within(claimRow()).getAllByRole("button").map((b) => plain(b.textContent));
+        expect(names).toEqual(["حذف کریں", "انتظار جاری رکھیں", "ayesha@example.test میں شامل کریں"]);
+        expect(claimRow().textContent).not.toMatch(/recording|Keep waiting|Add to/);
+      } finally {
+        resetLanguageForTests();
+      }
+    });
   });
 
   it("On this computer only (storage full): its own days decide the line, and Delete removes it here after asking", async () => {

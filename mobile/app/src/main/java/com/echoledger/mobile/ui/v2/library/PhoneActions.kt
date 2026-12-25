@@ -84,6 +84,9 @@ enum class PhoneAction(
     Share("file.share", R.string.v2_lib_share, desktopIcon = "ShareIcon"),
 
     SelectAll("edit.selectAll", R.string.v2_lib_select_all, phoneIcon = { EchoIcons.SelectAll }),
+
+    // The row menu's Select (row_menu_v2): choosing starts with this row, a tick on every row.
+    Select("recording.select", R.string.v2_lib_select, desktopIcon = "SelectIcon"),
     MoveToTrash("recording.moveToTrash", R.string.v2_act_move_to_trash_ask, asksFirst = true, desktopIcon = "TrashIcon"),
     SwipeToTrash("recording.moveToTrash", R.string.v2_act_move_to_trash, desktopIcon = "TrashIcon"),
 
@@ -92,6 +95,10 @@ enum class PhoneAction(
     Restore("trash.restore", R.string.v2_restore, desktopIcon = "RefreshIcon"),
     DeleteNow("recording.deleteNow", R.string.v2_act_delete_now, phoneIcon = { EchoIcons.Delete }),
     Retry("activity.retry", R.string.v2_act_retry, desktopIcon = "RefreshIcon"),
+
+    // An Activity row's menu (row_menu_v2), as the computer's: Open where the row leads somewhere, then Mark as read.
+    OpenPlace("place.open", R.string.v2_row_open, phoneIcon = { EchoIcons.Next }),
+    MarkRead("activity.markRead", R.string.v2_lib_mark_read, desktopIcon = "CheckIcon"),
     PlayFromHere("player.playFromHere", R.string.v2_rec_play_here, desktopIcon = "PlayIcon"),
     RenameSpeaker("speaker.rename", R.string.v2_line_rename_speaker, desktopIcon = "RenameIcon"),
     ShareText("text.share", R.string.v2_rec_words_share, desktopIcon = "ShareIcon"),
@@ -164,6 +171,7 @@ object DesktopIcons {
         "KeepOffIcon" -> EchoIcons.KeepOff
         "MailIcon" -> EchoIcons.Unread
         "MailOpenIcon" -> EchoIcons.Read
+        "SelectIcon" -> EchoIcons.SelectAll
         else -> null
     }
 }

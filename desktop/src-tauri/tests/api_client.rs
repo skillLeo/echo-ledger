@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use common::{Action, MockServer, Reply, Router, fixture, query_pairs, query_value, sha256_hex};
-use desktop_lib::error::AppError;
+use desktop_lib::error::{AppError, Connection, NetworkFailure};
 use desktop_lib::net::api::{ApiClient, ApiClientCache, multipart_file, with_client_fallback};
 use desktop_lib::net::models::*;
 
@@ -1075,7 +1075,7 @@ fn permanent_and_transient_errors_follow_the_documented_table() {
         server(500, None),
         server(502, Some("provider_error")),
         server(503, Some("provider_not_configured")),
-        AppError::Network("connection refused".into()),
+        AppError::Network(NetworkFailure { kind: Connection::Unreachable, detail: "connection refused".into() }),
         AppError::msg("anything else"),
     ] {
         assert!(!transient.is_permanent(), "{transient:?}");
@@ -1186,8 +1186,9 @@ async fn connection_failures_are_network_errors_and_never_leak_the_token() {
     )
     .unwrap();
     match c.config().await {
-        Err(AppError::Network(message)) => {
-            assert!(!message.contains(TOKEN), "token leaked into: {message}")
+        Err(AppError::Network(failure)) => {
+            assert!(!failure.detail.contains(TOKEN), "token leaked into the log: {failure:?}");
+            assert!(!failure.to_string().contains(TOKEN), "token leaked into: {failure}");
         }
         other => panic!("expected a network error, got {other:?}"),
     }

@@ -1868,7 +1868,7 @@ fn the_queue_outcome_of_each_attempt() {
     assert_eq!(after_attempt(&mut item, false, &ok(UploadOutcome::Deleted { session_id: sid() })), AfterAttempt::Remove);
     assert_eq!(after_attempt(&mut item, false, &ok(UploadOutcome::Duplicate)), AfterAttempt::Remove);
 
-    let transient: Result<UploadOutcome, AppError> = Err(AppError::Network("timed out".into()));
+    let transient: Result<UploadOutcome, AppError> = Err(AppError::Network(desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::TimedOut, detail: "timed out".into() }));
     assert_eq!(after_attempt(&mut item, false, &transient), AfterAttempt::Keep);
     assert_eq!((item.state.as_str(), item.attempts), (states::QUEUED, 1));
     assert_eq!(after_attempt(&mut item, true, &transient), AfterAttempt::Keep);
@@ -1920,6 +1920,16 @@ fn an_upload_row_names_its_recording_on_the_server_once_there_is_one() {
     assert_eq!(serde_json::to_value(UploadItem::from(&item)).unwrap()["sessionId"], "01JBSESSION");
     item.server_session_id = Some("01JBLIVE".into());
     assert_eq!(UploadItem::from(&item).session_id.as_deref(), Some("01JBLIVE"), "the captions' session it finishes");
+}
+
+#[test]
+fn an_upload_row_names_the_project_it_goes_into() {
+    // An open project page lists its uploads as the Library does (Uploading 40%), so the row says its project.
+    let mut item = pending(Path::new("data/recordings/9a1d"), PathBuf::from("data/recordings/9a1d/recording.flac"));
+    item.client_id = None;
+    assert!(serde_json::to_value(UploadItem::from(&item)).unwrap().get("clientId").is_none(), "no project: left out");
+    item.client_id = Some("c-omar".into());
+    assert_eq!(serde_json::to_value(UploadItem::from(&item)).unwrap()["clientId"], "c-omar");
 }
 
 #[test]
@@ -2414,6 +2424,46 @@ async fn a_call_rule_s_session_is_deleted_then_erased_from_the_trash_and_kept_qu
     assert!(drain.stopped.is_some(), "R3 waits: deleted again next time (404) and erased then");
     let order: Vec<String> = server.requests().iter().map(|r| r.path().to_string()).collect();
     assert_eq!(order, ["/api/sessions/R1", "/api/bin/R1", "/api/sessions/R2", "/api/bin/R2", "/api/sessions/D1", "/api/sessions/R3", "/api/bin/R3"]);
+}
+
+#[tokio::test]
+async fn a_rule_s_deletion_after_a_switch_mid_recording_waits_for_the_recording_s_account_and_goes_with_its_token() {
+    use desktop_lib::call_rules;
+    use desktop_lib::net::sync::paths;
+    use desktop_lib::net::uploader::{DiscardQueue, PurgeSet, with_purges};
+    use desktop_lib::owner::{self, DeleteFor, Owner, SignIn};
+    // A call recorded while Ayesha was signed in; Sara signs in during it, and a contact's "Don't record" drops it.
+    // Its server session is Ayesha's: never deleted with Sara's token, and deleted (and erased from the Trash) with
+    // Ayesha's once she signs in again.
+    let server = MockServer::start(Router::new().fixed("DELETE", "/api/sessions/S-AYESHA", Reply::empty(204)).fixed("DELETE", "/api/bin/S-AYESHA", Reply::empty(204)));
+    let url = server.base_url();
+    let data = tempfile::tempdir().unwrap();
+    let dir = data.path();
+    let (ayesha, sara) = (Owner::new(&url, Some("ayesha@example.test")), Owner::new(&url, Some("sara@example.test")));
+    ayesha.save(dir).unwrap();
+    let recording = paths::recordings(dir).join("rec-ayesha");
+    std::fs::create_dir_all(&recording).unwrap();
+    std::fs::write(recording.join("recording.flac"), vec![1u8; 4096]).unwrap();
+    // The recording started in Ayesha's sign-in (number 0); Sara's (number 1) replaced it during the call.
+    let started = SignIn { number: 0, signed_in: true, owner: Some(ayesha.clone()) };
+    owner::hand_over(dir, Some(&ayesha), &sara, true).unwrap();
+    let now = SignIn { number: 1, signed_in: true, owner: Some(sara.clone()) };
+    let lock = Mutex::new(());
+    call_rules::drop_recording(dir, &recording, &["S-AYESHA".to_string()], &lock, || owner::delete_for(Some(&started), &now, Some(&ayesha), Some(&sara))).unwrap();
+    assert_eq!(owner::delete_for(Some(&started), &now, Some(&ayesha), Some(&sara)), DeleteFor::Held(ayesha.clone()));
+    let to_delete = || with_purges(DiscardQueue::load(&paths::discards(dir)).items, &PurgeSet::load(&paths::purges(dir)), &owner::held_sessions(dir));
+    assert!(to_delete().is_empty(), "Sara's round deletes nothing of Ayesha's");
+    let sara_api = ApiClient::new(&url, &[], Some("tok-sara".into())).unwrap();
+    let drain = desktop_lib::net::uploader::drain_discards_erasing(&sara_api, &to_delete(), &PurgeSet::load(&paths::purges(dir))).await;
+    assert!(drain.done.is_empty() && server.requests().is_empty(), "nothing sent with Sara's token");
+    owner::hand_over(dir, Some(&sara), &ayesha, true).unwrap();
+    assert_eq!(to_delete(), ["S-AYESHA"]);
+    let ayesha_api = ApiClient::new(&url, &[], Some("tok-ayesha".into())).unwrap();
+    let drain = desktop_lib::net::uploader::drain_discards_erasing(&ayesha_api, &to_delete(), &PurgeSet::load(&paths::purges(dir))).await;
+    assert_eq!((drain.done, drain.erased), (vec!["S-AYESHA".to_string()], vec!["S-AYESHA".to_string()]));
+    let sent: Vec<(String, Option<String>)> = server.requests().iter().map(|r| (r.path().to_string(), r.header("authorization").map(str::to_string))).collect();
+    let with_ayesha = |path: &str| (path.to_string(), Some("Bearer tok-ayesha".to_string()));
+    assert_eq!(sent, [with_ayesha("/api/sessions/S-AYESHA"), with_ayesha("/api/bin/S-AYESHA")], "only with Ayesha's token");
 }
 
 // ---- The storage is full (contract 2.0.0-al, STO-C): the recording stays here and waits for room ------------------

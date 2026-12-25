@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Jobs;
+
+use App\Models\RequestSubmission;
+use App\Services\Sharing\RequestSubmissionFiling;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+
+/** Files a sent request message's parts (RequestSubmissionFiling, since 2.0.0-cc), once per submission at a time. */
+final class FileRequestSubmissionJob implements ShouldBeUnique, ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 3;
+
+    /** Up to 1000 parts to decrypt and file; a run cut short picks up where it stopped (filed parts are skipped). */
+    public int $timeout = 600;
+
+    /** A worker that died mid-run frees the submission for the next try after this long. */
+    public int $uniqueFor = 3600;
+
+    /** @var list<int> */
+    public array $backoff = [60, 600];
+
+    public function __construct(public readonly string $submissionId) {}
+
+    public function uniqueId(): string
+    {
+        return $this->submissionId;
+    }
+
+    public function handle(RequestSubmissionFiling $filing): void
+    {
+        $submission = RequestSubmission::acrossPeople()->find($this->submissionId);
+        if ($submission instanceof RequestSubmission) {
+            $filing->file($submission);
+        }
+    }
+}
