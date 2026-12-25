@@ -895,10 +895,14 @@ The settings are the Mac's "Show EchoLedger in the menu bar" and "Show timer in 
 With "Ask about unknown apps" on. Note first: claude.ai, chatgpt.com and gemini.google.com are on the built-in
 never-record list (Settings › Calls & meetings › Websites), so voice in them is silently never recorded and the prompt
 never shows for them while those switches are on. To see the prompt for an AI site, switch its rule off there.
+Meet, Zoom and Teams in a browser are on that page too, under "Record calls on": EchoLedger records them by itself, on a
+new link too, and asks nothing. For a check that needs the prompt for one of them, switch its website off there first,
+and on again after. The app's own switch, under Record automatically, is not the same: with that off, the call is
+ignored.
 
 | # | Check | Expected |
 |---|---|---|
-| MIC-1 | Meet in Chrome, a meeting app not set to record by itself (its switch off) or a new Meet link. | Its own small window at the top right, 16 px from the edges: "**Google Meet** is using your microphone", "in Google Chrome · Record this call?". Never "com.google.Chrome". Not in a screen share. |
+| MIC-1 | Meet in Chrome, with meet.google.com switched off under "Record calls on". Then a new call with that on again and Google Meet off under Record automatically. | First its own small window at the top right, 16 px from the edges: "**Google Meet** is using your microphone", "in Google Chrome · Record this call?". Never "com.google.Chrome". Not in a screen share. The second time no prompt and no recording: "Why a call wasn't recorded" in Settings › Calls & meetings says "Not recorded: auto-record is off for this app". |
 | MIC-2 | Zoom web in Edge (Windows). | "**Zoom** is using your microphone", "in Microsoft Edge · …": read from the address bar. |
 | MIC-3 | Teams web in Safari (Mac). | "**Microsoft Teams** …", "in Safari · …", or recorded by itself by the built-in Teams rule. |
 | MIC-4 | claude.ai voice with its never-record switch off. | "**claude.ai** …" with **Never for claude.ai** first. |
