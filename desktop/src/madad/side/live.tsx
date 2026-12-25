@@ -7,6 +7,7 @@ import type { PrivacyKind } from "../frame/privacy";
 import type { Proof, Why } from "../store/events";
 import { useLineStore } from "../store/hooks";
 import type { CallView } from "../store/lineStore";
+import { usedUp, usedUpWords } from "../strip";
 import { word, type WindowLang } from "../words";
 import { AskPanel } from "./AskPanel";
 import { FilePanel } from "./FilePanel";
@@ -57,13 +58,14 @@ export function useSidePanel({ lang, digits, assistant, call, them, live, privac
   useStopWith(opened.proof, of);
   useAhead(call.card?.proof);
   useAhead(call.say?.sources);
-  const { questions, ask, add } = useQuestions({ of, whole, say: call.say, gone: call.sayGone, file_id, onAsk: live ? send : null });
+  const used = usedUp(call.state);
+  const { questions, ask, add } = useQuestions({ of, whole, say: call.say, gone: call.sayGone, file_id, onAsk: live ? send : null, used });
   const [draft, setDraft] = useState({ of, text: "" });
   const name = them || word("before.they", lang);
   const panel = (tab: Parameters<FrameViewProps["panel"]>[0]): ReactNode => {
     if (!call.state) return null;
     if (tab === "file") return <FilePanel lang={lang} digits={digits} assistant={assistant} name={name} live={live} pack={call.state.pack} items={call.agreed?.items} privacy={privacy} onOpenFile={null} />;
-    if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={draft.of === of ? draft.text : ""} onText={(text) => setDraft({ of, text })} onAsk={ask} onHear={play} onOpen={opened.open} />;
+    if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={draft.of === of ? draft.text : ""} onText={(text) => setDraft({ of, text })} onAsk={ask} why={call.state && used ? usedUpWords(call.state, lang) : undefined} onHear={play} onOpen={opened.open} />;
     return null;
   };
   const { proof } = opened;

@@ -27,7 +27,7 @@ import { menuProps } from "../../src/madad/frame/menuText";
 import { PRIVACY } from "../../src/madad/frame/privacy";
 import { word, type WindowLang } from "../../src/madad/words";
 import * as sample from "./madadPagesData";
-import { CallStrip, NO_ACTIONS, stripOpen, type StripActions } from "../../src/madad/strip";
+import { CallStrip, NO_ACTIONS, stripOpen, usedUpWords, type StripActions } from "../../src/madad/strip";
 import { AgainProvider } from "../../src/madad/again";
 import { CaptionBox } from "../../src/madad/captions/CaptionBox";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, type Cannot, type ProofPanelProps } from "../../src/madad/side";
@@ -155,7 +155,9 @@ function WindowBoard() {
   const privacy = pick("privacy", KINDS);
   const opened = useOpenProof(privacy, story?.state.file_id, { first: openedAtFirst });
   const [ask, setAsk] = useState("");
-  const call = story && { ...story.call, state: { ...story.state, level } };
+  // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it.
+  const used = params.get("used") === "1" ? { sentences: "off", sentences_why: "used_up" } as const : {};
+  const call = story && { ...story.call, ...("sentences" in used && params.get("say") !== "1" && { say: undefined }), state: { ...story.state, level, ...used } };
   const [goal, setGoal] = useState(sample.goal(lang));
   const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing", "kept-nothing"] as const)));
   const [person, setPerson] = useState<string | null>("p0");
@@ -169,10 +171,10 @@ function WindowBoard() {
       picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
       stripOpen={!call || stripOpen(call, choices)}
-      strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={privacy} actions={ACTIONS === NO_ACTIONS ? ACTIONS : { ...ACTIONS, onHear: opened.open, onOpen: opened.open }} missed={params.get("missed") === "1"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} asks={params.get("asks") === "1"} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
+      strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={privacy} actions={ACTIONS === NO_ACTIONS ? ACTIONS : { ...ACTIONS, onHear: opened.open, onOpen: opened.open, ...("sentences" in used && { onAnother: null, onAsk: null, onMissed: null }) }} missed={params.get("missed") === "1"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} asks={params.get("asks") === "1"} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
       proof={opened.proof && { id: proofId(opened.proof), label: proofTitle(opened.proof, lang, other), onClose: opened.close, body: <LineStoreProvider value={story!.store}><OpenedProof proof={opened.proof} lang={lang} digits={choices.digits} name={other} privacy={privacy} onClose={opened.close} /></LineStoreProvider> }}
       panel={(tab) => call && tab === "file" ? <FilePanel lang={lang} digits={choices.digits} assistant="Madad" name={other} live={moment === "live"} pack={call.state.pack} counts={side.counts} items={call.agreed?.items} open={side.open} privacy={privacy} onOpenFile={nothing} />
-        : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : params.get("asked") === "rule" ? side.leaning(lang) : side.questions(lang)} text={ask} onText={setAsk} onAsk={() => true} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
+        : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : params.get("asked") === "rule" ? side.leaning(lang) : side.questions(lang)} text={ask} onText={setAsk} onAsk={"sentences" in used ? null : () => true} why={"sentences" in used ? usedUpWords(call.state, lang) : undefined} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
       adjust={(as) => (
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}
           hidden={works ? { on: core.hidden, set: (hidden) => setCore({ ...core, hidden }) } : null} onTop={works ? { on: core.onTop, set: (onTop) => setCore({ ...core, onTop }) } : null} />

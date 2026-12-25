@@ -102,6 +102,11 @@ impl Talk for Way {
     fn ready(&self, message: &str) {
         let says = self.lock().ready(self.steady_ms(), message);
         self.tell(says);
+        // Whether anybody can write a sentence stands in the same message.
+        let says = self.lock().heard(message);
+        if let Some(says) = says {
+            self.tell(says);
+        }
     }
 
     fn heard(&self, message: &str) {

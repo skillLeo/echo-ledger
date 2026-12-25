@@ -220,6 +220,27 @@ describe("the strip in the call", () => {
     expect(told().pop()).toMatchObject({ command: "level.set", call: "c_next_strip", data: { level: "captions" } });
   });
 
+  it("says that the suggested answers are used up and asks for none any more, until the next call", async () => {
+    respondAll({ madad_command: undefined });
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    const [first] = story;
+    if (first.type !== "call.state") throw new Error("a call says first how it stands");
+    let seq = 0;
+    const state = (call: string, more: object = {}) => hear([{ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", ...more } }]);
+    const field = () => screen.queryByRole("textbox", { name: /^Write in Arabic/ });
+    await state("c_used");
+    await hear([{ ...story.find(({ type }) => type === "line.settled")!, call: "c_used", seq: ++seq }]);
+    press("Help me answer");
+    await state("c_used", { sentences: "off", sentences_why: "used_up" });
+    expect(cards().textContent).toContain("Suggested answers are used up for this call. Captions and checks go on.");
+    expect([field(), screen.queryByRole("button", { name: "Help me answer" })]).toEqual([null, null]);
+    expect(callsOf("madad_command")).toHaveLength(1);
+    seq = 0;
+    await state("c_after_used");
+    expect(cards().textContent).not.toContain("used up");
+    expect(field()).not.toBeNull();
+  });
+
   it("keeps nothing half written for another call or another customer, and all of it while only the file is found", async () => {
     respondAll({ madad_command: undefined });
     render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
