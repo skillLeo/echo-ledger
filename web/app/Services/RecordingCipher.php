@@ -106,6 +106,18 @@ final class RecordingCipher
     }
 
     /**
+     * Decrypts one frame at a time (at most CHUNK bytes), each handed to [$sink]: nothing decrypted is kept. Throws as
+     * decryptToStream does; whatever [$sink] was given by then must be discarded.
+     *
+     * @param  callable(string): void  $sink
+     * @return int plaintext bytes
+     */
+    public function decryptEach(string $srcPath, string $recordingId, callable $sink): int
+    {
+        return $this->pull($srcPath, $recordingId, $sink);
+    }
+
+    /**
      * SHA-256 and length of the plaintext, computed while decrypting: nothing decrypted is kept in memory or on disk.
      *
      * @return array{sha256: string, size: int}

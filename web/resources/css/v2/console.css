@@ -80,9 +80,11 @@ html[lang='ur'] .v2-row-meta {
     padding-block: var(--el-space-2);
 }
 
-/* the classic pages' text sizes, with Nastaliq's room above and below */
+/* the classic pages' text sizes, with Nastaliq's room above and below; a field's error, helper text and hint are in the
+   14 px size too but carry Filament's own classes, so .text-sm doesn't reach them (a two-line error's lines touched) */
 html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-description, .fi-wi-stats-overview-stat-description,
-    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose) {
+    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose, .fi-fo-field-wrp-error-message,
+    .fi-fo-field-wrp-helper-text, .fi-fo-field-wrp-hint) {
     line-height: var(--el-text-urdu-body-line);
 }
 
