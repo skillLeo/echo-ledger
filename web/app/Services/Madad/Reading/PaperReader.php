@@ -116,8 +116,7 @@ final class PaperReader
             if ($bytes === null) {
                 return $over('failed', 'gone');
             }
-            $pay = fn (string $purpose): Closure => fn (array $worst, Closure $call): array => $this->workspace->spend(
-                ['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => null], $purpose, $worst, $call);
+            $pay = fn (string $purpose): Closure => fn (array $worst, Closure $call): array => $this->spend($file, $purpose, $worst, $call);
             $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pay('file')));
             if ($read['why'] !== null) {
                 // Without the program that opens a PDF the server is not whole: once it is, the paper is read by itself.
@@ -274,6 +273,16 @@ final class PaperReader
     private static function not(string $why): array
     {
         return ['why' => $why, 'lines' => [], 'sure' => static fn (): array => [], 'from' => 0, 'to' => 0, 'last' => true, 'missed' => false];
+    }
+
+    /**
+     * @param  array{input_tokens: int, output_tokens: int, model: string}  $worst
+     * @param  Closure(): array<string, mixed>  $call
+     * @return array<string, mixed>
+     */
+    private function spend(Client $file, string $purpose, array $worst, Closure $call): array
+    {
+        return $this->workspace->spend(['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => null], $purpose, $worst, $call);
     }
 
     /** The file as it was sent, or the words of a pasted text. */
