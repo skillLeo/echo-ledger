@@ -22,17 +22,8 @@ export function Square({ name, on = false, icon, big = false }: { name: string; 
   );
 }
 
-/** Two ticks, the mark of "both agreed": the one icon the app's set does not have. */
-export function TwoTicks() {
-  return (
-    <span className="el-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.500 12.500 7 17l8.500-8.500M12.500 16l1 1L22 8.500" /></svg>
-    </span>
-  );
-}
-
-const STATE_ICON: Record<Topic["state"], IconType | null> = {
-  agreed: null, document: Icons.TranscriptIcon, changed: Icons.RefreshIcon, open: Icons.ClockIcon, said: Icons.ChatAppIcon, noted: Icons.RenameIcon,
+const STATE_ICON: Record<Topic["state"], IconType> = {
+  agreed: Icons.BothAgreedIcon, document: Icons.TranscriptIcon, changed: Icons.RefreshIcon, open: Icons.ClockIcon, said: Icons.ChatAppIcon, noted: Icons.RenameIcon,
 };
 
 export function stateWords(topic: Topic, name: string, words: Words): string {
@@ -42,8 +33,7 @@ export function stateWords(topic: Topic, name: string, words: Words): string {
 
 export function StateMark({ topic, name }: { topic: Topic; name: string }) {
   const words = useWords();
-  const icon = STATE_ICON[topic.state];
-  return <span className="el-people-state" data-state={topic.state}>{icon ? <Icon icon={icon} /> : <TwoTicks />}{stateWords(topic, name, words)}</span>;
+  return <span className="el-people-state" data-state={topic.state}><Icon icon={STATE_ICON[topic.state]} />{stateWords(topic, name, words)}</span>;
 }
 
 /** Where one proof stands, in words: "Call · Tue 1 Dec 2026, 3:12 PM · minute 14:32", "Quotation-v2.pdf · page 2". */

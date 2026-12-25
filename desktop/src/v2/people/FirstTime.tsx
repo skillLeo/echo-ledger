@@ -2,7 +2,7 @@
 import { Button, Icon, Icons, type IconType } from "../components";
 import { LABELS } from "./data";
 import { useWords } from "./context";
-import { LABEL_WORD, TwoTicks } from "./parts";
+import { LABEL_WORD } from "./parts";
 import { dayMonth } from "./when";
 import type { WordKey } from "./words";
 
@@ -20,7 +20,7 @@ export function FirstTime({ onAdd }: { onAdd: () => void }) {
         <i />
         <span className="el-people-first__madad"><Icon icon={Icons.UsersIcon} size="lg" /></span>
         <i />
-        <div className="el-people-first__out"><TwoTicks /><span><b>{w("firstAgreed", { value: "5,000" })}</b><span className="el-caption">{words.dots(dayMonth(new Date(2026, 11, 1), words.lang), w("minute", { time: "14:32" }))}</span></span></div>
+        <div className="el-people-first__out"><Icon icon={Icons.BothAgreedIcon} /><span><b>{w("firstAgreed", { value: "5,000" })}</b><span className="el-caption">{words.dots(dayMonth(new Date(2026, 11, 1), words.lang), w("minute", { time: "14:32" }))}</span></span></div>
       </div>
       <div>
         <h1 id="el-people-first-title">{w("title")}</h1>

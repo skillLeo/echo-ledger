@@ -8,6 +8,7 @@ import { callIcon, LABEL_WORD, proofsWords, Quiet, Said, Square, StateMark } fro
 import { TryIt } from "./TryIt";
 import { Whereabouts, type WhereActions } from "./Whereabouts";
 import { dayFull, dayShort, dayYear } from "./when";
+import { fieldDir } from "../../i18n";
 import { timestamp } from "../../lib/format";
 
 export type PersonTab = "facts" | "calls" | "documents" | "rules";
@@ -128,7 +129,7 @@ function RuleLine({ rule, n, onFix, onDelete }: { rule: Rule; n: number; onFix: 
 }
 
 function RulesTab({ person, actions, name }: { person: Person; actions: PersonActions; name: string }) {
-  const { w } = useWords();
+  const { w, lang } = useWords();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const field = useId();
@@ -148,7 +149,7 @@ function RulesTab({ person, actions, name }: { person: Person; actions: PersonAc
       )}
       <form className="el-people-rules__add" onSubmit={(e) => { e.preventDefault(); add(draft, true); }}>
         <label className="el-visually-hidden" htmlFor={field}>{w("rulePlace")}</label>
-        <div className="el-input"><input id={field} value={draft} placeholder={w("rulePlace")} dir="auto" maxLength={500} onChange={(e) => setDraft(e.target.value)} /></div>
+        <div className="el-input"><input id={field} value={draft} placeholder={w("rulePlace")} dir={fieldDir(draft, w("rulePlace"), lang === "en" ? "en" : "ur")} maxLength={500} onChange={(e) => setDraft(e.target.value)} /></div>
         <Button type="submit" variant="primary" size="lg" loading={busy}>{w("addIt")}</Button>
       </form>
       <p className="el-secondary">{w("ruleNote", { name })}</p>

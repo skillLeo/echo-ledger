@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Button, Chip, Icon, Icons, SearchField } from "../components";
 import { LABELS, matches, shortName, type PeopleList as ListData, type PersonLabel, type PersonRow } from "./data";
 import { usePlace, useWords } from "./context";
-import { LABEL_WORD, Quiet, Square, TwoTicks } from "./parts";
+import { LABEL_WORD, Quiet, Square } from "./parts";
 import { lastWhen, nextWhen } from "./when";
 import type { WordKey, Words } from "./words";
 
@@ -47,12 +47,12 @@ function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void }) {
       <div className="el-people-card__foot">
         {interview ? (
           <>
-            {done.length > 0 && <span data-tone="good"><TwoTicks />{done.length > 1 ? w("and", { a: done[0], b: done[1] }) : done[0]}</span>}
+            {done.length > 0 && <span data-tone="good"><Icon icon={Icons.BothAgreedIcon} />{done.length > 1 ? w("and", { a: done[0], b: done[1] }) : done[0]}</span>}
             <span data-tone={interview.ready ? "quiet" : "open"}><Icon icon={interview.ready ? Icons.CheckIcon : Icons.ClockIcon} />{w(interview.ready ? "ready" : "notReady")}</span>
           </>
         ) : (
           <>
-            <span data-tone={row.agreed > 0 ? "good" : "quiet"}><TwoTicks />{n(manner(row.label) === "meeting" ? "decisions" : "agreed", row.agreed)}</span>
+            <span data-tone={row.agreed > 0 ? "good" : "quiet"}><Icon icon={Icons.BothAgreedIcon} />{n(manner(row.label) === "meeting" ? "decisions" : "agreed", row.agreed)}</span>
             {row.open > 0
               ? <span data-tone="open"><Icon icon={Icons.ClockIcon} />{n("stillOpen", row.open)}</span>
               : <span data-tone="quiet"><Icon icon={Icons.CheckIcon} />{w("nothingOpen")}</span>}

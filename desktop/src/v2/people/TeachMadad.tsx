@@ -5,7 +5,7 @@ import { Button, Icon, Icons, type IconType } from "../components";
 import { CHECK_AT_ONCE, shortName, type Choice, type FactToCheck, type NewSource, type Person, type Proof, type SourceRow, type Teaching, type TryAnswer, type Verdict } from "./data";
 import { useWords } from "./context";
 import { ChooseCalls, WriteWords } from "./dialogs";
-import { proofWords, Quiet, Said, TwoTicks } from "./parts";
+import { proofWords, Quiet, Said } from "./parts";
 import { DropField } from "./PersonPage";
 import { TryCard, useTrial } from "./TryIt";
 import { dayFull } from "./when";
@@ -157,7 +157,7 @@ function TryStep({ person, teaching, actions, name }: { person: Person; teaching
         </ul>
       )}
       {(reading || read) && (
-        <p className="el-people-ready" data-tone={reading ? "quiet" : "good"} role="status">{reading ? <Icon icon={Icons.PendingIcon} /> : <TwoTicks />}{reading ? w("madadReading") : w("madadReady", { name })}</p>
+        <p className="el-people-ready" data-tone={reading ? "quiet" : "good"} role="status">{reading ? <Icon icon={Icons.PendingIcon} /> : <Icon icon={Icons.BothAgreedIcon} />}{reading ? w("madadReading") : w("madadReady", { name })}</p>
       )}
       {correcting && trial.state === "there" && (
         <WriteWords title={w("correctIt")} label={w("correctAbout")} save={w("save")} rows={3} start={trial.answer.say[0]?.text ?? ""} onClose={() => setCorrecting(false)}
