@@ -881,7 +881,7 @@ mod pause_tests {
         recorder_loop(recorder, rx, &link).unwrap(); // it begins only now: as far behind as can be
         let mut heard = Vec::new();
         while let Ok(piece) = from.try_recv() {
-            heard.extend(piece.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
+            heard.extend(piece.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
         }
         assert_eq!((at(&heard, BEFORE), at(&heard, PAUSED), at(&heard, AFTER)), (16_000, 0, 16_000));
     }
