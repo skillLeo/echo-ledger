@@ -1793,7 +1793,8 @@ final class ProjectFacts
     /**
      * Everything the person or a call saves here goes through this. It locks the project's row, so what comes at the same
      * moment waits, and then sees what was saved. A new row locks what it points to as well (its foreign keys), and only when
-     * it is written: that is taken here before, from the top down as everywhere, or two would wait for each other.
+     * it is written: that is taken here before, from the top down as everywhere, or two would wait for each other. The
+     * project keeps when that was, for the pack of a call that runs (CallPack::savedAt).
      *
      * @template TResult
      *
@@ -1813,8 +1814,10 @@ final class ProjectFacts
             if ($project === null) {
                 throw new LogicException('This project, workspace and person do not belong together any more.');
             }
+            $saved = $save();
+            $this->files()->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
 
-            return $save();
+            return $saved;
         }, self::ATTEMPTS);
     }
 
