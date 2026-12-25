@@ -3,6 +3,7 @@
 // The store decides nothing about words. A record replaces the one before it; what the page needs beyond it (a line
 // taken back, the colour of the open card, a short moment) stands beside the record, never in it.
 import type { Mark } from "../CaptionLine";
+import { DOUBTS, doubtOf, type Doubt } from "./doubt";
 import type { Agreed, CallEvent, CallState, CheckCard, HiddenCard, LineRecord, Message, Payloads, Say, TextRange } from "./events";
 import { createLineList, type LineList } from "./lineList";
 import { newWords } from "./newWords";
@@ -53,6 +54,8 @@ export interface CallView {
   /** The last sentence that was taken away, and why. The one on the screen may be another by then. */
   sayGone?: Payloads["say.gone"];
   agreed?: Agreed;
+  /** Something is still open in a line of the call, however old it is. */
+  doubt?: Doubt;
   /** The number of the last whole call taken. It says all there is: what was kept from before, such as earlier answers, is void. */
   whole?: number;
 }
@@ -138,6 +141,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   const starts = new Map<string, number>();
   const startOf = (id: string) => starts.get(id) ?? Infinity;
   const lists = { all: createLineList(startOf), me: createLineList(startOf), them: createLineList(startOf) };
+  /** The lines with something open, and what it is. */
+  const doubts = new Map<string, Doubt>();
   /** Lines taken back that still have their place. */
   const gone = new Set<string>();
   let view: CallView = {};
@@ -168,6 +173,9 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   function put(id: string, line: StoredLine) {
     lines.set(id, line);
     changed.add(id);
+    const doubt = line.gone ? undefined : doubtOf(line.record);
+    if (doubt) doubts.set(id, doubt);
+    else doubts.delete(id);
     // A finished line stays "held" until it settles, or a little longer for a quiet check: its message says so then.
     said ||= line.record.state !== "moving" && line.record.state !== "held";
   }
@@ -201,6 +209,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     for (const list of Object.values(lists)) list.remove(ids);
     for (const id of ids) {
       lines.delete(id);
+      doubts.delete(id);
       gone.delete(id);
       changed.add(id);
     }
@@ -217,6 +226,15 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     view = { ...view, ...change };
     viewChanged = true;
     mark();
+  }
+
+  /** What is open in any line, told only when it is another one. */
+  function weigh() {
+    const open = new Set(doubts.values());
+    const doubt = DOUBTS.find((one) => open.has(one));
+    if (doubt === view.doubt) return;
+    view = { ...view, doubt };
+    viewChanged = true;
   }
 
   /** The proof of the deal is green, and the fact the open card is about wears the card's colour. */
@@ -402,6 +420,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
         if (!snapshot) missing = undefined;
         read(() => apply(message));
       }
+      weigh();
       if (changed.size || viewChanged) arm();
     },
     /** The number of the newest message taken. */

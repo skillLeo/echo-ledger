@@ -27,6 +27,7 @@ import { menuProps } from "../../src/madad/frame/menuText";
 import { PRIVACY } from "../../src/madad/frame/privacy";
 import { word, type WindowLang } from "../../src/madad/words";
 import * as sample from "./madadPagesData";
+import { DOUBTS } from "../../src/madad/store/doubt";
 import { CallStrip, NO_ACTIONS, stripOpen, usedUpWords, whyNoAsk, type StripActions } from "../../src/madad/strip";
 import { AgainProvider } from "../../src/madad/again";
 import { CaptionBox } from "../../src/madad/captions/CaptionBox";
@@ -181,8 +182,11 @@ function WindowBoard() {
   };
   // What the checks do not have now, with no card open: the strip says it where "Nothing to fix" would stand.
   const missing = params.has("missing") ? { nobody: { file_id: undefined, pack: undefined }, reading: { pack: { state: "reading" } }, looks: { looks: "off" } }[pick("missing", ["nobody", "reading", "looks"] as const)] as Partial<CallState> : null;
+  // Every check runs and no card is open, but something in a line still is.
+  const doubt = params.has("doubt") && pick("doubt", DOUBTS);
   const call = story && {
     ...story.call,
+    ...(doubt && { card: undefined, doubt }),
     ...("sentences" in used && params.get("say") !== "1" && { say: undefined }),
     ...(params.get("missed") === "said" && { say: missed(story) }),
     ...(missing && { card: undefined }),

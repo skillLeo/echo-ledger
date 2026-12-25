@@ -210,9 +210,9 @@ describe("the page that follows a call", () => {
     give(says(1, { state: "after" }), deals(2));
     const row = () => document.querySelector<HTMLElement>(".mdww-deal-line")!;
     expect(row()).toHaveTextContent(`${word("L.deal", "en")} · 4,500 SAR`);
-    expect(row().dataset.good).toBe("true");
+    expect(row().dataset.tone).toBe("good");
     give(deals(3, { state: "draft", agreed_at: undefined }));
-    expect(row().dataset.good).toBeUndefined();
+    expect(row().dataset.tone).toBeUndefined();
   });
 
   it("keeps the lines when a point of the deal has a part missing", () => {
