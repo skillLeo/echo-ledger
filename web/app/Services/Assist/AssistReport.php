@@ -82,7 +82,8 @@ final class AssistReport
             'seconds' => $session->seconds(),
             'turns' => $turns->count(),
             'ai' => $ai,
-            'summary' => $words['summary'] !== '' ? $words['summary'] : $session->summary,
+            // The summary written during the call stands in for one that is missing: it is checked like it.
+            'summary' => $words['summary'] !== '' ? $words['summary'] : ($session->summary === null ? null : self::readerOf($turns, $session->summary)->signed($session->summary)),
             'summary_translation' => $words['summary_translation'],
             'qa' => $qa,
             'mistakes' => $words['mistakes'],
@@ -357,6 +358,12 @@ final class AssistReport
         }
 
         return $words;
+    }
+
+    /** @param  Collection<int, AssistTurn>  $turns */
+    private static function readerOf(Collection $turns, string $text): SaidNumbers
+    {
+        return SaidNumbers::of(array_values($turns->map(fn (AssistTurn $t): string => $t->text)->all()), self::spoken($turns->all()), $text, names: ['Me', 'Them']);
     }
 
     /**

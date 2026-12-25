@@ -13,6 +13,7 @@ use App\Models\Device;
 use App\Services\Assist\AssistAsk;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\AssistReport;
+use App\Services\Assist\AssistReportFailed;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientAi;
 use App\Services\CredentialVault;
@@ -289,6 +290,14 @@ describe('after a Live Assist call', function (): void {
 
         fakeAssistReportAi(($this->words)(['follow_up_email' => ['subject' => 'Our call', 'body' => 'You pay 90% first.']]));
         expect(app(AssistReport::class)->make(($this->ended)(), null)['follow_up_email'])->toBeNull();
+    });
+
+    it('marks the summary of the call that stands in when the model gives none', function (): void {
+        fakeAssistReportAi(fails: new AssistReportFailed('unavailable'));
+        $session = ($this->ended)();
+        $session->forceFill(['summary' => 'The shop costs 4,500 dollars. The plan comes on 15 March.'])->save();
+
+        expect(app(AssistReport::class)->make($session->fresh(), null)['summary'])->toBe('The shop costs 4,500 dollars. The plan comes on 15 March (verify).');
     });
 
     it('marks an answer about the call the same way', function (): void {
