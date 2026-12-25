@@ -28,6 +28,7 @@ import com.echoledger.mobile.madad.relay.ServerTickets
 import com.echoledger.mobile.madad.sound.CallSound
 import com.echoledger.mobile.madad.sound.SoundTap
 import com.echoledger.mobile.net.ApiClient
+import com.echoledger.mobile.net.LastLinesWorker
 import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
@@ -68,6 +69,8 @@ internal class AppCall(
     private val streams: () -> OkHttpClient,
     /** It outlives the recording service: the last answers come after the recording. */
     private val scope: CoroutineScope,
+    /** Where the lines of a call wait for the server when it is over. */
+    private val lastLines: LastLines,
     private val networks: Networks = PhoneNetworks(context)
 ) : CallParts {
     override fun record(first: Recorded, recordedMs: () -> Long, relay: ToRelay, watcher: Watcher) =
@@ -76,6 +79,12 @@ internal class AppCall(
     override fun ear(heard: Heard): Ear = AppEar(heard)
 
     override fun way(call: String, tap: SoundTap, back: FromRelay): Way? = if (Keeper.load()) AppWay(call, tap, back) else null
+
+    override fun lines(contract: String, snapshot: List<String>) {
+        lastLines.keep(host.recording, contract, snapshot)?.let { LastLinesWorker.enqueue(context, it) }
+    }
+
+    override fun forget() = lastLines.forget(host.recording)
 
     /** [FirstEar] with both sides of the recording at 16 kHz. */
     private inner class AppEar(private val heard: Heard) : Ear {

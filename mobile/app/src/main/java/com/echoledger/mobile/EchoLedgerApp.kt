@@ -242,7 +242,8 @@ class AppGraph(val context: Context) {
         val token = settings.token() ?: return null
         val key = "$url|${s.pins.joinToString()}|${token.hashCode()}|${s.deviceId}"
         cached?.let { (k, client) -> if (k == key) return client }
-        return ApiClient(url, s.pins, token, account = com.echoledger.mobile.data.UsageAccount.of(url, s.deviceId)).also {
+        val account = com.echoledger.mobile.data.UsageAccount.of(url, s.deviceId)
+        return ApiClient(url, s.pins, token, account = account, deleted = { recordings.lines.forgetSessions(it) }).also {
             cached =
                 key to it
         }

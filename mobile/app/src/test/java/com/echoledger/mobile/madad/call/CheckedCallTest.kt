@@ -8,6 +8,11 @@ import com.echoledger.mobile.madad.keeper.KeeperAnswer
 import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.MadadLibrary
 import com.echoledger.mobile.madad.keeper.Recorded
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,6 +104,28 @@ class CheckedCallTest {
             listOf("ear: pause true", "ear: pause false", "ear: finish", "rules: done", "ear: leave", "way: stop", "news: over"),
             play.log.drop(2)
         )
+    }
+
+    @Test
+    fun `at its end it gives the last record of every line, once`() {
+        val play = play()
+        play.until(585_900)
+        play.atEnd()
+        play.settle()
+        assertTrue("not before the last results", play.lastLines.isEmpty())
+        play.until(592_000)
+        repeat(12) { play.waits(1_000) }
+        val shown = LinkedHashMap<String, JsonObject>()
+        for (message in play.messages) {
+            val data = Json.parseToJsonElement(message.json).jsonObject.getValue("data").jsonObject
+            data["line_id"]?.takeIf { message.type == "line.gone" }?.let { shown.remove(it.jsonPrimitive.content) }
+            (data["line"] as? JsonObject)?.let { shown[it.getValue("id").jsonPrimitive.content] = it }
+        }
+        val kept = play.lastLines.single().flatMap { part ->
+            Json.parseToJsonElement(part).jsonObject.getValue("data").jsonObject.getValue("lines").jsonArray.map { it.jsonObject }
+        }.associateBy { it.getValue("id").jsonPrimitive.content }
+        assertTrue("${shown.size} lines", shown.size > 10)
+        assertEquals(shown.toMap(), kept)
     }
 
     @Test

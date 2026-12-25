@@ -116,6 +116,8 @@ internal class CheckedCall(
     private val watcher = object : Watcher {
         override fun noWords() = withoutWords()
 
+        override fun lines(contract: String, snapshot: List<String>) = parts.lines(contract, snapshot)
+
         override fun over() {
             letGo(restGoes = true)
             news.over()
@@ -288,6 +290,7 @@ internal class CheckedCall(
     fun forget() {
         letGo(restGoes = false)
         record.forget()
+        parts.forget()
     }
 
     /** For tests. */

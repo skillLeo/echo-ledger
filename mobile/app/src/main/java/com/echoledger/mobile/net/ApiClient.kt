@@ -144,7 +144,9 @@ class ApiClient(
     private val token: String?,
     client: OkHttpClient? = null,
     /** The pairing this client speaks for: its speech tokens and keys carry it, and only its own usage reports go. */
-    val account: com.echoledger.mobile.data.UsageAccount? = null
+    val account: com.echoledger.mobile.data.UsageAccount? = null,
+    /** These sessions were deleted, to Trash or for good: what the phone still keeps for them goes too. */
+    private val deleted: (List<String>) -> Unit = {}
 ) {
     private val base = baseUrl.trimEnd('/')
 
@@ -826,6 +828,7 @@ class ApiClient(
 
     suspend fun deleteSession(id: String) {
         call(request("sessions/$id").delete().build(), null as KSerializer<Unit>?)
+        deleted(listOf(id))
     }
 
     /** `GET /api/transcripts/{id}/views` (since v1.2): the Show as views and their state. */
@@ -1140,7 +1143,9 @@ class ApiClient(
             put("client_id", clientId?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
             label?.let { put("label", it) }
         }.toString().toRequestBody(jsonType)
-        return call(request("sessions/bulk").post(body).build(), BulkAnswer.serializer())!!.changed
+        val changed = call(request("sessions/bulk").post(body).build(), BulkAnswer.serializer())!!.changed
+        if (action == "delete") deleted(ids)
+        return changed
     }
 
     /** `POST /api/sessions/{id}/transcribe` (2.0.0-j): starts the first transcript of an audio-only recording. */
@@ -1681,6 +1686,11 @@ class ApiClient(
         SttTokenResponse.serializer()
     )!!
 
+    /** `PUT /api/madad/calls/{session}/lines` (docs/MADAD_API.md): the last record of every line of a call that is over. */
+    suspend fun callLines(session: String, body: String) {
+        call(request("madad/calls/${segment(session)}/lines").put(body.toRequestBody(jsonType)).build(), null as KSerializer<Unit>?)
+    }
+
     /** `POST /api/assist/sessions/{id}/turns`: final turns in a batch (a repeated `client_ref` is ignored). */
     suspend fun assistTurns(id: String, rows: List<com.echoledger.mobile.assist.TurnRow>) {
         val body = buildJsonObject {
@@ -1991,6 +2001,7 @@ class ApiClient(
     /** `DELETE /api/bin/{id}` (since v1.1): erase now instead of when Trash time ends. */
     suspend fun eraseFromBin(id: String) {
         call(request("bin/$id").delete().build(), null as KSerializer<Unit>?)
+        deleted(listOf(id))
     }
 
     /** `GET /api/storage` (since v1.1): the storage meter. */
