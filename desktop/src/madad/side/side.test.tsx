@@ -85,6 +85,16 @@ describe("an opened proof", () => {
     expect(sound.onStop).toHaveBeenCalledTimes(2);
   });
 
+  it("draws how loud it is and marks what was played, and one flat line while nobody knows how loud it is", () => {
+    const drawn = () => [...document.querySelectorAll(".mdx-wave > line")].map((line) => line.hasAttribute("data-played"));
+    const { rerender } = open(call, { sound: still({ levels: [0.3, 1, 0.5, 0], playing: 3000 }) });
+    expect(drawn()).toEqual([true, true, false, false]);
+    rerender(<ProofPanel {...base} proof={call} sound={still()} />);
+    expect(drawn()).toEqual([false]);
+    rerender(<ProofPanel {...base} proof={call} sound={still({ playing: 3000 })} />);
+    expect(drawn()).toEqual([false, true]);
+  });
+
   it("is read when it cannot be played, says why, and then promises nothing about headphones", () => {
     const why = { headphones: "Put on headphones", computer: "This computer cannot play it", no_sound: "There is no sound for this" } as const;
     for (const [cannot, says] of Object.entries(why)) {

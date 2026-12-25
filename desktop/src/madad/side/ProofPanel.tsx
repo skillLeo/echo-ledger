@@ -6,7 +6,7 @@ import { CardIcon } from "../cards/CardIcon";
 import { countryText, proofText } from "../cards/cardText";
 import { Said, type Digits } from "../cards/Said";
 import { IconButton } from "../frame/BarButton";
-import { FrameIcon } from "../frame/icons";
+import { FrameIcon, SoundWave } from "../frame/icons";
 import { menuProps } from "../frame/menuText";
 import type { PrivacyKind } from "../frame/privacy";
 import type { Proof } from "../store/events";
@@ -98,7 +98,6 @@ function PlayBar({ ms, lang, digits, quote, sound, reason }: { ms: number; lang:
   last.current = { sound, playing };
   useEffect(() => () => { if (last.current.playing !== null) last.current.sound?.onStop(); }, []);
   const played = playing === null || ms <= 0 ? 0 : Math.min(1, playing / ms);
-  const levels = sound?.levels;
   return (
     <div>
       <div className="mdx-play" dir="ltr">
@@ -106,11 +105,7 @@ function PlayBar({ ms, lang, digits, quote, sound, reason }: { ms: number; lang:
           onClick={() => { if (!reason) (playing === null ? sound?.onPlay : sound?.onStop)?.(); }}>
           <FrameIcon name={playing === null ? "play" : "stop"} />
         </button>
-        <svg className="mdx-wave" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-          {levels?.length
-            ? levels.map((level, n) => { const x = ((n + 0.5) / levels.length) * 100; const half = Math.max(4, level * 46); return <line key={n} data-played={x <= played * 100 || undefined} x1={x} x2={x} y1={50 - half} y2={50 + half} />; })
-            : <><line x1="1" x2="99" y1="50" y2="50" />{played > 0 && <line data-played x1="1" x2={1 + played * 98} y1="50" y2="50" />}</>}
-        </svg>
+        <SoundWave className="mdx-wave" levels={sound?.levels} played={played} />
         <Said own className="mdx-quiet mdx-length" text={minuteOf(Math.max(1000, Math.round(ms / 1000) * 1000))} lang={lang} digits={digits} />
       </div>
       {reason && <p id={why} className="mdx-quiet mdx-why"><Said own text={reason} lang={lang} /></p>}
