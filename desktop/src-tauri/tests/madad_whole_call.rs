@@ -297,7 +297,7 @@ impl Ear1 {
                 let channel = CHANNELS.into_iter().find(|channel| channel.grant_name() == grant.channel).unwrap();
                 let grant = Grant { ws_url: Some(format!("ws://{}/transcribe-websocket", self.plan.companies)), ..grant };
                 let (pcm, sound) = mpsc::unbounded_channel();
-                self.link.live.lock().unwrap()[channel.index()] = Some(pcm);
+                self.link.live.lock().unwrap()[channel.index()] = Some(pcm.into());
                 sockets.spawn(listen(grant, sound, stopped.clone(), captions.clone(), channel, started.clone()));
             }
             self.link.live_version.fetch_add(1, Ordering::SeqCst);
