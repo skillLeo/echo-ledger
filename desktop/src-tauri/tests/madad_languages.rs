@@ -80,15 +80,15 @@ struct Engine {
 /// The call: what the engines hear and say, and its record.
 struct Call {
     script: Script,
-    ears: Arc<Ears>,
     recording: Recording,
     chain: Arc<Chain>,
     /// The runs that are listed.
     runs: Mutex<Vec<Arc<Run>>>,
     /// Each run and the words it got as sound.
     got: Mutex<Vec<(u64, usize)>>,
-    /// Everything on its way into the record, in the order it goes there.
-    door: UnboundedSender<Input>,
+    /// Everything on its way into the record, in the order it goes there, and when in the call that was.
+    door: UnboundedSender<(u64, Input)>,
+    began: Instant,
     /// How the call is recorded now.
     recorded: Mutex<Recorded>,
     /// The next engines, or why there is none.
@@ -104,7 +104,8 @@ struct Call {
 }
 
 impl Call {
-    fn new(script: Script) -> (Arc<Self>, UnboundedReceiver<Input>) {
+    fn new(script: Script) -> (Arc<Self>, UnboundedReceiver<(u64, Input)>) {
+        let began = Instant::now();
         let ears = Arc::new(Ears::default());
         let mut told: UnboundedReceiver<Told> = ears.listen();
         let recording = ears.start(CALL, false);
@@ -121,14 +122,14 @@ impl Call {
                     }
                     watch.hears(&told);
                 }
-                let _ = words.send(told.input);
+                let _ = words.send((began.elapsed().as_millis() as u64, told.input));
             }
         });
         let chain = Chain::new();
         let heard = recording.clone();
         chain.seams.keep_with(Arc::new(move |channel: Channel, words: Words| heard.kept(channel, &words, &Heard::Kept)));
         let recorded = Recorded { recording: CALL.into(), paused: false, elapsed_ms: 0, captions: Captions::On, app: None, reads: "en".into(), speaks: Some("en".into()), with: None };
-        let call = Self { script, ears, recording, chain, runs: Mutex::default(), got: Mutex::default(), door, recorded: Mutex::new(recorded), next: Mutex::default(), most: Mutex::new(0), since: Mutex::default(), by: Mutex::default(), watch };
+        let call = Self { script, recording, chain, runs: Mutex::default(), got: Mutex::default(), door, began, recorded: Mutex::new(recorded), next: Mutex::default(), most: Mutex::new(0), since: Mutex::default(), by: Mutex::default(), watch };
         (Arc::new(call), record)
     }
 
@@ -165,7 +166,7 @@ impl Call {
                             if sentence.last().is_none_or(|(last, _)| *last != word) {
                                 lock(&self.got).push((run.serial, word));
                                 sentence.push((word, pieces * PIECE_MS));
-                                self.event(&run, &ear, SttEvent::Partial { text: text_of(&sentence, &said, engine.lang) });
+                                self.event(&run, &ear, sentence[0].1, SttEvent::Partial { text: text_of(&sentence, &said, engine.lang) });
                             }
                         }
                         None => quiet += 1,
@@ -178,7 +179,7 @@ impl Call {
                 // It ends a sentence in the pause after it, or when its sound ends.
                 if !sentence.is_empty() && (is_over || quiet >= A_PAUSE - 2) {
                     let (start, end) = (sentence[0].1, sentence.last().unwrap().1 + A_WORD as u64 * PIECE_MS);
-                    self.event(&run, &ear, SttEvent::Final { text: text_of(&sentence, &said, engine.lang), start_ms: Some(start), end_ms: Some(end) });
+                    self.event(&run, &ear, start, SttEvent::Final { text: text_of(&sentence, &said, engine.lang), start_ms: Some(start), end_ms: Some(end) });
                     sentence.clear();
                 }
                 if is_over {
@@ -193,13 +194,14 @@ impl Call {
         ear.ended(false);
     }
 
-    fn event(&self, run: &Arc<Run>, ear: &desktop_lib::stt::heard::Ear, event: SttEvent) {
+    /// `begins`: where the first word of the sentence lies in the sound of this engine. The real ones tell it with their words.
+    fn event(&self, run: &Arc<Run>, ear: &desktop_lib::stt::heard::Ear, begins: u64, event: SttEvent) {
         let (socket, now) = (&run.sockets[0], Instant::now());
         if matches!(event, SttEvent::Partial { .. }) && socket.moved_on() {
             return;
         }
         let caption = caption_event(Channel::System, socket.timeline.get(), &event);
-        let part = ear.part(caption.as_ref(), socket.timeline.get().0);
+        let part = ear.part(caption.as_ref(), socket.timeline.get().0 + begins);
         let said = caption.as_ref().and_then(Said::of).map(|said| said.with(part.as_ref()));
         run.chain.seams.hear(Channel::System, run.serial, said, now, |treat| {
             if let Some(part) = part {
@@ -269,32 +271,37 @@ impl Around for App {
         let mut recorded = lock(&self.0.recorded);
         let before = recorded.state(String::new());
         (recorded.reads, recorded.speaks) = (pair.reads.clone(), pair.speaks.clone());
-        let _ = self.0.door.send(Input::Call(changed(&before, &recorded.state(String::new()))));
+        let _ = self.0.door.send((self.0.began.elapsed().as_millis() as u64, Input::Call(changed(&before, &recorded.state(String::new())))));
     }
 }
+
+/// The language of both sides as the call begins.
+const AT_FIRST: &str = "en";
 
 /// What the window shows of the call after each thing that went into its record.
 #[derive(Default)]
 struct Shown {
     /// Every line in the order they began: its text and its state.
     lines: Vec<Value>,
-    /// The language of the other side, and how many lines there were when it changed.
+    /// Each other language of the other side than [`AT_FIRST`], and how many lines there were when it changed.
     theirs: Vec<(String, usize)>,
     gone: usize,
 }
 
 impl Shown {
-    fn of(mut record: UnboundedReceiver<Input>) -> Self {
+    fn of(mut record: UnboundedReceiver<(u64, Input)>) -> Self {
         let state = serde_json::json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00",
-            "level": "needed", "sides": {"me": {"lang": "en"}, "them": {"lang": "en"}}});
+            "level": "needed", "sides": {"me": {"lang": AT_FIRST}, "them": {"lang": AT_FIRST}}});
         let at = |ms: u64| Now { steady_ms: ms, rec_ms: ms };
         let (mut keeper, _) = Keeper::new(CALL, at(0), serde_json::from_value(state).unwrap(), Settings { hear_all_of_me: false });
         let mut shown = Self::default();
-        let mut now = 1;
-        shown.read(keeper.take(at(now), Input::Relay(Relay::Away)));
-        while let Ok(input) = record.try_recv() {
-            now += 1;
-            shown.read(keeper.take(at(now), input));
+        shown.read(keeper.take(at(0), Input::Relay(Relay::Away)));
+        while let Ok((ms, input)) = record.try_recv() {
+            // As in the app, what is due before it is done before it.
+            while let Some(due) = keeper.next_ms().filter(|due| *due <= ms) {
+                shown.read(keeper.tick(at(due)));
+            }
+            shown.read(keeper.take(at(ms), input));
         }
         while let Some(due) = keeper.next_ms().filter(|due| *due < 600_000) {
             shown.read(keeper.tick(at(due)));
@@ -309,7 +316,7 @@ impl Shown {
             let message: Value = serde_json::from_str(&message.json).unwrap();
             self.gone += usize::from(message["type"] == "line.gone");
             if let Some(lang) = message["data"]["sides"]["them"]["lang"].as_str()
-                && self.theirs.last().is_none_or(|(last, _)| last != lang)
+                && self.theirs.last().map_or(AT_FIRST, |(last, _)| last) != lang
             {
                 self.theirs.push((lang.to_string(), self.lines.len()));
             }
