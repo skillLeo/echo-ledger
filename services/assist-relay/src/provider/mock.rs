@@ -14,7 +14,6 @@ use futures_util::{FutureExt, StreamExt, stream};
 
 use super::{CompletionRequest, Provider, ProviderError, Purpose, StreamEvent, TokenStream, Usage};
 use crate::config::{MockLatency, RelayConfig, caches_an_hour};
-use crate::context::Context;
 use crate::domain::ProviderKind;
 use crate::text::{looks_like_question, normalize, words};
 
