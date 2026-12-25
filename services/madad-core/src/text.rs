@@ -1,0 +1,286 @@
+//! Text helpers that behave exactly like the Python reference: one simple form of each word for comparing (`fold`), the
+//! character classes of Python's `re` and `str`, and the tokens of a line. Positions are counted in characters (Python
+//! code points) everywhere in this crate; [`utf16_offset`] gives the shared record's count at the border.
+
+use unicode_general_category::{GeneralCategory as G, get_general_category};
+use unicode_normalization::UnicodeNormalization;
+
+/// Marks and invisible controls the reader leaves out (`key_facts.MARKS`): Arabic vowel marks, tatweel, Quranic signs,
+/// zero-width and direction controls.
+pub fn is_mark(c: char) -> bool {
+    matches!(c as u32,
+        0x0610..=0x061A | 0x0640 | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06ED | 0x200B..=0x200F | 0x202A..=0x202E
+        | 0x2066..=0x2069 | 0x061C)
+}
+
+/// Python's `str.isalpha` for one character: a Unicode letter (Lu, Ll, Lt, Lm, Lo). Marks are no letters.
+pub fn is_alpha(c: char) -> bool {
+    matches!(get_general_category(c), G::UppercaseLetter | G::LowercaseLetter | G::TitlecaseLetter | G::ModifierLetter | G::OtherLetter)
+}
+
+/// Python's `\d` and `str.isdecimal`: a Unicode decimal digit (Nd), such as 7, ٧ or ۷.
+pub fn is_decimal(c: char) -> bool {
+    c.is_ascii_digit() || (!c.is_ascii() && get_general_category(c) == G::DecimalNumber)
+}
+
+/// Python's `[^\W\d_]`: a word character that is not a decimal digit and not `_`, i.e. letters and other numerals
+/// (Nl, No). Marks are not in it: Python's `\w` has no marks.
+pub fn is_word_letter(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphabetic();
+    }
+    matches!(get_general_category(c),
+        G::UppercaseLetter | G::LowercaseLetter | G::TitlecaseLetter | G::ModifierLetter | G::OtherLetter | G::LetterNumber | G::OtherNumber)
+}
+
+/// Python's `str.isspace` and `\s` for one character.
+pub fn is_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
+}
+
+/// Python's `str.strip()`: whitespace off both ends.
+pub fn strip(s: &str) -> &str {
+    s.trim_matches(is_space)
+}
+
+/// The digit a character stands for, for the characters Python's `str.isdigit` accepts and `unicodedata.digit` reads:
+/// decimal digits of every script, and the few other digits that NFKC leaves as they are (dingbat and double circled
+/// digits, Ethiopic digits).
+pub fn digit_value(c: char) -> Option<u32> {
+    if let Some(d) = c.to_digit(10) {
+        return Some(d);
+    }
+    if c.is_ascii() {
+        return None;
+    }
+    let u = c as u32;
+    if get_general_category(c) == G::DecimalNumber {
+        // Unicode encodes decimal digits in runs of ten, 0 to 9, so the run's zero is the first of the run.
+        let mut zero = u;
+        let mut steps = 0;
+        while steps < 9 {
+            match char::from_u32(zero - 1) {
+                Some(p) if get_general_category(p) == G::DecimalNumber => {
+                    zero -= 1;
+                    steps += 1;
+                }
+                _ => break,
+            }
+        }
+        // Several runs can follow each other (mathematical digits): the position inside the run of ten decides.
+        return Some((u - zero) % 10);
+    }
+    match u {
+        0x2776..=0x277E => Some(u - 0x2775),
+        0x2780..=0x2788 => Some(u - 0x277F),
+        0x278A..=0x2792 => Some(u - 0x2789),
+        0x24F5..=0x24FD => Some(u - 0x24F4),
+        0x24FF => Some(0),
+        0x24EA => Some(0),
+        0x1369..=0x1371 => Some(u - 0x1368),
+        0x19DA => Some(1),
+        _ => None,
+    }
+}
+
+/// `key_facts._SAME_LETTER`: one form for letters that are written in several ways. `None` drops the letter.
+fn same_letter(c: char) -> Option<Option<char>> {
+    Some(match c {
+        'أ' | 'إ' | 'ٱ' => Some('ا'),
+        'ى' | 'ی' | 'ې' | 'ے' | 'ۓ' | 'ئ' => Some('ي'),
+        'ؤ' => Some('و'),
+        'ة' | 'ۃ' | 'ہ' | 'ھ' | 'ە' | 'ۀ' | 'ۂ' => Some('ه'),
+        'ک' => Some('ك'),
+        'ں' => Some('ن'),
+        'ء' => None,
+        '’' | '`' => Some('\''),
+        _ => return None,
+    })
+}
+
+/// One simple form for matching (`key_facts.fold`): NFKC, no marks, one form for each letter, normal digits, small
+/// letters. In Urdu آ stays آ: آٹھ (eight) is not اٹھ (get up). Only for comparing: the user always sees the words as
+/// they were heard.
+pub fn fold(word: &str, lang: &str) -> String {
+    let normal: String = if word.is_ascii() { word.to_string() } else { word.nfkc().collect() };
+    let mut out = String::with_capacity(normal.len());
+    for c in normal.chars() {
+        if is_mark(c) {
+            continue;
+        }
+        let c = match same_letter(c) {
+            Some(Some(r)) => r,
+            Some(None) => continue,
+            None => c,
+        };
+        let c = if c == 'آ' && lang != "ur" { 'ا' } else { c };
+        match digit_value(c) {
+            Some(d) => out.push(char::from_digit(d, 10).unwrap_or(c)),
+            None => out.push(c),
+        }
+    }
+    if out.is_ascii() {
+        out.make_ascii_lowercase();
+        out
+    } else {
+        out.to_lowercase()
+    }
+}
+
+/// One token of a line (`key_facts.Token`). `start` and `end` count characters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Token {
+    pub text: String,
+    /// The folded form.
+    pub word: String,
+    pub start: usize,
+    pub end: usize,
+    /// What stands between the token before and this one.
+    pub gap: String,
+    pub latin: bool,
+}
+
+fn is_sep(c: char) -> bool {
+    matches!(c, '.' | ',' | ':' | '/' | '٬' | '٫' | '،')
+}
+
+/// `key_facts._TOKEN`'s first alternatives: the short currency signs with dots (د.إ ر.س ر.ق د.ك ر.ع), a.m./p.m. and
+/// US$. Like Python's regex, the first alternative that matches wins, with no word boundary.
+fn short_sign(c: &[char], i: usize) -> Option<usize> {
+    let at = |k: usize| c.get(k).copied();
+    // <first> . [space] <second> [.]
+    let dotted = |firsts: &[char], seconds: &[char]| -> Option<usize> {
+        let first = at(i)?;
+        if !firsts.contains(&first) || at(i + 1) != Some('.') {
+            return None;
+        }
+        let mut k = i + 2;
+        if at(k).is_some_and(is_space) && at(k + 1).is_some_and(|s| seconds.contains(&s)) {
+            k += 1;
+        }
+        if !at(k).is_some_and(|s| seconds.contains(&s)) {
+            return None;
+        }
+        k += 1;
+        if at(k) == Some('.') {
+            k += 1;
+        }
+        Some(k)
+    };
+    dotted(&['د'], &['إ'])
+        .or_else(|| dotted(&['ر'], &['س']))
+        .or_else(|| dotted(&['ر'], &['ق']))
+        .or_else(|| dotted(&['د'], &['ك']))
+        .or_else(|| dotted(&['ر'], &['ع']))
+        .or_else(|| dotted(&['A', 'a', 'P', 'p'], &['M', 'm']))
+        .or_else(|| (at(i) == Some('U') && at(i + 1) == Some('S') && at(i + 2) == Some('$')).then_some(i + 3))
+}
+
+/// The end of the token that starts at `i`, or None when no token starts there (`key_facts._TOKEN`).
+fn token_at(c: &[char], i: usize) -> Option<usize> {
+    if let Some(end) = short_sign(c, i) {
+        return Some(end);
+    }
+    let ch = c[i];
+    if is_decimal(ch) {
+        // \d+(?:[.,:/٬٫،]\d+)*
+        let mut k = i;
+        while k < c.len() && is_decimal(c[k]) {
+            k += 1;
+        }
+        while k + 1 < c.len() && is_sep(c[k]) && is_decimal(c[k + 1]) {
+            k += 1;
+            while k < c.len() && is_decimal(c[k]) {
+                k += 1;
+            }
+        }
+        return Some(k);
+    }
+    if is_word_letter(ch) || is_mark(ch) {
+        // (?:[^\W\d_]|[MARKS])+(?:['’](?:[^\W\d_])+)*
+        let mut k = i;
+        while k < c.len() && (is_word_letter(c[k]) || is_mark(c[k])) {
+            k += 1;
+        }
+        while k + 1 < c.len() && matches!(c[k], '\'' | '’') && is_word_letter(c[k + 1]) {
+            k += 1;
+            while k < c.len() && is_word_letter(c[k]) {
+                k += 1;
+            }
+        }
+        return Some(k);
+    }
+    matches!(ch, '%' | '٪' | '$' | '€' | '£').then_some(i + 1)
+}
+
+/// The tokens of a line (`key_facts.tokens`).
+pub fn tokens(text: &str, lang: &str) -> Vec<Token> {
+    let chars: Vec<char> = text.chars().collect();
+    tokens_of(&chars, lang)
+}
+
+/// The tokens of a line given as characters.
+pub fn tokens_of(c: &[char], lang: &str) -> Vec<Token> {
+    let mut out = Vec::new();
+    let (mut i, mut last) = (0, 0);
+    while i < c.len() {
+        match token_at(c, i) {
+            Some(end) => {
+                let raw: String = c[i..end].iter().collect();
+                let latin = raw.chars().any(|x| x.is_ascii_alphabetic());
+                out.push(Token { word: fold(&raw, lang), text: raw, start: i, end, gap: c[last..i].iter().collect(), latin });
+                last = end;
+                i = end;
+            }
+            None => i += 1,
+        }
+    }
+    out
+}
+
+/// The characters `from..to` of `c` as a string (Python's `text[from:to]`).
+pub fn slice(c: &[char], from: usize, to: usize) -> String {
+    let to = to.min(c.len());
+    if from >= to { String::new() } else { c[from..to].iter().collect() }
+}
+
+/// Whether the text has a letter of the Arabic block (`names.arabic_letters`).
+pub fn arabic_letters(word: &str) -> bool {
+    word.chars().any(|c| ('\u{0600}'..='\u{06ff}').contains(&c))
+}
+
+/// The shared record counts text positions like JavaScript (UTF-16 code units): the position `chars` characters into
+/// `text`. Arabic and Urdu letters count the same in both; an emoji counts 2 there and 1 here.
+pub fn utf16_offset(text: &str, chars: usize) -> usize {
+    text.chars().take(chars).map(char::len_utf16).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folds_like_the_reference() {
+        assert_eq!(fold("أَحْمَد", "ar"), "احمد");
+        assert_eq!(fold("٩٬٠٠٠", "ar"), "9٬000");
+        assert_eq!(fold("آٹھ", "ur"), "آٹه");
+        assert_eq!(fold("آٹھ", "ar"), "اٹه");
+        assert_eq!(fold("Khalid’s", "en"), "khalid's");
+        assert_eq!(fold("ء", "ar"), "");
+    }
+
+    #[test]
+    fn tokens_like_the_reference() {
+        let t = tokens("SAR 9,000 or 9.000? US$ 5 a.m. د. إ", "en");
+        let words: Vec<&str> = t.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(words, ["SAR", "9,000", "or", "9.000", "US$", "5", "a.m.", "د. إ"]);
+        assert_eq!(t[1].gap, " ");
+        assert!(t[0].latin && !t[7].latin);
+    }
+
+    #[test]
+    fn utf16_counts_an_emoji_as_two() {
+        let text = "👍 9,000";
+        assert_eq!(utf16_offset(text, 2), 3);
+    }
+}

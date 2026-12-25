@@ -3,13 +3,16 @@
 declare(strict_types=1);
 
 use App\Models\Client;
+use App\Models\RequestLink;
 use App\Models\RequestSend;
 use App\Models\RequestUpload;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestSends;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -130,5 +133,27 @@ describe('with the flag on for the link\'s maker', function () {
 
         sendsStart($this)->assertNotFound();
         sendsFile($this, null)->assertCreated();
+    });
+
+    it('counts a send\'s files toward the link\'s number only for that send until it is sent, never for another send', function () {
+        RequestLink::query()->update(['max_files' => 2]);
+        $file = fn (?string $sendToken, string $bytes): TestResponse => sendsPage($this, $sendToken)->postJson($this->path.'/files', ['name' => $bytes.'.txt', 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)]);
+        $first = sendsStart($this)->assertCreated()->json('data.send_token');
+        $file($first, 'one')->assertCreated();
+        $file($first, 'two')->assertCreated();
+        $file($first, 'three')->assertUnprocessable()->assertJsonPath('code', 'too_many_files');
+
+        // A send left unsent (the page closed after a failure) holds none of the link's two files for the next one.
+        $second = sendsStart($this)->assertCreated()->json('data.send_token');
+        $file($second, 'four')->assertCreated();
+
+        // Once the first send is sent, its two files are the link's two.
+        $send = RequestSend::query()->oldest('created_at')->oldest('id')->firstOrFail();
+        $id = (string) Str::ulid();
+        DB::table('request_submissions')->insert(['id' => $id, 'request_link_id' => $send->request_link_id, 'request_send_id' => $send->id, 'workspace_id' => $this->device->user->current_workspace_id,
+            'user_id' => $this->device->user_id, 'created_at' => now(), 'updated_at' => now()]);
+        RequestUpload::query()->where('request_send_id', $send->id)->update(['request_submission_id' => $id]);
+        $third = sendsStart($this)->assertCreated()->json('data.send_token');
+        $file($third, 'five')->assertUnprocessable()->assertJsonPath('code', 'too_many_files');
     });
 });

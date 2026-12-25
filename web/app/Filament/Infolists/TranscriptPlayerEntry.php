@@ -154,7 +154,8 @@ class TranscriptPlayerEntry extends Entry
      * The views' state as the player gets it: without the model that wrote them, as the page never names a model or
      * its maker (since v1.8.1, D-129). Since Madad `check` comes ready to show (CheckMarks): view => line =>
      * {`notes`: the mark's words in the console's language with the original's words, `text`: the mark behind the line in a
-     * copy, `at`: the places in the line to underline}; {} with nothing to check.
+     * copy, `at`: the places in the line to underline}. It comes only with something to check: the page is otherwise the
+     * same as without it.
      *
      * @param  array<string, mixed>  $state  TranscriptViews::state()
      * @return array<string, mixed>
@@ -172,8 +173,11 @@ class TranscriptPlayerEntry extends Entry
                 ];
             }
         }
-        // Objects also for line 0 alone and for none: the page reads them by view and line number, and only as made here.
-        $state['check'] = (object) array_map(fn (array $lines): object => (object) $lines, $marks);
+        unset($state['check']);
+        if ($marks !== []) {
+            // Objects also for line 0 alone: the page reads them by line number.
+            $state['check'] = array_map(fn (array $lines): object => (object) $lines, $marks);
+        }
 
         return $state;
     }
