@@ -2,8 +2,10 @@ package com.echoledger.mobile.ui.v2
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -60,8 +62,10 @@ class NewProjectV2Test : ScreenTest() {
 
     private fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
+    /** A button by its words, shown ([hasText]) or spoken only (an icon button's [hasContentDescription]). */
     private fun tap(text: String) {
-        compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        val words = hasText(text) or hasContentDescription(text)
+        compose.onAllNodes(words and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
     }
 
@@ -108,7 +112,8 @@ class NewProjectV2Test : ScreenTest() {
     fun aNameAloneMakesTheProjectWithTheDefaultLookAndNoRule() {
         open(flag = true)
         // The tile follows the name: its initials on the name's own colour, until one is picked.
-        assertTrue(has("Automatic"))
+        compose.onNode(hasTestTag("look-colour-auto") and hasAnyAncestor(isDialog())).assertIsSelected()
+        compose.onNode(hasTestTag("look-icon-initials") and hasAnyAncestor(isDialog())).assertIsSelected()
         type(0, "Mirza Traders")
         tap("Create project")
         pumpUntil("the project") { server.requestsTo("POST", "/api/clients").isNotEmpty() }
