@@ -3,6 +3,12 @@
   "needs_native_check": true,
   "needs_native_check_note": "Every ar and ur text waits for a native speaker's check before release.",
   "words": {
+    "brand.assistant": {
+      "en": "Madad",
+      "ar": "Madad",
+      "ur": "Madad",
+      "note": "The working name of the assistant, and the only place that has it: every other text says {assistant}"
+    },
     "L.win": {
       "en": "Call window",
       "ar": "نافذة المكالمة",
@@ -613,6 +619,48 @@
       "ar": "تظهر هنا أثناء المكالمة ردود يمكنك قولها.",
       "ur": "کال کے دوران آپ کے جواب یہاں آئیں گے۔"
     },
+    "strip.sayIdle": {
+      "en": "Tap for an answer, or write what you want to say.",
+      "ar": "اضغط لتحصل على رد، أو اكتب ما تريد قوله.",
+      "ur": "جواب کے لیے دبائیں، یا لکھیں کہ کیا کہنا ہے۔",
+      "note": "From the design: What to say while there is no sentence"
+    },
+    "strip.type": {
+      "en": "Write in {mine}, get polite {theirs}",
+      "ar": "اكتب ب{mine} لتحصل على رد مهذب ب{theirs}",
+      "ur": "{mine} میں لکھیں، اچھی {theirs} پائیں",
+      "note": "The design's words (L.type) with any two languages"
+    },
+    "strip.hearAgain": {
+      "en": "Hear it again",
+      "ar": "أعد الاستماع",
+      "ur": "دوبارہ سنیں",
+      "note": "From the design: beside the readings of an open question"
+    },
+    "strip.copy": {
+      "en": "Copy",
+      "ar": "نسخ",
+      "ur": "کاپی کریں",
+      "note": "New text, not in the design: copies the sentence to say"
+    },
+    "strip.copied": {
+      "en": "Copied",
+      "ar": "تم النسخ",
+      "ur": "کاپی ہو گیا",
+      "note": "New text, not in the design: for a moment after Copy"
+    },
+    "strip.agreedOn": {
+      "en": "Agreed {date}",
+      "ar": "اتفقنا {date}",
+      "ur": "طے شدہ {date}",
+      "note": "The design's words (W.agreedOn) with any day"
+    },
+    "strip.noChecks": {
+      "en": "No checks right now. The captions go on.",
+      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
+      "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
+      "note": "New text, not in the design: the checks are paused or off for this call"
+    },
     "X.pn": {
       "en": "Recording is paused. Nothing is written.",
       "ar": "التسجيل متوقف مؤقتًا. لا يُكتب شيء.",
@@ -779,24 +827,6 @@
       "ur": "ترجمہ غلط ہو سکتا ہے",
       "note": "The first sentence of line.translationDoubt, for a long line that has no single value to name"
     },
-    "line.newest": {
-      "en": "Newest",
-      "ar": "الأحدث",
-      "ur": "تازہ ترین",
-      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
-    },
-    "line.corrected": {
-      "en": "Correction:",
-      "ar": "تصحيح:",
-      "ur": "تصحیح:",
-      "note": "New text, not in the design: only for people who listen to the screen. After it the whole sentence is read again with the right words"
-    },
-    "line.correctedOf": {
-      "en": "Correction, {name}:",
-      "ar": "تصحيح، {name}:",
-      "ur": "تصحیح، {name}:",
-      "note": "The same for a sentence of the other side: {name} said it"
-    },
     "line.clear": {
       "en": "Clear",
       "ar": "واضح",
@@ -916,48 +946,6 @@
       "ar": "الإخفاء متوقف. يمكن للآخرين رؤية هذه النافذة عند مشاركة الشاشة وتسجيلها. يمكنك إخفاؤها من «تخصيص».",
       "ur": "چھپانا بند ہے۔ دوسرے یہ ونڈو اسکرین شیئر اور ریکارڈنگ میں دیکھ سکتے ہیں۔ آپ اسے ”سیٹنگ“ میں چھپا سکتے ہیں۔",
       "note": "New text, not in the design: the sentence that opens from the privacy sign"
-    },
-    "strip.sayIdle": {
-      "en": "Tap for an answer, or write what you want to say.",
-      "ar": "اضغط لتحصل على رد، أو اكتب ما تريد قوله.",
-      "ur": "جواب کے لیے دبائیں، یا لکھیں کہ کیا کہنا ہے۔",
-      "note": "From the design: What to say while there is no sentence"
-    },
-    "strip.type": {
-      "en": "Write in {mine}, get polite {theirs}",
-      "ar": "اكتب ب{mine} لتحصل على رد مهذب ب{theirs}",
-      "ur": "{mine} میں لکھیں، اچھی {theirs} پائیں",
-      "note": "The design's words (L.type) with any two languages"
-    },
-    "strip.hearAgain": {
-      "en": "Hear it again",
-      "ar": "أعد الاستماع",
-      "ur": "دوبارہ سنیں",
-      "note": "From the design: beside the readings of an open question"
-    },
-    "strip.copy": {
-      "en": "Copy",
-      "ar": "نسخ",
-      "ur": "کاپی کریں",
-      "note": "New text, not in the design: copies the sentence to say"
-    },
-    "strip.copied": {
-      "en": "Copied",
-      "ar": "تم النسخ",
-      "ur": "کاپی ہو گیا",
-      "note": "New text, not in the design: for a moment after Copy"
-    },
-    "strip.agreedOn": {
-      "en": "Agreed {date}",
-      "ar": "اتفقنا {date}",
-      "ur": "طے شدہ {date}",
-      "note": "The design's words (W.agreedOn) with any day"
-    },
-    "strip.noChecks": {
-      "en": "No checks right now. The captions go on.",
-      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
-      "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
-      "note": "New text, not in the design: the checks are paused or off for this call"
     },
     "window.close": {
       "en": "Close this window",
@@ -1174,6 +1162,12 @@
       "ar": "لك وحدك",
       "ur": "صرف آپ کے لیے",
       "note": "New text, not in the design: a hint, apart from what to say"
+    },
+    "side.privateOnly": {
+      "en": "Shown only in a private window",
+      "ar": "يظهر فقط في نافذة خاصة",
+      "ur": "صرف نجی ونڈو میں نظر آتا ہے",
+      "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
     },
     "before.youSpeak": {
       "en": "You speak and read",
@@ -1705,6 +1699,12 @@
       "ur": "EchoLedger پر جائیں",
       "note": "New text, not in the design"
     },
+    "line.newest": {
+      "en": "Newest",
+      "ar": "الأحدث",
+      "ur": "تازہ ترین",
+      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
+    },
     "agreed.heardByYou": {
       "en": "You heard the yes",
       "ar": "أنت سمعت الموافقة",
@@ -1860,6 +1860,18 @@
       "ar": "مستند",
       "ur": "دستاویز",
       "note": "New text, not in the design: \"From a document\" in a tile, where it does not fit"
+    },
+    "line.corrected": {
+      "en": "Correction:",
+      "ar": "تصحيح:",
+      "ur": "تصحیح:",
+      "note": "New text, not in the design: only for people who listen to the screen. After it the whole sentence is read again with the right words"
+    },
+    "line.correctedOf": {
+      "en": "Correction, {name}:",
+      "ar": "تصحيح، {name}:",
+      "ur": "تصحیح، {name}:",
+      "note": "The same for a sentence of the other side: {name} said it"
     },
     "agreed.on": {
       "en": "Agreed {day}",
@@ -2112,12 +2124,6 @@
       "ar": "كانت هذه المكالمة للقراءة فقط. لم يحتفظ {assistant} بشيء منها.",
       "ur": "یہ کال صرف پڑھنے کے لیے تھی۔ {assistant} نے اس میں سے کچھ محفوظ نہیں کیا۔",
       "note": "New text, not in the design"
-    },
-    "side.privateOnly": {
-      "en": "Shown only in a private window",
-      "ar": "يظهر فقط في نافذة خاصة",
-      "ur": "صرف نجی ونڈو میں نظر آتا ہے",
-      "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
     }
   }
 }

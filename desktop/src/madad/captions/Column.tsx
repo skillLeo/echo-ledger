@@ -1,6 +1,6 @@
 // The lines of one side, or of everybody. A new word draws its own line again and nothing else; a new line draws itself
 // and the one before it, which gets small. Where everything stands is stayPut.ts.
-import { Component, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CaptionLine } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { useLine, useLineIds, useLineStore } from "../store/hooks";
@@ -77,9 +77,11 @@ interface ColumnProps {
   view: BoxView;
   /** Changes when every line gets another size. */
   sizes: string;
+  /** The line to begin at. */
+  opensAt: RefObject<string | undefined>;
 }
 
-export const Column = memo(function Column({ list: name, label, view, sizes }: ColumnProps) {
+export const Column = memo(function Column({ list: name, label, view, sizes, opensAt }: ColumnProps) {
   const list = useLineStore().lists[name];
   const ids = useLineIds(name);
   const [{ start, big }, look] = useState<Look>({});
@@ -91,6 +93,13 @@ export const Column = memo(function Column({ list: name, label, view, sizes }: C
   useLayoutEffect(() => stay.attach(box.current!, page.current!), [stay]);
   useLayoutEffect(() => stay.holds(lines));
   useLayoutEffect(() => stay.resized(), [stay, sizes]);
+  useLayoutEffect(() => {
+    const id = opensAt.current;
+    if (id === undefined || !list.ids().includes(id)) return;
+    stay.opens(id);
+    // They go on reading with the keys.
+    box.current!.focus({ preventScroll: true });
+  }, [stay, list, opensAt]);
 
   const newest = big ?? ids[ids.length - 1];
   const room = (px: number): ReactNode => <div className="mdb-room" style={{ blockSize: px }} />;
