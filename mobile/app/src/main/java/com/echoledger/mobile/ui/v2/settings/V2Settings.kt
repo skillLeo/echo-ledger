@@ -76,15 +76,18 @@ object SettingsSearch {
     /**
      * The settings matching [query]: the index's own ranking (English and Roman Urdu words), then any whose title in
      * the screen's language contains the query (Urdu), then v2's own by their words. Nothing for a blank query; signed
-     * out ([signedIn] false), nothing of Profile's, as there is no profile to open. [labels]: Settings offers Labels
-     * ([labelsOffered]), so its settings are found too.
+     * out ([signedIn] false), nothing of Profile's, as there is no profile to open; a setting behind a server flag only
+     * while [isOn] says that flag is on (Bottom bar with `sidebar_custom`, [SettingsIndex.flagged]); Labels' is found
+     * only signed in too, as Settings offers it ([labelsOffered]).
      */
-    fun search(res: Resources, query: String, signedIn: Boolean = true, labels: Boolean = false): List<SettingHit> {
+    fun search(res: Resources, query: String, signedIn: Boolean = true, isOn: (String) -> Boolean = { false }): List<SettingHit> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        val own = SettingsTree.extraItems + (if (labels) SettingsTree.labelItems else emptyList())
-        val shown = (items() + own).filter { signedIn || it.page != "profile" }.associateBy { it.id }
-        val ranked = SettingsIndex.search(q).map { it.item.id }.filter { it in shown }
+        val own = SettingsTree.extraItems + SettingsTree.labelItems
+        val shown = (items() + SettingsTree.labelItems)
+            .filter { (signedIn || it.page !in setOf("profile", LABELS_PAGE)) && SettingsIndex.shown(it, isOn) }
+            .associateBy { it.id }
+        val ranked = SettingsIndex.search(q, isOn).map { it.item.id }.filter { it in shown }
         // In the screen's language, by a setting's title or its page's ("اسٹوریج" finds Storage's settings).
         val localized = shown.values.filter {
             itemTitle(res, it).contains(q, ignoreCase = true) || pageTitle(res, it.page).contains(q, ignoreCase = true)
@@ -219,8 +222,13 @@ fun V2SettingsScreen(
                 onSwitchToClassic,
                 highlight,
                 back,
-                onAccountLanguage = { vm.setAccountLanguage(it) }
+                onAccountLanguage = { vm.setAccountLanguage(it) },
+                onBottomBar = { follow(com.echoledger.mobile.ui.v2.shell.BottomBar.PAGE, null) }.takeIf {
+                    com.echoledger.mobile.ui.v2.shell.BottomBar.on(flags)
+                }
             )
+
+            com.echoledger.mobile.ui.v2.shell.BottomBar.PAGE -> BottomBarPage(settings.phoneTabs.orEmpty(), vm::choosePhoneTabs, back)
 
             "notifications" -> NotificationsPage(settings, vm::updateSettings, highlight, back)
 
@@ -460,6 +468,7 @@ fun V2SettingsScreen(
             onSignOut = { confirmSignOut = true },
             onBack = onBack,
             modifier = modifier,
+            flags = flags,
             onRequest = { step -> flow = com.echoledger.mobile.ui.FlowStart(settings.plan.upgrade?.plan, step = step) },
             onOpenGroup = { goal -> route = SettingsRoute.Group(goal) }
         )
@@ -610,6 +619,8 @@ fun V2SettingsRoot(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
+    /** The server's flags: search finds a setting behind one only while it is on (Bottom bar with `sidebar_custom`). */
+    flags: UiFlags = UiFlags.Off,
     /** The line under the card opens the upgrade flow at a request's step (add the receipt, pay, its status). */
     onRequest: (com.echoledger.mobile.ui.FlowStep) -> Unit = {},
     /** A goal's row opens its page (UX-11, two levels); by default its first page's. */
@@ -621,8 +632,7 @@ fun V2SettingsRoot(
     val context = LocalContext.current
     val res = context.resources
     var query by rememberSaveable { mutableStateOf(initialQuery) }
-    val labels = labelsOffered(settings, signedIn)
-    val hits = remember(query, res, signedIn, labels) { SettingsSearch.search(res, query, signedIn, labels) }
+    val hits = remember(query, res, signedIn, flags) { SettingsSearch.search(res, query, signedIn, flags::isOn) }
     val helpHits = remember(query, res, signedIn) { SettingsSearch.help(res, query, signedIn) }
     val storage by com.echoledger.mobile.net.StorageWatch.info.collectAsState()
     val storageLine = com.echoledger.mobile.ui.v2.storage.storageRowLine(res, storage, (profile as? ProfileState.Ready)?.profile)

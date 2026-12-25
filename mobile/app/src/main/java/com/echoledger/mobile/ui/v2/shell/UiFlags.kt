@@ -62,6 +62,9 @@ data class UiFlags(
         /** Screen help on card v2 (CA-C1, V23-28): Look at screen with Android's own consent each time, off by default. */
         const val SCREEN_HELP = "ca_screen_help"
 
+        /** Request messages (2.0.0-cc, plans/REQUEST_MESSAGES.md): a link's message settings and its Submissions. */
+        const val REQUEST_MESSAGES = "request_messages"
+
         /** The redesigned Projects (2.0.0-cd, plans/PROJECTS_REDESIGN.md): cards, project looks and the new menu. Off by default. */
         const val PROJECTS_V2 = "projects_v2"
 

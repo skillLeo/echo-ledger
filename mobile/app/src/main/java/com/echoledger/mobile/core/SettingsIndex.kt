@@ -110,6 +110,13 @@ object SettingsIndex {
         item("appearance.theme", "appearance", "appearance", "Theme", "dark light system night mode black white andhera"),
         item("appearance.wallpaper", "appearance", "appearance", "Wallpaper colours", "dynamic colour color material you accent"),
         item("appearance.font", "appearance", "appearance", "Font", "typeface text size phone font"),
+        item(
+            "appearance.bottom_bar",
+            "appearance",
+            "appearance",
+            "Bottom bar",
+            "tabs navigation order reorder rearrange arrange customise customize drag more menu neeche tarteeb"
+        ),
         item("notifications.activity", "notifications", "notifications", "Activity notifications", "alerts bell transcript ready notify"),
         item("notifications.quiet", "notifications", "notifications", "Quiet hours", "do not disturb night silent from to"),
         item("lock.app", "lock", "app-lock", "App lock", "fingerprint face unlock screen lock pin security biometric"),
@@ -168,6 +175,15 @@ object SettingsIndex {
         item("about.phone", "about", "this-phone", "This phone", "name server certificate setup guide technical"),
         item("about.legal", "about", "about", "Privacy policy and terms", "privacy policy terms conditions legal website")
     ).filter { i -> pages.any { it.id == i.page } }
+
+    /**
+     * The settings shown only while a server flag is on, with that flag: Bottom bar only while the person can arrange
+     * the bar (`sidebar_custom`, the bar's own flag), Restore default labels only with the new labels (`labels_v2`).
+     */
+    val flagged: Map<String, String> = mapOf("appearance.bottom_bar" to "sidebar_custom", "labels.restore" to "labels_v2")
+
+    /** Whether [item] shows, given which server flags are on ([isOn]); a setting without a flag always does. */
+    fun shown(item: Item, isOn: (String) -> Boolean): Boolean = flagged[item.id]?.let(isOn) ?: true
 
     /** What a word may also mean in these settings ("night" finds Theme, "logout" finds Sign out). */
     private val synonyms: Map<String, List<String>> = mapOf(
@@ -228,12 +244,13 @@ object SettingsIndex {
 
     /**
      * The settings matching every word of [query] (a word, its synonym, or a one-letter slip), best first: title
-     * matches before keyword matches. Nothing for a blank query.
+     * matches before keyword matches. Nothing for a blank query. A setting behind a server flag only while [isOn] says
+     * that flag is on: never by default, as on the classic screens, which don't have those settings.
      */
-    fun search(query: String, available: (Item) -> Boolean = { true }): List<Hit> {
+    fun search(query: String, isOn: (String) -> Boolean = { false }, available: (Item) -> Boolean = { true }): List<Hit> {
         val q = words(query)
         if (q.isEmpty()) return emptyList()
-        return items.filter(available).mapNotNull { item ->
+        return items.filter { available(it) && shown(it, isOn) }.mapNotNull { item ->
             val page = page(item.page) ?: return@mapNotNull null
             val title = words(item.title)
             val keywords = words(item.keywords)

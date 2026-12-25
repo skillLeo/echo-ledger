@@ -158,7 +158,7 @@ object SettingsTree {
         )
     )
 
-    /** Labels' page (under no goal), searched only while Settings offers it ([labelsOffered]), by the computer's words. */
+    /** Labels' page (under no goal, so not in [SettingsSearch.items]), found by the computer's words. */
     val labelItems: List<SettingsIndex.Item> = listOf(
         SettingsIndex.Item(
             "labels.restore",
@@ -234,6 +234,7 @@ object SettingsTree {
         "appearance.textsize" to R.string.v2_set_item_appearance_textsize,
         "appearance.language" to R.string.v2_set_item_appearance_language,
         "appearance.swipes" to R.string.v2_set_swipes,
+        "appearance.bottom_bar" to R.string.v2_bar_title,
         "captions.size" to R.string.v2_cap_size_name,
         "captions.lines" to R.string.v2_cap_lines_name,
         "captions.position" to R.string.v2_cap_position_name,

@@ -63,12 +63,12 @@ class SettingsLabelsTest : ScreenTest() {
         pumpUntil("the flag") { vm.settings.value.uiFlags[UiFlags.LABELS_V2] == true }
     }
 
-    private fun showSettings() = show {
+    private fun showSettings(flags: UiFlags = UiFlags.Off) = show {
         EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
             val toasts = rememberEchoToastState()
             CompositionLocalProvider(LocalEchoToasts provides toasts) {
                 Box {
-                    V2SettingsScreen(vm, UiFlags.Off, {}, {}, { p, _ -> Text("classic $p") }, { _, _ -> }, {})
+                    V2SettingsScreen(vm, flags, {}, {}, { p, _ -> Text("classic $p") }, { _, _ -> }, {})
                     EchoToastHost(toasts)
                 }
             }
@@ -107,16 +107,18 @@ class SettingsLabelsTest : ScreenTest() {
 
     @Test
     fun settingsSearchFindsLabelsOnlyWhileTheyAreOfferedAndOpensTheirPage() {
-        fun found(query: String, labels: Boolean, res: android.content.res.Resources = app.resources) =
-            SettingsSearch.search(res, query, labels = labels).filter { it.item.id == "labels.restore" }
+        val on = UiFlags(mapOf(UiFlags.LABELS_V2 to true))
+        fun found(query: String, flags: UiFlags, signedIn: Boolean = true, res: android.content.res.Resources = app.resources) =
+            SettingsSearch.search(res, query, signedIn, flags::isOn).filter { it.item.id == "labels.restore" }
         for (query in listOf("labels", "Restore default labels", "tags")) {
-            assertEquals(query, emptyList<SettingHit>(), found(query, labels = false))
-            assertEquals(query, "Labels", found(query, labels = true).single().path)
+            assertEquals(query, emptyList<SettingHit>(), found(query, UiFlags.Off))
+            assertEquals(query, emptyList<SettingHit>(), found(query, on, signedIn = false))
+            assertEquals(query, "Labels", found(query, on).single().path)
         }
-        assertEquals("لیبلز", found("لیبل", labels = true, res = AppWords.resources(app, "ur")).single().path)
+        assertEquals("لیبلز", found("لیبل", on, res = AppWords.resources(app, "ur")).single().path)
 
         labelsOn()
-        showSettings()
+        showSettings(on)
         compose.onNode(hasSetTextAction()).performTextInput("restore default")
         press("Restore default labels")
         pumpUntil("the Labels page") { count("where you don't have them. Labels you already have stay as they are.") > 0 }
