@@ -28,6 +28,8 @@ KeptCall ─► Keeper ─► KeeperLibrary ──► java.rs ─► call.rs ─
 It needs `rustup` and the Android SDK, and fetches the pinned Rust and the pinned NDK itself. Nothing in `out/` is ever committed. The
 same source gives the same bytes in every folder on one kind of machine; GitHub builds it twice and compares.
 
+A new crate in here also goes into the paths of `android-release.yml`, `android-tests.yml` and `madad-phone.yml`.
+
 **Without the library the app still builds, records and shows captions.** The call then says that its checks are paused. Only a
 release may not be without it: `mobile/scripts/check-release-apk.sh` refuses one that lacks it, one with the library for tests, and
 one whose library is not the one that run built.

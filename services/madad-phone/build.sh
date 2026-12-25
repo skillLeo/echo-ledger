@@ -17,9 +17,20 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/target}
 # The same source gives the same bytes on every computer: no path of who built it, no random mark of the linker.
 FLAGS="--remap-path-prefix=$(cd .. && pwd)=services --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"
 
+# This crate and every crate it is made of, as their Cargo.toml say.
+crates() {
+  local all=madad-phone more
+  while more=$(for crate in $all; do
+    echo "$crate"
+    sed -n 's|.*path = "\.\./\([a-z-]*\)".*|\1|p' "../$crate/Cargo.toml"
+  done | sort -u | tr '\n' ' ') && [ "$more" != "$all" ]; do all=$more; done
+  echo "$all"
+}
+
 inputs() {
-  # Every crate this one is made of, and the invented call with its reader (out/here has the answers to it).
-  (cd .. && find madad-phone madad-record madad-core madad-sound -type f \
+  # Their sources, this script with its pinned tools, and the invented call with its reader (out/here has the answers to it).
+  # shellcheck disable=SC2046  # the crates are words
+  (cd .. && find $(cd madad-phone && crates) -type f \
     \( -path '*/src/*' -o -path '*/data/*' -o -name Cargo.toml -o -name Cargo.lock -o -name build.rs -o -name build.sh \
     -o -name call.jsonl -o -name answers.rs \) \
     -not -path '*/target/*' -not -path '*/out/*' | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -d' ' -f1)
