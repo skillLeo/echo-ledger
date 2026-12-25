@@ -180,9 +180,12 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
     return { add: (picked) => void addAll(picked), busy: adding, drops: files?.drops, choose: files && (() => void files.pick().then(addAll, failed)) };
   };
 
+  /** What stands there instead of a page has the page's heading for a screen reader too. */
+  const instead = (what: ReactNode, name = w("title")) => <><h1 className="el-visually-hidden">{name}</h1>{what}</>;
+
   const listPage = () => {
-    if (list.state === "loading") return <Waiting />;
-    if (list.state === "failed") return <Failed why={list.why} onAgain={() => void listAgain()} />;
+    if (list.state === "loading") return instead(<Waiting />);
+    if (list.state === "failed") return instead(<Failed why={list.why} onAgain={() => void listAgain()} />);
     const data = list.value;
     const loose = {
       data, filing, onChoose: () => setOpen({ what: "file" }),
@@ -194,16 +197,17 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
   };
 
   const onePage = (who: string) => {
-    if (person.state === "loading") return <Waiting rows />;
-    if (person.state === "failed") return <Failed why={person.why} onAgain={() => void personAgain()} />;
+    const known = people.find((one) => one.id === who)?.name;
+    if (person.state === "loading") return instead(<Waiting rows />, known);
+    if (person.state === "failed") return instead(<Failed why={person.why} onAgain={() => void personAgain()} />, known);
     const p = person.value;
     const openCall = onOpenCall && (() => onOpenCall(who));
     const { setAuto, tryIt: ask, rateTry, addText } = source;
     const tryIt = ask && ((said: string) => ask(who, said));
     const files = filesFor(who);
     if (view.page === "teach") {
-      if (teaching.state === "loading") return <Waiting rows />;
-      if (teaching.state === "failed") return <Failed why={teaching.why} onAgain={() => void teachingAgain()} />;
+      if (teaching.state === "loading") return instead(<Waiting rows />, known);
+      if (teaching.state === "failed") return instead(<Failed why={teaching.why} onAgain={() => void teachingAgain()} />, known);
       return (
         <TeachMadad person={p} teaching={teaching.value} actions={{
           back: () => go({ page: "person", id: who }), openCall, talk: onTalk && (() => onTalk(who)), openProof, tryIt, failed, files,

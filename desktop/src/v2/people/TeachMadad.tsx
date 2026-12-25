@@ -5,7 +5,7 @@ import { Button, Icon, Icons, type IconType } from "../components";
 import { CHECK_AT_ONCE, shortName, type Choice, type FactToCheck, type Person, type Proof, type SourceRow, type Teaching, type TryAnswer, type Verdict } from "./data";
 import { useWords } from "./context";
 import { ChooseCalls, WriteWords } from "./dialogs";
-import { proofWords, Quiet, ReadMark, Said } from "./parts";
+import { inOrder, proofWords, Quiet, ReadMark, Said, saidIn } from "./parts";
 import { DropField, isHeard, type FileActions } from "./PersonPage";
 import { TryCard, useTrial } from "./TryIt";
 import { dayFull } from "./when";
@@ -98,7 +98,7 @@ function TwoValues({ choice, onChoose }: { choice: Choice; onChoose: (factId: st
       <p id="el-people-choice-title" className="el-people-choice__title"><Icon icon={Icons.WarningIcon} />{w(title)}</p>
       {choice.options.map((o) => (
         <button key={o.factId} type="button" className="el-people-choice__one" aria-busy={busy || undefined} onClick={() => once(() => onChoose(o.factId))}>
-          <b dir="auto">{o.value}</b><span className="el-caption">{proofWords(o.proof, words, { weekday: false })}</span>
+          <b dir="auto">{inOrder(o.value)}</b><span className="el-caption">{proofWords(o.proof, words, { weekday: false })}</span>
         </button>
       ))}
     </div>
@@ -114,8 +114,8 @@ function FactCard({ fact, open, onVerdict, onFailed }: { fact: FactToCheck; open
   const hear = isHeard(fact.proof);
   return (
     <li className="el-people-check">
-      <span className="el-caption" dir="auto">{fact.topic}</span>
-      <b dir="auto">{fact.value}</b>
+      <span className="el-caption" dir="auto">{inOrder(fact.topic)}</span>
+      <b dir="auto">{inOrder(fact.value)}</b>
       <span className="el-people-check__proof">
         <span className="el-caption">{proofWords(fact.proof, words, { weekday: false })}</span>
         {open && <Button size="sm" variant="quiet" icon={hear ? Icons.PlayIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: fact.value })} onClick={open}>{w(hear ? "hear" : "open")}</Button>}
@@ -164,7 +164,7 @@ function Readiness({ teaching, name }: { teaching: Teaching; name: string }) {
 }
 
 function TryStep({ person, teaching, actions, tryIt, name }: { person: Person; teaching: Teaching; actions: TeachActions; tryIt: (words: string) => Promise<TryAnswer>; name: string }) {
-  const { w } = useWords();
+  const { w, lang } = useWords();
   const first = (person.tries[0]?.text ?? "").replace(/^[“"«”]|[”"»“]$/g, "");
   const [draft, setDraft] = useState(first);
   const [trial, run] = useTrial(tryIt);
@@ -203,7 +203,7 @@ function TryStep({ person, teaching, actions, tryIt, name }: { person: Person; t
       {teaching.examples.length > 0 && (
         <ul className="el-people-examples">
           {teaching.examples.map((e) => (
-            <li key={e.text}><button type="button" onClick={() => { setDraft(e.text); go(e.text); }}><Said text={`“${e.text}”`} lang={e.lang} /><span className="el-caption" data-kind={e.kind}>{w(`gist.${e.kind}` as WordKey)}</span></button></li>
+            <li key={e.text}><button type="button" lang={saidIn(e)} onClick={() => { setDraft(e.text); go(e.text); }}><Said text={`“${e.text}”`} lang={e.lang} /><span className="el-caption" lang={lang} data-kind={e.kind}>{w(`gist.${e.kind}` as WordKey)}</span></button></li>
           ))}
         </ul>
       )}

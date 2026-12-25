@@ -60,7 +60,9 @@ pub fn refusal(e: AppError) -> AppError {
     AppError::coded(&code, json!({}))
 }
 
+/// Every command here goes this way: while EchoLedger is locked nothing is read or changed.
 async fn ask(state: &State<'_, AppState>, method: Method, path: AppResult<String>, body: Option<Value>) -> AppResult<Value> {
+    crate::commands::ensure_unlocked(state)?;
     state.api()?.people(method, &path?, body.as_ref()).await.map_err(refusal)
 }
 

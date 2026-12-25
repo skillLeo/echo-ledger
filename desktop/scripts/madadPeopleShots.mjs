@@ -16,7 +16,11 @@ await mkdir(out, { recursive: true });
 
 // [name, query, width, height, what to do first]: the design's size is 1440 x 900.
 const SHOTS = [];
-const wordsFor = { en: ["Another place", "Country"], ur: ["کوئی اور جگہ", "ملک"] };
+const wordsFor = {
+  en: { other: "Another place", place: "City or country", uni: "uni", city: "chi", rule: "Write a rule in your own words", silent: "Never call before nine." },
+  ar: { rule: "اكتب تعليمة بكلماتك", silent: "لا تتصل أبدًا قبل التاسعة." },
+  ur: { other: "کوئی اور جگہ", place: "شہر یا ملک", uni: "متح", city: "شکا", rule: "اپنے الفاظ میں ہدایت لکھیں", silent: "نو بجے سے پہلے کبھی کال نہ کریں۔" },
+};
 const PAGES = [["22-list", "page=list"], ["23-person", "page=person"], ["24-teach", "page=teach"], ["25-first", "page=first"]];
 for (const [name, query] of PAGES) {
   for (const lang of ["en", "ar", "ur"]) SHOTS.push([`${name}-${lang}-dark`, `${query}&lang=${lang}&theme=dark`, 1440, 900]);
@@ -29,8 +33,14 @@ SHOTS.push(["24-new-en-dark", "page=teach&id=sara", 1440, 900], ["23-new-en-dark
 for (const lang of ["en", "ur"]) {
   const words = wordsFor[lang];
   SHOTS.push([`23-where-known-${lang}-dark`, `page=person&id=ahmed&lang=${lang}`, 1440, 900]);
-  SHOTS.push([`23-where-ask-${lang}-dark`, `page=person&lang=${lang}`, 1440, 900, [["press", words[0]], ["type", words[1], "uni"]]]);
-  SHOTS.push([`23-where-clock-${lang}-light`, `page=person&lang=${lang}&theme=light`, 1440, 900, [["press", words[0]], ["type", words[1], "usa"], ["key", "Enter"]]]);
+  SHOTS.push([`23-where-ask-${lang}-dark`, `page=person&lang=${lang}`, 1440, 900, [["press", words.other], ["type", words.place, words.uni]]]);
+  SHOTS.push([`23-where-clock-${lang}-light`, `page=person&lang=${lang}&theme=light`, 1440, 900, [["press", words.other], ["type", words.place, words.city], ["key", "Enter"]]]);
+}
+// A rule whose words do not say everything is asked about; then what is shown when only the calls are there, and Teach as it is in the app.
+for (const lang of ["en", "ar", "ur"]) {
+  const { rule, silent } = wordsFor[lang];
+  SHOTS.push([`23-rule-asks-${lang}-dark`, `page=person&tab=rules&lang=${lang}`, 1440, 900, [["write", rule, silent], ["key", "Enter"]]]);
+  SHOTS.push([`22-calls-only-${lang}-dark`, `page=list&only=calls&lang=${lang}`, 1440, 900], [`24-server-${lang}-dark`, `page=teach&only=server&lang=${lang}`, 1440, 900]);
 }
 for (const state of ["loading", "failed", "offline"]) SHOTS.push([`22-${state}-en-dark`, `page=list&state=${state}`, 1440, 900]);
 
@@ -76,10 +86,11 @@ try {
         if (full > height) await page.setViewportSize({ width, height: full });
         for (const [what, on, text] of steps) {
           if (what === "press") await page.getByRole("button", { name: on, exact: true }).click();
+          else if (what === "write") await page.getByRole("textbox", { name: on, exact: true }).fill(text);
           else if (what === "type") await page.getByRole("combobox", { name: on }).first().fill(text);
           else await page.keyboard.press(on);
         }
-        if (steps.length) await page.waitForTimeout(200);
+        if (steps.length) await page.waitForTimeout(400);
         const notes = await page.evaluate(measure);
         await page.screenshot({ path: join(out, `${name}-${engine}.png`) });
         if (errors.length || notes.length) bad++;

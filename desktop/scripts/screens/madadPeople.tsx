@@ -1,6 +1,7 @@
 // People & projects (flag md_people) on the design's invented people, for the pictures of MC-10 and for trying it by hand.
 //   madadPeople.html?page=list|person|teach|first&tab=facts|calls|documents|rules&lang=en|ar|ur&theme=dark|light
-//     &platform=macos|windows&state=loading|failed|offline&open=add|choose
+//     &platform=macos|windows&state=loading|failed|offline
+//     &only=calls (there are calls, and nobody yet) &only=server (what the server cannot do yet is missing, as in the app)
 // The side bar is only the app's place around the page: nothing in it does anything here.
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -46,6 +47,15 @@ const NAV: Record<PeopleLang, string[]> = {
 };
 const ICONS = [Icons.RecordIcon, Icons.LibraryIcon, Icons.UsersIcon, Icons.CaptionsIcon, Icons.HeadsetIcon, Icons.AskIcon, Icons.BellIcon];
 const source = sampleSource(lang, { empty: page === "first", wait: state === "loading", fail: state === "failed" || state === "offline" ? state : null });
+const only = one("only", ["all", "calls", "server"], "all");
+if (only === "calls") {
+  const all = await source.list();
+  source.list = async () => ({ people: [], loose: all.loose, suggestion: null });
+}
+if (only === "server") {
+  delete source.tryIt;
+  delete source.addText;
+}
 const start: PeopleView = page === "person" || page === "teach" ? { page, id: params.get("id") ?? "james" } : { page: "list" };
 const said = (what: string) => console.info(`people: ${what}`);
 

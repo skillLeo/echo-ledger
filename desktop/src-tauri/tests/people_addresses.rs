@@ -81,3 +81,18 @@ fn a_body_holds_only_what_the_address_knows() {
     let fields = json!({"text": "Not below 4,500 SAR", "op": "at_least", "kind": "price", "value": 1, "private": false});
     assert_eq!(rule_body(fields.as_object().unwrap()), json!({"text": "Not below 4,500 SAR", "op": "at_least", "kind": "price"}));
 }
+
+/// The lock is asked once, before the server, on the one way that every command goes.
+#[test]
+fn nothing_is_read_or_changed_while_the_app_is_locked() {
+    let source = include_str!("../src/people.rs");
+    let end = |from: &str| from[..from.find("\n}\n").expect("the end of a function")].to_owned();
+    let ask = end(&source[source.find("async fn ask(").expect("ask")..]);
+    let lock = ask.find("ensure_unlocked(state)?").expect("ask looks at the lock");
+    assert!(lock < ask.find("state.api()").expect("ask asks the server"), "first the lock, then the server");
+    let commands: Vec<String> = source.split("#[tauri::command]\n").skip(1).map(end).collect();
+    assert_eq!(commands.len(), 11);
+    for command in commands {
+        assert!(command.contains("ask(&state, ") && !command.contains(".api()"), "goes past the lock: {command}");
+    }
+}

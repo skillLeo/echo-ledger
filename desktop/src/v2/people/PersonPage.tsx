@@ -5,7 +5,7 @@ import { Breadcrumbs, Button, Icon, Icons, Menu, Tabs, Toggle } from "../compone
 import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer } from "./data";
 import { failedWords, useWords } from "./context";
 import { draftOf, isWhole } from "./dialogs";
-import { callIcon, LABEL_WORD, proofsWords, Quiet, ReadMark, Said, Square, StateMark } from "./parts";
+import { callIcon, inOrder, LABEL_WORD, proofsWords, Quiet, ReadMark, Said, saidIn, Square, StateMark } from "./parts";
 import { TryIt } from "./TryIt";
 import { Whereabouts, type WhereActions } from "./Whereabouts";
 import { dayFull, dayShort, dayYear } from "./when";
@@ -59,14 +59,14 @@ function FactRow({ topic, name, actions }: { topic: Topic; name: string; actions
   return (
     <li className="el-people-fact">
       <div className="el-people-fact__what">
-        <span className="el-caption" dir="auto">{topic.name}</span>
-        <b dir="auto">{topic.value}</b>
+        <span className="el-caption" dir="auto">{inOrder(topic.name)}</span>
+        <b dir="auto">{inOrder(topic.value)}</b>
         {topic.before && <span className="el-caption">{w("before", { value: topic.before.value, day: dayShort(topic.before.at, words.lang) })}</span>}
         {topic.promised > 0 && <span className="el-caption">{words.n("promised", topic.promised)}</span>}
-        {topic.notes?.map((note) => <span key={note} className="el-caption" dir="auto">{note}</span>)}
+        {topic.notes?.map((note) => <span key={note} className="el-caption" dir="auto">{inOrder(note)}</span>)}
       </div>
       <div className="el-people-fact__why">
-        {topic.quote && <p className="el-people-fact__quote" title={topic.quote.text}><Said text={topic.quote.text} lang={topic.quote.lang} /></p>}
+        {topic.quote && <p className="el-people-fact__quote" lang={saidIn(topic.quote)} title={topic.quote.text}><Said text={topic.quote.text} lang={topic.quote.lang} /></p>}
         <span className="el-caption">{proofsWords(topic.proofs, words)}</span>
       </div>
       <StateMark topic={topic} name={name} />
@@ -85,7 +85,7 @@ function CallLine({ call, onOpen }: { call: CallRow; onOpen?: () => void }) {
     <li className="el-people-row">
       <span className="el-people-row__icon" aria-hidden="true"><Icon icon={callIcon(call.kind)} size="md" /></span>
       <div className="el-people-row__main">
-        <b dir="auto">{call.title}</b>
+        <b dir="auto">{inOrder(call.title)}</b>
         <span className="el-caption">{dots(note ? w("source.voice_note") : call.app ?? w("source.call"), dayFull(call.at, words.lang), note ? timestamp(call.ms) : n("minutes", Math.max(1, Math.round(call.ms / 60_000))))}</span>
       </div>
       <span className="el-caption">{n("facts", call.facts)}</span>
@@ -148,7 +148,7 @@ function RuleLine({ rule, n, onFix, onDelete }: { rule: Rule; n: number; onFix: 
       <span className="el-people-number" aria-hidden="true">{n}</span>
       <div className="el-people-row__main">
         {/* A private rule stands behind one press: somebody may be looking at the screen. */}
-        {seen ? <span className="el-people-row__rule" dir="auto">{rule.text}</span> : <b>{w("hidden")}</b>}
+        {seen ? <span className="el-people-row__rule" dir="auto">{inOrder(rule.text)}</span> : <b>{w("hidden")}</b>}
         {seen && op && kind && <span className="el-caption">{dots(w(`kind.${kind}`), w(`op.${op}`), value)}</span>}
         {watched === false && <span className="el-caption">{w("ruleSilent")}</span>}
         {rule.private && <span className="el-caption el-people-row__private"><Icon icon={Icons.LockIcon} />{w("onlyYou")}</span>}
@@ -203,7 +203,7 @@ function RulesTab({ rules, person, actions, name }: { rules: readonly Rule[]; pe
           <ul className="el-people-rows">
             {ideas.map((idea) => (
               <li key={idea} className="el-people-row el-people-row--idea">
-                <span className="el-people-row__main" dir="auto">{idea}</span>
+                <span className="el-people-row__main" dir="auto">{inOrder(idea)}</span>
                 <Button className="el-people-soft" aria-label={`${w("addIt")}: ${idea}`} onClick={() => add(idea, false)}>{w("addIt")}</Button>
               </li>
             ))}

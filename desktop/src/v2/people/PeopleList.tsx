@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Button, Chip, Icon, Icons, SearchField } from "../components";
 import { LABELS, matches, shortName, type PeopleList as ListData, type PersonLabel, type PersonRow } from "./data";
 import { usePlace, useWords } from "./context";
-import { LABEL_WORD, Quiet, Square } from "./parts";
+import { inOrder, LABEL_WORD, Quiet, Square } from "./parts";
 import { lastWhen, nextWhen } from "./when";
 import type { WordKey, Words } from "./words";
 
@@ -41,8 +41,8 @@ function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void }) {
       </div>
       <p className="el-people-card__when"><Icon icon={Icons.CalendarIcon} />{whenLine(row, words, now())}</p>
       <dl className="el-people-card__lines">
-        <div><dt>{w(interview ? "mustHave" : "lastAgreed")}</dt><dd dir="auto">{row.agreedLine ?? w("nothing")}</dd></div>
-        <div><dt>{w(interview ? "toPrepare" : "toSettle")}</dt><dd dir="auto">{row.openLine ?? w("nothing")}</dd></div>
+        <div><dt>{w(interview ? "mustHave" : "lastAgreed")}</dt><dd dir="auto">{inOrder(row.agreedLine ?? w("nothing"))}</dd></div>
+        <div><dt>{w(interview ? "toPrepare" : "toSettle")}</dt><dd dir="auto">{inOrder(row.openLine ?? w("nothing"))}</dd></div>
       </dl>
       <div className="el-people-card__foot">
         {interview ? (

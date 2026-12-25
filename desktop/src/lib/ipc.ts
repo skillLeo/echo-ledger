@@ -3090,7 +3090,6 @@ export const api = {
     invoke<{ data: MemoryLine }>("client_memory_add", { id, kind, text, happenedOn }),
   updateClientMemory: (id: string, item: string, patch: { text?: string; pinned?: boolean }) => invoke<{ data: MemoryLine }>("client_memory_update", { id, item, patch }),
   deleteClientMemory: (id: string, item: string) => invoke<void>("client_memory_delete", { id, item }),
-  /** The native picker for PDF, Word, text and Markdown files; empty when cancelled. */
   /** People & projects (md_people): the server's answers as they came (docs/MADAD_API.md); v2/people/answers.ts reads them. */
   peopleList: () => invoke<unknown>("people_list"),
   person: (id: string) => invoke<unknown>("person_get", { id }),
@@ -3103,6 +3102,7 @@ export const api = {
   deletePersonRule: (id: string, rule: string) => invoke<unknown>("person_rule_delete", { id, rule }),
   answerFact: (fact: string, answer: "right" | "fix" | "not_important", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
   answerTopic: (topic: string, fact: string | null) => invoke<unknown>("topic_answer", { topic, fact }),
+  /** The native picker for PDF, Word, text and Markdown files; empty when cancelled. */
   pickClientFiles: () => invoke<string[]>("client_files_pick"),
   uploadClientFile: (id: string, path: string) => invoke<{ data: ClientFile }>("client_file_upload", { id, path }),
   addClientInstructions: (id: string, text: string, name: string | null = null) => invoke<{ data: ClientFile }>("client_instructions_add", { id, name, text }),

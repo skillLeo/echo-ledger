@@ -2,16 +2,25 @@
 // proof, words in their own language, and the page's answers when something is loading, empty or failed.
 import type { ReactNode } from "react";
 import { Button, EmptyState, Icon, Icons, Loading, Skeleton, type IconType } from "../components";
-import { isRtl, langProps } from "../../madad/bidi";
+import { bidiRuns, isRtl, langProps } from "../../madad/bidi";
 import { timestamp } from "../../lib/format";
 import { firstLetter, type CallKind, type PersonLabel, type PeopleError, type Proof, type ReadState, type Topic } from "./data";
 import { useWords } from "./context";
 import { dayFull, dayShort, dayYear, timeOf } from "./when";
 import type { WordKey, Words } from "./words";
 
+const runs = (text: string, rtl: boolean) => bidiRuns(text, rtl).map((run, i) => (run.isolate ? <bdi key={i}>{run.text}</bdi> : run.text));
+const RTL_FIRST = /^\P{L}*[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+/** Words whose language nobody told us, for a place with `dir="auto"`: a number in an Arabic or Urdu line keeps its own order ("50%"). */
+export const inOrder = (text: string) => runs(text, RTL_FIRST.test(text));
+
+/** The language of a quote, for the voice that reads it and the letters it stands in. What is not known is told by its letters. */
+export const saidIn = ({ text, lang }: { text: string; lang: string }) => lang || (/[ٹڈڑںےہھگچپژکی]/.test(text) ? "ur" : RTL_FIRST.test(text) ? "ar" : "en");
+
 /** Words that are not ours (a quote, a sentence to say): their own language, direction and letters. */
-export function Said({ text, lang, className }: { text: string; lang: string; className?: string }) {
-  return <span {...langProps(lang)} className={["el-people-said", isRtl(lang) && "el-people-said--rtl", className].filter(Boolean).join(" ")}>{text}</span>;
+export function Said({ text, lang: given, className }: { text: string; lang: string; className?: string }) {
+  const lang = saidIn({ text, lang: given });
+  return <span {...langProps(lang)} className={["el-people-said", isRtl(lang) && "el-people-said--rtl", className].filter(Boolean).join(" ")}>{runs(text, isRtl(lang))}</span>;
 }
 
 export function Square({ name, on = false, icon, big = false }: { name: string; on?: boolean; icon?: IconType; big?: boolean }) {

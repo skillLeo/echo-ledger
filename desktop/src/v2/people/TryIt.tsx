@@ -2,10 +2,9 @@
 // The same card stands on a person's page (tap a sentence) and in Teach Madad (write one).
 import { useEffect, useRef, useState } from "react";
 import { Button, Icon, Icons } from "../components";
-import { shortName, type Person, type PeopleError, type TryAnswer } from "./data";
-import { whyOf } from "./data";
+import { shortName, whyOf, type Person, type PeopleError, type TryAnswer } from "./data";
 import { useWords } from "./context";
-import { proofIcon, proofWords, Said } from "./parts";
+import { inOrder, proofIcon, proofWords, Said, saidIn } from "./parts";
 
 const TONE: Record<TryAnswer["kind"], "warn" | "note" | "quiet"> = { changed: "warn", rule: "warn", note: "note", quiet: "quiet" };
 
@@ -56,8 +55,8 @@ export function TryCard({ trial, apart = false }: { trial: Trial; apart?: boolea
   return (
     <>
       <div className="el-people-answer" data-tone={TONE[answer.kind]}>
-        <p className="el-people-answer__kind"><Icon icon={icon} />{quiet ? w("quiet") : answer.title}</p>
-        <p className="el-people-answer__text">{quiet ? w("quietAbout", { words: trial.words }) : answer.text}</p>
+        <p className="el-people-answer__kind"><Icon icon={icon} />{quiet ? w("quiet") : inOrder(answer.title)}</p>
+        <p className="el-people-answer__text">{quiet ? w("quietAbout", { words: trial.words }) : inOrder(answer.text)}</p>
         {answer.proof && <p className="el-people-answer__proof"><Icon icon={proofIcon(answer.proof)} />{proofWords(answer.proof, words)}</p>}
         {!answer.proof && answer.ruleNumber !== null && <p className="el-people-answer__proof"><Icon icon={Icons.SelectIcon} />{w("ruleNumber", { n: answer.ruleNumber })}</p>}
         {!apart && say}
@@ -83,7 +82,7 @@ export function TryIt({ person, ask }: { person: Person; ask: (words: string) =>
       <p className="el-secondary">{w("tryAbout", { name: shortName(person.row.name) })}</p>
       <ul className="el-people-try__list">
         {person.tries.map((s, i) => (
-          <li key={s.text}><button type="button" className="el-people-try__words" aria-pressed={chosen === i} onClick={() => { setChosen(i); run(s.text); }}><Said text={s.text} lang={s.lang} /></button></li>
+          <li key={s.text}><button type="button" className="el-people-try__words" lang={saidIn(s)} aria-pressed={chosen === i} onClick={() => { setChosen(i); run(s.text); }}><Said text={s.text} lang={s.lang} /></button></li>
         ))}
       </ul>
       <div role="status" className="el-people-try__answer"><TryCard trial={trial} /></div>
