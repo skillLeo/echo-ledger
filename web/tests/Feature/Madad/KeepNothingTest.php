@@ -17,6 +17,7 @@ use App\Services\Usage\UsageLedger;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -41,8 +42,8 @@ beforeEach(function () {
 });
 
 /**
- * Every place in the database that holds one of [$needles], as "table: needle". Encrypted columns are read through
- * their models by the tests that need them; here a leftover row is found by the id it names.
+ * Every place in the database that holds one of [$needles], as "table: needle". An encrypted value is opened first, so
+ * words that stay behind in one are found too.
  *
  * @param  list<string>  $needles
  * @return list<string>
@@ -52,9 +53,10 @@ function keepNothingLeftovers(array $needles): array
     $found = [];
     foreach (Schema::getTableListing(schemaQualified: false) as $table) {
         foreach (DB::table($table)->get() as $row) {
-            foreach ($row as $value) {
+            foreach (array_filter((array) $row, is_string(...)) as $value) {
+                $text = mb_strtolower($value.' '.rescue(fn (): string => Crypt::decryptString($value), '', false));
                 foreach ($needles as $needle) {
-                    if (is_string($value) && str_contains(mb_strtolower($value), mb_strtolower($needle))) {
+                    if (str_contains($text, mb_strtolower($needle))) {
                         $found[] = "{$table}: {$needle}";
                     }
                 }
@@ -289,6 +291,7 @@ describe('a recording already open when the person chooses to keep nothing', fun
             'capture_session_id' => $this->id, 'mode' => 'fast', 'plan' => 'pro', 'practice' => false, 'platform' => 'windows', 'transport' => 'http', 'status' => 'active', 'started_at' => now(),
             'summary' => 'Zephyrine agreed', 'facts' => ['client' => 'Zephyrine']]);
         $this->assist->turns()->create(['client_ref' => 'turn-1', 'channel' => 'client', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'Zephyrine speaking', 'language' => 'en', 'is_question' => false]);
+        $this->assist->suggestions()->create(['suggestion_id' => 'suggestion-1', 'text' => 'Tell Zephyrine yes']);
         $this->person = User::query()->findOrFail($this->device->user_id);
         $this->person->notifications()->create(['id' => (string) Str::uuid(), 'type' => 'item', 'dedupe_key' => 'upload_failed:'.$this->id, 'repeat_count' => 1,
             'data' => ['title' => 'Zephyrine Quillfeather']]);
@@ -306,7 +309,9 @@ describe('a recording already open when the person chooses to keep nothing', fun
     });
 
     it('goes for good, with its words, screens, assistant, activity item and name in the log', function (bool $inTrash) {
-        expect(keepNothingLeftovers([$this->id]))->not->toBe([])->and(Storage::disk('recordings')->allFiles())->not->toBe([]);
+        // Before: the search finds the name everywhere it stands, in encrypted words too.
+        expect(keepNothingLeftovers([$this->id]))->not->toBe([])->and(Storage::disk('recordings')->allFiles())->not->toBe([])
+            ->and(keepNothingLeftovers(['Zephyrine']))->toContain('assist_turns: Zephyrine', 'assist_suggestions: Zephyrine', 'assist_sessions: Zephyrine', 'capture_sessions: Zephyrine', 'transcripts: Zephyrine');
         if ($inTrash) {
             $this->deleteJson("/api/sessions/{$this->id}")->assertNoContent();
             expect(CaptureSession::onlyTrashed()->count())->toBe(1);
