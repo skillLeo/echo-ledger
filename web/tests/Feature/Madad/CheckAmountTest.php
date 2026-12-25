@@ -78,9 +78,9 @@ beforeEach(function () {
 });
 
 describe('the words of the mark', function () {
-    it('says amount for amounts, percents and durations, number for numbers and codes, date for dates and time for times', function () {
-        expect(array_map(CheckMarks::label(...), ['amount', 'percent', 'duration', 'number', 'code', 'date', 'time']))
-            ->toBe(['Check amount', 'Check amount', 'Check amount', 'Check number', 'Check number', 'Check date', 'Check time']);
+    it('says amount for amounts, percents and durations, number for numbers and codes, date for dates and months, time for times', function () {
+        expect(array_map(CheckMarks::label(...), ['amount', 'percent', 'duration', 'number', 'code', 'date', 'month', 'time']))
+            ->toBe(['Check amount', 'Check amount', 'Check amount', 'Check number', 'Check number', 'Check date', 'Check date', 'Check time']);
     });
 
     it('says "check", never "wrong": the translation may be right', function () {
@@ -328,10 +328,10 @@ describe('the console\'s transcript', function () {
             ->and((string) json_encode($views['check']))->toStartWith('{"english":{"0":');
         // A stored check that says nothing usable never reaches the page as it is.
         $broken = callWithViews($this->device, 'ar', [['Me', 'السلام عليكم']], ['english' => ['Hello']], ['check' => ['english' => ['0' => [['heard' => 'x']]]]]);
-        expect((string) json_encode(TranscriptPlayerEntry::views(app(TranscriptViews::class)->state($broken))['check']))->toBe('{}');
+        expect(TranscriptPlayerEntry::views(app(TranscriptViews::class)->state($broken)))->not->toHaveKey('check');
         // Nothing to check: as the player has always got it.
         $plain = callWithViews($this->device, 'ar', [['Me', 'السلام عليكم']], ['english' => ['Hello']]);
-        expect((string) json_encode(TranscriptPlayerEntry::views(app(TranscriptViews::class)->state($plain))['check']))->toBe('{}');
+        expect(TranscriptPlayerEntry::views(app(TranscriptViews::class)->state($plain)))->not->toHaveKey('check');
     });
 
     it('shows and copies it in the new console: the page\'s own script on a real call (the Node test)', function () {
