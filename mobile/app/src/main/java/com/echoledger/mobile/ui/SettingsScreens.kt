@@ -1114,7 +1114,7 @@ fun AppearanceSection(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Wallpaper colours")
-                    Text("Use the colours of your wallpaper instead of EchoLedger blue.", color = Brand.Muted, fontSize = 12.sp)
+                    Text("Use the colours of your wallpaper instead of EchoLedger's colours.", color = Brand.Muted, fontSize = 12.sp)
                 }
                 Switch(
                     checked = settings.dynamicColour,

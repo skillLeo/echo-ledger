@@ -14,43 +14,11 @@ import { fillWidth } from "../../lib/motion";
 import { CheckIcon } from "../../components/ControlIcons";
 import { ActionRow, ConfirmDialog, InfoRow, LinkRow, Section, Tag, rowAttrs } from "./SettingsControls";
 import { confirmAction } from "../../lib/confirm";
-import { t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
+import { t, tc, useLanguage, type Lang } from "../../i18n";
+import { openForFeature, PlanBadge, tagWord } from "./PlanBadge";
 
 export { UpgradeSheet } from "./UpgradeFlow";
-
-/** The tag's word: the plan's name as it is ("Pro", Latin in every language), or "Paid" in `lang` when the answer names none. */
-const tagWord = (plan: OfferedPlan | null, lang?: Lang): string => (plan ? planName(plan) : wordsIn(lang).t("plan_context.paid"));
-
-/**
- * The neutral tag for a paid feature the plan leaves out ("Pro"); a click opens the upgrade flow (or the open request).
- * Its words (the feature's name, "Live Translate, in Pro", "Paid") are in `lang`, the window's by default (the new
- * design: Live, a project's page, Settings); classic's screens pass "en". The plan's name stays as it is.
- */
-export function PlanBadge({ feature, onOpen, lang }: { feature: string; onOpen?: (feature: string) => void; lang?: Lang }) {
-  useLanguage();
-  const e = useEntitlements();
-  if (!isLocked(e, feature)) return null;
-  const { t } = wordsIn(lang);
-  const plan = lowestPlan(e, feature);
-  const { name } = featureWords(e, feature, lang);
-  const open = (ev: React.MouseEvent) => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    (onOpen ?? openForFeature)(feature);
-  };
-  const label = plan ? t(":title, in :plan", { title: name, plan: planName(plan) }) : t(":title, in a paid plan", { title: name });
-  const title = plan ? t(":feature is in :plan", { feature: name, plan: planName(plan) }) : t(":feature is in a paid plan", { feature: name });
-  return (
-    <button type="button" className="plan-badge" onClick={open} aria-label={label} title={title}>
-      {tagWord(plan, lang)}
-    </button>
-  );
-}
-
-/** The flow for a locked feature: its plan preselected, or the open request when there is one. */
-export function openForFeature(feature: string): void {
-  openUpgradeSheet(feature);
-}
+export { LockedChip, NEEDS_KEY_TEXT, needsKeyText, openForFeature, PlanBadge } from "./PlanBadge";
 
 /**
  * The same tag as words only, inside something that is itself the button (a locked tab, a menu item, a palette row), in
@@ -87,16 +55,6 @@ export function LockedFeatureCard({ feature }: { feature: string }) {
       {words.description && <p className="small muted">{words.description}</p>}
     </div>
   );
-}
-
-/**
- * A locked feature's name with its tag, where the feature would be (the transcript's Show as views, say). The caller
- * gives the name in its words; the tag is in `lang` as PlanBadge (classic's pass "en").
- */
-export function LockedChip({ feature, label, lang }: { feature: string; label: string; lang?: Lang }) {
-  const e = useEntitlements();
-  if (!isLocked(e, feature)) return null;
-  return <span className="locked-chip small muted" data-testid={`locked-${feature}`}><span>{label}</span><PlanBadge feature={feature} lang={lang} /></span>;
 }
 
 // ---- Words and numbers of Plan & usage -------------------------------------------------------------------------------
@@ -274,7 +232,7 @@ export function RequestCard({ e, request, onOpen, onPay, onReceipt, onCancel, on
   const cards: Record<string, Card> = {
     awaiting_payment: {
       title: `${name} requested`, tag: "Waiting for payment",
-      body: <p>Send {amount ?? "the amount"} to our bank account, then add a screenshot of the receipt.{request.reference_code ? <> Reference <span className="mono">{request.reference_code}</span>.</> : ""}</p>,
+      body: <p>Send {amount ?? "the amount"} to our bank account, then add a screenshot of the receipt.{request.reference_code ? <> Reference <span className="mono" dir="ltr">{request.reference_code}</span>.</> : ""}</p>,
       primary: ["Payment details", onPay], secondary: ["Cancel request", onCancel, true],
     },
     in_review: {
@@ -521,7 +479,7 @@ export function PlanUsagePage({ e, role, workspace, onKey }: { e: Entitlements; 
                 <span className="set-title">{planName(e.plans.find((p) => p.key === request.plan) ?? { key: request.plan, name: "" })}, 1 month</span>
                 <span className="set-sub">{historyLine(request)}</span>
               </span>
-              {(request.amount_due_pkr || request.amount_due) && <span className="set-end"><span className="set-value tabular">{request.amount_due_pkr ? rupees(request.amount_due_pkr) : request.amount_due}</span></span>}
+              {(request.amount_due_pkr || request.amount_due) && <span className="set-end"><span className="set-value tabular"><bdi dir="ltr">{request.amount_due_pkr ? rupees(request.amount_due_pkr) : request.amount_due}</bdi></span></span>}
             </button>
           )}
           {!open && above.length > 0 && <ActionRow id="plan.promo" value="Add" onClick={() => openUpgradeSheet(null, { plan: next?.key ?? null, step: "choose" })} />}
@@ -621,10 +579,3 @@ export function TranscriptionKeyPage({ e }: { e: Entitlements }) {
   );
 }
 
-/** A recording whose transcript failed because there is no key yet (`needs_transcription_key`), in the window's language
- * (or English with `lang` "en"). */
-export function needsKeyText(lang?: Lang): string {
-  return wordsIn(lang).t("This recording wasn't transcribed. Add your Groq key in Settings › Transcription key.");
-}
-/** The same in English, for classic's recording view. */
-export const NEEDS_KEY_TEXT = needsKeyText("en");

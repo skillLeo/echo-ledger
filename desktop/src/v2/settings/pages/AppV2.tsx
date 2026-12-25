@@ -14,6 +14,8 @@ import { Button, ListRow } from "../../components";
 import { Group, ResetDefaults, SegmentedSetting, SliderSetting, SwitchSetting, type Run } from "./rows";
 import { setZoom, useZoom, zoomHint, ZOOM_DEFAULT, ZOOM_STEPS } from "../../../lib/zoom";
 import { useDesignSwitch } from "../../flags";
+import { useSidebar } from "../../shell/sidebarStore";
+import { SidebarSettingsV2 } from "./SidebarSettingsV2";
 import type { Lang } from "../../../i18n";
 import { t } from "../../../i18n";
 
@@ -51,6 +53,7 @@ export function AppearancePageV2({ theme, onTheme, rail = false, zoom = false, l
     return () => window.removeEventListener(PREFERENCES_EVENT, follow);
   }, []);
   const setPref = (change: Partial<Preferences>) => setPrefs(changePreferences(change));
+  const sidebar = useSidebar();
   return (
     <>
       {language && (
@@ -62,7 +65,8 @@ export function AppearancePageV2({ theme, onTheme, rail = false, zoom = false, l
         <SegmentedSetting id="appearance.theme" value={theme} onChange={onTheme} />
         <SegmentedSetting id="appearance.sidebar" value={prefs.sidebarStyle} onChange={(v) => setPref({ sidebarStyle: v })} />
         <SegmentedSetting id="appearance.density" value={prefs.density} onChange={(v) => setPref({ density: v })} />
-        {rail && <SwitchSetting id="appearance.compact_rail" on={prefs.compactRail} onChange={(on) => setPref({ compactRail: on })} />}
+        {/* With the person's own sidebar (2.0.0-cg), Show names under icons below takes its place. */}
+        {rail && !sidebar.layout && <SwitchSetting id="appearance.compact_rail" on={prefs.compactRail} onChange={(on) => setPref({ compactRail: on })} />}
         <SegmentedSetting id="appearance.clock" value={prefs.clock} onChange={(v) => setPref({ clock: v })} />
       </Group>
       {zoom && (
@@ -75,6 +79,7 @@ export function AppearancePageV2({ theme, onTheme, rail = false, zoom = false, l
             format={(i) => `${ZOOM_STEPS[i]}%`} onChange={(i) => setZoom(ZOOM_STEPS[i])} onRelease />
         </Group>
       )}
+      {rail && <SidebarSettingsV2 />}
       <DesignRowV2 />
       <ResetDefaults page={t("Appearance")} onReset={() => { onTheme("system"); setPref({ ...DEFAULT_PREFERENCES }); if (zoom) setZoom(ZOOM_DEFAULT); }} />
     </>

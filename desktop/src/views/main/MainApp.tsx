@@ -684,6 +684,8 @@ export default function MainApp() {
       // The core's notices: words, or words with where they go (v1.6.1).
       listen<NoticePayload>("app:error", (e) => { const n = noticeOf(e.payload); showToast(n.text, true, n.target); }),
       listen<NoticePayload>("app:toast", (e) => { const n = noticeOf(e.payload); showToast(n.text, false, n.target); }),
+      // See plans beside captions the plan refused, or a dictation it refused (API 2.0.0-ch): the sheet at that plan.
+      listen<{ plan: string | null }>("plan:upgrade", (e) => openUpgradeSheet(null, { plan: e.payload?.plan ?? null })),
       listenTo("capture:one_sided", (said) => said && oneSidedShown(said) && setOneSided(said)),
       listenTo("capture:both_sides", () => setOneSided(null)),
       // Tray "Review recordings (N)" and the after-call chip's title, which opens its title field (contract 4.5).
@@ -1389,7 +1391,7 @@ export default function MainApp() {
             folder={libraryFolder === "shared" ? null : libraryFolder} onFolder={() => setLibraryFolder(null)}
             scopeRequest={scopeRequest} onScope={setLibraryScope} onPlace={(p) => { libraryPlace.current = p; }} filtersRequest={filtersRequest}
             onItems={(items, read) => setLibraryItems({ items, read })}
-            onOpenProject={(id) => openProject(id)} initialOpen={restoredRecording} onOpenChange={rememberRecording} previewPane={ui.flags.v21_preview_pane}
+            onOpenProject={(id) => openProject(id)} initialOpen={restoredRecording} onOpenChange={rememberRecording} previewPane={ui.flags.v21_preview_pane} rowMenu={ui.flags.row_menu_v2} labelsV2={ui.flags.labels_v2}
             top={ui.flags["ui_v2.shell"] ? {
               status, onRecord: canRecord && !status.recording ? record : undefined, onActivity: () => goTo("activity"),
               onSetup: () => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic"),
@@ -1414,6 +1416,7 @@ export default function MainApp() {
           projectId={projectId} onOpenProject={openProject} onOpenRecording={openRecording} expanded={expanded} onToggle={toggleExpanded}
           requestFocus={requestFocus} onRequestFocusHandled={clearRequestFocus} aiNotesInPlan={status.plan?.aiNotes !== false} request={projectRequest} onRequestHandled={clearProjectRequest}
           onRequestLink={ui.flags["ui_v2.shell"] ? (id) => setRequestSheet({ projectId: id }) : undefined}
+          requestMessages={ui.flags.request_messages}
           renderList={ui.flags["ui_v2.ask"] ? (ctx) => (
             <Suspense fallback={null}>
               <div className="el-root el-embedded">
@@ -1431,7 +1434,7 @@ export default function MainApp() {
                 <WorkspaceV2 key={ctx.project.id} project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes, screens: ctx.project.screens, keep_forever: ctx.project.keep_forever }} parent={ctx.parent} folders={ctx.folders}
                   menu={ctx.menu} onShare={ctx.onShare ?? undefined} onSend={ctx.onSend ?? undefined} onRequest={ctx.onRequest ?? undefined}
                   startTab={projectTab?.id === ctx.project.id ? projectTab : null}
-                  rules={ctx.rules} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
+                  rules={ctx.rules} submissions={ui.flags.request_messages} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
                   onMoveRecordings={ctx.onMoveRecordings} onProjectChanged={ctx.onProjectChanged} notify={notify}
                   onBack={() => openProject(ctx.parent?.id ?? null)} onProjects={() => openProject(null)} onOpenProject={(id) => openProject(id)}
                   onOpenRecording={(id, ms) => openRecording(id, ms ?? 0)} onLibrary={() => openFolder(null)} />
@@ -1474,7 +1477,7 @@ export default function MainApp() {
       {tab === "activity" && ui.flags["ui_v2.shell"] && (
         <Suspense fallback={null}>
           <div className="el-root el-embedded">
-            <ActivityV2 status={status} show={activityShow} needsYou={needsYou} onItems={setActivityItems} onOpenRecording={(id) => openRecording(id)} say={(text, error) => notify(text, error, error ? NO_TARGET : { kind: "library", view: null })}
+            <ActivityV2 status={status} show={activityShow} needsYou={needsYou} rowMenu={ui.flags.row_menu_v2} onItems={setActivityItems} onOpenRecording={(id) => openRecording(id)} say={(text, error) => notify(text, error, error ? NO_TARGET : { kind: "library", view: null })}
               onReview={(id) => {
                 openFolder(null);
                 if (ui.flags["ui_v2.library"]) setReviewV2({ seq: ++navigations.current });
@@ -1491,7 +1494,7 @@ export default function MainApp() {
       {tab === "shared" && ui.flags["ui_v2.shell"] && (
         <Suspense fallback={null}>
           <div className="el-root el-embedded">
-            <SharedV2 tab={sharedTab} onTab={(t) => { setSharedTab(t); setSharedFocus(null); }} notify={notify} projects={projects} focusId={sharedFocus} onFocusHandled={() => setSharedFocus(null)}
+            <SharedV2 tab={sharedTab} onTab={(t) => { setSharedTab(t); setSharedFocus(null); }} notify={notify} projects={projects} focusId={sharedFocus} messages={ui.flags.request_messages} onFocusHandled={() => setSharedFocus(null)}
               onOpenRecording={(id) => openRecording(id)} onOpenProject={(id) => openProject(id)}
               onSaved={(saved) => { if (saved.client_id) openProject(saved.client_id); else if (saved.session_id) openRecording(saved.session_id); }} />
           </div>
@@ -1564,11 +1567,11 @@ export default function MainApp() {
         </Suspense>
       )}
       {help && <HelpDialog platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} onClose={() => setHelp(false)} onSettings={openAccount} />}
-      {requestSheet && !ui.flags["ui_v2.shell"] && <RequestLinksSheet projects={projects ?? []} notify={notify} onClose={() => setRequestSheet(false)} />}
+      {requestSheet && !ui.flags["ui_v2.shell"] && <RequestLinksSheet projects={projects ?? []} messages={ui.flags.request_messages} notify={notify} onClose={() => setRequestSheet(false)} />}
       {requestSheet && ui.flags["ui_v2.shell"] && (
         <Suspense fallback={null}>
           <div className="el-root el-embedded">
-            <RequestLinkSheetV2 projects={projects ?? []} projectId={requestSheet.projectId} notify={notify} onClose={() => setRequestSheet(false)} onShowLinks={() => openShared("requests")} />
+            <RequestLinkSheetV2 projects={projects ?? []} projectId={requestSheet.projectId} messages={ui.flags.request_messages} notify={notify} onClose={() => setRequestSheet(false)} onShowLinks={() => openShared("requests")} />
           </div>
         </Suspense>
       )}
@@ -1605,6 +1608,9 @@ export default function MainApp() {
                 <LibraryNavV2 current={tab === "library" ? scopeKey(libraryScope) : tab === "shared" ? `shared:${sharedTab}` : null}
                   counts={libraryCounts} labelCounts={labelCounts} onScope={openScope}
                   shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
+                  submissions={ui.flags.request_messages && views?.folders?.submissions !== undefined
+                    ? { count: views.folders.submissions ?? null, current: tab === "shared" && sharedTab === "submissions", open: () => openShared("submissions") }
+                    : null}
                   onNewView={() => { if (tab !== "library") openScope(libraryScope); setFiltersRequest({ seq: ++navigations.current }); }}
                   say={(text, _action, error) => notify(text, !!error, NO_TARGET)} onLibraryChanged={() => void syncLibrary().catch(() => undefined)} />
               </Suspense>
@@ -1612,6 +1618,7 @@ export default function MainApp() {
             libraryAttention={(libraryCounts?.needs ?? 0) > 0}
             nav={{
               panelFlyout: ui.flags.v21_panel_flyout,
+              sidebarCustom: ui.flags.sidebar_custom,
               noProjects: projects !== null ? projects.length === 0 : hadNoProjects,
               projectsLoading: projects === null && !projectsError,
               projectsError: projects === null ? projectsError : null,
