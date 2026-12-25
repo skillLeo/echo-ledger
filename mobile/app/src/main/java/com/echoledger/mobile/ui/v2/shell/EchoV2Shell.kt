@@ -118,7 +118,9 @@ sealed interface V2Route {
         val ask: Boolean = false
     ) : V2Route
     data object Projects : V2Route
-    data class Project(val id: String) : V2Route
+
+    /** A project; Back goes to [from] when it was opened there (My links), else up to its parent or the tabs. */
+    data class Project(val id: String, val from: V2Route? = null) : V2Route
     data object ClassicProjects : V2Route
 
     /** A smart folder of Projects (No project, an app, Imported, Shared with me); Back goes to [from]. */
@@ -441,7 +443,7 @@ private fun ShellBody(
         route = when (val r = route) {
             V2Route.ClassicSettings -> V2Route.Settings
             is V2Route.Recording -> r.from
-            is V2Route.Project -> V2Route.Projects
+            is V2Route.Project -> r.from ?: V2Route.Projects
             is V2Route.Folder -> r.from
             is V2Route.Requests -> r.from
             is V2Route.Submission -> r.from
@@ -714,7 +716,7 @@ private fun ShellBody(
                             vm,
                             onBack = { route = V2Route.Tabs },
                             onOpenRecording = { id -> route = V2Route.Recording(id, from = V2Route.MyLinks) },
-                            onOpenProject = { id -> route = V2Route.Project(id) }
+                            onOpenProject = { id -> route = V2Route.Project(id, from = V2Route.MyLinks) }
                         )
 
                         is V2Route.Requests -> com.echoledger.mobile.ui.v2.workspace.V2RequestsPage(
@@ -737,7 +739,7 @@ private fun ShellBody(
                             onBack = {
                                 // An archived project's folder goes back to it too (UX-09: both lists are the projects).
                                 val parent = (vm.clients.value + vm.archivedClients.value).firstOrNull { it.id == r.id }?.parentId
-                                route = parent?.let { V2Route.Project(it) } ?: V2Route.Tabs
+                                route = r.from ?: parent?.let { V2Route.Project(it) } ?: V2Route.Tabs
                             },
                             onOpenProject = { id -> route = id?.let { V2Route.Project(it) } ?: V2Route.Tabs },
                             onOpenRecording = { route = V2Route.Recording(it.id, from = r) },
