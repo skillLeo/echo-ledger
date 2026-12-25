@@ -1817,6 +1817,36 @@
    "bje",
    "bajey"
   ],
+  "clock_plain": {
+   "before": [
+    "at",
+    "around",
+    "by",
+    "about",
+    "from",
+    "to",
+    "until",
+    "till",
+    "before",
+    "after",
+    "between",
+    "since",
+    "على",
+    "إلى",
+    "الى",
+    "من",
+    "حتى",
+    "قبل",
+    "بعد",
+    "لين"
+   ],
+   "after": [
+    "سے",
+    "تا",
+    "se",
+    "ta"
+   ]
+  },
   "am": [
    "am",
    "a.m",

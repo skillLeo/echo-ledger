@@ -1,0 +1,636 @@
+{
+ "version": 1,
+ "about": "Names in a line. want = [words in the line, id in the names list, same or near].",
+ "names": [
+  {
+   "id": "khalid",
+   "kind": "person",
+   "forms": [
+    "Khalid Al Mansoori",
+    "خالد المنصوري"
+   ]
+  },
+  {
+   "id": "hamdan",
+   "kind": "person",
+   "forms": [
+    "Hamdan",
+    "حمدان"
+   ]
+  },
+  {
+   "id": "noor",
+   "kind": "company",
+   "forms": [
+    "Noor Trading",
+    "نور للتجارة",
+    "نور ٹریڈنگ"
+   ]
+  },
+  {
+   "id": "fatima",
+   "kind": "person",
+   "forms": [
+    "Fatima Zahra",
+    "فاطمة الزهراء",
+    "فاطمہ زہرا"
+   ]
+  },
+  {
+   "id": "muhammad",
+   "kind": "person",
+   "forms": [
+    "Muhammad Usman",
+    "محمد عثمان"
+   ]
+  },
+  {
+   "id": "yousef",
+   "kind": "person",
+   "forms": [
+    "Yousef",
+    "يوسف",
+    "یوسف"
+   ]
+  },
+  {
+   "id": "ali",
+   "kind": "person",
+   "forms": [
+    "Ali",
+    "علي",
+    "علی"
+   ]
+  },
+  {
+   "id": "sharjah",
+   "kind": "place",
+   "forms": [
+    "Sharjah",
+    "الشارقة",
+    "شارجہ"
+   ]
+  },
+  {
+   "id": "dhabi",
+   "kind": "place",
+   "forms": [
+    "Abu Dhabi",
+    "أبوظبي",
+    "أبو ظبي",
+    "ابوظہبی"
+   ]
+  },
+  {
+   "id": "riyadh",
+   "kind": "place",
+   "forms": [
+    "Riyadh",
+    "الرياض",
+    "ریاض"
+   ]
+  },
+  {
+   "id": "salem",
+   "kind": "person",
+   "forms": [
+    "Salem",
+    "سالم"
+   ]
+  },
+  {
+   "id": "saleem",
+   "kind": "person",
+   "forms": [
+    "Saleem",
+    "سليم",
+    "سلیم"
+   ]
+  },
+  {
+   "id": "brightdesk",
+   "kind": "product",
+   "forms": [
+    "BrightDesk",
+    "برايت ديسك"
+   ]
+  }
+ ],
+ "find": [
+  {
+   "id": "N01",
+   "text": "I spoke with Khalid Al Mansoori yesterday",
+   "lang": "en",
+   "want": [
+    [
+     "Khalid Al Mansoori",
+     "khalid",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N02",
+   "text": "I spoke with Khaled Almansouri yesterday",
+   "lang": "en",
+   "want": [
+    [
+     "Khaled Almansouri",
+     "khalid",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N03",
+   "text": "Khaled will call you",
+   "lang": "en",
+   "want": [
+    [
+     "Khaled",
+     "khalid",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N04",
+   "text": "كلمت خالد المنصوري أمس",
+   "lang": "ar",
+   "want": [
+    [
+     "خالد المنصوري",
+     "khalid",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N05",
+   "text": "الاجتماع مع خالد الساعة خمسة",
+   "lang": "ar",
+   "want": [
+    [
+     "خالد",
+     "khalid",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N06",
+   "text": "the price is on the table",
+   "lang": "en",
+   "want": []
+  },
+  {
+   "id": "N07",
+   "text": "السعر على الطاولة",
+   "lang": "ar",
+   "want": []
+  },
+  {
+   "id": "N08",
+   "text": "تكلم مع علي",
+   "lang": "ar",
+   "want": [
+    [
+     "علي",
+     "ali",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N09",
+   "text": "send it to Hamad",
+   "lang": "en",
+   "want": [
+    [
+     "Hamad",
+     "hamdan",
+     "near"
+    ]
+   ]
+  },
+  {
+   "id": "N10",
+   "text": "send it to Hamdan",
+   "lang": "en",
+   "want": [
+    [
+     "Hamdan",
+     "hamdan",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N11",
+   "text": "mohammed osman approved it",
+   "lang": "en",
+   "want": [
+    [
+     "mohammed osman",
+     "muhammad",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N12",
+   "text": "محمد عثمان وافق",
+   "lang": "ar",
+   "want": [
+    [
+     "محمد عثمان",
+     "muhammad",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N13",
+   "text": "we met Yusuf in Sharja",
+   "lang": "en",
+   "want": [
+    [
+     "Yusuf",
+     "yousef",
+     "same"
+    ],
+    [
+     "Sharja",
+     "sharjah",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N14",
+   "text": "نجتمع في أبو ظبي",
+   "lang": "ar",
+   "want": [
+    [
+     "أبو ظبي",
+     "dhabi",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N15",
+   "text": "the office is in Abu Dhabi",
+   "lang": "en",
+   "want": [
+    [
+     "Abu Dhabi",
+     "dhabi",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N16",
+   "text": "دفتر شارجہ میں ہے",
+   "lang": "ur",
+   "want": [
+    [
+     "شارجہ",
+     "sharjah",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N17",
+   "text": "فاطمہ زہرا سے بات ہوئی",
+   "lang": "ur",
+   "want": [
+    [
+     "فاطمہ زہرا",
+     "fatima",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N18",
+   "text": "یوسف کل آئے گا",
+   "lang": "ur",
+   "want": [
+    [
+     "یوسف",
+     "yousef",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N19",
+   "text": "talk to Salem",
+   "lang": "en",
+   "want": [
+    [
+     "Salem",
+     "salem",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N20",
+   "text": "talk to Saleem",
+   "lang": "en",
+   "want": [
+    [
+     "Saleem",
+     "saleem",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N21",
+   "text": "we use Bright Desk for tickets",
+   "lang": "en",
+   "want": [
+    [
+     "Bright Desk",
+     "brightdesk",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N22",
+   "text": "we can start on Sunday if you agree",
+   "lang": "en",
+   "want": []
+  },
+  {
+   "id": "N23",
+   "text": "نقدر نبدأ يوم الأحد إذا موافق",
+   "lang": "ar",
+   "want": []
+  },
+  {
+   "id": "N24",
+   "text": "ہم پیر سے شروع کر سکتے ہیں",
+   "lang": "ur",
+   "want": []
+  },
+  {
+   "id": "N25",
+   "text": "okay thank you very much, talk to you later",
+   "lang": "en",
+   "want": []
+  },
+  {
+   "id": "N26",
+   "text": "طيب شكرا جزيلا مع السلامة",
+   "lang": "ar",
+   "want": []
+  },
+  {
+   "id": "N27",
+   "text": "nora trading is ready",
+   "lang": "en",
+   "want": [
+    [
+     "nora trading",
+     "noor",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N28",
+   "text": "our branch in the Riyad area",
+   "lang": "en",
+   "want": [
+    [
+     "Riyad",
+     "riyadh",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N29",
+   "text": "Yusef and Mohamed Uthman will join from Shariqah",
+   "lang": "en",
+   "want": [
+    [
+     "Yusef",
+     "yousef",
+     "same"
+    ],
+    [
+     "Mohamed Uthman",
+     "muhammad",
+     "same"
+    ],
+    [
+     "Shariqah",
+     "sharjah",
+     "near"
+    ]
+   ]
+  },
+  {
+   "id": "N30",
+   "text": "we need more trading hours",
+   "lang": "en",
+   "want": []
+  },
+  {
+   "id": "N31",
+   "text": "he is an honest man and the salary is almost the same",
+   "lang": "en",
+   "want": []
+  },
+  {
+   "id": "N32",
+   "text": "منصور راح للشارقة",
+   "lang": "ar",
+   "want": [
+    [
+     "منصور",
+     "khalid",
+     "near"
+    ]
+   ]
+  },
+  {
+   "id": "N33",
+   "text": "سلام بھائی کیا حال ہے",
+   "lang": "ur",
+   "want": []
+  },
+  {
+   "id": "N34",
+   "text": "سلیم صاحب نے کہا ٹھیک ہے",
+   "lang": "ur",
+   "want": [
+    [
+     "سلیم",
+     "saleem",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N35",
+   "text": "تكلمت مع Khalid أمس",
+   "lang": "ar",
+   "want": [
+    [
+     "Khalid",
+     "khalid",
+     "same"
+    ]
+   ]
+  }
+ ],
+ "write": [
+  {
+   "id": "S01",
+   "text": "I spoke with Khaled Almansouri yesterday",
+   "lang": "en",
+   "want": "I spoke with Khalid Al Mansoori yesterday"
+  },
+  {
+   "id": "S02",
+   "text": "mohammed osman approved it",
+   "lang": "en",
+   "want": "Muhammad Usman approved it"
+  },
+  {
+   "id": "S03",
+   "text": "send it to Hamad",
+   "lang": "en",
+   "want": "send it to Hamad"
+  },
+  {
+   "id": "S04",
+   "text": "we met Yusuf in Sharja",
+   "lang": "en",
+   "want": "we met Yousef in Sharjah"
+  },
+  {
+   "id": "S05",
+   "text": "Khaled will call you",
+   "lang": "en",
+   "want": "Khalid will call you"
+  },
+  {
+   "id": "S06",
+   "text": "nothing here",
+   "lang": "en",
+   "want": "nothing here"
+  },
+  {
+   "id": "S07",
+   "text": "سلیم صاحب نے کہا",
+   "lang": "ur",
+   "want": "سلیم صاحب نے کہا"
+  },
+  {
+   "id": "S08",
+   "text": "وصلنا الرياض مع سالم",
+   "lang": "ar",
+   "want": "وصلنا الرياض مع سالم"
+  }
+ ],
+ "compare": [
+  {
+   "id": "D01",
+   "ear1": "call Hamad today",
+   "ear2": "call Hamdan today",
+   "lang": "en",
+   "doubts": [
+    [
+     "Hamad",
+     "Hamdan"
+    ]
+   ]
+  },
+  {
+   "id": "D02",
+   "ear1": "call Khalid today",
+   "ear2": "call Khaled today",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "D03",
+   "ear1": "كلمت خالد أمس",
+   "ear2": "كلمت خالد أمس",
+   "lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "D04",
+   "ear1": "كلمت حمد أمس",
+   "ear2": "كلمت حمدان أمس",
+   "lang": "ar",
+   "doubts": [
+    [
+     "حمد",
+     "حمدان"
+    ]
+   ]
+  },
+  {
+   "id": "D05",
+   "ear1": "talk to Salem now",
+   "ear2": "talk to Saleem now",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "D06",
+   "ear1": "كلمت سالم اليوم",
+   "ear2": "كلمت سليم اليوم",
+   "lang": "ar",
+   "doubts": [
+    [
+     "سالم",
+     "سليم"
+    ]
+   ]
+  },
+  {
+   "id": "D07",
+   "ear1": "send it Hamdan",
+   "ear2": "send it to him",
+   "lang": "en",
+   "doubts": [
+    [
+     "Hamdan",
+     "to him"
+    ]
+   ]
+  },
+  {
+   "id": "D08",
+   "ear1": "the design is ready",
+   "ear2": "the desire is ready",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "D09",
+   "ear1": "یوسف کو بھیج دیں",
+   "ear2": "یونس کو بھیج دیں",
+   "lang": "ur",
+   "doubts": [
+    [
+     "یوسف",
+     "یونس"
+    ]
+   ]
+  }
+ ]
+}
