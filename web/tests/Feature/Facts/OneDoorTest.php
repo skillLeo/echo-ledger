@@ -25,7 +25,11 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
     'app/Models/ClientAgreement.php', 'app/Services/Madad/ProjectFacts.php', 'database/migrations/2027_03_01_000001_create_client_facts_tables.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
-const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
+const ONE_DOOR_CALLERS = [
+    // The app's addresses for the client's link: which agreement is the asking person's own, and that it was sent (MM-13b).
+    'app/Http/Controllers/Api/Madad/AgreementLinkController.php',
+    'app/Services/Madad/ProjectFacts.php',
+];
 
 /**
  * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives

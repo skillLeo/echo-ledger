@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Mail\AgreementAnsweredMail;
 use App\Mail\ExportReadyMail;
 use App\Mail\InvitationMail;
 use App\Mail\PlanChangeCancelledMail;
@@ -27,7 +28,7 @@ const MAIL_URDU_REST_FILES = [
     'transcript-failed' => 'TranscriptFailed', 'transcript-ready' => 'TranscriptReady',
     'plan-change-cancelled' => 'PlanChangeCancelled', 'plan-change-moved' => 'PlanChangeMoved',
     'upgrade-decided' => 'UpgradeDecided', 'upgrade-receipt-requested' => 'UpgradeReceiptRequested',
-    'request-received' => 'RequestReceived',
+    'request-received' => 'RequestReceived', 'agreement-answered' => 'AgreementAnswered',
 ];
 
 /** [$mail]'s subject, HTML and plain text, written in [$language]. @return array{0: string, 1: string, 2: string} */
@@ -57,6 +58,7 @@ dataset('other emails', fn (): array => [
     'upgrade approved' => [fn () => new UpgradeDecidedMail(true, 'Pro', 'Dec 9, 2026', null, 'https://example.test/app'), 'اب آپ', 'شکریہ!', 'You are on'],
     'upgrade declined' => [fn () => new UpgradeDecidedMail(false, 'Pro', null, 'Payment not received yet.', 'https://example.test/app'), 'کی آپ کی درخواست کے بارے میں', 'ہم اس بار', 'About your request for'],
     'request message' => [fn () => new RequestReceivedMail('Ahmed', 3, true, true, 'Acme', 'Here are the papers.', 'https://example.test/app/clients/1'), 'کی طرف سے نیا پیغام اور', 'میں بھیجا گیا', 'New message and'],
+    'agreement answered' => [fn () => new AgreementAnsweredMail('https://example.test/app/clients/1'), 'آپ کے اتفاق پر جواب آیا ہے', 'لنک رکھنے والے کسی شخص نے', 'An answer came to your agreement'],
     'another receipt' => [fn () => new UpgradeReceiptRequestedMail('Pro', 'EL-ABCDEF', 'The receipt is cut off.', 'https://example.test/app'), 'کے لیے ایک اور رسید درکار ہے', 'رسید شامل کریں', 'We need another receipt for'],
 ]);
 

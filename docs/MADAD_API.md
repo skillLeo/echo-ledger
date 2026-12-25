@@ -166,6 +166,44 @@ $links->takeBack($agreementId, $workspaceId, $userId); // every link to the agre
 - The words are a stranger's: show them as text, and give them to no AI and no fact before the person tapped "Right".
 - The names, topics and prices stand only in the page's body, never in its address, title, preview, headers or file name.
 
+## MM-13b
+
+The app's side of that page, for the person who made the agreement and nobody else: every other id answers `404`. It stands
+behind `md_agreed`. `{agreement}` is the id of any version. The server sends nothing to the client: the app gets the address
+and opens WhatsApp or the share sheet, and a person presses send.
+
+| Address | Right | What it does |
+|---|---|---|
+| `GET /api/madad/agreements/{agreement}/links` | `library:read` | Whether a link is open and what came back |
+| `POST /api/madad/agreements/{agreement}/links` | `sessions:write` | Marks this version as sent and makes a new address. `request_id` (1 to 64 letters, digits, `_`, `-`), a new one for each press. 20 a minute |
+| `DELETE /api/madad/agreements/{agreement}/links` | `sessions:write` | Takes back every link to every version: `204`, also when there is none |
+
+```json
+{"data": {
+  "state": "open", "open": 1, "ends_at": "2027-03-25T10:00:00+00:00",
+  "sent": {"version": 2, "at": "2026-12-25T10:00:00+00:00"},
+  "first_yes": {"version": 2, "at": "2026-12-25T10:20:00+00:00"},
+  "answers": [
+    {"version": 2, "answer": "different", "line": 1, "words": "We said 40%.", "at": "2026-12-25T13:20:00+00:00"},
+    {"version": 2, "answer": "yes", "line": null, "words": null, "at": "2026-12-25T10:20:00+00:00"}
+  ]
+}}
+```
+
+- `state` is `null` (no link was ever made), `open`, `taken_back` or `ended`. `sent` is the newest version that was sent; the
+  page always shows that one. `first_yes` is the first yes to that version and never moves; it is `null` after a new version
+  went out. `answers` are the newest 50 to all versions, newest first; `line` counts from 0.
+- `words` are a stranger's: show them as text, and give them to no AI and no fact before the person tapped "Right".
+- `POST` answers `201` with `{"data": {"url", "ends_at"}}`. The address is told here and nowhere else. An app that lost the
+  answer asks again with the same `request_id` and gets the same address for 15 minutes; a new `request_id` makes a second
+  link, and the first goes on.
+- `409` from `POST`: `newer_version` (a newer version was sent, send that one), `agreement_taken_back`, `link_taken_back`
+  (the link of this `request_id` was taken back or ended: press again), `busy` (it is being made, try again). `403`: this
+  person may only watch in the workspace; they can still take a link back.
+- For each answer the person's bell rings once: `kind` `agreement_answered` in `GET /api/activity`, with `agreement_id` and
+  `client_id`. At most one email an hour goes out for an agreement, and none when emails about sharing are off. Neither says
+  a name, a price, a topic, the client's words or whether it was a yes.
+
 ## MM-15
 
 No address yet.

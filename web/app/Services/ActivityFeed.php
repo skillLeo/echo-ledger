@@ -15,6 +15,7 @@ use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Support\Notice as Notification;
 use App\Mail\TranscriptReadyMail;
 use App\Models\CaptureSession;
+use App\Models\ClientAgreementAnswer;
 use App\Models\Device;
 use App\Models\MissedRecording;
 use App\Models\Recording;
@@ -28,6 +29,7 @@ use App\Services\Assist\AssistBudgetAlerts;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\UnusualUsage;
 use App\Services\Library\ReadyNotices;
+use App\Services\Madad\AgreementNotices;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Usage\UsageSummary;
 use App\Services\Workspaces\PlanLimits;
@@ -71,7 +73,10 @@ final class ActivityFeed
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
         self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
-        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND, self::PLAN_TRIAL, self::REQUEST_RECEIVED];
+        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND, self::PLAN_TRIAL, self::REQUEST_RECEIVED, self::AGREEMENT_ANSWERED];
+
+    /** Someone with the link answered an agreement of the person's (App\Services\Madad\AgreementNotices). */
+    public const AGREEMENT_ANSWERED = 'agreement_answered';
 
     /** Since 2.0.0-cc: a message sent with a request link of the person's (RequestSubmissionNotices). */
     public const REQUEST_RECEIVED = 'request_received';
@@ -136,6 +141,8 @@ final class ActivityFeed
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => app(AssistBudgetAlerts::class)->check($e));
         // Since v1.8 (P0 0.2): an app found a call it did not record. A repeated event is no new row, so no new item.
         MissedRecording::created(fn (MissedRecording $m) => $feed()->missedRecording($m));
+        // An answer on the client's page of an agreement (docs/MADAD_API.md, MM-13b).
+        ClientAgreementAnswer::created(fn (ClientAgreementAnswer $a) => app(AgreementNotices::class)->answered($a));
         // Contract 1.8.0-c: the item goes with its row, whether one row goes (pruned 90 days after the call, or deleted)
         // or a whole workspace's (its rows go by the foreign key, which tells nobody). An erased account's items go with
         // all its other notifications (AccountEraser).
@@ -859,6 +866,8 @@ final class ActivityFeed
             ...($kind === 'missed_recording' ? ['reason' => $string('reason'), 'missed_recording_id' => $string('missed_recording_id')] : []),
             // Since STO-B: which storage level the item is about (notice, warning, urgent, full, refused).
             ...($kind === self::STORAGE_ALERT ? ['level' => $string('level')] : []),
+            // Which agreement was answered, and its project (docs/MADAD_API.md, MM-13b).
+            ...($kind === self::AGREEMENT_ANSWERED ? ['agreement_id' => $string('agreement_id'), 'client_id' => $string('client_id')] : []),
         ];
     }
 
