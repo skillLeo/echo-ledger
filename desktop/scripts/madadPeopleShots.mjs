@@ -1,0 +1,96 @@
+// Pictures of People & projects (MC-10): scripts/screens/madadPeople.html in the Mac engine (WebKit) and the Windows
+// engine (Chromium), and what a look can miss: text or a button past its box, and a page wider than the window.
+//   node scripts/madadPeopleShots.mjs <outdir> [--engines=webkit,chromium] [--only=<part of a name>]
+import { createServer } from "vite";
+import { chromium, webkit } from "playwright";
+import { mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = process.argv[2];
+if (!out || out.startsWith("--")) throw new Error("give an output folder");
+const arg = (name, dflt) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt;
+const only = arg("only", "");
+await mkdir(out, { recursive: true });
+
+// [name, query, width, height, what to do first]: the design's size is 1440 x 900.
+const SHOTS = [];
+const wordsFor = { en: ["Another place", "Country"], ur: ["کوئی اور جگہ", "ملک"] };
+const PAGES = [["22-list", "page=list"], ["23-person", "page=person"], ["24-teach", "page=teach"], ["25-first", "page=first"]];
+for (const [name, query] of PAGES) {
+  for (const lang of ["en", "ar", "ur"]) SHOTS.push([`${name}-${lang}-dark`, `${query}&lang=${lang}&theme=dark`, 1440, 900]);
+  SHOTS.push([`${name}-en-light`, `${query}&theme=light`, 1440, 900]);
+  SHOTS.push([`${name}-en-dark-900`, `${query}`, 900, 700], [`${name}-ur-light-1100`, `${query}&lang=ur&theme=light`, 1100, 800]);
+}
+for (const tab of ["calls", "documents", "rules"]) SHOTS.push([`23-${tab}-en-dark`, `page=person&tab=${tab}`, 1440, 900], [`23-${tab}-ar-dark`, `page=person&tab=${tab}&lang=ar`, 1440, 900]);
+SHOTS.push(["24-new-en-dark", "page=teach&id=sara", 1440, 900], ["23-new-en-dark", "page=person&id=sara", 1440, 900]);
+// Where the person is: the question (on picture 23 itself), an answered one, and the small window.
+for (const lang of ["en", "ur"]) {
+  const words = wordsFor[lang];
+  SHOTS.push([`23-where-known-${lang}-dark`, `page=person&id=ahmed&lang=${lang}`, 1440, 900]);
+  SHOTS.push([`23-where-ask-${lang}-dark`, `page=person&lang=${lang}`, 1440, 900, [["press", words[0]], ["type", words[1], "uni"]]]);
+  SHOTS.push([`23-where-clock-${lang}-light`, `page=person&lang=${lang}&theme=light`, 1440, 900, [["press", words[0]], ["type", words[1], "usa"], ["key", "Enter"]]]);
+}
+for (const state of ["loading", "failed", "offline"]) SHOTS.push([`22-${state}-en-dark`, `page=list&state=${state}`, 1440, 900]);
+
+/** Every element whose own text or controls stand past its box, or past the page. */
+const measure = () => {
+  const root = document.querySelector(".el-people");
+  const found = [];
+  if (document.documentElement.scrollWidth > innerWidth) found.push(`page ${document.documentElement.scrollWidth} > ${innerWidth}`);
+  const main = root.closest("main");
+  if (main.scrollWidth > main.clientWidth) found.push(`main ${main.scrollWidth} > ${main.clientWidth}`);
+  for (const el of root.querySelectorAll("*")) {
+    if (!(el instanceof HTMLElement) || el.closest(".el-visually-hidden") || el.hidden) continue;
+    const style = getComputedStyle(el);
+    if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && style.display !== "inline") {
+      const cut = style.textOverflow === "ellipsis" ? "cut" : "wide";
+      found.push(`${cut} ${el.className || el.tagName} "${(el.textContent ?? "").slice(0, 24)}" ${el.scrollWidth} > ${el.clientWidth}`);
+    }
+  }
+  return found;
+};
+
+const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5240, strictPort: false } });
+await server.listen();
+const base = server.resolvedUrls.local[0];
+let bad = 0;
+try {
+  for (const engine of arg("engines", "webkit").split(",")) {
+    const browser = await (engine === "webkit" ? webkit : chromium).launch();
+    const queue = SHOTS.filter(([name]) => name.includes(only));
+    const work = async () => {
+      for (let shot = queue.shift(); shot; shot = queue.shift()) {
+        const [name, query, width, height, steps = []] = shot;
+        const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, reducedMotion: "reduce" });
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+        await page.goto(`${base}scripts/screens/madadPeople.html?${query}&platform=${engine === "webkit" ? "macos" : "windows"}`);
+        await page.waitForSelector(query.includes("state=loading") ? ".el-people-grid" : ".el-people h1, .el-people .el-empty-state, .el-people [class*=empty]", { timeout: 30000 });
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(400);
+        // The whole page: the inside scrolls, so the window grows to its height.
+        const full = await page.evaluate(() => { const m = document.querySelector("main"); return Math.ceil(m.scrollHeight); });
+        if (full > height) await page.setViewportSize({ width, height: full });
+        for (const [what, on, text] of steps) {
+          if (what === "press") await page.getByRole("button", { name: on, exact: true }).click();
+          else if (what === "type") await page.getByRole("combobox", { name: on }).first().fill(text);
+          else await page.keyboard.press(on);
+        }
+        if (steps.length) await page.waitForTimeout(200);
+        const notes = await page.evaluate(measure);
+        await page.screenshot({ path: join(out, `${name}-${engine}.png`) });
+        if (errors.length || notes.length) bad++;
+        console.log(`${name}-${engine}: ${full} high${errors.length ? `, errors: ${errors.join(" | ").slice(0, 300)}` : ""}${notes.map((n) => `\n    ${n}`).join("")}`);
+        await page.close();
+      }
+    };
+    await Promise.all([work(), work(), work()]);
+    await browser.close();
+  }
+} finally {
+  await server.close();
+}
+console.log(`${bad} pictures with notes`);
