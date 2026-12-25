@@ -613,6 +613,48 @@
       "ar": "تظهر هنا أثناء المكالمة ردود يمكنك قولها.",
       "ur": "کال کے دوران آپ کے جواب یہاں آئیں گے۔"
     },
+    "strip.sayIdle": {
+      "en": "Tap for an answer, or write what you want to say.",
+      "ar": "اضغط لتحصل على رد، أو اكتب ما تريد قوله.",
+      "ur": "جواب کے لیے دبائیں، یا لکھیں کہ کیا کہنا ہے۔",
+      "note": "From the design: What to say while there is no sentence"
+    },
+    "strip.type": {
+      "en": "Write in {mine}, get polite {theirs}",
+      "ar": "اكتب ب{mine} لتحصل على رد مهذب ب{theirs}",
+      "ur": "{mine} میں لکھیں، اچھی {theirs} پائیں",
+      "note": "The design's words (L.type) with any two languages"
+    },
+    "strip.hearAgain": {
+      "en": "Hear it again",
+      "ar": "أعد الاستماع",
+      "ur": "دوبارہ سنیں",
+      "note": "From the design: beside the readings of an open question"
+    },
+    "strip.copy": {
+      "en": "Copy",
+      "ar": "نسخ",
+      "ur": "کاپی کریں",
+      "note": "New text, not in the design: copies the sentence to say"
+    },
+    "strip.copied": {
+      "en": "Copied",
+      "ar": "تم النسخ",
+      "ur": "کاپی ہو گیا",
+      "note": "New text, not in the design: for a moment after Copy"
+    },
+    "strip.agreedOn": {
+      "en": "Agreed {date}",
+      "ar": "اتفقنا {date}",
+      "ur": "طے شدہ {date}",
+      "note": "The design's words (W.agreedOn) with any day"
+    },
+    "strip.noChecks": {
+      "en": "No checks right now. The captions go on.",
+      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
+      "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
+      "note": "New text, not in the design: the checks are paused or off for this call"
+    },
     "X.pn": {
       "en": "Recording is paused. Nothing is written.",
       "ar": "التسجيل متوقف مؤقتًا. لا يُكتب شيء.",

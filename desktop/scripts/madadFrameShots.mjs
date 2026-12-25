@@ -3,7 +3,8 @@
 // leave their bar or lie on each other, words cut off, and the height the captions keep. "moves" compares the places of
 // everything with the strip and the panel empty and full: it must be 0. With --axe, axe-core runs on each window too.
 //   node scripts/madadFrameShots.mjs <outdir> [--only=name,name*] [--engines=chromium,webkit] [--langs=en,ar,ur] [--themes=dark,light] [--axe] [--jobs=4]
-//     [--story=<saved pretend call> --at=<ms>]  only the window with that call's lines at that moment
+//     [--story=<saved pretend call> --at=<ms>,<ms>]  only that call at these moments, with its lines and its strip. The strip must be as high
+//     at each of them.
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -25,17 +26,13 @@ const jobs = Number(arg("jobs", "4")[0]);
 const [storyFile] = arg("story", "");
 await mkdir(out, { recursive: true });
 
-/** Every message of a saved call up to a moment, for the window's own store. */
-async function readStory(file, at) {
-  const events = (await readFile(file, "utf8")).split("\n").filter(Boolean).map((text) => JSON.parse(text)).filter(({ type, at_ms }) => type !== undefined && at_ms <= at);
-  const me = events.filter(({ data }) => data.line?.side === "them").flatMap(({ data }) => data.line.facts).find((f) => f.kind === "name")?.value ?? "";
-  return { at_ms: at, me, events };
-}
-const story = storyFile ? await readStory(storyFile, Number(arg("at", "0")[0])) : null;
+/** Every message of a saved call; its first line is about the file. */
+const story = storyFile ? (await readFile(storyFile, "utf8")).split("\n").filter(Boolean).map((text) => JSON.parse(text)).filter(({ type }) => type !== undefined) : null;
+const minutes = (ms) => `${Math.floor(ms / 60_000)}-${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
 /** name, query, the window's size, how many times bigger its text is (a 1024 x 700 window at 200% has 512 x 350 to use),
  *  what to press before the picture. */
-const SHOTS = storyFile ? [["story", "moment=live&story=1", 1440, 900], ["story-1024", "moment=live&story=1", 1024, 700], ["story-side", "moment=live&story=1", 418, 860]] : [
+const SHOTS = storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}`, ...rest])) : [
   ["live", "moment=live", 1440, 900],
   ["before", "moment=before", 1440, 900],
   ["paused", "moment=paused", 1440, 900],
@@ -117,11 +114,18 @@ function measure() {
     if (card.scrollWidth > card.clientWidth + 1) problems.push(`${card.className}: words wider than it by ${card.scrollWidth - card.clientWidth}`);
     if (card.matches(".mdp-learned") && card.scrollHeight > card.clientHeight + 1) problems.push(`${card.className}: higher than its place by ${card.scrollHeight - card.clientHeight}`);
   }
+  // The strip in a call: nothing of a card is lost at its lower end, except in the side view, where it scrolls.
+  for (const place of document.querySelectorAll(".mdf:not([data-side]) .mds-place")) {
+    const { bottom } = place.getBoundingClientRect();
+    const under = [...place.querySelectorAll("*")].filter((el) => seen(el) && !el.closest(".mdf-tip") && el.getBoundingClientRect().bottom > bottom + 0.5);
+    if (under.length > 0) problems.push(`the strip cuts "${under[0].textContent.trim().slice(0, 40)}" by ${Math.round(Math.max(...under.map((el) => el.getBoundingClientRect().bottom)) - bottom)}`);
+  }
+  const strip = document.querySelector(".mdf-strip")?.getBoundingClientRect().height ?? null;
   const cut = [...document.querySelectorAll(".mdf *, .mdf-small *")].filter((el) => el.childElementCount === 0 && seen(el) && !el.closest(".mdf-only-heard, .plain-middle") && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map((el) => el.textContent.trim());
   const adjust = document.querySelector(".mdf-adjust-panel")?.getBoundingClientRect();
   if (adjust) for (const b of document.querySelectorAll(".mdf-bottom .mdf-bar-button--record")) if (b.getBoundingClientRect().top < adjust.bottom && b.getBoundingClientRect().right > adjust.left && b.getBoundingClientRect().left < adjust.right) problems.push("Adjust covers Stop");
   const middle = document.querySelector("[data-testid=middle]")?.getBoundingClientRect();
-  return { problems, cut, captions: middle ? Math.round(middle.height) : null };
+  return { problems, cut, captions: middle ? Math.round(middle.height) : null, strip };
 }
 
 const places = () => [...document.querySelectorAll(".mdf-top, .mdf-top button, .mdf-middle, .mdf-strip, .mdf-strip-head, .mdf-strip-cards, .mdf-panel, .mdf-bottom, .mdf-bottom button, .mdw-line")].map((el) => { const b = el.getBoundingClientRect(); return [el.className, b.x, b.y, b.width, b.height]; });
@@ -156,7 +160,7 @@ async function shoot(browser, engine, theme, lang, [name, query, width, height, 
     const picture = `${name}-${lang}-${theme}-${engine}.png`;
     await page.screenshot({ path: join(out, picture) });
     const row = { picture, errors, ...(await page.evaluate(measure)) };
-    if (query.includes("moment=") && !/full=1|page=/.test(query) && !press) {
+    if (query.includes("moment=") && !/full=1|page=|story=/.test(query) && !press) {
       const empty = JSON.stringify(await page.evaluate(places));
       const full = await open(browser, engine, theme, `${query}&full=1&lang=${lang}`, width, height, zoom);
       row.moves = empty === JSON.stringify(await full.page.evaluate(places)) ? 0 : "something moved";
@@ -193,6 +197,10 @@ try {
   await rm(built, { recursive: true, force: true });
 }
 report.sort((a, b) => a.picture.localeCompare(b.picture));
+if (story) for (const r of report) {
+  const same = r.picture.replace(/^\d+-\d+/, "");
+  if (r.strip !== report.find((other) => other.picture.endsWith(same) && other.picture.replace(/^\d+-\d+/, "") === same).strip) r.problems.push(`the strip is ${r.strip} high here`);
+}
 await writeFile(join(out, "measures.json"), JSON.stringify(report, null, 2));
 let bad = 0;
 for (const r of report) {

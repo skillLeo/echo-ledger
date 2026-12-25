@@ -3,7 +3,8 @@
 //     window: &moment=before|live|paused|after&privacy=<kind>&layout=split|column|focus&full=1 (strip and panel filled)
 //             &letters=22…44 &core=1 (the core's three choices work) &panel=0 (put away)
 //             &page=ready|reading|nobody|no-sound (before) or agreed|reading|said|nothing (after): the pages of MC-08
-//             &story=1: the lines of a saved pretend call at one moment, given by the picture script (--story)
+//             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
+//             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
 //     small:  the small bar in its three states
 //     signs:  the privacy sign in its seven states
 //     looks:  the seven signs in one amber, beside the choice with a grey and a red one
@@ -23,7 +24,9 @@ import { menuProps } from "../../src/madad/frame/menuText";
 import { PRIVACY } from "../../src/madad/frame/privacy";
 import { word, type WindowLang } from "../../src/madad/words";
 import * as sample from "./madadPagesData";
-import { readStory, type Saved } from "./madadStory";
+import { CallStrip, NO_ACTIONS, stripOpen, type StripActions } from "../../src/madad/strip";
+import type { CallEvent } from "../../src/madad/store/events";
+import { readStory } from "./madadStory";
 import "./madadFrame.css";
 
 const params = new URLSearchParams(location.search);
@@ -46,7 +49,9 @@ const MINE = {
   en: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ar: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ur: { lang: "ur", segments: [{ text: "پہلے پچاس فیصد ٹھیک ہے۔" }] },
 } satisfies Record<WindowLang, PaintedLine["big"]>;
 
-const story = params.has("story") ? readStory((window as unknown as { __story: Saved }).__story) : null;
+const story = params.has("story") ? readStory((window as unknown as { __story: CallEvent[] }).__story, Number(params.get("story"))) : null;
+const nothing = () => {};
+const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: nothing, onPick: nothing, onHearAgain: nothing, onHear: nothing, onOpen: nothing, onAnother: nothing, onCopy: nothing, onAsk: nothing };
 /** The other side as the call names it. */
 const other = story?.state.sides.them.name ?? FILE[lang].them;
 
@@ -91,14 +96,15 @@ function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; 
 
 function WindowBoard() {
   const moment = pick<Moment>("moment", ["live", "before", "paused", "after"]);
-  const [choices, setChoices] = useState(() => asChoices({ ...NORMAL, layout: pick<Layout>("layout", ["split", "column", "focus"]), letters: Number(params.get("letters")) || null, panel: params.get("panel") !== "0" }));
-  const [level, setLevel] = useState<Level>("needed");
+  const [choices, setChoices] = useState(() => asChoices({ ...NORMAL, layout: pick<Layout>("layout", ["split", "column", "focus"]), letters: Number(params.get("letters")) || null, panel: params.get("panel") !== "0", check: params.get("check") !== "0", say: params.get("say") !== "0" }));
+  const [level, setLevel] = useState<Level>(() => (params.has("level") ? pick<Level>("level", ["needed", "captions", "every_line"]) : story?.state.level ?? "needed"));
   const [core, setCore] = useState({ hidden: true, onTop: false });
   const change = (next: Partial<CallChoices>) => setChoices((now) => changed(now, next));
   const full = params.get("full") === "1";
   const works = params.get("core") === "1";
   const inCall = moment === "live" || moment === "paused";
   const pages = params.has("page") && !inCall;
+  const call = story && { ...story.call, state: { ...story.state, level } };
   const [goal, setGoal] = useState(sample.goal(lang));
   const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing"] as const)));
   const [person, setPerson] = useState<string | null>("p0");
@@ -111,7 +117,8 @@ function WindowBoard() {
       app={story?.state.app ?? "Google Meet"} privacy={pick("privacy", KINDS)} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => {}} captionsOn talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
       picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
-      strip={pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
+      stripOpen={!call || stripOpen(call, choices)}
+      strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} choices={choices} privacy={pick("privacy", KINDS)} actions={ACTIONS} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
       panel={() => full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
       adjust={(as) => (
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}

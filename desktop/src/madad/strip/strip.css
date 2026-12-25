@@ -1,0 +1,61 @@
+/* The strip during a call: its two places, what stands in them while nothing came, and its buttons. The cards themselves have their own
+   styles (cards/). Every colour, size and time is a token (frame.test.ts reads this file too). */
+.mds-place { display: flex; min-inline-size: 0; min-block-size: 0; }
+.mds-place:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); border-radius: var(--el-radius-sheet); }
+/* As in the design: the check has a little more room than the sentence. */
+.mds-place--check { flex: 4; }
+.mds-place--say { flex: 3; }
+.mds-place > *, .mds-over > * { flex: 1; min-inline-size: 0; min-block-size: 0; }
+.mds-in { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+/* A new card comes from just below its place, without fading. Only the card moves, and nothing outside it. */
+@media (prefers-reduced-motion: no-preference) {
+  .mds-in { animation: mds-in var(--el-call-motion-card-in) var(--el-motion-ease-out); }
+  @keyframes mds-in { from { transform: translateY(var(--el-call-motion-card-rise)); } }
+}
+:where(.mds-place, .mds-over) :where(h3, p, ul) { margin: 0; padding: 0; font: inherit; list-style: none; }
+
+.mds-good, .mds-ask { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); overflow: hidden; }
+.mds-ask { background: var(--el-role-bg-surface); }
+:is(.mds-good, .mds-ask) > h3 { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-24); font-family: inherit; font-weight: 600; }
+.mds-good > h3, .mds-line[data-good] > .mdf-icon { color: var(--el-role-success-default); }
+.mds-ask > h3 { color: var(--el-role-accent-text); }
+.mds-quiet { display: flex; justify-content: space-between; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+.mds-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--el-space-8); }
+.mds-tile { display: flex; flex-direction: column; min-inline-size: 0; padding: var(--el-space-8) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+.mds-tile > *, .mds-tile-state > bdi { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
+.mds-tile-about, .mds-tile-state { color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
+.mds-tile-value { align-self: flex-start; max-inline-size: 100%; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
+.mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
+.mds-tile[data-tone="care"] > .mds-tile-state { color: var(--el-role-warning-default); }
+
+.mds-ask-row { display: flex; gap: var(--el-space-8); margin-block-start: auto; }
+.mds-ask-row > input { appearance: none; flex: 1; min-inline-size: 0; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
+.mds-ask-row > input::placeholder { color: var(--el-role-text-secondary); opacity: 1; }
+.mds-ask-row > input:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
+.mds-ask-row .mdp-act { white-space: nowrap; }
+:is(.mds-in, .mds-over) [aria-busy="true"] { background: var(--el-role-state-selected); color: var(--el-role-text-secondary); }
+
+/* The reasons and names of the buttons stay inside the card: it ends at its own edge. */
+:is(.mds-in, .mds-ask) .mdf-holder > .mdf-tip { inset-inline: auto 0; translate: none; }
+.mds-answers { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.mds-in .mds-answers > .mdf-holder > .mdf-tip { inset-inline: 0 auto; }
+
+/* The side view: under each other, as high as they need. */
+.mdf[data-strip="stack"] .mds-place { flex: none; }
+.mdf[data-strip="stack"] .mds-tiles, .mdf[data-stacked] .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mdf[data-strip="stack"] .mds-ask-row, .mdf[data-stacked] .mds-ask-row { flex-wrap: wrap; }
+.mdf[data-strip="stack"] .mds-ask-row > .mdf-holder, .mdf[data-stacked] .mds-ask-row > .mdf-holder { flex: 1 0 auto; }
+.mdf[data-strip="stack"] .mds-ask-row .mdp-act, .mdf[data-stacked] .mds-ask-row .mdp-act { inline-size: 100%; }
+
+/* Low windows: one line, and the whole of it over the captions after a press. */
+.mds-row { display: flex; flex: 0 1 auto; min-inline-size: 0; }
+.mds-row[data-full] { flex: 1 1 0; }
+.mds-row > button { display: flex; flex: 1; align-items: center; min-inline-size: 0; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-md); background: var(--el-role-bg-surface); }
+.mds-row > button:hover { background: var(--el-role-state-hover); }
+.mds-line { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; white-space: nowrap; }
+.mds-over { display: flex; inset-inline: var(--el-space-16); inset-block-end: calc(var(--el-call-window-bottom-bar) + var(--el-call-window-strip-head)); max-block-size: 60%; padding: var(--el-space-12); overflow: hidden auto; }
+
+/* Heard, not seen. */
+.mds-told { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

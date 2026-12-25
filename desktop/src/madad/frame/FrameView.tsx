@@ -51,6 +51,8 @@ export interface FrameViewProps {
   children: ReactNode | ((size: FrameSize) => ReactNode);
   stripHead?: ReactNode;
   strip?: (as: FrameSize["strip"]) => ReactNode;
+  /** False when the user wants no help at all: the captions get the room. Never because nothing came, so no card moves a caption. */
+  stripOpen?: boolean;
   /** Null: nothing there yet, and the panel says what will stand here. */
   panel: (tab: PanelTab) => ReactNode;
   /** The panel's pages, when not all three: a page that only follows a call has nothing to ask with. */
@@ -143,6 +145,7 @@ export function FrameView(props: FrameViewProps) {
   const focus = props.layout === "focus" && moment !== "before";
   const beside = hasPanel && wide && !focus && props.panelShown !== false;
   const stacked = size.stacked && !size.side;
+  const stripOpen = props.stripOpen !== false;
   const onAction = (action: FrameAction) => {
     if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
     props.onAction(action);
@@ -172,17 +175,19 @@ export function FrameView(props: FrameViewProps) {
             {typeof children === "function" ? children(size) : children}
             {props.catchingUp && <p className="mdf-notice" role="status">{w("window.crashed")}</p>}
           </main>
-          <section className="mdf-strip" aria-label={assistant}>
-            {!size.side && (
-              <div className="mdf-strip-head">
-                <span className="mdf-assistant"><AssistantMark /><bdi>{assistant}</bdi></span>
-                {moment === "paused" ? <span className="mdf-strip-note" role="status">{w("window.pausedStrip")}</span> : null}
-                {stripHead}
-              </div>
-            )}
-            {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
-            <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>
-          </section>
+          {(stripOpen || !size.side) && (
+            <section className="mdf-strip" aria-label={assistant}>
+              {!size.side && (
+                <div className="mdf-strip-head">
+                  <span className="mdf-assistant"><AssistantMark /><bdi>{assistant}</bdi></span>
+                  {moment === "paused" ? <span className="mdf-strip-note" role="status">{w("window.pausedStrip")}</span> : null}
+                  {stripHead}
+                </div>
+              )}
+              {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
+              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
+            </section>
+          )}
         </div>
         {beside && <aside className="mdf-panel" aria-label={w("adjust.sidePanel")}>{body}</aside>}
         {!beside && hasPanel && panelOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => setPanelOpen(false)} className="mdf-panel mdf-panel--over">{body}</PopUp>}
@@ -203,13 +208,16 @@ export function EmptyStrip({ lang, as }: { lang: WindowLang; as: FrameSize["stri
     { icon: "warn", title: "switch.check", about: "strip.emptyCheck" },
     { icon: "say", title: "switch.say", about: "strip.emptySay" },
   ];
-  return (as === "row" ? holds.slice(0, 1) : holds).map((h) => (
-    <div key={h.title} className="mdf-hold">
-      <span className="mdf-hold-title"><FrameIcon name={h.icon} />{word(h.title, lang)}</span>
-      <span className="mdf-hold-about">{word(h.about, lang)}</span>
-    </div>
-  ));
+  return (as === "row" ? holds.slice(0, 1) : holds).map((h) => <Hold key={h.title} icon={h.icon} title={word(h.title, lang)} about={word(h.about, lang)} />);
 }
+
+/** A place that waits, and what will stand in it. */
+export const Hold = ({ icon, title, about }: { icon: FrameIconName; title: string; about: string }) => (
+  <div className="mdf-hold">
+    <span className="mdf-hold-title"><FrameIcon name={icon} />{title}</span>
+    <span className="mdf-hold-about">{about}</span>
+  </div>
+);
 
 /** What the bars get beside the frame's own props: which pop-up is open, and where each one opens from. */
 interface Opens {

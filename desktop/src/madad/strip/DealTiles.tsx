@@ -1,0 +1,49 @@
+// The deal so far in small tiles: what it is about, its value, and who said it. At most four; all points stand in the side panel.
+import { dayText, valueText } from "../cards";
+import { FrameIcon, type FrameIconName } from "../frame/icons";
+import type { AgreedItem } from "../store/events";
+import { word, type WindowLang } from "../words";
+import { inDigits, type Digits } from "./shown";
+
+export const TILES = 4;
+
+interface Tile {
+  value?: string;
+  state: string;
+  icon: FrameIconName;
+  tone?: "good" | "care";
+}
+
+function tileOf({ deal, offer }: AgreedItem, lang: WindowLang, name: string): Tile {
+  const who = offer && (offer.by === "me" ? word("L.you", lang) : name);
+  if (deal) {
+    const value = valueText(deal.value, lang);
+    // What one side wants now never takes the place of what both said yes to.
+    if (offer) return { value, state: `${who}: ${valueText(offer.value, lang) ?? "…"}`, icon: "say", tone: "care" };
+    const [proof] = deal.proof;
+    if (proof?.kind === "document") return { value, state: word("W.doc", lang), icon: "doc" };
+    const day = proof && "at" in proof && proof.at ? dayText(proof.at.slice(0, 10), lang, { short: true, weekday: false }) : undefined;
+    return { value, state: day ? word("strip.agreedOn", lang, { date: day }) : word("W.agreed", lang), icon: "check", tone: "good" };
+  }
+  if (!offer) return { state: word("W.later", lang), icon: "clock" };
+  const value = valueText(offer.value, lang);
+  if (offer.state !== "proposed") return { value, state: word("W.wait", lang), icon: "clock" };
+  return { value, state: offer.by === "me" ? word("W.youS", lang) : word("W.he", lang, { name }), icon: "say" };
+}
+
+export function DealTiles({ items, lang, digits, name }: { items: readonly AgreedItem[]; lang: WindowLang; digits: Digits; /** The other side's name. */ name: string }) {
+  return (
+    <ul className="mds-tiles">
+      {items.slice(0, TILES).map((item) => {
+        const { value, state, icon, tone } = tileOf(item, lang, name);
+        return (
+          <li key={item.id} className="mds-tile" data-tone={tone}>
+            <span className="mds-tile-about">{item.topic.names[lang]}</span>
+            <bdi className="mds-tile-value">{value ? inDigits(value, lang, digits) : "…"}</bdi>
+            <span className="mds-tile-state"><FrameIcon name={icon} /><bdi>{inDigits(state, lang, digits)}</bdi></span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
