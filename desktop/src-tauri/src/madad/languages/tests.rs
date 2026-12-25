@@ -210,7 +210,7 @@ fn what_our_user_reads_is_changed_for_this_call_alone() {
     let own = reads("c_reads_1");
     let other = if own == "ur" { "ar" } else { "ur" };
     reads_now("c_reads_1", &own);
-    assert_eq!(*changed(), None, "it stays the app's, also when that is changed later");
+    assert_eq!(*picked_to_read(), None, "it stays the app's, also when that is changed later");
     reads_now("c_reads_1", other);
     assert_eq!((reads("c_reads_1").as_str(), reads("c_reads_2")), (other, own));
 }
