@@ -696,6 +696,114 @@ async fn the_fast_way_is_asked_only_when_the_server_says_so() {
     assert!(aside[0] == aside[1] && aside[0] * 2 <= aside[2], "{aside:?} were set aside");
 }
 
+/// Twenty lines of an invented client: what our user speaks, what the client says, and the new price for the website when there is one.
+const REAL_LINES: [(&str, &str, Option<u32>); 20] = [
+    ("ar", "So the website is 4,000 riyals.", Some(4_000)),
+    ("ar", "We can only pay 4,200 riyals for the website.", Some(4_200)),
+    ("ar", "I think we said 4,500 riyals for the website.", Some(4_500)),
+    ("ar", "My manager says the website should cost 3,800 riyals.", Some(3_800)),
+    ("ar", "Let us make the website 4,750 riyals and start on Sunday.", Some(4_750)),
+    ("ar", "Can you send me the contract today?", None),
+    ("ar", "When will the first design be ready?", None),
+    ("ar", "Who will look after the website when it is finished?", None),
+    ("ar", "Is the hosting in the price or do we pay for it on its own?", None),
+    ("ar", "We need a few more days before we decide.", None),
+    ("ur", "The website for 4,100 riyals, then we have a deal.", Some(4_100)),
+    ("ur", "Another company makes the website for 3,900 riyals.", Some(3_900)),
+    ("ur", "I have 4,400 riyals for the website and not more.", Some(4_400)),
+    ("ur", "Let us say 4,600 riyals for the website, please.", Some(4_600)),
+    ("ur", "The website was 4,300 riyals as far as I remember.", Some(4_300)),
+    ("ur", "Can we pay the first part next month?", None),
+    ("ur", "Does your team work on Friday?", None),
+    ("ur", "I did not get the file that you sent.", None),
+    ("ur", "Can we talk again on Tuesday morning?", None),
+    ("ur", "What happens when we need a change later?", None),
+];
+
+/// How long the real model needs for a sentence, in its usual way and in the fast one. It costs a few US cents, and at most one dollar.
+///
+/// `el-secret --env SAY_REAL_KEY=<name of the test key> -- cargo test --release --test say_it real_sentences -- --ignored --nocapture`
+///
+/// It prints numbers only: never the key and no sentence.
+#[tokio::test]
+#[ignore = "it asks the real model and costs money: see above"]
+async fn how_long_real_sentences_take_both_ways() {
+    let secret = std::env::var("SAY_REAL_KEY").ok().filter(|key| !key.is_empty()).expect("SAY_REAL_KEY holds the test key");
+    let key = Arc::new(Shared::new(Some(Secret::new(secret))));
+    let money = Money::of(100);
+    println!("way    line  first ms  whole ms  read  cached  kept  written  cost  shown");
+    for fast in [false, true] {
+        let way = if fast { "fast" } else { "usual" };
+        let mut rows = all_on(5_000);
+        rows["sentence"]["fast"] = json!(fast);
+        let mut lines: Vec<CostLine> = Vec::new();
+        // The first question of a file fills the cache of the company. It is printed as line 0 and not counted.
+        for (at, (speaks, text, price)) in std::iter::once(&REAL_LINES[0]).chain(&REAL_LINES).enumerate() {
+            let purse = Arc::new(Purse::default());
+            let model = SayModel::new(assist_relay::provider::anthropic::BASE_URL, key.clone(), prices(), purse.clone());
+            // A new call for each line: five late ones in a row would stop the questions for half a minute.
+            let sayings = Sayings::new(model, door(&money, &rows), "c_real", Instant::now());
+            let mut call = Call { facts: Facts::new(), sayings, purse, money: money.clone(), texts: BTreeMap::new(), commands: 0 };
+            call.open("p_james", speaks, "en");
+            call.pack(&pack_with(&json!([a_rule()])));
+            call.line("them-1", text);
+            match price {
+                Some(now) => {
+                    call.card(&price_card("card-1", "them-1", *now));
+                    call.ask_card("card-1");
+                }
+                None => {
+                    call.ask_help();
+                }
+            }
+            // A late sentence goes on behind the ready one, and its cost line comes when it is over.
+            let (mut shown, asked) = (None, Instant::now());
+            while (shown.is_none() || call.purse.lines().is_empty()) && asked.elapsed() < GIVES_UP + Duration::from_secs(1) {
+                if let Ok(answer) = timeout(Duration::from_millis(20), call.sayings.next()).await {
+                    shown = Some((answer.source(), answer.why_not()));
+                }
+            }
+            let Some(line) = call.purse.lines().pop() else {
+                println!("{way:<6} {at:>4}  it was not asked or cost nothing: {shown:?}");
+                continue;
+            };
+            println!(
+                "{way:<6} {at:>4}  {:>8}  {:>8}  {:>4}  {:>6}  {:>4}  {:>7}  {:>4}  {shown:?} {}",
+                line.first_ms.map_or("-".into(), |ms| ms.to_string()),
+                line.total_ms,
+                line.input,
+                line.cached,
+                line.written,
+                line.output,
+                line.micro_usd,
+                line.how,
+            );
+            if at > 0 {
+                lines.push(line);
+            }
+        }
+        let of = |part: usize, value: &dyn Fn(&CostLine) -> u64| {
+            let mut all: Vec<u64> = lines.iter().map(value).collect();
+            all.sort_unstable();
+            all.get((all.len() * part).div_ceil(100).max(1) - 1).copied().unwrap_or_default()
+        };
+        let whole = |line: &CostLine| line.total_ms;
+        let first = |line: &CostLine| line.first_ms.unwrap_or(line.total_ms);
+        let late = lines.iter().filter(|line| Duration::from_millis(line.total_ms) > IN_TIME).count();
+        println!(
+            "{way}: {} sentences, first letter p50 {} p95 {} ms, whole p50 {} p95 {} ms, {late} later than {} ms, {} written p50, {} millionths of a dollar in all",
+            lines.len(),
+            of(50, &first),
+            of(95, &first),
+            of(50, &whole),
+            of(95, &whole),
+            IN_TIME.as_millis(),
+            of(50, &|line| u64::from(line.output)),
+            lines.iter().map(|line| line.micro_usd).sum::<u64>(),
+        );
+    }
+}
+
 /// The company keeps the beginning only when not one letter in it is another. And nothing of a rule is in any question.
 #[tokio::test]
 async fn two_questions_of_a_call_differ_in_nothing_before_the_mark() {
