@@ -134,9 +134,7 @@
 .mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):has(~ .mds-row[data-full]) .mds-line > span,
 .mdf[data-strip="row"][data-stacked]:has(.mds-row[data-full]) .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 /* The smallest window at 200% text: the assistant's sign alone says who it is, so the names of both places stand there whole. */
-@media (width < 480px) {
-  .mdf[data-strip="row"][data-stacked] .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
-}
+.mdf[data-tight] .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 .mds-over { display: flex; inset-inline: var(--el-space-16); inset-block-end: calc(var(--el-call-window-bottom-bar) + var(--el-call-window-strip-head)); max-block-size: 60%; padding: var(--el-space-12); overflow: hidden auto; }
 
 /* Heard, not seen. */

@@ -179,7 +179,7 @@ export function FrameView(props: FrameViewProps) {
     </>
   );
   return (
-    <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-panel={size.panel}>
+    <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-tight={size.tight} data-panel={size.panel}>
       {size.side ? <SideTopBar {...shared} words={size.side === "words"} /> : (
         <TopBar {...shared} stacked={stacked} wide={wide} panelButton={beside || !hasPanel ? null : (
           <span ref={panelButton}>
