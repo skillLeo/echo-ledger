@@ -1253,7 +1253,9 @@ it passes on.
   with `no_money`, "The checks for this call are used up. Captions continue.", until a ticket brings more money, and with
   `no_engine`, once, when the last engine was switched off in the middle of a call, until there is one again; `on`
   with `resumed` when they are back; `on` with `no_more_tries`, once in a call, when the money for listening again is
-  used up: "Listening again is used up for this call. Captions and checks continue."
+  used up: "Listening again is used up for this call. Captions and checks continue." `on` with `no_more_answers`,
+  once in a call, when the money for the questions to a model is used up, or their number: "Suggested answers are used up for
+  this call. Captions and checks continue." The rules go on without a model.
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
   That right does not come back with the same ticket.
 - `error` `{"code", "message"}`: `bad_message`, `bad_job` (a job over 16 KiB, or with more than 200 words or 32 facts),
