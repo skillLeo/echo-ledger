@@ -5284,8 +5284,10 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
 .el-message > :last-child { margin-bottom: 0; }
 .el-message :is(p, ul, ol, blockquote, table, h2, h3) { margin: 0 0 var(--space-2); }
 .el-message :is(ul, ol) { padding-inline-start: 1.4em; }
-/* An item's or a cell's words stand at its number or edge, also when they read the other way. */
+/* An item's or a cell's words stand at its number or edge, also when they read the other way, and also without a paragraph
+   (a pasted table): an Urdu page sets every cell to the right. The cleaner marks what reads right to left (RequestMessage). */
 .el-message :is(li, td, th)[dir='rtl'] > p { text-align: right; }
+.el-message :is(ul, ol, table):not([dir='rtl']) :is(li, td, th):not([dir='rtl']),
 .el-message :is(ul, ol, table):not([dir='rtl']) :is(li, td, th):not([dir='rtl']) > p { text-align: left; }
 .el-message ul { list-style: disc; }
 .el-message ol { list-style: decimal; }
