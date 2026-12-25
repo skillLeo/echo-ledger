@@ -12,6 +12,10 @@
         <item quantity="one">%1$d دن میں ختم، %2$s کو۔</item>
         <item quantity="other">%1$d دن میں ختم، %2$s کو۔</item>
     </plurals>
+    <plurals name="v2_pl_trial_minutes">
+        <item quantity="one">آزمائش کا %1$d منٹ باقی</item>
+        <item quantity="other">آزمائش کے %1$d منٹ باقی</item>
+    </plurals>
     <string name="v2_pl_paid_until">%1$s تک ادا شدہ</string>
     <string name="v2_pl_stops_on">آپ کا پلان %1$s کو رک جائے گا۔ خود بخود کوئی رقم نہیں کٹتی۔</string>
     <string name="v2_pl_upgrade">اپ گریڈ کریں</string>
