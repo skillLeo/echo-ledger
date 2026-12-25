@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::card::{Finding, Proofs, What};
 use crate::count::Counts;
 use crate::days::Days;
-use crate::known::Known;
+use crate::known::{Known, ROOM};
 use crate::line::Seen;
 use crate::look::{self, Look, LookId, LookQuestion, Looked};
 use crate::pack::{Deal, Pack};
@@ -278,12 +278,30 @@ impl Checks {
 
     /// A call has room for so many lines, then the oldest are forgotten. The answer: where line `at` stands now.
     fn make_room(&mut self, at: usize, out: &mut Vec<Out>) -> Option<usize> {
-        let gone = self.known.forget_oldest();
+        at.checked_sub(self.forget(ROOM, out))
+    }
+
+    /// How many lines went.
+    fn forget(&mut self, room: usize, out: &mut Vec<Out>) -> usize {
+        let gone = self.known.forget_oldest(room);
         if !gone.is_empty() {
             // Nothing that happens to such a line could take its card back any more.
             self.close(Reason::LineGone, None, |open| open.stands_on.iter().any(|id| gone.contains(id)), out);
         }
-        at.checked_sub(gone.len())
+        gone.len()
+    }
+
+    /// About the memory of the lines that are kept: all of the call but those that are forgotten.
+    pub fn kept_bytes(&self) -> usize {
+        self.known.bytes()
+    }
+
+    /// Whoever has many calls has less room for one of them than its [`ROOM`]: the oldest lines go until the others take at
+    /// most `room`, and a tenth more.
+    pub fn keep_within(&mut self, room: usize) -> Vec<Out> {
+        let mut out = Vec::new();
+        self.forget(room, &mut out);
+        out
     }
 
     /// Asks for the first look when the line needs it: once for the same words, and already before the second ear has answered.

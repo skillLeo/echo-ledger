@@ -23,6 +23,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use madad_checks::{Checks, Out, Said, Step, Tap};
+use madad_lookup::Search;
 use madad_record::input::{Away, Command, Reason};
 use madad_record::record::{self, Agreed, CallState, Line};
 use serde::Deserialize;
@@ -35,7 +36,8 @@ use tokio::time::Instant;
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
 use super::pack::{self, Brought, Whose};
 use super::try_it::TRIES_AT_ONCE;
-use super::used::{Asks, COMPANY, Door, Kinds, WRITERS};
+use super::used::{Asker, Asks, COMPANY, Door, Kinds, WRITERS};
+use super::web::{Looks as OnTheWeb, Web};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -58,6 +60,8 @@ pub struct Kit {
     key: Arc<Shared<Option<Secret>>>,
     asks: Arc<Shared<Asks>>,
     rooms: Arc<Rooms>,
+    /// The way of a question to the web.
+    web: Web,
     /// Where the packs come from.
     server: OnceLock<Arc<InternalApi>>,
     /// The sentences that are tried at the same moment ([`super::try_it`]).
@@ -67,7 +71,8 @@ pub struct Kit {
 impl Kit {
     /// Without a key, a switch and a server, which come later, the checks are quiet.
     pub fn new(config: Arc<Shared<RelayConfig>>) -> Self {
-        Self::at(anthropic::BASE_URL, config, Arc::new(LogCosts))
+        let key = Arc::new(Shared::new(None));
+        Self::with(anthropic::BASE_URL, key.clone(), Web::new(key), config, Arc::new(LogCosts))
     }
 
     /// The same with the model at another address.
@@ -75,7 +80,19 @@ impl Kit {
         // Otherwise the first line of the first call waits for the lists of words.
         madad_checks::ready();
         let key = Arc::new(Shared::new(None));
-        Kit { look: FirstLook::new(base, key.clone(), config, costs), key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
+        Self::with(base, key.clone(), Web::at(base, key), config, costs)
+    }
+
+    fn with(base: &str, key: Arc<Shared<Option<Secret>>>, web: Web, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
+        let look = FirstLook::new(base, key.clone(), config, costs);
+        Kit { look, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
+    }
+
+    /// Looks up a public fact on the web for a call, with its money and its counts.
+    pub(crate) fn look_up(&self, call: &str, money: Money, kinds: Kinds, clock: Instant, search: Search) -> OnTheWeb {
+        let books = self.look.books();
+        let door = Door::new(self.asks.clone(), self.rooms.clone(), &books, money, kinds);
+        self.web.ask(&Asker::new(door, books, call, clock), search)
     }
 
     /// The first one counts.
@@ -169,6 +186,8 @@ pub(crate) struct CallChecks {
     news: Vec<News>,
     /// Of a pack that nobody asked for yet.
     points: Option<Vec<Point>>,
+    /// Lines came or went since [`Self::kept_now`] was asked.
+    is_counted: bool,
     /// Messages that hold a line or a state nobody could read.
     unread: u32,
 }
@@ -223,6 +242,7 @@ impl CallChecks {
             say: VecDeque::new(),
             news: Vec::new(),
             points: None,
+            is_counted: true,
             unread: 0,
         }
     }
@@ -239,7 +259,7 @@ impl CallChecks {
         self.gone.clear();
         self.say.clear();
         self.news.clear();
-        self.points = None;
+        (self.points, self.is_counted) = (None, false);
     }
 
     /// Whether the newest ticket allows them. Without that they know nothing, and what they have shown goes.
@@ -251,7 +271,7 @@ impl CallChecks {
         self.checks = Checks::new();
         self.looks = None;
         self.news.clear();
-        (self.points, self.pack.version) = (None, None);
+        (self.points, self.pack.version, self.is_counted) = (None, None, false);
         for card in mem::take(&mut self.open) {
             self.goes(card.id, Reason::Expired);
         }
@@ -291,6 +311,7 @@ impl CallChecks {
             // Words that still move: nobody checks them.
             "line.words" => Some(()),
             "line.gone" => text(data, "/line_id").map(|id| {
+                self.is_counted = false;
                 let out = self.checks.line_gone(&id);
                 self.take(out);
             }),
@@ -323,11 +344,13 @@ impl CallChecks {
     fn tell_state(&mut self) {
         let Some((state, at_ms)) = self.state.as_mut().filter(|_| self.allowed) else { return };
         state.file_id.clone_from(&self.file_id);
+        self.is_counted = false;
         let out = self.checks.state(state, *at_ms);
         self.take(out);
     }
 
     fn on_line(&mut self, line: &Line, at_ms: u64, now: Instant) {
+        self.is_counted = false;
         let (step, out) = self.checks.line(line);
         self.take(out);
         if let Step::Look(id) = step {
@@ -338,6 +361,18 @@ impl CallChecks {
             let out = looks.ask(&mut self.checks, &id);
             self.take(out);
         }
+    }
+
+    /// About the memory of the lines they keep, once after every change.
+    pub fn kept_now(&mut self) -> Option<usize> {
+        (!mem::replace(&mut self.is_counted, true)).then(|| self.checks.kept_bytes())
+    }
+
+    /// There is less room for this call: its oldest lines go. The answer: about the memory of the others.
+    pub fn keep_within(&mut self, room: usize) -> usize {
+        let out = self.checks.keep_within(room);
+        self.take(out);
+        self.checks.kept_bytes()
     }
 
     fn on_command(&mut self, command: &Command) {
@@ -388,7 +423,7 @@ impl CallChecks {
     /// `false`: the server gives this file no more.
     pub fn brought(&mut self, brought: Brought) -> bool {
         self.pack.on_its_way = false;
-        if let Brought::Pack(pack) = brought {
+        if let Brought::Pack(pack, _) = brought {
             if self.pack.version.is_none_or(|version| version < pack.version()) {
                 self.pack.version = Some(pack.version());
                 self.points = Some(pack.points().map(|(topic, deal)| Point { topic, deal }).collect());
@@ -590,7 +625,8 @@ mod tests {
         let pack = json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": "p_james", "kind": "supplier", "money": {"bare": "SAR", "riyal": "SAR"},
                           "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website"}, "words": {"en": ["website"]},
                                       "deal": {"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "proof": [quote()]}}]});
-        assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")))));
+        let text = pack.to_string();
+        assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&text).expect("a pack")), text.into())));
         checks
     }
 
@@ -656,7 +692,8 @@ mod tests {
         assert!(checks.points().is_none());
         let pack = |version: u32| {
             let pack = json!({"pack": "1.0", "version": version, "file_id": "p_james", "topics": []});
-            Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")))
+            let text = pack.to_string();
+            Brought::Pack(Box::new(madad_checks::Pack::read(&text).expect("a pack")), text.into())
         };
         assert!(checks.brought(pack(1)));
         assert!(checks.points().is_none(), "not a newer one");

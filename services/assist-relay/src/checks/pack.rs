@@ -30,7 +30,8 @@ pub(crate) struct Whose {
 
 /// What the server said about the file.
 pub(crate) enum Brought {
-    Pack(Box<Pack>),
+    /// As the checks read it, and its text for the others that read it: each takes only what it needs.
+    Pack(Box<Pack>, Box<str>),
     /// It gives this file no more: the file was deleted, or our user may not see it now.
     Gone,
     /// Nobody can read it. The call goes on without it.
@@ -83,7 +84,7 @@ fn read(answer: &[u8], whose: &Whose, file_id: &str) -> Result<Brought, &'static
     if pack.file_id() != file_id || !is(&of.user_id, &whose.person) || !is(&of.workspace_id, &whose.workspace) {
         return Err("of_somebody_else");
     }
-    Ok(Brought::Pack(Box::new(pack)))
+    Ok(Brought::Pack(Box::new(pack), text.into()))
 }
 
 #[cfg(test)]

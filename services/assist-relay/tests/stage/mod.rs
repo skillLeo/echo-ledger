@@ -356,6 +356,8 @@ pub struct App {
     pub facts: Vec<Value>,
     /// What the relay said about the checks of this call: the code, and the words for the user.
     pub told: Vec<(String, String)>,
+    /// What the relay itself wrote for our user, before the keeper took it.
+    pub written: Vec<Value>,
     /// The jobs the keeper gave beside those for a second ear.
     pub jobs: Vec<&'static str>,
     pub line_ended: Instant,
@@ -461,6 +463,7 @@ impl App {
             no_clip: Vec::new(),
             facts: Vec::new(),
             told: Vec::new(),
+            written: Vec::new(),
             jobs: Vec::new(),
             line_ended: started,
             wants_sound,
@@ -534,13 +537,15 @@ impl App {
     }
 
     /// Our user does something in a window.
-    pub async fn command(&mut self, command: &str, data: Value) {
+    /// Gives back the name of the command.
+    pub async fn command(&mut self, command: &str, data: Value) -> String {
         let id = format!("k-{}", self.at_ms());
         self.put(
             "command",
             json!({"command": command, "command_id": id, "call": self.record, "data": data}),
         )
         .await;
+        id
     }
 
     pub async fn put(&mut self, name: &str, data: Value) {
@@ -556,13 +561,16 @@ impl App {
             self.told.push((word("code"), word("message")));
             return;
         }
-        if result["type"] == "ticket" {
+        // Whether anybody can write a sentence: this app shows no switch for it.
+        if result["type"] == "ticket" || result["type"] == "sentences" {
             return;
         }
         assert_eq!(result["type"], "result", "{result}");
         let (name, mut data) = match result["of"].as_str().unwrap() {
             "ear2" => ("settled", result["data"].clone()),
-            name @ ("fact" | "agreed" | "card" | "card_gone") => (name, result["data"].clone()),
+            name @ ("fact" | "agreed" | "card" | "card_gone" | "say" | "say_gone") => {
+                (name, result["data"].clone())
+            }
             other => panic!("{other}"),
         };
         if let Some(why) = data.get("no_clip") {
@@ -571,6 +579,9 @@ impl App {
             if name == "settled" {
                 return;
             }
+        }
+        if name == "say" {
+            self.written.push(data["item"].clone());
         }
         if name == "fact" {
             self.facts.push(data["fact"].clone());

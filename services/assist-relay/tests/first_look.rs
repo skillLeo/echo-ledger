@@ -1024,7 +1024,7 @@ async fn every_request_has_its_price() {
     // The fields that the reader of the costs knows, and nothing with a word of the call.
     let line = serde_json::to_value(&lines[0]).unwrap();
     let fields: Vec<&String> = line.as_object().unwrap().keys().collect();
-    assert_eq!(fields, ["call", "kind", "model", "at_ms", "input", "cached", "written", "output", "first_ms", "total_ms", "micro_usd", "how"]);
+    assert_eq!(fields, ["call", "kind", "model", "at_ms", "input", "cached", "written", "output", "searches", "first_ms", "total_ms", "micro_usd", "how"]);
 }
 
 #[derive(Clone, Default)]
