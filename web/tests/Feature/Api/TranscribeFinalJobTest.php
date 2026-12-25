@@ -85,6 +85,25 @@ describe('AssemblyAI submission', function () {
             ->and($body)->not->toHaveKey('language_code');
     });
 
+    it('asks for no filler words in every language and on every model, also one that keeps them by default', function (?string $language, ?array $models, array $sent) {
+        $this->fakeAssemblyAi();
+        if ($models !== null) {
+            app(SettingsRepository::class)->set('assemblyai.async_models', $models);
+        }
+
+        runFinalJob(pendingFinal($this->makeReadySession($this->device, $this->audio), language: $language));
+
+        $body = sentBody('POST', '/v2/transcript');
+        expect($body['speech_models'])->toBe($sent)
+            ->and($body)->toHaveKey('disfluencies')
+            ->and($body['disfluencies'])->toBeFalse();
+    })->with([
+        'Auto' => [null, null, ['universal-3-5-pro', 'universal-2']],
+        'English' => ['en', null, ['universal-3-5-pro', 'universal-2']],
+        'Urdu' => ['ur', null, ['universal-2']],
+        'a model that keeps them by default' => [null, ['assemblyai-stt-3-7', 'universal-2'], ['assemblyai-stt-3-7', 'universal-2']],
+    ]);
+
     it('uploads exactly the plaintext that was recorded', function () {
         $uploaded = null;
         $contentType = null;

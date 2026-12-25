@@ -3934,5 +3934,21 @@
     "Recording upload is already complete.": "ریکارڈنگ کا اپ لوڈ پہلے ہی مکمل ہے۔",
     "Chunk is larger than expected.": "فائل کا یہ حصہ توقع سے بڑا ہے۔",
     "The upload was refused.": "اپ لوڈ قبول نہیں کیا گیا۔",
-    "Too many recordings are still open. Finish or discard some first.": "بہت سی ریکارڈنگز ابھی کھلی ہیں۔ پہلے کچھ مکمل کریں یا ہٹا دیں۔"
+    "Too many recordings are still open. Finish or discard some first.": "بہت سی ریکارڈنگز ابھی کھلی ہیں۔ پہلے کچھ مکمل کریں یا ہٹا دیں۔",
+    "Submissions": "موصول پیغامات",
+    "No submissions yet": "ابھی کوئی پیغام موصول نہیں ہوا",
+    "What people send through a request link with no project comes here: their message, voice notes, screenshots and files.": "جو لوگ بغیر پروجیکٹ والے درخواست کے لنک سے بھیجیں وہ یہاں آتا ہے: ان کا پیغام، وائس نوٹ، اسکرین شاٹس اور فائلیں۔",
+    "What people send through this project's request links comes here: their message, voice notes, screenshots and files.": "جو لوگ اس پروجیکٹ کے درخواست کے لنکس سے بھیجیں وہ یہاں آتا ہے: ان کا پیغام، وائس نوٹ، اسکرین شاٹس اور فائلیں۔",
+    "Someone": "کوئی",
+    "Submission from :name": ":name کا موصول پیغام",
+    "Through :link": ":link کے ذریعے",
+    "No message, only files.": "کوئی پیغام نہیں، صرف فائلیں۔",
+    "In Trash": "ردی میں",
+    "In :project": ":project میں",
+    "A project": "ایک پروجیکٹ",
+    "File": "فائل",
+    "Show more": "مزید دکھائیں",
+    "Parts of the submission from :name": ":name کے موصول پیغام کے حصے",
+    "Screenshot": "اسکرین شاٹ",
+    "Being filed": "فائل ہو رہا ہے"
 }
