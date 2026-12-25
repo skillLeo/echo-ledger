@@ -64,7 +64,8 @@ impl Talk {
     /// 0: nothing, 1: a text, 2: a text, after the sound from before it.
     pub fn next(&mut self, steady_ms: u64) -> i32 {
         self.with(0, |way| match way.next(steady_ms) {
-            Next::Nothing => 0,
+            // Nobody puts the whole call in yet, so no part of it can be next.
+            Next::Nothing | Next::Part => 0,
             Next::Text => 1,
             Next::AfterSound => 2,
         })
@@ -130,7 +131,7 @@ fn told(says: Option<Says>) -> String {
         Some(Says::Is(Relay::Away)) => "is away".to_string(),
         Some(Says::Is(Relay::New)) => "is new".to_string(),
         Some(Says::Result(json)) => format!("r{json}"),
-        None => String::new(),
+        None | Some(Says::Whole) => String::new(),
     }
 }
 
