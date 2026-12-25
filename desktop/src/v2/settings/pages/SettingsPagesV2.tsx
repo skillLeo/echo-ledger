@@ -125,7 +125,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "share_privacy.check": return <ShareCheckPageV2 />;
       case "notifications": return <NotificationsPageV2 settings={settings} patch={patch} run={run} />;
       case "labels": return <LabelsPageV2 />;
-      case "mic": return <MicrophonePageV2 settings={settings} patch={patch} disabled={!!status.recording || status.dictationActive} systemAudioNote={status.systemAudioNote} />;
+      case "mic": return <MicrophonePageV2 settings={settings} patch={patch} disabled={!!status.recording || status.dictationActive} systemAudioNote={status.systemAudioNote} available={available} />;
       case "screen": return <ScreenMomentsPageV2 settings={settings} patch={patch} onExcluded={() => open("screen.excluded")} />;
       case "screen.excluded": return <ExcludedAppsPageV2 settings={settings} patch={patch} platform={platform} />;
       case "storage": {

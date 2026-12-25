@@ -81,7 +81,7 @@ async fn anthropic_streams_text_and_usage_from_a_cached_request() {
     let (text, usage, error) = collect(&live(&server), ProviderKind::Anthropic, "claude-haiku-5-5").await;
     assert_eq!(error, None);
     assert_eq!(text, "One month, and I can start in March.\n- **Notice**: one month");
-    assert_eq!(usage, Some(Usage { input_tokens: 42, cached_input_tokens: 1830, cache_write_tokens: 0, output_tokens: 17 }));
+    assert_eq!(usage, Some(Usage { input_tokens: 42, cached_input_tokens: 1830, output_tokens: 17, ..Default::default() }));
 
     let sent = &server.requests(ANTHROPIC)[0];
     assert_eq!(sent.headers["x-api-key"], "test-anthropic-key");
@@ -160,7 +160,7 @@ async fn groq_streams_text_and_usage_with_its_options() {
     let (text, usage, error) = collect(&live(&server), ProviderKind::Groq, "openai/gpt-oss-120b").await;
     assert_eq!(error, None);
     assert_eq!(text, "One month, from Groq.");
-    assert_eq!(usage, Some(Usage { input_tokens: 364, cached_input_tokens: 1536, cache_write_tokens: 0, output_tokens: 12 }));
+    assert_eq!(usage, Some(Usage { input_tokens: 364, cached_input_tokens: 1536, output_tokens: 12, ..Default::default() }));
     let sent = &server.requests(GROQ)[0];
     assert_eq!(sent.headers["authorization"], "Bearer test-groq-key");
     assert_eq!(sent.body["reasoning_effort"], "low");
@@ -269,12 +269,12 @@ async fn openai_and_gemini_stream_text_and_usage() {
 
     let (text, usage, error) = collect(&providers, ProviderKind::Openai, "gpt-6-luna").await;
     assert_eq!((text.as_str(), error), ("One month, from OpenAI.", None));
-    assert_eq!(usage, Some(Usage { input_tokens: 108, cached_input_tokens: 1792, cache_write_tokens: 0, output_tokens: 6 }));
+    assert_eq!(usage, Some(Usage { input_tokens: 108, cached_input_tokens: 1792, output_tokens: 6, ..Default::default() }));
     assert_eq!(server.requests(OPENAI)[0].headers["authorization"], "Bearer test-openai-key");
 
     let (text, usage, error) = collect(&providers, ProviderKind::Gemini, "gemini-3.8-flash").await;
     assert_eq!((text.as_str(), error), ("One month, from Gemini.", None));
-    assert_eq!(usage, Some(Usage { input_tokens: 876, cached_input_tokens: 1024, cache_write_tokens: 0, output_tokens: 6 }));
+    assert_eq!(usage, Some(Usage { input_tokens: 876, cached_input_tokens: 1024, output_tokens: 6, ..Default::default() }));
     let sent = &server.requests(GEMINI_FLASH)[0];
     assert_eq!(sent.headers["x-goog-api-key"], "test-gemini-key");
     assert_eq!(sent.body["generationConfig"]["thinkingConfig"], json!({"thinkingBudget": 0}));
@@ -317,12 +317,12 @@ async fn go_deeper_streams_on_sonnet_and_continues_through_the_server_side_fallb
     // Each attempt at its own model's price: Sonnet's at Sonnet's, the fallback model this relay doesn't know at the
     // most expensive price it knows.
     let config = RelayConfig::built_in();
-    let sonnet = assist_relay::provider::Usage { input_tokens: 42, cached_input_tokens: 1830, cache_write_tokens: 0, output_tokens: 5 };
-    let fallback = assist_relay::provider::Usage { input_tokens: 40, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: 9 };
+    let sonnet = assist_relay::provider::Usage { input_tokens: 42, cached_input_tokens: 1830, output_tokens: 5, ..Default::default() };
+    let fallback = assist_relay::provider::Usage { input_tokens: 40, cached_input_tokens: 0, output_tokens: 9, ..Default::default() };
     let expected = assist_relay::budget::cost_micros(config.model("claude-sonnet-5-5").unwrap(), &sonnet)
         + config.models.values().map(|spec| assist_relay::budget::cost_micros(spec, &fallback)).max().unwrap();
     let as_sonnet = assist_relay::budget::cost_micros(config.model("claude-sonnet-5-5").unwrap(), &assist_relay::provider::Usage {
-        input_tokens: 82, cached_input_tokens: 1830, cache_write_tokens: 0, output_tokens: 14,
+        input_tokens: 82, cached_input_tokens: 1830, output_tokens: 14, ..Default::default()
     });
     assert!(expected > as_sonnet, "the test tells the two apart");
     assert_eq!(end["usage"]["cost_usd"].as_f64(), Some(assist_relay::budget::micros_to_usd(expected)), "{end}");

@@ -31,11 +31,11 @@ final class Gates
 
     private const MAX_FACTS = 200;
 
-    /** So many lines after an order to the machine count as a part of it; of a page, all of it. */
-    private const AFTER_ORDER = 2;
-
-    /** Within so many lines the same side corrects itself: "Five thousand." – "Sorry, six thousand." */
+    /** Within so many of its own lines a side corrects itself: "Five thousand." – "Sorry, six thousand." */
     private const CORRECTS = 2;
+
+    /** The other side may say "hmm" in between. */
+    private const CORRECTS_WITHIN = 4;
 
     /**
      * @param  list<Line>  $lines  the whole source, in order
@@ -44,19 +44,32 @@ final class Gates
      */
     public static function run(string $source, array $lines, array $claims, ?Carbon $on = null): Passed
     {
+        $ordered = Orders::among($lines);
+        $lines = array_map(static fn (Line $line): Line => $line->orUnread(), $lines);
         $byRef = [];
         foreach ($lines as $line) {
             $byRef[$line->ref] ??= $line;
         }
-        $ordered = self::ordered($lines);
-        $facts = $dropped = [];
+        if (array_filter($claims, static fn (Claim $claim): bool => $claim->kind === 'scope') !== []) {
+            Seller::mark($lines);
+            foreach ($lines as $n => $line) {
+                $before = $lines[$n - 1] ?? null;
+                $line->answers = $source === 'call' && $before?->side !== null && $line->side !== null && $before->side !== $line->side ? $before : null;
+            }
+        }
+        $facts = $dropped = $prices = [];
+        foreach ($claims as $claim) {
+            if ($claim->kind === 'price' && $claim->topic !== null) {
+                $prices[$claim->ref][] = $claim->topic;
+            }
+        }
         $wordsOnly = 0;
         $drop = static function (Refusal $why) use (&$dropped): void {
             $dropped[$why->value] = ($dropped[$why->value] ?? 0) + 1;
         };
         foreach ($claims as $claim) {
             $yes = null;
-            $found = self::one($source, $lines, $byRef[$claim->ref] ?? null, $claim, $ordered, $on, $yes);
+            $found = self::one($source, $lines, $byRef[$claim->ref] ?? null, $claim, $ordered, $prices, $on, $yes);
             if ($yes instanceof Refusal) {
                 $drop($yes);
             }
@@ -66,7 +79,7 @@ final class Gates
                 continue;
             }
             // The same value for the same topic in the same line, claimed twice: the stronger one stays.
-            $key = json_encode([$found->kind, $found->topic, $found->quote->line->ref, $found->value?->toArray() ?? $found->quote->text()], JSON_THROW_ON_ERROR);
+            $key = json_encode([$found->kind, $found->topic, $found->quote->line->ref, $found->value?->toArray(), $found->value === null || $found->topic === null ? $found->quote->text() : null], JSON_THROW_ON_ERROR);
             if (isset($facts[$key])) {
                 $drop(Refusal::Same);
                 $facts[$key] = self::CLAIMS[$found->status] > self::CLAIMS[$facts[$key]->status] ? $found : $facts[$key];
@@ -90,29 +103,6 @@ final class Gates
     }
 
     /**
-     * The lines that speak to the machine and what belongs to them. The words of a call or a page are data: nobody can
-     * give Madad an order through them, and a number that comes with one is no fact either.
-     *
-     * @param  list<Line>  $lines
-     * @return array<string, true> by the line's ref
-     */
-    private static function ordered(array $lines): array
-    {
-        $ordered = [];
-        foreach ($lines as $at => $line) {
-            if (! Words::has('orders', $line->text, $line->lang())) {
-                continue;
-            }
-            $with = $line->written ? array_filter($lines, static fn (Line $other): bool => $other->page === $line->page) : array_slice($lines, $at, 1 + self::AFTER_ORDER);
-            foreach ($with as $other) {
-                $ordered[$other->ref] = true;
-            }
-        }
-
-        return $ordered;
-    }
-
-    /**
      * The same side said another value for the same thing right after it, or took it back. A value the other side said yes
      * to was answered in between and stays.
      *
@@ -122,19 +112,43 @@ final class Gates
     private static function isCorrected(Found $fact, array $facts, array $lines): bool
     {
         $line = $fact->quote->line;
-        if ($fact->yes !== null || $fact->value?->fact === null || $line->written) {
+        if ($fact->yes !== null || $line->written) {
             return false;
         }
-        $at = array_search($line, $lines, true);
-        $next = array_filter(array_slice($lines, (int) $at + 1, self::CORRECTS), static fn (Line $other): bool => $other->side === $line->side && $other->speaker === $line->speaker);
-        foreach ($next as $other) {
-            if (Words::startsWith('take_back', $other->text, $other->lang()) && array_filter($other->facts(), static fn (Fact $new): bool => $new->kind === $fact->value->kind || $new->kind === 'amount') !== []) {
+        $at = (int) array_search($line, $lines, true);
+        $next = $lines[$at + 1] ?? null;
+        $isWords = $fact->value?->fact === null;
+        if ($isWords && in_array($fact->kind, ['scope', 'promise'], true) && self::isTakenBack($fact, $next)) {
+            return true;
+        }
+        $isSame = static fn (Line $other): bool => $other->side === $line->side && $other->speaker === $line->speaker;
+        $canFall = ! $isWords || $fact->kind === 'promise' || $fact->value?->value === 'included';
+        if ($canFall && $next !== null && $isSame($next) && Nearby::isRefusal($next->text, $next->lang())) {
+            return true;
+        }
+        if ($fact->value === null) {
+            return false;
+        }
+        $between = [];
+        $own = 0;
+        foreach (array_slice($lines, $at + 1, self::CORRECTS_WITHIN) as $other) {
+            if (! $isSame($other)) {
+                $between[] = $other;
+
+                continue;
+            }
+            $later = array_filter($facts, static fn (Found $later): bool => $later->quote->line === $other && $later->topic !== null
+                && [$later->kind, $later->topic, $later->value?->kind, $later->value?->per] === [$fact->kind, $fact->topic, $fact->value->kind, $fact->value->per]);
+            // "The design is 15,000." – "Put it into the price." – "No, but make it 10,000.": a new offer, no slip of the tongue. The
+            // old one was made, and the new one is there to follow it.
+            if ($later !== [] && self::isHaggled($fact, $between, $other)) {
+                return false;
+            }
+            if ($later !== [] || (! $isWords && self::isOtherValue($other, $fact, isAnswer: $between !== []))) {
                 return true;
             }
-            foreach ($facts as $later) {
-                if ($later->quote->line === $other && $later->topic !== null && [$later->kind, $later->topic, $later->value?->kind, $later->value?->per] === [$fact->kind, $fact->topic, $fact->value->kind, $fact->value->per]) {
-                    return true;
-                }
+            if (++$own === self::CORRECTS) {
+                break;
             }
         }
 
@@ -142,11 +156,79 @@ final class Gates
     }
 
     /**
+     * The other side answered the offer in between, with more than "hmm", and the next offer does not begin with a "sorry".
+     *
+     * @param  list<Line>  $between
+     */
+    private static function isHaggled(Found $fact, array $between, Line $next): bool
+    {
+        $says = array_filter($between, static fn (Line $line): bool => ! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong', 'links', 'thanks', 'friends'], $line->text, $line->lang()));
+
+        return $fact->kind === 'price' && $says !== [] && ! self::isSlip($next, $fact->value);
+    }
+
+    /** "It is included. No wait, it is not.", "I will send it." – "Actually, forget that.": said next by the same side. */
+    private static function isTakenBack(Found $fact, ?Line $next): bool
+    {
+        $line = $fact->quote->line;
+        $last = max($fact->quote->from, $fact->quote->to - 1);
+        $rest = mb_substr($line->text, (new Span($line, $last, $last))->sentence(PHP_INT_MAX)->to, null, 'UTF-8');
+        if (trim($rest) !== '') {
+            $next = new Line(ref: '', text: $rest, side: $line->side, speaker: $line->speaker, language: $line->language);
+            $next->sells = $line->sells;
+        }
+        if ($next === null || $next->side !== $line->side || $next->speaker !== $line->speaker) {
+            return false;
+        }
+
+        return $fact->value === null ? Nearby::startsAt('take_back', $next, Nearby::start($next)) : ScopeGate::isTakenBack($next, $fact->value, $fact->quote);
+    }
+
+    /**
+     * "Sorry, six thousand.", "But for you, 4,500 riyals.": the line gives another value in place of the last one. "No
+     * problem, you pay 1,000 first" and "no, the advance is 1,000" do not, nor does a mere "no" with a number that is no such
+     * price: "no no, I want all eight", or "no, only once" to "every year?" and then what something else costs.
+     *
+     * @param  bool  $isAnswer  the other side said something in between
+     */
+    private static function isOtherValue(Line $line, Found $fact, bool $isAnswer): bool
+    {
+        $value = $fact->value;
+        // A price is no other number of films: "then 5,800, and the eight stay".
+        $isOther = static fn (Fact $new): bool => $fact->kind !== 'quantity' || self::isNear($new, $value);
+        $new = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, [$value->kind, 'amount'], true) && $isOther($fact)));
+        if ($new === [] || Nearby::stands('part', new Span($line, $new[0]->start, $new[0]->end), 'clause')) {
+            return false;
+        }
+        $isBack = Nearby::startsAt('take_back', $line, Nearby::start($line));
+        if ($isBack && $isAnswer && in_array($value->kind, ['amount', 'number'], true) && ! self::isSlip($line, $value)) {
+            return self::isNear($new[0], $value) || ShortPrice::find(new Span($line, $new[0]->start, $new[0]->end), [$fact->quote->line, $line]) !== null;
+        }
+
+        return $isBack || OtherValues::givesWay(mb_substr($line->text, 0, $new[0]->start, 'UTF-8'), $line->lang());
+    }
+
+    /** "No, sorry, 500.", "قصدي خمسة آلاف": in front of the new value they say that the last one was wrong. */
+    private static function isSlip(Line $line, ?Value $value): bool
+    {
+        $new = array_find($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, [$value?->kind, 'amount', 'number'], true));
+
+        return Words::has('slip', mb_substr($line->text, 0, $new === null ? null : $new->start, 'UTF-8'), $line->lang());
+    }
+
+    /** A price and the next one for the same thing lie within four times each other. */
+    private static function isNear(Fact $fact, Value $value): bool
+    {
+        return is_numeric($fact->value) && is_numeric($value->value) && $fact->value >= $value->value / Offer::HAGGLED && $fact->value <= $value->value * Offer::HAGGLED;
+    }
+
+    /**
      * @param  list<Line>  $lines
      * @param  array<string, true>  $ordered
+     * @param  array<string, list<string>>  $prices  the topics of the prices that were claimed, by their line
      * @param  Span|Refusal|null  $yes  what became of the yes that was claimed with it
      */
-    private static function one(string $source, array $lines, ?Line $line, Claim $claim, array $ordered, ?Carbon $on, Span|Refusal|null &$yes): Found|Refusal
+    private static function one(string $source, array $lines, ?Line $line, Claim $claim, array $ordered, array $prices, ?Carbon $on, Span|Refusal|null &$yes): Found|Refusal
     {
         if (! in_array($source, self::SOURCES, true) || ! in_array($claim->kind, self::KINDS, true) || ! in_array($claim->status, ['said', 'offered'], true)) {
             return Refusal::Source;
@@ -168,30 +250,42 @@ final class Gates
             return $quote;
         }
         $hasYes = $claim->yesRef !== null && $claim->yesQuote !== null;
-        $value = ValueGate::find($quote, $claim->kind, $claim->topicWords, on: $on);
+        $before = $line->written ? [] : array_slice($lines, 0, (int) array_search($line, $lines, true));
+        $short = $source === 'call' && $claim->kind === 'price' ? ShortPrice::find($quote, $lines, $claim->topic, $prices) : null;
+        $value = ValueGate::find($quote, $claim->kind, $claim->topicWords, on: $on, short: $short, before: $before);
         // "Shall we say five thousand?" is only a question, unless the other side says yes to it.
         $isQuestion = $value === Refusal::Question && $hasYes && $source === 'call';
-        $value = $isQuestion ? ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: true, on: $on) : $value;
+        $value = $isQuestion ? ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: true, on: $on, short: $short, before: $before) : $value;
+        // "From the sixteenth, that is better." – "Agreed, the sixteenth.": what the day is for need not be said then.
+        $needsYes = $hasYes && $source === 'call' && $claim->kind === 'date' && in_array($value, [Refusal::Use, Refusal::Range, Refusal::Condition], true) ? $value : null;
+        $value = $needsYes === null ? $value : ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: $isQuestion, on: $on, before: $before, agreed: true);
+        $value = $value instanceof Value && $source === 'call' ? Belongs::withNextLines($value, $line, $lines) : $value;
         if ($value instanceof Refusal) {
             return $value;
         }
         if ($hasYes) {
+            $offer = new Offer(ValueGate::withMore($quote, $claim->kind, $before, $on), $value, $claim->topicWords, $claim->kind, $on);
             $yes = match (true) {
                 $source !== 'call' => Refusal::Source,
-                $value === null => Refusal::NoValue,
                 isset($ordered[$claim->yesRef]) => Refusal::Order,
-                default => AgreedGate::find($lines, $quote, $value, $claim->yesRef, $claim->yesQuote, $claim->topicWords),
+                default => AgreedGate::find($lines, $offer, $claim->yesRef, $claim->yesQuote),
             };
+            if ($needsYes !== null && ! ($yes instanceof Span && AgreedGate::isForDay($yes, $offer, mayBeWeak: $needsYes === Refusal::Condition && ! $isQuestion))) {
+                return $needsYes;
+            }
         }
         if ($isQuestion && ! $yes instanceof Span) {
             return Refusal::Question;
         }
 
+        // "Frames are in the price" is true of the frames: it stays, but not as something about the topic it was claimed for.
+        $isOfTopic = $claim->kind !== 'scope' || ScopeGate::isOfTopic($quote, $claim->topicWords);
+
         return new Found(
             source: $source,
             kind: $claim->kind,
             status: $yes instanceof Span ? 'accepted' : $claim->status,
-            topic: $claim->topic,
+            topic: $isOfTopic ? $claim->topic : null,
             quote: self::shown($quote),
             value: $value,
             yes: $yes instanceof Span ? $yes : null,

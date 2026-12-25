@@ -48,6 +48,7 @@ final readonly class Found
             'answer' => $this->yes === null ? null : self::answer($this->yes),
             'language' => $line->language ?? $line->lang(),
             'proof_state' => $this->value?->check ? 'waiting' : 'ok',
+            'second' => $this->value?->check && $line->seenOnly !== [] ? $line->seenOnly : null,
             'reader' => $this->reader,
         ];
     }

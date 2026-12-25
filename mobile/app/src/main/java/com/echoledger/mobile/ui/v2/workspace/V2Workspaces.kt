@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui.v2.workspace
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,16 +26,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.madad.people.PeopleAround
+import com.echoledger.mobile.madad.people.PeoplePlace
+import com.echoledger.mobile.madad.people.ServerPeople
+import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.SmartFolder
+import com.echoledger.mobile.ui.placeText
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -79,7 +88,9 @@ fun V2WorkspacesScreen(
     /** A recording a teammate sent, opened from All projects' Shared with me tab (projects_v2). */
     onOpenShared: (LibraryItem) -> Unit = {},
     /** Request files into one project, from its card's menu (projects_v2). */
-    onRequestFor: ((String) -> Unit)? = null
+    onRequestFor: ((String) -> Unit)? = null,
+    /** A recording at the moment that proves a fact, from a person's page (md_people). */
+    onHear: (String, Long) -> Unit = { _, _ -> }
 ) {
     val all by vm.clients.collectAsState()
     val archived by vm.archivedClients.collectAsState()
@@ -97,7 +108,31 @@ fun V2WorkspacesScreen(
     LaunchedEffect(Unit) { vm.folderCounts()?.let { serverCounts = it } }
     // The Library's Submissions under the folders (request_messages), in either list of projects.
     val submissions = onSubmissions.takeIf { settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.REQUEST_MESSAGES] == true }
-    if (settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.PROJECTS_V2] == true) {
+    // People & projects stands in front (md_people); today's page is one row away in it.
+    var asBefore by rememberSaveable { mutableStateOf(false) }
+    val people = LocalPeopleNames.current
+    val back = if (people) ({ asBefore = false }) else onBack
+    BackHandler(people && asBefore) { asBefore = false }
+    if (people && !asBefore) {
+        val app = LocalContext.current.applicationContext as EchoLedgerApp
+        val source = remember(app) { ServerPeople { app.graph.api() } }
+        PeoplePlace(
+            all,
+            PeopleAround(
+                source,
+                viewer = settings.plan.viewer,
+                hears = { id -> library.any { it.id == id && !it.deleted } },
+                onHear = onHear,
+                onProject = onOpen,
+                onAdd = { naming = true },
+                onRest = { asBefore = true },
+                onLoose = { onFolder(SmartFolder.INBOX) },
+                languageChosen = if (settings.paired) settings.accountLanguage != null else settings.appLanguage != "system"
+            ),
+            modifier,
+            onBack
+        )
+    } else if (settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.PROJECTS_V2] == true) {
         // The redesigned All projects (plans/PROJECTS_REDESIGN.md §5): cards, a tap opens, a long-press the menu.
         V2ProjectCards(
             projects = all,
@@ -111,7 +146,7 @@ fun V2WorkspacesScreen(
                 onMenu = { project, at -> cardMenu = project to at }
             ),
             modifier = modifier,
-            onBack = onBack,
+            onBack = back,
             folders = { Folders(library, serverCounts, onFolder, submissions) },
             shared = { SharedWithMeTab(vm, onOpenShared) }
         )
@@ -121,7 +156,7 @@ fun V2WorkspacesScreen(
             library,
             onOpen,
             onNew = { naming = true },
-            onBack = onBack,
+            onBack = back,
             modifier = modifier,
             serverCounts = serverCounts,
             onFolder = onFolder,
@@ -349,7 +384,7 @@ private fun ProjectsHeader(sort: ProjectSort, onSort: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            stringResource(R.string.v2_ws_projects),
+            placeText(PlaceNames.Line.Heading),
             style = EchoV2.type.section,
             color = EchoV2.colors.textSecondary,
             modifier = Modifier.weight(1f).semantics { heading() }

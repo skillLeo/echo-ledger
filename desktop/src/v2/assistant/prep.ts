@@ -254,8 +254,9 @@ export function refusalWords(e: unknown, limits: PrepLimits | null = null, planN
     }
     case "storage_full":
       return t("Your storage is full.");
-    case "prep_not_set_up":
     case "voice_not_set_up":
+      return t("Voice notes are not set up on the server yet.");
+    case "prep_not_set_up":
     case "pdf_not_set_up":
       return t("Get ready isn’t set up on the server yet.");
     case "prep_unavailable":

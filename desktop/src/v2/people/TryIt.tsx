@@ -55,7 +55,7 @@ export function TryCard({ trial, apart = false }: { trial: Trial; apart?: boolea
   return (
     <>
       <div className="el-people-answer" data-tone={TONE[answer.kind]}>
-        <p className="el-people-answer__kind"><Icon icon={icon} />{quiet ? w("quiet") : inOrder(answer.title)}</p>
+        <p className="el-people-answer__kind"><Icon icon={icon} /><span>{quiet ? w("quiet") : inOrder(answer.title)}</span></p>
         {quiet ? <p className="el-people-answer__text">{w("quietAbout", { words: trial.words })}</p>
           : answer.text.split("\n").filter(Boolean).map((line) => <p key={line} className="el-people-answer__text">{inOrder(line)}</p>)}
         {answer.proof && <p className="el-people-answer__proof"><Icon icon={proofIcon(answer.proof)} />{proofWords(answer.proof, words)}</p>}

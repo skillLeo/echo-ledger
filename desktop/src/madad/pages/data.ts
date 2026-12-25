@@ -51,18 +51,22 @@ export interface Which {
 export interface BeforeData {
   me: { initial: string };
   checks: Check[];
+  /** Nobody listens to the voices yet: a check that is missing is then not on its way either. */
+  unheard?: boolean;
   /** Nobody picked: null. */
-  them: { name: string; initial: string } | null;
+  them: { /** The file's: two people can have one name. */ id: string; name: string; initial: string } | null;
   /** Left out: not known, and not to be asked (again). */
   where?: Where;
-  /** How much of the file is read. What is read already can be used. */
-  file: { state: "reading" | "ready"; read: number; of: number };
+  /** How much of the file is read. What is read already can be used. `none`: nobody has said all that is in the file, so what is
+   *  missing here is not called nothing. */
+  file: { state: "reading" | "ready"; read: number; of: number } | { state: "none" };
   lastAgreed: Known | null;
   open: Known[];
   /** What the other side said yes to in an earlier call and nobody confirmed yet. Each stands in `open` too, under the same id. */
   confirm?: Learned[];
   which?: Which[];
-  sentences: Sentence[];
+  /** Null: nobody prepares any. */
+  sentences: Sentence[] | null;
 }
 
 export interface Step extends Known {
@@ -84,8 +88,20 @@ export interface CardSide {
 export interface Learned extends Known {
   topic: string;
   answer?: "right" | "fixed" | "not_important";
-  /** The answer was not saved: the card asks again, and Fix begins with what was typed. `why`: it arrived, but no clear number or day was in it. */
-  failed?: { typed?: string; why?: "value" | "day" };
+  /** The answer was not saved: the card asks again, and Fix begins with what was typed. `why`: it arrived, but no clear number or day was in it, or
+   *  it does not say whether it is included. */
+  failed?: { typed?: string; why?: "value" | "day" | "included" };
+}
+
+/** The call is not in the file our user picked, because others can see that file. It goes there only after a press. */
+export interface Filing {
+  /** Of this question. The answer goes with it, so it never counts for a newer one. */
+  id: number;
+  name: string;
+  /** How many others; null: nobody can say. */
+  people: number | null;
+  /** Whoever has a link to it. */
+  link: boolean;
 }
 
 export interface AfterData {
@@ -99,6 +115,7 @@ export interface AfterData {
   /** `said`: there are points, and not both sides said yes. Only `agreed` is ever called agreed. */
   card: { state: "none" | "said" | "agreed"; sides: CardSide[] };
   message: { text: Said; meaning?: Said } | null;
+  filing?: Filing | null;
   /** At most five. */
   learned: Learned[];
 }

@@ -18,9 +18,21 @@ const SURELY_NOT_STAND: [&str; 2] = ["if", "order"];
 const MAY_TURN: [&str; 4] = ["not", "if", "only", "cancelled"];
 const SURELY_TURN: [&str; 4] = ["until", "order", "yes", "agreed"];
 
+/// What is told without a model: a "no", a "not", and what somebody takes back ("we cancel the order").
+const NEWS: [&str; 2] = ["not", "cancelled"];
+
+/// Why code tells a line, the better reason first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Clear {
+    Value,
+    No,
+}
+
 /// One line as our user reads it: his own words, and the translation of the others'.
 pub(crate) struct Row {
     pub line_id: String,
+    /// Of the text our user reads.
+    lang: String,
     pub who: char,
     pub start_ms: u64,
     /// The whole line has a number: the first of `offers`.
@@ -38,8 +50,8 @@ pub(crate) struct Part {
 
 pub(crate) struct Offer {
     pub text: String,
-    /// A clear number, price, date or time stands in it.
-    pub has_value: bool,
+    /// A clear number, price, date or time stands in it. "Today" alone is none: it is in every small talk.
+    has_value: bool,
 }
 
 impl Row {
@@ -63,7 +75,7 @@ impl Row {
                     return None; // somebody said "not", and what our user reads has no place for it
                 }
                 clear.extend(span);
-                values.extend(span.filter(|_| is_value(&fact.kind)));
+                values.extend(span.filter(|_| is_value(&fact.kind) && !is_today(fact)));
                 continue;
             }
             if turns(&fact.kind) {
@@ -83,12 +95,24 @@ impl Row {
         let part = |(span, offer): (&Span, &Option<Offer>)| Part { text: text.shown(*span), offered: offer.is_some() };
         Some(Row {
             line_id: line.id.clone(),
+            lang: text.lang.to_owned(),
             who,
             start_ms: line.start_ms,
             whole: whole.is_some() || (sentences.len() == 1 && alone[0].is_some()),
             parts: sentences.iter().zip(&alone).map(part).collect(),
             offers: whole.into_iter().chain(alone.into_iter().flatten()).collect(),
         })
+    }
+
+    /// The first of `offers` that holds something clear, and what.
+    pub fn clearest(&self) -> Option<(Clear, usize)> {
+        let value = self.offers.iter().position(|offer| offer.has_value).map(|at| (Clear::Value, at));
+        value.or_else(|| self.offers.iter().position(|offer| self.says_no(offer)).map(|at| (Clear::No, at)))
+    }
+
+    /// A line whose "not" is in doubt is no row at all, so this one is clear.
+    fn says_no(&self, offer: &Offer) -> bool {
+        says(&offer.text, &self.lang).is_some_and(|said| said.iter().any(|group| NEWS.contains(group)))
     }
 }
 
@@ -171,6 +195,10 @@ fn not_in_the_record(text: &Text, clear: &[Span]) -> Vec<Span> {
 /// A fact whose doubt turns the whole line round.
 fn turns(kind: &str) -> bool {
     matches!(kind, "not" | "yesno")
+}
+
+fn is_today(fact: &Fact) -> bool {
+    fact.kind == "day" && fact.value.as_ref().is_some_and(|value| value == "today")
 }
 
 fn is_value(kind: &str) -> bool {

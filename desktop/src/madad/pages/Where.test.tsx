@@ -87,4 +87,13 @@ describe("where the other side is", () => {
     expect(container.querySelector(".mdp-where")!.textContent).toContain(word("before.whereIs", lang, { name: before(lang, "ready").them!.name, place: places(lang)[0].name }));
     expect(container.querySelector(".mdp-where")!.textContent).not.toMatch(/\{|before\./);
   });
+
+  it("belongs to one file: what was typed for one James is not in the field of the other", () => {
+    const of = (id: string) => ({ ...before("en", "ready"), them: { id, name: "James", initial: "J" }, where: { state: "ask" as const } });
+    const at = (id: string) => <Before lang="en" assistant="Madad" data={of(id)} goal="" onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={null} onWhere={() => {}} findPlaces={find} />;
+    const { rerender } = render(at("one"));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Kar" } });
+    rerender(at("two"));
+    expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
+  });
 });

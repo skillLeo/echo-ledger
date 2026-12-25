@@ -12,6 +12,7 @@ use App\Services\SettingsRepository;
 use App\Support\EmailAddress;
 use App\Support\IpNetwork;
 use Closure;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -133,12 +134,22 @@ final class EmailCodes
         // A new address has no language yet: its sign-up code is in English.
         $language = $user instanceof User ? $user->preferredLocale() : 'en';
 
+        // One request at a time for an address: a lock on its last code holds nobody while there is none, and whoever waited
+        // for one may not see the code made meanwhile. The email goes out within the turn, so a second request is not kept
+        // waiting for it: its code is on the way.
+        $sent = Cache::lock('email-code:'.hash('sha256', $email), self::RESEND_SECONDS)
+            ->get(fn (): array => $this->sendInTurn($email, $exists, $ip, $human, $language));
+
+        return is_array($sent) ? $sent : throw self::tooSoon(self::RESEND_SECONDS);
+    }
+
+    /** @return array{resend_after: int, expires_in: int} */
+    private function sendInTurn(string $email, bool $exists, ?string $ip, bool $human, string $language): array
+    {
         return DB::transaction(function () use ($email, $exists, $ip, $human, $language): array {
             $last = EmailCode::query()->where('email', $email)->latest('id')->lockForUpdate()->first();
             if ($last instanceof EmailCode && $last->created_at->gt(now()->subSeconds(self::RESEND_SECONDS))) {
-                $wait = max(1, self::RESEND_SECONDS - (int) $last->created_at->diffInSeconds(now()));
-
-                throw new ApiError(429, 'resend_too_soon', "Wait {$wait} seconds before asking for a new code.", ['resend_after' => $wait], ['Retry-After' => (string) $wait]);
+                throw self::tooSoon(max(1, self::RESEND_SECONDS - (int) $last->created_at->diffInSeconds(now())));
             }
             $hourAgo = now()->subHour();
             $byEmail = EmailCode::query()->where('email', $email)->where('created_at', '>', $hourAgo)->oldest('id')->get(['created_at']);
@@ -302,6 +313,11 @@ final class EmailCodes
 
             throw $e;
         }
+    }
+
+    private static function tooSoon(int $wait): ApiError
+    {
+        return new ApiError(429, 'resend_too_soon', "Wait {$wait} seconds before asking for a new code.", ['resend_after' => $wait], ['Retry-After' => (string) $wait]);
     }
 
     private static function signUpLimit(string $key): ApiError

@@ -1233,8 +1233,8 @@ data class ViewsSummaryDto(
 )
 
 /**
- * `GET /api/transcripts/{id}/views` (since v1.2): the Roman Urdu and English reading views, each a list aligned with the
- * segments (null for an empty line). The transcript itself never changes.
+ * `GET /api/transcripts/{id}/views` (since v1.2): the reading views, each a list aligned with the segments (null for an
+ * empty line); `arabic` only where the server offers it. The transcript itself never changes.
  */
 @Serializable
 data class TranscriptViewsDto(
@@ -1243,13 +1243,27 @@ data class TranscriptViewsDto(
     val roman: List<String?>? = null,
     val english: List<String?>? = null,
     val urdu: List<String?>? = null,
+    val arabic: List<String?>? = null,
     val model: String? = null,
     val error: String? = null,
     /** Lines shown with their original words in a view because the view failed the checks twice (since v1.3). */
     val kept: Map<String, List<Int>> = emptyMap(),
+    /**
+     * Lines whose number, amount, percent, date or time still differs from what was said: view → line → what to check
+     * ([com.echoledger.mobile.core.ViewChecks]). Empty when every line agrees, and from a server without the check.
+     */
+    val check: Map<String, Map<String, List<ViewCheckDto>>> = emptyMap(),
     /** While being made (since v1.5): lines done of lines per view. */
     val progress: Map<String, ProgressDto> = emptyMap()
 )
+
+/**
+ * One thing to check in a view's line. [kind]: amount, percent, number, duration, time, date, month or code. [heard] is
+ * the original's words (null when the translation added it), [shown] the view's (null when it left it out), and [at] where
+ * [shown] stands in the view's line, `[start, end)` in UTF-16 units, as Kotlin counts.
+ */
+@Serializable
+data class ViewCheckDto(val kind: String = "amount", val heard: String? = null, val shown: String? = null, val at: List<Int>? = null)
 
 /** The part of GET /api/sessions/{id} the app needs: a temporary signed URL to stream the decrypted recording. */
 @Serializable

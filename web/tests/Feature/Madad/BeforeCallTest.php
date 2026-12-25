@@ -42,6 +42,7 @@ it('shows what was agreed last and what is open, each with where it was said', f
             'city_names' => ['en' => 'London', 'ar' => 'لندن', 'ur' => 'لندن']],
         'where_guess' => null, 'where_ask' => false,
         'read' => ['done' => 4, 'of' => 4],
+        'counts' => ['calls' => 3, 'voice_notes' => 0, 'documents' => 1, 'knows' => 4, 'agreed' => 1, 'open' => 2, 'last_call_at' => '2026-12-15T10:00:00+03:00'],
         'last_agreed' => [
             'id' => $story['facts']['website']->id, 'topic' => ['id' => 'website', 'kind' => 'price', 'names' => ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ']],
             'by' => 'them', 'value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal'], 'tax' => 'plus', 'at' => '2026-12-01T15:12:00+03:00', 'closed_by' => 'user',
@@ -50,6 +51,7 @@ it('shows what was agreed last and what is open, each with where it was said', f
                 ['end_ms' => 877_500] + $line('first', 876_000, 'me', 'Yes, agreed.', '2026-12-01T15:12:04+03:00'),
             ],
         ],
+        'which' => null,
         'open' => [
             ['what' => 'promise', 'id' => $story['facts']['logo']->id, 'topic' => ['id' => 'logo-payment', 'kind' => 'promise', 'names' => ['en' => 'Logo payment', 'ar' => 'دفعة الشعار', 'ur' => 'لوگو کی ادائیگی']],
                 'by' => 'them', 'due' => '2026-12-27', 'late' => false, 'times' => 2, 'proof' => [
@@ -82,6 +84,17 @@ it('puts first what is late, then a yes that waits, then the promises by their d
     expect(beforeOpen($file))->toBe(['promise invoice', 'promise contract', 'yes_waits mobile-app', 'promise photos', 'promise logo-payment', 'promise text']);
 });
 
+it('says whose yes waits for the person', function (string $said, string $yes) {
+    $story = packStory();
+    packDeal($story['calls']['third'], $story['topics']['app'], 9000, 'Two thousand for the app.', 2000, ['status' => 'accepted', 'said_by' => $said, 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null,
+        'answer' => ['segment_index' => 1, 'said_by' => $yes, 'quote' => 'Yes, agreed.', 'start_ms' => 13_000, 'end_ms' => 14_000]]);
+    [$waits] = array_values(array_filter(BeforeCall::of($story['file']->fresh())['open'], fn (array $open): bool => $open['what'] === 'yes_waits'));
+
+    expect($waits)->toMatchArray(['by' => $said, 'yes_by' => $yes])
+        // The proof says the same: the words, and then the yes of the other side.
+        ->and(array_column($waits['proof'], 'said_by'))->toBe([$said, $yes]);
+})->with(['they said yes to ours' => ['me', 'them'], 'we said yes to theirs' => ['them', 'me']]);
+
 it('shows an offer only while it is the newest word on its topic', function (array $newer, bool $shown) {
     $story = packStory();
     packSaid($story['calls']['third'], $story['topics']['payment'], 1000, 'Newer words.', $newer);
@@ -94,6 +107,55 @@ it('shows an offer only while it is the newest word on its topic', function (arr
     'something without a number' => [['value' => null], true],
 ]);
 
+it('says who said the yes that waits, and asks about none that is older than the deal', function () {
+    $story = packStory();
+    ['file' => $file, 'topics' => $topics, 'calls' => $calls] = $story;
+    $waits = ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null];
+    $page = fn (): array => array_map(fn (array $open): array => [$open['topic']['id'], $open['by'], $open['yes_by'], $open['value']['value']],
+        array_values(array_filter(BeforeCall::of($file->fresh())['open'], fn (array $open): bool => $open['what'] === 'yes_waits')));
+    packDeal($calls['first'], $topics['website'], 100_000, 'Four thousand five hundred.', 4500, $waits); // Fourteen minutes before the deal.
+    packDeal($calls['third'], $topics['app'], 9000, 'Two thousand for the app.', 2000, $waits);
+    packDeal($calls['third'], $topics['discount'], 12_000, 'I give you a hundred less.', 100, [...$waits, 'said_by' => 'me', 'answer' => ['said_by' => 'them', 'quote' => 'Good.', 'start_ms' => 15_000]]);
+    expect($page())->toBe([['discount', 'me', 'them', 100], ['mobile-app', 'them', 'me', 2000]]);
+
+    // While a call is unread no deal is sure, and the old yes is as old as before.
+    packCall($file, '2026-12-20 10:00', read: false);
+    expect($page())->toHaveCount(2);
+    packDeal($calls['third'], $topics['website'], 20_000, 'Four thousand eight hundred.', 4800, $waits);
+    // A newer one beside the deal is asked too, as "Which one is right?", and not a second time here.
+    [$newer, $deal] = BeforeCall::of($file->fresh())['which']['facts'];
+    expect([$newer['topic']['id'], $newer['by'], $newer['yes_by'], $newer['value']['value'], $deal['status']])->toBe(['website', 'them', 'me', 4800, 'agreed'])
+        ->and($page())->toHaveCount(2);
+});
+
+it('shows a promise once, as a promise, however it stands', function (array $how) {
+    $story = packStory();
+    packSaid($story['calls']['third'], $story['topics']['logo'], 900_000, 'I pay it on Sunday.', [...$how, 'value' => ['kind' => 'weekday', 'value' => 'sunday', 'due' => '2026-12-27']]);
+
+    expect(beforeOpen($story['file']))->toBe(['promise logo-payment', 'offer first-payment']);
+})->with([
+    'with a yes' => [['status' => 'accepted', 'answer' => ['said_by' => 'me', 'quote' => 'Good.', 'start_ms' => 905_000]]],
+    'nobody answered it' => [['status' => 'offered']],
+]);
+
+it('still shows an offer behind which something was only promised', function () {
+    $story = packStory();
+    packSaid($story['calls']['third'], $story['topics']['payment'], 900_000, 'I send you the paper on Sunday.', ['kind' => 'promise', 'status' => 'offered', 'value' => ['kind' => 'weekday', 'value' => 'sunday', 'due' => '2026-12-27']]);
+
+    expect(beforeOpen($story['file']))->toContain('offer first-payment')->toContain('promise first-payment');
+});
+
+it('says that a value was only "about" so much', function () {
+    $story = packStory();
+    $about = ['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal', 'soft' => true]];
+    packSaid($story['calls']['third'], $story['topics']['payment'], 1000, 'Around four thousand.', ['status' => 'offered', ...$about]);
+    $offer = fn (): array => collect(BeforeCall::of($story['file']->fresh())['open'])->firstWhere('what', 'offer');
+    expect($offer())->toMatchArray(['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal'], 'soft' => true]);
+
+    packSaid($story['calls']['third'], $story['topics']['payment'], 5000, 'Four thousand.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal']]);
+    expect($offer())->not->toHaveKey('soft');
+});
+
 it('says how much of the file is read, and nothing more of a file nobody read', function () {
     $story = packStory();
     packDoor();
@@ -105,7 +167,8 @@ it('says how much of the file is read, and nothing more of a file nobody read', 
         ->and($answer->json('open'))->toHaveCount(2);
 
     $empty = Client::factory()->create(['user_id' => $story['user']->id, 'name' => 'New Person']);
-    beforeAsk($story, $empty->id)->assertOk()->assertExactJson(['file' => ['id' => $empty->id, 'name' => 'New Person', 'kind' => null], 'where' => null, 'where_guess' => null, 'where_ask' => true, 'read' => ['done' => 0, 'of' => 0], 'last_agreed' => null, 'open' => []]);
+    beforeAsk($story, $empty->id)->assertOk()->assertExactJson(['file' => ['id' => $empty->id, 'name' => 'New Person', 'kind' => null], 'where' => null, 'where_guess' => null, 'where_ask' => true, 'read' => ['done' => 0, 'of' => 0],
+        'counts' => ['calls' => 0, 'voice_notes' => 0, 'documents' => 0, 'knows' => 0, 'agreed' => 0, 'open' => 0, 'last_call_at' => null], 'last_agreed' => null, 'which' => null, 'open' => []]);
 });
 
 it('shows nothing of a private rule, also not that there is one', function () {

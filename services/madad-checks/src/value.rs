@@ -54,6 +54,16 @@ pub(crate) fn number(worth: &Worth) -> Option<f64> {
     worth.value.as_ref()?.as_f64()
 }
 
+/// Between a tenth and ten times as much. What is farther away is hardly about the same thing.
+pub(crate) fn is_near(size: f64, number: f64) -> bool {
+    (size / 10.0..=size * 10.0).contains(&number)
+}
+
+/// Both are of one kind and of one money, and still too far apart to be about the same thing. Zero is meant as it is said.
+pub(crate) fn is_out_of_reach(known: &Known, deal: &Worth, said: &Worth) -> bool {
+    deal.kind == said.kind && number(said) != Some(0.0) && sizes(known, deal, said).is_some_and(|(deal, said)| !is_near(deal, said))
+}
+
 /// How `said` stands to `limit` (docs/MADAD_PACK.md, section 5): `Greater` when it is more, or later. `None`: nobody can compare
 /// the two, because they are not of one kind, of one money or for the same time. What only the line knows (a range, "around", a
 /// tax) is for the caller.

@@ -11,7 +11,7 @@ use serde_json::json;
 /// For each writing: the real yeses that are not taken, and how many of them this crate refuses. The others are missed
 /// because the shared number reader finds no answer in their words, so the ears never compare one.
 const MISSED: [(&str, usize, usize); 4] =
-    [("en", 1, 0), ("ar", 4, 3), ("ur", 4, 1), ("ur-Latn", 3, 1)];
+    [("en", 2, 0), ("ar", 2, 1), ("ur", 4, 0), ("ur-Latn", 3, 1)];
 
 #[derive(Deserialize)]
 struct Row {

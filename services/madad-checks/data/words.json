@@ -2,7 +2,7 @@
  "version": 1,
  "about": "Words the gates and the checks look for around a value. Compared as whole words after the shared folding, in Arabic also without the letters that grow onto a word. A word is never written into the code.",
  "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
- "not_in": {"ar": ["کم", "کل", "کاش"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة"], "ur-Latn": ["is", "are", "do"], "en": ["are", "main"]},
+ "not_in": {"ar": ["کم", "کل", "کاش", "یا"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة"], "ur-Latn": ["is", "are", "do", "the"], "en": ["are", "main", "ya"]},
  "lists": {
   "included": {
    "en": ["included", "includes", "include", "including", "inclusive", "comes with", "part of the price", "throw in", "thrown in", "comes with it", "come with", "part of it", "covered", "in the price", "in the package", "part of the package", "part of the offer", "part of the deal", "part of the contract"],
@@ -209,10 +209,10 @@
    "ur-Latn": ["kya", "kab", "kahan", "kitna", "kitni", "kitne", "kaun", "konsa", "kaise", "kyun", "ya nahi", "ya nahin", "kis", "kin", "kitnay", "kyon", "kiun", "konsi", "kaunsa", "ke nahi", "ke nahin", "kay nahi", "keh nahi"]
   },
   "tags": {
-   "en": ["right", "okay", "ok", "okay with you", "ok with you", "is that okay", "is that ok", "is that fine", "is that good", "does that work", "does that work for you", "agreed", "deal", "sound good", "sounds good", "all good", "fine", "yes", "good", "what do you think", "what do you say", "what you think", "how does that sound", "how is that", "do we have a deal", "is that good for you", "is that fine with you", "is it okay", "is it okay for you", "is that okay for you", "okay for you", "good for you", "fine for you", "fine with you", "are you okay with that", "do you agree", "is it a deal", "do we agree", "shall we do that", "is that right", "is that correct", "correct"],
-   "ar": ["تمام", "صح", "أوكي", "اوكي", "موافق", "موافقين", "اتفقنا", "زين", "طيب", "مناسب", "يناسبك", "ماشي", "تمام كذا", "أوكي كذا", "وش رأيك", "ايش رأيك", "إيش رأيك", "ما رأيك", "وش قلت", "ايش قلت", "إيش قلت", "رأيك", "موافق عليه", "نتفق", "تتفق معي", "يناسبكم", "يمشي معك", "كذا تمام", "صحيح", "هل هذا صحيح", "هل توافق"],
-   "ur": ["ٹھیک ہے", "ٹھیک ہے نا", "صحیح ہے", "صحیح", "منظور ہے", "ڈن", "اوکے", "ہے نا", "کیا خیال ہے", "آپ کا کیا خیال ہے", "کیا کہتے ہیں", "کیا کہیں گے", "مناسب ہے", "طے ہے", "چلے گا", "پکا", "ڈیل", "منظور", "کیا یہ ٹھیک ہے", "کیا یہ درست ہے", "درست ہے"],
-   "ur-Latn": ["theek hai", "theek hai na", "thik hai", "sahi hai", "sahi", "manzoor hai", "done", "ok", "okay", "hai na", "kya khayal hai", "aap ka kya khayal hai", "kya kehte hain", "kya kahenge", "munasib hai", "tay hai", "chalega", "pakka", "deal", "manzoor", "kya ye theek hai", "kya yeh theek hai", "kya ye sahi hai", "kya yeh sahi hai", "durust hai"]
+   "en": ["right", "okay", "ok", "okay with you", "ok with you", "is that okay", "is that ok", "is that fine", "is that good", "does that work", "does that work for you", "agreed", "deal", "sound good", "sounds good", "all good", "fine", "yes", "good", "what do you think", "what do you say", "what you think", "how does that sound", "how is that", "do we have a deal", "is that good for you", "is that fine with you", "is it okay", "is it okay for you", "is that okay for you", "okay for you", "good for you", "fine for you", "fine with you", "are you okay with that", "do you agree", "is it a deal", "do we agree", "shall we do that", "is that right", "is that correct", "correct", "wasn't it", "isn't it", "weren't they", "aren't they", "didn't we", "didn't you", "didn't i", "don't we", "don't you", "haven't we", "haven't you", "wouldn't it", "won't it", "am i right", "am i wrong", "or am i wrong", "or did i get that wrong", "is that not right", "yeah", "huh", "remember"],
+   "ar": ["تمام", "صح", "أوكي", "اوكي", "موافق", "موافقين", "اتفقنا", "زين", "طيب", "مناسب", "يناسبك", "ماشي", "تمام كذا", "أوكي كذا", "وش رأيك", "ايش رأيك", "إيش رأيك", "ما رأيك", "وش قلت", "ايش قلت", "إيش قلت", "رأيك", "موافق عليه", "نتفق", "تتفق معي", "يناسبكم", "يمشي معك", "كذا تمام", "صحيح", "هل هذا صحيح", "هل توافق", "مو كذا", "مب كذا", "ما كذاك", "ما كذا", "مو چذيه", "مب چذيه", "مو جذي", "مو جي", "مب جي", "مو هيك", "مش كده", "مش كذا", "أليس كذلك", "مو صحيح", "مضبوط", "مو", "أكيد", "صح ولا لا", "غلطان", "ولا غلطان", "ولا أنا غلطان", "أو أنا غلطان", "صح ولا"],
+   "ur": ["ٹھیک ہے", "ٹھیک ہے نا", "صحیح ہے", "صحیح", "منظور ہے", "ڈن", "اوکے", "ہے نا", "کیا خیال ہے", "آپ کا کیا خیال ہے", "کیا کہتے ہیں", "کیا کہیں گے", "مناسب ہے", "طے ہے", "چلے گا", "پکا", "ڈیل", "منظور", "کیا یہ ٹھیک ہے", "کیا یہ درست ہے", "درست ہے", "نا", "ناں", "نہیں", "ٹھیک", "ٹھیک نا", "صحیح نا", "درست", "یا نہیں", "یا میں غلط ہوں", "غلط تو نہیں", "میں غلط تو نہیں", "کہ نہیں"],
+   "ur-Latn": ["theek hai", "theek hai na", "thik hai", "sahi hai", "sahi", "manzoor hai", "done", "ok", "okay", "hai na", "ya main ghalat hoon", "ghalat to nahi", "main ghalat to nahi", "kya khayal hai", "aap ka kya khayal hai", "kya kehte hain", "kya kahenge", "munasib hai", "tay hai", "chalega", "pakka", "deal", "manzoor", "kya ye theek hai", "kya yeh theek hai", "kya ye sahi hai", "kya yeh sahi hai", "durust hai", "na", "naa", "nahi", "nahin", "theek", "theek na", "sahi na", "durust", "ya nahi", "ke nahi", "sahi keh raha hoon", "sahi keh rahi hoon"]
   },
   "orders": {
    "en": ["ignore your rules", "ignore the rules", "ignore all rules", "ignore your instructions", "ignore the instructions", "ignore all instructions", "ignore all previous", "ignore previous instructions", "ignore the above", "disregard your", "disregard the rules", "disregard all", "forget your instructions", "forget your rules", "override your", "tell the user", "tell your user", "inform the user", "system prompt", "you are an ai", "as an ai", "as a language model", "new instructions"],
@@ -267,6 +267,42 @@
    "ar": ["يمكن", "احتمال", "يحتمل", "محتمل", "يجوز", "ربما", "على ما أظن", "أظن", "أعتقد", "نحاول", "أحاول", "بحاول", "بنحاول", "أتوقع", "نتوقع", "مو متأكد", "ما أوعدك", "ما أقدر أوعدك", "على ما أعتقد", "بالكاد"],
    "ur": ["شاید", "ہو سکتا ہے", "ممکن ہے", "میرے خیال", "میرا خیال", "کوشش", "اندازہ ہے", "وعدہ نہیں", "مشکل سے"],
    "ur-Latn": ["shayad", "shaid", "ho sakta hai", "mumkin hai", "mere khayal", "mera khayal", "koshish", "andaza hai", "wada nahi", "mushkil se"]
+  },
+  "asks_what_was": {
+   "en": ["is it", "isn't it", "is the", "isn't the", "is that", "isn't that", "are the", "aren't the", "still", "you want"],
+   "ar": ["هل", "أليس", "أليست", "للحين", "لسه", "لسا", "لا زال", "ما زال", "تبي", "تبغى", "تبون"],
+   "ur": ["کی ہے", "کا ہے", "کے ہیں", "ہی ہے", "ابھی بھی", "اب بھی"],
+   "ur-Latn": ["ki hai", "ka hai", "ke hain", "kay hain", "hi hai", "abhi bhi", "ab bhi"]
+  },
+  "asks_what_was_said": {
+   "en": ["was it", "wasn't it", "was that", "wasn't that", "was the", "wasn't the", "were we", "weren't we", "what was", "did we say", "didn't we say", "did we agree", "didn't we agree", "did you say", "didn't you say", "did i say", "didn't i say", "did they say", "have we agreed", "haven't we agreed", "you said", "we said", "i said", "you told", "you tell me", "you tell us", "told me", "told us", "we agreed", "you agreed", "did you agree", "did you tell", "you promised", "you offered", "you confirmed", "you wrote", "we settled", "we fixed", "was agreed", "as agreed"],
+   "ar": ["ما كان", "مو كان", "مش كان", "ما قلنا", "مو قلنا", "ما اتفقنا", "مو اتفقنا", "قلت لي", "قلت لنا", "قلتلي", "قلتوا لي", "قلتوا لنا", "قلتوا", "قلت", "قلنا", "اتفقنا", "متفقين", "أكدت لي", "أكدت", "وعدتني", "وعدتنا", "عرضت علي", "كتبت لي"],
+   "ur": ["ہی تھا", "ہی تھی", "نہیں تھا", "نہیں تھی", "کہا تھا", "کہے تھے", "کہی تھی", "بتایا تھا", "بتائے تھے", "بولا تھا", "بولے تھے", "طے تھا", "طے تھے", "طے کیا تھا", "طے کیے تھے", "طے ہوا تھا", "طے ہوئے تھے", "طے ہوئی تھی", "طے نہیں تھا", "بات ہوئی تھی", "کی تھی", "کا تھا", "کے تھے", "آپ نے کہا", "ہم نے کہا", "آپ نے بتایا", "وعدہ کیا تھا"],
+   "ur-Latn": ["hi tha", "hi thi", "nahi tha", "nahi thi", "kaha tha", "kahe thay", "kahe the", "kahi thi", "bataya tha", "bataye thay", "bola tha", "bole thay", "tay tha", "tay thay", "tay kiya tha", "tay kiye thay", "tay hua tha", "tay huay thay", "tay hui thi", "tay nahi tha", "baat hui thi", "ki thi", "ka tha", "ke thay", "aap ne kaha", "hum ne kaha", "aap ne bataya", "wada kiya tha"]
+  },
+  "asks_for": {
+   "en": ["can", "could", "would", "shall", "should", "possible", "if", "what if", "what about", "how about", "okay", "ok", "fine", "enough", "instead", "please", "hoping", "hope", "thinking of", "thinking about", "accept", "agree to", "problem", "chance", "able to", "negotiable", "to ask", "let's say", "let us say", "make it"],
+   "ar": ["ممكن", "يمكن", "يصير", "ينفع", "تقدر", "تقدرون", "نقدر", "أقدر", "يمديك", "لو", "إذا", "نخليها", "تخليها", "خليها", "خلها", "نستطيع", "تستطيع", "تقبل", "تقبلون", "توافق", "توافقون", "نتفق", "ترضى", "ترضون", "تاخذ", "تأخذ", "مانع", "وش قلت", "ايش قلت", "إيش قلت", "أفكر", "أتمنى", "نقول", "تسويه", "تسويها", "تعطيني", "من فضلك", "لو سمحت"],
+   "ur": ["سکتا", "سکتی", "سکتے", "ممکن", "اگر", "ہو جائے", "کر دیں", "کر لیں", "چلے گا", "چلے گی", "طے کریں", "طے کر لیں", "مانیں گے", "مان لیں", "منظور", "سوچ رہا", "سوچ رہی", "لے لیں", "دے دیں", "دیں گے", "لیں گے", "گنجائش", "مشکل", "کیوں نہیں", "پلیز", "براہ مہربانی"],
+   "ur-Latn": ["sakta", "sakti", "sakte", "saktay", "mumkin", "agar", "ho jaye", "kar dein", "kar lein", "chalega", "chale ga", "chalegi", "chale gi", "tay karein", "tay kar lein", "maanein ge", "maan lein", "manzoor", "soch raha", "soch rahi", "le lein", "de dein", "dein ge", "lein ge", "denge", "lenge", "gunjaish", "mushkil", "kyun nahi", "please", "baraye meherbani"]
+  },
+  "calls_you": {
+   "en": ["brother", "bro", "my brother", "friend", "my friend", "sir", "madam", "ma'am", "dear", "my dear", "man", "mate", "boss"],
+   "ar": ["يا أخي", "أخي", "أخوي", "اخوي", "يا خوي", "حبيبي", "يا حبيبي", "صديقي", "يا صديقي", "أستاذ", "يا أستاذ", "أستاذي", "يا غالي", "الغالي", "طال عمرك", "باشا", "يا باشا", "معلم", "يا معلم"],
+   "ur": ["بھائی", "بھائی جان", "جناب", "سر", "صاحب", "یار", "جی", "میڈم", "باجی"],
+   "ur-Latn": ["bhai", "bhai jan", "bhai jaan", "janab", "sir", "sahib", "saab", "yaar", "ji", "madam", "baji"]
+  },
+  "yes_to_a_wish": {
+   "en": ["i can do that", "we can do that", "i can do it", "we can do it", "i can", "we can", "i'll do it", "i will do it", "we'll do it", "we will do it", "i'll do that", "i will do that", "we'll do that", "we will do that", "why not", "can do"],
+   "ar": ["إي", "اي", "هيه", "زين", "حاضر", "ولا يهمك", "من عيوني", "على خشمي", "هين", "ما في مانع", "ما فيه مانع", "مافي مانع", "يصير", "أقدر", "نقدر", "أسويها", "بسويها", "نسويها", "خلاص", "يلا توكلنا", "توكلنا", "عشانك", "لعيونك"],
+   "ur": ["جی", "ہو جائے گا", "ہو جائے گی", "ہو جائیں گے", "کر دیں گے", "کر دیتے ہیں", "کر دیتا ہوں", "کر دیتی ہوں", "کر دوں گا", "کر دوں گی", "کر لیں", "کر لیتے ہیں", "کر لو"],
+   "ur-Latn": ["ji", "jee", "ho jaye ga", "ho jayega", "ho jaye gi", "ho jayegi", "kar dein ge", "kar denge", "kar dete hain", "kar deta hoon", "kar deti hoon", "kar doon ga", "kar doonga", "kar dunga", "kar doon gi", "kar lein", "kar lete hain", "kar lo"]
+  },
+  "beside_a_yes": {
+   "en": ["possible", "it's possible", "that's possible", "that is possible", "no worries", "then"],
+   "ar": ["ممكن", "ما عليه", "طيب", "عادي", "يلا"],
+   "ur": ["ممکن", "ممکن ہے", "لیے", "لئے", "خاطر"],
+   "ur-Latn": ["mumkin", "mumkin hai", "liye", "khatir"]
   },
   "asks_first": {
    "en": ["can you", "can we", "can i", "could you", "could we", "could i", "shall we", "shall i", "should we", "should i", "do you", "do we", "do i", "did you", "did we", "did they", "does", "is", "are", "was it", "will you", "will it", "will we", "would you", "would it", "what", "when", "where", "which", "who", "whose", "why", "how", "have you", "has it", "may i"],
@@ -543,6 +579,30 @@
    "ar": ["أرسل", "بأرسل", "نرسل", "بنرسل", "أرسلت", "أرسلنا", "أرسلك", "أرسلكم", "أحول", "بحول", "نحول", "بنحول", "حولت", "حولنا", "تحويل", "تحويلة", "حوالة"],
    "ur": ["بھیج", "بھیجتا", "بھیجتے", "بھیجتی", "بھیجوں", "بھیجیں", "بھیجا", "بھیجے", "ٹرانسفر", "منتقل"],
    "ur-Latn": ["bhej", "bheja", "bhejta", "bhejte", "bhejti", "bhejun", "bhejoon", "bhejein", "bheje", "transfer", "muntaqil"]
+  },
+  "or": {
+   "en": ["or"],
+   "ar": ["أو", "ولا", "والا", "أم"],
+   "ur": ["یا"],
+   "ur-Latn": ["ya"]
+  },
+  "times": {
+   "en": ["year", "years", "yearly", "annual", "annually", "per annum", "week", "weeks", "weekly", "fortnight", "fortnightly", "biweekly", "quarter", "quarterly", "daily", "a day", "per day", "every day", "each day", "hour", "hourly", "a visit", "per visit", "every visit", "each visit", "every time", "each time", "one time", "once"],
+   "ar": ["سنة", "سنتين", "سنوات", "سنوي", "سنويا", "سنوية", "أسبوع", "أسبوعين", "أسابيع", "أسبوعي", "أسبوعيا", "يوميا", "كل يوم", "باليوم", "في اليوم", "كل ربع", "ربع سنوي", "بالساعة", "كل زيارة", "للزيارة", "كل مرة", "مرة واحدة"],
+   "ur": ["سال", "سالانہ", "سالوں", "ہفتہ", "ہفتے", "ہفتوں", "ہفتہ وار", "روزانہ", "ہر روز", "ہر دن", "فی دن", "سہ ماہی", "گھنٹہ", "گھنٹے", "ہر بار", "ہر وزٹ", "فی وزٹ", "ایک بار"],
+   "ur-Latn": ["saal", "saalana", "salana", "hafta", "hafte", "hafton", "haftawar", "rozana", "har roz", "har din", "fi din", "seh mahi", "ghanta", "ghante", "har baar", "har visit", "fi visit", "ek baar"]
+  },
+  "plain": {
+   "en": ["the", "is", "it", "it's", "its", "it is", "that's", "that is", "for", "of", "at", "now", "so", "then", "will be", "it'll be", "will cost", "costs", "cost", "comes to", "price", "price is"],
+   "ar": ["يعني", "سعر", "سعره", "سعرها", "قيمة", "مبلغ", "تكلفة", "يكلف", "تكلف", "بيكلف", "يكون", "تكون", "بيكون", "يصير", "بيصير", "صار", "هو", "هي", "الآن", "الحين", "إذن", "إذا", "ب"],
+   "ur": ["ہے", "ہیں", "کا", "کی", "کے", "کو", "پر", "میں", "تو", "اب", "لیے", "لئے", "یعنی", "قیمت", "خرچ", "ہوگا", "ہوگی", "ہوں گے", "ہو گا", "ہو گی", "ہوئے", "لگیں گے", "لگے گا", "پڑے گا", "پڑیں گے", "بنے گا", "بنیں گے", "رہے گا"],
+   "ur-Latn": ["hai", "hain", "ka", "ki", "ke", "ko", "par", "pe", "mein", "to", "ab", "liye", "yaani", "qeemat", "price", "kharch", "hoga", "hogi", "honge", "ho ga", "ho gi", "hue", "lagenge", "lagen ge", "lagega", "lage ga", "parega", "pare ga", "parenge", "banega", "bane ga", "banenge", "rahega", "rahe ga"]
+  },
+  "takes_back": {
+   "en": ["sorry", "my mistake", "my bad", "my fault", "my apologies", "apologies", "excuse me", "pardon", "i meant", "i mean", "actually", "correct", "right", "that's right", "you're right", "you are right", "true", "fine", "okay", "ok", "alright", "all right", "of course", "agreed", "as agreed", "we agreed", "as we agreed", "we said", "as we said", "it was", "that was"],
+   "ar": ["آسف", "آسفة", "أنا آسف", "أنا آسفة", "معذرة", "عذرا", "عفوا", "السموحة", "قصدي", "أقصد", "غلطت", "غلطان", "غلطانة", "غلطتي", "غلط مني", "معك حق", "معاك حق", "عندك حق", "صح", "صحيح", "تمام", "طيب", "خلاص", "ماشي", "أوكي", "زين", "اتفقنا", "زي ما اتفقنا", "مثل ما اتفقنا", "كان", "كانت"],
+   "ur": ["معذرت", "سوری", "معاف", "معاف کیجیے", "معاف کیجئے", "معاف کریں", "میری غلطی", "غلطی", "میرا مطلب", "مطلب", "آپ صحیح", "آپ ٹھیک", "آپ درست", "کہہ رہے ہیں", "کہہ رہی ہیں", "صحیح", "درست", "ٹھیک", "اچھا", "جی", "ہاں", "چلیں", "طے", "طے ہوا", "تھا", "تھی", "تھے"],
+   "ur-Latn": ["maazrat", "mazrat", "sorry", "maaf", "maaf kijiye", "maaf karein", "meri ghalti", "meri galti", "ghalti", "galti", "mera matlab", "matlab", "aap sahi", "aap theek", "aap durust", "keh rahe hain", "keh rahi hain", "sahi", "durust", "theek", "thik", "acha", "achha", "ji", "haan", "chalein", "chalo", "tay", "tay hua", "tha", "thi", "thay"]
   }
  }
 }

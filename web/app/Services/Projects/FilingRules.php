@@ -14,6 +14,7 @@ use App\Models\FilingRule;
 use App\Models\Scopes\WorkspaceScope;
 use App\Services\Callers\CallerMatcher;
 use App\Support\Brand;
+use App\Support\PhoneNumber;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -56,9 +57,9 @@ final class FilingRules
 
             return filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? ['value' => $email, 'match' => 'email:'.$email] : null;
         }
-        $digits = preg_match('/^[\d\s+().-]+$/', $value) === 1 ? CallerMatcher::digits($value) : null;
+        $number = preg_match('/^[\p{Nd}\s+().-]+$/u', $value) === 1 ? PhoneNumber::read($value) : null;
 
-        return $digits !== null ? ['value' => $value, 'match' => 'phone:'.$digits] : null;
+        return $number !== null ? ['value' => $value, 'match' => 'phone:'.$number->written()] : null;
     }
 
     /**
@@ -77,7 +78,7 @@ final class FilingRules
         return DB::transaction(function () use ($project, $kind, $value, $match): array {
             // Adds of one workspace one at a time, so the lookup below sees a rule another request just added.
             ProjectTree::lock($project->workspace_id);
-            $existing = $this->existing($project, $kind, $match);
+            $existing = $this->existing($project, $kind, $match) ?? $this->sameNumber($project, $kind, $value);
             if ($existing instanceof FilingRule) {
                 return self::taken($project, $existing);
             }
@@ -120,6 +121,23 @@ final class FilingRules
     }
 
     /**
+     * The person's rule for the same phone number written another way, with or without its country's code: this
+     * project's own first.
+     */
+    private function sameNumber(Client $project, string $kind, string $value): ?FilingRule
+    {
+        $number = $kind === 'contact' && ! str_contains($value, '@') ? PhoneNumber::read($value) : null;
+        if ($number === null) {
+            return null;
+        }
+
+        return FilingRule::query()->withoutGlobalScope(WorkspaceScope::class)->with('client')
+            ->where('workspace_id', $project->workspace_id)->where('user_id', $project->user_id)->where('kind', $kind)->where('match_value', 'like', 'phone:%')->orderBy('id')->get()
+            ->filter(fn (FilingRule $rule): bool => PhoneNumber::read($rule->value)?->same($number) === true)
+            ->sortBy(fn (FilingRule $rule): int => $rule->client_id === $project->id ? 0 : 1)->first();
+    }
+
+    /**
      * The project's own rule (`created` false), or `409 rule_exists` naming the project that has it.
      *
      * @return array{rule: FilingRule, created: bool}
@@ -138,10 +156,10 @@ final class FilingRules
     {
         $projects = Client::acrossPeople()->where('workspace_id', $project->workspace_id)->where('user_id', $project->user_id)->select('id');
         $email = str_starts_with($match, 'email:') ? substr($match, 6) : null;
-        $digits = str_starts_with($match, 'phone:') ? substr($match, 6) : null;
-        $same = ClientContact::query()->with('client')->whereIn('client_id', $projects)
-            ->where(fn ($q) => $email !== null ? $q->whereRaw('LOWER(email) = ?', [$email]) : $q->where('phone_digits', $digits))
-            ->orderByRaw('CASE WHEN client_id = ? THEN 0 ELSE 1 END', [$project->id])->first();
+        $number = $email === null ? PhoneNumber::read($value) : null;
+        $found = $number !== null ? CallerMatcher::withNumber($number, $projects)
+            : ClientContact::query()->with('client')->whereIn('client_id', $projects)->whereRaw('LOWER(email) = ?', [(string) $email])->oldest('id')->get();
+        $same = $found->firstWhere('client_id', $project->id) ?? $found->first();
         if ($same instanceof ClientContact) {
             if ($same->client_id !== $project->id && $same->client !== null) {
                 throw self::exists($same->client);
@@ -184,12 +202,12 @@ final class FilingRules
     public static function forgetUncarried(string $projectId): void
     {
         $rules = FilingRule::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $projectId)
-            ->where('kind', 'contact')->get(['id', 'match_value']);
+            ->where('kind', 'contact')->get(['id', 'value', 'match_value']);
         foreach ($rules as $rule) {
-            [$type, $value] = explode(':', $rule->match_value, 2) + [1 => ''];
-            $carried = ClientContact::query()->where('client_id', $projectId)
-                ->where(fn ($q) => $type === 'email' ? $q->whereRaw('LOWER(email) = ?', [$value]) : $q->where('phone_digits', $value))
-                ->exists();
+            $email = str_starts_with($rule->match_value, 'email:') ? substr($rule->match_value, 6) : null;
+            $number = $email === null ? PhoneNumber::read($rule->value) : null;
+            $carried = $number !== null ? CallerMatcher::withNumber($number, [$projectId])->isNotEmpty()
+                : ClientContact::query()->where('client_id', $projectId)->whereRaw('LOWER(email) = ?', [(string) $email])->exists();
             if (! $carried) {
                 $rule->delete();
             }

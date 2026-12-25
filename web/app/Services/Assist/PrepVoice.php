@@ -157,7 +157,7 @@ class PrepVoice
         $stt = $this->stt ?? app(SttManager::class);
         $settings = $this->settings ?? app(SettingsRepository::class);
         $engines = array_values(array_filter($router->candidates($language), fn (SttProviderKey $e): bool => $stt->driver($e) instanceof ClipTranscriber));
-        usort($engines, fn (SttProviderKey $a, SttProviderKey $b): int => $settings->priceFor($a, SttUseCase::VoiceNote) <=> $settings->priceFor($b, SttUseCase::VoiceNote));
+        usort($engines, fn (SttProviderKey $a, SttProviderKey $b): int => $settings->orderPrice($a, SttUseCase::VoiceNote) <=> $settings->orderPrice($b, SttUseCase::VoiceNote));
 
         return $engines;
     }

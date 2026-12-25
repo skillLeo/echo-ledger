@@ -195,7 +195,7 @@ it('knows each engine\'s models and refuses one it does not know', function () {
         ->and(EnginePick::chosenModel(SttProviderKey::ElevenLabs, null))->toBeNull();
 });
 
-it('starts one run per engine, keeps the model with the run, and replaces the engine\'s earlier run', function () {
+it('starts one run per engine and model, keeps the model with the run, and replaces the earlier run of the same model only', function () {
     Queue::fake();
     $this->admin = $this->signInAsAdmin();
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key_1234567890');
@@ -216,15 +216,26 @@ it('starts one run per engine, keeps the model with the run, and replaces the en
     expect(view('filament.pages.engine-results', ['runs' => $comparison->results($session), 'canSetDefault' => true])->render())
         ->toContain('<div class="el-text" dir="auto" lang="ar">السلام عليكم</div>');
 
-    // A recording keeps one run per engine, so two models of one engine are refused, not cut down to one unsaid.
-    expect(fn () => $comparison->start($session, [EnginePick::parse('elevenlabs:scribe_v3'), EnginePick::parse('elevenlabs:scribe_v2')], 'ar'))
-        ->toThrow(RuntimeException::class, 'Pick one model of ElevenLabs Scribe');
-    expect($session->trials()->pluck('id')->sort()->values()->all())->toBe(collect($runs)->pluck('id')->sort()->values()->all());
-    Queue::assertPushed(TranscribeFinalJob::class, 2);
+    // Two models of one engine are both taken: v3 again in place of its own earlier run, v2 after it. Soniox stays as it is.
+    $shown = fn (): array => array_map(fn (array $r): string => $r['label'].' '.$r['model'].': '.$r['status'].($r['waits'] ? ', waits' : ''), $comparison->results($session));
+    $two = $comparison->start($session, [EnginePick::parse('elevenlabs:scribe_v3'), EnginePick::parse('elevenlabs:scribe_v2')], 'ar');
+    expect(array_map(fn (Transcript $r): array => [$r->provider, $r->meta['model_choice']], $two))->toBe([['elevenlabs', 'scribe_v3'], ['elevenlabs', 'scribe_v2']])
+        ->and($session->trials()->pluck('id')->sort()->values()->all())->toBe(collect([$runs[1]->id, $two[0]->id])->sort()->values()->all())
+        ->and($shown())->toBe(['Soniox : completed', 'ElevenLabs Scribe Scribe v3: pending', 'ElevenLabs Scribe Scribe v2: pending, waits']);
+    Queue::assertPushed(TranscribeFinalJob::class, 3);
 
+    // Asked for once more while v3 runs: v2 still waits, once.
     $comparison->start($session, [EnginePick::parse('elevenlabs:scribe_v2')], 'ar');
-    expect($session->trials()->get()->map(fn (Transcript $r): string => $r->provider.':'.($r->meta['model_choice'] ?? ''))->sort()->values()->all())
+    expect($shown())->toBe(['Soniox : completed', 'ElevenLabs Scribe Scribe v3: pending', 'ElevenLabs Scribe Scribe v2: pending, waits']);
+    Queue::assertPushed(TranscribeFinalJob::class, 3);
+
+    // v3 has ended: v2 starts, and v3's result stays.
+    $two[0]->update(['status' => TranscriptStatus::Completed, 'text' => 'السلام عليكم']);
+    $comparison->start($session, [EnginePick::parse('elevenlabs:scribe_v2')], 'ar');
+    expect($shown())->toBe(['Soniox : completed', 'ElevenLabs Scribe Scribe v3: completed', 'ElevenLabs Scribe Scribe v2: pending'])
+        ->and($session->trials()->get()->map(fn (Transcript $r): string => $r->provider.':'.($r->meta['model_choice'] ?? ''))->sort()->values()->all())
         ->toBe(['elevenlabs:scribe_v2', 'soniox:']);
+    Queue::assertPushed(TranscribeFinalJob::class, 4);
 });
 
 it('sends the chosen model to the engine', function (string $driver, string $model, Closure $sent, ?string $ran) {
@@ -234,7 +245,7 @@ it('sends the chosen model to the engine', function (string $driver, string $mod
     app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
     useAzure();
     Http::fake([
-        'api.elevenlabs.io/*' => Http::response(['transcription_id' => 't1', 'text' => 'مرحبا', 'language_code' => 'ar', 'words' => []]),
+        'api.elevenlabs.io/*' => Http::response(['transcription_id' => 't1', 'text' => 'مرحبا', 'language_code' => 'ar', 'words' => [['text' => 'مرحبا', 'start' => 0.0, 'end' => 0.9, 'type' => 'word']]]),
         'speech.example.cognitiveservices.azure.com/*' => Http::response(['phrases' => [['offsetMilliseconds' => 0, 'durationMilliseconds' => 900, 'text' => 'مرحبا', 'words' => []]]]),
         '*' => Http::response([]),
     ]);
@@ -262,7 +273,7 @@ it('runs a comparison\'s model only on the comparison run: as the transcript, it
     $audio = tempnam(sys_get_temp_dir(), 'gulf-model');
     file_put_contents($audio, str_repeat("\0", 64));
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key_1234567890');
-    Http::fake(['*' => Http::response(['transcription_id' => 't1', 'text' => 'x', 'language_code' => 'ar', 'words' => []])]);
+    Http::fake(['*' => Http::response(['transcription_id' => 't1', 'text' => 'x', 'language_code' => 'ar', 'words' => [['text' => 'x', 'start' => 0.0, 'end' => 0.9, 'type' => 'word']]])]);
     $final = (new Transcript)->forceFill(['id' => '01gulfmodelrun0000000000002', 'kind' => TranscriptKind::Final, 'meta' => ['model_choice' => 'scribe_v3']]);
 
     try {
@@ -454,7 +465,7 @@ it('offers MAI by name for a stereo recording only with a file per side', functi
     expect(array_keys($comparison->options('en', $without->refresh())))->toContain(...$mai);
 });
 
-it('counts the cost of a run that is replaced while its engine still works on it, once', function () {
+it('pays for a run once: one that is at its engine is kept, and a version thrown away there is counted', function () {
     Queue::fake();
     $this->admin = $this->signInAsAdmin();
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key_1234567890');
@@ -462,25 +473,35 @@ it('counts the cost of a run that is replaced while its engine still works on it
     $this->readyRecording($session);
     $comparison = app(EngineComparison::class);
     $ledger = fn () => UsageLedgerEntry::query()->withoutGlobalScopes()->where('capture_session_id', $session->id);
-    $start = fn (string $model): Transcript => $comparison->start($session, [EnginePick::parse('elevenlabs:'.$model)], 'ar')[0];
+    $start = fn (string $model): ?Transcript => $comparison->start($session, [EnginePick::parse('elevenlabs:'.$model)], 'ar')[0] ?? null;
 
     // Never sent to the engine: nothing to pay.
     $start('scribe_v2');
     $working = $start('scribe_v2');
     expect($ledger()->count())->toBe(0);
 
-    // At the engine, its answer comes by webhook: both sides of the ten minutes are paid.
+    // At the engine, its answer comes by webhook. Asked for again, it was replaced here, counted, and run a second time: two
+    // payments for one result, which nobody asks for. Now it stays, and the second click starts nothing.
     $working->forceFill(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-1', 'attempts' => 1])->save();
-    $done = $start('scribe_v3');
-    expect($ledger()->count())->toBe(1)
-        ->and($ledger()->first())->transcript_id->toBe($working->id)->billed_ms->toEqual(1_200_000)
-        ->and((float) $ledger()->first()->cost_usd)->toBeGreaterThan(0.0);
+    expect($start('scribe_v2'))->toBeNull()
+        ->and($session->trials()->sole()->id)->toBe($working->id)
+        ->and($ledger()->count())->toBe(0);
 
-    // A finished run has its row already: replacing it adds none.
-    $done->forceFill(['status' => TranscriptStatus::Completed, 'provider_job_id' => 'job-2', 'attempts' => 1])->save();
-    app(UsageLedger::class)->recordFinal($done, new NormalizedTranscript('x', []));
-    $start('scribe_v2');
-    expect($ledger()->count())->toBe(2);
+    // A finished run has its row already: replacing it adds none, nor does another model that waits for it.
+    $working->forceFill(['status' => TranscriptStatus::Completed])->save();
+    app(UsageLedger::class)->recordFinal($working, new NormalizedTranscript('x', []));
+    $done = $start('scribe_v2');
+    $start('scribe_v3');
+    expect($ledger()->sole()->transcript_id)->toBe($working->id);
+
+    // The second version of the recording gives way to a run while its engine works on it: both sides of its ten minutes are paid.
+    $second = $session->allTranscripts()->create(['kind' => TranscriptKind::Alternate, 'provider' => 'elevenlabs', 'status' => TranscriptStatus::Submitted,
+        'language' => 'ar', 'provider_job_id' => 'job-2', 'meta' => []]);
+    $done->forceFill(['status' => TranscriptStatus::Completed, 'text' => 'x', 'segments' => []])->save();
+    $comparison->useAsTranscript($done);
+    expect($ledger()->count())->toBe(2)
+        ->and($ledger()->where('transcript_id', $second->id)->sole())->billed_ms->toEqual(1_200_000)
+        ->and((float) $ledger()->where('transcript_id', $second->id)->sole()->cost_usd)->toBeGreaterThan(0.0);
 });
 
 it('lists every model of an engine in the Compare engines dialog and queues the picked ones', function () {
@@ -498,8 +519,8 @@ it('lists every model of an engine in the Compare engines dialog and queues the 
 
     $page = $this->panelComponent(ViewCaptureSession::class, ['record' => $session->id])->mountAction('compare_engines');
     expect($this->modalHtml($page))->toContain('ElevenLabs Scribe · Scribe v3')->toContain('Azure Speech (MAI-Transcribe) · MAI-Transcribe-2.5')
-        // Trying v3 takes v2's result away: said before the click, not found out after it.
-        ->toContain('A new run of an engine replaces its earlier run on this recording, with its text and score, also when that run used another model.');
+        // What a new run takes away is said before the click, not found out after it.
+        ->toContain('Two versions of one engine run one after the other, and both results stay. A new run of the same version replaces its earlier run on this recording, with its text and score.');
     $this->panelComponent(ViewCaptureSession::class, ['record' => $session->id])
         ->callAction('compare_engines', data: ['language' => 'ar', 'engines' => ['elevenlabs:scribe_v3', 'azure_mai:MAI-Transcribe-2.5', 'soniox']])
         ->assertHasNoActionErrors();

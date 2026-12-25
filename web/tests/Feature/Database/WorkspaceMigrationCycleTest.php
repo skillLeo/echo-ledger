@@ -2521,6 +2521,89 @@ it('names Translated captions in the plans, on for Pro and Business and off for 
         ->and($rest())->toBe($plans);
 });
 
+/** The client's links to an agreement and what was answered through them (Madad). */
+const CYCLE_AGREEMENT_LINKS = '2027_03_03_000001_create_client_agreement_links';
+
+it('adds the links of an agreement and their answers, and takes only these two away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    // This database's own tables: without its name MariaDB lists those of every database of the server.
+    $tables = fn (): array => collect($schema->getTables($schema->getCurrentSchemaListing()))->pluck('name')->sort()->values()->all();
+    cycleArtisan('migrate:fresh');
+    $everything = $tables();
+    if (($newer = cycleStepsFrom(CYCLE_AGREEMENT_LINKS) - 1) > 0) {
+        cycleArtisan('migrate:rollback', ['--step' => $newer]);
+    }
+    $before = $tables();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $link, $agreement] = [(string) Str::ulid(), (string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Ahmed', ...$owner, ...$made]);
+    $db->table('client_agreement_links')->insert(['id' => $link, 'client_id' => $project, 'agreement_id' => $agreement, 'token_hash' => str_repeat('a', 64), ...$owner, ...$made]);
+    $answer = ['link_id' => $link, 'agreement_id' => $agreement, 'version' => 1, 'fingerprint' => str_repeat('b', 64), 'answer' => 'yes', 'code_hash' => str_repeat('c', 64)];
+    $db->table('client_agreement_answers')->insert(['id' => (string) Str::ulid(), ...$answer]);
+    // One press of an opened page is one answer.
+    expect(fn () => $db->table('client_agreement_answers')->insert(['id' => (string) Str::ulid(), ...$answer]))->toThrow(QueryException::class);
+
+    cycleArtisan('migrate:rollback', ['--step' => 1]);
+    expect(array_values(array_diff($before, $tables())))->toBe(['client_agreement_answers', 'client_agreement_links'])
+        ->and($db->table('clients')->pluck('id')->all())->toBe([$project]);
+
+    cycleArtisan('migrate');
+    expect($tables())->toBe($everything)->and($db->table('client_agreement_links')->count())->toBe(0);
+
+    // The answers go with their link, and the links with their project.
+    $db->table('client_agreement_links')->insert(['id' => $link, 'client_id' => $project, 'agreement_id' => $agreement, 'token_hash' => str_repeat('a', 64), ...$owner, ...$made]);
+    $db->table('client_agreement_answers')->insert(['id' => (string) Str::ulid(), ...$answer]);
+    $db->table('clients')->where('id', $project)->delete();
+    expect($db->table('client_agreement_links')->count())->toBe(0)->and($db->table('client_agreement_answers')->count())->toBe(0);
+});
+
+/**
+ * A person, their project and a paper in it, put in without the models.
+ *
+ * @return array{array{workspace_id: int, user_id: int}, string, string}
+ */
+function cycleProjectWithPaper(Connection $db): array
+{
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $file] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Acme Holdings', ...$owner, ...$made]);
+    $db->table('client_files')->insert(['id' => $file, 'client_id' => $project, 'name' => 'Offer.pdf', 'mime' => 'application/pdf', 'size_bytes' => 10, ...$owner, ...$made]);
+
+    return [$owner, $project, $file];
+}
+
+/** People & projects: beside a paper's fact that waits, the numbers that only the page's second reader saw. */
+const CYCLE_FACT_SECOND = '2027_03_10_000001_add_second_to_client_facts';
+
+it('adds the second reading of a fact, empty for the facts from before, and takes it away again keeping them', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACT_SECOND)]);
+    expect($schema->hasColumn('client_facts', 'second'))->toBeFalse();
+    [$owner, $project, $file] = cycleProjectWithPaper($db);
+    $id = (string) Str::ulid();
+    $db->table('client_facts')->insert(['id' => $id, 'client_id' => $project, 'client_file_id' => $file, 'kind' => 'price', 'status' => 'offered', 'source_type' => 'document', 'quote' => 'x',
+        'made_by' => 'import', 'proof_state' => 'waiting', ...$owner, 'created_at' => now(), 'updated_at' => now()]);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_facts')->where('id', $id)->value('second'))->toBeNull();
+    $db->table('client_facts')->where('id', $id)->update(['second' => 'sealed']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACT_SECOND)]);
+    expect($schema->hasColumn('client_facts', 'second'))->toBeFalse()
+        ->and($db->table('client_facts')->where('id', $id)->value('quote'))->toBe('x');
+    cycleArtisan('migrate');
+});
+
 /** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind. */
 const CYCLE_CLIENT_FACTS = '2027_03_01_000001_create_client_facts_tables';
 
@@ -2764,4 +2847,45 @@ it('lets the row of a call outlive its recording, and ties it to the recording a
         ->and($db->table('madad_calls')->sole()->held_cents)->toBe(40);
     $db->table('capture_sessions')->where('id', $owned)->delete();
     expect($db->table('madad_calls')->count())->toBe(1);
+});
+
+/** Contacts are found by their number inside its country (numbers in the Gulf have fewer than ten digits). */
+const CYCLE_PHONE_NUMBERS = '2027_02_13_000001_phone_numbers_are_kept_by_their_country';
+
+it('works out what contacts and rules are found by again, keeps every number as it was typed, and goes back', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PHONE_NUMBERS)]);
+    $now = now();
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), 'created_at' => $now, 'updated_at' => $now]);
+    $project = (string) Str::ulid();
+    $db->table('clients')->insert(['id' => $project, 'workspace_id' => $workspace, 'user_id' => $user, 'name' => 'Acme Holdings', 'created_at' => $now, 'updated_at' => $now]);
+    // Typed, found by before, found by after, a rule's before, a rule's after.
+    $numbers = [
+        ['+966 50 123 4567', '6501234567', '501234567', 'phone:6501234567', 'phone:+966501234567'],
+        ['050 765 4321', '0507654321', '507654321', 'phone:0507654321', 'phone:507654321'],
+        ['+974 3312 3456', '7433123456', '33123456', 'phone:7433123456', 'phone:+97433123456'],
+        ['+92 300 1234567', '3001234567', '3001234567', 'phone:3001234567', 'phone:+923001234567'],
+        ['07700 900123', '7700900123', '7700900123', 'phone:7700900123', 'phone:7700900123'],
+        // The first number once more in a form that was another one before: its rule stays as it is.
+        ['+966 (0)50 123 4567', '0501234567', '501234567', 'phone:0501234567', 'phone:0501234567'],
+    ];
+    foreach ($numbers as [$typed, $digits, , $match]) {
+        $db->table('client_contacts')->insert(['client_id' => $project, 'name' => $typed, 'phone' => $typed, 'phone_digits' => $digits, 'created_at' => $now, 'updated_at' => $now]);
+        $db->table('filing_rules')->insert(['workspace_id' => $workspace, 'user_id' => $user, 'client_id' => $project, 'kind' => 'contact', 'value' => $typed, 'match_value' => $match,
+            'created_at' => $now, 'updated_at' => $now]);
+    }
+    $db->table('client_contacts')->insert(['client_id' => $project, 'name' => 'Omar', 'email' => 'omar@example.test', 'created_at' => $now, 'updated_at' => $now]);
+    $db->table('filing_rules')->insert(['workspace_id' => $workspace, 'user_id' => $user, 'client_id' => $project, 'kind' => 'contact', 'value' => 'omar@example.test',
+        'match_value' => 'email:omar@example.test', 'created_at' => $now, 'updated_at' => $now]);
+    $kept = fn (): array => [$db->table('client_contacts')->orderBy('id')->pluck('phone')->all(), $db->table('filing_rules')->orderBy('id')->pluck('value')->all()];
+    $found = fn (): array => [$db->table('client_contacts')->orderBy('id')->pluck('phone_digits')->all(), $db->table('filing_rules')->orderBy('id')->pluck('match_value')->all()];
+    [$typed, $before] = [$kept(), $found()];
+
+    cycleArtisan('migrate');
+    expect($found())->toBe([[...array_column($numbers, 2), null], [...array_column($numbers, 4), 'email:omar@example.test']])->and($kept())->toBe($typed);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PHONE_NUMBERS)]);
+    expect($found())->toBe($before)->and($kept())->toBe($typed);
 });

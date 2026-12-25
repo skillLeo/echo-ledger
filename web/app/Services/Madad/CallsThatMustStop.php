@@ -16,8 +16,8 @@ use stdClass;
 /**
  * Which of the relay's running calls must stop now, and which lost only a part (docs/MADAD_API.md). A ticket lasts 15
  * minutes; with this question, asked every few seconds for all calls at once, a person who was removed, signed out or
- * lost the plan loses the checks within a minute. What a person may use is asked of CallRights, as for a new ticket. It
- * writes nothing.
+ * lost the plan loses the checks within a minute, and so does everybody when Madad in calls is switched off (CallSwitch).
+ * What a person may use is asked of CallRights, as for a new ticket. It writes nothing.
  */
 final class CallsThatMustStop
 {
@@ -27,7 +27,7 @@ final class CallsThatMustStop
     /** Beside the rights, in `without`: the file chosen for the call. */
     public const FILE = 'file';
 
-    public function __construct(private readonly CallRights $rights) {}
+    public function __construct(private readonly CallRights $rights, private readonly CallSwitch $calls) {}
 
     /**
      * @param  list<string>  $calls  ids of running calls
@@ -36,6 +36,9 @@ final class CallsThatMustStop
     public function among(array $calls): array
     {
         $calls = array_values(array_unique($calls));
+        if (! $this->calls->on()) {
+            return ['stop' => $calls, 'without' => []];
+        }
         $rows = $this->read($calls);
         $ids = static fn (string $of): array => array_values(array_unique(array_map(static fn (stdClass $row): int => (int) $row->{$of}, $rows)));
         $this->rights->prime($ids('workspace_id'), $ids('user_id'));

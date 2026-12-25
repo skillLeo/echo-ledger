@@ -21,8 +21,8 @@ Changes apply to the next token request or job; nothing in flight is interrupted
 separate channel files (Azure MAI, whisper.cpp), `GET /api/config` tells devices to upload `channel_1` and
 `channel_2` in addition to the stereo recording.
 
-**Captions channels** (`captions.channels`): `both` (Me + Client), `client_only` (halves the live-caption cost) or
-`off`.
+**Captions channels** (`captions.channels`): `both` (Me + Client), `client_only` (halves the live-caption cost of a
+call; a note on the microphone keeps its one side) or `off`.
 
 ## Credentials
 
@@ -167,10 +167,14 @@ engine for the language).
 and Latin text is lower-cased, so English loanwords in Urdu speech are found. Highlights still mark the original text.
 
 **Compare engines (console).** On a recording: **⋯ → Compare engines**, a language and up to three engines. Each run
-is kept as a comparison run (never searched or shared). **Engine results** lists them side by side with the cost per
-run; **Make default for …** puts that engine first for the language, and **Use as transcript** swaps it in (the old
-one becomes the second version). A run of a model that new recordings do not use says so in place of **Make default**. A
-new run of an engine replaces its earlier one on that recording.
+is kept as a comparison run (never searched or shared). **Engine results** lists them side by side with the cost and,
+for a recording with an Accuracy Lab reference, the score of each run; **Make default for …** puts that engine first for the language, and **Use as transcript** swaps it in (the old
+one becomes the second version). A run of a model that new recordings do not use says so in place of **Make default**.
+Two versions of one engine, such as Scribe v2 and Scribe v3, can be picked together: they run one after the other, and both
+results stay. A new run of the same version replaces its earlier one on that recording; an engine as set on Settings and
+the same model by its name are one version. A version that is at its engine is not started again until it has ended, so one
+result is never paid twice. A run is shown and scored with the words its engine wrote. The vocabulary's replacements are
+applied when it becomes the transcript. Finished runs are in the person's **Export my data**.
 
 ## Vocabulary
 
@@ -237,15 +241,15 @@ tighter one applies. At the limit:
 Self-hosted engines (whisper.cpp, Parakeet) are not billable and are never blocked by the limit.
 ## Cost per recorded hour
 
-List prices as researched on 2026-10-24 for a two-channel call (Me + Client). Providers bill each channel
-separately, and streaming sessions bill for the time the connection is open, including silence. Check the
-providers' pricing pages before budgeting; promotions change.
+List prices as researched on 2026-10-24 (ElevenLabs on 2026-12-25) for a two-channel call (Me + Client). Providers
+bill each channel separately, and streaming sessions bill for the time the connection is open, including silence.
+Check the providers' pricing pages before budgeting; promotions change.
 
 | Lane | AssemblyAI | ElevenLabs | Azure MAI-Transcribe-2 |
 |---|---|---|---|
-| Final transcript, 2 channels + keyterms | (0.21 + 0.05) × 2 ≈ **$0.52** | (0.22 + 0.05) × 2 ≈ **$0.54** | 0.10 × 2 ≈ **$0.20** (launch promotion until 2026-12-31) |
-| Live captions, both channels | 2 × 0.45 ≈ **$0.90** (`universal-3-6-pro`) · ≈ $0.38 (`universal-streaming-english`) | 2 × (0.39 + 0.08) ≈ **$0.94** | — |
-| Live captions, Client only | ≈ $0.45 | ≈ $0.47 | — |
+| Final transcript, 2 channels + keyterms | (0.21 + 0.05) × 2 ≈ **$0.52** | (0.20 + 0.05) × 2 = **$0.50** | 0.10 × 2 ≈ **$0.20** (launch promotion until 2026-12-31) |
+| Live captions, both channels | 2 × 0.45 ≈ **$0.90** (`universal-3-6-pro`) · ≈ $0.38 (`universal-streaming-english`) | — (recordings only) | — |
+| Live captions, Client only | ≈ $0.45 | — | — |
 
 whisper.cpp and Parakeet have no per-minute cost beyond your own hardware.
 

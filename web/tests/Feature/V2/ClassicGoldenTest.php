@@ -68,7 +68,7 @@ it('renders the classic page exactly as before v2.0 while the v2.0 flags are off
     }
     expect(file_exists($file))->toBeTrue("no saved copy of {$name}: run with UPDATE_GOLDEN=1 once")
         ->and($html)->toBe(file_get_contents($file), "the classic {$name} page changed");
-})->with('classic pages');
+})->with('classic pages')->skip(fn (): bool => ! onSqlite(), SAVED_PAGES_ON_SQLITE);
 
 it('answers 403 for the v2.0 pages Ask and Live while the new frame is off', function () {
     [$owner] = classicConsole();
