@@ -140,6 +140,7 @@ jobs:
       # The speech engines that check a caption, each against a pretend vendor on 127.0.0.1.
       - name: Madad engines tests
         if: ${{ !cancelled() }}
+        timeout-minutes: 15
         working-directory: services/madad-engines
         run: cargo test --locked --no-fail-fast
 
