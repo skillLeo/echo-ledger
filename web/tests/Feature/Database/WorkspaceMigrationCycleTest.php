@@ -2773,6 +2773,42 @@ it('adds when something of a project was saved, unknown for every project there 
     expect($schema->hasColumn('clients', 'facts_saved_ms'))->toBeTrue();
 });
 
+/** The questions the person can begin a call with. */
+const CYCLE_CLIENT_SENTENCES = '2027_03_13_000001_create_client_sentences_table';
+
+it('adds the sentences before a call, none for every project, and takes them away again keeping the project', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_SENTENCES)]);
+    expect($schema->hasTable('client_sentences'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$gone, $stays] = array_map(fn (string $name): string => tap((string) Str::ulid(), fn (string $id) => $db->table('clients')->insert(['id' => $id, 'name' => $name, ...$owner, ...$made])), ['Ahmed', 'James']);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_sentences')->count())->toBe(0);
+
+    // One question for the same facts of a project, answered or not; it goes with the project.
+    $ask = fn (string $project, string $facts, ?string $items = null): bool => $db->table('client_sentences')->insert(['id' => (string) Str::ulid(), 'client_id' => $project, 'mark' => hash('sha256', $facts), 'state' => $items === null ? 'writing' : 'written', 'items' => $items, ...$owner, ...$made]);
+    $ask($gone, 'a');
+    $ask($stays, 'a', str_repeat('x', 20_000));
+    $ask($stays, 'b');
+    expect(fn () => $ask($stays, 'b'))->toThrow(QueryException::class)
+        ->and(fn () => $ask((string) Str::ulid(), 'a'))->toThrow(QueryException::class);
+    $db->table('clients')->where('id', $gone)->delete();
+    expect($db->table('client_sentences')->pluck('client_id')->all())->toBe([$stays, $stays]);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_SENTENCES)]);
+    expect($schema->hasTable('client_sentences'))->toBeFalse()
+        ->and($db->table('clients')->pluck('name')->all())->toBe(['James']);
+    cycleArtisan('migrate');
+    expect($schema->hasTable('client_sentences'))->toBeTrue();
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 

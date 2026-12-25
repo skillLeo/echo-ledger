@@ -2,7 +2,7 @@
 //   madadFrame.html?board=window|small|signs|looks&lang=en|ar|ur&theme=dark|light&platform=macos|windows
 //     window: (window.madadTo(ms) lets the saved call go on) &moment=before|live|paused|after&privacy=<kind>&layout=split|column|focus&full=1 (strip and panel filled)
 //             &letters=22…44 &core=1 (the core's three choices work) &panel=0 (put away)
-//             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm (before) or agreed|reading|said|nothing|kept-nothing (after): the pages of MC-08; &asks=1: a question comes before the call
+//             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm|writing|no-sentences (before) or agreed|reading|said|nothing|kept-nothing (after): the pages of MC-08; &asks=1: a question comes before the call
 //             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
 //             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
 //             &missed=1 (the button "What did I miss?") or said (its answer) &again=1 (the button that asks for a line again)
@@ -193,7 +193,7 @@ function WindowBoard() {
   const [person, setPerson] = useState<string | null>("p0");
   const answer = (id: string, a: LearnedAnswer) => setData({ ...data, learned: data.learned.map((l) => (l.id === id ? { ...l, answer: a.answer === "fix" ? "fixed" : a.answer, text: a.answer === "fix" ? a.text : l.text } : l)) });
   const pageOf = (strip: string) => moment === "before"
-    ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound", "where", "where-none", "which", "confirm"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} onWhich={() => {}} onConfirm={() => {}} onWhere={() => {}} findPlaces={(typed) => sample.places(lang).filter((place) => place.name.toLowerCase().includes(typed.toLowerCase()))} />
+    ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound", "where", "where-none", "which", "confirm", "writing", "no-sentences"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} onWhich={() => {}} onConfirm={() => {}} onWhere={() => {}} findPlaces={(typed) => sample.places(lang).filter((place) => place.name.toLowerCase().includes(typed.toLowerCase()))} />
     : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={did("onRemind")} onWhatsApp={did("onWhatsApp")} onCopy={did("onCopy")} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
   return (
     <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={story ? { name: other } : moment === "before" && params.get("file") === "none" ? null : FILE[lang]} them={other}

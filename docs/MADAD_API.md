@@ -828,7 +828,7 @@ Another word, or none at all, is `422 validation_failed`. It changes nothing els
 ## MM-05
 
 What one person or project (a `clients` row) knows, made ready before a call. Both answers are made new each time from the
-facts whose proof opens now, and are kept nowhere.
+facts whose proof opens now, and are kept nowhere. Only the `sentences` of the page are written once and kept.
 
 ### `POST /api/internal/madad/calls/pack`
 
@@ -866,7 +866,10 @@ of a teammate in the same workspace, answers `404`.
     {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
     {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "me", "yes_by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
     {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"…": "…"}, "at": "…", "proof": ["…"]}
-  ]
+  ],
+  "sentences": {"state": "ready", "items": [
+    {"id": "s1", "lang": "en", "text": "Will the logo payment come by 27 December?", "meaning": {"ar": "…", "ur": "…"}}
+  ]}
 }
 ```
 
@@ -886,8 +889,21 @@ of a teammate in the same workspace, answers `404`.
 | `tax` | `plus` or `included`, only when it was said |
 | `due`, `late` | the last day a promise fits, and whether it is over in the person's own time zone. Without a clear day there is no `due`, and it is never `late` |
 | `times` | how often it was promised |
+| `sentences` | "You can begin with": what our user can ask first. `state` `none`: nobody writes any, so the page says nothing of them. `writing`: they are on their way, ask again every ten seconds. `ready`: `items` has up to three, or none when nothing that was written was good enough. An app that finds no `sentences` takes it as `none` |
+| `sentences.items` | `lang` and `text`: in the language of the calls (`en`, `ar` or `ur`); `meaning`: the same in the two others |
 
 It shows nothing of a private rule, also not that there is one.
+
+A model writes the sentences behind the page, once for what the page shows (`last_agreed`, `open`). It gets the names of
+the topics and what is known about them in our own words: no quote, no rule, and no topic that is a person. Each
+sentence is one question about one of these points, and it is kept only when code finds in all three languages no
+number, day or "not" that the point does not have, no yes or offer in the name of our user, and nothing that shows a
+private rule or goes against it; the rules are looked at again each time the page is shown. When the page shows
+something else by then, the old ones are not shown any more and new ones are written. There is no question to the model,
+and `state` is `none`, without a point on the page, while a call of the file is being read, without the right
+`sentences` (MM-01), with the AI of the file off, without AI money, and when the switch `before_call` in Admin is off or
+its limits for one call are reached. They go with the file, and stand in the export of the account (`sentences` of the
+project in `manifest.json`).
 
 ### `GET /api/madad/projects/{project}/where`
 

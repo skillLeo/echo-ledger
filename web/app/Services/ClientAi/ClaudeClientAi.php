@@ -158,6 +158,8 @@ class ClaudeClientAi implements ClientAi
     public const PRICES = [
         self::MODEL => [2.00, 10.00],
         self::CHEAP_MODEL => [0.10, 0.50],
+        // The sentences before a call (App\Services\Madad\Pack\SentenceWriter).
+        'claude-opus-5-5' => [4.00, 20.00],
     ];
 
     /** Claude Haiku 5.5 bills a request whose prompt (every input token, cached ones included) passes this at LONG_PRICES. */

@@ -1235,10 +1235,10 @@
       "note": "New text, not in the design"
     },
     "before.sentencesLater": {
-      "en": "{assistant} is preparing three sentences for this call.",
-      "ar": "يُعدّ {assistant} ثلاث جمل لهذه المكالمة.",
-      "ur": "{assistant} اس کال کے لیے تین جملے تیار کر رہا ہے۔",
-      "note": "New text, not in the design"
+      "en": "{assistant} is preparing sentences for this call.",
+      "ar": "يُعدّ {assistant} جملًا لهذه المكالمة.",
+      "ur": "{assistant} اس کال کے لیے جملے تیار کر رہا ہے۔",
+      "note": "New text, not in the design. Not how many: sometimes there is only one"
     },
     "before.pickWhy": {
       "en": "Pick a person or project. {assistant} then shows what you agreed last time and what is still open.",
@@ -2975,6 +2975,12 @@
       "ar": "خطأ",
       "ur": "غلط ہے",
       "note": "New text, not in the design: beside \"Not important\". The card itself is a mistake. Each press is counted, and a check that is wrong too often goes off by itself"
+    },
+    "before.noSentences": {
+      "en": "{assistant} has no sentence for this call.",
+      "ar": "ليس لدى {assistant} جملة لهذه المكالمة.",
+      "ur": "اس کال کے لیے {assistant} کے پاس کوئی جملہ نہیں ہے۔",
+      "note": "New text, not in the design: none of what was written was good enough"
     }
   }
 }

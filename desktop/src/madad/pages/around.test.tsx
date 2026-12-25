@@ -215,6 +215,20 @@ describe("the page before a call, from the picked file", () => {
     expect(callsOf("madad_before"), "and looks again").toHaveLength(2);
   });
 
+  it("looks again while the sentences are being written, and then no more", async () => {
+    const items = [{ id: "s0", lang: "en", text: "Will the logo payment come by 27 December?", meaning: { ar: "x", ur: "x" } }];
+    respondAll({ madad_before: { ...BEFORE, sentences: { state: "writing", items: [] } } });
+    await picked();
+    expect(main()).toContain("Madad is preparing sentences for this call.");
+    const looks = callsOf("madad_before").length;
+    respondAll({ madad_before: { ...BEFORE, sentences: { state: "ready", items } } });
+    await pass(AFTER_EVERY_MS);
+    expect(main()).toContain(items[0].text);
+    expect(main()).not.toContain("preparing");
+    await pass(5 * AFTER_EVERY_MS);
+    expect(callsOf("madad_before")).toHaveLength(looks + 1);
+  });
+
   it("asks where the person is, and the question goes with the answer; it comes back when that was not kept", async () => {
     respondAll({ madad_before: { ...BEFORE, open: [], where_guess: { country: "PK", city: "karachi", country_names: { en: "Pakistan", ar: "باكستان", ur: "پاکستان" }, city_names: { en: "Karachi", ar: "كراتشي", ur: "کراچی" } } } });
     await picked();

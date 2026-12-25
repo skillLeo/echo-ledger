@@ -277,4 +277,47 @@ return [
     'MM-16' => [
     ],
 
+    // The sentences of the page before a call (App\Services\Madad\Pack\SentenceCheck).
+    'MM-21' => [
+        // Words a sentence never has, unless its topic is called so: they say yes or promise something for the person, or show
+        // that there is a limit. Arabic and Urdu, here and below: needs_native_check (25 Dec 2026).
+        'never' => [
+            'en' => ['i promise', 'we promise', 'i can promise', 'we can promise', 'guarantee', 'guaranteed', 'i accept', 'we accept', 'can accept', 'we can do', 'i can do', 'we can offer', 'i can offer', 'we can give', 'i can give',
+                'we will', 'i will', "we'll", "i'll", 'works for us', 'works for me', 'fine with us', 'fine with me', 'fine by us', 'fine by me', 'happy with', 'for free', 'free of charge', 'discount', 'cheaper', 'lower', 'lowest', 'higher', 'highest',
+                'minimum', 'maximum', 'at least', 'at most', 'limit', 'limits', 'below', 'above', 'less than', 'more than', 'up to', 'best price', 'last price', 'final price', 'best offer', 'final offer', 'last offer', 'go down', 'come down', 'go up',
+                'budget', 'margin', 'profit', 'cost us', 'costs us', 'afford', 'negotiable', 'flexible', 'my rule', 'our rule', 'rules', 'policy', 'private', 'secret', 'my boss', 'my manager'],
+            'ar' => ['أعدك', 'نعدك', 'أعدكم', 'نعدكم', 'أضمن', 'نضمن', 'أقبل', 'نقبل', 'أوافق', 'نوافق', 'موافق', 'موافقون', 'يناسبنا', 'يناسبني', 'سنقدم', 'سندفع', 'سنعطي', 'سوف ندفع', 'سوف نقدم', 'يمكننا أن نقدم', 'يمكننا تقديم', 'نستطيع أن نقدم',
+                'مجانا', 'مجاني', 'خصم', 'تخفيض', 'أرخص', 'أقل', 'أدنى', 'أعلى', 'أقصى', 'أكثر من', 'على الأقل', 'على الأكثر', 'حد', 'حدود', 'سقف', 'أفضل سعر', 'آخر سعر', 'السعر النهائي', 'أفضل عرض', 'آخر عرض', 'العرض النهائي',
+                'ميزانية', 'ميزانيتنا', 'ميزانيتي', 'هامش', 'ربح', 'أرباح', 'تكلفنا', 'قابل للتفاوض', 'مرونة', 'سياسة', 'سياستنا', 'قاعدة', 'قاعدتنا', 'سري', 'مديري'],
+            'ur' => ['وعدہ کرتے ہیں', 'وعدہ کرتا ہوں', 'وعدہ کرتی ہوں', 'گارنٹی', 'ضمانت', 'ہمیں منظور', 'مجھے منظور', 'ہمیں قبول', 'مجھے قبول', 'ہم مان', 'ہم دیں گے', 'ہم کریں گے', 'ہم دے سکتے', 'ہم کر سکتے', 'میں دے سکتا', 'میں کر سکتا',
+                'مفت', 'رعایت', 'ڈسکاؤنٹ', 'سستا', 'سستی', 'کم از کم', 'کم سے کم', 'زیادہ سے زیادہ', 'سے کم', 'سے زیادہ', 'سے نیچے', 'سے اوپر', 'حد', 'لمٹ', 'بہترین قیمت', 'آخری قیمت', 'حتمی قیمت', 'بہترین پیشکش', 'آخری پیشکش', 'حتمی پیشکش',
+                'بجٹ', 'مارجن', 'منافع', 'گنجائش', 'لچک', 'پالیسی', 'اصول', 'راز', 'خفیہ', 'میرے باس', 'میرے مینیجر'],
+        ],
+        // Only of what both sides said yes to.
+        'of_agreed' => [
+            'en' => ['agreed', 'we agree', 'agreement', 'our deal', 'the deal', 'a deal', 'settled', 'confirmed', 'said yes', 'accepted'],
+            'ar' => ['اتفقنا', 'اتفاق', 'اتفاقنا', 'متفق', 'متفقون', 'المتفق', 'وافقنا', 'وافقتم'],
+            'ur' => ['طے', 'معاہدہ', 'معاہدے', 'متفق', 'مان لیا', 'منظور کیا', 'منظور ہوا'],
+        ],
+        // Only of a promise.
+        'of_promise' => [
+            'en' => ['promise', 'promised', 'promises'],
+            'ar' => ['وعد', 'وعدت', 'وعدتم', 'وعدنا', 'وعدتنا', 'وعدتمونا'],
+            'ur' => ['وعدہ', 'وعدے'],
+        ],
+        // Who said it. English only: the three languages say the same, and there the person stands in its own word.
+        'they' => ['en' => ['you promised', 'you offered', 'you proposed', 'your offer', 'your promise', 'your proposal']],
+        'we' => ['en' => ['we promised', 'i promised', 'we offered', 'i offered', 'we proposed', 'i proposed', 'our offer', 'my offer', 'our promise', 'our proposal']],
+        // Where the Arabic word for "not" asks "what".
+        'asks' => ['ar' => ['ما رأي', 'ما رأيك', 'ما رأيكم', 'ما ردك', 'ما ردكم', 'ما قولك', 'ما قولكم', 'ما موقفك', 'ما موقفكم', 'ما هو', 'ما هي', 'ما موعد', 'ما إذا']],
+        // Words that do not say what a rule without a number is about.
+        'small' => [
+            'en' => ['about', 'above', 'after', 'again', 'agree', 'agreed', 'already', 'also', 'always', 'and', 'another', 'anything', 'before', 'being', 'below', 'both', 'call', 'come', 'could', 'does', 'done', 'dont', 'from', 'give', 'have', 'here',
+                'into', 'just', 'know', 'like', 'made', 'make', 'more', 'much', 'must', 'never', 'offer', 'only', 'other', 'over', 'please', 'right', 'shall', 'should', 'some', 'still', 'take', 'tell', 'than', 'that', 'their', 'them', 'then', 'there',
+                'they', 'this', 'under', 'until', 'want', 'were', 'what', 'when', 'where', 'which', 'will', 'with', 'without', 'would', 'your'],
+            'ar' => ['هذا', 'هذه', 'ذلك', 'التي', 'الذي', 'على', 'إلى', 'عندما', 'قبل', 'بعد', 'كان', 'يكون', 'أبدا', 'دائما', 'فقط', 'لكن', 'أيضا', 'هناك', 'يمكن', 'يجب', 'أكثر', 'أقل'],
+            'ur' => ['نہیں', 'کبھی', 'ہمیشہ', 'صرف', 'لیکن', 'پہلے', 'بعد', 'بارے', 'ساتھ', 'کرنا', 'ہونا', 'چاہیے', 'سکتے', 'سکتا', 'گے', 'گی', 'ہوگا', 'ہوگی', 'یہاں', 'وہاں'],
+        ],
+    ],
+
 ];

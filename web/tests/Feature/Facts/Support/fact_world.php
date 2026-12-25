@@ -11,6 +11,7 @@ use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\ClientFile;
 use App\Models\ClientRule;
+use App\Models\ClientSentences;
 use App\Models\ClientTopic;
 use App\Models\Transcript;
 use App\Models\User;
@@ -142,8 +143,8 @@ function factsSource(array $w, array $attributes = []): ClientFactSource
 
 /**
  * Every kind of row for the project of [$w]: topics with a cover, facts from a call, a file, the web and the person
- * (one replaced by another), a rule, two versions of an agreement, the two sources that were read and where the person is. Every text holds
- * a marker word of this project ([$name]: MARKTOPIC…, MARKFACT…, MARKRULE…, MARKDEAL…), so a leak says where it is from.
+ * (one replaced by another), a rule, two versions of an agreement, the two sources that were read, where the person is and a sentence for the next call. Every text
+ * holds a marker word of this project ([$name]: MARKTOPIC…, MARKFACT…, MARKRULE…, MARKDEAL…, MARKASK…), so a leak says where it is from.
  *
  * @return array{topics: list<string>, facts: list<string>, rules: list<string>, agreements: list<string>, sources: list<string>}
  */
@@ -168,6 +169,7 @@ function factsFill(array $w, string $name = 'ONE'): array
     ];
     $rule = factsRule($w, ['topic_id' => $site->id, 'text' => "MARKRULE{$name} never below 4,321", 'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'SAR', 'text' => "MARKRULE{$name}"]]);
     Where::say($w['client'], ['country' => 'PK', 'city' => 'karachi']);
+    ClientSentences::query()->create(['client_id' => $w['client']->id, 'mark' => hash('sha256', $name), 'state' => 'written', 'items' => [['n' => 0, 'en' => "MARKASK{$name}?", 'ar' => 'x', 'ur' => 'x']]]);
     $sources = [factsSource($w), factsSource($w, ['source_type' => 'document', 'capture_session_id' => null, 'transcript_id' => null, 'client_file_id' => $w['file']->id])];
 
     return [
@@ -215,7 +217,7 @@ function factsForeignMarkers(mixed $answer, array $files, string $name): array
     $text = is_string($answer) ? $answer : json_encode($answer, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     $found = [];
     foreach (array_diff(array_keys($files), [$name]) as $other) {
-        foreach (['MARKTOPIC', 'MARKFACT', 'MARKRULE', 'MARKDEAL'] as $kind) {
+        foreach (['MARKTOPIC', 'MARKFACT', 'MARKRULE', 'MARKDEAL', 'MARKASK'] as $kind) {
             if (str_contains($text, $kind.$other)) {
                 $found[] = $kind.$other;
             }
@@ -238,7 +240,8 @@ function factsCounts(string $clientId): array
         'agreements' => DB::table('client_agreements')->where('client_id', $clientId)->count(),
         'sources' => DB::table('client_fact_sources')->where('client_id', $clientId)->count(),
         'places' => DB::table('client_places')->where('client_id', $clientId)->count(),
+        'sentences' => DB::table('client_sentences')->where('client_id', $clientId)->count(),
     ];
 }
 
-const FACTS_NONE = ['topics' => 0, 'covers' => 0, 'facts' => 0, 'rules' => 0, 'agreements' => 0, 'sources' => 0, 'places' => 0];
+const FACTS_NONE = ['topics' => 0, 'covers' => 0, 'facts' => 0, 'rules' => 0, 'agreements' => 0, 'sources' => 0, 'places' => 0, 'sentences' => 0];

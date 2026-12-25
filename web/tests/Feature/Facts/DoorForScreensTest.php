@@ -692,6 +692,10 @@ it('locks before it reads in everything it saves, from the top down', function (
         'saveTopic' => fn () => $door->saveTopic('x', 'price', ['en' => 'x'], 'code'),
         'holdTopic' => fn () => $door->holdTopic($topic, $topic),
         'dropNameForms' => fn () => $door->dropNameForms([NameForms::idOf('x')]),
+        'takeSentences' => fn () => $door->takeSentences('x', 120, fn (): bool => true),
+        'keepSentences' => fn () => $door->keepSentences('x', []),
+        'dropSentences' => fn () => $door->dropSentences('x'),
+        'keepOnlySentences' => fn () => $door->keepOnlySentences('x'),
         'addFact' => fn () => $door->addFact($call),
         'confirm' => fn () => $door->confirm('x'),
         'fix' => fn () => $door->fix('x', 'x'),
@@ -719,7 +723,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     ];
     // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other, and
     // `callErased` drops names that nothing carries any more, when the call is gone.
-    $reads = ['topics', 'nameForms', 'withNameForms', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'dismissedPromises', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall', 'callErased',
+    $reads = ['topics', 'nameForms', 'withNameForms', 'sentences', 'withSentences', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'dismissedPromises', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall', 'callErased',
         'nextToRead', 'whereSourcesWait', 'missed', 'missedPapers', 'changed', 'knows', 'unreadCalls', 'unreadPapers', 'soFar', 'toLookAt', 'mySpeaker', 'askWho', 'length', 'howFar', 'askedNext', 'asksForOld'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));

@@ -21,9 +21,20 @@ const texts = (more: Partial<BeforeAnswer> = {}, lang: WindowLang = "en") => bef
 const [promise, yes, offer] = answer.open;
 
 describe("the server's answer before a call", () => {
+  it("has the sentences in the language of the calls, with their meaning in the window's own", () => {
+    const item = { id: "s0", lang: "ar", text: "متى ستصل الدفعة؟", meaning: { en: "When will the payment come?", ur: "ادائیگی کب آئے گی؟" } } as const;
+    const of = (sentences: BeforeAnswer["sentences"], lang: WindowLang = "en") => beforeFrom({ ...answer, sentences }, lang).sentences;
+    expect(of({ state: "ready", items: [item] })).toEqual([{ id: "s0", text: { lang: "ar", text: item.text }, meaning: { lang: "en", text: item.meaning.en } }]);
+    expect(of({ state: "ready", items: [item] }, "ur")).toEqual([{ id: "s0", text: { lang: "ar", text: item.text }, meaning: { lang: "ur", text: item.meaning.ur } }]);
+    // The window speaks the language of the calls: the sentence means itself.
+    expect(of({ state: "ready", items: [item] }, "ar")).toEqual([{ id: "s0", text: { lang: "ar", text: item.text }, meaning: undefined }]);
+    // On their way, none good enough, nobody writes any, and a server that does not know them.
+    expect([of({ state: "writing", items: [] }), of({ state: "ready", items: [] }), of({ state: "none", items: [] }), of(undefined)]).toEqual(["writing", [], null, null]);
+  });
+
   it("becomes what the page shows", () => {
     const { them, file, where, lastAgreed, open, sentences } = beforeFrom(answer, "en");
-    expect([them, file, where, sentences]).toEqual([{ id: "01", name: "James", initial: "J" }, { state: "reading", read: 4, of: 5 }, { state: "known", place: "London", tz: "Europe/London" }, []]);
+    expect([them, file, where, sentences]).toEqual([{ id: "01", name: "James", initial: "J" }, { state: "reading", read: 4, of: 5 }, { state: "known", place: "London", tz: "Europe/London" }, null]);
     expect(lastAgreed!.text).toBe("Website: 5,000 SAR plus VAT");
     expect(lastAgreed!.from).toMatch(/1 Dec.*minute 14:32$/);
     expect(open.map(({ text }) => text)).toEqual(["Logo payment: James promised it, 2 times, by Sunday 27 December", "Website: 50%. James said yes. Right?", "Website: you offered 4,500 SAR. No answer yet"]);
