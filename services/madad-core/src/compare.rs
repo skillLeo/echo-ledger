@@ -515,7 +515,8 @@ fn in_one(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usi
             let r = span(toks, &every[n - 1]).start..span(toks, &every[n]).end;
             let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
             let late = other.every.iter().filter(near).find_map(|g| match &g.pieces {
-                Some(q) if q.value == p.value => (p.alone && q.alone).then_some(p.late || q.late),
+                // two prices sound the same, "delivery and fitting are 100 and 50 dirhams": looked at once more, and the words stay
+                Some(q) if q.value == p.value => (p.alone && q.alone).then_some(true),
                 _ => (g.value.num() == Some(p.value)).then_some(false),
             })?;
             Some((p, late))
