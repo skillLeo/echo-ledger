@@ -9,10 +9,10 @@ import { signInWithPassword, usedCodesDir } from './sign-in';
 const web = path.resolve(import.meta.dirname, '../../..');
 
 /**
- * Rebuilds the local e2e database (unless E2E_KEEP_DATA=1), seeds every project's customers, then signs each account
- * in once through the sign-in page and keeps its cookies, so the journeys start signed in.
+ * Rebuilds the local e2e database (unless E2E_KEEP_DATA=1), seeds every project's customers, then signs each account of
+ * the projects that run in once through the sign-in page and keeps its cookies, so the journeys start signed in.
  */
-export default async function globalSetup(_config: FullConfig): Promise<void> {
+export default async function globalSetup(config: FullConfig): Promise<void> {
     const env = { ...process.env, ...serverEnv };
     const keep = process.env.E2E_KEEP_DATA === '1' && fs.existsSync(path.join(import.meta.dirname, '../.state/accounts.json'));
     if (!keep) {
@@ -30,7 +30,8 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
 
     fs.rmSync(usedCodesDir, { recursive: true, force: true });
     const all = accounts();
-    const people: Account[] = [all.admin, ...Object.values(all.projects).flatMap((p) => [p.pro, p.free, p.styler, p.sweep, p.uploader, p.librarian])];
+    const running = config.filteredProjects.map((project) => all.projects[project.name]);
+    const people: Account[] = [all.admin, ...running.flatMap((p) => [p.pro, p.free, p.styler, p.sweep, p.uploader, p.librarian])];
     const browser = await chromium.launch({ channel: 'chromium' });
     try {
         for (const person of people) {

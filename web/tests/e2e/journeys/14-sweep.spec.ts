@@ -646,7 +646,9 @@ const adminRoutes = routes.filter((r) => r.uri === 'admin' || r.uri.startsWith('
 for (const [panel, list] of [['console', consoleRoutes], ['admin', adminRoutes]] as const) {
     test.describe(`${panel} sweep`, () => {
         test.use({ who: panel === 'admin' ? 'admin' : 'sweep', permissions: ['clipboard-read', 'clipboard-write'] });
-        test.describe.configure({ timeout: 300_000 });
+        // E2E_SWEEP_PARALLEL=1: its pages side by side, for a machine that runs one project only (GitHub). They share one
+        // signed-in account, as a person's tabs do; by itself a sweep takes one worker and leaves the rest to the others.
+        test.describe.configure({ timeout: 300_000, mode: process.env.E2E_SWEEP_PARALLEL === '1' ? 'parallel' : 'default' });
 
         for (const route of list) {
             const hasRecord = route.uri.includes('{');

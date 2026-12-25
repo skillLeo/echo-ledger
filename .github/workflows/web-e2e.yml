@@ -1,0 +1,351 @@
+# The website's browser tests (web/tests/e2e: Playwright, every journey in eight looks: desktop and phone, light and
+# dark, English and Urdu) on GitHub's Linux runners, so they no longer need one shared Mac for one to two hours. Each
+# look has a machine of its own with its own server and its own database (tests/e2e/playwright.config.ts and
+# support/global-setup.ts, the same as anywhere else), all eight side by side.
+#
+# The pictures are NOT compared here: the saved ones (journeys/__pictures__) were made on a Mac, and Linux draws letters
+# a little differently. A green run says nothing about them. This checks them, on a Mac, in web/tests/e2e:
+#   npm run pictures
+# Everything else counts here as it does there: the journeys, right to left in Urdu, sideways scrolling, axe, console
+# errors, Content Security Policy, failed requests, and the sweep of every page with its buttons and menus.
+#
+# It is eight jobs at once, from the runner pool every branch shares, so it starts only when asked, never on a push to a
+# working branch, v1.1 or main, or on a pull request:
+#   git push origin <commit>:refs/heads/ci/e2e-<name>    (any commit that has this file; delete the branch afterwards)
+#   gh workflow run web-e2e.yml -R skillLeo/echo-ledger --ref <branch>
+#
+# The summary names for each look what passed, failed, was skipped (with the reason the test gives) and did not run. The
+# run fails when a journey file did not run in a look or ran twice, when a test never got its turn, and when a look gave
+# no report. A look that fails keeps what its red tests left for 5 days: the trace (npx playwright show-trace), the
+# picture, the page's own errors, and the server's log. The log of the job that failed, and the end of the Summary job's
+# log for the whole run, name each failing test in one line, for scripts:
+#   FAILED <look> <file> > <test name>          <look> is desktop-light-en, phone-dark-ur, …
+# The keys and passwords are the tests' own (playwright.config.ts, support/seed.php): no secrets.
+name: Browser tests
+
+on:
+  # Only when asked (header): a push to a branch made for it, or by hand.
+  push:
+    branches: ['ci/e2e-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-tests-${{ github.ref }}
+  # A newer run on the same branch takes the older one's place.
+  cancel-in-progress: true
+
+jobs:
+  looks:
+    name: Look ${{ matrix.look }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The projects of playwright.config.ts; the summary checks that none is missing here.
+        look:
+          - desktop-light-en
+          - desktop-light-ur
+          - desktop-dark-en
+          - desktop-dark-ur
+          - phone-light-en
+          - phone-light-ur
+          - phone-dark-en
+          - phone-dark-ur
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+
+      # As in web.yml: some pages show a part only where ffmpeg is there, as on the live site. The packages' mirror is
+      # slow at times: what a try has loaded stays, so the next one goes on from it.
+      - name: Tools the site uses
+        timeout-minutes: 10
+        run: |
+          for try in 1 2 3; do
+            if sudo timeout 150 sh -c 'apt-get update && apt-get install -y --download-only --no-install-recommends ffmpeg qpdf'; then
+              sudo apt-get install -y --no-install-recommends ffmpeg qpdf
+              exit 0
+            fi
+            echo "::warning::Try $try of 3: ffmpeg and qpdf were not loaded in 150 seconds."
+          done
+          echo "::error::ffmpeg and qpdf could not be loaded from the packages' mirror in three tries: run this job again."
+          exit 1
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        timeout-minutes: 6
+        with:
+          php-version: '8.4'
+          extensions: bcmath, exif, fileinfo, gd, intl, mbstring, pdo_sqlite, sodium, sqlite3, zip
+          ini-values: memory_limit=512M, post_max_size=512M, upload_max_filesize=512M
+          coverage: none
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: lts/*
+
+      - name: Composer packages
+        timeout-minutes: 6
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Build
+        timeout-minutes: 6
+        run: cp .env.example .env && npm ci --no-audit --no-fund && npm run build
+
+      # Playwright's own Chromium, of the version package-lock.json asks for: the browser these tests have everywhere.
+      - name: Playwright and its browser
+        timeout-minutes: 10
+        working-directory: web/tests/e2e
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          for try in 1 2 3; do
+            if timeout 150 npx playwright install --no-shell chromium; then
+              exit 0
+            fi
+            echo "::warning::Try $try of 3: the browser was not loaded in 150 seconds."
+          done
+          echo "::error::The browser could not be loaded in three tries: run this job again."
+          exit 1
+
+      # The sweep's pages side by side too (E2E_SWEEP_PARALLEL): this machine has nothing else to do. The time limit is
+      # Playwright's own, a little under the step's: what did not get its turn is then named in the report.
+      - name: Browser tests
+        id: tests
+        timeout-minutes: 30
+        working-directory: web/tests/e2e
+        env:
+          LOOK: ${{ matrix.look }}
+          E2E_SWEEP_PARALLEL: '1'
+        run: |
+          start=$SECONDS
+          status=0
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/report/results.json" npx playwright test --project="$LOOK" \
+            --ignore-snapshots --forbid-only --global-timeout=$((27 * 60 * 1000)) \
+            --output="$RUNNER_TEMP/report/test-results" --reporter=list,json,github || status=$?
+          echo "seconds=$((SECONDS - start))" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      # From Playwright's JSON report, whatever happened above: none when the run stopped before its end.
+      - name: Count this look's results
+        if: always()
+        working-directory: web/tests/e2e
+        env:
+          LOOK: ${{ matrix.look }}
+          OUTCOME: ${{ steps.tests.outcome }}
+          TOOK: ${{ steps.tests.outputs.seconds }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/counts"
+          python3 - <<'EOF'
+          import collections, glob, json, os, re
+
+          env, look = os.environ, os.environ["LOOK"]
+          try:
+              with open(os.path.join(env["RUNNER_TEMP"], "report", "results.json")) as f:
+                  report = json.load(f)
+          except (OSError, ValueError):
+              report = None
+
+          def plain(text):
+              return " ".join(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text or "").split())
+
+          def tests(suite, above=()):
+              """Every test under a suite, with the titles above it."""
+              for spec in suite.get("specs", []):
+                  for test in spec["tests"]:
+                      yield plain(" > ".join([*above, spec["title"]])), test
+              for inner in suite.get("suites", []):
+                  yield from tests(inner, [*above, inner["title"]])
+
+          def kind(test):
+              """passed, failed, skipped (the test says so itself) or not run (it never got its turn, or was stopped)."""
+              if test["status"] != "skipped":
+                  return "passed" if test["status"] == "expected" else "failed"
+              stopped = any(result["status"] == "interrupted" for result in test["results"])
+              return "skipped" if test["results"] and test["expectedStatus"] == "skipped" and not stopped else "not run"
+
+          kinds = ("passed", "failed", "skipped", "not run")
+          files, failures, not_run, skips, open_bugs, slow = {}, [], [], collections.Counter(), [], []
+          ran = collections.Counter()
+          for suite in (report or {}).get("suites", []):
+              name = f"journeys/{suite['file']}"
+              for title, test in tests(suite):
+                  if test["projectName"] != look:
+                      continue
+                  what, full = kind(test), f"{name} > {title}"
+                  files.setdefault(name, dict.fromkeys(kinds, 0))[what] += 1
+                  # A test in the report twice, or tried again, has run more than once.
+                  ran[full] += max(1, len(test["results"]))
+                  slow.append((sum(result["duration"] for result in test["results"]) / 1000, full))
+                  if what == "failed":
+                      errors = [error.get("message") for result in test["results"] for error in result.get("errors", [])]
+                      why = plain(errors[0]) if errors else "it passed, but it is marked as failing: the bug is fixed"
+                      failures.append({"test": full, "why": why[:400]})
+                  elif what == "not run":
+                      not_run.append(full)
+                  elif what == "skipped":
+                      said = [note.get("description") for note in test["annotations"] if note["type"] in ("skip", "fixme")]
+                      skips[plain(next(filter(None, said), "")) or f"no reason given: {full}"] += 1
+                  elif test["expectedStatus"] == "failed":
+                      open_bugs.append(full)
+          # Errors outside every test: a file that could not be read, a set-up or a server that did not start.
+          outside = [plain(error.get("message"))[:400] for error in (report or {}).get("errors", [])]
+          total = {what: sum(count[what] for count in files.values()) for what in kinds}
+          # From the folder, not from the report. (The pictures' folders are named like the files.)
+          every_file = sorted(filter(os.path.isfile, glob.glob("journeys/**/*.spec.ts", recursive=True)))
+          with open(os.path.join(env["RUNNER_TEMP"], "counts", f"{look}.json"), "w") as out:
+              json.dump({
+                  "look": look, "outcome": env["OUTCOME"], "seconds": int(env["TOOK"] or 0), "reported": report is not None,
+                  "files": files, "total": total, "failures": failures, "outside": outside, "not_run": not_run,
+                  "twice": [name for name, times in ran.items() if times > 1], "skips": skips, "open_bugs": open_bugs,
+                  "every_file": every_file,
+                  "every_look": [project["name"] for project in (report or {}).get("config", {}).get("projects", [])],
+                  "pictures": len(glob.glob(f"journeys/__pictures__/{look}/**/*.png", recursive=True)),
+              }, out)
+          print(f"{look}: " + ", ".join(f"{total[what]} {what}" for what in kinds) + f", in {len(files)} files")
+          print("The slowest tests, in seconds:")
+          for seconds, name in sorted(slow, reverse=True)[:10]:
+              print(f"  {seconds:.0f}  {name}")
+          for error in outside:
+              print(f"Outside the tests: {error}")
+          for failure in failures:
+              print(f"FAILED {look} {failure['test']}")
+          if not total["passed"] + total["failed"]:
+              print("::error::This look ran no tests at all.")
+              raise SystemExit(1)
+          EOF
+
+      - name: Keep the counts for the summary
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-tests-counts-${{ matrix.look }}
+          path: ${{ runner.temp }}/counts/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
+
+      - name: Add the server's log to what the red tests left
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          cp storage/logs/laravel.log "$RUNNER_TEMP/report/server.log" || echo "The server wrote no log."
+
+      - name: Keep the traces, pictures and logs of a failed look (5 days)
+        if: failure()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-tests-failed-${{ matrix.look }}
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: ignore
+          retention-days: 5
+          overwrite: true
+
+  summary:
+    name: Summary
+    needs: looks
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every look's counts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: browser-tests-counts-*
+          path: counts
+          merge-multiple: true
+
+      # One table for the run. The step fails when a look did not pass or gave no report, a journey file did not run in a
+      # look or ran twice, or a test never got its turn.
+      - name: Passed, failed and skipped tests of every look
+        env:
+          TESTS: ${{ needs.looks.result }}
+        run: |
+          python3 - <<'EOF'
+          import collections, glob, json, os
+
+          said = {"success": "passed", "failure": "failed", "cancelled": "cancelled", "skipped": "did not run"}
+          kinds = ("passed", "failed", "skipped", "not run")
+          looks = {}
+          for path in sorted(glob.glob("counts/*.json")):
+              with open(path) as f:
+                  look = json.load(f)
+              looks[look["look"]] = look
+
+          every_look = list(dict.fromkeys(name for look in looks.values() for name in [*look["every_look"], look["look"]]))
+          every_file = sorted({name for look in looks.values() for name in look["every_file"]})
+          broken = os.environ["TESTS"] != "success" or not every_look
+          lines = ["## Browser tests", "",
+                   "| Look | Result | Passed | Failed | Skipped | Did not run | Journey files | Time |",
+                   "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+          failing, outside, missing, twice, not_run, open_bugs = [], [], [], [], [], collections.defaultdict(list)
+          skipped, all_skipped, total = collections.defaultdict(list), [], collections.Counter()
+          for name in every_look:
+              look = looks.get(name)
+              if not look or not look["reported"]:
+                  lines.append(f"| {name} | **no report: it stopped before its tests ended** | | | | | | |")
+                  broken = True
+                  continue
+              files = look["files"]
+              ran = [file for file, count in files.items() if count["passed"] + count["failed"] + count["skipped"]]
+              result = said.get(look["outcome"], look["outcome"])
+              if look["outcome"] != "success" and not look["failures"]:
+                  result += " outside the tests (its log says where)"
+              lines.append(f"| {name} | {result} | " + " | ".join(str(look["total"][kind]) for kind in kinds)
+                           + f" | {len(ran)} of {len(every_file)} | {look['seconds'] // 60}m {look['seconds'] % 60:02d}s |")
+              total.update(look["total"])
+              failing += [(name, failure) for failure in look["failures"]]
+              outside += [f"{name}: {error}" for error in look["outside"]]
+              missing += [f"{name}: `{file}`" for file in every_file if file not in ran]
+              all_skipped += [f"{name}: `{file}`" for file in ran if not files[file]["passed"] + files[file]["failed"]]
+              twice += [f"{name}: `{test}`" for test in look["twice"]]
+              not_run += [f"{name}: `{test}`" for test in look["not_run"]]
+              for why, times in look["skips"].items():
+                  skipped[why].append((name, times))
+              for test in look["open_bugs"]:
+                  open_bugs[test].append(name)
+          lines.append("| **all** | | " + " | ".join(f"**{total[kind]}**" for kind in kinds) + " | | |")
+          broken = broken or bool(failing or outside or missing or twice or not_run)
+
+          pictures = sum(look["pictures"] for look in looks.values())
+          lines += ["", f"**The pictures were not compared** ({pictures} saved ones, made on a Mac): Linux draws letters a "
+                    "little differently. On a Mac, in `web/tests/e2e`: `npm run pictures`. Everything else counted."]
+
+          def listed(title, rows, limit=150):
+              if rows:
+                  lines.extend(["", f"### {title} ({len(rows)})", "", *[f"- {row}" for row in rows[:limit]]])
+              if len(rows) > limit:
+                  lines.append(f"- and {len(rows) - limit} more")
+
+          def code(text):
+              return f"`{text.replace('`', chr(39))}`"
+
+          listed("Failing tests", [f"{look}: {code(failure['test'])}<br>{code(failure['why'])}" for look, failure in failing])
+          listed("Errors outside the tests", outside)
+          listed("Journey files that did not run", missing)
+          listed("Tests that ran more than once", twice)
+          listed("Tests that never got their turn", not_run)
+          listed("Journey files that skipped every test they have", all_skipped)
+          listed("Skipped, by the reason the test gives",
+                 [f"{why}: {sum(times for _, times in where)} in {len(where)} of {len(every_look)} looks"
+                  for why, where in sorted(skipped.items())])
+          listed("Bugs still open: their tests fail, as they say they will",
+                 [f"{code(test)}, in {len(where)} of {len(every_look)} looks" for test, where in sorted(open_bugs.items())])
+          text = "\n".join(lines) + "\n"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(text)
+          print(text)
+          # The last lines of this log, for scripts (header).
+          for look, failure in failing:
+              print(f"FAILED {look} {failure['test']}")
+          raise SystemExit(1 if broken else 0)
+          EOF

@@ -487,14 +487,38 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/desk-**']", "  workflow_dispatch:"]);
   });
 
+  it("the browser tests start from a push to a ci/e2e- branch or by hand, and no script takes them for the Web runs", () => {
+    const workflow = read("workflows/web-e2e.yml");
+    const trigger = on(workflow).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
+    expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/e2e-**']", "  workflow_dispatch:"]);
+    // A green run named "Web" with its "Tests (...)" jobs stands for the server's whole suite.
+    expect(workflow).toMatch(/\nname: Browser tests\n/);
+    expect(workflow).not.toMatch(/\n {4}name: Tests/);
+    expect(workflow).toMatch(/\npermissions:\n {2}contents: read\n/);
+    expect(workflow).not.toMatch(/secrets\.|contents: write/);
+  });
+
+  it("the browser tests run in every look of the suite, each on its own machine, and every step that loads from the net has a limit", () => {
+    const workflow = read("workflows/web-e2e.yml");
+    const looks = [...workflow.slice(workflow.indexOf("\n        look:\n"), workflow.indexOf("\n    defaults:")).matchAll(/\n {10}- (\S+)/g)].map((m) => m[1]);
+    expect(looks.sort()).toEqual(["desktop", "phone"].flatMap((form) => ["light", "dark"].flatMap((scheme) => ["en", "ur"].map((language) => `${form}-${scheme}-${language}`))).sort());
+    for (const step of steps(workflow).filter((s) => /uses: |^uses|npm ci|composer install|apt-get|playwright install/.test(s.text))) {
+      // The summary's only step of the kind has its job's limit of five minutes.
+      if (step.name !== "Every look's counts") expect(step.text, step.name).toMatch(/\n {8}timeout-minutes: \d+\n/);
+    }
+    // The pictures are a Mac's: left out here, and said so.
+    expect(workflow).toContain("--ignore-snapshots");
+    expect(workflow).toContain("The pictures were not compared");
+  });
+
   it("the fast checks still run on every branch's push", () => {
     for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });
 
-  it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk- one, and by hand, not on a working branch's push", () => {
+  it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk- or ci/e2e- one, and by hand, not on a working branch's push", () => {
     // Both suites on every branch's every push filled the machines: finished branches are tested joined, on one ci/ branch.
     const trigger = on(read("workflows/web.yml"));
-    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*', '!ci\/desk-\*\*'\]\n {4}paths:\n/);
+    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*', '!ci\/desk-\*\*', '!ci\/e2e-\*\*'\]\n {4}paths:\n/);
     expect(trigger).toContain("\n  workflow_dispatch:");
   });
 
