@@ -113,16 +113,53 @@ class AskedPhoneCallTest : AppTest() {
         assertFalse(QUESTION in shown())
     }
 
+    /** The app was started again since the question: a new service, and nobody in it asked. */
+    private fun startedAgain(autoRecord: Boolean) {
+        runBlocking { app.graph.settings.update { it.copy(phoneCalls = PhoneCalls.ASK, autoRecordArmed = autoRecord) } }
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        app.graph.helper.attach(helper, source = "adb")
+        service = buildService(RecordingService::class.java, Intent(app, RecordingService::class.java)).create()
+    }
+
+    private fun aMoment() {
+        val end = System.nanoTime() + 700_000_000
+        pumpUntil("a moment") { System.nanoTime() > end }
+    }
+
     @Test
-    fun `an app that was started again since the question still records the call, and none when it is over`() {
-        armed()
-        // Nobody in this process asked.
-        record()
-        assertFalse("there is no call", RecordingService.isRecording)
+    fun `an app that was started again since the question records the call until its end`() {
+        startedAgain(autoRecord = true)
         app.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_CALL
         record()
         pumpUntil("the recording") { RecordingService.isRecording }
         assertTrue(CallJournal.book(app).calls.isNotEmpty())
+        // Without auto-record nobody would hear this, and the recording would go on after the call.
+        app.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_NORMAL
+        helper.listener!!.onCallEnded()
+        pumpUntil("the end") { !RecordingService.isRecording }
+    }
+
+    @Test
+    fun `an app that was started again records nothing when the call is over`() {
+        startedAgain(autoRecord = true)
+        record()
+        aMoment()
+        assertFalse(RecordingService.isRecording)
+    }
+
+    @Test
+    fun `whoever turns auto-record off is not asked any more, and nothing records`() {
+        armed()
+        asked()
+        service.get().onStartCommand(Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_DISARM), 0, 3)
+        pumpUntil("no question") { QUESTION !in shown() }
+        service.destroy()
+
+        startedAgain(autoRecord = false)
+        app.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_CALL
+        record()
+        aMoment()
+        assertFalse(RecordingService.isRecording)
     }
 
     private companion object {

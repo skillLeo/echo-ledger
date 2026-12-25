@@ -707,6 +707,8 @@ class RecordingService : LifecycleService() {
     }
 
     private fun disarm() {
+        // Its question goes with it: without auto-record nobody would hear the end of the call.
+        Notifications.cancelAskRecordPhoneCall(this)
         armed = false
         isArmed = false
         main.removeCallbacks(watchdog)
@@ -1009,15 +1011,23 @@ class RecordingService : LifecycleService() {
     }
 
     /**
-     * "Record" on the ask notification: the phone call still going on is recorded from now, also when the app was started
-     * again since the question, and a voice note gives way to it ([startCallCapture]). The question never closes without a
-     * word: a recording that can't start says so.
+     * "Record" on the ask notification: the phone call still going on is recorded from now, and a voice note gives way to it
+     * ([startCallCapture]). The question never closes without a word: a recording that can't start says so.
      */
     private fun recordAskedPhoneCall() {
         Notifications.cancelAskRecordPhoneCall(this)
-        val mode = getSystemService(android.media.AudioManager::class.java)?.mode
-        val callRuns = phoneCallAsked || mode == android.media.AudioManager.MODE_IN_CALL
-        if (!callRuns || capture?.fromCall == true) return settle()
+        if (phoneCallAsked) return recordPhoneCallNow()
+        // The app was started again since the question. Auto-record comes back first: it is what hears the call's end.
+        lifecycleScope.launch {
+            settings = graph.settings.current()
+            val inCall = { getSystemService(AudioManager::class.java)?.mode == AudioManager.MODE_IN_CALL }
+            if (settings.autoRecordArmed && !armed && inCall()) arm()
+            if (armed && inCall()) recordPhoneCallNow() else settle()
+        }
+    }
+
+    private fun recordPhoneCallNow() {
+        if (capture?.fromCall == true) return settle()
         phoneCallAsked = false
         CaptureLog.add(this, "phone call", "recording (asked)")
         recordingAskedCall = true
