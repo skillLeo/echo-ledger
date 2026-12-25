@@ -39,7 +39,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $color_token a name from ProjectLooks::COLOR_TOKENS; null = the one picked from the name (2.0.0-cd)
  * @property string|null $description one line of at most 140 characters (2.0.0-cd)
  * @property string|null $kind one of KINDS, shown next to the name; it changes nothing in how the project works (People & projects)
- * @property int|null $facts_saved_ms when something of what it knows was saved or taken away last (App\Services\Madad\ProjectFacts)
+ * @property int|null $facts_saved_ms when something of what it knows was saved or taken away last
  */
 class Client extends Model
 {
