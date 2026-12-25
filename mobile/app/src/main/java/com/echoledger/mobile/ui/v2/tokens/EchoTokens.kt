@@ -107,6 +107,10 @@ object EchoTokens {
         val hudWarning = Color(0xFFFDB022)
         val hudSuccess = Color(0xFF4ADE80)
         val hudDanger = Color(0xFFFF8A80)
+        val callLineWarn = Color(0x66B56508)
+        val callLineDoubt = Color(0x59B42318)
+        val callLineAgreed = Color(0x4D14693A)
+        val callWordChanged = Color(0xFFE9E9E6)
     }
 
     object Dark {
@@ -207,6 +211,10 @@ object EchoTokens {
         val hudWarning = Color(0xFFFDB022)
         val hudSuccess = Color(0xFF4ADE80)
         val hudDanger = Color(0xFFFF8A80)
+        val callLineWarn = Color(0x61FDB022)
+        val callLineDoubt = Color(0x66F97066)
+        val callLineAgreed = Color(0x524ADE80)
+        val callWordChanged = Color(0xFF252528)
     }
 
     object Space {

@@ -78,7 +78,7 @@ pub const GUIDED_CARD: &str = "share-check-card";
 
 /// Every window EchoLedger builds today, with its kind. A window added later registers itself in [`prepare`] (an
 /// unknown label is refused there in debug builds, so it cannot be forgotten).
-pub const KNOWN: [(&str, Kind); 11] = [
+pub const KNOWN: [(&str, Kind); 13] = [
     (crate::lifecycle::MAIN, Kind::Main),
     (crate::overlay::OVERLAY, Kind::Captions),
     (crate::overlay::DICTATION, Kind::Dictation),
@@ -91,6 +91,9 @@ pub const KNOWN: [(&str, Kind); 11] = [
     (GUIDED_CARD, Kind::Test),
     // The "Record?" prompt's own window (CA-A6): hidden from shares, as every floating window.
     (crate::overlay::MIC_PROMPT, Kind::Floating),
+    // The call window and its small bar: the call's words, left out of shares as the captions are.
+    (crate::overlay::call::CALL, Kind::Captions),
+    (crate::overlay::call::BAR, Kind::Captions),
 ];
 
 /// The kind a window is built with: its entry in [`KNOWN`], a recording's own window the main window's, else a floating
@@ -338,6 +341,8 @@ pub fn window_name(label: &str) -> &'static str {
         CHECK_CONTROL => "green square of the check",
         GUIDED_CARD => "test card",
         crate::overlay::MIC_PROMPT => "microphone prompt",
+        crate::overlay::call::CALL => "call window",
+        crate::overlay::call::BAR => "call window's small bar",
         _ if crate::recording_window::is_label(label) => "recording window",
         _ => "floating window",
     }
@@ -1668,13 +1673,12 @@ fn read_flag_here<R: Runtime>(window: &WebviewWindow<R>) -> Option<share::Read> 
     }
 }
 
-/// The badge of the card or the captions now (asynchronous: the system is asked on the main thread).
-pub async fn window_share_now<R: Runtime>(app: &AppHandle<R>, which: share::Pinned) -> WindowShareView {
+/// The state and the line of the window `label`, which follows `which`'s choice: its flag is set and read back.
+async fn read_back<R: Runtime>(app: &AppHandle<R>, which: share::Pinned, label: &'static str) -> (share::WindowShare, share::ShareLine) {
     let choice = choice_now(app);
     let shown = choice.shown(which);
-    let wanted_hidden = wanted_for(app, which.label()).unwrap_or(!shown);
+    let wanted_hidden = wanted_for(app, label).unwrap_or(!shown);
     let flag = SystemFlag { app: app.clone() };
-    let label = which.label();
     let state = tauri::async_runtime::spawn_blocking(move || share::apply(&flag, label, wanted_hidden))
         .await
         .unwrap_or(if wanted_hidden { share::WindowShare::CouldNotHide } else { share::WindowShare::Shown });
@@ -1686,6 +1690,25 @@ pub async fn window_share_now<R: Runtime>(app: &AppHandle<R>, which: share::Pinn
     // The switch and the line from the same value: a window the person shows says Visible, even while screen moments'
     // shield keeps it out of a whole-screen capture for a moment.
     let line = if shown { share::ShareLine::Visible } else { share::share_line(state, reach_now(app), stepped_away) };
+    (state, line)
+}
+
+/// The call window and its small bar in screen shares now: whether the person shows them, and the one line for both,
+/// that of the window of which more must be said.
+pub async fn call_window_share<R: Runtime>(app: &AppHandle<R>) -> (bool, share::ShareLine) {
+    let which = share::Pinned::Captions;
+    let mut line = share::ShareLine::Private;
+    for label in crate::overlay::call::WINDOWS {
+        line = line.max(read_back(app, which, label).await.1);
+    }
+    (choice_now(app).shown(which), line)
+}
+
+/// The badge of the card or the captions now (asynchronous: the system is asked on the main thread).
+pub async fn window_share_now<R: Runtime>(app: &AppHandle<R>, which: share::Pinned) -> WindowShareView {
+    let choice = choice_now(app);
+    let shown = choice.shown(which);
+    let (state, line) = read_back(app, which, which.label()).await;
     let chosen = app.try_state::<Privacy>().is_some_and(|p| p.own_choices()[share::Pinned::ALL.iter().position(|w| *w == which).unwrap_or(0)].is_some());
     let v2 = privacy_v2(app);
     let toggle = toggle_offered(which, v2);
@@ -2550,6 +2573,8 @@ mod tests {
             ("green square of the check", false),
             ("test card", true),
             ("microphone prompt", true),
+            ("call window", true),
+            ("call window's small bar", true),
         ]);
         // During a call, a recording or Live Assist: the main window is hidden too.
         let call = Choice::of(&Settings::default(), false, 0, true, true, [None; 4], true);

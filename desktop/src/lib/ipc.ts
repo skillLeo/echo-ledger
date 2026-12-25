@@ -2572,8 +2572,35 @@ export interface PrivacyStatus {
   displays: number;
 }
 
+/** What the call window's page (`call`) and the small bar's (`call-bar`: ready, open) may ask the core for. */
+export type CallWindowDoes = "ready" | "alive" | "close" | "open" | "enlarge" | "side" | "full" | "on_top" | "not_on_top";
+/** How the call window stands, read back from the system (`call_facts`): never what was last clicked. */
+export interface CallFacts {
+  /** The narrow column beside the meeting. */
+  side: boolean;
+  onTop: boolean;
+  /** The person shows the window and its small bar in screen shares. */
+  shown: boolean;
+  /** The one line for both windows: of the one of which more must be said. */
+  line: ShareLineKind;
+  lineWords: string;
+}
+
+/** The small bar's words: the recording goes on or is paused, and why the window is not there. */
+export interface CallBarNews {
+  paused: boolean;
+  why: "closed" | "failed";
+}
+
 /** Events the core emits to the webviews and the payload each one carries (none = `null`). */
 export interface EventPayloads {
+  /** The call window, the small bar: draw, or draw nothing (the window lets clicks through then). */
+  "call:show": boolean;
+  "call:bar": CallBarNews;
+  /** Asked four times a second while the call window shows; a page that does not answer for a second is loaded again. */
+  "call:ask": null;
+  /** Something in CallFacts may have changed: read them again. */
+  "call:changed": null;
   "app:status": AppStatus;
   /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
   "floating:size": FloatingSizeNews;
@@ -3466,6 +3493,14 @@ export const api = {
   markActivityRead: (ids: string[] | null = null) => invoke<{ unread_count: number }>("activity_read", { ids }),
   clearDictationHistory: () => invoke<void>("dictation_history_clear"),
   windowReady: () => invoke<void>("window_ready"),
+  /**
+   * The call window and its small bar: what their own buttons do. The core decides what shows; the recording goes on.
+   * `zoom` (percent, `zoomNow()`) goes with "side": larger text gets a wider column, up to half of the screen.
+   */
+  callWindow: (does: CallWindowDoes, zoom?: number) => invoke<void>("call_window", { does, zoom }),
+  callFacts: () => invoke<CallFacts>("call_facts"),
+  /** The call window and its small bar in screen shares, or left out; the facts after it. */
+  callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).
