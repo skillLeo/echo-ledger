@@ -162,7 +162,7 @@ fn written(file: &Path, start_ms: u64, count: u64) -> Result<Vec<f32>, String> {
 }
 
 /// Where the samples begin in a WAV as `audio::writer::MonoWav` writes it. Any other is refused: it would be noise.
-fn sound_begins(file: &mut File) -> Result<u64, String> {
+pub(super) fn sound_begins(file: &mut File) -> Result<u64, String> {
     let mut head = [0; 12];
     file.read_exact(&mut head).map_err(|e| e.to_string())?;
     if &head[..4] != b"RIFF" || &head[8..] != b"WAVE" {
