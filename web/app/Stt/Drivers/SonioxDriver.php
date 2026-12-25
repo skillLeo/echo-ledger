@@ -29,6 +29,7 @@ use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\SonioxFallback;
+use App\Stt\SonioxKey;
 use App\Stt\Support\EngineAnswer;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Client\PendingRequest;
@@ -85,7 +86,9 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
 
     /**
      * A fallback live stream per channel (CA-A9): `wss://stt-rt.soniox.com/transcribe-websocket`, opened with the
-     * grant's init message (temporary key, model, audio format, the language's hints and the key terms as context).
+     * grant's init message (model, audio format, the language's hints and the key terms as context). The temporary key
+     * goes in that message for an app before 2.0.0-ck, or since then, for an app that lists `soniox_rt_header`, as the
+     * grant's `api_key`, which the app sends with the connection (MA-01).
      * The key starts a stream only until `redeem_by` (SonioxFallback::KEY_SECONDS); a stream it opened is not cut then.
      */
     public function streamingGrant(StreamingRequest $request): StreamingGrant
@@ -108,8 +111,9 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             if (! is_string($key) || $key === '') {
                 throw new NoTemporaryKey('Soniox returned no temporary key.');
             }
-            $config = [
-                'api_key' => $key,
+            // Since 2.0.0-ck an app that sends the key with the connection gets it beside the first frame, never in it
+            // (MA-01: from 15 January 2027 Soniox refuses a key only in the first message).
+            $config = ($request->keyOnConnect ? [] : ['api_key' => $key]) + [
                 'model' => SonioxFallback::model(),
                 'audio_format' => 'pcm_s16le',
                 'sample_rate' => $request->sampleRate,
@@ -125,14 +129,14 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             $grants[] = [
                 'channel' => $channel,
                 'transport' => 'websocket',
-                'protocol' => SonioxFallback::PROTOCOL,
+                'protocol' => $request->keyOnConnect ? SonioxKey::ON_CONNECT : SonioxFallback::PROTOCOL,
                 'ws_url' => SonioxFallback::WS_URL,
                 'redeem_by' => $expires->toAtomString(),
                 // What the person has left (SttGrants): the app ends the stream there, and since 2.0.0-by Soniox too.
                 'max_session_seconds' => $request->maxSessionSeconds,
                 'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => $request->sampleRate, 'channels' => 1, 'frame_ms' => 50],
                 'init_messages' => [$config],
-            ];
+            ] + ($request->keyOnConnect ? ['api_key' => $key] : []);
         }
 
         return new StreamingGrant(SttProviderKey::Soniox->value, 'cloud', $expires, $keyterms, $grants);

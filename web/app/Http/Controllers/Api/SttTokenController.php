@@ -31,6 +31,7 @@ use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\SonioxFallback;
+use App\Stt\SonioxKey;
 use App\Stt\SttManager;
 use App\Stt\SttRefusals;
 use Illuminate\Http\Client\ConnectionException;
@@ -61,6 +62,10 @@ use Throwable;
  * minute, within Soniox's own starts a minute per device, person, workspace and site (FallbackStarts). Otherwise, and
  * for every older app, the start waits its turn (429 streaming_busy with Retry-After and `retry_after_ms`), never an
  * error the app shows.
+ *
+ * Since 2.0.0-ck (MA-01): an app that sends Soniox's key with the connection lists `soniox_rt_header`; its Soniox grant
+ * says that protocol and carries the key as `api_key`, beside a first message without it. From Soniox's cutoff (15 Jan
+ * 2027, App\Stt\SonioxKey) an app that lists only `soniox_rt` waits its turn as older apps do.
  *
  * Since launch (2.3): a paid engine's grant is kept (App\Services\Usage\SttGrants). Its session lasts at most what the
  * person has left, plus 5 minutes (AssemblyAI ends it there); a person whose apps hold too many grants with no usage
@@ -229,6 +234,11 @@ final class SttTokenController extends Controller
             keyterms: $keyterms,
             assist: $assist !== null,
             maxSessionSeconds: $longest,
+            // Since 2.0.0-ck: a Soniox grant (in AssemblyAI's place, or Soniox set for dictation) sends the key with the
+            // connection to an app that lists it (App\Stt\SonioxKey). Admin offers Soniox only in AssemblyAI's place,
+            // where SonioxFallback::spokenBy checks the cutoff; Soniox as dictation's own engine (a settings import)
+            // has no cutoff check, and an app before 2.0.0-ck gets the key in the first message there.
+            keyOnConnect: SonioxKey::sentWithConnection($data['protocols'] ?? null),
         );
         $asked = ($data['fallback'] ?? null) === SonioxFallback::HINT;
         $admitted = null;
@@ -258,7 +268,7 @@ final class SttTokenController extends Controller
             }
             // Soniox in AssemblyAI's place: the project's and the server's terms only (above).
             $grant = $fallbacks->grant($device, new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
-                $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds), $busyFor, $asked);
+                $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds, $streaming->keyOnConnect), $busyFor, $asked);
             if (is_int($grant)) {
                 throw self::busy($grant);
             }
