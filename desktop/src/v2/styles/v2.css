@@ -1840,6 +1840,8 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-form__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 3), 1fr)); gap: var(--el-space-16); }
 .el-consent { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-4); padding: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); }
 .el-consent > p { margin: 0; }
+/* The recording notice (v2/madad/RecordingNotice.tsx): its language choice and Copy on one row, wrapping when narrow. */
+.el-notice__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-prep__actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--el-space-8); }
 .el-prep__when { inline-size: calc(var(--el-space-64) * 3.5); }
 
