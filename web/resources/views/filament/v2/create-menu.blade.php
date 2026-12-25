@@ -1,8 +1,10 @@
 {{--
     "+" in the new top bar (classic's Create menu): Upload recording, New project and Request link, from any page, in the
-    console's language. On the Library the file picker opens right there.
+    console's language. On the Library the file picker opens right there. With projects_v2 New project opens its dialog
+    where you are (the Projects panel's + listens for el-new-project).
 --}}
 @php
+    $projectDialog = \App\Filament\Support\ConsoleV2::projectsV2();
     $items = array_values(array_filter([
         \App\Filament\Pages\Upload::canAccess() ? [__('Upload recording'), request()->routeIs('filament.app.resources.sessions.index') ? null : \App\Filament\Pages\Upload::getUrl(), 'upload', 'upload'] : null,
         \App\Filament\Resources\Clients\ClientResource::canAccess() && \App\Filament\Resources\Clients\ClientResource::canCreate() ? [__('New project'), \App\Filament\Resources\Clients\ClientResource::getUrl('create'), 'folder', 'project'] : null,
@@ -20,6 +22,10 @@
             @foreach ($items as [$label, $url, $icon, $id])
                 @if ($url === null)
                     <x-filament::dropdown.list.item tag="button" x-on:click="close(); $dispatch('el-upload-pick')" data-create="{{ $id }}">
+                        <span class="v2-menu-item"><x-el.v2.icon :name="$icon" />{{ $label }}</span>
+                    </x-filament::dropdown.list.item>
+                @elseif ($id === 'project' && $projectDialog)
+                    <x-filament::dropdown.list.item tag="button" x-on:click="close(); $dispatch('el-new-project')" data-create="{{ $id }}">
                         <span class="v2-menu-item"><x-el.v2.icon :name="$icon" />{{ $label }}</span>
                     </x-filament::dropdown.list.item>
                 @else

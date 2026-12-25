@@ -123,9 +123,10 @@ class ApiSamplesTest {
     /**
      * Answers the phone does not ask for yet (contract 2.0.0-r, known not to be read yet): the one Activity number
      * (`badge`), Activity's groups (`activity_groups`) and Retry all (`activity_retry_all`). The phone takes them in
-     * UX-08 and Wave 3; each moves to [readBy] with its model then.
+     * UX-08 and Wave 3; each moves to [readBy] with its model then. A project's Overview (`client_overview`, 2.0.0-cd)
+     * comes with the redesigned Projects.
      */
-    private val notUsedYet = setOf("activity_groups", "activity_retry_all", "badge")
+    private val notUsedYet = setOf("activity_groups", "activity_retry_all", "badge", "client_overview")
 
     private val everyField = Json {
         encodeDefaults = true

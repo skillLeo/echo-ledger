@@ -24,14 +24,16 @@ const set = (next: Partial<Clock>) => {
 /**
  * Syncs the Library with the server (the core's library_refresh): one at a time; a second call shares the first.
  * `asked`: the person asked for it (Sync now), so its end is said; asked while one runs, that one becomes asked.
+ * `quiet`: an open page's check (every 10 s while the window is in front, and when it comes back): the window hears
+ * library:updated only when something changed, so the pages that read the server again then don't each time.
  */
-export function syncLibrary({ asked = false }: { asked?: boolean } = {}): Promise<LibraryItem[]> {
+export function syncLibrary({ asked = false, quiet = false }: { asked?: boolean; quiet?: boolean } = {}): Promise<LibraryItem[]> {
   if (asked && !clock.asked) set({ asked: true });
   if (running) return running;
   set({ syncing: true });
   const ended = () => (clock.asked ? { asked: false, answered: clock.answered + 1 } : {});
   // Over before anyone hears it is: a sync started by a listener (the Library's own) is a new one, not this one.
-  running = api.refreshLibrary().then((items) => {
+  running = api.refreshLibrary(quiet && !asked).then((items) => {
     running = null;
     set({ at: Date.now(), syncing: false, error: null, ...ended() });
     return items;

@@ -71,7 +71,7 @@ class Login extends BaseLogin
      * A step's first field takes the keyboard focus when it appears: the button or field that had it is gone or read-only,
      * and Filament's autofocus only works for a field that is there when the page loads (Alpine runs this when Livewire adds it).
      */
-    private const FOCUS_WHEN_SHOWN = ['x-init' => '$nextTick(() => $el.focus())'];
+    public const FOCUS_WHEN_SHOWN = ['x-init' => '$nextTick(() => $el.focus())'];
 
     /** The tries of everyone on one network together, at one sign-in step, in a minute, on both pages (rateLimit). */
     public const PER_NETWORK_PER_MINUTE = 30;

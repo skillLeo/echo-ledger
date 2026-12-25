@@ -101,6 +101,17 @@ pub struct ServerConfig {
     /// `crate::app_feedback::contact`; none from an older server, and a malformed one never breaks the config.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub support: Option<crate::app_feedback::SupportConfig>,
+    /// The person's sidebar (contract 2.0.0-cg), only while their `sidebar_custom` flag is on; none otherwise (and from
+    /// an older server). Its `version` says when `GET /api/settings/sidebar` is to be read again (`crate::sidebar`).
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<SidebarConfig>,
+}
+
+/// `sidebar` in `GET /api/config` (contract 2.0.0-cg): `{"version": 4}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarConfig {
+    #[serde(default, deserialize_with = "lenient")]
+    pub version: Option<u64>,
 }
 
 /// `call_rules` in `GET /api/config` (contract 2.0.0-w; `preferences` since 2.0.0-x), each field read on its own.
@@ -936,6 +947,9 @@ pub struct ListDto {
     pub position: u32,
     /// The person's recordings in it, not in Trash.
     pub count: u64,
+    /// Its icon (contract 2.0.0-ce): a name from the shared icon list, or none for its dot (and from an older server).
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// `GET /api/lists`, `PUT /api/lists/order`.
@@ -1452,9 +1466,13 @@ pub struct PaymentState {
     pub accepts: Vec<String>,
 }
 
-/// One bank account the money goes to.
+/// One account the money goes to: the bank account, or since 2.0.0-bw a JazzCash mobile account (`method`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentAccount {
+    /// `bank` or `jazzcash` (its `title` is the account's name, `account_number` 03 and 9 digits, no branch or IBAN).
+    /// An older server sends none: the page reads that as a bank.
+    #[serde(default, deserialize_with = "lenient")]
+    pub method: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     pub bank: Option<String>,
     #[serde(default, deserialize_with = "lenient")]

@@ -138,6 +138,8 @@ describe('what is noted', function () {
             ->and($answers->outcome($request, $refusal(403, 'limit_reached')))->toBe(LiveTokenAnswers::MONTHLY)
             ->and($answers->outcome($request, $refusal(402, 'budget_exhausted')))->toBe(LiveTokenAnswers::MONTHLY)
             ->and($answers->outcome($request, $refusal(429, 'streaming_busy')))->toBe(LiveTokenAnswers::BUSY)
+            // Free asking for live captions or dictation (2.0.0-ch).
+            ->and($answers->outcome($request, $refusal(403, 'feature_not_in_plan')))->toBe(LiveTokenAnswers::PLAN)
             // A permission the person lacks answers not_allowed too: only the reports check names reports_all.
             ->and($answers->outcome($request, $refusal(403, 'not_allowed')))->toBe(LiveTokenAnswers::OTHER)
             ->and($answers->outcome($request, $refusal(422, 'validation_failed')))->toBe(LiveTokenAnswers::OTHER)
@@ -237,6 +239,18 @@ describe('Admin › Settings › Monthly limit', function () {
         }
         Livewire::test(Settings::class)->set('activeTab', 'storage')->assertSeeHtml('data-live-token-alert')
             ->assertSee('7 paying accounts were asked to update in the last 30 minutes (more than 5).');
+    });
+
+    it('counts refusals for the plan in their own row, in English and Urdu, never as Other', function () {
+        ltaRow(LiveTokenAnswers::PLAN, 5, 'free-1');
+        ltaRow(LiveTokenAnswers::PLAN, 6, 'free-2');
+
+        Livewire::test(Settings::class)->set('activeTab', 'storage')->assertSee('Not in the plan')
+            ->assertSeeHtml('data-count="hour-plan">2<')->assertSeeHtml('data-count="day-refused">2<')
+            ->assertSeeHtml('data-count="hour-other">0<')->assertSeeHtml('data-count="plan">2<');
+
+        app()->setLocale('ur');
+        Livewire::test(Settings::class)->set('activeTab', 'storage')->assertSee('پلان میں شامل نہیں');
     });
 
     it('says so when no app asked in the last 24 hours, and reads in Urdu', function () {

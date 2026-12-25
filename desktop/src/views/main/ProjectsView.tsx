@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PageHeader } from "../../components/Page";
 import { api, errorMessage, listenTo, type ClientFolder, type LibraryItem } from "../../lib/ipc";
 import { canAddSubfolder, hasSubfolders, nestedCount, projectLabel } from "../../lib/projects";
-import { FolderIcon, LinkIcon, PlusIcon, RequestFilesIcon } from "../../components/Icons";
+import { FolderIcon, LinkIcon, LucideCheckIcon, PlusIcon, RequestFilesIcon } from "../../components/Icons";
 import { ClientWorkspace } from "./ClientWorkspace";
 import { ProjectTree } from "./ProjectTree";
 import { DeleteProjectDialog, MoveProjectDialog, moveRecordings, movedText, NameDialog } from "./ProjectDialogs";
@@ -78,10 +78,19 @@ export type ProjectsListContext = {
   onRequest: (() => void) | null;
 };
 
-export function ProjectsView({ notify, projects, error = null, onReload, onChanged, projectId, onOpenProject, onOpenRecording, expanded, onToggle, requestFocus = null, onRequestFocusHandled, aiNotesInPlan = true, request = null, aside = null, renderPage = null, onRequestLink, renderList = null, renderNameDialog = null }: {
+/** What a project is, in three short lines, on the page with no project yet (the new design says the same, in Urdu too). */
+export const FIRST_PROJECT_POINTS = [
+  "Keep a client's calls, voice notes and files in one place.",
+  "Calls can go in by themselves, with a filing rule.",
+  "Ask questions about everything in it.",
+] as const;
+
+export function ProjectsView({ notify, projects, error = null, onReload, onChanged, projectId, onOpenProject, onOpenRecording, expanded, onToggle, requestFocus = null, onRequestFocusHandled, aiNotesInPlan = true, request = null, onRequestHandled, aside = null, renderPage = null, onRequestLink, requestMessages = false, renderList = null, renderNameDialog = null }: {
   notify: Notify;
   /** The new design's Request files sheet (into a project, or the Inbox); without it this page's own sheet opens. */
   onRequestLink?: (projectId: string | null) => void;
+  /** request_messages (2.0.0-cc): classic's Request files sheet sets the link's message page too. */
+  requestMessages?: boolean;
   /** Every project; null while they load. */
   projects: ClientFolder[] | null;
   /** Why they could not be loaded. */
@@ -104,6 +113,8 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
   aiNotesInPlan?: boolean;
   /** "+ New project" from the top bar or the column (v1.6): the dialog opens once per `seq`. */
   request?: { kind: "new"; seq: number } | null;
+  /** The dialog is open: the app forgets the request, so Projects opened again later shows All projects, no dialog. */
+  onRequestHandled?: () => void;
   /** The nested column (v1.6, P4.2): every project and "+ New project". */
   aside?: ReactNode;
   /** A project's page in the new look (ui_v2.ask) in place of today's; the dialogs stay this page's. */
@@ -127,7 +138,8 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
     if (!request || handledRequest.current === request.seq) return;
     handledRequest.current = request.seq;
     setDialog({ kind: "new", parentId: null });
-  }, [request]);
+    onRequestHandled?.();
+  }, [request]); // eslint-disable-line react-hooks/exhaustive-deps
   // Request links exist on this server (since v1.5): asked once; Request files is hidden until it says so.
   const [requests, setRequests] = useState(false);
   useEffect(() => {
@@ -242,7 +254,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
           onDelete={() => remove(dialog.project)} onClose={close} lang={dialogLang} />
       )}
       {dialog.kind === "share" && <ShareDialog target={{ kind: "project", id: dialog.project.id, name: dialog.project.name }} start={dialog.start} notify={notify} onClose={close} />}
-      {dialog.kind === "requests" && <RequestLinksSheet projects={list} projectId={dialog.projectId} focusId={dialog.focusId} notify={notify} onClose={close} />}
+      {dialog.kind === "requests" && <RequestLinksSheet projects={list} projectId={dialog.projectId} messages={requestMessages} focusId={dialog.focusId} notify={notify} onClose={close} />}
     </>
   );
 
@@ -344,11 +356,14 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
         </div>
       )}
       {projects && projects.length === 0 && (
-        <div className="empty-state">
+        // What a project is, and one way to start (owner, 24 Dec): the dialog opens only from this button or +.
+        <div className="empty-state" role="region" aria-label="No projects yet">
           <span className="empty-icon"><FolderIcon size={26} /></span>
           <span className="empty-title">No projects yet</span>
-          <p>A project keeps its calls, files, a brief and notes together, and Ask answers from all of them.</p>
-          <button type="button" className="btn primary" onClick={() => setDialog({ kind: "new", parentId: null })}><PlusIcon size={16} />New project</button>
+          <ul className="empty-points">
+            {FIRST_PROJECT_POINTS.map((point) => <li key={point}><LucideCheckIcon size={16} />{point}</li>)}
+          </ul>
+          <button type="button" className="btn primary" onClick={() => setDialog({ kind: "new", parentId: null })}><PlusIcon size={16} />Create your first project</button>
         </div>
       )}
       {projects && projects.length > 0 && (
