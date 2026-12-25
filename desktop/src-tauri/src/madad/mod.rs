@@ -87,10 +87,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     // tauri::async_runtime::spawn(pass_on(crate::stt::heard::ears().listen(), door.clone()));
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
-        if let Some(recorded) = recorded_now(&tells) {
-            hear::recorded(recorded.as_ref().map(|call| &*call.recording));
-            to.put(Order::Recorded(recorded, time()));
-        }
+        tell(&tells, &to);
     });
     *runs = Some(Runs { door, listens });
 }
@@ -171,7 +168,14 @@ pub fn look_again(app: &AppHandle) {
     let Some(door) = runs().as_ref().map(|runs| runs.door.clone()) else {
         return;
     };
+    tell(app, &door);
+}
+
+/// A call that is read only is the last call for "Hear it" too: it has no files, so nothing of it is heard, and never the
+/// sound of the call before it.
+fn tell(app: &AppHandle, door: &Door) {
     if let Some(recorded) = recorded_now(app) {
+        hear::recorded(recorded.as_ref().map(|call| &*call.recording));
         door.put(Order::Recorded(recorded, time()));
     }
 }
