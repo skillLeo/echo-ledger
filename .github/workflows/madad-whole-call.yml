@@ -70,6 +70,9 @@ jobs:
           mkdir -p desktop/dist && echo '<!doctype html>' > desktop/dist/index.html
           node tools/madad-whole-call/cli.mjs build
 
+      - name: The checks find what they must find
+        run: node --test tools/madad-whole-call/agreed.test.mjs
+
       # `shell: bash` is what makes GitHub stop at a fault before the pipe (pipefail); left out, only `tee` would count.
       - name: Play the call
         shell: bash
