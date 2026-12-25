@@ -54,6 +54,18 @@ it('shows what came through a project\'s request links on its Submissions tab', 
         ->toContain('Screenshot')->toContain('2.4 MB')->toContain('Being filed');
 });
 
+it('shows the Submissions tab on the new project page too, before Members and Settings', function () {
+    consoleSubmission($this, $this->project);
+    foreach ([...InterfaceFlags::UI_V2, InterfaceFlags::PROJECTS_V2] as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+
+    $html = $this->panelComponent(ViewClient::class, ['record' => $this->project->id])->set('tab', 'submissions')->html();
+    preg_match_all('/wire:key="client-tab-([a-z]+)"/', $html, $tabs);
+    expect(array_slice($tabs[1], -3))->toBe(['submissions', 'members', 'settings'])
+        ->and($html)->toContain('aria-labelledby="tab-submissions"');
+});
+
 it('shows a message only as the allow-list keeps it, even if what was stored had more', function () {
     consoleSubmission($this, $this->project, '<p>Hi <span data-color="red">there</span></p><img src="x" onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)">go</a>');
 
