@@ -11,6 +11,9 @@ use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Client;
 use App\Models\ClientMemoryItem;
+use App\Models\Scopes\WorkspaceScope;
+use App\Services\Assist\Http\Pricing;
+use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Views\SaidNumbers;
@@ -60,7 +63,7 @@ final class AssistReport
         $qa = $this->pairs($session, $turns, $suggestions);
         $coaching = self::coaching($turns);
 
-        [$ai, $words] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $turns, $qa, $previous);
+        [$ai, $words, $isNew] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $turns, $qa, $previous);
         foreach ($qa as $i => $item) {
             $verdict = $words['qa'][$item['index']] ?? null;
             // An unanswered question is missed whatever the model says.
@@ -69,9 +72,10 @@ final class AssistReport
                 ? (($verdict['better_answer'] ?? '') !== '' ? $verdict['better_answer'] : null) : null;
         }
         $coaching['grammar'] = $words['grammar'];
-        $memory = $ai['status'] === 'ready' ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
+        // Only a new answer writes the project's lines: with the words of the report before, the person may have changed or deleted them since.
+        $memory = $isNew ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
         $ownPrep = $prep instanceof AssistPrep && ! $prep->trashed() ? $prep : null;
-        $sign = self::signer($turns);
+        $sign = NumberChecks::on() ? self::signer($turns) : static fn (string $text): string => $text;
 
         return [
             'version' => self::VERSION,
@@ -104,7 +108,7 @@ final class AssistReport
                 ? PrepCoverage::of(array_values((array) ($ownPrep->prep_result['questions'] ?? [])), array_map(fn (array $row): string => (string) $row['question'], $qa),
                     $suggestions->where('kind', 'prepared')->pluck('text')->filter()->map(fn ($t): string => (string) $t)->values()->all())
                 : null,
-            'facts' => array_map(fn (mixed $fact): string => $sign((string) $fact), $session->facts ?? []),
+            'facts' => array_map(fn (mixed $fact): mixed => is_string($fact) ? $sign($fact) : $fact, $session->facts ?? []),
             'running_summary' => $session->summary === null ? null : $sign($session->summary),
             // Since L1: every suggestion shown and what was done with it.
             'suggestions' => $suggestions->filter(fn (AssistSuggestion $s): bool => $s->text !== null)
@@ -247,31 +251,29 @@ final class AssistReport
     }
 
     /**
-     * The model's part: asked, taken from the report before (after max_runs), or left out with the reason.
+     * The model's part: asked, taken from the report before, or left out with the reason. A report is made again when the
+     * relay posts something late: what the model wrote before stays when it cannot be asked then, or has no answer.
      *
      * @param  Collection<int, AssistTurn>  $turns
      * @param  list<array<string, mixed>>  $qa
      * @param  array<string, mixed>|null  $previous
-     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: bool} the last one: the model wrote it now
      */
     private function words(AssistSession $session, ?AssistPrep $prep, Collection $turns, array $qa, ?array $previous): array
     {
         // Every run reserved, settled or left behind by a job that died: counted from the usage rows, never the report.
         $runs = self::runs($session);
-        $ai = fn (string $status, ?string $reason, ?string $model = null) => ['status' => $status, 'reason' => $reason, 'model' => $model, 'runs' => $runs];
         if (! $turns->contains('channel', 'me')) {
-            return [$ai('skipped', 'nothing_said'), self::empty()];
+            return self::without('skipped', 'nothing_said', $runs, null);
         }
         // Every billed attempt counts, a failed one too; after max_runs the last answer stays (or none).
         if ($runs >= (int) config('assist.report.max_runs', 3)) {
-            return ($previous['ai']['status'] ?? null) === 'ready'
-                ? [$ai('ready', null, $previous['ai']['model'] ?? null), self::fromReport($previous)]
-                : [$ai('failed', 'unavailable'), self::empty()];
+            return self::without('failed', 'unavailable', $runs, $previous);
         }
         // Since launch (2.3): no new report while the month's AI spend is at its stop (AiPause), as when the budget is
         // spent.
         if (AiPause::on()) {
-            return [$ai('skipped', 'budget'), self::empty()];
+            return self::without('skipped', 'budget', $runs, $previous);
         }
         $input = $this->input($session, $prep, $turns, $qa);
         // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
@@ -283,12 +285,10 @@ final class AssistReport
             $reservation = $this->budget->reserve($session, 'report', $model, self::worstCaseCents($prompt), 'report-'.$session->id.'-'.($runs + 1));
         } catch (UniqueConstraintViolationException) {
             // This run is being made already (the same job twice): keep what there is.
-            return ($previous['ai']['status'] ?? null) === 'ready'
-                ? [$ai('ready', null, $previous['ai']['model'] ?? null), self::fromReport($previous)]
-                : [$ai('failed', 'unavailable'), self::empty()];
+            return self::without('failed', 'unavailable', $runs, $previous);
         }
         if ($reservation === null) {
-            return [$ai('skipped', 'budget'), self::empty()];
+            return self::without('skipped', 'budget', $runs, $previous);
         }
         try {
             $answer = $this->ai->write($input);
@@ -304,7 +304,7 @@ final class AssistReport
                 $this->budget->release($reservation);
             }
 
-            return [['status' => 'failed', 'reason' => $e->getMessage() === ClaudeAssistReportAi::NOT_SET_UP ? 'not_set_up' : 'unavailable', 'model' => null, 'runs' => $runs], self::empty()];
+            return self::without('failed', $e->getMessage() === ClaudeAssistReportAi::NOT_SET_UP ? 'not_set_up' : 'unavailable', $runs, $previous);
         } catch (\Throwable $e) {
             // Anything else: whether it was sent is unknown, so it stays at its worst case.
             $this->budget->settle($reservation, $model, $model, $worst, lost: true);
@@ -314,7 +314,9 @@ final class AssistReport
         $runs++;
         $this->budget->settle($reservation, $model, $answer['model'], $answer['tokens']);
 
-        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::withDoubts(self::clean($answer['data'], $qa, $prep, $session->practice, $input), $turns, $input)];
+        $words = self::clean($answer['data'], $qa, $prep, $session->practice, $input);
+
+        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], NumberChecks::on() ? self::withDoubts($words, $turns, $input) : $words, true];
     }
 
     /**
@@ -399,6 +401,21 @@ final class AssistReport
         return count($all) === 1 ? $all[0] : null;
     }
 
+    /**
+     * No new answer of the model: what it wrote for the report before, or nothing and [$reason].
+     *
+     * @param  array<string, mixed>|null  $previous
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: bool} the last one: the model wrote it now
+     */
+    private static function without(string $status, string $reason, int $runs, ?array $previous): array
+    {
+        if ($previous !== null && ($previous['ai']['status'] ?? null) === 'ready') {
+            return [['status' => 'ready', 'reason' => null, 'model' => $previous['ai']['model'] ?? null, 'runs' => $runs], self::fromReport($previous), false];
+        }
+
+        return [['status' => $status, 'reason' => $reason, 'model' => null, 'runs' => $runs], self::empty(), false];
+    }
+
     /** The report runs of [$session] so far: its report-<id>-N usage rows (pending, settled or lost). */
     public static function runs(AssistSession $session): int
     {
@@ -427,13 +444,15 @@ final class AssistReport
         return self::worstCaseCentsOf((string) config('assist.report.model', 'claude-sonnet-5-5'), (int) config('assist.report.max_output_tokens', 6000), $prompt);
     }
 
-    /** The most one call of [$model] with [$prompt] and at most [$maxOutput] tokens out can cost, in US cents. */
+    /**
+     * The most one call of [$model] with [$prompt] and at most [$maxOutput] tokens out can cost, in US cents. For a model
+     * the list doesn't know that is more than any budget holds (Pricing::bound), so it isn't asked.
+     */
     public static function worstCaseCentsOf(string $model, int $maxOutput, string $prompt): int
     {
-        $price = (array) config("assist.models.{$model}.price", []);
-        $input = self::worstCaseTokens($prompt) * max((float) ($price['input'] ?? 0), (float) ($price['cache_write'] ?? 0));
+        $tokens = self::worstCaseTokens($prompt);
 
-        return (int) ceil(($input + $maxOutput * (float) ($price['output'] ?? 0)) / 1_000_000 * 100);
+        return (int) ceil(Pricing::bound($model, $tokens, $tokens, $maxOutput) / 10_000);
     }
 
     /**
@@ -443,10 +462,13 @@ final class AssistReport
      */
     public static function costUsd(string $model, array $tokens): float
     {
-        $price = (array) config("assist.models.{$model}.price", []);
+        if (AssistModels::spec($model) === null) {
+            return Pricing::dearest($tokens) / 1_000_000;
+        }
+        $price = Pricing::price($model, $tokens['input'] + $tokens['cached'] + $tokens['written']);
 
-        return ($tokens['input'] * (float) ($price['input'] ?? 0) + $tokens['cached'] * (float) ($price['cache_read'] ?? 0)
-            + $tokens['written'] * (float) ($price['cache_write'] ?? 0) + $tokens['output'] * (float) ($price['output'] ?? 0)) / 1_000_000;
+        return ($tokens['input'] * $price['input'] + $tokens['cached'] * $price['cache_read']
+            + $tokens['written'] * $price['cache_write'] + $tokens['output'] * $price['output']) / 1_000_000;
     }
 
     /**
@@ -629,6 +651,11 @@ final class AssistReport
         $day = $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->toDateString();
 
         return DB::transaction(function () use ($session, $project, $items, $day): int {
+            // Deleted while the model wrote (minutes): nothing of the call is kept. A delete waits for this lock, and then
+            // takes these lines with it (AssistRecords::eraseSession).
+            if (AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($session->id)->lockForUpdate()->value('id') === null) {
+                return 0;
+            }
             ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->where('pinned', false)->delete();
             foreach ($items as $item) {
                 ClientMemoryItem::query()->withoutGlobalScopes()->create([

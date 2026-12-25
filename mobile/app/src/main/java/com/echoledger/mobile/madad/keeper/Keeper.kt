@@ -114,9 +114,14 @@ internal class Keeper(
     }
 
     companion object {
+        /** How the library comes in. Only tests on a computer say otherwise: theirs lies in a folder of its own. */
+        @androidx.annotation.VisibleForTesting
+        @Volatile
+        internal var library: () -> Unit = { System.loadLibrary("madad_phone") }
+
         /** Loads the library. False when this app has none for this processor: a missing library is an Error, not an Exception. */
-        fun load(load: () -> Unit = { System.loadLibrary("madad_phone") }): Boolean = try {
-            load()
+        fun load(): Boolean = try {
+            library()
             true
         } catch (missing: LinkageError) {
             false

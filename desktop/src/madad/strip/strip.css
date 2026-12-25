@@ -37,12 +37,16 @@
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile { padding-block: var(--el-space-4); }
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile-value { white-space: nowrap; }
 .mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
+/* A number is whole or not there at all: the name in front of it ends in "…". */
+.mds-tile-state > .mds-asks { display: flex; gap: var(--el-space-4); }
+.mds-asks > span:first-child { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.mds-asks > span:last-child { flex: none; }
 .mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
 .mds-tile[data-tone="care"] > .mds-tile-state { color: var(--el-role-warning-default); }
 
 .mds-ask-row { display: flex; gap: var(--el-space-8); margin-block-start: auto; }
-.mds-ask-row > input { appearance: none; flex: 1; min-inline-size: 0; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
+.mds-ask-row > input { appearance: none; text-overflow: ellipsis; flex: 1; min-inline-size: 0; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
 .mds-ask-row > input::placeholder { color: var(--el-role-text-secondary); opacity: 1; }
 .mds-ask-row > input:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
 .mds-ask-row .mdp-act { white-space: nowrap; }
@@ -85,6 +89,8 @@
    line and the newest source. All of it stands in the whole window. */
 .mdf[data-strip="stack"] .mds-in, .mds-over .mds-in { container: mdc-place / inline-size; }
 .mdf[data-strip="stack"] .mds-place { flex: none; }
+/* Words in the place of a card go on in a second line there, and never past the window. */
+.mdf[data-side] .mds-place > .mdf-hold { flex: 1; }
 .mdf[data-strip="stack"] .mds-in .mdc { --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
 .mdf[data-strip="stack"] .mds-in .mdc-body { gap: var(--el-space-4); }
 .mdf[data-strip="stack"] .mds-in .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.4; }
@@ -102,7 +108,9 @@
 .mdf[data-strip="stack"] .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
 .mdf[data-strip="stack"] .mds-good .mds-tile { display: contents; }
 .mdf[data-strip="stack"] .mds-good .mds-tile > * { align-self: center; }
-.mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet { display: none; }
+/* A value such as "50%" has its own direction; its place in the row is the window's. */
+.mdf[data-strip="stack"] .mds-good .mds-tile-value { justify-self: start; }
+.mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet:not(.mds-used) { display: none; }
 /* The heading of the green card says it for every tile that agrees. */
 .mdf[data-strip="stack"] .mds-in .mdc[data-tone="green"] .mds-tile[data-tone="good"] > .mds-tile-state { display: none; }
 .mdf[data-stacked] .mds-over .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -134,12 +142,12 @@
 .mds-row .mdc-title { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
 .mds-line { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; white-space: nowrap; }
 .mds-line > span { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
-/* Narrow as well: what the check is called and what to say, and no word beside a picture that says the same. A screen reader hears them all. */
-.mdf[data-strip="row"][data-stacked] .mds-row :is(.mdc--say .mdc-title, .mdc:not(.mdc--say) .mdc-line),
-.mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):has(~ .mds-row[data-full]) .mds-line > span,
-.mdf[data-strip="row"][data-stacked]:has(.mds-row[data-full]) .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
-/* The smallest window at 200% text: the assistant's sign alone says who it is, so the names of both places stand there whole. */
-.mdf[data-tight] .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+/* Narrow as well: what the check is called and what to say, and no word beside a picture that says the same. What was missed is
+   its title alone. A screen reader hears them all. */
+.mdf[data-strip="row"][data-stacked] .mds-row :is(.mdc--say:not([data-missed]) .mdc-title, .mdc:not(.mdc--say) .mdc-line),
+.mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):has(~ .mds-row[data-full]) .mds-line > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+/* In a low window the assistant's sign alone says who it is, so the switches and the names of both places stand there whole. */
+.mdf:is([data-strip="row"], [data-tight]) .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 .mds-over { display: flex; inset-inline: var(--el-space-16); inset-block-end: calc(var(--el-call-window-bottom-bar) + var(--el-call-window-strip-head)); max-block-size: 60%; padding: var(--el-space-12); overflow: hidden auto; }
 
 /* Heard, not seen. */

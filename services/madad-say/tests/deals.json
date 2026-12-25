@@ -1,0 +1,52 @@
+{
+  "about": "Made-up deals for the read back. Every firm, name and amount is invented.",
+  "today": "2026-12-25",
+  "deals": {
+    "story": [
+      {"item_id": "ag-1", "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}}, "value": {"kind": "amount", "value": 5000, "unit": "SAR"}},
+      {"item_id": "ag-2", "topic": {"id": "t-mobile-app", "names": {"en": "Mobile app", "ar": "التطبيق", "ur": "موبائل ایپ"}}, "value": {"kind": "text", "names": {"en": "Separate price", "ar": "سعر منفصل", "ur": "الگ قیمت"}}},
+      {"item_id": "ag-3", "topic": {"id": "t-first-payment", "names": {"en": "First payment", "ar": "الدفعة الأولى", "ur": "پہلی ادائیگی"}}, "value": {"kind": "percent", "value": 50}},
+      {"item_id": "ag-4", "topic": {"id": "t-go-live", "names": {"en": "Go live", "ar": "الإطلاق", "ur": "لائیو ہونا"}}, "value": {"kind": "date", "value": {"day": 14, "month": 1, "year": 2027}}}
+    ],
+    "month by month": [
+      {"item_id": "ag-1", "topic": {"id": "t-hosting", "names": {"en": "Hosting", "ar": "الاستضافة", "ur": "ہوسٹنگ"}}, "value": {"kind": "amount", "value": 500, "unit": "SAR", "per": "month"}},
+      {"item_id": "ag-2", "topic": {"id": "t-support", "names": {"en": "Support", "ar": "الدعم", "ur": "سپورٹ"}}, "value": {"kind": "duration", "value": 3, "unit": "month"}},
+      {"item_id": "ag-3", "topic": {"id": "t-meeting", "names": {"en": "Meeting", "ar": "الاجتماع", "ur": "میٹنگ"}}, "value": {"kind": "time", "value": {"min": 180, "half": "pm"}}},
+      {"item_id": "ag-4", "topic": {"id": "t-logo", "names": {"en": "Logo", "ar": "الشعار", "ur": "لوگو"}}, "value": {"kind": "text", "names": {"en": "Included", "ar": "مشمول", "ur": "شامل"}}},
+      {"item_id": "ag-5", "topic": {"id": "t-photos", "names": {"en": "Photos", "ar": "الصور", "ur": "تصاویر"}}, "value": {"kind": "text", "names": {"en": "Not included", "ar": "غير مشمول", "ur": "شامل نہیں"}}},
+      {"item_id": "ag-6", "topic": {"id": "t-colour", "names": {"en": "Colour", "ar": "اللون", "ur": "رنگ"}}, "value": {"kind": "text", "names": {"en": "Dark blue", "ar": "أزرق غامق", "ur": "گہرا نیلا"}}}
+    ],
+    "other kinds": [
+      {"item_id": "ag-1", "topic": {"id": "t-pages", "names": {"en": "Pages", "ar": "الصفحات", "ur": "صفحات"}}, "value": {"kind": "number", "value": 12}},
+      {"item_id": "ag-2", "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}}, "value": {"kind": "duration", "value": 3, "unit": "installment"}},
+      {"item_id": "ag-3", "topic": {"id": "t-delivery-date", "names": {"en": "Delivery date", "ar": "موعد التسليم", "ur": "ڈیلیوری کی تاریخ"}}, "value": {"kind": "date", "value": {"day": 1, "month": 2, "year": 2027}}},
+      {"item_id": "ag-4", "topic": {"id": "t-training", "names": {"en": "Training", "ar": "التدريب", "ur": "ٹریننگ"}}, "value": {"kind": "weekday", "value": "sunday"}},
+      {"item_id": "ag-5", "topic": {"id": "t-launch", "names": {"en": "Launch", "ar": "الإطلاق", "ur": "لانچ"}}, "value": {"kind": "month", "value": 3}},
+      {"item_id": "ag-6", "topic": {"id": "t-support-period", "names": {"en": "Support period", "ar": "فترة الدعم", "ur": "سپورٹ کی مدت"}}, "value": {"kind": "duration", "value": 1, "unit": "year"}}
+    ],
+    "small and large": [
+      {"item_id": "ag-1", "topic": {"id": "t-first-phase", "names": {"en": "First phase", "ar": "المرحلة الأولى", "ur": "پہلا مرحلہ"}}, "value": {"kind": "amount", "value": 1250000, "unit": "SAR"}},
+      {"item_id": "ag-2", "topic": {"id": "t-second-payment", "names": {"en": "Second payment", "ar": "الدفعة الثانية", "ur": "دوسری قسط"}}, "value": {"kind": "amount", "value": 2, "unit": "SAR"}},
+      {"item_id": "ag-3", "topic": {"id": "t-photos", "names": {"en": "Photos", "ar": "الصور", "ur": "تصاویر"}}, "value": {"kind": "amount", "value": 300, "unit": "SAR", "per": "piece"}},
+      {"item_id": "ag-4", "topic": {"id": "t-discount", "names": {"en": "Discount", "ar": "الخصم", "ur": "رعایت"}}, "value": {"kind": "percent", "value": 10}},
+      {"item_id": "ag-5", "topic": {"id": "t-everything", "names": {"en": "Everything", "ar": "المجموع", "ur": "سب کچھ"}}, "value": {"kind": "amount", "value": 9000, "unit": "SAR"}},
+      {"item_id": "ag-6", "topic": {"id": "t-hosting", "names": {"en": "Hosting", "ar": "الاستضافة", "ur": "ہوسٹنگ"}}, "value": {"kind": "text", "names": {"en": "Included", "ar": "مشمول", "ur": "شامل"}}}
+    ],
+    "names in Latin letters": [
+      {"item_id": "ag-1", "topic": {"id": "t-figma", "names": {"en": "Figma"}}, "value": {"kind": "amount", "value": 250, "unit": "SAR"}},
+      {"item_id": "ag-2", "topic": {"id": "t-shopify-plus", "names": {"en": "Shopify Plus"}}, "value": {"kind": "percent", "value": 20}},
+      {"item_id": "ag-3", "topic": {"id": "t-meta-campaign", "names": {"en": "Meta campaign"}}, "value": {"kind": "date", "value": {"day": 14, "month": 1, "year": 2028}}},
+      {"item_id": "ag-4", "topic": {"id": "t-canva", "names": {"en": "Canva"}}, "value": {"kind": "duration", "value": 2, "unit": "week"}},
+      {"item_id": "ag-5", "topic": {"id": "t-zoom-rooms", "names": {"en": "Zoom Rooms"}}, "value": {"kind": "text", "names": {"en": "Included", "ar": "مشمول", "ur": "شامل"}}},
+      {"item_id": "ag-6", "topic": {"id": "t-mailchimp", "names": {"en": "Mailchimp"}}, "value": {"kind": "text", "names": {"en": "Not included", "ar": "غير مشمول", "ur": "شامل نہیں"}}}
+    ],
+    "names in Latin letters, more": [
+      {"item_id": "ag-1", "topic": {"id": "t-figma", "names": {"en": "Figma"}}, "value": {"kind": "number", "value": 5}},
+      {"item_id": "ag-2", "topic": {"id": "t-shopify-plus", "names": {"en": "Shopify Plus"}}, "value": {"kind": "duration", "value": 2, "unit": "installment"}},
+      {"item_id": "ag-3", "topic": {"id": "t-zoom-rooms", "names": {"en": "Zoom Rooms"}}, "value": {"kind": "time", "value": {"min": 600, "half": "am"}}},
+      {"item_id": "ag-4", "topic": {"id": "t-canva", "names": {"en": "Canva"}}, "value": {"kind": "weekday", "value": "monday"}},
+      {"item_id": "ag-5", "topic": {"id": "t-mailchimp", "names": {"en": "Mailchimp"}}, "value": {"kind": "month", "value": 6}},
+      {"item_id": "ag-6", "topic": {"id": "t-meta-campaign", "names": {"en": "Meta campaign"}}, "value": {"kind": "text", "names": {"en": "Separate price", "ar": "سعر منفصل", "ur": "الگ قیمت"}}}
+    ]
+  }
+}

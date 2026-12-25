@@ -41,7 +41,9 @@ import com.echoledger.mobile.shortcuts.RecordTileOffer
 import com.echoledger.mobile.shortcuts.RecordTileOfferSheet
 import com.echoledger.mobile.translate.TranslateMode
 import com.echoledger.mobile.ui.ActivityBadge
+import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.v2.activity.ActivityActions
 import com.echoledger.mobile.ui.v2.activity.V2ActivityScreen
 import com.echoledger.mobile.ui.v2.ask.V2AskScreen
@@ -231,7 +233,7 @@ fun EchoV2Shell(
             val toasts = remember { EchoToastState(clock) }
             // The bottom bar's height (0 on a page without it): toasts sit just above it.
             val bar = remember { mutableIntStateOf(0) }
-            CompositionLocalProvider(LocalEchoToasts provides toasts) {
+            CompositionLocalProvider(LocalEchoToasts provides toasts, LocalPeopleNames provides PlaceNames.isNew(flags.flags)) {
                 MessagesToToasts(vm, toasts)
                 CallLinesHost(toasts)
                 Box(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
@@ -273,7 +275,7 @@ fun EchoV2Frame(vm: MainViewModel, darkTheme: Boolean, language: EchoLanguage = 
     ) {
         AppLook.TextSize(settings.textSize) {
             val toasts = remember { EchoToastState(System::currentTimeMillis) }
-            CompositionLocalProvider(LocalEchoToasts provides toasts) {
+            CompositionLocalProvider(LocalEchoToasts provides toasts, LocalPeopleNames provides PlaceNames.isNew(settings.uiFlags)) {
                 MessagesToToasts(vm, toasts)
                 CallLinesHost(toasts)
                 Box(Modifier.fillMaxSize().background(EchoV2.colors.bgCanvas).statusBarsPadding()) {
@@ -303,6 +305,11 @@ private fun MessagesToToasts(vm: MainViewModel, toasts: EchoToastState) {
         scope.launch { toasts.show(VmMessages.localize(res, text)) }
     }
 }
+
+/** People & projects keeps who was open while a call is heard (md_people); with the flag off nothing is kept, as before. */
+@Composable
+private fun androidx.compose.runtime.saveable.SaveableStateHolder.KeepPeople(key: String, content: @Composable () -> Unit) =
+    if (LocalPeopleNames.current) SaveableStateProvider(key, content) else content()
 
 @Composable
 private fun ShellBody(
@@ -740,17 +747,20 @@ private fun ShellBody(
                             else -> classic.liveEntry(r.entry) { route = V2Route.Tabs }
                         }
 
-                        V2Route.Projects -> V2WorkspacesScreen(
-                            vm,
-                            onOpen = { route = V2Route.Project(it) },
-                            onFolder = { route = V2Route.Folder(it.key, from = V2Route.Projects) },
-                            onRequests = { route = V2Route.Requests(from = V2Route.Projects) },
-                            onBack = { route = V2Route.Tabs },
-                            onRequestNew = { route = V2Route.Requests(from = V2Route.Projects, startNew = true) },
-                            onSubmissions = { route = V2Route.Submissions(from = V2Route.Projects) },
-                            onOpenShared = { item -> route = V2Route.Recording(item.id, from = V2Route.Projects, item = item) },
-                            onRequestFor = { id -> route = V2Route.Requests(from = V2Route.Projects, projectId = id) }
-                        )
+                        V2Route.Projects -> tabState.KeepPeople("projects-page") {
+                            V2WorkspacesScreen(
+                                vm,
+                                onOpen = { route = V2Route.Project(it) },
+                                onFolder = { route = V2Route.Folder(it.key, from = V2Route.Projects) },
+                                onRequests = { route = V2Route.Requests(from = V2Route.Projects) },
+                                onBack = { route = V2Route.Tabs },
+                                onRequestNew = { route = V2Route.Requests(from = V2Route.Projects, startNew = true) },
+                                onSubmissions = { route = V2Route.Submissions(from = V2Route.Projects) },
+                                onOpenShared = { item -> route = V2Route.Recording(item.id, from = V2Route.Projects, item = item) },
+                                onRequestFor = { id -> route = V2Route.Requests(from = V2Route.Projects, projectId = id) },
+                                onHear = { id, at -> route = V2Route.Recording(id, from = V2Route.Projects, atMs = at) }
+                            )
+                        }
 
                         V2Route.ClassicProjects -> classic.ask()
 
@@ -992,17 +1002,20 @@ private fun ShellBody(
                             }
 
                             V2Tab.Projects -> if (flags.isOn(UiFlags.ASK)) {
-                                V2WorkspacesScreen(
-                                    vm,
-                                    onOpen = { route = V2Route.Project(it) },
-                                    onFolder = { route = V2Route.Folder(it.key) },
-                                    onRequests = { route = V2Route.Requests() },
-                                    onBack = null,
-                                    onRequestNew = { route = V2Route.Requests(startNew = true) },
-                                    onSubmissions = { route = V2Route.Submissions() },
-                                    onOpenShared = { item -> route = V2Route.Recording(item.id, item = item) },
-                                    onRequestFor = { id -> route = V2Route.Requests(projectId = id) }
-                                )
+                                tabState.KeepPeople(V2Tab.Projects.name) {
+                                    V2WorkspacesScreen(
+                                        vm,
+                                        onOpen = { route = V2Route.Project(it) },
+                                        onFolder = { route = V2Route.Folder(it.key) },
+                                        onRequests = { route = V2Route.Requests() },
+                                        onBack = null,
+                                        onRequestNew = { route = V2Route.Requests(startNew = true) },
+                                        onSubmissions = { route = V2Route.Submissions() },
+                                        onOpenShared = { item -> route = V2Route.Recording(item.id, item = item) },
+                                        onRequestFor = { id -> route = V2Route.Requests(projectId = id) },
+                                        onHear = { id, at -> route = V2Route.Recording(id, atMs = at) }
+                                    )
+                                }
                             } else {
                                 ClassicWithMore { classic.ask() }
                             }
@@ -1052,10 +1065,11 @@ private fun ShellBody(
                     if (recording) RecordingStrip(onStop = ::recordNow, onOpen = { open(LiveEntry.VoiceNote) })
                     if (recordHint && !recording) RecordHintBubble { recordHint = false }
                     val tabWords = barWords()
+                    val tabLabels = barLabels()
                     val counted = activityNamed
                     EchoBottomBar(
                         destinations = barTabs.map { t ->
-                            barDestination(t, tabWords).let { d ->
+                            barDestination(t, tabLabels, tabWords).let { d ->
                                 if (t == V2Tab.Activity && counted != null) {
                                     d.copy(badge = bell.count, badgeName = counted, badgeFailed = bell.failed)
                                 } else {

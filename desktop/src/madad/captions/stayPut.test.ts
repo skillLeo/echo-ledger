@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLineList, type PageWindow } from "../store/lineList";
-import { stayPut, type Look } from "./stayPut";
+import { stayPut, type Fitting, type Look } from "./stayPut";
 
 const GAP = 18;
 /** Between the rows of one line. */
@@ -9,6 +9,8 @@ const ROWS = 6;
 const NOTE = 30;
 /** An older line is written in smaller letters. */
 const OLDER = 0.7;
+/** A row on the screen of a long line that has to fit. */
+const SCREEN_ROW = 30;
 const px = (value: string) => parseFloat(value) || 0;
 
 interface Part {
@@ -30,14 +32,20 @@ type Words = number | number[] | undefined;
 interface Setup {
   height?: number;
   width?: number;
-  /** The newest line has a note under it. */
-  notes?: boolean;
+  /** The newest line has a note under it, or the button that asks for the line again. */
+  notes?: boolean | "button";
   /** The browser moves the box by itself when the first line leaves the page. */
   webkit?: boolean;
+  /** The view does not scroll. The lowest row of its one line begins at 0.46 of the height and goes on downward, the other
+   *  hangs above it. Without room it is drawn with smaller letters, and then without its first screen rows. */
+  fits?: boolean;
 }
 
+/** How the newest line is drawn where it has to fit: the share of its letters, and how much of its lowest row is left out. */
+const WHOLE = { letters: 1, out: 0 };
+
 /** A column of lines with real heights, which jsdom does not have. `commit` draws what changed, as React does. */
-function column({ height = 500, width = 400, notes = false, webkit = false }: Setup = {}) {
+function column({ height = 500, width = 400, notes = false, webkit = false, fits = false }: Setup = {}) {
   const words = new Map<string, number[]>();
   const starts = new Map<string, number>();
   const list = createLineList((id) => starts.get(id) ?? Infinity);
@@ -50,6 +58,11 @@ function column({ height = 500, width = 400, notes = false, webkit = false }: Se
   let scroll = 0;
   let size = 1;
   let at: Look = {};
+  let fit = WHOLE;
+  /** The height of the box when the line began. */
+  let high = height;
+  /** How far below its usual place the note stands. */
+  let noteDown = 0;
   let resize = () => {};
   /** Goes up with everything that can give a line another place. */
   let version = 0;
@@ -59,10 +72,16 @@ function column({ height = 500, width = 400, notes = false, webkit = false }: Se
     disconnect() {}
   });
 
-  const rowHeight = (line: Drawn, { el, words }: Part) => Math.max(words * size * (line.isBig ? 1 : OLDER) * (400 / width), px(el.style.minBlockSize));
+  const wordsHeight = (line: Drawn, part: Part) => {
+    const { letters, out } = line.isBig && part === rowsOf(line).pop() ? fit : WHOLE;
+    return part.words * size * (line.isBig ? 1 : OLDER) * (400 / width) * letters - out;
+  };
+  const rowHeight = (line: Drawn, part: Part) => Math.max(wordsHeight(line, part), px(part.el.style.minBlockSize));
   const rowsOf = (line: Drawn) => line.parts.filter(({ isNote }) => !isNote);
+  /** Those that stand one under the other. */
+  const flow = (line: Drawn) => rowsOf(line).slice(fits ? -1 : 0);
   const lineHeight = (line: Drawn) => {
-    const rows = rowsOf(line);
+    const rows = flow(line);
     return Math.max(px(line.el.style.minBlockSize), px(line.el.style.paddingBlockStart) + rows.reduce((sum, row) => sum + rowHeight(line, row), 0) + (rows.length - 1) * ROWS);
   };
   const lifted = (el: HTMLElement) => px(el.style.transform.replace("translateY(", ""));
@@ -84,15 +103,17 @@ function column({ height = 500, width = 400, notes = false, webkit = false }: Se
   /** Where everything stands now, from the top of the box. */
   function layout() {
     const { tops, end } = stacked();
-    const content = room.above + end + room.below;
+    const free = fits ? high * 0.46 : 0;
+    const content = room.above + free + end + room.below;
     const scrolled = Math.max(0, Math.min(scroll, content - height));
-    const pageTop = Math.max(0, height - content) + room.above - scrolled + lifted(page);
+    const pageTop = (fits ? free : Math.max(0, height - content)) + room.above - scrolled + lifted(page);
     const topOf = (line: Drawn) => pageTop + tops.get(line)! + lifted(line.el);
     function partTop(line: Drawn, part: Part) {
       let top = topOf(line) + lifted(part.el);
-      if (part.isNote) return top + lineHeight(line) + 2;
+      if (part.isNote) return top + lineHeight(line) + 2 + noteDown;
+      if (!flow(line).includes(part)) return top - ROWS - rowHeight(line, part);
       top += px(line.el.style.paddingBlockStart);
-      for (const row of rowsOf(line)) {
+      for (const row of flow(line)) {
         if (row === part) break;
         top += rowHeight(line, row) + ROWS;
       }
@@ -129,12 +150,13 @@ function column({ height = 500, width = 400, notes = false, webkit = false }: Se
     });
     const line: Drawn = { el, parts: [], heights: "", isBig: false };
     here.set(id, line);
+    [fit, high] = [WHOLE, height || high];
     return line;
   }
   /** The rows keep their elements; a note comes and goes. */
   function draw(line: Drawn, heights: number[], isBig: boolean) {
     const part = (words: number, isNote = false): Part => {
-      const it: Part = { words, isNote, el: element({ matches: () => !isNote, getBoundingClientRect: () => rect(layout().partTop(line, it), isNote ? NOTE - 4 : rowHeight(line, it)) }) };
+      const it: Part = { words, isNote, el: element({ matches: (which: string) => isNote && which.includes(notes === "button" ? ".mdg-place" : ".mdw-note"), getBoundingClientRect: () => rect(layout().partTop(line, it), isNote ? NOTE - 4 : rowHeight(line, it)) }) };
       return it;
     };
     const rows = rowsOf(line);
@@ -143,7 +165,30 @@ function column({ height = 500, width = 400, notes = false, webkit = false }: Se
     Object.assign(line, { isBig, heights: String(heights), parts: notes && isBig ? [...next, note] : next });
   }
 
-  const stay = stayPut(list, (to) => { at = to; commit(); });
+  function drawAs(next: typeof fit) {
+    const id = room.ids[room.ids.length - 1];
+    fit = next;
+    version++;
+    stay.drawn(id, here.get(id)!.el, true);
+  }
+  const fitting: Fitting = {
+    shorten(_, over) {
+      if (fit.letters > 0.75) return drawAs({ ...WHOLE, letters: fit.letters === 1 ? 0.87 : 0.75 }), new Map();
+      const line = here.get(room.ids[room.ids.length - 1])!;
+      const row = rowsOf(line).pop()!;
+      const up = Math.min(Math.ceil(over / SCREEN_ROW), Math.round(wordsHeight(line, row) / SCREEN_ROW) - 1) * SCREEN_ROW;
+      if (up <= 0) return undefined;
+      drawAs({ ...fit, out: fit.out + up });
+      return new Map([[row.el, up]]);
+    },
+    whole() {
+      high = height || high;
+      return fit !== WHOLE && (drawAs(WHOLE), true);
+    },
+  };
+  /** Whatever is drawn again in the same moment, before anybody sees it. */
+  const drawn = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  const stay = stayPut(list, (to) => { at = to; commit(); }, fits ? fitting : undefined);
   function commit() {
     stay.before();
     version++;
@@ -166,7 +211,9 @@ function column({ height = 500, width = 400, notes = false, webkit = false }: Se
     if (moves) box.scrollTop = was - moves;
     stay.holds(next);
   }
-  const leave = stay.attach(box, page);
+  /** The faces of the letters, on their way. */
+  const come: (() => void)[] = [];
+  const leave = stay.attach(box, page, [0, 1].map((n) => new Promise<void>((there) => (come[n] = there))));
 
   return {
     stay, list, box, leave,
@@ -182,7 +229,7 @@ function column({ height = 500, width = 400, notes = false, webkit = false }: Se
       list.insert(fresh);
       list.remove(new Set(order.filter((id) => changes[id] === undefined)));
       commit();
-      await Promise.resolve();
+      await drawn();
     },
     /** The next frames of the screen. */
     frames(count: number, after = () => {}) {
@@ -196,21 +243,26 @@ function column({ height = 500, width = 400, notes = false, webkit = false }: Se
     async scroll(to: number) {
       this.wheel(to - box.scrollTop);
       stay.scrolled();
-      await Promise.resolve();
+      await drawn();
     },
     /** The box moves, and nobody touched anything. */
     async moved(by: number) {
       box.scrollTop += by;
       stay.scrolled();
-      await Promise.resolve();
+      await drawn();
     },
-    async letters(by: number) { size = by; version++; stay.resized(); await Promise.resolve(); },
+    /** What stands under the newest line goes down by so much, and the line is drawn again. */
+    async under(by: number) { noteDown = by; version++; commit(); await drawn(); },
+    async letters(by: number) { size = by; version++; stay.resized(); await drawn(); },
+    /** This face has come, and every row has another height with it. The browser says nothing. */
+    async face(n: number, by: number) { size = by; version++; come[n](); await drawn(); },
     /** The window gets higher or lower, and the box with it. */
     async tall(to: number) { vi.stubGlobal("innerHeight", window.innerHeight + to - height); await this.onlyBox(to); },
     /** What stands under the box got lower or higher. The window is as it was. */
-    async onlyBox(to: number) { height = to; version++; resize(); await Promise.resolve(); },
-    async wide(to: number) { width = to; version++; resize(); await Promise.resolve(); },
+    async onlyBox(to: number) { height = to; version++; resize(); await drawn(); },
+    async wide(to: number) { width = to; version++; resize(); await drawn(); },
     look: () => at,
+    fit: () => fit,
     ids: () => room.ids,
     /** Where each row that is seen begins, from the top of the box: `l9` for the first one of a line, `l9 row 2`, `l9 note`. */
     seen() {
@@ -301,6 +353,28 @@ describe("the captions go on with the talk", () => {
     });
     expect(steps.reduce((sum, by) => sum + by)).toBeCloseTo(74, 0);
     expect(Math.max(...steps)).toBeLessThan(74 / 2);
+  });
+
+  it("the frames come slowly: the movement still ends in small steps, and nothing comes down on the way", async () => {
+    // How far line 8 goes up: from 90 to 131 px, also a part of a px.
+    for (let words = 96; words <= 137; words += 0.7) {
+      const it = await filled();
+      let draw = (_: number) => {};
+      vi.stubGlobal("requestAnimationFrame", (run: typeof draw) => { draw = run; return 1; });
+      let [now, last] = [performance.now(), 0];
+      let before = it.seen();
+      await it.say({ l10: words });
+      for (const ms of [0, 0.1, 25, 25, 25, 25, 25, 25, 25, 25]) {
+        draw((now += ms));
+        const after = it.seen();
+        expect(movedDown(before, after), `${words}`).toEqual([]);
+        last = before.get("l8")! - after.get("l8")! || last;
+        before = after;
+      }
+      expect(last, `the last step of ${words}`).toBeLessThanOrEqual(3);
+      it.leave();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("words without a new row move nothing", async () => {
@@ -423,6 +497,25 @@ describe("the captions go on with the talk", () => {
     }
   });
 
+  it("the faces of the letters come late, one after the other: the newest words are whole each time, and nothing keeps its old height", async () => {
+    const it = await filled();
+    for (const [n, by] of [1.4, 0.8].entries()) {
+      await it.face(n, by);
+      const at = rounded(it.seen());
+      expect([it.end(), it.height("l8"), it.look()]).toEqual([expect.closeTo(500, 6), expect.closeTo(80 * OLDER * by, 1), {}]);
+      it.frames(REST);
+      expect(rounded(it.seen())).toEqual(at);
+    }
+  });
+
+  it("a face comes while the reader looks at older lines: the first row they see stays", async () => {
+    const it = await filled();
+    await it.scroll(it.box.scrollTop - 200);
+    const [first, top] = [...it.seen()].find(([, at]) => at >= 0)!;
+    await it.face(0, 1.4);
+    expect([it.seen().get(first), it.look().big]).toEqual([expect.closeTo(top, 0), "l9"]);
+  });
+
   it("what stands under the box gets lower, as when a call ends: no row comes down, and the next words use the free room first", async () => {
     const it = await filled();
     const before = it.seen();
@@ -510,6 +603,15 @@ describe("a line with two rows", () => {
     expect([...ways.values()].every(isUp)).toBe(true);
   });
 
+  it.each([true, "button"] as const)("what stands under the newest line goes down a little: it is no row of words, so the line gets no higher and nothing goes up (%s)", async (notes) => {
+    const it = await filled({ notes }, [20, 80]);
+    const [high, before] = [it.height("l9"), it.seen()];
+    await it.under(8);
+    it.frames(REST);
+    expect(it.height("l9")).toBe(high);
+    expect(rounded(it.seen())).toEqual({ ...rounded(before), "l9 note": Math.round(before.get("l9 note")! + 8) });
+  });
+
   it("free room under the newest line: the lower row keeps its place when the upper one gets longer, and uses the room when it gets longer itself", async () => {
     const it = await filled({}, [20, 360]);
     // Line 9 gets much smaller, and the new one is short: free room under it.
@@ -546,6 +648,179 @@ describe("a line with two rows", () => {
     }
     it.frames(REST, check);
     expect(wrong).toEqual([]);
+  });
+});
+
+describe("a view that does not scroll: its one line has to fit", () => {
+  /** Where the line stands, while nothing moves and nobody touches it. */
+  const stands = (it: Column) => {
+    const now = rounded(it.seen());
+    it.frames(3);
+    expect(rounded(it.seen())).toEqual(now);
+    return now;
+  };
+
+  it("its words go on downward, and only at the bottom everything goes up, softly", async () => {
+    const it = column({ fits: true });
+    await it.say({ l1: [50, 100] });
+    expect(stands(it)).toEqual({ l1: 174, "l1 row 2": 230 });
+    await it.say({ l1: [50, 260] });
+    expect(stands(it)).toEqual({ l1: 174, "l1 row 2": 230 });
+    await it.say({ l1: [50, 300] });
+    expect(rounded(it.seen())).toEqual({ l1: 174, "l1 row 2": 230 });
+    it.frames(REST);
+    expect([stands(it), it.fit()]).toEqual([{ l1: 144, "l1 row 2": 200 }, WHOLE]);
+  });
+
+  it("a line without room gets smaller letters, in two steps, each at once", async () => {
+    const it = column({ fits: true });
+    await it.say({ l1: 480 });
+    expect([it.fit().letters, stands(it)]).toEqual([1, { l1: 20 }]);
+    // 500 px would fit, but its first row would touch the edge.
+    await it.say({ l1: 500 });
+    expect([it.fit().letters, stands(it)]).toEqual([0.87, { l1: 65 }]);
+    await it.say({ l1: 600 });
+    expect([it.fit().letters, stands(it)]).toEqual([0.75, { l1: 50 }]);
+  });
+
+  it("then it is drawn without its first rows: the words that stay go up softly by those rows, and by nothing else", async () => {
+    const it = column({ fits: true });
+    await it.say({ l1: 640 });
+    expect([it.fit(), stands(it)]).toEqual([{ letters: 0.75, out: 0 }, { l1: 20 }]);
+    await it.say({ l1: 680 });
+    expect(it.fit()).toEqual({ letters: 0.75, out: 30 });
+    // What is the first word now stood one row further down, and there it still is.
+    const way = [it.seen().get("l1")!];
+    it.frames(REST, () => way.push(it.seen().get("l1")!));
+    expect([way[0], way[way.length - 1], it.end()]).toEqual([50, 20, 500]);
+    expect(way.every((top, i) => i === 0 || top <= way[i - 1])).toBe(true);
+  });
+
+  it("the end of the line is seen whatever its length, down to its last row", async () => {
+    const it = column({ fits: true, height: 60 });
+    for (const words of [40, 90, 200, 2000]) {
+      await it.say({ l1: words });
+      it.frames(REST);
+      expect([it.end() < 60.5, it.seen().get("l1")! >= 12], `${words}`).toEqual([true, true]);
+    }
+  });
+
+  it("the other row needs room: the one that stands loses its first row and not one more, and its other words do not move", async () => {
+    const it = column({ fits: true });
+    await it.say({ l1: [20, 640] });
+    await it.say({ l1: [20, 670] });
+    it.frames(REST);
+    /** Where the words of the lower row stand, however many have left before them. */
+    const words = () => Math.round(it.seen().get("l1 row 2")! - it.fit().out);
+    const [before, { out }] = [words(), it.fit()];
+    // There is room for less than the 40 px. The lower row could give the rest only by coming down.
+    await it.say({ l1: [60, 670] });
+    const way = [words()];
+    it.frames(REST, () => way.push(words()));
+    expect([[...new Set(way)], it.fit().out - out, it.seen().get("l1")! >= 12]).toEqual([[before], SCREEN_ROW, true]);
+  });
+
+  it("the lower row loses more than it has to: the upper one does not come down, not even where the line would begin again", async () => {
+    const it = column({ fits: true, height: 120 });
+    await it.say({ l1: [20, 100] });
+    expect([it.fit().letters, stands(it)]).toEqual([0.75, { l1: 19, "l1 row 2": 45 }]);
+    await it.say({ l1: [20, 113.4] });
+    const tops = [it.seen().get("l1")!];
+    it.frames(REST, () => tops.push(it.seen().get("l1")!));
+    expect([it.fit().out, [...new Set(tops.map(Math.round))]]).toEqual([30, [19]]);
+  });
+
+  it("free room under a row that got shorter does not bring it down, not even when the other one has no room", async () => {
+    const it = column({ fits: true });
+    await it.say({ l1: [100, 380] });
+    expect(stands(it)).toEqual({ l1: 14, "l1 row 2": 120 });
+    await it.say({ l1: [130, 330] });
+    expect([it.fit().letters, stands(it)]).toEqual([0.87, { l1: 77, "l1 row 2": 213 }]);
+  });
+
+  it("the next line has its full size again", async () => {
+    const it = column({ fits: true });
+    await it.say({ l1: 700 });
+    expect(it.fit()).toEqual({ letters: 0.75, out: 60 });
+    await it.say({ l2: 80, l1: undefined });
+    expect([it.fit(), stands(it)]).toEqual([WHOLE, { l2: 230 }]);
+  });
+
+  it("a window that got higher gives the line its size back, and one that got lower takes it, both at once", async () => {
+    const it = column({ fits: true });
+    await it.say({ l1: 480 });
+    await it.tall(440);
+    expect([it.fit().letters, stands(it)]).toEqual([0.87, { l1: 22 }]);
+    await it.tall(500);
+    expect([it.fit().letters, stands(it)]).toEqual([1, { l1: 20 }]);
+    await it.letters(1.5);
+    expect([it.fit(), stands(it)]).toEqual([{ letters: 0.75, out: 60 }, { l1: 20 }]);
+    await it.letters(1);
+    expect([it.fit().letters, stands(it)]).toEqual([1, { l1: 20 }]);
+  });
+
+  it("a card under the box takes the room it needs, and when it goes the words stay as they are", async () => {
+    const it = column({ fits: true });
+    await it.say({ l1: 480 });
+    await it.onlyBox(440);
+    expect([it.fit().letters, stands(it)]).toEqual([0.87, { l1: 22 }]);
+    await it.onlyBox(500);
+    expect([it.fit().letters, stands(it)]).toEqual([0.87, { l1: 22 }]);
+  });
+
+  it("a window that is hidden has no height, and nothing gets smaller because of that", async () => {
+    const it = column({ fits: true, height: 0 });
+    await it.say({ l1: 300 });
+    expect(it.fit()).toEqual(WHOLE);
+    await it.tall(500);
+    expect([it.fit(), stands(it)]).toEqual([WHOLE, { l1: 200 }]);
+  });
+
+  it("nobody can scroll it: after the wheel, or when words are marked down to the edge, the newest ones are back at once", async () => {
+    const it = column({ fits: true });
+    await it.say({ l1: 480 });
+    await it.scroll(100);
+    expect([stands(it), it.look()]).toEqual([{ l1: 20 }, {}]);
+    it.box.dispatchEvent(new Event("pointerdown"));
+    await it.moved(-15);
+    expect([stands(it), it.look()]).toEqual([{ l1: 20 }, {}]);
+  });
+});
+
+describe("opened to read one line", () => {
+  async function opened(words: number, padding = "40px") {
+    const it = column();
+    it.box.style.paddingTop = padding;
+    const drawn = it.say({ l1: 80, l2: 80, l3: words });
+    it.stay.opens("l3");
+    await drawn;
+    return it;
+  }
+
+  it("one that is higher than the box is read from its beginning, below the edge where the older ones fade, and stays while others come", async () => {
+    const it = await opened(900);
+    expect([it.seen().get("l3"), it.look().big]).toEqual([40, "l3"]);
+    await it.say({ l4: 80 });
+    await it.say({ l4: 200, l5: 80 });
+    it.frames(REST);
+    expect([it.seen().get("l3"), it.look().big]).toEqual([40, "l3"]);
+  });
+
+  it("one that has room stands at the bottom as always, and the box goes on with the talk", async () => {
+    const it = await opened(200);
+    expect([it.seen().get("l3"), it.end(), it.look()]).toEqual([300, 500, {}]);
+    await it.say({ l4: 80 });
+    it.frames(REST);
+    expect(it.end()).toBe(500);
+  });
+
+  it("only once: when the reader is back at the end, a long line does not pull them up again", async () => {
+    const it = await opened(900);
+    it.stay.toNow();
+    await Promise.resolve();
+    await it.say({ l3: 930 });
+    it.frames(REST);
+    expect([it.end(), it.look()]).toEqual([500, {}]);
   });
 });
 

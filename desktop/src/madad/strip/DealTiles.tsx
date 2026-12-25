@@ -10,6 +10,8 @@ export const TILES = 4;
 export interface Tile {
   value?: string;
   state: string;
+  /** The same in its two parts, when the state is what somebody asks for now: a long name gives way, a number never. */
+  asks?: readonly [who: string, value: string];
   icon: FrameIconName;
   tone?: "good" | "care";
 }
@@ -32,7 +34,10 @@ export function tileOf({ deal, offer }: Pick<AgreedItem, "deal" | "offer">, lang
   if (deal) {
     const value = shortly(deal.value, lang);
     // What one side wants now never takes the place of what both said yes to.
-    if (offer) return { value, state: `${who}: ${shortly(offer.value, lang) ?? "…"}`, icon: "say", tone: "care" };
+    if (offer) {
+      const asks = [`${who}:`, shortly(offer.value, lang) ?? "…"] as const;
+      return { value, state: asks.join(" "), asks, icon: "say", tone: "care" };
+    }
     const [proof] = deal.proof;
     if (isPaper(deal.proof)) return { value, state: word("W.doc", lang), icon: "doc" };
     const day = proof && "at" in proof && proof.at ? dayText(proof.at.slice(0, 10), lang, { short: true, weekday: false }) : undefined;
@@ -50,12 +55,12 @@ export function DealTiles({ items, lang, digits, name }: { items: readonly Agree
   return (
     <ul className="mds-tiles">
       {items.slice(0, TILES).map((item) => {
-        const { value, state, icon, tone } = tileOf(item, lang, name);
+        const { value, state, asks, icon, tone } = tileOf(item, lang, name);
         return (
           <li key={item.id} className="mds-tile" data-tone={tone}>
             <span className="mds-tile-about">{item.topic.names[lang]}</span>
             <bdi className="mds-tile-value">{value ? inDigits(value, lang, digits) : "…"}</bdi>
-            <span className="mds-tile-state"><FrameIcon name={icon} /><bdi>{icon === "doc" ? word("strip.document", lang) : inDigits(state, lang, digits)}</bdi></span>
+            <span className="mds-tile-state"><FrameIcon name={icon} />{asks ? <bdi className="mds-asks"><span>{asks[0]}</span>{" "}<span>{inDigits(asks[1], lang, digits)}</span></bdi> : <bdi>{icon === "doc" ? word("strip.document", lang) : inDigits(state, lang, digits)}</bdi>}</span>
           </li>
         );
       })}

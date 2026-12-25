@@ -11,11 +11,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowNetwork
 
 /** The parts of the connection that ask Android something: the network of now, and the log. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class PhoneRelayTest {
     private val app = ApplicationProvider.getApplicationContext<android.app.Application>()
     private val manager = shadowOf(app.getSystemService(ConnectivityManager::class.java))

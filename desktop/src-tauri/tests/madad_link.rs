@@ -13,7 +13,7 @@ use desktop_lib::assist::client::RelayGrant;
 use desktop_lib::audio::recorder::{CheckSink, Piece};
 use desktop_lib::audio::types::Channel;
 use desktop_lib::hearing::sender::{Next, NoTicket, Policy, Sound, Talk};
-use desktop_lib::madad::call::{Calls, Here};
+use desktop_lib::madad::call::{Calls, Here, Person};
 use desktop_lib::madad::desk::{self, Desk};
 use desktop_lib::madad::door::{self, Door, FromRelay, Order, Reader, Told, queue};
 use desktop_lib::madad::link::Way;
@@ -21,7 +21,7 @@ use desktop_lib::madad::recorded::{Recorded, Time};
 use desktop_lib::madad::relay::{Link, Links};
 use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
-use madad_record::input::{Name, Relay as There};
+use madad_record::input::{Command, Name, Relay as There};
 use madad_record::keeper::Now;
 use madad_record::output::{Job, Message as Told1, Out};
 use madad_record::record::Captions;
@@ -114,6 +114,8 @@ struct Relay {
     resumes: Arc<AtomicBool>,
     /// Its next `ready` says that it takes sound. `false`: it says nothing about it.
     names_sound: Arc<AtomicBool>,
+    /// Its next `ready` says that nobody can write a sentence.
+    no_sentences: Arc<AtomicBool>,
 }
 
 impl Relay {
@@ -127,8 +129,9 @@ impl Relay {
             refused: Arc::default(),
             resumes: Arc::default(),
             names_sound: Arc::new(AtomicBool::new(true)),
+            no_sentences: Arc::default(),
         };
-        let names_sound = relay.names_sound.clone();
+        let (names_sound, no_sentences) = (relay.names_sound.clone(), relay.no_sentences.clone());
         let (lines, say, is_there, refused, resumes) = (relay.lines.clone(), relay.say.clone(), relay.is_there.clone(), relay.refused.clone(), relay.resumes.clone());
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
@@ -139,6 +142,9 @@ impl Relay {
                 let mut ready = json!({"type": "ready", "resumed": resumes.load(Ordering::SeqCst), "rights": ["ear2"]});
                 if names_sound.load(Ordering::SeqCst) {
                     ready["sound"] = json!(true);
+                }
+                if no_sentences.load(Ordering::SeqCst) {
+                    ready["sentences"] = json!("off");
                 }
                 tokio::spawn(serve(tcp, lines.clone(), say.clone(), ready));
             }
@@ -238,8 +244,9 @@ struct App {
     recording: Mutex<Option<Arc<str>>>,
     session: Mutex<Option<String>>,
     server: Mutex<Server>,
-    /// The sessions tickets were asked for.
+    /// The sessions tickets were asked for, and with whose file.
     asked: Mutex<Vec<String>>,
+    people: Mutex<Vec<Person>>,
     sinks: Mutex<[Option<CheckSink>; 2]>,
     /// What the live engine was told, call by call.
     translated: Mutex<Vec<Option<String>>>,
@@ -256,6 +263,7 @@ impl App {
             session: Mutex::new(Some("s-1".into())),
             server: Mutex::new(Server::Gives(relay.url.clone(), chrono::Duration::minutes(15))),
             asked: Mutex::default(),
+            people: Mutex::default(),
             sinks: Mutex::default(),
             translated: Mutex::default(),
             touched: AtomicU64::new(0),
@@ -306,8 +314,9 @@ impl Here for App {
         lock(&self.session).clone().filter(|_| lock(&self.recording).as_deref() == Some(recording))
     }
 
-    fn ticket(&self, session: String) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
+    fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
         self.touched.fetch_add(1, Ordering::SeqCst);
+        lock(&self.people).push(person);
         let mut asked = lock(&self.asked);
         asked.push(session);
         let answer = match lock(&self.server).clone() {
@@ -448,6 +457,15 @@ impl Stage {
         self.told(input);
     }
 
+    /// Our user picks another person in the window, or nobody.
+    async fn picks(&self, file_id: Option<&str>) {
+        until("a call in the window", || !self.window.of("call.state").is_empty()).await;
+        let call = self.window.of("call.state")[0]["call"].as_str().expect("a call").to_string();
+        let data = json!({"file_id": file_id}).as_object().cloned().unwrap_or_default();
+        let command_id = format!("u-{}", self.ear_line.fetch_add(1, Ordering::SeqCst));
+        self.door.put(Order::Command(Command { command: "file.pick".into(), command_id, call, data }));
+    }
+
     fn told(&self, input: Value) {
         let recording = lock(&self.app.recording).clone().expect("a recording");
         self.door.put(Order::Heard(Told { recording, input: serde_json::from_value(input).expect("an input") }));
@@ -468,6 +486,7 @@ fn heard_the_same(call: &Value, job: &Value) -> Value {
         .map(|fact| {
             let mut fact = fact.clone();
             (fact["state"], fact["ears"]) = (json!("clear"), json!(2));
+            fact["readings"][0]["ears"] = json!(2);
             fact
         })
         .collect();
@@ -492,9 +511,11 @@ async fn ten_lines_go_out_with_their_sound_and_ten_answers_come_back_to_the_righ
     until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
     app.records(0, 12_000).await;
     stage.passes(12_000);
+    // Short lines, all of the last second: a line waits 1.45 s after its end for the second ear and then settles without it,
+    // and the clock stands still here from now on.
     for (n, price) in PRICES.iter().enumerate() {
-        let start = 1_000 * n as u64;
-        stage.hears(start, start + 900, &format!("The price is {price} riyals."));
+        let start = 10_800 + 100 * n as u64;
+        stage.hears(start, start + 100, &format!("The price is {price} riyals."));
     }
     until("eleven jobs", || relay.line().jobs("second_ear").len() == 11).await;
     until("their sound", || [Side::Me, Side::Them].iter().all(|side| relay.line().sound_to(*side) == 12_000)).await;
@@ -510,7 +531,7 @@ async fn ten_lines_go_out_with_their_sound_and_ten_answers_come_back_to_the_righ
         assert_eq!(data["heard"], format!("The price is {price} riyals."));
         assert_eq!(job["at_ms"], 12_000);
         let (start, end) = (data["start_ms"].as_u64().unwrap(), data["end_ms"].as_u64().unwrap());
-        assert_eq!(line.sound_of(Side::Them, start, end), 900, "all of its sound: {start}..{end}");
+        assert_eq!(line.sound_of(Side::Them, start, end), 100, "all of its sound: {start}..{end}");
     }
     // The last line is taken back, then the answers come, the newest first.
     let gone = jobs[10]["data"]["line_id"].as_str().unwrap().to_string();
@@ -607,6 +628,66 @@ async fn a_line_the_relay_cannot_hear_again_is_done_at_once_and_its_fact_is_not_
     assert_eq!(stage.window.state()["checks"], "on", "the checks of the call go on");
 }
 
+/// In its first message the relay says that nobody can write a sentence, later that somebody can, and in the end that this call
+/// has had as many as it may. That stays so with a relay that has forgotten it, and the checks go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_window_hears_whether_answers_come_and_that_they_are_used_up() {
+    let relay = Relay::start().await;
+    relay.no_sentences.store(true, Ordering::SeqCst);
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    let says = || {
+        let state = stage.window.state();
+        (state["sentences"].clone(), state["sentences_why"].clone())
+    };
+    until("no sentences", || says() == (json!("off"), Value::Null) && relay.line().takes).await;
+    let call = relay.line().messages[0]["call"].clone();
+    relay.says(json!({"type": "sentences", "call": call, "state": "on"}));
+    until("sentences", || says() == (json!("on"), Value::Null)).await;
+    relay.says(json!({"type": "checks", "call": call, "state": "on", "code": "no_more_answers", "message": "…"}));
+    until("the last one", || says() == (json!("off"), json!("used_up"))).await;
+    assert_eq!(stage.window.state()["checks"], "on");
+    relay.no_sentences.store(false, Ordering::SeqCst);
+    relay.goes(0);
+    until("the relay again", || relay.connections() == 2 && stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    assert_eq!(says(), (json!("off"), json!("used_up")));
+}
+
+/// "Nothing to fix" stands on the file, so the window hears that it is ready only while the relay says so, and never of the one before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_file_of_the_call_is_ready_only_while_the_relay_has_it() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the relay", || relay.line().takes).await;
+    let call = relay.line().messages[0]["call"].clone();
+    let pick = |id: &str, file: &str| {
+        let command = json!({"command": "file.pick", "command_id": id, "call": call, "data": {"file_id": file}});
+        stage.door.put(Order::Command(serde_json::from_value(command).expect("a command")));
+    };
+    let is = |file: &str, pack: Value| {
+        let state = stage.window.state();
+        (&state["file_id"], &state["pack"]["state"]) == (&json!(file), &pack)
+    };
+    pick("k-1", "p_james");
+    until("the file, and nobody has it", || is("p_james", Value::Null)).await;
+    relay.says(json!({"type": "pack", "call": call, "state": "ready", "file_id": "p_james"}));
+    until("the file is ready", || is("p_james", json!("ready"))).await;
+    pick("k-2", "p_sara");
+    until("another file", || is("p_sara", json!("reading"))).await;
+    relay.says(json!({"type": "pack", "call": call, "state": "ready", "file_id": "p_james"}));
+    relay.says(json!({"type": "sentences", "call": call, "state": "off"}));
+    until("what came behind it", || stage.window.state()["sentences"] == "off").await;
+    assert!(is("p_sara", json!("reading")), "it was about the one before");
+    relay.says(json!({"type": "pack", "call": call, "state": "ready", "file_id": "p_sara"}));
+    until("the other file is ready", || is("p_sara", json!("ready"))).await;
+    relay.goes(0);
+    until("a relay that does not know the call", || relay.connections() == 2 && stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    assert!(is("p_sara", Value::Null));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_new_ticket_goes_over_the_same_connection_before_the_old_one_ends() {
     let relay = Relay::start().await;
@@ -635,6 +716,90 @@ async fn a_new_ticket_goes_over_the_same_connection_before_the_old_one_ends() {
     assert_eq!((relay.connections(), lock(&app.asked).len()), (1, asked), "never asked again");
     let checks = stage.window.checks();
     assert!(checks.ends_with(&["on".into(), "paused".into()]) && checks.iter().filter(|checks| *checks == "on").count() <= 2, "said once: {checks:?}");
+}
+
+/// The relay opens a file only when the state of the call and the newest ticket name the same person.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_person_our_user_picks_stands_in_the_next_ticket_at_once() {
+    let is = |id: &str| Person::Is(id.into());
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    assert_eq!(*lock(&app.people), [Person::AsBefore], "nobody was picked: the server is asked as always");
+    let mut asked = vec![Person::AsBefore];
+    for (file_id, person) in [(Some("p_james"), is("p_james")), (Some("p_sara"), is("p_sara")), (None, Person::Nobody)] {
+        stage.picks(file_id).await;
+        asked.push(person);
+        until("a newer ticket", || relay.line().of("ticket").len() + 1 == asked.len()).await;
+        assert_eq!(*lock(&app.people), asked);
+        let line = relay.line();
+        let newest = line.messages.iter().rposition(|message| message["type"] == "ticket").unwrap();
+        let state = line.messages[..newest].iter().rfind(|message| message["type"] == "call.state").unwrap();
+        assert_eq!(state["data"].get("file_id").and_then(Value::as_str), file_id, "the old file is shut before the new ticket is there");
+    }
+    // The same one again is no news.
+    stage.picks(None).await;
+    a_moment().await;
+    assert_eq!((relay.connections(), *lock(&app.people) == asked), (1, true));
+    assert_eq!(stage.window.state()["checks"], "on");
+}
+
+/// Each pick is told once. The tickets after it leave the person as the server has him: the call may have been moved to another
+/// one on the website since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_ticket_that_is_only_renewed_never_names_the_person_again() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    *lock(&app.server) = Server::Gives(relay.url.clone(), chrono::Duration::seconds(3));
+    let mut policy = quick();
+    (policy.connection.refresh_early, policy.connection.refresh_retry) = (Duration::from_secs(2), Duration::from_millis(500));
+    let stage = Stage::new(&app, policy);
+    stage.records(0, |_| {});
+    stage.picks(Some("p_james")).await;
+    until("three renewed tickets", || {
+        let people = lock(&app.people);
+        people.iter().rposition(|person| *person != Person::AsBefore).is_some_and(|told| people.len() >= told + 4)
+    })
+    .await;
+    let named: Vec<Person> = lock(&app.people).iter().filter(|person| **person != Person::AsBefore).cloned().collect();
+    assert_eq!(named, [Person::Is("p_james".into())]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pick_is_told_until_the_server_has_it() {
+    let james = Person::Is("p_james".into());
+    // Before the server knows the call: the first ticket has it.
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    *lock(&app.session) = None;
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    stage.picks(Some("p_james")).await;
+    until("the pick", || stage.window.state()["file_id"] == "p_james").await;
+    *lock(&app.session) = Some("s-9".into());
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    assert_eq!(lock(&app.people)[0], james);
+
+    // While the server does not answer: again and again, and once more never.
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let mut policy = quick();
+    policy.connection.refresh_retry = Duration::from_millis(50);
+    let stage = Stage::new(&app, policy);
+    stage.records(0, |_| {});
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    *lock(&app.server) = Server::Says(NoTicket::Later);
+    stage.picks(Some("p_james")).await;
+    until("three tries", || lock(&app.people).len() >= 4).await;
+    assert!(lock(&app.people)[1..].iter().all(|person| *person == james));
+    assert_eq!((stage.window.state()["checks"].clone(), relay.connections()), (json!("on"), 1), "the call goes on with the ticket it has");
+    *lock(&app.server) = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+    until("the ticket", || !relay.line().of("ticket").is_empty()).await;
+    let asked = lock(&app.people).len();
+    a_moment().await;
+    assert_eq!(lock(&app.people).len(), asked);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -670,6 +835,8 @@ async fn no_ticket_is_asked_for_before_the_server_knows_the_call() {
     stage.records(0, |_| {});
     a_moment().await;
     assert_eq!((lock(&app.asked).len(), relay.connections()), (0, 0));
+    // The live engine's first streams are asked for with the session of the call, so they find its languages.
+    assert_eq!(*lock(&app.translated), [Some("rec-1".to_string())]);
     *lock(&app.session) = Some("s-9".into());
     until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
     assert_eq!(*lock(&app.asked), ["s-9"]);
@@ -782,6 +949,27 @@ async fn a_record_that_begins_again_gets_a_way_of_its_own_and_a_forgotten_one_en
     assert_eq!(lock(&app.translated).last(), Some(&None));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_language_is_told_to_the_live_engine_only_while_the_call_runs() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), quick(), Duration::from_millis(100));
+    let (door, _orders) = queue();
+    calls.joined(door);
+    let mut link = calls.links()(&"c_1".into());
+    let mut speaks = |lang: &str| {
+        let sides = json!({"me": {"lang": "ar"}, "them": {"lang": lang}});
+        let state = json!({"v": 1, "seq": 1, "type": "call.state", "call": "c_1", "at_ms": 500, "data": {"state": "live", "captions": "on", "checks": "on", "sides": sides}});
+        link.give(Now { steady_ms: 0, rec_ms: 500 }, &said("call.state", state));
+        lock(&app.translated).len()
+    };
+    assert_eq!((speaks("en"), speaks("en"), speaks("ur"), speaks("ur")), (1, 1, 2, 2));
+    calls.end_all();
+    // Chosen in the moment in which the call ends: the one after it must not find it.
+    assert_eq!(speaks("en"), 3);
+    assert_eq!(*lock(&app.translated), [Some("rec-1".to_string()), Some("rec-1".to_string()), None]);
+}
+
 /// A sign-out in the middle of a call, or somebody else signs in: the ticket was of the one who is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_sign_in_that_is_over_ends_the_second_hearing_of_its_call_for_good() {
@@ -836,6 +1024,9 @@ async fn after_the_last_break_of_the_record_no_sound_leaves() {
             assert!(!matches!(out, Out::Send(message) if message.kind == "line.final"), "a fault on purpose");
             self.0.give(now, out)
         }
+        fn whole(&mut self, parts: Vec<Told1>) {
+            self.0.whole(parts);
+        }
     }
     let relay = Relay::start().await;
     let app = App::new(&relay);
@@ -877,6 +1068,41 @@ async fn an_app_that_quits_in_the_middle_of_a_call_says_goodbye() {
     assert!(took.await.unwrap() < Duration::from_secs(5));
     assert_eq!(relay.line().closed, Some(1_000), "the relay heard it before the app was gone");
     assert!(!app.hears(Channel::Mic) && !app.hears(Channel::System));
+}
+
+/// A web page follows the call: it gets the whole call first, and then every message by its number.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_web_page_that_follows_gets_the_call_so_far_and_every_message_after_it() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    app.records(0, 1_000).await;
+    stage.passes(1_000);
+    stage.hears(0, 900, "The price is 2,000 riyals.");
+    until("its line", || relay.line().of("line.final").len() == 1).await;
+    assert!(relay.line().of("call.snapshot").is_empty(), "nobody has asked for it");
+    let call = relay.line().messages[0]["call"].clone();
+    let viewers = |count: u32, whole: bool| json!({"type": "viewers", "call": call, "count": count, "whole": whole});
+    relay.says(viewers(1, true));
+    until("the call so far", || !relay.line().of("call.snapshot").is_empty()).await;
+    let so_far = relay.line().of("call.snapshot").remove(0);
+    assert_eq!((&so_far["data"]["lines"][0]["id"], &so_far["data"]["part"]), (&json!("them-1"), &json!(1)));
+    // The call goes on, with its sound, and no number is missing behind the one the page has.
+    stage.passes(1_000);
+    app.records(1_000, 2_000).await;
+    stage.hears(1_000, 1_900, "The price is 3,000 riyals.");
+    until("the next line and its sound", || relay.line().of("line.final").len() == 2 && relay.line().sound_to(Side::Them) == 2_000).await;
+    let line = relay.line();
+    let place = line.messages.iter().position(|message| message["type"] == "call.snapshot").unwrap();
+    let numbers: Vec<u64> = line.messages[place..].iter().filter(|message| message["type"] != "job").filter_map(|message| message["seq"].as_u64()).collect();
+    assert!(numbers.len() > 1 && numbers.windows(2).all(|two| two[1] == two[0] + 1), "{numbers:?}");
+    // The page is gone. When one comes later it gets the call of that moment.
+    relay.says(viewers(0, false));
+    relay.says(viewers(2, true));
+    until("the call of that moment", || relay.line().of("call.snapshot").iter().any(|part| part["data"]["lines"].as_array().is_some_and(|lines| lines.len() == 2))).await;
+    assert_eq!(relay.connections(), 1);
 }
 
 /// Mute and pause belong to the recording: a second link for it, after a fault in its record, opens neither.
@@ -957,6 +1183,7 @@ fn told(orders: &door::Orders) -> Vec<Value> {
                 FromRelay::Is(There::Away) => json!("away"),
                 FromRelay::Is(There::New) => json!("new"),
                 FromRelay::Result(text) => serde_json::from_str(&text).unwrap(),
+                FromRelay::Whole => json!("whole"),
             })
         }
         _ => None,
@@ -969,6 +1196,10 @@ fn taken(way: &Way) -> Vec<Value> {
 }
 
 const READY: &str = r#"{"type":"ready","call":"c_1","resumed":false,"rights":["ear2"],"sound":true}"#;
+/// Every `ready` also says that sentences can be written, unless it says that nobody can.
+fn answers_come() -> Value {
+    json!({"in": "sentences", "data": {"state": "on"}})
+}
 
 #[test]
 fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
@@ -977,7 +1208,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     assert!(!way.give(at(0), &state("c_1", "live", "on")) && !way.give(at(0), &translate));
     assert_eq!((way.sound(), way.next()), (Sound::Waits, Next::Nothing), "the sound waits for the relay, the messages do not");
     way.ready(READY);
-    assert_eq!(told(&orders), ["new"]);
+    assert_eq!(told(&orders), [json!("new"), answers_come()]);
     // The record has not heard of it yet, and still says so.
     assert!(way.give(at(10), &said("line.words", json!({"call": "c_1"}))) && way.give(at(10), &state("c_1", "live", "paused")) && way.give(at(10), &translate));
     assert_eq!((way.next(), way.sound()), (Next::Nothing, Sound::Waits));
@@ -992,7 +1223,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     way.lost();
     assert_eq!((told(&orders), way.next(), way.sound()), (vec![json!("away")], Next::Nothing, Sound::Waits));
     way.ready(&READY.replace("false", "true"));
-    assert_eq!(told(&orders), ["on"]);
+    assert_eq!(told(&orders), [json!("on"), answers_come()]);
     let counts = way.counts();
     assert_eq!((counts.sent, counts.dropped), (2, 4), "what could not go is counted: {counts:?}");
 }

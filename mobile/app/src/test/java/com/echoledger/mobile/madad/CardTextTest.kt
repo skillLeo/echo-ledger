@@ -139,6 +139,14 @@ class CardTextTest {
     }
 
     @Test
+    fun `the cities of the two clocks stand in the words of the screen`() {
+        fun cities(language: String) = text("8-other-words-clock", language)!!.boxes.drop(1).map { it.label.plain() }
+        assertEquals(listOf("Riyadh", "London"), cities("en"))
+        assertEquals(listOf("الرياض", "لندن"), cities("ar"))
+        assertEquals(listOf("ریاض", "لندن"), cities("ur"))
+    }
+
+    @Test
     fun `two clocks say their days only when it is another day over there`() {
         fun clocks(me: String, them: String): List<String?> {
             val mine = """{"city":"Riyadh","time":"23:30"$me}"""

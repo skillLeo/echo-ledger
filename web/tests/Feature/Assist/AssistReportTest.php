@@ -23,6 +23,9 @@ use App\Services\Assist\ClaudeAssistReportAi;
 use App\Services\Assist\FollowUpDraft;
 use App\Services\Assist\PrepCoverage;
 use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
+use App\Services\Usage\AiPause;
+use App\Services\Usage\BudgetGuard;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Psr7\Request;
@@ -65,7 +68,7 @@ function practiceSession(object $test, object $api): string
         ['client_ref' => 'm-2', 'channel' => 'me', 'start_ms' => 21000, 'end_ms' => 30000, 'text' => 'I build APIs.'],
         ['client_ref' => 'pq-a-2', 'channel' => 'other', 'start_ms' => 31000, 'end_ms' => 35000, 'text' => 'What salary do you expect?', 'is_question' => true],
         ['client_ref' => 'm-3', 'channel' => 'me', 'start_ms' => 40000, 'end_ms' => 50000, 'text' => 'Uh basically something good.'],
-        ['client_ref' => 'pq-a-3', 'channel' => 'other', 'start_ms' => 51000, 'end_ms' => 55000, 'text' => 'When can you start, and can you send your portfolio by Friday?', 'is_question' => true],
+        ['client_ref' => 'pq-a-3', 'channel' => 'other', 'start_ms' => 51000, 'end_ms' => 55000, 'text' => 'When can you start?', 'is_question' => true],
     ]])->assertOk()->assertJsonPath('accepted', 6);
     foreach ([['sg-1', 'q-1', null, 'Say your **years** and your **stack**.'], ['sg-2', 'q-2', null, 'First draft.'], ['sg-3', 'q-2', 'sg-2', 'Give a **range**: 250,000 to 300,000.']] as [$sid, $turn, $replaces, $text]) {
         reportRelay($test, '/api/internal/assist/suggestions', ['suggestion_id' => $sid, 'session_id' => $id, 'turn_id' => $turn, 'kind' => 'answer',
@@ -76,6 +79,18 @@ function practiceSession(object $test, object $api): string
     reportRelay($test, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => 'An interview rehearsal.', 'at' => now()->toAtomString()])->assertOk();
 
     return $id;
+}
+
+/** The money of the month is spent up to where new AI work stops (AiPause). */
+function reportMonthIsSpent(Device $device): void
+{
+    app(SettingsRepository::class)->set('budget.monthly_usd', 10.0);
+    UsageLedgerEntry::query()->create([
+        'user_id' => $device->user_id, 'workspace_id' => $device->workspace_id, 'source' => 'server', 'report_id' => 'the-month', 'use_case' => 'final_transcript', 'provider' => 'assemblyai',
+        'duration_ms' => 60_000, 'channels' => 1, 'billed_ms' => 60_000, 'unit_price_usd' => 0.26, 'cost_usd' => 9.5, 'billable' => true, 'occurred_at' => now(),
+    ]);
+    app()->forgetInstance(BudgetGuard::class);
+    expect(AiPause::on())->toBeTrue();
 }
 
 describe('a Practice report', function () {
@@ -91,7 +106,7 @@ describe('a Practice report', function () {
         expect(array_map(fn (array $row): array => array_intersect_key($row, array_flip(['index', 'turn_id', 'question_id', 'question', 'answer', 'verdict', 'better_answer'])), $report['qa']))->toBe([
             ['index' => 1, 'turn_id' => 'q-1', 'question_id' => 'pq-a-1', 'question' => 'Tell me about yourself.', 'answer' => 'Um I am a Laravel developer, you know, for three years. I build APIs.', 'verdict' => 'good', 'better_answer' => null],
             ['index' => 2, 'turn_id' => 'q-2', 'question_id' => 'pq-a-2', 'question' => 'What salary do you expect?', 'answer' => 'Uh basically something good.', 'verdict' => 'weak', 'better_answer' => 'I am looking for 300,000 rupees a month.'],
-            ['index' => 3, 'turn_id' => 'q-3', 'question_id' => 'pq-a-3', 'question' => 'When can you start, and can you send your portfolio by Friday?', 'answer' => null, 'verdict' => 'missed', 'better_answer' => null],
+            ['index' => 3, 'turn_id' => 'q-3', 'question_id' => 'pq-a-3', 'question' => 'When can you start?', 'answer' => null, 'verdict' => 'missed', 'better_answer' => null],
         ]);
         // The hint shown: the one that replaced the draft; and what the person did with it.
         expect($report['qa'][0]['hint'])->toBe(['suggestion_id' => 'sg-1', 'text' => 'Say your **years** and your **stack**.', 'action' => 'used'])
@@ -191,6 +206,28 @@ describe('a live report', function () {
         expect(ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $project->id)->pluck('text')->all())->toBe(['My action: Ask about the start date']);
     });
 
+    it('leaves the project memory as the person has it now when the report is made again without a new answer', function () {
+        $ai = fakeAssistReportAi();
+        $device = assistPerson('pro');
+        $project = Fx::client($device->user, 'Acme');
+        $id = liveCall($this, $this->api(Fx::token($device)), $device, $project->id);
+        $api = $this->api(Fx::token($device));
+        $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+        $lines = fn () => ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $project->id)->orderBy('text');
+        expect($lines()->pluck('text')->all())->toBe(['My action: Ask about the start date', 'My action: Send the portfolio by Friday']);
+
+        // One line was deleted, the other one put right.
+        $lines()->first()->delete();
+        $lines()->first()->update(['text' => 'My action: Send the portfolio by Sunday']);
+        $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::UNAVAILABLE);
+        reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => 'It came late.', 'at' => now()->addMinute()->toAtomString()])->assertOk();
+
+        $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
+        expect($report['running_summary'])->toBe('It came late.')
+            ->and($report['memory_added'])->toBe(2)
+            ->and($lines()->pluck('text')->all())->toBe(['My action: Send the portfolio by Sunday']);
+    });
+
     it('adds nothing to a project whose AI notes are off, nor to another workspace\'s project', function () {
         fakeAssistReportAi();
         $device = assistPerson('pro');
@@ -203,7 +240,7 @@ describe('a live report', function () {
         $theirs = Fx::client(Fx::user(), 'Someone else');
         $theirs->forceFill(['workspace_id' => $device->workspace_id])->save();
         AssistSession::query()->withoutGlobalScopes()->find($id)->prep->forceFill(['client_id' => $theirs->id])->save();
-        (new MakeAssistReportJob($id))->handle();
+        MakeAssistReportJob::stale(AssistSession::query()->withoutGlobalScopes()->findOrFail($id)); // asked for again
 
         expect(ClientMemoryItem::query()->withoutGlobalScopes()->count())->toBe(0);
     });
@@ -247,18 +284,47 @@ describe('without the model', function () {
     });
 });
 
+it('keeps what the model wrote when the report is made again and there is no new answer', function (string $why, int $runs) {
+    $ai = fakeAssistReportAi();
+    $device = assistPerson('pro');
+    $id = practiceSession($this, $this->api(Fx::token($device)));
+    $api = $this->api(Fx::token($device));
+    $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+    $good = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
+    expect($good['ai'])->toMatchArray(['status' => 'ready', 'runs' => 1]);
+
+    $usage = ['model' => 'claude-sonnet-5-5', 'tokens' => ['input' => 1000, 'cached' => 0, 'written' => 0, 'output' => 200]];
+    match ($why) {
+        'budget' => AssistUsage::query()->create(['assist_session_id' => $id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+            'suggestion_id' => 'spent', 'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'fast', 'kind' => 'answer', 'cost_usd' => 5.0, 'occurred_at' => now()]),
+        'pause' => reportMonthIsSpent($device),
+        'down' => $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::UNAVAILABLE),
+        'no key' => $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::NOT_SET_UP),
+        'billed' => $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::UNAVAILABLE, $usage),
+        'lost' => $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::UNAVAILABLE, unknownCost: true),
+    };
+    reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => 'It came late.', 'at' => now()->addMinute()->toAtomString()])->assertOk();
+
+    // All of it as it was, and what came late beside it. A run that was paid counts.
+    expect($api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json())
+        ->toEqual([...$good, 'running_summary' => 'It came late.', 'ai' => [...$good['ai'], 'runs' => $runs]]);
+})->with([
+    'the model is down' => ['down', 1], 'it has no key any more' => ['no key', 1], 'its answer was no report, and was billed' => ['billed', 2], 'its answer was lost' => ['lost', 2],
+    'the person\'s allowance is used up' => ['budget', 1], 'the AI of the month is paused' => ['pause', 1],
+]);
+
 it('asks the model at most three times however often the report is made again, then keeps its last answer', function () {
     $ai = fakeAssistReportAi();
     $device = assistPerson('pro');
     $id = practiceSession($this, $this->api(Fx::token($device)));
     $api = $this->api(Fx::token($device));
     $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
-    foreach (['the first', 'the second', 'the third', 'the last'] as $minute => $which) {
-        reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => "Late, {$which}.", 'at' => now()->addMinutes($minute + 1)->toAtomString()])->assertOk();
+    foreach (range(1, 4) as $minute) {
+        reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => "Late {$minute}.", 'at' => now()->addMinutes($minute)->toAtomString()])->assertOk();
     }
 
     $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
-    expect($ai->inputs)->toHaveCount(3)->and($report['ai']['runs'])->toBe(3)->and($report['running_summary'])->toBe('Late, the last.')
+    expect($ai->inputs)->toHaveCount(3)->and($report['ai']['runs'])->toBe(3)->and($report['running_summary'])->toBe('Late 4.')
         ->and($report['qa'][1]['verdict'])->toBe('weak')->and($report['summary'])->toBe('They asked about your notice period and salary.')
         ->and(AssistUsage::query()->where('kind', 'report')->count())->toBe(3);
 });
@@ -699,7 +765,7 @@ describe('after the call (V23-30)', function () {
             ->toBe(['message' => 'Thanks for the call today, it went well.', 'shown' => [], 'agreed' => [], 'next_date' => '', 'needed' => []]);
 
         $ai->data = [...$base, 'follow_up' => ['message' => 'We agreed on 99 pages for Imran.', 'shown' => [], 'agreed' => [], 'next_date' => '', 'needed' => []]];
-        (new MakeAssistReportJob($id))->handle();
+        MakeAssistReportJob::stale(AssistSession::query()->withoutGlobalScopes()->findOrFail($id)); // asked for again
         expect($api->getJson("/api/assist/sessions/{$id}/report")->json('follow_up'))->toBeNull();
     });
 
@@ -774,7 +840,7 @@ describe('after the call (V23-30)', function () {
         $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
 
         expect($report['follow_up'])->toBeNull()->and($report['prep_coverage'])->toBeNull()->and($report['prep_id'])->toBeNull()
-            ->and($report['practice_again'])->toBe([['index' => 3, 'question' => 'When can you start, and can you send your portfolio by Friday?'], ['index' => 2, 'question' => 'What salary do you expect?']]);
+            ->and($report['practice_again'])->toBe([['index' => 3, 'question' => 'When can you start?'], ['index' => 2, 'question' => 'What salary do you expect?']]);
     });
 
     it('counts a prepared question as the relay matches it (the shared vectors), once however often it is asked', function () {

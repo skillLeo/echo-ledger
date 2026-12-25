@@ -72,6 +72,7 @@ class Security extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
+            ->pluralModelLabel(fn (): string => (string) $this->getTitle()) // what a screen reader calls the list
             // On a phone the day and the event's name take a second line (theme.css), so the table fits the screen.
             ->extraAttributes(['class' => 'el-sign-in-activity'])
             ->query(fn (): Builder => AuditEvent::query()->where('user_id', auth()->id()))

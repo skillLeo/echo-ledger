@@ -24,7 +24,9 @@
 # whole; and its length is right to within -LengthToleranceS seconds. What it finds goes to -Out: soak.csv,
 # summary.md (also the job's summary), summary.json, the app's own output, the stand-in's request log (method, path,
 # status) and its upload summary. Never any audio: the uploaded file stays in the runner's temp folder.
-#   pwsh -File desktop/scripts/soak-windows.ps1 -Exe <installed EchoLedger exe> [-Minutes 60] [-Out <folder>]
+#   pwsh -File desktop/scripts/soak-windows.ps1 -Exe <installed EchoLedger exe> [-Minutes 60] [-Out <folder>] [-Identifier com.echoledger.desktop]
+# -Identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
+# -Captions: with live captions, made up by the stand-in server (madad-window/captions.mjs).
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
   [string]$Out = '',
@@ -34,7 +36,9 @@ param(
   [double]$WebViewGrowthMb = 96,
   [int]$HandleGrowth = 300,
   [int]$GuiGrowth = 100,
-  [double]$LengthToleranceS = 10
+  [double]$LengthToleranceS = 10,
+  [ValidatePattern('^[a-z.]+$')][string]$Identifier = 'com.echoledger.desktop',
+  [switch]$Captions
 )
 # A GitHub Windows runner only, before anything else: it puts a throwaway sign-in in Credential Manager where the app
 # keeps its own (and deletes it afterwards), writes the app's settings and data, and sets the microphone, crash-dump
@@ -136,16 +140,17 @@ public static class ElSoak {
 $failures = [System.Collections.Generic.List[string]]::new()
 $notes = [System.Collections.Generic.List[string]]::new()
 $facts = [ordered]@{ windows = "$caption, build $($version.Build), $env:PROCESSOR_ARCHITECTURE, $cores cores"; minutes = $Minutes; warmup = $Warmup }
-$target = 'device-token.com.echoledger.desktop'
+$target = "device-token.$Identifier"
 $requests = Join-Path $Out 'requests.jsonl'
 $uploadsLog = Join-Path $Out 'uploads.jsonl'
+$captionsLog = Join-Path $Out 'captions.jsonl'
 $csv = Join-Path $Out 'soak.csv'
 $appOut = Join-Path $Out 'app-out.txt'
 $appErr = Join-Path $Out 'app-err.txt'
 $readyFile = Join-Path $work 'ready.json'
 $files = Join-Path $work 'uploads'
 $dumps = Join-Path $work 'dumps'
-$dataDir = Join-Path $env:APPDATA 'com.echoledger.desktop'
+$dataDir = Join-Path $env:APPDATA $Identifier
 $recordings = Join-Path $dataDir 'recordings'
 $server = $null; $player = $null; $app = $null
 $rows = [System.Collections.Generic.List[object]]::new()
@@ -270,10 +275,11 @@ try {
   [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
   $token = -join ($bytes | ForEach-Object { $_.ToString('x2') })
   if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host "::add-mask::$token" }
-  Remove-Item $requests, $uploadsLog, $readyFile, $csv -ErrorAction SilentlyContinue
+  Remove-Item $requests, $uploadsLog, $captionsLog, $readyFile, $csv -ErrorAction SilentlyContinue
   $start = [System.Diagnostics.ProcessStartInfo]::new((Get-Command node).Source)
   foreach ($arg in @((Join-Path $PSScriptRoot 'soak-stand-in.mjs'), '--samples', [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..' '..' 'docs' 'api-samples')),
       '--log', $requests, '--ready', $readyFile, '--files', $files, '--summary', $uploadsLog)) { $start.ArgumentList.Add($arg) }
+  if ($Captions) { foreach ($arg in '--captions', $captionsLog) { $start.ArgumentList.Add($arg) } }
   $start.UseShellExecute = $false
   $start.CreateNoWindow = $true
   # The token reaches the stand-in in its own environment only.
@@ -302,7 +308,7 @@ try {
     serverUrl = $serverUrl; pins = @(); deviceId = '01soakwindowsrunner00000'; deviceName = 'Windows runner'
     signInId = [guid]::NewGuid().ToString(); onboardingDone = $true; consentAcknowledged = $true
     closeTipShown = $true; trayTipShown = $true; shareNotice = $false; privateCallsMigrated = $true; privateCallsNotice = $false
-    afterCall = 'always_transcribe'; afterCallNotice = $false; captionsOnRecord = $false; skipCallsShorterThanS = 0
+    afterCall = 'always_transcribe'; afterCallNotice = $false; captionsOnRecord = [bool]$Captions; skipCallsShorterThanS = 0
     autoMode = $false; askUnknownApps = $false; autostart = $false; appLock = $false; screenMoments = $false
     sendDiagnostics = $false; activityNotifications = $false
   } | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $dataDir 'settings.json') -Encoding utf8NoBOM
@@ -443,6 +449,8 @@ try {
     # Once it is all done: what the app holds a minute later, with nothing recording.
     if (-not $app.HasExited) {
       Start-Sleep -Seconds 60
+      # The lines of the call follow the recording and its captions.
+      for ($waited = 0; $Captions -and $waited -lt 180 -and -not (Select-String -Path $captionsLog -Pattern '"lines":' -SimpleMatch -Quiet -ErrorAction SilentlyContinue); $waited++) { Start-Sleep -Seconds 1 }
       $null = Sample ($Minutes + 1) 'after' ''
     }
   }

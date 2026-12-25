@@ -204,7 +204,7 @@
     "L.knows": {
       "en": "What {assistant} knows about {name}",
       "ar": "ما يعرفه {assistant} عن {name}",
-      "ur": "{assistant} {name} کے بارے میں کیا جانتا ہے"
+      "ur": "{name} کے بارے میں {assistant} کیا جانتا ہے"
     },
     "L.openFile": {
       "en": "Open the full file",
@@ -219,7 +219,7 @@
     "L.agNote": {
       "en": "Tap Read back when you are ready. It becomes Agreed only after both sides say yes.",
       "ar": "اضغط «راجع الاتفاق» عندما تكون جاهزًا. لا يصبح اتفاقًا إلا بعد موافقة الطرفين.",
-      "ur": "تیار ہوں تو «دہرائیں» دبائیں۔ دونوں کی ہاں کے بعد ہی بات پکی ہوتی ہے۔"
+      "ur": "تیار ہوں تو ”دہرائیں“ دبائیں۔ دونوں کی ہاں کے بعد ہی بات پکی ہوتی ہے۔"
     },
     "L.back": {
       "en": "Back to the file",
@@ -625,9 +625,8 @@
     },
     "X.learned": {
       "en": "{assistant} learned {count} new things. Are they right?",
-      "ar": "تعلّم {assistant} {count} أشياء جديدة. هل هي صحيحة؟",
-      "ur": "{assistant} نے {count} نئی باتیں سیکھیں۔ کیا یہ درست ہیں؟",
-      "note": "Arabic plural forms needed for {count}"
+      "ar": "أشياء جديدة تعلّمها {assistant}: {count}. هل هي صحيحة؟",
+      "ur": "{assistant} نے {count} نئی باتیں سیکھیں۔ کیا یہ درست ہیں؟"
     },
     "W.agreed": {
       "en": "Agreed",
@@ -718,7 +717,7 @@
     },
     "card.yourRule": {
       "en": "This is against your rule",
-      "ar": "هذا يخالف تعليمتك",
+      "ar": "هذا يخالف تعليماتك",
       "ur": "یہ آپ کی ہدایت کے خلاف ہے",
       "note": "Check 6. en and ar from the design (Client-file); ur is new"
     },
@@ -778,6 +777,24 @@
       "ar": "قد تكون الترجمة خاطئة",
       "ur": "ترجمہ غلط ہو سکتا ہے",
       "note": "The first sentence of line.translationDoubt, for a long line that has no single value to name"
+    },
+    "line.newest": {
+      "en": "Newest",
+      "ar": "الأحدث",
+      "ur": "تازہ ترین",
+      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
+    },
+    "line.corrected": {
+      "en": "Correction:",
+      "ar": "تصحيح:",
+      "ur": "تصحیح:",
+      "note": "New text, not in the design: only for people who listen to the screen. After it the whole sentence is read again with the right words"
+    },
+    "line.correctedOf": {
+      "en": "Correction, {name}:",
+      "ar": "تصحيح، {name}:",
+      "ur": "تصحیح، {name}:",
+      "note": "The same for a sentence of the other side: {name} said it"
     },
     "line.clear": {
       "en": "Clear",
@@ -899,280 +916,6 @@
       "ur": "چھپانا بند ہے۔ دوسرے یہ ونڈو اسکرین شیئر اور ریکارڈنگ میں دیکھ سکتے ہیں۔ آپ اسے ”سیٹنگ“ میں چھپا سکتے ہیں۔",
       "note": "New text, not in the design: the sentence that opens from the privacy sign"
     },
-    "card.checkRule": {
-      "en": "Check your rule",
-      "ar": "راجع تعليماتك",
-      "ur": "اپنی ہدایت دیکھیں",
-      "note": "All that a card of your own rule says where others may see it (D-25)"
-    },
-    "card.madeClearThem": {
-      "en": "Made clear for the other side",
-      "ar": "وضّحناها للطرف الآخر",
-      "ur": "دوسری طرف کے لیے واضح کر دیا",
-      "note": "card.madeClear when no name is known"
-    },
-    "card.before": {
-      "en": "Before",
-      "ar": "قبل ذلك",
-      "ur": "پہلے",
-      "note": "New text, not in the design"
-    },
-    "card.said": {
-      "en": "Said",
-      "ar": "قيل",
-      "ur": "کہا گیا",
-      "note": "New text, not in the design"
-    },
-    "card.isOff": {
-      "en": "day off",
-      "ar": "عطلة",
-      "ur": "چھٹی"
-    },
-    "card.isGood": {
-      "en": "good",
-      "ar": "مناسب",
-      "ur": "مناسب"
-    },
-    "before.they": {
-      "en": "The other side",
-      "ar": "الطرف الآخر",
-      "ur": "دوسری طرف",
-      "note": "New text, not in the design"
-    },
-    "proof.rule": {
-      "en": "Your rule",
-      "ar": "تعليمتك",
-      "ur": "آپ کی ہدایت",
-      "note": "New text, not in the design"
-    },
-    "before.lastAgreed": {
-      "en": "Last agreed",
-      "ar": "آخر اتفاق",
-      "ur": "آخری طے شدہ بات",
-      "note": "The design's own words"
-    },
-    "card.dayOffExpected": {
-      "en": "That day may be a day off",
-      "ar": "قد يكون هذا اليوم عطلة",
-      "ur": "اس دن چھٹی ہو سکتی ہے",
-      "note": "New text, not in the design: a day the moon decides"
-    },
-    "proof.you": {
-      "en": "You wrote this",
-      "ar": "كتبته أنت",
-      "ur": "آپ نے لکھا",
-      "note": "New text, not in the design"
-    },
-    "agreed.heardByYou": {
-      "en": "You heard the yes",
-      "ar": "أنت سمعت الموافقة",
-      "ur": "ہاں آپ نے خود سنی",
-      "note": "New text, not in the design: the second ear was off, and the user said that they heard the yes"
-    },
-    "agreed.stop": {
-      "en": "Stop reading back",
-      "ar": "أوقف المراجعة",
-      "ur": "دہرانا روکیں",
-      "note": "New text, not in the design. Never only 'Stop': that button ends the recording"
-    },
-    "agreed.waiting": {
-      "en": "Waiting for {name}’s yes",
-      "ar": "بانتظار موافقة {name}",
-      "ur": "{name} کی ہاں کا انتظار",
-      "note": "New text, not in the design"
-    },
-    "agreed.iHeardYes": {
-      "en": "I heard the yes",
-      "ar": "سمعتُ الموافقة",
-      "ur": "میں نے ہاں سنی",
-      "note": "New text, not in the design"
-    },
-    "agreed.cannotHear": {
-      "en": "{assistant} cannot hear {name}’s yes right now. Nothing turns green by itself.",
-      "ar": "لا يستطيع {assistant} سماع موافقة {name} الآن. لن يصبح شيء أخضر من تلقاء نفسه.",
-      "ur": "{assistant} ابھی {name} کی ہاں نہیں سن سکتا۔ کچھ بھی خود سے سبز نہیں ہوگا۔",
-      "note": "New text, not in the design: the second ear is off or away"
-    },
-    "phone.back": {
-      "en": "Back",
-      "ar": "رجوع",
-      "ur": "واپس",
-      "note": "ur from the design (Phone-live); en and ar are new"
-    },
-    "phone.recording": {
-      "en": "Recording",
-      "ar": "تسجيل",
-      "ur": "ریکارڈنگ",
-      "note": "As in the design (picture 27); the computer's longer sentence does not fit beside the clock"
-    },
-    "phone.onlyYou": {
-      "en": "Only you",
-      "ar": "أنت فقط",
-      "ur": "صرف آپ",
-      "note": "Only while the screen really is hidden from screen sharing. ur from the design (Phone-live); en and ar are new"
-    },
-    "phone.sayFirst": {
-      "en": "Say this first",
-      "ar": "قل هذا أولًا",
-      "ur": "پہلے یہ بتائیں",
-      "note": "ur from the design (Phone-before); en and ar are new"
-    },
-    "phone.consent": {
-      "en": "I use an assistant that records and translates the call. Is that OK?",
-      "ar": "أستخدم مساعدًا يسجل المكالمة ويترجمها. هل توافق؟",
-      "ur": "میں ایک اسسٹنٹ استعمال کرتا ہوں جو کال ریکارڈ اور ترجمہ کرتا ہے۔ ٹھیک ہے؟",
-      "note": "What our user says before anything is recorded. ar and ur from the design (Phone-before); en is new"
-    },
-    "phone.speaks": {
-      "en": "{name} speaks",
-      "ar": "{name} يتحدث",
-      "ur": "{name} بولتے ہیں",
-      "note": "ur from the design (Phone-before); en and ar are new"
-    },
-    "phone.good": {
-      "en": "OK",
-      "ar": "جيد",
-      "ur": "ٹھیک ہے",
-      "note": "ur from the design (Phone-before); en and ar are new"
-    },
-    "phone.notHeardYet": {
-      "en": "Not heard yet",
-      "ar": "لم يُسمع بعد",
-      "ur": "ابھی سنائی نہیں دی",
-      "note": "New text, not in the design: a voice that has not been heard in the check before the call"
-    },
-    "phone.openAndCall": {
-      "en": "Open {app} and call",
-      "ar": "افتح {app} واتصل",
-      "ur": "{app} کھولیں اور کال کریں",
-      "note": "ur from the design (Phone-before); en and ar are new"
-    },
-    "phone.wasAgreed": {
-      "en": "Agreed",
-      "ar": "المتفق عليه",
-      "ur": "طے شدہ",
-      "note": "The first of the two boxes of a card: what was agreed before. All three from the design (Main, c3)"
-    },
-    "phone.atLeast": {
-      "en": "at least {value}",
-      "ar": "{value} على الأقل",
-      "ur": "کم از کم {value}",
-      "note": "New text, not in the design: your own rule (check 6)"
-    },
-    "phone.atMost": {
-      "en": "at most {value}",
-      "ar": "{value} كحد أقصى",
-      "ur": "زیادہ سے زیادہ {value}",
-      "note": "New text, not in the design: your own rule (check 6)"
-    },
-    "phone.never": {
-      "en": "never",
-      "ar": "أبدًا",
-      "ur": "کبھی نہیں",
-      "note": "New text, not in the design: your own rule (check 6)"
-    },
-    "phone.bothYesAt": {
-      "en": "Both said yes at {time}",
-      "ar": "وافق الطرفان الساعة {time}",
-      "ur": "دونوں نے {time} پر ہاں کہا",
-      "note": "ur from the design (Phone-agreed); en and ar are new"
-    },
-    "phone.sendCard": {
-      "en": "Send the card on WhatsApp",
-      "ar": "أرسل البطاقة عبر واتساب",
-      "ur": "واٹس ایپ پر کارڈ بھیجیں",
-      "note": "ur from the design (Phone-agreed); en and ar are new"
-    },
-    "phone.cardNote": {
-      "en": "The card is in {mine} and {theirs}. {name} can say yes without an app.",
-      "ar": "البطاقة بلغتين: {mine} و{theirs}. بإمكان {name} الموافقة من دون تطبيق.",
-      "ur": "کارڈ {mine} اور {theirs} دونوں میں ہے۔ {name} بغیر ایپ کے ہاں کر سکتے ہیں۔",
-      "note": "ur from the design (Phone-agreed); en and ar are new"
-    },
-    "phone.closeCard": {
-      "en": "Close this card",
-      "ar": "إغلاق هذه البطاقة",
-      "ur": "یہ کارڈ بند کریں",
-      "note": "New text: the cross of a card, for screen readers"
-    },
-    "phone.language.en": {
-      "en": "English",
-      "ar": "الإنجليزية",
-      "ur": "انگریزی",
-      "note": "A language's name, for the card's note and the check before the call"
-    },
-    "phone.language.ar": {
-      "en": "Arabic",
-      "ar": "العربية",
-      "ur": "عربی",
-      "note": "A language's name, for the card's note and the check before the call"
-    },
-    "phone.language.ur": {
-      "en": "Urdu",
-      "ar": "الأردية",
-      "ur": "اردو",
-      "note": "A language's name, for the card's note and the check before the call"
-    },
-    "phone.youReadIt": {
-      "en": "You read it aloud",
-      "ar": "قرأته بصوت عالٍ",
-      "ur": "آپ نے پڑھ کر سنایا",
-      "note": "New text: a proof of your own yes, given by hand (contract 1.3.0, said_by: me)"
-    },
-    "phone.missed": {
-      "en": "What did I miss?",
-      "ar": "ماذا فاتني؟",
-      "ur": "مجھ سے کیا رہ گیا؟",
-      "note": "New text: the last minute in at most three points (contract 1.3.0, say.missed)"
-    },
-    "phone.captionsOff": {
-      "en": "Recording continues. Captions are off.",
-      "ar": "التسجيل مستمر. الترجمة متوقفة.",
-      "ur": "ریکارڈنگ جاری ہے۔ ترجمہ بند ہے۔",
-      "note": "New text: the captions stopped and do not come back by themselves (call.state, captions: off)"
-    },
-    "phone.yourYes": {
-      "en": "Your yes is missing",
-      "ar": "بانتظار موافقتك",
-      "ur": "آپ کی ہاں باقی ہے",
-      "note": "New text: the other side read it back (contract 1.3.0, waiting_me; nobody sends it yet)"
-    },
-    "phone.visible": {
-      "en": "Visible",
-      "ar": "يراها الآخرون",
-      "ur": "سب کو نظر آتی ہے",
-      "note": "The sign on the small call window while others see it in a screen share (beside side.private). en is the app's word"
-    },
-    "phone.hideWindow": {
-      "en": "Hide from screen shares",
-      "ar": "إخفاء عند مشاركة الشاشة",
-      "ur": "اسکرین شیئرز سے چھپائیں",
-      "note": "The name of that sign, a switch, for screen readers. en and ur are the app's words"
-    },
-    "phone.stopAgain": {
-      "en": "Tap again to stop",
-      "ar": "اضغط مرة أخرى للإنهاء",
-      "ur": "ختم کرنے کے لیے دوبارہ دبائیں",
-      "note": "After the first tap on Stop. en is the app's words"
-    },
-    "line.newest": {
-      "en": "Newest",
-      "ar": "الأحدث",
-      "ur": "تازہ ترین",
-      "note": "New text, not in the design: the button that goes back to the newest words after the reader scrolled up"
-    },
-    "line.corrected": {
-      "en": "Correction:",
-      "ar": "تصحيح:",
-      "ur": "تصحیح:",
-      "note": "New text, not in the design: only for people who listen to the screen. After it the whole sentence is read again with the right words"
-    },
-    "line.correctedOf": {
-      "en": "Correction, {name}:",
-      "ar": "تصحيح، {name}:",
-      "ur": "تصحیح، {name}:",
-      "note": "The same for a sentence of the other side: {name} said it"
-    },
     "strip.sayIdle": {
       "en": "Tap for an answer, or write what you want to say.",
       "ar": "اضغط لتحصل على رد، أو اكتب ما تريد قوله.",
@@ -1210,8 +953,8 @@
       "note": "The design's words (W.agreedOn) with any day"
     },
     "strip.noChecks": {
-      "en": "No checks right now. The captions go on.",
-      "ar": "لا توجد تنبيهات الآن. الترجمة مستمرة.",
+      "en": "Checks are off right now. The captions go on.",
+      "ar": "التنبيهات متوقفة الآن. الترجمة مستمرة.",
       "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
       "note": "New text, not in the design: the checks are paused or off for this call"
     },
@@ -1443,6 +1186,12 @@
       "ur": "{name} کی زبان",
       "note": "New text, not in the design"
     },
+    "before.they": {
+      "en": "The other side",
+      "ar": "الطرف الآخر",
+      "ur": "دوسری طرف",
+      "note": "New text, not in the design"
+    },
     "before.checking": {
       "en": "Checking…",
       "ar": "جارٍ التحقق…",
@@ -1454,6 +1203,12 @@
       "ar": "هناك شيء يجب إصلاحه",
       "ur": "ایک چیز ٹھیک کرنی ہے",
       "note": "New text, not in the design"
+    },
+    "before.lastAgreed": {
+      "en": "Last agreed",
+      "ar": "آخر اتفاق",
+      "ur": "آخری طے شدہ بات",
+      "note": "The design's own words"
     },
     "before.noDeal": {
       "en": "Nothing agreed yet",
@@ -1487,7 +1242,7 @@
     },
     "before.pickWhy": {
       "en": "Pick a person or project. {assistant} then shows what you agreed last time and what is still open.",
-      "ar": "اختر شخصًا أو مشروعًا. عندها يعرض {assistant} آخر اتفاق وما زال مفتوحًا.",
+      "ar": "اختر شخصًا أو مشروعًا. عندها يعرض {assistant} آخر اتفاق وما لا يزال مفتوحًا.",
       "ur": "شخص یا پروجیکٹ چنیں۔ پھر {assistant} دکھائے گا کہ پچھلی بار کیا طے ہوا اور کیا باقی ہے۔",
       "note": "New text, not in the design"
     },
@@ -1554,7 +1309,7 @@
     "after.step2": {
       "en": "{name} taps “Yes, this is right”",
       "ar": "يضغط {name} «نعم، هذا صحيح»",
-      "ur": "{name} «ہاں، یہ درست ہے» دباتے ہیں",
+      "ur": "{name} ”ہاں، یہ درست ہے“ دباتے ہیں",
       "note": "The design's own words"
     },
     "after.step3": {
@@ -1625,7 +1380,7 @@
     },
     "after.leftOut": {
       "en": "Left out",
-      "ar": "تُرك",
+      "ar": "استُبعد",
       "ur": "چھوڑ دیا گیا",
       "note": "New text, not in the design"
     },
@@ -1647,6 +1402,18 @@
       "ur": "”{name}“ شامل کریں",
       "note": "New text, not in the design"
     },
+    "pick.typeName": {
+      "en": "Type the name first.",
+      "ar": "اكتب الاسم أولًا.",
+      "ur": "پہلے نام لکھیں۔",
+      "note": "New text, not in the design"
+    },
+    "pick.taken": {
+      "en": "You already have “{name}”.",
+      "ar": "لديك «{name}» بالفعل.",
+      "ur": "”{name}“ آپ کے پاس پہلے سے ہے۔",
+      "note": "New text, not in the design"
+    },
     "after.wanted": {
       "en": "You wanted from this call",
       "ar": "أردت من هذه المكالمة",
@@ -1664,6 +1431,18 @@
       "ar": "يتحدث {language}",
       "ur": "{language} بول رہے ہیں",
       "note": "The design's words (L.meLang, L.themLang) with any language"
+    },
+    "card.checkRule": {
+      "en": "Check your rule",
+      "ar": "راجع تعليماتك",
+      "ur": "اپنی ہدایت دیکھیں",
+      "note": "All that a card of your own rule says where others may see it (D-25)"
+    },
+    "card.madeClearThem": {
+      "en": "Made clear for the other side",
+      "ar": "وضّحناها للطرف الآخر",
+      "ur": "دوسری طرف کے لیے واضح کر دیا",
+      "note": "card.madeClear when no name is known"
     },
     "card.less": {
       "en": "If you say yes: {value} less.",
@@ -1725,16 +1504,26 @@
       "ur": "بہتر: {day}",
       "note": "New text, not in the design"
     },
+    "card.isOff": {
+      "en": "day off",
+      "ar": "عطلة",
+      "ur": "چھٹی"
+    },
+    "card.isGood": {
+      "en": "good",
+      "ar": "مناسب",
+      "ur": "مناسب"
+    },
     "card.youPromised": {
       "en": "You promised “{what}” by {day}.",
-      "ar": "وعدتَ: «{what}» حتى {day}.",
-      "ur": "آپ کا وعدہ: «{what}»، {day} تک۔",
+      "ar": "وعدتَ: «{what}». الموعد: {day}.",
+      "ur": "آپ کا وعدہ: ”{what}“، {day} تک۔",
       "note": "New text, not in the design"
     },
     "card.theyPromised": {
       "en": "{name} promised “{what}” by {day}.",
-      "ar": "وعد {name}: «{what}» حتى {day}.",
-      "ur": "{name} کا وعدہ: «{what}»، {day} تک۔",
+      "ar": "وعد {name}: «{what}». الموعد: {day}.",
+      "ur": "{name} کا وعدہ: ”{what}“، {day} تک۔",
       "note": "New text, not in the design"
     },
     "card.newDay": {
@@ -1751,19 +1540,19 @@
     },
     "card.ruleAtLeast": {
       "en": "Your rule: not below {value}.",
-      "ar": "تعليمتك: لا يقل عن {value}.",
+      "ar": "تعليماتك: لا يقل عن {value}.",
       "ur": "آپ کی ہدایت: {value} سے کم نہیں۔",
       "note": "New text, not in the design"
     },
     "card.ruleAtMost": {
       "en": "Your rule: not above {value}.",
-      "ar": "تعليمتك: لا يزيد على {value}.",
+      "ar": "تعليماتك: لا يزيد على {value}.",
       "ur": "آپ کی ہدایت: {value} سے زیادہ نہیں۔",
       "note": "New text, not in the design"
     },
     "card.ruleNever": {
       "en": "Your rule says never: {value}.",
-      "ar": "تعليمتك تمنع هذا: {value}.",
+      "ar": "تعليماتك تمنع هذا: {value}.",
       "ur": "آپ کی ہدایت اس سے منع کرتی ہے: {value}۔",
       "note": "New text, not in the design"
     },
@@ -1777,6 +1566,12 @@
       "en": "Not above",
       "ar": "لا يزيد على",
       "ur": "اس سے زیادہ نہیں",
+      "note": "New text, not in the design"
+    },
+    "card.before": {
+      "en": "Before",
+      "ar": "قبل ذلك",
+      "ur": "پہلے",
       "note": "New text, not in the design"
     },
     "card.wasIt": {
@@ -1794,13 +1589,31 @@
     "card.clock": {
       "en": "“{said}” is {mine} in {here} and {theirs} in {there}.",
       "ar": "«{said}»: الساعة {mine} في {here} و{theirs} في {there}.",
-      "ur": "«{said}»: {here} میں {mine} اور {there} میں {theirs}۔",
+      "ur": "”{said}“: {here} میں {mine} اور {there} میں {theirs}۔",
       "note": "New text, not in the design"
     },
     "card.number": {
       "en": "“{said}” is {value}.",
       "ar": "«{said}» يعني {value}.",
-      "ur": "«{said}» یعنی {value}۔",
+      "ur": "”{said}“ یعنی {value}۔",
+      "note": "New text, not in the design"
+    },
+    "card.said": {
+      "en": "Said",
+      "ar": "قيل",
+      "ur": "کہا گیا",
+      "note": "New text, not in the design"
+    },
+    "proof.rule": {
+      "en": "Your rule",
+      "ar": "تعليماتك",
+      "ur": "آپ کی ہدایت",
+      "note": "New text, not in the design"
+    },
+    "proof.you": {
+      "en": "You wrote this",
+      "ar": "كتبته أنت",
+      "ur": "آپ نے لکھا",
       "note": "New text, not in the design"
     },
     "proof.checked": {
@@ -1808,6 +1621,12 @@
       "ar": "تم التحقق {when}",
       "ur": "{when} کو دیکھا گیا",
       "note": "New text, not in the design"
+    },
+    "card.dayOffExpected": {
+      "en": "That day may be a day off",
+      "ar": "قد يكون هذا اليوم عطلة",
+      "ur": "اس دن چھٹی ہو سکتی ہے",
+      "note": "New text, not in the design: a day the moon decides"
     },
     "card.holidayExpected": {
       "en": "{holiday} in {country} is expected on {day}.",
@@ -1897,6 +1716,36 @@
       "ur": "EchoLedger پر جائیں",
       "note": "New text, not in the design"
     },
+    "agreed.heardByYou": {
+      "en": "You heard the yes",
+      "ar": "أنت سمعت الموافقة",
+      "ur": "ہاں آپ نے خود سنی",
+      "note": "New text, not in the design: the second ear was off, and the user said that they heard the yes"
+    },
+    "phone.youReadIt": {
+      "en": "You read it aloud",
+      "ar": "قرأته بصوت عالٍ",
+      "ur": "آپ نے پڑھ کر سنایا",
+      "note": "New text: a proof of your own yes, given by hand (contract 1.3.0, said_by: me)"
+    },
+    "phone.missed": {
+      "en": "What did I miss?",
+      "ar": "ماذا فاتني؟",
+      "ur": "مجھ سے کیا رہ گیا؟",
+      "note": "New text: the last minute in at most three points (contract 1.3.0, say.missed)"
+    },
+    "phone.captionsOff": {
+      "en": "Recording continues. Captions are off.",
+      "ar": "التسجيل مستمر. الترجمة متوقفة.",
+      "ur": "ریکارڈنگ جاری ہے۔ ترجمہ بند ہے۔",
+      "note": "New text: the captions stopped and do not come back by themselves (call.state, captions: off)"
+    },
+    "phone.yourYes": {
+      "en": "Your yes is missing",
+      "ar": "بانتظار موافقتك",
+      "ur": "آپ کی ہاں باقی ہے",
+      "note": "New text: the other side read it back (contract 1.3.0, waiting_me; nobody sends it yet)"
+    },
     "missed.nothing": {
       "en": "There is nothing to tell from the last minute.",
       "ar": "لا شيء يُذكر من الدقيقة الأخيرة.",
@@ -1983,7 +1832,7 @@
     },
     "before.due": {
       "en": "by {day}",
-      "ar": "حتى {day}",
+      "ar": "الموعد: {day}",
       "ur": "{day} تک",
       "note": "New text, not in the design"
     },
@@ -2019,7 +1868,7 @@
     },
     "before.plusTax": {
       "en": "{value} plus VAT",
-      "ar": "{value} دون الضريبة",
+      "ar": "{value} غير شامل الضريبة",
       "ur": "{value}، VAT الگ",
       "note": "New text, not in the design"
     },
@@ -2089,11 +1938,155 @@
       "ur": "کارڈ ابھی بھیجیں",
       "note": "New text, not in the design"
     },
+    "agreed.stop": {
+      "en": "Stop reading back",
+      "ar": "أوقف المراجعة",
+      "ur": "دہرانا روکیں",
+      "note": "New text, not in the design. Never only 'Stop': that button ends the recording"
+    },
+    "agreed.waiting": {
+      "en": "Waiting for {name}’s yes",
+      "ar": "بانتظار موافقة {name}",
+      "ur": "{name} کی ہاں کا انتظار",
+      "note": "New text, not in the design"
+    },
     "agreed.yoursMissing": {
       "en": "Your yes is missing",
       "ar": "بقيت موافقتك",
       "ur": "آپ کی ہاں باقی ہے",
       "note": "New text, not in the design: the other side read the points back, and the user has not said yes yet (contract 6.3, waiting_me)"
+    },
+    "agreed.iHeardYes": {
+      "en": "I heard the yes",
+      "ar": "سمعتُ الموافقة",
+      "ur": "میں نے ہاں سنی",
+      "note": "New text, not in the design"
+    },
+    "agreed.cannotHear": {
+      "en": "{assistant} cannot hear {name}’s yes right now. Nothing turns green by itself.",
+      "ar": "لا يستطيع {assistant} سماع موافقة {name} الآن. لن يصبح شيء أخضر من تلقاء نفسه.",
+      "ur": "{assistant} ابھی {name} کی ہاں نہیں سن سکتا۔ کچھ بھی خود سے سبز نہیں ہوگا۔",
+      "note": "New text, not in the design: the second ear is off or away"
+    },
+    "phone.back": {
+      "en": "Back",
+      "ar": "رجوع",
+      "ur": "واپس",
+      "note": "ur from the design (Phone-live); en and ar are new"
+    },
+    "phone.recording": {
+      "en": "Recording",
+      "ar": "تسجيل",
+      "ur": "ریکارڈنگ",
+      "note": "As in the design (picture 27); the computer's longer sentence does not fit beside the clock"
+    },
+    "phone.onlyYou": {
+      "en": "Only you",
+      "ar": "أنت فقط",
+      "ur": "صرف آپ",
+      "note": "Only while the screen really is hidden from screen sharing. ur from the design (Phone-live); en and ar are new"
+    },
+    "phone.sayFirst": {
+      "en": "Say this first",
+      "ar": "قل هذا أولًا",
+      "ur": "پہلے یہ بتائیں",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.consent": {
+      "en": "I use an assistant that records and translates the call. Is that OK?",
+      "ar": "أستخدم مساعدًا يسجل المكالمة ويترجمها. هل توافق؟",
+      "ur": "میں ایک اسسٹنٹ استعمال کرتا ہوں جو کال ریکارڈ اور ترجمہ کرتا ہے۔ ٹھیک ہے؟",
+      "note": "What our user says before anything is recorded. ar and ur from the design (Phone-before); en is new"
+    },
+    "phone.speaks": {
+      "en": "{name} speaks",
+      "ar": "{name} يتحدث",
+      "ur": "{name} بولتے ہیں",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.good": {
+      "en": "OK",
+      "ar": "جيد",
+      "ur": "ٹھیک ہے",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.notHeardYet": {
+      "en": "Not heard yet",
+      "ar": "لم يُسمع بعد",
+      "ur": "ابھی سنائی نہیں دی",
+      "note": "New text, not in the design: a voice that has not been heard in the check before the call"
+    },
+    "phone.openAndCall": {
+      "en": "Open {app} and call",
+      "ar": "افتح {app} واتصل",
+      "ur": "{app} کھولیں اور کال کریں",
+      "note": "ur from the design (Phone-before); en and ar are new"
+    },
+    "phone.wasAgreed": {
+      "en": "Agreed",
+      "ar": "المتفق عليه",
+      "ur": "طے شدہ",
+      "note": "The first of the two boxes of a card: what was agreed before. All three from the design (Main, c3)"
+    },
+    "phone.atLeast": {
+      "en": "at least {value}",
+      "ar": "{value} على الأقل",
+      "ur": "کم از کم {value}",
+      "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.atMost": {
+      "en": "at most {value}",
+      "ar": "{value} كحد أقصى",
+      "ur": "زیادہ سے زیادہ {value}",
+      "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.never": {
+      "en": "never",
+      "ar": "أبدًا",
+      "ur": "کبھی نہیں",
+      "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.bothYesAt": {
+      "en": "Both said yes at {time}",
+      "ar": "وافق الطرفان الساعة {time}",
+      "ur": "دونوں نے {time} پر ہاں کہا",
+      "note": "ur from the design (Phone-agreed); en and ar are new"
+    },
+    "phone.sendCard": {
+      "en": "Send the card on WhatsApp",
+      "ar": "أرسل البطاقة عبر واتساب",
+      "ur": "واٹس ایپ پر کارڈ بھیجیں",
+      "note": "ur from the design (Phone-agreed); en and ar are new"
+    },
+    "phone.cardNote": {
+      "en": "The card is in {mine} and {theirs}. {name} can say yes without an app.",
+      "ar": "البطاقة بلغتين: {mine} و{theirs}. بإمكان {name} الموافقة من دون تطبيق.",
+      "ur": "کارڈ {mine} اور {theirs} دونوں میں ہے۔ {name} بغیر ایپ کے ہاں کر سکتے ہیں۔",
+      "note": "ur from the design (Phone-agreed); en and ar are new"
+    },
+    "phone.closeCard": {
+      "en": "Close this card",
+      "ar": "إغلاق هذه البطاقة",
+      "ur": "یہ کارڈ بند کریں",
+      "note": "New text: the cross of a card, for screen readers"
+    },
+    "phone.language.en": {
+      "en": "English",
+      "ar": "الإنجليزية",
+      "ur": "انگریزی",
+      "note": "A language's name, for the card's note and the check before the call"
+    },
+    "phone.language.ar": {
+      "en": "Arabic",
+      "ar": "العربية",
+      "ur": "عربی",
+      "note": "A language's name, for the card's note and the check before the call"
+    },
+    "phone.language.ur": {
+      "en": "Urdu",
+      "ar": "الأردية",
+      "ur": "اردو",
+      "note": "A language's name, for the card's note and the check before the call"
     },
     "agreed.whyValue": {
       "en": "{name} said {value}. That is not a yes to these points.",
@@ -2123,7 +2116,7 @@
       "en": "The card is sent. No answer yet.",
       "ar": "أُرسلت البطاقة. لا رد بعد.",
       "ur": "کارڈ بھیج دیا گیا۔ ابھی جواب نہیں آیا۔",
-      "note": "New text, not in the design"
+      "note": "New text, not in the design. Only when the system said that it was shared"
     },
     "agreed.pageYes": {
       "en": "Confirmed on the page by someone with the link",
@@ -2176,18 +2169,18 @@
     "agreed.message": {
       "en": "This is what we agreed on {day}. Please open it and tap “Yes, this is right”.",
       "ar": "هذا ما اتفقنا عليه يوم {day}. افتحه من فضلك واضغط «نعم، هذا صحيح».",
-      "ur": "{day} کو ہماری یہ بات طے ہوئی۔ براہ کرم اسے کھولیں اور «ہاں، یہ درست ہے» دبائیں۔",
+      "ur": "{day} کو ہماری یہ بات طے ہوئی۔ براہ کرم اسے کھولیں اور ”ہاں، یہ درست ہے“ دبائیں۔",
       "note": "The design's own words, with the day in place of 'today'"
     },
     "agreed.messageNow": {
       "en": "These are the points of our call. Please open it and tap “Yes, this is right” if they are right.",
       "ar": "هذه نقاط مكالمتنا. افتحها من فضلك واضغط «نعم، هذا صحيح» إن كانت صحيحة.",
-      "ur": "یہ ہماری کال کی باتیں ہیں۔ براہ کرم اسے کھولیں، اور اگر یہ درست ہوں تو «ہاں، یہ درست ہے» دبائیں۔",
+      "ur": "یہ ہماری کال کی باتیں ہیں۔ براہ کرم اسے کھولیں، اور اگر یہ درست ہوں تو ”ہاں، یہ درست ہے“ دبائیں۔",
       "note": "New text, not in the design: the card sent during the read back, before both said yes"
     },
     "agreed.picture": {
       "en": "The agreement card as a picture",
-      "ar": "بطاقة الاتفاق كصورة",
+      "ar": "صورة بطاقة الاتفاق",
       "ur": "اتفاق کا کارڈ بطور تصویر",
       "note": "New text, not in the design"
     },
@@ -2268,6 +2261,648 @@
       "ar": "يظهر فقط في نافذة خاصة",
       "ur": "صرف نجی ونڈو میں نظر آتا ہے",
       "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
+    },
+    "brand.assistant": {
+      "en": "Madad",
+      "ar": "Madad",
+      "ur": "Madad",
+      "note": "The working name of the assistant, and the only place that has it: every other text says {assistant}"
+    },
+    "side.coming": {
+      "en": "The sound is coming. You can read it here.",
+      "ar": "الصوت في الطريق. يمكنك قراءته هنا.",
+      "ur": "آواز آ رہی ہے۔ تب تک آپ اسے یہاں پڑھ سکتے ہیں۔",
+      "note": "New text, not in the design: an old recording is still being fetched"
+    },
+    "yes.none.recording": {
+      "en": "Nothing is recorded yet",
+      "ar": "لا شيء يُسجَّل الآن",
+      "ur": "ابھی کچھ ریکارڈ نہیں ہو رہا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.none.read_only": {
+      "en": "Nothing is heard yet",
+      "ar": "لا شيء يُسمَع الآن",
+      "ur": "ابھی کچھ سنا نہیں جا رہا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.first": {
+      "en": "It starts when you press “Everybody said yes”.",
+      "ar": "يبدأ عندما تضغط «وافق الجميع».",
+      "ur": "یہ تب شروع ہو گا جب آپ ”سب نے ہاں کہا“ دبائیں گے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.send": {
+      "en": "Send this to everybody, or say it",
+      "ar": "أرسل هذا إلى الجميع أو قله لهم",
+      "ur": "یہ سب کو بھیجیں، یا خود کہیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.notice.read_only": {
+      "en": "I use an assistant that translates this call. It does not record it. Is that okay?",
+      "ar": "أستخدم مساعدًا يترجم هذه المكالمة ولا يسجلها. هل توافق؟",
+      "ur": "میں ایک اسسٹنٹ استعمال کرتا ہوں جو کال کا ترجمہ کرتا ہے، ریکارڈ نہیں کرتا۔ ٹھیک ہے؟",
+      "note": "Draft for Hassam and the lawyer: the sentence for the others in Read only"
+    },
+    "yes.language": {
+      "en": "Their language",
+      "ar": "لغتهم",
+      "ur": "ان کی زبان",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.copy": {
+      "en": "Copy",
+      "ar": "نسخ",
+      "ur": "کاپی کریں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.copied": {
+      "en": "Copied. Paste it into the chat.",
+      "ar": "تم النسخ. الصقه في المحادثة.",
+      "ur": "کاپی ہو گیا۔ اسے چیٹ میں پیسٹ کریں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.copyFailed": {
+      "en": "Couldn’t copy. Select the text and copy it.",
+      "ar": "تعذّر النسخ. حدد النص وانسخه.",
+      "ur": "کاپی نہیں ہو سکا۔ متن منتخب کر کے کاپی کریں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.question.record_and_translate": {
+      "en": "Did everybody say yes?",
+      "ar": "هل وافق الجميع؟",
+      "ur": "کیا سب نے ہاں کہا؟",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.question.record": {
+      "en": "Did everybody say yes to the recording?",
+      "ar": "هل وافق الجميع على التسجيل؟",
+      "ur": "کیا سب نے ریکارڈنگ کے لیے ہاں کہا؟",
+      "note": "Draft for Hassam and the lawyer: only if the lawyer wants two questions"
+    },
+    "yes.question.translate": {
+      "en": "Did everybody say yes to the translation?",
+      "ar": "هل وافق الجميع على الترجمة؟",
+      "ur": "کیا سب نے ترجمے کے لیے ہاں کہا؟",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.all": {
+      "en": "Everybody said yes",
+      "ar": "وافق الجميع",
+      "ur": "سب نے ہاں کہا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.notYet": {
+      "en": "Not yet",
+      "ar": "ليس بعد",
+      "ur": "ابھی نہیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.no": {
+      "en": "Someone said no",
+      "ar": "رفض أحدهم",
+      "ur": "کسی نے منع کیا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.refused.recording": {
+      "en": "This call is not recorded",
+      "ar": "هذه المكالمة لا تُسجَّل",
+      "ur": "یہ کال ریکارڈ نہیں ہو گی",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.refused.read_only": {
+      "en": "This call is not translated",
+      "ar": "هذه المكالمة لا تُترجَم",
+      "ur": "اس کال کا ترجمہ نہیں ہو گا",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.refused.more": {
+      "en": "Someone said no. Nothing was heard and nothing was kept.",
+      "ar": "رفض أحدهم. لم يُسمَع شيء ولم يُحفَظ شيء.",
+      "ur": "کسی نے منع کیا۔ نہ کچھ سنا گیا، نہ محفوظ ہوا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.again": {
+      "en": "Ask again",
+      "ar": "اسأل مرة أخرى",
+      "ur": "دوبارہ پوچھیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.startWhy": {
+      "en": "Works when everybody said yes",
+      "ar": "يعمل بعد أن يوافق الجميع",
+      "ur": "سب کی ہاں کے بعد چلے گا",
+      "note": "Draft for Hassam and the lawyer: why Start is grey"
+    },
+    "yes.sign": {
+      "en": "Their yes",
+      "ar": "موافقتهم",
+      "ur": "ان کی ہاں",
+      "note": "Draft for Hassam and the lawyer: the sign in the top bar during the call"
+    },
+    "yes.pressed": {
+      "en": "You pressed “Everybody said yes” at {time}.",
+      "ar": "ضغطتَ «وافق الجميع» الساعة {time}.",
+      "ur": "آپ نے {time} پر ”سب نے ہاں کہا“ دبایا۔",
+      "note": "Draft for Hassam and the lawyer: what the user pressed, never that anybody agreed"
+    },
+    "yes.joined": {
+      "en": "Somebody new joined? Ask them too.",
+      "ar": "انضم شخص جديد؟ اسأله أيضًا.",
+      "ur": "کوئی نیا شامل ہوا؟ اس سے بھی پوچھیں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.recording": {
+      "en": "Stop and delete this recording?",
+      "ar": "إيقاف هذا التسجيل وحذفه؟",
+      "ur": "یہ ریکارڈنگ روک کر حذف کریں؟",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.recording.more": {
+      "en": "The sound and the text of this call are deleted. You cannot bring them back.",
+      "ar": "يُحذف صوت هذه المكالمة ونصها، ولا يمكنك استرجاعهما.",
+      "ur": "اس کال کی آواز اور متن حذف ہو جائیں گے۔ آپ انہیں واپس نہیں لا سکتے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.recording.do": {
+      "en": "Stop and delete",
+      "ar": "إيقاف وحذف",
+      "ur": "روکیں اور حذف کریں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.read_only": {
+      "en": "Stop the translation?",
+      "ar": "إيقاف الترجمة؟",
+      "ur": "ترجمہ روکیں؟",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.read_only.more": {
+      "en": "Nothing of this call was kept.",
+      "ar": "لم يُحفَظ شيء من هذه المكالمة.",
+      "ur": "اس کال کا کچھ بھی محفوظ نہیں ہوا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.read_only.do": {
+      "en": "Stop",
+      "ar": "إيقاف",
+      "ur": "روکیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.stop.keep": {
+      "en": "Go on with the call",
+      "ar": "متابعة المكالمة",
+      "ur": "کال جاری رکھیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "yes.mark": {
+      "en": "You pressed “Everybody said yes”",
+      "ar": "ضغطتَ «وافق الجميع»",
+      "ur": "آپ نے ”سب نے ہاں کہا“ دبایا",
+      "note": "Draft for Hassam and the lawyer: the mark at 0:00 of a recording, at most 40 letters"
+    },
+    "readOnly.ask": {
+      "en": "What should stay of this call?",
+      "ar": "ماذا يبقى من هذه المكالمة؟",
+      "ur": "اس کال کا کیا محفوظ ہو؟",
+      "note": "Draft for Hassam and the lawyer: before a call, above the choice"
+    },
+    "readOnly.record": {
+      "en": "Record",
+      "ar": "تسجيل",
+      "ur": "ریکارڈ کریں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.record.more": {
+      "en": "The sound, the text and what you agree on are saved.",
+      "ar": "يُحفَظ الصوت والنص وما تتفقون عليه.",
+      "ur": "آواز، متن اور جو طے ہو، سب محفوظ ہوتا ہے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.name": {
+      "en": "Read only",
+      "ar": "قراءة فقط",
+      "ur": "صرف پڑھیں",
+      "note": "Draft for Hassam and the lawyer: the choice before a call, and the state in the top bar during it"
+    },
+    "readOnly.more": {
+      "en": "You read the translation. The sound and the text are not saved, only how many minutes it was.",
+      "ar": "تقرأ الترجمة. لا يُحفَظ الصوت ولا النص، بل عدد الدقائق فقط.",
+      "ur": "آپ ترجمہ پڑھتے ہیں۔ نہ آواز محفوظ ہوتی ہے نہ متن، صرف منٹ گنے جاتے ہیں۔",
+      "note": "Draft for Hassam and the lawyer: true only with a speech company that keeps no live sound and no live text (privacy/COMPANIES.md); never “nothing leaves your computer”"
+    },
+    "readOnly.opening": {
+      "en": "It starts in a moment. Nothing is heard yet.",
+      "ar": "يبدأ بعد لحظات. لا شيء يُسمَع الآن.",
+      "ur": "چند لمحوں میں شروع ہو گا۔ ابھی کچھ سنا نہیں جا رہا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.live": {
+      "en": "This call is not saved",
+      "ar": "هذه المكالمة لا تُحفَظ",
+      "ur": "یہ کال محفوظ نہیں ہو رہی",
+      "note": "Draft for Hassam and the lawyer: the strip during the call"
+    },
+    "readOnly.live.more": {
+      "en": "When it ends, or when you close this window, the text is gone.",
+      "ar": "عند انتهائها أو عند إغلاق هذه النافذة يختفي النص.",
+      "ur": "کال ختم ہوتے ہی، یا یہ ونڈو بند کرنے پر، متن مٹ جاتا ہے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.off": {
+      "en": "Off in this call: checks, answers to say, Agreed, Ask, marks and Look at screen.",
+      "ar": "متوقف في هذه المكالمة: التنبيهات والردود المقترحة و«اتفقنا» و«اسأل» والعلامات و«انظر للشاشة».",
+      "ur": "اس کال میں بند: تنبیہات، تجویز کردہ جواب، ”بات پکی“، ”پوچھیں“، نشان اور ”اسکرین دیکھیں“۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.offHere": {
+      "en": "Off in a call that is not saved",
+      "ar": "متوقف في مكالمة لا تُحفَظ",
+      "ur": "محفوظ نہ ہونے والی کال میں بند ہے",
+      "note": "Draft for Hassam and the lawyer: why a button is grey"
+    },
+    "readOnly.tab.agreed": {
+      "en": "This call is not saved, so nothing is written down here.",
+      "ar": "هذه المكالمة لا تُحفَظ، لذلك لا يُكتَب شيء هنا.",
+      "ur": "یہ کال محفوظ نہیں ہو رہی، اس لیے یہاں کچھ نہیں لکھا جاتا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.tab.ask": {
+      "en": "This call is not saved, so there are no answers about it.",
+      "ar": "هذه المكالمة لا تُحفَظ، لذلك لا توجد إجابات عنها.",
+      "ur": "یہ کال محفوظ نہیں ہو رہی، اس لیے اس کے بارے میں جواب نہیں ملتے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.close": {
+      "en": "Close this window. The translation stops.",
+      "ar": "إغلاق النافذة. تتوقف الترجمة.",
+      "ur": "ونڈو بند کریں۔ ترجمہ رک جائے گا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.stop": {
+      "en": "Stop",
+      "ar": "إنهاء",
+      "ur": "ختم کریں",
+      "note": "Draft for Hassam and the lawyer: the Arabic Stop of a recording says “end the recording”"
+    },
+    "readOnly.paused": {
+      "en": "Paused. Nothing is heard.",
+      "ar": "متوقف مؤقتًا. لا يُسمَع شيء.",
+      "ur": "رکا ہوا ہے۔ کچھ سنا نہیں جا رہا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.back": {
+      "en": "The captions are back in a moment.",
+      "ar": "ستعود الترجمة بعد لحظات.",
+      "ur": "ترجمہ چند لمحوں میں واپس آ جائے گا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.over": {
+      "en": "The call is over. Its sound and its text were not saved.",
+      "ar": "انتهت المكالمة. لم يُحفَظ صوتها ولا نصها.",
+      "ur": "کال ختم ہو گئی۔ اس کی آواز اور متن محفوظ نہیں کیے گئے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.recording": {
+      "en": "This call is being recorded, so it can’t be “Read only”.",
+      "ar": "هذه المكالمة تُسجَّل، فلا يمكن أن تكون «قراءة فقط».",
+      "ur": "یہ کال ریکارڈ ہو رہی ہے، اس لیے ”صرف پڑھیں“ نہیں چل سکتا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.assistant_on": {
+      "en": "The Call Assistant is on, and it saves what it hears. Turn it off first.",
+      "ar": "مساعد المكالمات يعمل، وهو يحفظ ما يسمعه. أوقفه أولًا.",
+      "ur": "کال اسسٹنٹ چل رہا ہے، اور جو سنتا ہے محفوظ کرتا ہے۔ پہلے اسے بند کریں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.turned_off": {
+      "en": "“Read only” is turned off for your account.",
+      "ar": "«قراءة فقط» متوقفة في حسابك.",
+      "ur": "آپ کے اکاؤنٹ میں ”صرف پڑھیں“ بند ہے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.server_too_old": {
+      "en": "“Read only” is not ready yet. Nothing was heard.",
+      "ar": "«قراءة فقط» ليست جاهزة بعد. لم يُسمَع شيء.",
+      "ur": "”صرف پڑھیں“ ابھی تیار نہیں۔ کچھ سنا نہیں گیا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.no_connection": {
+      "en": "No internet. The translation needs it.",
+      "ar": "لا يوجد إنترنت. الترجمة تحتاج إليه.",
+      "ur": "انٹرنیٹ نہیں ہے۔ ترجمے کے لیے انٹرنیٹ چاہیے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.refused": {
+      "en": "It could not start. Try again.",
+      "ar": "تعذّر البدء. حاول مرة أخرى.",
+      "ur": "شروع نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.no_captions": {
+      "en": "There is no translation right now, so nothing is heard.",
+      "ar": "لا توجد ترجمة الآن، لذلك لا يُسمَع شيء.",
+      "ur": "ابھی ترجمہ نہیں مل رہا، اس لیے کچھ سنا نہیں جا رہا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.no_sound": {
+      "en": "The microphone or the sound of the call could not be opened.",
+      "ar": "تعذّر فتح الميكروفون أو صوت المكالمة.",
+      "ur": "مائیک یا کال کی آواز نہیں کھل سکی۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.switch": {
+      "en": "Record this call instead?",
+      "ar": "هل تريد تسجيل هذه المكالمة بدلًا من ذلك؟",
+      "ur": "اس کے بجائے یہ کال ریکارڈ کریں؟",
+      "note": "Draft for Hassam and the lawyer: somebody pressed Record while the call is read only"
+    },
+    "readOnly.switch.more": {
+      "en": "Reading stops, and the text up to now is not saved. Everybody has to say yes to the recording first.",
+      "ar": "تتوقف القراءة، ولا يُحفَظ النص حتى الآن. يجب أن يوافق الجميع على التسجيل أولًا.",
+      "ur": "پڑھنا رک جائے گا اور اب تک کا متن محفوظ نہیں ہو گا۔ پہلے سب کو ریکارڈنگ کے لیے ہاں کہنا ہو گا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.switch.keep": {
+      "en": "Go on reading",
+      "ar": "متابعة القراءة",
+      "ur": "پڑھنا جاری رکھیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.switch.do": {
+      "en": "Stop and ask them",
+      "ar": "إيقاف القراءة وسؤالهم",
+      "ur": "روکیں اور ان سے پوچھیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "again.ask": {
+      "en": "Listen again",
+      "ar": "تحقّق مرة أخرى",
+      "ur": "دوبارہ جانچیں",
+      "note": "New text. The person asks the machine to hear a line once more. Not 'Hear it again', which plays the sound for the person"
+    },
+    "again.askFor": {
+      "en": "Listen again to: {words}",
+      "ar": "تحقّق مرة أخرى: {words}",
+      "ur": "دوبارہ جانچیں: {words}",
+      "note": "New text. The button's name for people who listen to the screen, with the words of the line"
+    },
+    "after.gone": {
+      "en": "This call is not here any more.",
+      "ar": "لم تعد هذه المكالمة موجودة هنا.",
+      "ur": "یہ کال اب یہاں نہیں ہے۔",
+      "note": "New text, not in the design"
+    },
+    "card.soundAlike": {
+      "en": "They sound almost the same.",
+      "ar": "نطق الكلمتين بالإنجليزية متقارب جدًا.",
+      "ur": "انگریزی میں یہ دونوں ایک جیسے سنائی دیتے ہیں۔",
+      "note": "The design's sentence (c4) without its second half. Only under fifteen and fifty and pairs like it, said in English"
+    },
+    "proof.weekendDays": {
+      "en": "Public list of weekend days",
+      "ar": "قائمة عامة بأيام العطلة الأسبوعية",
+      "ur": "ہفتہ وار چھٹیوں کی عام فہرست",
+      "note": "New text, not in the design: before the name of the list, which stays as it is (Unicode CLDR)"
+    },
+    "side.isHeadset": {
+      "en": "Is this a headset?",
+      "ar": "هل هذه سماعة رأس؟",
+      "ur": "کیا یہ ہیڈسیٹ ہے؟",
+      "note": "New text, not in the design: asked once for a device the computer cannot tell from a speaker, before anything plays"
+    },
+    "side.headset": {
+      "en": "Headset",
+      "ar": "سماعة رأس",
+      "ur": "ہیڈسیٹ",
+      "note": "Answer to side.isHeadset"
+    },
+    "side.speakers": {
+      "en": "Speakers",
+      "ar": "مكبرات صوت",
+      "ur": "اسپیکر",
+      "note": "Answer to side.isHeadset"
+    },
+    "pick.why.number": {
+      "en": "Same number as in this call",
+      "ar": "الرقم نفسه في هذه المكالمة",
+      "ur": "اس کال والا ہی نمبر",
+      "note": "New text, not in the design: why somebody may be on the call: a question, never an answer"
+    },
+    "pick.why.email": {
+      "en": "Same address as in this call",
+      "ar": "العنوان نفسه في هذه المكالمة",
+      "ur": "اس کال والا ہی ای میل پتہ",
+      "note": "New text, not in the design: why somebody may be on the call"
+    },
+    "pick.why.name": {
+      "en": "Same name as in this call. Is it them?",
+      "ar": "الاسم نفسه في هذه المكالمة. هل هو الشخص نفسه؟",
+      "ur": "اس کال والا ہی نام۔ کیا یہ وہی ہیں؟",
+      "note": "New text, not in the design: why somebody may be on the call: anybody can take any name"
+    },
+    "pick.why.title": {
+      "en": "Named in the title of the meeting",
+      "ar": "مذكور في عنوان الاجتماع",
+      "ur": "میٹنگ کے عنوان میں نام ہے",
+      "note": "New text, not in the design: why somebody may be on the call"
+    },
+    "pick.why.last": {
+      "en": "Your last call was with them",
+      "ar": "كانت مكالمتك الأخيرة معه",
+      "ur": "آپ کی پچھلی کال انہی کے ساتھ تھی",
+      "note": "New text, not in the design: why somebody may be on the call"
+    },
+    "pick.loading": {
+      "en": "The list is coming",
+      "ar": "القائمة في الطريق",
+      "ur": "فہرست آ رہی ہے",
+      "note": "New text, not in the design"
+    },
+    "pick.failed": {
+      "en": "The list did not come.",
+      "ar": "لم تصل القائمة.",
+      "ur": "فہرست نہیں آئی۔",
+      "note": "New text, not in the design"
+    },
+    "pick.again": {
+      "en": "Try again",
+      "ar": "حاول مرة أخرى",
+      "ur": "دوبارہ کوشش کریں",
+      "note": "New text, not in the design"
+    },
+    "after.keepAsk": {
+      "en": "Keep this call in {name}’s file?",
+      "ar": "هل تُحفظ هذه المكالمة في ملف {name}؟",
+      "ur": "کیا یہ کال {name} کی فائل میں رکھیں؟",
+      "note": "New text, not in the design: other people can see that file, so the call is not in it yet"
+    },
+    "after.keepSeenOne": {
+      "en": "1 other person can see it.",
+      "ar": "يمكن لشخص آخر رؤيته.",
+      "ur": "ایک اور شخص اسے دیکھ سکتا ہے۔",
+      "note": "New text, not in the design: after.keepAsk"
+    },
+    "after.keepSeen": {
+      "en": "{n} other people can see it.",
+      "ar": "عدد الآخرين الذين يمكنهم رؤيته: {n}.",
+      "ur": "{n} اور لوگ اسے دیکھ سکتے ہیں۔",
+      "note": "New text, not in the design: after.keepAsk"
+    },
+    "after.keepSeenLink": {
+      "en": "Anyone with its link can see it.",
+      "ar": "يمكن لكل من لديه الرابط رؤيته.",
+      "ur": "جس کے پاس اس کا لنک ہو، وہ اسے دیکھ سکتا ہے۔",
+      "note": "New text, not in the design: after.keepAsk"
+    },
+    "after.keepSeenSome": {
+      "en": "Other people may see it.",
+      "ar": "قد يراه آخرون.",
+      "ur": "ہو سکتا ہے دوسرے لوگ بھی اسے دیکھ سکیں۔",
+      "note": "New text, not in the design: after.keepAsk: nobody can say how many"
+    },
+    "after.keep": {
+      "en": "Keep it there",
+      "ar": "احفظها فيه",
+      "ur": "وہیں رکھیں",
+      "note": "New text, not in the design"
+    },
+    "after.keepChanged": {
+      "en": "Who can see it has changed. Please look again.",
+      "ar": "تغيّر من يمكنه رؤيته. يُرجى المراجعة مرة أخرى.",
+      "ur": "اسے کون دیکھ سکتا ہے، یہ بدل گیا ہے۔ دوبارہ دیکھ لیں۔",
+      "note": "New text, not in the design"
+    },
+    "after.keepGoing": {
+      "en": "Being saved",
+      "ar": "جارٍ الحفظ",
+      "ur": "محفوظ ہو رہی ہے",
+      "note": "New text, not in the design"
+    },
+    "after.noCard": {
+      "en": "The deal was not read back in this call, so there is no card.",
+      "ar": "لم تُقرأ شروط الاتفاق في هذه المكالمة، لذلك لا توجد بطاقة.",
+      "ur": "اس کال میں بات دوبارہ پڑھ کر پکی نہیں کی گئی، اس لیے کارڈ نہیں ہے۔",
+      "note": "New text, not in the design: points were learned, and nobody read the deal back"
+    },
+    "after.needsIncluded": {
+      "en": "Please say whether it is included or not.",
+      "ar": "اكتب هل هو مشمول أم لا.",
+      "ur": "لکھیں کہ یہ شامل ہے یا نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "side.headsetWhy": {
+      "en": "It plays only in a headset, so the other side does not hear it.",
+      "ar": "يُشغَّل الصوت في سماعة الرأس فقط، حتى لا يسمعه الطرف الآخر.",
+      "ur": "آواز صرف ہیڈسیٹ میں چلتی ہے، تاکہ دوسری طرف والے اسے نہ سنیں۔",
+      "note": "New text, not in the design: under side.isHeadset, why it asks"
+    },
+    "agreed.close": {
+      "en": "Close this page",
+      "ar": "أغلق هذه الصفحة",
+      "ur": "یہ صفحہ بند کریں",
+      "note": "New text, not in the design"
+    },
+    "agreed.savedFirst": {
+      "en": "You can send it as soon as it is saved.",
+      "ar": "يمكنك إرسالها فور حفظها.",
+      "ur": "محفوظ ہوتے ہی آپ اسے بھیج سکتے ہیں۔",
+      "note": "New text, not in the design. Why Send on WhatsApp waits"
+    },
+    "agreed.wentOpen": {
+      "en": "Pick the chat in the window that opened and press send there.",
+      "ar": "اختر المحادثة في النافذة التي فُتحت واضغط إرسال هناك.",
+      "ur": "جو ونڈو کھلی ہے اس میں چیٹ چنیں اور وہاں بھیجنے کا بٹن دبائیں۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.wentPaste": {
+      "en": "WhatsApp is open with the text. Press {keys} there to add the picture, then send it.",
+      "ar": "فُتح واتساب ومعه النص. اضغط {keys} هناك لإضافة الصورة ثم أرسلها.",
+      "ur": "واٹس ایپ تحریر کے ساتھ کھل گیا ہے۔ وہاں {keys} دبا کر تصویر شامل کریں، پھر بھیجیں۔",
+      "note": "New text, not in the design. {keys}: the keys that paste on this computer"
+    },
+    "agreed.wentText": {
+      "en": "WhatsApp is open with the text. Pick the chat and press send there.",
+      "ar": "فُتح واتساب ومعه النص. اختر المحادثة واضغط إرسال هناك.",
+      "ur": "واٹس ایپ تحریر کے ساتھ کھل گیا ہے۔ چیٹ چنیں اور وہاں بھیجنے کا بٹن دبائیں۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.failed": {
+      "en": "That did not work. Please try again.",
+      "ar": "لم ينجح ذلك. حاول مرة أخرى.",
+      "ur": "یہ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+      "note": "New text, not in the design"
+    },
+    "strip.usedUp": {
+      "en": "Suggested answers are used up for this call.",
+      "ar": "نفدت الردود المقترحة لهذه المكالمة.",
+      "ur": "اس کال کے تجویز کردہ جواب ختم ہو گئے ہیں۔",
+      "note": "New text, not in the design: this call has had as many as it may. No offer beside it"
+    },
+    "strip.goOn": {
+      "en": "Captions and checks go on.",
+      "ar": "الترجمة والتنبيهات مستمرة.",
+      "ur": "ترجمہ اور تنبیہات جاری ہیں۔",
+      "note": "New text, not in the design: behind strip.usedUp, while it is true"
+    },
+    "agreed.pageReady": {
+      "en": "The link is ready. No answer yet.",
+      "ar": "الرابط جاهز. لا رد بعد.",
+      "ur": "لنک تیار ہے۔ ابھی جواب نہیں آیا۔",
+      "note": "New text, not in the design. Nobody knows whether the message with it was sent"
+    },
+    "yes.stopped.recording": {
+      "en": "Someone said no. What was recorded of this call is deleted.",
+      "ar": "رفض أحدهم. حُذِف ما سُجِّل من هذه المكالمة.",
+      "ur": "کسی نے منع کیا۔ اس کال کی جو ریکارڈنگ ہوئی تھی، وہ حذف کر دی گئی ہے۔",
+      "note": "Draft for Hassam and the lawyer; after a no in the middle of the call"
+    },
+    "yes.stopped.read_only": {
+      "en": "Someone said no. The translation has stopped and nothing was kept.",
+      "ar": "رفض أحدهم. توقفت الترجمة ولم يُحفَظ شيء.",
+      "ur": "کسی نے منع کیا۔ ترجمہ رک گیا ہے اور کچھ محفوظ نہیں ہوا۔",
+      "note": "Draft for Hassam and the lawyer; after a no in the middle of the call"
+    },
+    "yes.failed": {
+      "en": "It did not start. Press once more to try again.",
+      "ar": "لم يبدأ. اضغط مرة أخرى للمحاولة من جديد.",
+      "ur": "یہ شروع نہیں ہو سکا۔ دوبارہ کوشش کے لیے ایک بار پھر دبائیں۔",
+      "note": "Draft for Hassam and the lawyer; the reason stands under it"
+    },
+    "phone.visible": {
+      "en": "Visible",
+      "ar": "يراها الآخرون",
+      "ur": "سب کو نظر آتی ہے",
+      "note": "The sign on the small call window while others see it in a screen share (beside side.private). en is the app's word"
+    },
+    "phone.hideWindow": {
+      "en": "Hide from screen shares",
+      "ar": "إخفاء عند مشاركة الشاشة",
+      "ur": "اسکرین شیئرز سے چھپائیں",
+      "note": "The name of that sign, a switch, for screen readers. en and ur are the app's words"
+    },
+    "phone.stopAgain": {
+      "en": "Tap again to stop",
+      "ar": "اضغط مرة أخرى للإنهاء",
+      "ur": "ختم کرنے کے لیے دوبارہ دبائیں",
+      "note": "After the first tap on Stop. en is the app's words"
+    },
+    "strip.noFile": {
+      "en": "No file is open. Nothing is compared with earlier calls.",
+      "ar": "لا يوجد ملف مفتوح. لا تتم المقارنة بالمكالمات السابقة.",
+      "ur": "کوئی فائل نہیں کھلی۔ پچھلی کالوں سے موازنہ نہیں ہو رہا۔",
+      "note": "New text, not in the design: in the place of \"Nothing to fix\" while our user has picked nobody"
+    },
+    "strip.fileNotRead": {
+      "en": "The file is not read yet. Prices and dates are not compared with it.",
+      "ar": "لم تتم قراءة الملف بعد. لا تتم مقارنة الأسعار والمواعيد به.",
+      "ur": "فائل ابھی نہیں پڑھی گئی۔ قیمتوں اور تاریخوں کا اس سے موازنہ نہیں ہو رہا۔",
+      "note": "New text, not in the design: in the place of \"Nothing to fix\" until the checks have the file"
+    },
+    "strip.notAll": {
+      "en": "Not everything is checked right now.",
+      "ar": "لا يتم التحقق من كل شيء الآن.",
+      "ur": "ابھی ہر بات کی جانچ نہیں ہو رہی۔",
+      "note": "New text, not in the design: in the place of \"Nothing to fix\" while no model looks at the lines (looks off)"
     }
   }
 }

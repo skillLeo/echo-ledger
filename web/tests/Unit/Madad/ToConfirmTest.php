@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\ToConfirm;
 
 /*
@@ -349,6 +350,24 @@ it('counts nothing for plain captions, which never said "clear"', function () {
     expect(ToConfirm::counts($rows, $rows))->toBe([]);
 });
 
+it('knows whether most lines can be compared at all', function (array $texts, bool $can) {
+    $rows = array_map(static fn (array $line, int $n): array => ['text' => $line[1], 'language' => $line[0], 'start_ms' => 1000 * $n, 'end_ms' => 1000 * $n + 900], $texts, array_keys($texts));
+
+    expect(ToConfirm::readable($rows))->toBe($can);
+})->with([
+    'ours' => [[['en', 'Hello.'], ['ar', 'السعر ألف'], ['ur', 'ہزار روپے'], ['ur-Latn', 'hazar rupay'], ['en', '50%']], true],
+    'nobody said a word' => [[], true],
+    'one line in Hindi letters of three' => [[['en', 'Hello.'], ['ur', 'कीमत 25000'], ['en', 'Good.']], true],
+    'one of two' => [[['en', 'Hello.'], ['ur', 'कीमत 25000']], true],
+    'two of three' => [[['en', 'Hello.'], ['ur', 'कीमत 25000'], ['ur', 'रुपये है']], false],
+    'French' => [[['fr', 'Le site coûte 50000 euros.']], false],
+]);
+
+it('takes a line that was heard in the wrong letters for one that cannot be compared', function () {
+    expect(ToConfirm::readable([['text' => 'Hello.', 'language' => 'en', 'flag' => 'wrong_script']]))->toBeFalse()
+        ->and(ToConfirm::readable([['shown' => ['text' => 'Hello.'], 'lang' => 'en']]))->toBeTrue();
+});
+
 it('takes empty and broken lines without a word', function () {
     $rows = toConfirmRows([[2, 0, 'The website costs 5,000 riyals.']]);
     $broken = [null, 'text', [], ['text' => ''], ['text' => ['x']], ['channel' => 2, 'text' => "\xff 5,000 riyals", 'words' => [null, ['text' => null]], 'facts' => [null, ['kind' => 'amount']]]];
@@ -357,7 +376,7 @@ it('takes empty and broken lines without a word', function () {
         ->and(ToConfirm::points($rows, $broken))->toBe([])->and(ToConfirm::counts($broken, $broken))->toBe([]);
 });
 
-it('takes less than a second for a call of three hours', function () {
+it('takes less work for a call of three hours than reading each of its lines once', function () {
     $talk = [
         ['en', 'so I think that part is quite all right for the whole team', 'so I think that part is quite all right for the whole team'],
         ['en', 'the website is %s riyals and we start on 15 January', 'The website is %s riyals, and we start on January 15th.'],
@@ -373,11 +392,15 @@ it('takes less than a second for a call of three hours', function () {
         $live[] = ['text' => sprintf($shown, $n === 1001 ? '99,000' : $price)] + $row;
         $best[] = ['text' => sprintf($heard, $price), 'start_ms' => $row['start_ms'] + 400, 'end_ms' => $row['end_ms'] + 400] + $row;
     }
-    // The time of this process alone: a busy machine must not turn this red.
+    // Measured against the reader on the same lines, in the time of this process alone: a slow or busy machine is slow at both.
     $used = static fn (): float => ($u = getrusage())['ru_utime.tv_sec'] + $u['ru_utime.tv_usec'] / 1e6;
     $before = $used();
+    foreach ([...$best, ...$live] as $row) {
+        KeyFacts::read($row['text'], $row['language']);
+    }
+    $reading = $used() - $before;
     $points = ToConfirm::points($best, $live);
-    $seconds = $used() - $before;
+    $comparing = $used() - $before - $reading;
 
-    expect(array_column($points, 'screen'))->toBe(['99,000 riyals'])->and($seconds)->toBeLessThan(1.0);
+    expect(array_column($points, 'screen'))->toBe(['99,000 riyals'])->and($comparing)->toBeLessThan($reading);
 });

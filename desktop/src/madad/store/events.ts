@@ -251,13 +251,19 @@ export interface CallState {
   state: "before" | "live" | "paused" | "after" | "ended";
   captions: "on" | "reconnecting" | "off";
   checks: "on" | "paused" | "off";
+  /** `off`: nobody can write a sentence in this call. Missing means on. */
+  sentences?: "on" | "off";
+  /** Beside `off`: this call has had as many as it may, until it ends. */
+  sentences_why?: "used_up";
+  /** `off`: no model looks at the lines, and only the plainest prices are compared. The second ear goes on. Missing means on. */
+  looks?: "on" | "off";
   /** The time of day at this message. */
   wall: string;
   level: Level;
   /** `city`: an id of services/madad-days/data/cities.json. */
   sides: Record<OneSide, { lang: string; name?: string; tz?: string; country?: string; city?: string }>;
   file_id?: string;
-  /** How much of the person's file is read. */
+  /** How much of the person's file the checks have, never more than the relay says. */
   pack?: { state: "none" | "reading" | "ready"; read?: number; of?: number };
   recording_id?: string;
   app?: string;

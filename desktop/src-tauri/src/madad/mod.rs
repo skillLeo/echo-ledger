@@ -6,8 +6,14 @@
 //! - [`door`]: the queue into it. Nobody who puts something in waits, so the recording never does.
 //! - [`recorded`]: what the app records, as the state of a call.
 //! - [`apart`]: a fault in the record ends the record, never the app or the recording.
+//! - [`last_records`]: the lines of a call that is over, until its recording is on the server and they are too.
 //! - [`relay`]: what a record needs of a relay. [`link`] is that for the real one: messages and jobs out, results in.
+//! - [`piece`]: an older line that is heard again, out of this app's own recording.
 //! - [`call`]: where the second hearing of a call starts and ends: ticket, connection, sound and link.
+//! - [`hear`]: "Hear it", the sound of a proof.
+//! - [`after`]: what the pages before and after a call ask the server for, and who the call is with.
+//! - [`filing`]: the call is saved in that person's file.
+//! - [`share_card`]: the card of an agreement on its way to the other side.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
 //! nothing.
@@ -15,28 +21,35 @@
 //! **Before the switch goes on for anybody**, `facts::certain` and `facts::believable` in services/madad-record have to be
 //! real. Today both say yes to everything, so a wrong translation of a model would count as checked.
 
+pub mod after;
 pub mod apart;
 pub mod call;
 pub mod desk;
 pub mod door;
+pub mod filing;
+pub mod hear;
+pub mod last_records;
 pub mod link;
+pub mod piece;
 pub mod recorded;
 pub mod relay;
+pub mod share_card;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use madad_record::output::Message;
 use madad_record::record::Captions;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, EventId, Listener, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, EventId, Listener, Manager, WebviewWindow};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::audio::RecordingMode;
 use crate::audio::sleep::{SleepClock, SystemClock};
 use crate::detect::classify::SourceApp;
 use crate::hearing::app::App;
+use crate::stt::heard::ears;
 use crate::stt::one_stream::{Feature, Shown};
 use call::Calls;
 use desk::Desk;
@@ -59,9 +72,15 @@ fn runs() -> MutexGuard<'static, Option<Runs>> {
     RUNS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Follows the switch, at the app's start and whenever it changes (`ui_flags::announce`). This is the only place where the
-/// worker starts.
+/// Whether the switch is on.
+pub fn is_on() -> bool {
+    runs().is_some()
+}
+
+/// Follows the switch, at the app's start, whenever it changes (`ui_flags::announce`), and when a window asks. This is the
+/// only place where the worker starts.
 pub fn follow_flag(app: &AppHandle, on: bool) {
+    let on = on || crate::smoke::stands::made_up_call_runs();
     let mut runs = runs();
     if on == runs.is_some() {
         return;
@@ -72,12 +91,24 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         ran.calls.end_all();
         return;
     }
-    let looks = app.clone();
+    let (looks, keeps) = (app.clone(), app.clone());
     let calls = Calls::new(
         Arc::new(App(app.clone())),
         tauri::async_runtime::handle().inner().clone(),
     );
-    let desk = Desk::new(calls.links(), Box::new(move || recorded_now(&looks)), wall);
+    let (links, records) = (calls.links(), app.clone());
+    // Asked for when the record of a call opens, so the recording that runs then is its own.
+    let links = Arc::new(move |call: &Arc<str>| {
+        hear::named(&records, call);
+        after::opens(&records, call);
+        links(call)
+    });
+    let desk = Desk::new(links, Box::new(move || recorded_now(&looks)), wall).keeps(Box::new(
+        move |last| {
+            let kept = last_records::here(&keeps.state::<crate::AppState>().data_dir);
+            last_records::keep_apart(kept, last);
+        },
+    ));
     let door = match desk::start(desk, time) {
         Ok(door) => door,
         // Tried again with the next change of the flags; the recording and today's captions know nothing of it.
@@ -89,15 +120,20 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         }
     };
     calls.joined(door.clone());
-    // Ear 1 joins here with one line, once `stt::heard` is there and `door::Told` is its `Told`:
-    // tauri::async_runtime::spawn(pass_on(crate::stt::heard::ears().listen(), door.clone()));
+    hears(&door);
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
+        // The time comes first, so what is read is never older than it says.
+        let at = time();
         if let Some(recorded) = recorded_now(&tells) {
-            to.put(Order::Recorded(recorded, time()));
+            to.put(Order::Recorded(recorded, at));
         }
     });
-    *runs = Some(Runs { door, calls, listens });
+    *runs = Some(Runs {
+        door,
+        calls,
+        listens,
+    });
 }
 
 /// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
@@ -112,10 +148,20 @@ pub fn app_ends() {
 /// A sign-in ends: the person signs out, or somebody signs in. The ticket of a call that runs belongs to it, so the second
 /// hearing of that call is over at once. Its recording and its captions go on.
 pub fn sign_in_ends() {
+    hear::forget();
+    after::forget();
+    filing::forget();
+    share_card::forget();
+    crate::overlay::call::sign_in_ends();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();
     }
+}
+
+/// From here on ear 1 speaks to the worker behind `door`. It has one listener: a worker from before gets nothing more.
+fn hears(door: &Door) {
+    tauri::async_runtime::spawn(pass_on(ears().listen(), door.clone()));
 }
 
 /// Ear 1's words go to the worker for as long as both are there.
@@ -127,9 +173,32 @@ pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door) {
     }
 }
 
+/// A line of the made-up call (`smoke::stands`): the way of ear 1's words.
+pub fn made_up_words(told: Told) {
+    if let Some(runs) = &*runs() {
+        runs.door.put(Order::Heard(told));
+    }
+}
+
+/// Follows the made-up call beside its window (`smoke::words`).
+pub fn made_up_reader(label: &str, reader: Box<dyn Reader>) {
+    if let Some(runs) = &*runs() {
+        let label = label.to_string();
+        runs.door.put(Order::Follow {
+            label,
+            from: None,
+            lines: Some(0),
+            reader,
+        });
+    }
+}
+
 /// The call the app records now, `Some(None)` when it records none; `None` while a voice note is saved because a call
 /// starts. It is what `recording:state` is made of, read again: only what is needed here, and a few short locks.
 fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
+    if let Some(made_up) = crate::smoke::stands::made_up_recording() {
+        return Some(Some(made_up));
+    }
     let state = app.state::<crate::AppState>();
     if state.recording_switch.load(Ordering::SeqCst) {
         return None;
@@ -188,18 +257,27 @@ fn wall() -> String {
 
 /// A window of the app that follows.
 struct Page {
-    app: AppHandle,
-    label: String,
+    /// The channel itself says nothing when its window is gone.
+    window: Box<dyn Fn() -> bool + Send>,
     channel: Channel<InvokeResponseBody>,
+}
+
+impl Page {
+    fn of(window: &WebviewWindow, channel: Channel<InvokeResponseBody>) -> Self {
+        let (app, label) = (window.app_handle().clone(), window.label().to_string());
+        Self {
+            window: Box::new(move || app.get_webview_window(&label).is_some()),
+            channel,
+        }
+    }
 }
 
 impl Reader for Page {
     fn is_there(&self) -> bool {
-        self.app.get_webview_window(&self.label).is_some()
+        (self.window)()
     }
 
     fn give(&self, message: &Message) -> bool {
-        // The channel itself says nothing when its window is gone.
         self.is_there()
             && self
                 .channel
@@ -218,27 +296,58 @@ pub fn madad_follow(
     lines: Option<usize>,
     channel: Channel<InvokeResponseBody>,
 ) {
+    // A window can be faster than the news of the switch that opened it. It asks only once.
+    let app = window.app_handle();
+    follow_flag(
+        app,
+        crate::ui_flags::cached(&app.state::<crate::AppState>()).is_on(FLAG),
+    );
     if let Some(runs) = &*runs() {
-        let (app, label) = (window.app_handle().clone(), window.label().to_string());
         runs.door.put(Order::Follow {
-            label: label.clone(),
+            label: window.label().to_string(),
             from,
             lines,
-            reader: Box::new(Page {
-                app,
-                label,
-                channel,
-            }),
+            reader: Box::new(Page::of(&window, channel)),
         });
     }
+}
+
+/// Whether every finished line of the call can be heard again, not only the last ones.
+static OLDER: AtomicBool = AtomicBool::new(false);
+
+/// The windows are told when that changes. It is a thing of this app and not of the call, so it is no message of the stream.
+pub fn hears_older(app: &AppHandle, can: bool) {
+    if OLDER.swap(can, Ordering::SeqCst) != can {
+        let _ = app.emit("madad:older", can);
+    }
+}
+
+/// How it is now, for a window that just opened. After that `madad:older` says it.
+#[tauri::command]
+pub fn madad_hears_older() -> bool {
+    OLDER.load(Ordering::SeqCst)
 }
 
 /// What the user does in a window (contract, section 7). It has no answer: what changes comes as messages.
 #[tauri::command]
 pub fn madad_command(command: UserCommand) {
-    if let (Some(runs), UserCommand { v: 1, command }) = (&*runs(), command) {
-        runs.door.put(Order::Command(command));
+    if let (Some(runs), Some(order)) = (&*runs(), order_of(command)) {
+        runs.door.put(order);
     }
+}
+
+/// Who the call `call` is with, picked in the app itself ([`after`]): the command a page would send.
+fn pick(call: String, file: Option<String>) {
+    let data = serde_json::Map::from_iter([("file_id".to_string(), file.into())]);
+    let command_id = format!("app-{}", uuid::Uuid::new_v4().simple());
+    if let Some(runs) = &*runs() {
+        runs.door.put(Order::Command(madad_record::input::Command { command: "file.pick".into(), command_id, call, data }));
+    }
+}
+
+/// What the worker gets for it: nothing when it is of a version this app does not know.
+fn order_of(command: UserCommand) -> Option<Order> {
+    (command.v == 1).then_some(Order::Command(command.command))
 }
 
 /// `{"v": 1, "command": "fact.pick", "command_id": "k-81", "call": "c_7f3k", "data": {...}}`
@@ -248,3 +357,6 @@ pub struct UserCommand {
     #[serde(flatten)]
     command: madad_record::input::Command,
 }
+
+#[cfg(test)]
+mod tests;

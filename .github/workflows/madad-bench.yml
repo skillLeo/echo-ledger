@@ -15,6 +15,7 @@ on:
       - 'tools/madad-pretend-engines/**'
       - 'tools/madad-pretend-engines.test.mjs'
       - '.github/workflows/madad-bench.yml'
+      - '.github/scripts/apt-install.sh'
   workflow_dispatch:
 
 permissions:
@@ -43,9 +44,8 @@ jobs:
 
       # The only package the bench's tests import: Ubuntu's own, so nothing comes from anywhere else.
       - name: Install numpy
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-numpy
+        timeout-minutes: 10
+        run: bash .github/scripts/apt-install.sh python3-numpy
 
       - name: Every Python file can be read
         run: |

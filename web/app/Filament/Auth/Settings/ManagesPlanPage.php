@@ -276,7 +276,7 @@ trait ManagesPlanPage
         $key = $e->extra()['plan'] ?? null;
         $name = is_string($key) ? Plan::query()->where('key', $key)->value('name') : null;
 
-        return is_string($name) ? __('This code is for :plan.', ['plan' => $name]) : $e->getMessage();
+        return is_string($name) ? __('This code is for :plan.', ['plan' => $name]) : $e->said();
     }
 
     /** The request card's Dismiss (an approved or declined request). */

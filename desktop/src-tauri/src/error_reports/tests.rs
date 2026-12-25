@@ -62,7 +62,10 @@ fn off_without_a_dsn_and_in_the_smoke_test() {
     for workflow in workflows {
         let builds = workflow.matches("uses: tauri-apps/tauri-action@").count();
         assert!(builds > 0);
-        assert_eq!(workflow.matches("SENTRY_DSN_DESKTOP: ${{ vars.SENTRY_DSN_DESKTOP }}").count(), builds, "every build step");
+        // Every build step: the unsigned one with none for EchoLedger Test (package.rs), the one that signs as it is.
+        let unsigned = "SENTRY_DSN_DESKTOP: ${{ !startsWith(github.ref, 'refs/heads/ci/madad-') && vars.SENTRY_DSN_DESKTOP || '' }}";
+        assert_eq!(workflow.matches(unsigned).count(), 1, "none in a test build");
+        assert_eq!(workflow.matches("SENTRY_DSN_DESKTOP: ${{ vars.SENTRY_DSN_DESKTOP }}").count(), builds - 1, "every other build step");
         assert!(!workflow.contains("secrets.SENTRY_DSN_DESKTOP"), "a variable, not a secret");
     }
 }

@@ -15,6 +15,51 @@ return [
     // `php artisan route:cache` again (the deploy does both).
     'open' => filter_var(env('MADAD_OPEN', false), FILTER_VALIDATE_BOOL),
 
+    // The engines, judges and models calls are checked with (App\Services\Madad\Engines). Nothing is switched on here: that
+    // is Admin › Engines for calls, and only for a row in which nothing is missing.
+    'MA-14a' => [
+        // What each engine says about itself: its own print, never edited by hand (the command stands in Engines.php).
+        'engines' => resource_path('madad/engines.jsonl'),
+        // How many relays share the accounts at the companies: each gets its part of the room.
+        'relays' => 1,
+        // The models that get words of a call. Their prices are those of assist.models; without one there the row is not
+        // complete. Read on 2026-12-25: it deletes what it got within 30 days and not earlier when we ask
+        // (https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data), and does not train
+        // on it (https://www.anthropic.com/legal/commercial-terms).
+        'models' => [
+            'claude-haiku-5-5' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
+            'claude-sonnet-5-6' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
+            'claude-opus-5-5' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
+        ],
+        // What a company allows our whole account on its lowest paid plan, as its own page says, with the day it was read.
+        // `streams` are live connections: a call with translation takes two. Calls stay under half of each number
+        // (CompanyRoom). What a company's page does not name is not here.
+        'limits' => [
+            'soniox' => ['at_once' => 100, 'streams' => 10, 'pages' => ['https://docs.soniox.com/stt/async/limits-and-quotas', 'https://docs.soniox.com/stt/rt/limits-and-quotas'], 'read_on' => '2026-12-25'],
+            'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-25'],
+            'elevenlabs' => ['at_once' => 8, 'streams' => 6, 'pages' => ['https://elevenlabs.io/docs/overview/models'], 'read_on' => '2026-12-25'],
+            'assemblyai' => ['a_minute' => 200, 'pages' => ['https://www.assemblyai.com/docs/llms-full/sync-stt-1.txt'], 'read_on' => '2026-12-25'],
+            'azure_mai' => ['a_minute' => 600, 'pages' => ['https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits'], 'read_on' => '2026-12-25'],
+            'openai' => ['a_minute' => 5000, 'pages' => ['https://developers.openai.com/api/docs/models/gpt-transcribe'], 'read_on' => '2026-12-25'],
+            'echonova' => ['a_minute' => 100, 'pages' => ['https://echonova.ai/docs/developers/rate-limits'], 'read_on' => '2026-12-25'],
+            'munsit' => ['streams' => 5, 'pages' => ['https://docs.munsit.com/rate-limits'], 'read_on' => '2026-12-25'],
+            'anthropic' => ['a_minute' => 4000, 'pages' => ['https://platform.claude.com/docs/en/api/rate-limits'], 'read_on' => '2026-12-25'],
+        ],
+        // What must be done at a company before it gets anything of a customer's call, as the page shows it. Take a line out
+        // only when it is done; every company in MA-04d.engines_not_allowed has one.
+        'to_do' => [
+            'soniox' => ['Accept its data processing terms in its console.'],
+            'groq' => ['Our privacy page has to say that it can keep what it gets for up to 30 days.'],
+            'anthropic' => ['Our privacy page has to say that it keeps what it gets for up to 30 days.'],
+            'assemblyai' => ['Take a paid plan there: only then can training be switched off.'],
+            'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.'],
+            'elevenlabs' => ['Decide about people under 18: its terms do not allow them.', 'Our privacy page says that it never gets live sound. That sentence has to change first.'],
+            'openai' => ['Our privacy page has to name it, with the 30 days for which it may keep a clip it decides about.'],
+            'echonova' => ['Only made-up voices for now. Our privacy page has to name it, with the up to 65 days for which it keeps a deleted clip.'],
+            'munsit' => ['It has to allow in writing that paying customers use it.', 'It has to say in writing that it does not train on what it gets.', 'It has to name in writing the call that deletes a clip.'],
+        ],
+    ],
+
     // The companies' keys for calls (App\Services\Madad\EngineKeys): nothing to set here, they are typed in Admin › Keys
     // for calls. Which company may be used stands in MA-04d.
     'MA-14b' => [
@@ -27,14 +72,16 @@ return [
         'month_cents' => 300,
         'ticket_cents' => 50,
         'tickets_per_minute' => 30,
-        // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one of its engines open.
+        // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one row open of these kinds at
+        // one of these companies (MA-14a).
         'rights' => [
-            'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq']],
-            'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq', 'gemini']],
-            'checks' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic']],
-            'sentences' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic']],
-            'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic']],
-            'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic']],
+            'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq'], 'kinds' => ['engine']],
+            'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq', 'gemini'], 'kinds' => ['engine', 'judge']],
+            'checks' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
+            'sentences' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
+            'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
+            'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
+            'translate' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
         ],
         // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, or a
         // switch in our account is not set. Take one out only when all of that is done.
@@ -95,6 +142,7 @@ return [
             'gpt-6.3-astra' => ['name' => 'GPT-6.3', 'provider' => 'openai'],
             'claude-haiku-5-5' => ['name' => 'Claude Haiku 5.5', 'provider' => 'anthropic'],
             'claude-sonnet-5-6' => ['name' => 'Claude Sonnet 5.6', 'provider' => 'anthropic'],
+            'claude-opus-5-5' => ['name' => 'Claude Opus 5.5', 'provider' => 'anthropic'],
         ],
         // How long after its last ticket a call's numbers are still taken: the relay tries again while the server was away.
         'hours_late' => 24,
@@ -102,6 +150,8 @@ return [
 
     // The web page that follows a call.
     'MC-13' => [
+        // A page asks for a new ticket every 13 minutes; more only when its line is cut again and again.
+        'tickets_per_minute' => 30,
     ],
 
     // The text of a PDF, page by page: the folder of the PDF programs (deploy/poppler), which holds bin/ and fonts.conf.
@@ -114,12 +164,96 @@ return [
     'MM-06c' => [
     ],
 
+    // Which check is often wrong (App\Services\Madad\CheckSwitches): the only words the relay may send about the cards.
+    'MM-07a' => [
+        // The cards by their number (docs/MADAD_CONTRACT.md, 6.1).
+        'checks' => [
+            1 => 'The price changed', 2 => 'Changed in the same call', 3 => 'Extra work that was never agreed', 4 => 'That day is a day off',
+            5 => 'A promise that was not kept', 6 => 'Your own rule is about to break', 7 => 'Not sure I heard this',
+            8 => 'Words the other side may not know', 9 => 'Both said yes',
+        ],
+        // What keeps a check quiet, with the names of services/madad-checks. A new rule gets its line here before the relay
+        // sends it: a part with a word that is not here is refused whole, its money too.
+        'rules' => [
+            'not_the_whole_value' => 'only a part of the value', 'not_now' => 'not about now', 'word_of_another_topic' => 'a word of another topic',
+            'not' => '"not" before it', 'number_of_an_unknown_kind' => 'a number of an unknown kind', 'range' => 'a range', 'roughly' => 'said roughly',
+            'two_meanings' => 'two meanings', 'year' => 'a year', 'beside_a_phone_number' => 'beside a phone number',
+            'part_or_change' => 'a part or a change of a price', 'several_values' => 'several values in one line',
+            'day_not_meant' => 'a day named in passing', 'day_off_only_for_banks' => 'a day off for banks only',
+            'day_off_said_by_themselves' => 'they said the day off themselves', 'day_off_is_on_a_card' => 'the day off is on a card already',
+            'word_told_before' => 'a word explained before',
+        ],
+        // It goes off for new people when the exact 95% range says that more than this share of its cards were wrong …
+        'most_wrong_percent' => 5,
+        // … in this week and the ones before it, and "wrong" came from this many different calls. A person counts once a week
+        // for a check, so there must be fewer weeks than calls: then nobody switches a check off alone.
+        'weeks' => 4,
+        'calls_wrong' => 5,
+        // Of one part of a call at most this many "wrong" count for a check: one angry person cannot fill the table.
+        'wrong_in_a_part' => 3,
+    ],
+
     // The card, the link and the client's page.
     'MM-13a' => [
     ],
 
+    // What a call may ask a model for (App\Services\Madad\AiSteps). Nothing is switched on here: that is Admin › AI in calls.
+    'MM-14b' => [
+        // The models of each kind, the second only when the first has no answer that can be used, and the numbers its row
+        // begins with: at least 2.9 times what the made-up hour of `php artisan echoledger:call-costs` takes of it. Three
+        // kinds are not in that hour, so nothing stands behind their numbers yet: short_reply, missed and keep_warm. A kind
+        // that is not here cannot be switched on.
+        'asks' => [
+            'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
+            'first_look' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1200, 'most_asks' => 1000, 'most_cents' => 15],
+            'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130],
+            'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 200],
+            'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
+            'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 20000, 'most_asks' => 3, 'most_cents' => 30],
+            'missed' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1500, 'most_asks' => 20, 'most_cents' => 5],
+            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 180000, 'most_asks' => 3, 'most_cents' => 65],
+            // One small question for each model whose cache is kept.
+            'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 30],
+        ],
+    ],
+
     // Teach Madad: add, check, try.
     'MM-15' => [
+        // The newest calls and files a project's list of sources holds.
+        'sources' => 200,
+        // Letters of one pasted text, as many as the instructions of a project take.
+        'letters' => 100_000,
+        // How long the same text sent again is the same source: an answer that was lost, a button pressed twice.
+        'same_minutes' => 10,
+        // Pasted texts from one app, a minute.
+        'a_minute' => 20,
+    ],
+
+    // "Your rules" of a file.
+    'MM-15a' => [
+        // As many as the call pack takes (docs/MADAD_PACK.md, 1).
+        'rules' => 50,
+        'letters' => 500,
+        // Read back, add, change and delete together, from one app, a minute.
+        'a_minute' => 60,
+        // Words that say for sure what a typed rule means; the person still sees it before saving. `alone` says it by
+        // itself, `with_not` only beside a "not" ("not below"). Arabic and Urdu: needs_native_check (25 Dec 2026).
+        'op_words' => [
+            'at_least' => [
+                'alone' => ['at least', 'minimum', 'على الأقل', 'كحد أدنى', 'بحد أدنى', 'الحد الأدنى', 'أقل شي', 'کم از کم', 'کم سے کم', 'kam az kam', 'kam se kam'],
+                'with_not' => ['below', 'under', 'less than', 'lower than', 'أقل من', 'أنزل عن', 'ننزل عن', 'ينزل عن', 'تحت', 'سے کم', 'سے نیچے', 'se kam', 'se neeche', 'se niche'],
+            ],
+            'at_most' => [
+                'alone' => ['at most', 'maximum', 'max', 'على الأكثر', 'كحد أقصى', 'بحد أقصى', 'الحد الأقصى', 'أكثر شي', 'زیادہ سے زیادہ', 'zyada se zyada', 'ziada se ziada'],
+                'with_not' => ['above', 'over', 'more than', 'higher than', 'أكثر من', 'أزيد عن', 'نزيد عن', 'يزيد عن', 'فوق', 'سے زیادہ', 'سے اوپر', 'se zyada', 'se ziada', 'se upar', 'se oopar'],
+            ],
+        ],
+    ],
+
+    // Try a sentence (App\Services\Madad\TrySentence): tries of one person, on all their devices together.
+    'MM-15b' => [
+        'an_hour' => 20,
+        'a_day' => 100,
     ],
 
     // Change the file in the call.

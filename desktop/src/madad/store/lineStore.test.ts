@@ -34,11 +34,11 @@ function play(events: CallEvent[], store: LineStore, push: (event: CallEvent) =>
   vi.advanceTimersByTime(3000);
 }
 
-/** Everything the store holds. */
+/** Everything the store holds but the number of its last whole call: only a reader who came late took one. */
 const all = (store: LineStore) => ({
   ids: [store.lists.all.ids(), store.lists.me.ids(), store.lists.them.ids()],
   lines: store.lists.all.ids().map(store.line),
-  call: store.call(),
+  call: { ...store.call(), whole: undefined },
   last: store.last(),
   skipped: store.skipped(),
 });
@@ -126,14 +126,15 @@ describe("the contract's own examples", () => {
     expect(store.call()).toEqual({ say: next, sayGone: { id: example.say.id, reason: "wrong" } });
   });
 
-  it("section 8: a snapshot replaces everything", () => {
+  it("section 8: a snapshot replaces everything, also what was said of an earlier answer", () => {
     const { store, say, part, paint, ids } = open();
     say("line.final", { line: line("me-1") });
     say("say.text", example.say);
+    say("say.gone", { id: example.say.id, reason: "wrong" });
     part(example.snapshot, 70);
     paint();
     expect([ids(), store.line("me-1"), store.last()]).toEqual([[], undefined, 70]);
-    expect(store.call()).toEqual({ state: example.snapshot.call, agreed: example.snapshot.agreed });
+    expect(store.call()).toEqual({ state: example.snapshot.call, agreed: example.snapshot.agreed, whole: 70 });
   });
 
   it("section 3: a message without its content is skipped, and counts as received", () => {
@@ -202,6 +203,18 @@ describe("the fast call: 6 words a second on both sides for 30 minutes", () => {
     expect(paints.length).toBeGreaterThanOrEqual(115); // ten seconds: it keeps up, too
     expect(paints.length).toBeLessThanOrEqual(121);
     expect(store.line("me-1")?.record).toMatchObject({ end_ms: 9999 });
+  });
+
+  it("paints a new word with the next frame while few come, also when both sides speak at the same moment", () => {
+    // Two words of each side in a second, theirs right behind ours: more than people say while they listen to each other.
+    const words = Array.from({ length: 120 }, (_, i) => ({ at_ms: 500 * (i >> 1) + (i % 2) * 40, id: i % 2 ? "them-1" : "me-1", rev: i + 1 }));
+    const waits: number[] = [];
+    const store = createLineStore({ clock: screen60() });
+    const start = performance.now();
+    for (const id of ["me-1", "them-1"]) store.subscribeLine(id, () => waits.push(performance.now() - start - store.line(id)!.record.end_ms!));
+    play(words.map(({ at_ms, id, rev }, i) => ({ v: 1, seq: i + 1, type: "line.final", call: CALL, at_ms, data: { line: line(id, { rev, end_ms: at_ms }) } })), store);
+    expect(waits.length).toBe(120);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(17);
   });
 
   it("takes every message in a hidden window too, which gets no frames, and paints once when it is shown", () => {
@@ -568,6 +581,27 @@ describe("the three lists", () => {
     expect(list.window().above).toBe(40 * 100);
     paint();
     expect(told).toEqual([]);
+  });
+});
+
+describe("something was said", () => {
+  it("from the first line that settled, not while it moves or waits for the second ear, and the next call begins without", () => {
+    const { store, say } = open();
+    say("call.state", callState);
+    say("line.final", { line: line("me-1", { state: "held", ears: 1 }) });
+    expect(store.said()).toBe(false);
+    // Still held, for one more quiet check: it settled all the same.
+    say("line.settled", { line: line("me-1", { state: "held", rev: 2 }), changed: false });
+    expect(store.said()).toBe(true);
+    store.push({ v: 1, seq: 1, type: "call.state", call: "call-2", at_ms: 0, data: callState });
+    expect(store.said()).toBe(false);
+  });
+
+  it("is known to a window that opens in the middle of the call", () => {
+    const { store, part, paint } = open();
+    part({ part: 1, last: true, older: 0, call: callState, lines: [line("them-9")] }, 40);
+    paint();
+    expect(store.said()).toBe(true);
   });
 });
 

@@ -23,11 +23,16 @@ internal class DrawnRow(val text: String, val runs: List<IntRange>, private val 
     }
 }
 
-/** A proof's line, where no line ends inside a short part of it: "minute 14:32", "page 2". A date or a file's name may break. */
-internal fun String.shortPartsWhole(): String =
-    split(BETWEEN).joinToString(BETWEEN) { if (it.length <= SHORT_PART) it.replace(' ', '\u00A0') else it }
+/** A proof's line, where no line ends inside a short part of it: "10:20 AM", "minute 14:32", "page 2". A long one may break. */
+internal fun String.shortPartsWhole(): String {
+    val between = BETWEEN.findAll(this).map { it.value }.toList() + ""
+    return split(BETWEEN).zip(between).joinToString("") { (part, next) ->
+        (if (part.length <= SHORT_PART) part.replace(' ', '\u00A0') else part) + next
+    }
+}
 
-private const val BETWEEN = " · "
+/** The dot or the comma between two parts. The comma in "5,000" parts nothing. */
+private val BETWEEN = Regex(" · |[,،] ")
 
 private const val SHORT_PART = 16
 

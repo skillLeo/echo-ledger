@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Madad (MM-17): the recording notice the person copies into their chat before a call. -->
+<resources>
+    <string name="md_notice_label">Send this before the call</string>
+    <string name="md_notice_language">Their language</string>
+    <string name="md_notice_copy">Copy</string>
+    <string name="md_notice_copied">Copied. Paste it into your chat with them.</string>
+    <string name="md_notice_copy_failed">Couldn\'t copy. Select the text and copy it.</string>
+</resources>

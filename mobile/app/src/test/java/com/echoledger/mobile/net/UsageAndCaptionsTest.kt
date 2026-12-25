@@ -307,6 +307,62 @@ class UsageAndCaptionsTest : AppTest() {
     }
 
     @Test
+    fun `a server upgraded since the last config that can't open the session refuses the captions, no worse`() {
+        server.on("POST", "/api/sessions", FakeServer.json(503, """{"message":"down"}"""))
+        server.on(
+            "POST",
+            "/api/stt/token",
+            FakeServer.json(422, """{"message":"The session id field is required for live captions.","code":"session_required"}""")
+        )
+
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.UNAVAILABLE, null), fetch(v11 = false))
+    }
+
+    /** As the desktop's `open_failure`: silence and a failing server are asked again, a limit after its own time, a no never. */
+    @Test
+    fun `only what may be different later is asked again`() {
+        fun api(status: Int, code: String? = null, after: Long? = null) = com.echoledger.mobile.net.ApiException(status, "no", code, after)
+        assertEquals(0L, CaptionTokens.againMs(java.net.UnknownHostException("no network")))
+        assertEquals(0L, CaptionTokens.againMs(java.net.SocketTimeoutException()))
+        assertEquals(0L, CaptionTokens.againMs(api(408)))
+        assertEquals(0L, CaptionTokens.againMs(api(502, "provider_error")))
+        assertEquals(7_000L, CaptionTokens.againMs(api(429, after = 7)))
+        assertEquals("a limit without a time", 15_000L, CaptionTokens.againMs(api(429)))
+        assertEquals("a minute at most", 60_000L, CaptionTokens.againMs(api(429, after = 3_600)))
+        for (final in listOf(api(403, "budget_exceeded"), api(422), api(503, "provider_not_configured"), NotPairedException())) {
+            assertNull("$final", CaptionTokens.againMs(final))
+        }
+        server.on("POST", "/api/stt/token", FakeServer.json(502, """{"message":"Bad gateway","code":"provider_error"}"""))
+        assertEquals("the answer carries it", 0L, (fetch(v11 = false) as CaptionTokens.Outcome.Refused).againMs)
+    }
+
+    /** A Call Assistant start waits for the recording's session: it hears why there is none, and nothing when there is. */
+    @Test
+    fun `what went wrong is told only while the recording has no session on the server`() {
+        val told = mutableListOf<String>()
+        fun fetchTelling(session: String?) = runBlocking {
+            CaptionTokens(app.graph.api()!!).fetch(
+                true,
+                open,
+                listOf("me", "client"),
+                existingSession = session,
+                onUnopened = { told += com.echoledger.mobile.core.Problems.text(it, "") },
+                onClientGone = {}
+            )
+        }
+        server.on("POST", "/api/sessions", FakeServer.json(503, """{"message":"down"}"""))
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.UNAVAILABLE, null), fetchTelling(null))
+        assertEquals(listOf(com.echoledger.mobile.core.Problems.SERVER), told)
+
+        // Its session is open: a refused token is the captions' own affair.
+        server.on("POST", "/api/stt/token", FakeServer.json(503, """{"message":"down"}"""))
+        fetchTelling(ServerFixtures.SESSION_ID)
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        fetchTelling(null)
+        assertEquals(1, told.size)
+    }
+
+    @Test
     fun `any other failure leaves captions off with a calm message`() {
         server.on("POST", "/api/stt/token", FakeServer.json(502, """{"message":"Bad gateway","code":"provider_error"}"""))
 

@@ -9,6 +9,7 @@
 
 use std::time::Duration;
 
+use futures_util::stream::FuturesUnordered;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
@@ -20,6 +21,8 @@ use super::protocol::{
     ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_KEEPALIVE, ASSEMBLYAI_TERMINATE, SONIOX_END_OF_AUDIO, SONIOX_KEEPALIVE, SonioxLines, SttEvent, TurnWords, assemblyai_session_seconds,
     elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs, provider_error_text,
 };
+use super::resume::{Due, NOT_RESUMED_ERROR, Read, Resume, ResumeTiming, Resumed};
+use super::sounds::{self, Sounds};
 use crate::net::models::Grant;
 use crate::net::pinning::public_tls_config;
 
@@ -157,6 +160,8 @@ pub struct SessionOptions {
     /// The words behind the captions are told too ([`SttEvent::Line`], `heard`). Off, the session says exactly what it
     /// always said.
     pub words: bool,
+    /// Soniox: a stream whose connection drops goes on over a new one (`resume`). None: a drop ends the session.
+    pub resume: Option<ResumeTiming>,
 }
 
 impl PartialEq for SessionOptions {
@@ -177,6 +182,7 @@ impl PartialEq for SessionOptions {
             && self.keepalive == other.keepalive
             && self.quiet == other.quiet
             && self.words == other.words
+            && self.resume == other.resume
             && same(&self.probe, &other.probe)
             && same(&self.audio, &other.audio)
             && same(&self.clock, &other.clock)
@@ -191,9 +197,9 @@ impl PartialEq for SessionOptions {
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, words: false };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, words: false, resume: None };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, words: false };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, words: false, resume: None };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
@@ -235,9 +241,14 @@ impl SessionOptions {
         Self { words, ..self }
     }
 
-    /// Whether audio may go to the provider now.
-    fn audio_open(&self) -> bool {
-        self.audio.as_ref().is_none_or(|gate| gate.load(std::sync::atomic::Ordering::SeqCst))
+    /// The same options keeping this much of the sound that comes before the provider has started.
+    pub fn with_pre_begin(self, pre_begin: Duration) -> Self {
+        Self { pre_begin, ..self }
+    }
+
+    /// The same options for a stream that goes on after its connection drops, or not.
+    pub fn with_resume(self, resume: Option<ResumeTiming>) -> Self {
+        Self { resume, ..self }
     }
 
     /// The options for a token's use case (pure): `dictation` keeps its first words, everything else is live.
@@ -285,16 +296,19 @@ pub async fn run_session_with_usage(
 /// and opens again before anything is said; with none it ends as a dropped connection ([`TOKEN_RAN_OUT_ERROR`]).
 pub async fn run_session_into(
     grant: Grant,
-    mut pcm: UnboundedReceiver<Vec<u8>>,
+    pcm: UnboundedReceiver<Vec<u8>>,
     stop: watch::Receiver<bool>,
     on_event: impl Fn(SttEvent) + Send + 'static,
     options: SessionOptions,
     usage: &mut SessionUsage,
 ) -> Result<(), String> {
+    let mut sounds = Sounds::new(pcm, options.audio.clone(), options.words);
     let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let on_event = {
-        let started = started.clone();
-        move |event: SttEvent| {
+        // The engine times its words by the sound it got; they leave here timed by the sound the run was given.
+        let (started, clock) = (started.clone(), sounds.clock());
+        move |mut event: SttEvent| {
+            sounds::place(&clock, &mut event);
             if matches!(event, SttEvent::Started) {
                 started.store(true, std::sync::atomic::Ordering::SeqCst);
             }
@@ -304,7 +318,8 @@ pub async fn run_session_into(
     let mut grant = grant;
     let mut asked_again = false;
     loop {
-        let result = run_grant(&grant, &mut pcm, stop.clone(), &on_event, options.clone(), usage).await;
+        sounds.begin();
+        let result = run_grant(&grant, &mut sounds, stop.clone(), &on_event, options.clone(), usage).await;
         let Err(error) = &result else { return result };
         // Only a stream that never started, whose token's time to open has passed, and that is still wanted.
         if started.load(std::sync::atomic::Ordering::SeqCst) || !ran_out(grant.redeem_by.as_deref(), chrono::Utc::now()) || *stop.borrow() {
@@ -328,7 +343,7 @@ pub async fn run_session_into(
 /// One grant's socket: connect, stream until a stop or the provider's end, its usage written on every way out.
 async fn run_grant(
     grant: &Grant,
-    pcm: &mut UnboundedReceiver<Vec<u8>>,
+    sounds: &mut Sounds,
     stop: watch::Receiver<bool>,
     on_event: &(impl Fn(SttEvent) + Send + 'static),
     options: SessionOptions,
@@ -337,14 +352,21 @@ async fn run_grant(
     let protocol = Protocol::from_grant(grant).ok_or_else(|| format!("unsupported streaming protocol {:?}", grant.protocol))?;
     let url = grant.ws_url.clone().ok_or("grant has no ws_url")?;
     let uri: Uri = url.parse().map_err(|e| format!("invalid ws url: {e}"))?;
-    let mut request = ClientRequestBuilder::new(uri).with_header("User-Agent", concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")));
+    let mut request = request(uri.clone());
+    let mut resume = None;
     // Soniox's key goes with the connection and no message carries it (MA-01): the grant's frames, without it, are what
     // this socket sends.
     let opened;
     let grant = if protocol == Protocol::SonioxRt {
-        let (key, init_messages) = soniox_opening(grant);
+        let (key, mut init_messages) = soniox_opening(grant);
         if let Some(key) = key {
-            request = request.with_header("Authorization", format!("Bearer {key}"));
+            let key = format!("Bearer {key}");
+            request = request.with_header("Authorization", key.clone());
+            // Soniox keeps a stream only when its first message asks for it, and takes it up again with the same key.
+            if let (Some(timing), Some(first)) = (options.resume, init_messages.first_mut().and_then(serde_json::Value::as_object_mut)) {
+                first.insert("enable_reconnect".into(), true.into());
+                resume = Some((Resume::new(uri, timing, tokio::time::Instant::now()), key));
+            }
         }
         opened = Grant { init_messages, api_key: None, ..grant.clone() };
         &opened
@@ -361,7 +383,7 @@ async fn run_grant(
     let mut provider_seconds: Option<u64> = None;
     // The provider bills open time: the grant's limit counts from here, and ends the socket as a stop does.
     let (stop, limit_hit) = stop_at_limit(stop, session_limit(protocol, grant.max_session_seconds));
-    let result = stream_socket(ws, grant, protocol, pcm, stop, on_event, options, &mut provider_seconds).await;
+    let result = stream_socket(ws, grant, protocol, sounds, stop, on_event, options, resume, &mut provider_seconds).await;
     usage.open_ms = (connected.elapsed().as_millis() as u64).max(1);
     usage.provider_session_s = provider_seconds;
     // At its limit the run has dropped (its user asks for a new token, as after AssemblyAI's own end there).
@@ -438,15 +460,17 @@ async fn stream_socket(
     ws: Socket,
     grant: &Grant,
     protocol: Protocol,
-    pcm: &mut UnboundedReceiver<Vec<u8>>,
+    sounds: &mut Sounds,
     mut stop: watch::Receiver<bool>,
     on_event: &(impl Fn(SttEvent) + Send + 'static),
     options: SessionOptions,
+    resume: Option<(Resume, String)>,
     provider_seconds: &mut Option<u64>,
 ) -> Result<(), String> {
     let frame_ms = grant.audio.as_ref().map(|a| a.frame_ms).unwrap_or(50).clamp(50, 250);
     let frame_bytes = (16_000 * 2 * frame_ms / 1000) as usize;
-    let (mut tx, mut rx) = ws.split();
+    let (tx, mut rx) = ws.split();
+    let mut tx = Out { tx, resume, lost: false };
 
     let mut started = false;
     let mut pending: Vec<u8> = Vec::new();
@@ -480,7 +504,7 @@ async fn stream_socket(
     let mut pinged: Option<tokio::time::Instant> = None;
     if soniox.is_some() {
         for init in &grant.init_messages {
-            tx.send(Message::text(init.to_string())).await.map_err(|e| e.to_string())?;
+            tx.open_with(Message::text(init.to_string())).await?;
         }
         started = true;
         last_sent = tokio::time::Instant::now();
@@ -488,10 +512,20 @@ async fn stream_socket(
     }
 
     loop {
+        // The connection dropped under a stream that goes on: its next one, and what the last one didn't bring. The sound
+        // of the meantime waits in `sounds`.
+        if tx.lost {
+            rx = tx.go_on(&stop, terminate_deadline).await.ok_or(NOT_RESUMED_ERROR)?;
+            continue;
+        }
         tokio::select! {
             changed = stop.changed(), if !terminating => {
                 if changed.is_err() || *stop.borrow() {
                     terminating = true;
+                    // What was said while the connection was gone is still on its way here.
+                    if tx.goes_on() {
+                        pending.extend(sounds.waiting().await.into_iter().flatten());
+                    }
                     if started {
                         let _ = flush_remainder(&mut tx, protocol, &mut pending, frame_bytes).await;
                     }
@@ -504,12 +538,22 @@ async fn stream_socket(
                 }
             }
             msg = rx.next() => {
+                if tx.goes_on() && matches!(msg, None | Some(Err(_) | Ok(Message::Close(_)))) {
+                    tx.lost = true;
+                    continue;
+                }
                 // Anything from Soniox (a reply, its pong) says it is there.
                 if soniox.is_some() && matches!(msg, Some(Ok(_))) {
                     heard_at = tokio::time::Instant::now();
                     pinged = None;
                 }
                 match msg {
+                    // The offer to go on after a drop, the answer to a ping: Soniox took the stream, and said no words.
+                    Some(Ok(Message::Text(text))) if tx.read(text.as_str()) == Read::Own => {
+                        if soniox_grace.take().is_some() && !terminating {
+                            on_event(SttEvent::Started);
+                        }
+                    }
                     Some(Ok(Message::Text(text))) if soniox.is_some() => {
                         let lines = soniox.as_mut().expect("a Soniox stream");
                         let events = lines.take(text.as_str());
@@ -575,13 +619,13 @@ async fn stream_socket(
                                 SttEvent::Started if !started => {
                                     started = true;
                                     for init in &grant.init_messages {
-                                        tx.send(Message::text(init.to_string())).await.map_err(|e| e.to_string())?;
+                                        tx.send(Message::text(init.to_string())).await?;
                                     }
                                     // A session's names before the first words: a stream that opens while it runs hears
                                     // them from the start; one whose token was made with them hears the restore of a
                                     // session that ended before it began.
                                     if let Some(frame) = terms.as_mut().and_then(|t| t.at_begin()) {
-                                        tx.send(Message::text(frame.text_for(model).to_string())).await.map_err(|e| e.to_string())?;
+                                        tx.send(Message::text(frame.text_for(model).to_string())).await?;
                                     }
                                     // Whole frames only: AssemblyAI ends the session (3007) on a chunk shorter than
                                     // 50 ms, so a remainder waits in `pending` for the next audio (A6.DR1).
@@ -613,10 +657,9 @@ async fn stream_socket(
                     Some(Err(e)) => return Err(format!("websocket: {e}")),
                 }
             }
-            audio = pcm.recv(), if !terminating => {
+            // While no feature listens the audio stays on this computer (KeepAlive keeps the session).
+            audio = sounds.recv(), if !terminating => {
                 match audio {
-                    // No feature listens: the audio stays on this computer (KeepAlive keeps the session).
-                    Some(_) if !options.audio_open() => {}
                     Some(bytes) => {
                         pending.extend_from_slice(&bytes);
                         if started {
@@ -630,6 +673,7 @@ async fn stream_socket(
                         } else if pending.len() > max_buffer {
                             let excess = pending.len() - max_buffer;
                             pending.drain(..excess);
+                            sounds.skip(excess);
                         }
                     }
                     None => {
@@ -656,14 +700,16 @@ async fn stream_socket(
             // Soniox sent nothing for `options.quiet`: a ping (a quiet Soniox answers it during silence too). Nothing
             // within half as long again, not even its pong: the run has dropped (a new one, or AssemblyAI, takes over),
             // never shown as live with no words.
-            _ = tokio::time::sleep_until(pinged.map_or(heard_at + options.quiet, |at| at + options.quiet / 2)), if soniox.is_some() && !terminating => {
+            _ = tokio::time::sleep_until(pinged.map_or(heard_at + options.quiet, |at| at + options.quiet / 2)), if soniox.is_some() && !tx.goes_on() && !terminating => {
                 if pinged.is_some() {
                     let _ = tx.send(Message::Close(None)).await;
                     return Err(SONIOX_SILENT_ERROR.to_string());
                 }
-                tx.send(Message::Ping(Default::default())).await.map_err(|e| e.to_string())?;
+                tx.send(Message::Ping(Default::default())).await?;
                 pinged = Some(tokio::time::Instant::now());
             }
+            // A stream that goes on after a drop is asked often whether it is there: also while it ends, and while sound goes.
+            _ = tokio::time::sleep_until(tx.due().unwrap_or_else(tokio::time::Instant::now)), if tx.due().is_some() => tx.tick().await?,
             _ = tokio::time::sleep_until(terminate_deadline.unwrap_or_else(tokio::time::Instant::now)), if terminate_deadline.is_some() => {
                 // The provider never confirmed the end: close and return instead of holding the session open.
                 let _ = tx.send(Message::Close(None)).await;
@@ -683,7 +729,7 @@ async fn stream_socket(
                 match changed {
                     // A Call Assistant session started, its names changed, or it ended (their restore).
                     Some(Some(frame)) => {
-                        tx.send(Message::text(frame.text_for(model).to_string())).await.map_err(|e| e.to_string())?;
+                        tx.send(Message::text(frame.text_for(model).to_string())).await?;
                         last_sent = tokio::time::Instant::now();
                     }
                     Some(None) => {}
@@ -691,15 +737,16 @@ async fn stream_socket(
                     None => terms = None,
                 }
             }
-            _ = tokio::time::sleep_until(last_sent + options.keepalive), if started && !terminating && protocol.keepalive().is_some() => {
+            _ = tokio::time::sleep_until(last_sent + options.keepalive), if started && !terminating && protocol.keepalive().is_some() && !tx.goes_on() => {
                 // Silence, or audio held back: the session stays open without a new one being started (PILL-05).
-                tx.send(Message::text(protocol.keepalive().unwrap_or(ASSEMBLYAI_KEEPALIVE))).await.map_err(|e| e.to_string())?;
+                tx.send(Message::text(protocol.keepalive().unwrap_or(ASSEMBLYAI_KEEPALIVE))).await?;
                 last_sent = tokio::time::Instant::now();
             }
             _ = idle.tick(), if started && !terminating && protocol == Protocol::ElevenLabsRealtime => {
                 // ElevenLabs closes after 15 s without frames; keep the session alive with silence.
                 if pending.is_empty() {
                     send_audio(&mut tx, protocol, &vec![0u8; frame_bytes]).await?;
+                    sounds.added(frame_bytes);
                 }
             }
         }
@@ -916,19 +963,19 @@ pub fn voiced(frame: &[u8]) -> bool {
 pub const VOICE_RMS: f64 = 500.0;
 
 /// Ends the provider's current turn so its text comes back now.
-async fn end_turn(tx: &mut WsSink, protocol: Protocol) -> Result<(), String> {
+async fn end_turn(tx: &mut Out, protocol: Protocol) -> Result<(), String> {
     let msg = match protocol {
         Protocol::AssemblyAiV3 => Message::text(ASSEMBLYAI_FORCE_ENDPOINT),
         Protocol::ElevenLabsRealtime => Message::text(elevenlabs_audio_message(&[], true)),
         // Soniox's turns are never forced (its endpoint detection ends them).
         Protocol::SonioxRt => return Ok(()),
     };
-    tx.send(msg).await.map_err(|e| e.to_string())
+    tx.send(msg).await
 }
 
 /// At the end of a session: sends what is left in `pending` padded with silence to a whole frame, so the last
 /// words reach the provider without a short frame (A6.DR1).
-async fn flush_remainder(tx: &mut WsSink, protocol: Protocol, pending: &mut Vec<u8>, frame_bytes: usize) -> Result<(), String> {
+async fn flush_remainder(tx: &mut Out, protocol: Protocol, pending: &mut Vec<u8>, frame_bytes: usize) -> Result<(), String> {
     if pending.is_empty() {
         return Ok(());
     }
@@ -943,6 +990,161 @@ async fn flush_remainder(tx: &mut WsSink, protocol: Protocol, pending: &mut Vec<
 
 type WsSink = futures_util::stream::SplitSink<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, Message>;
 
+/// A socket's messages on their way out. Those of a stream that goes on after a drop are counted and kept until they have
+/// arrived (`resume`), so one that can't be sent is no error: the connection is `lost`, and the message goes over the next.
+struct Out {
+    tx: WsSink,
+    /// With what its connections are opened with (`Authorization`).
+    resume: Option<(Resume, String)>,
+    lost: bool,
+}
+
+impl Out {
+    /// The first message of a stream: never sent again.
+    async fn open_with(&mut self, message: Message) -> Result<(), String> {
+        self.tx.send(message).await.map_err(|e| e.to_string())
+    }
+
+    async fn send(&mut self, message: Message) -> Result<(), String> {
+        let Some((resume, _)) = &mut self.resume else { return self.open_with(message).await };
+        if !message.is_close() && !message.is_ping() {
+            resume.sent(&message);
+        }
+        self.put(message).await
+    }
+
+    /// `message` within the time of a ping: a connection that dropped in silence takes nothing more at some point.
+    async fn put(&mut self, message: Message) -> Result<(), String> {
+        let limit = self.resume.as_ref().map_or(ResumeTiming::SONIOX.ping, |(resume, _)| resume.timing().ping);
+        let sent = match tokio::time::timeout(limit, self.tx.send(message)).await {
+            Ok(sent) => sent.map_err(|e| e.to_string()),
+            Err(_) => Err(format!("websocket: nothing could be sent for {limit:?}")),
+        };
+        match sent {
+            Err(_) if self.goes_on() => self.lost = true,
+            sent => return sent,
+        }
+        Ok(())
+    }
+
+    /// Whether the stream goes on when its connection drops now.
+    fn goes_on(&self) -> bool {
+        self.resume.as_ref().is_some_and(|(resume, _)| resume.offered())
+    }
+
+    fn read(&mut self, raw: &str) -> Read {
+        self.resume.as_mut().map_or(Read::Reply, |(resume, _)| resume.read(raw, tokio::time::Instant::now()))
+    }
+
+    fn due(&self) -> Option<tokio::time::Instant> {
+        self.resume.as_ref().and_then(|(resume, _)| resume.due())
+    }
+
+    async fn tick(&mut self) -> Result<(), String> {
+        let Some((resume, _)) = &mut self.resume else { return Ok(()) };
+        match resume.tick(tokio::time::Instant::now()) {
+            Due::Ping(ping) => self.put(Message::text(ping)).await?,
+            Due::Lost => self.lost = true,
+            Due::Nothing => {}
+        }
+        Ok(())
+    }
+
+    /// The stream's next connection, with what the last one didn't bring sent again. It is tried for as long as the stream is
+    /// waited for; a session that ends (`end`, or `stop` meanwhile) waits for its last words as long as it always does.
+    /// None: the stream is gone. The old connection is let go without a goodbye: that would end the stream.
+    async fn go_on(&mut self, stop: &watch::Receiver<bool>, end: Option<tokio::time::Instant>) -> Option<WsStream> {
+        let (resume, key) = self.resume.as_mut()?;
+        let timing = resume.timing();
+        let (mut until, mut stopping, mut ends) = (resume.until().min(end.unwrap_or_else(|| resume.until())), stop.clone(), end.is_some());
+        let since = tokio::time::Instant::now();
+        while tokio::time::Instant::now() < until {
+            let (uri, first) = resume.request()?;
+            let attempt = take_over(uri, key.clone(), first, timing);
+            tokio::pin!(attempt);
+            let answer = loop {
+                tokio::select! {
+                    answer = &mut attempt => break answer.ok(),
+                    _ = tokio::time::sleep_until(until) => break None,
+                    _ = stopped(&mut stopping), if !ends => {
+                        ends = true;
+                        until = until.min(tokio::time::Instant::now() + TERMINATE_WAIT);
+                    }
+                }
+            };
+            if let Some((ws, answer)) = answer {
+                match resume.resumed(&answer, tokio::time::Instant::now()) {
+                    Resumed::With(missed) => {
+                        // Counts and times only.
+                        eprintln!("[echoledger] captions: the stream goes on after {} ms, {} messages sent again", since.elapsed().as_millis(), missed.len());
+                        let (tx, rx) = ws.split();
+                        (self.tx, self.lost) = (tx, false);
+                        for message in missed {
+                            self.put(message).await.ok()?;
+                            if self.lost {
+                                break;
+                            }
+                        }
+                        return Some(rx);
+                    }
+                    Resumed::Refused => return None,
+                    Resumed::Again => {}
+                }
+            }
+            tokio::time::sleep_until(until.min(tokio::time::Instant::now() + timing.retry)).await;
+        }
+        None
+    }
+}
+
+/// A socket's connection, before its key and its first message.
+fn request(uri: Uri) -> ClientRequestBuilder {
+    ClientRequestBuilder::new(uri).with_header("User-Agent", concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")))
+}
+
+/// Connects to where a stream is taken over, asks for it, and waits for the answer.
+async fn take_over(uri: Uri, key: String, ask: String, timing: ResumeTiming) -> Result<(Socket, String), String> {
+    let mut ws = reached(uri, key, timing).await;
+    let answer = async {
+        ws.send(Message::text(ask)).await.map_err(|e| e.to_string())?;
+        while let Some(message) = ws.next().await {
+            match message.map_err(|e| e.to_string())? {
+                Message::Text(answer) => return Ok(answer.to_string()),
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+        Err("closed without an answer".to_string())
+    };
+    let answer = tokio::time::timeout(timing.ping, answer).await.map_err(|e| e.to_string())??;
+    Ok((ws, answer))
+}
+
+/// The first connection that is made. One begun while there is no network can hang long after it is back (the computer has
+/// another address by then), so another is begun beside it every third of a ping. Only one of them asks for the stream.
+async fn reached(uri: Uri, key: String, timing: ResumeTiming) -> Socket {
+    let mut tries = FuturesUnordered::new();
+    loop {
+        let request = request(uri.clone()).with_header("Authorization", key.clone());
+        tries.push(connect_async_tls_with_config(request, None, true, Some(Connector::Rustls(public_tls_config()))));
+        let next = tokio::time::sleep(timing.ping / 3);
+        tokio::pin!(next);
+        loop {
+            tokio::select! {
+                Some(tried) = tries.next() => match tried {
+                    Ok((ws, _)) => return ws,
+                    Err(_) if tries.is_empty() => {
+                        let soon = next.deadline().min(tokio::time::Instant::now() + timing.retry);
+                        next.as_mut().reset(soon);
+                    }
+                    Err(_) => {}
+                },
+                _ = &mut next => break,
+            }
+        }
+    }
+}
+
 type WsStream = futures_util::stream::SplitStream<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>>;
 
 /// ElevenLabs commits and keeps the socket open after its end was asked for. Its answers carry no id, and a commit
@@ -950,7 +1152,7 @@ type WsStream = futures_util::stream::SplitStream<tokio_tungstenite::WebSocketSt
 /// own) the wait after an answer is STOP_GRACE_FIRST, then STOP_GRACE; never past TERMINATE_WAIT. A provider that
 /// answers the end's commit more than STOP_GRACE_FIRST after an earlier answer loses that last answer: the limit of
 /// telling answers apart by order. Then the socket is closed.
-async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWait, turns: &mut TurnWords, on_event: &(impl Fn(SttEvent) + Send + 'static)) {
+async fn last_answers(rx: &mut WsStream, tx: &mut Out, waits: &mut CaptionWait, turns: &mut TurnWords, on_event: &(impl Fn(SttEvent) + Send + 'static)) {
     let protocol = Protocol::ElevenLabsRealtime;
     waits.forced_end();
     let cap = tokio::time::Instant::now() + TERMINATE_WAIT;
@@ -976,20 +1178,20 @@ async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWai
     let _ = tx.send(Message::Close(None)).await;
 }
 
-async fn send_audio(tx: &mut WsSink, protocol: Protocol, frame: &[u8]) -> Result<(), String> {
+async fn send_audio(tx: &mut Out, protocol: Protocol, frame: &[u8]) -> Result<(), String> {
     let msg = match protocol {
         Protocol::AssemblyAiV3 | Protocol::SonioxRt => Message::binary(frame.to_vec()),
         Protocol::ElevenLabsRealtime => Message::text(elevenlabs_audio_message(frame, false)),
     };
-    tx.send(msg).await.map_err(|e| e.to_string())
+    tx.send(msg).await
 }
 
-async fn stop_now(tx: &mut WsSink, protocol: Protocol) -> Result<(), String> {
+async fn stop_now(tx: &mut Out, protocol: Protocol) -> Result<(), String> {
     let msg = match protocol {
         Protocol::AssemblyAiV3 => Message::text(ASSEMBLYAI_TERMINATE),
         Protocol::ElevenLabsRealtime => Message::text(elevenlabs_audio_message(&[], true)),
         // An empty frame: Soniox sends what it still has, then its last reply (`finished`).
         Protocol::SonioxRt => Message::text(SONIOX_END_OF_AUDIO),
     };
-    tx.send(msg).await.map_err(|e| e.to_string())
+    tx.send(msg).await
 }

@@ -2,25 +2,30 @@ package com.echoledger.mobile.madad.call
 
 import android.content.Intent
 import android.os.ParcelFileDescriptor
+import com.echoledger.mobile.assist.AssistHub
 import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.capture.ICallListener
 import com.echoledger.mobile.capture.ICaptureHelper
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.madad.keeper.Follower
 import com.echoledger.mobile.madad.keeper.MadadLibrary
+import com.echoledger.mobile.madad.sound.voice
 import com.echoledger.mobile.recording.CallEar
 import com.echoledger.mobile.recording.CallJournal
+import com.echoledger.mobile.recording.CaptureLog
 import com.echoledger.mobile.recording.Pcm
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
+import com.echoledger.mobile.testsupport.pumpStep
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.shell.UiFlags
+import java.io.File
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -39,6 +44,7 @@ import org.junit.Before
 import org.junit.Test
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowSettings
+import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * A recorded call through the recording service itself, with a server, an engine and the capture helper that are played
@@ -95,13 +101,18 @@ class CallServiceTest : AppTest() {
         override fun destroy() = Unit
     }
 
-    private val rate = Pcm.CAPTURE_RATE
+    /** Two people talk at the same time; what they say comes again every four seconds. */
     private val helper = Helper(
-        ShortArray(2 * SECONDS * rate) { (sin(2 * Math.PI * (180 + 40 * (it % 2)) * (it / 2) / rate) * 9_000).toInt().toShort() }
+        listOf(voice(4_000, 1), voice(4_000, 2)).let { (me, them) ->
+            ShortArray(2 * SECONDS * Pcm.CAPTURE_RATE) { (if (it % 2 == 0) me else them)[it / 2 % me.size] }
+        }
     )
     private lateinit var service: ServiceController<RecordingService>
     private val engine = MockWebServer()
     private val said = AtomicInteger()
+
+    /** When the recorder last took sound out of the pipe. */
+    @Volatile private var lastSound = 0L
 
     /** What the service made for the calls of a test. */
     private val calls = CopyOnWriteArrayList<CallEar?>()
@@ -115,6 +126,10 @@ class CallServiceTest : AppTest() {
                     private var heard = false
 
                     override fun onOpen(webSocket: WebSocket, response: Response) = Unit
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, reason)
+                    }
 
                     override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                         if (heard || bytes.size == 0) return
@@ -131,8 +146,28 @@ class CallServiceTest : AppTest() {
         engine.start()
     }
 
+    /** The phone's clock goes on with the real one, or a call would wait for its end for ever. */
+    @Before
+    fun clock() {
+        var told = System.nanoTime()
+        pumpStep = {
+            val ms = (System.nanoTime() - told) / 1_000_000
+            told += ms * 1_000_000
+            if (ms > 0) ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+        }
+    }
+
     @After
-    fun close() = engine.close()
+    fun close() {
+        pumpStep = null
+        // A stream that is still open here says nothing about the call: its test is over.
+        runCatching { engine.close() }
+    }
+
+    private fun grants(): String {
+        val ws = engine.url("/").toString().replaceFirst("http", "ws")
+        return ServerFixtures.sonioxGrants(listOf("me", "client"), wsUrl = ws, grantId = "01kxsamplegrant00000000001")
+    }
 
     private fun on(flag: Boolean) {
         ShadowSettings.setCanDrawOverlays(true)
@@ -152,10 +187,8 @@ class CallServiceTest : AppTest() {
         val opened = """{"session":${ServerFixtures.libraryItem(
             ServerFixtures.SESSION_ID
         )},"recordings":[],"required_artifacts":["primary"]}"""
-        val ws = engine.url("/").toString().replaceFirst("http", "ws")
         server.on("POST", "/api/sessions", FakeServer.json(201, opened))
-        val grants = ServerFixtures.sonioxGrants(listOf("me", "client"), wsUrl = ws, grantId = "01kxsamplegrant00000000001")
-        server.on("POST", "/api/stt/token", FakeServer.json(200, grants))
+        server.on("POST", "/api/stt/token", FakeServer.json(200, grants()))
         server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
         app.graph.helper.attach(helper, source = "adb")
         service =
@@ -171,6 +204,7 @@ class CallServiceTest : AppTest() {
             val real = own(id).also { calls += it }
             object : CallEar {
                 override fun put(stereo: ShortArray, recordedFrames: Long, pipedFrames: Long) {
+                    lastSound = System.nanoTime()
                     real?.put(stereo, recordedFrames, pipedFrames)
                     Thread.sleep(2)
                 }
@@ -182,8 +216,11 @@ class CallServiceTest : AppTest() {
         }
     }
 
-    /** A call from its ring to its end; [during] runs in the middle of it. What was kept of it. */
-    private fun call(during: () -> Unit): Pair<Long, String>? {
+    /** A call from its ring to its end, which is there when it [isOver]; [during] runs in its middle. What was kept of it. */
+    private fun call(
+        isOver: (id: String) -> Boolean = { id -> CallJournal.book(app).calls.first { it.id == id }.finished },
+        during: () -> Unit
+    ): Pair<Long, String>? {
         val before = CallJournal.book(app).calls.map { it.id }
         helper.listener!!.onCallStarted("com.whatsapp")
         pumpUntil("the call to start") { RecordingService.isRecording && CallJournal.book(app).calls.any { it.id !in before } }
@@ -191,17 +228,23 @@ class CallServiceTest : AppTest() {
         val began = System.nanoTime()
         during()
         // A call shorter than 3 seconds is a missed or rejected one, and all of its sound is to be in both recordings.
-        pumpUntil("the whole call") { System.nanoTime() - began > (SECONDS * 100 + 1_500) * 1_000_000L }
+        // It is over when nothing more comes out of the pipe: how fast that goes is up to the machine.
+        pumpUntil("the whole call", timeoutMs = 90_000) {
+            val now = System.nanoTime()
+            now - began > (SECONDS * 100 + 1_500) * 1_000_000L && now - lastSound > 1_500_000_000L
+        }
         helper.listener!!.onCallEnded()
         pumpUntil("the call to be finished") {
-            !RecordingService.isRecording && !RecordingService.isSaving && CallJournal.book(app).calls.first { it.id == id }.finished
+            !RecordingService.isRecording && !RecordingService.isSaving && isOver(id)
         }
         return app.graph.recordings.get(id)?.let { it.plainSize to it.sha256 }
     }
 
     private fun asked(path: String) = server.requestsTo("POST", path).size
 
-    private fun ours() = Thread.getAllStackTraces().keys.map { it.name }.filter { it.startsWith("madad") || it == "call-screen" }
+    private fun ours(): Set<Thread> = Thread.getAllStackTraces().keys.filter {
+        it.name.startsWith("madad") || it.name == "call-screen"
+    }.toSet()
 
     private fun linesCame() = pumpUntil("both captions") {
         RecordingService.captionFeed.value.lines.map { it.text }.toSet() ==
@@ -211,10 +254,12 @@ class CallServiceTest : AppTest() {
     @Test
     fun `with the call window switched off the call is as it always was`() {
         on(false)
+        // The call of another test can still wait for its last results.
+        val before = ours()
         var threads = emptyList<String>()
         call {
             linesCame()
-            threads = ours()
+            threads = (ours() - before).map { it.name }
         }
         assertEquals("a thread of the checks", emptyList<String>(), threads)
         assertNull("a call was made", calls.single())
@@ -224,6 +269,7 @@ class CallServiceTest : AppTest() {
 
     @Test
     fun `with it on the call has its checks, its captions cost the same, and its recording is the same`() {
+        MadadLibrary.need()
         on(false)
         val without = call { linesCame() }!!
         val streams = engine.requestCount
@@ -259,6 +305,20 @@ class CallServiceTest : AppTest() {
         val whole = messages.joinToString("\n")
         assertTrue(whole, "\"Salaam\"" in whole && "\"Hello\"" in whole)
         assertTrue("both sides", "\"me-1\"" in whole && "\"them-1\"" in whole)
+    }
+
+    /** The ticket with the translation opens the recording's session itself: a start that waits for it hears of it. */
+    @Test
+    fun `with translated captions Call Assistant knows the call's session as well`() {
+        MadadLibrary.need()
+        on(true)
+        server.on("POST", EAR, FakeServer.json(200, grants()))
+        call {
+            pumpUntil("the session") { AssistHub.recordingSessionId.value == ServerFixtures.SESSION_ID }
+            linesCame()
+            assertEquals("nobody pays for plain captions beside them", listOf(1, 0), listOf(EAR, "/api/stt/token").map(::asked))
+        }
+        assertEquals("the call is over", null, AssistHub.recordingSessionId.value)
     }
 
     /** A call in whose middle [change] is saved: from then on nobody asks for a way to the relay. */
@@ -303,6 +363,25 @@ class CallServiceTest : AppTest() {
         pumpFor(4_000)
         assertEquals(before, messages.size)
         assertFalse("its end was told to somebody", messages.any { "\"ended\"" in it })
+    }
+
+    /** A full phone at the end of a call: its recording is kept and saved later, so its checks are kept as well. */
+    @Test
+    fun `a call whose recording is saved later tells its end like any other`() {
+        MadadLibrary.need()
+        on(true)
+        val messages = CopyOnWriteArrayList<String>()
+        val library = File(app.noBackupFilesDir, "recordings")
+        call(isOver = { CaptureLog.lines(app).any { "the sound is kept and tried again" in it } }) {
+            pumpUntil("its first sound") { calls.isNotEmpty() }
+            (calls.single() as CheckedCall).follow(Follower { messages.add(it.json) }, from = 1)
+            linesCame()
+            library.deleteRecursively()
+            library.writeText("")
+        }
+        pumpUntil("the end of the call") { messages.any { "\"ended\"" in it } }
+        library.delete()
+        library.mkdirs()
     }
 
     /** The app can be gone at any moment: a next start finds nothing of the checks that it could send again. */

@@ -478,7 +478,7 @@ describe("Sign-in & security v2", () => {
 describe("Notifications v2", () => {
   it("one switch for all, sounds, quiet hours and their times, a switch per kind, and a test", async () => {
     respond("get_settings", { ...SETTINGS, activityNotifications: true, quietHours: true, quietFrom: "22:00", quietTo: "07:00" });
-    respond("notification_test", true);
+    respond("notification_test", "sent");
     await show("notifications");
     fireEvent.click(screen.getByRole("switch", { name: "Play sounds" }));
     fireEvent.change(screen.getByLabelText("Quiet hours from"), { target: { value: "21:30" } });
@@ -501,15 +501,29 @@ describe("Notifications v2", () => {
     expect(screen.getByLabelText("Quiet hours to")).toBeDisabled();
   });
 
-  it("a test the system didn't show says how to allow it", async () => {
-    respond("notification_test", false);
+  it.each([
+    ["sent", "said: Test notification sent"],
+    // Nothing shows now: "sent" would send the person looking for it in their computer's settings.
+    ["after_share", "said: You're sharing your whole screen. The test notification shows when the share ends."],
+    ["refused", "problem: The system didn't show it. Allow notifications for EchoLedger in your computer's settings."],
+  ])("a test notification that was %s says what became of it", async (became, words) => {
+    respond("notification_test", became);
     const notices: string[] = [];
     render(<div className="el-root"><SettingsPagesV2 section={{ id: "notifications", seq: 1 }} onHome={vi.fn()} status={makeStatus()} onUnpaired={vi.fn()}
-      run={(fn) => fn().catch((e) => { notices.push(String(e)); return undefined; })} /></div>);
+      run={async (fn, ok) => {
+        try {
+          const result = await fn();
+          notices.push(`said: ${typeof ok === "function" ? ok(result) : ok}`);
+          return result;
+        } catch (e) {
+          notices.push(`problem: ${String(e)}`);
+          return undefined;
+        }
+      }} /></div>);
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Send a test notification" }));
     await act(flushAsync);
-    expect(notices).toEqual(["The system didn't show it. Allow notifications for EchoLedger in your computer's settings."]);
+    expect(notices).toEqual([words]);
   });
 });
 
@@ -529,6 +543,27 @@ describe("Microphone & audio v2", () => {
     expect(screen.getByLabelText("Play back the test recording")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Test again" })).toBeInTheDocument();
     expect(screen.getByRole("meter", { name: "Microphone level" })).toHaveAttribute("aria-valuenow");
+  });
+
+  it("says of each device whether it is a headset, only with the call window, and changes it", async () => {
+    respond("madad_headsets", [{ device: "External Headphones", headset: true }, { device: "Living Room", headset: false }]);
+    const page = (on: boolean) => render(<div className="el-root"><SettingsPagesV2 section={{ id: "mic", seq: 1 }} onHome={vi.fn()} run={run} onUnpaired={vi.fn()}
+      status={makeStatus({ platform: "macos" })} available={(entry) => !entry.requires?.callWindow || on} /></div>);
+    page(false).unmount();
+    expect(callsOf("madad_headsets")).toEqual([]);
+    page(true);
+    await act(flushAsync);
+    const chosen = (device: string) => within(screen.getByRole("radiogroup", { name: device })).getByRole("radio", { checked: true }).textContent;
+    expect([chosen("External Headphones"), chosen("Living Room")]).toEqual(["Headset", "Speakers"]);
+    respond("madad_headset", null);
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "External Headphones" })).getByRole("radio", { name: "Speakers" }));
+    await act(flushAsync);
+    expect(callsOf("madad_headset")).toEqual([{ device: "External Headphones", headset: false }]);
+    expect(chosen("External Headphones")).toBe("Speakers");
+    fail("madad_headset", "This could not be saved. Please try again.");
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Living Room" })).getByRole("radio", { name: "Headset" }));
+    await act(flushAsync);
+    expect([screen.getByRole("alert").textContent, chosen("Living Room")]).toEqual(["This could not be saved. Please try again.", "Speakers"]);
   });
 
   it("while recording the test waits and says why; a permission not given has its Fix, on a Mac for system audio too", async () => {

@@ -14,7 +14,7 @@
     $words = [
         'message' => [
             'placeholder' => __('Add instructions or details (optional)'),
-            'draftSaved' => __('Draft saved in this browser'),
+            'draftSaved' => __('Draft saved in this browser for 7 days'),
             'draftRestored' => __('Your draft is back'),
             'nearLimit' => __(':left characters left.'),
             'nearLimitOne' => __('1 character left.'),

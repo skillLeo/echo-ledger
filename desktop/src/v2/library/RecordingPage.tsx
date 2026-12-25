@@ -26,7 +26,7 @@ import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLangu
 import { openSettingsSection } from "../../lib/entitlements";
 import { playbackExpired } from "../shared/SharedReader";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
-import { bookmarksOf, type Bookmark } from "../../lib/library";
+import { bookmarksOf, namesOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
 import { LockedChip, needsKeyText } from "../../views/main/PlanBadge";
@@ -132,9 +132,9 @@ export type PaneHandle = {
 };
 
 const SPEEDS = ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"];
-/** Show as: the views in classic's order, the original words last, and their names (Urdu's in its own letters). */
-const VIEW_ORDER: TranscriptView[] = ["roman", "urdu", "english"];
-const viewLabel = (view: TranscriptView) => (view === "urdu" ? "اردو" : viewName(view));
+/** Show as: the views in classic's order, the original words last, and their names (Urdu's and Arabic's in their own letters). */
+const VIEW_ORDER: TranscriptView[] = ["roman", "urdu", "english", "arabic"];
+const viewLabel = (view: TranscriptView) => (view === "urdu" ? "اردو" : view === "arabic" ? "العربية" : viewName(view));
 const VIEWS_POLL_MS = 5_000;
 type ShowAs = "original" | TranscriptView;
 
@@ -156,6 +156,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const refreshedLink = useRef(false);
   const [transcript, setTranscript] = useState<Load<TranscriptDetail | null>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // Read the audio's link and the speakers' names again, with the transcript left as it is.
+  const [detailAttempt, setDetailAttempt] = useState(0);
   // Its audio in the Trash (Free up space, contract 2.0.0-al): the line in place of the player, with Restore audio; or
   // gone for good once the Trash let go of it.
   const [audioTrash, setAudioTrash] = useState<AudioTrashState | null>(audioInTrash(item) ? "trash" : null);
@@ -169,7 +171,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [transcribeOpen, setTranscribeOpen] = useState(false);
   const [follow, setFollow] = useState(true);
   const [showAs, setShowAs] = useState<ShowAs>("original");
-  const [views, setViews] = useState<TranscriptViewsState | null>(null);
+  // The views as last read, with the edit of the transcript they were read for (`views` below).
+  const [viewsRead, setViewsRead] = useState<{ edit: string | null; state: TranscriptViewsState } | null>(null);
   const [languageOpen, setLanguageOpen] = useState(false);
   // Improve (RTX-01): the recording's newest job as the server last said, and whether the page saw it wait or run (so
   // its end is said here), what the sheet offers (2.0.0-ac: the plan minutes, Speakers), the sheet and ⋯ › Versions.
@@ -251,14 +254,13 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     const asked = improveChanges.current;
     api.session(item.id).then((d) => {
       if (!live) return;
-      const names = d.speaker_names;
       setDetail({
         state: "ready",
         value: {
           // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later ("Preparing audio…" till then).
           url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url, preparing: false } } : s))),
           preparing: needsPlayableCopy(d),
-          names: names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {},
+          names: namesOf(d),
           bookmarks: bookmarksOf(d),
           sizeBytes: primarySize(d),
         },
@@ -272,7 +274,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       live = false;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, transcriptId, attempt]);
+  }, [item.id, transcriptId, attempt, detailAttempt]);
   // The transcript; read again when the recording's transcript changes state under the same id (Try again: failed →
   // processing → completed), so the lines show without a floating message.
   const finalStatus = item.transcript?.final_status ?? null;
@@ -299,9 +301,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // every few seconds. A recording that opens with a default view the console chose shows it once it is ready.
   const tDetail = transcript.state === "ready" ? transcript.value : null;
   const viewsInfo = tDetail?.views ?? null;
+  // Once the transcript's words were changed (a line, a fix taken, Find and replace, an older version put back), views read
+  // before that have the old ones: they are asked for again, and the new words show in their own script until then.
+  const edit = tDetail?.edited_at ?? null;
+  const views = viewsRead?.edit === edit ? viewsRead.state : null;
+  const setViews = (state: TranscriptViewsState) => setViewsRead({ edit, state });
+  useEffect(() => {
+    if (tDetail && showAs !== "original" && !views) void chooseView(showAs, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edit]);
   useEffect(() => {
     setShowAs("original");
-    setViews(null);
+    setViewsRead(null);
     viewPicked.current = false;
   }, [transcriptId]);
   useEffect(() => {
@@ -889,9 +900,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     "speaker.rename": () => setTool("speakers"),
     "speaker.mergeWith": (c) => {
       const [from, to] = (c.value ?? "").split("\u0000");
-      if (!from || !to) return;
-      const merged = { ...names, [from]: speakerName(names, to) };
-      void api.renameSpeakers(item.id, merged, false).then((r) => {
+      // Not before the names are read: the other speaker's name would be its label.
+      if (!from || !to || detail.state !== "ready") return;
+      void api.renameSpeakers(item.id, { [from]: speakerName(names, to) }, false).then((r) => {
         if (mounted.current) setDetail((d) => (d.state === "ready" ? { state: "ready", value: { ...d.value, names: r.speaker_names } } : d));
         onMessage(t("Merged into :name", { name: speakerName(names, to) }));
       }).catch((e) => sayProblem(onMessage, errorMessage(e)));
@@ -925,7 +936,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       const label = rawSegments?.[e.index]?.speaker;
       const others = speakerLabels(rawSegments ?? []).filter((l) => l !== label);
       showPageMenu(line.speaker, e.at, contextItems(["speaker.rename", "speaker.mergeWith"], ctx, {
-        "speaker.mergeWith": label ? choiceItems("speaker.mergeWith", others.map((o) => ({ value: `${label}\u0000${o}`, label: speakerName(names, o) })), ctx) : [],
+        "speaker.mergeWith": label && detail.state === "ready" ? choiceItems("speaker.mergeWith", others.map((o) => ({ value: `${label}\u0000${o}`, label: speakerName(names, o) })), ctx) : [],
       }));
       return;
     }
@@ -1242,7 +1253,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               )}
               <Transcript label={t("Transcript")} grouped segments={segments} renderText={renderText} activeIndex={active >= 0 ? active : undefined} onPlayLine={canPlay ? playLine : undefined}
                 onMenu={transcriptMenu}
-                lang={showAs === "urdu" ? "ur" : showAs === "original" ? normalizeLanguage(tDetail?.language) ?? undefined : undefined}
+                lang={showAs === "urdu" ? "ur" : showAs === "arabic" ? "ar" : showAs === "original" ? normalizeLanguage(tDetail?.language) ?? undefined : undefined}
                 note={(i) => parts[i]?.note} lineTitle={(i) => parts[i]?.title} after={(i) => parts[i]?.after} />
               {/* The selected words' bar, right after the transcript (Tab reaches it from the words). */}
               {picked && pickedItems.length > 0 && (
@@ -1302,7 +1313,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       )}
       {pageMenu && <ContextMenu label={pageMenu.label} items={pageMenu.items} at={pageMenu.at} onClose={() => setPageMenu(null)} />}
       {tool === "speakers" && transcript.state === "ready" && transcript.value && (
-        <SpeakersDialog sessionId={item.id} labels={speakerLabels(transcript.value.segments)} names={names} hasProject={!!item.client}
+        <SpeakersDialog sessionId={item.id} labels={speakerLabels(transcript.value.segments)} names={detail.state === "ready" ? names : null}
+          failed={detail.state === "error"} onReload={() => setDetailAttempt((n) => n + 1)} hasProject={!!item.client}
           onClose={() => setTool(null)} say={onMessage}
           onSaved={(n) => { if (mounted.current) setDetail((d) => (d.state === "ready" ? { state: "ready", value: { ...d.value, names: n } } : d)); }} />
       )}

@@ -108,20 +108,29 @@ internal class FirstEar(
         private var bytes = 0
 
         fun add(new: Kept) {
-            // After a hole it begins anew: what is behind the hole would stand too early in the stream.
-            if (new.fromMs > fromMs + bytes / BYTES_PER_MS + SLICE_MS) {
+            val hole = new.fromMs - (fromMs + bytes / BYTES_PER_MS)
+            if (hole >= KEPT_SOUND_MS) {
                 pieces.clear()
                 bytes = 0
             }
-            if (pieces.isEmpty()) fromMs = new.fromMs
-            // What a stream left behind comes as one long piece: only its oldest part gives way.
-            for (at in new.pcm.indices step SLICE_BYTES) pieces += new.pcm.copyOfRange(at, minOf(at + SLICE_BYTES, new.pcm.size))
-            bytes += new.pcm.size
+            if (pieces.isEmpty()) {
+                fromMs = new.fromMs
+            } else if (hole >= SLICE_MS) {
+                // Silence takes its place: what was said before it stays, and what comes after it keeps its time.
+                put(ByteArray(hole.toInt() * BYTES_PER_MS))
+            }
+            put(new.pcm)
             while (bytes > KEPT_SOUND_MS * BYTES_PER_MS) {
                 val gone = pieces.removeFirst().size
                 bytes -= gone
                 fromMs += gone / BYTES_PER_MS
             }
+        }
+
+        /** What a stream left behind comes as one long piece: only its oldest part gives way. */
+        private fun put(pcm: ByteArray) {
+            for (at in pcm.indices step SLICE_BYTES) pieces += pcm.copyOfRange(at, minOf(at + SLICE_BYTES, pcm.size))
+            bytes += pcm.size
         }
 
         fun whole(): Kept {

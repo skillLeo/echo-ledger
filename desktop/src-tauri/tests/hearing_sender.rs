@@ -2,6 +2,8 @@
 //! the same byte for byte whatever the relay does, what is sent is what is in the file at the same place, a gap stays a
 //! gap, a muted or paused side sends nothing, and a relay that is away is told once and found again.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -12,7 +14,7 @@ use desktop_lib::assist::client::{EndReason, RelayGrant};
 use desktop_lib::audio::recorder::{Piece, Recorder};
 use desktop_lib::audio::types::{AudioChunk, Channel};
 use desktop_lib::audio::writer::read_mono_i16;
-use desktop_lib::audio::{RecorderLink, pause_marker, recorder_loop};
+use desktop_lib::audio::{RecorderLink, pause_marker, recorder_loop, resume_marker};
 use desktop_lib::hearing::line::{KEEP_PACKETS, Line};
 use desktop_lib::hearing::sender::{self, Next, NoTicket, Policy, Sender, Sound, SoundEvent, Talk, Tickets};
 use futures_util::{SinkExt, StreamExt};
@@ -59,6 +61,8 @@ enum Does {
     Dies(usize),
     /// Closes with this code after this many messages.
     Closes(usize, u16),
+    /// Reads no further behind a text until it may ([`Got::go`]).
+    Waits,
 }
 
 #[derive(Default)]
@@ -70,6 +74,8 @@ struct Got {
     raw: usize,
     tickets: Vec<String>,
     closed: Option<u16>,
+    /// So many texts [`Does::Waits`] may leave behind it.
+    go: usize,
 }
 
 struct Relay {
@@ -127,7 +133,7 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
         tokio::time::sleep(Duration::from_secs(60)).await;
         return;
     }
-    let mut taken = 0;
+    let (mut taken, mut texts) = (0, 0);
     while let Some(Ok(message)) = ws.next().await {
         match message {
             Message::Binary(bytes) => {
@@ -141,7 +147,13 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
                 }
                 taken += 1;
             }
-            Message::Text(text) => got.lock().unwrap().all.push(Some(text.to_string())),
+            Message::Text(text) => {
+                got.lock().unwrap().all.push(Some(text.to_string()));
+                texts += 1;
+                while does == Does::Waits && got.lock().unwrap().go < texts {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            }
             Message::Close(frame) => got.lock().unwrap().closed = frame.map(|f| f.code.into()),
             _ => {}
         }
@@ -208,8 +220,8 @@ async fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-/// A recorder on its own thread, as in the app. A packet is taken before the next one can be given (`sync_channel(0)`),
-/// so what is changed between two packets counts from the second one on.
+/// A recorder on its own thread, as in the app. A packet is taken before the next one can be given (`sync_channel(0)`), but
+/// the last one given may still be in work: what is changed after it can count for it already ([`Self::is_done`]).
 struct Recording {
     dir: tempfile::TempDir,
     link: RecorderLink,
@@ -233,6 +245,12 @@ impl Recording {
         self.link.live_version.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
+    /// Waits until the recorder is done with everything given so far: only then does it take this packet, which holds
+    /// nothing and changes nothing.
+    fn is_done(&self) {
+        self.chunks.send(AudioChunk { channel: Channel::Mic, samples: Vec::new(), ts_ns: None, discontinuity: false }).unwrap();
+    }
+
     /// The three files: the microphone, the computer, the upload.
     fn end(self) -> ([Vec<i16>; 2], [Vec<u8>; 3]) {
         drop(self.chunks);
@@ -241,6 +259,28 @@ impl Recording {
         let bytes = |path: &Path| std::fs::read(path).unwrap();
         (wavs.clone().map(|wav| read_mono_i16(&wav).unwrap()), [bytes(&wavs[0]), bytes(&wavs[1]), bytes(&upload)])
     }
+}
+
+/// An Ogg file without what comes from its place on the disk: its stream number is made from its path (`audio::opus`), and
+/// each page's checksum covers that. Everything else of every page stays: its place in time, its packets, their bytes.
+fn without_its_path(ogg: &[u8]) -> Vec<u8> {
+    let mut file = ogg.to_vec();
+    let mut page = 0;
+    while page < file.len() {
+        assert_eq!(&file[page..page + 4], b"OggS", "a page at {page}");
+        file[page + 14..page + 18].fill(0);
+        file[page + 22..page + 26].fill(0);
+        let sizes = usize::from(file[page + 26]);
+        page += 27 + sizes + file[page + 27..page + 27 + sizes].iter().map(|&size| usize::from(size)).sum::<usize>();
+    }
+    assert_eq!(page, file.len(), "whole pages");
+    file
+}
+
+/// Where two files begin to differ, and how long both are.
+fn differ(one: &[u8], two: &[u8]) -> Option<String> {
+    let at = one.iter().zip(two).position(|(a, b)| a != b);
+    (one != two).then(|| format!("{} and {} bytes, the first other one at {at:?}", one.len(), two.len()))
 }
 
 /// 20 seconds of a call as sound cards give it: packets that come a little early or late, a device clock that runs 200
@@ -257,6 +297,20 @@ fn a_call() -> Vec<AudioChunk> {
         }
     }
     chunks
+}
+
+/// Plays the call into a recording, never more than two seconds ahead of what `sender` has sent: its relay listens, and
+/// packing takes long in a test build. A call comes as fast as it is spoken.
+async fn play_with(recording: &Recording, sender: &Sender) {
+    // A side counts what it sent, and what the call itself left out on it.
+    let mut given = [0u64; 2];
+    for (n, chunk) in a_call().into_iter().enumerate() {
+        given[chunk.channel.index()] += PACKET * 1_000 / RATE;
+        recording.chunks.send(chunk).unwrap();
+        if n % 40 == 39 {
+            until("the relay to have the sound", || sender.counts().sent.iter().zip(given).all(|(sent, given)| sent + 2_000 >= given)).await;
+        }
+    }
 }
 
 /// Plays `chunks` into a recording about 20 times faster than a call.
@@ -309,12 +363,27 @@ async fn the_recording_is_the_same_byte_for_byte_whatever_the_relay_does() {
         let recording = Recording::start();
         let mut relay_got = 0;
         if let Some(does) = does {
+            let first = does[0];
             let relay = Relay::start(does).await;
             let (sender, _events) = sender_to(&relay, Policy::default());
-            SIDES.map(|side| recording.listen(side, Some(&sender)));
-            play(&recording, a_call()).await;
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            relay_got = relay.got.lock().unwrap().raw;
+            for side in SIDES {
+                recording.listen(side, Some(&sender));
+            }
+            let got = || relay.got.lock().unwrap().raw;
+            match first {
+                Does::Listens => {
+                    play_with(&recording, &sender).await;
+                    // 20 seconds of one side and 19 of the other, 100 ms in a message.
+                    until("nearly all of the sound", || got() > 370).await;
+                    assert_eq!((sender.counts().thrown, sender.counts().missed), ([0, 0], [0, 0]), "a relay that listens gets it all");
+                }
+                Does::Dies(after) => {
+                    play(&recording, a_call()).await;
+                    until("the sound before it goes", || got() >= after).await;
+                }
+                _ => play(&recording, a_call()).await,
+            }
+            relay_got = got();
         } else {
             play(&recording, a_call()).await;
         }
@@ -328,11 +397,19 @@ async fn the_recording_is_the_same_byte_for_byte_whatever_the_relay_does() {
         recorded(Some(vec![Does::Dies(30), Does::Away])),
         recorded(Some(vec![Does::Away])),
     );
-    assert!(listens.1 > 200, "the relay that listens got the sound: {}", listens.1);
+    assert!(listens.1 > 370, "the relay that listens got the sound: {}", listens.1);
     assert!(dies.1 >= 30 && away.1 == 0, "{} {}", dies.1, away.1);
     for (what, files) in [("a relay that listens", listens.0), ("one that never reads", sleeps.0), ("one that dies", dies.0), ("none", away.0)] {
-        assert!(files == off, "the recording changed with {what}");
+        for (name, at) in [("the microphone", 0), ("the computer", 1)] {
+            assert_eq!(differ(&files[at], &off[at]), None, "{name} changed with {what}");
+        }
+        assert_eq!(differ(&without_its_path(&files[2]), &without_its_path(&off[2])), None, "the upload changed with {what}");
     }
+    // It would see one sample that is another one, in the files and in the upload.
+    let mut other = off[0].clone();
+    let middle = other.len() / 2;
+    other[middle] ^= 1;
+    assert!(differ(&other, &off[0]).is_some() && differ(&without_its_path(&off[2][..]), &off[2]).is_some());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -340,7 +417,9 @@ async fn what_is_sent_is_what_is_in_the_file_at_the_same_place_and_a_gap_stays_a
     let relay = Relay::start(vec![Does::Listens]).await;
     let (sender, events) = sender_to(&relay, quick());
     let recording = Recording::start();
-    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    for side in SIDES {
+        recording.listen(side, Some(&sender));
+    }
     play(&recording, a_call()).await;
     let (files, _) = recording.end();
     sender.stop();
@@ -365,7 +444,9 @@ async fn a_relay_that_is_away_is_told_once_the_last_five_seconds_wait_and_it_com
     let relay = Relay::start([vec![Does::Away; 40], vec![Does::Listens]].concat()).await;
     let (sender, events) = sender_to(&relay, quick());
     let recording = Recording::start();
-    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    for side in SIDES {
+        recording.listen(side, Some(&sender));
+    }
     // 12 seconds in a moment: the relay is still away.
     for packet in 0..1_200 {
         for side in SIDES {
@@ -400,7 +481,9 @@ async fn a_relay_that_never_reads_is_told_and_left() {
     let policy = Policy { ping_every: Duration::from_millis(100), lost_after: Duration::from_millis(600), ..quick() };
     let (sender, events) = sender_to(&relay, policy);
     let recording = Recording::start();
-    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    for side in SIDES {
+        recording.listen(side, Some(&sender));
+    }
     // Until the network's own buffers are full nothing is seen; the missing answers to the pings end it.
     play(&recording, a_call()).await;
     until("a second connection with sound", || relay.got.lock().unwrap().raw > 0).await;
@@ -436,10 +519,14 @@ async fn a_line_that_is_always_busy_is_not_taken_for_a_dead_one() {
     let relay = Relay::start(vec![Does::Plods]).await;
     let policy = Policy { ping_every: Duration::from_millis(100), lost_after: Duration::from_millis(1_500), ..quick() };
     let (_sender, events) = sender_with(relay.tickets(), Arc::<Endless>::default(), policy);
-    until("the first texts", || !relay.got.lock().unwrap().all.is_empty()).await;
-    tokio::time::sleep(Duration::from_secs(5)).await;
-    let got = relay.got.lock().unwrap();
-    assert_eq!((got.tickets.len(), got.all.iter().filter(|one| one.is_some()).count() > 500), (1, true), "one connection, and it was busy all the time");
+    let texts = || relay.got.lock().unwrap().all.len();
+    // More than three times as long as a dead line gets, and it moves all the time, however fast this computer is.
+    for _ in 0..10 {
+        let before = texts();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        until("more texts", || texts() > before).await;
+    }
+    assert_eq!(relay.got.lock().unwrap().tickets.len(), 1, "one connection, busy all the time");
     assert!(events.lock().unwrap().is_empty());
 }
 
@@ -477,6 +564,174 @@ async fn a_ticket_that_ran_out_is_renewed_and_no_sound_is_lost() {
     assert!(events.lock().unwrap().is_empty(), "a renewed ticket is nothing to tell");
 }
 
+/// Keeps the tickets it is told of.
+#[derive(Default)]
+struct Newer(Notify, Mutex<Vec<String>>);
+
+impl Newer {
+    fn all(&self) -> Vec<String> {
+        self.1.lock().unwrap().clone()
+    }
+}
+
+impl Talk for Newer {
+    fn sound(&self) -> Sound {
+        Sound::Goes
+    }
+    fn next(&self) -> Next {
+        Next::Nothing
+    }
+    fn take(&self) -> Option<String> {
+        None
+    }
+    fn news(&self) -> &Notify {
+        &self.0
+    }
+    fn ready(&self, _: &str) {}
+    fn heard(&self, _: &str) {}
+    fn ticket(&self, token: &str) {
+        self.1.lock().unwrap().push(token.into());
+    }
+    fn lost(&self) {}
+}
+
+/// A server whose answers wait until they may go: `t1`, `t2` and so on, or a no where `no` says so.
+struct Slow {
+    asked: Arc<Mutex<usize>>,
+    may_go: Arc<tokio::sync::Semaphore>,
+    tickets: Tickets,
+}
+
+fn slow(relay: &Relay, no: fn(usize) -> Option<NoTicket>) -> Slow {
+    let (asked, may_go) = (Arc::new(Mutex::new(0)), Arc::new(tokio::sync::Semaphore::new(0)));
+    let grant = RelayGrant { url: relay.url.clone(), token: String::new(), expires_at: Utc::now() + chrono::Duration::hours(1), pins: vec![] };
+    let (count, gate) = (asked.clone(), may_go.clone());
+    let tickets: Tickets = Arc::new(move || {
+        let n = {
+            let mut count = count.lock().unwrap();
+            *count += 1;
+            *count
+        };
+        let (gate, next) = (gate.clone(), RelayGrant { token: format!("t{n}"), ..grant.clone() });
+        Box::pin(async move {
+            gate.acquire().await.unwrap().forget();
+            no(n).map_or(Ok(next), Err)
+        })
+    });
+    Slow { asked, may_go, tickets }
+}
+
+impl Slow {
+    async fn was_asked(&self, times: usize) {
+        until("another question", || *self.asked.lock().unwrap() == times).await;
+    }
+}
+
+/// Longer than anything here takes that would come by itself.
+const A_MOMENT: Duration = Duration::from_millis(300);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ticket_with_something_else_in_it_comes_at_once_over_the_same_connection() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
+    let (sender, events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    // Wanted while the first one is still on its way, so that one does not have it.
+    server.was_asked(1).await;
+    sender.wants_another();
+    server.may_go.add_permits(1);
+    server.was_asked(2).await;
+    assert_eq!(relay.got.lock().unwrap().tickets, ["Bearer t1"], "the call does not wait for it");
+    // Wanted again while that one is on its way: it is asked for once more, and only once for two.
+    sender.wants_another();
+    sender.wants_another();
+    server.may_go.add_permits(1);
+    server.was_asked(3).await;
+    server.may_go.add_permits(5);
+    until("the newest", || talk.all() == ["t2", "t3"]).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!((*server.asked.lock().unwrap(), talk.all().len(), relay.got.lock().unwrap().tickets.len()), (3, 2, 1), "and then it is quiet, on one connection");
+    sender.wants_another();
+    until("one more", || talk.all() == ["t2", "t3", "t4"]).await;
+    assert!(events.lock().unwrap().is_empty(), "nothing to tell");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_no_to_something_else_leaves_the_ticket_that_is_still_good() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |n| (n == 2).then_some(NoTicket::Never)));
+    server.may_go.add_permits(100);
+    let (sender, events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    let recording = Recording::start();
+    recording.listen(Channel::Mic, Some(&sender));
+    until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+    sender.wants_another();
+    server.was_asked(2).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!(*server.asked.lock().unwrap(), 2, "a no is not asked again and again");
+    play(&recording, (0..100).map(|n| chunk(Channel::Mic, n * PACKET, PACKET, nanos(n * PACKET))).collect()).await;
+    until("the sound", || relay.got.lock().unwrap().raw >= 8).await;
+    // The next pick is a new question.
+    sender.wants_another();
+    until("the newest", || talk.all() == ["t3"]).await;
+    let connection = {
+        let got = relay.got.lock().unwrap();
+        (got.closed, got.tickets.len())
+    };
+    assert_eq!(connection, (None, 1));
+    assert!(events.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_wanted_while_a_no_is_on_its_way_is_a_new_question() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |n| (n == 2).then_some(NoTicket::Never)));
+    server.may_go.add_permits(1);
+    let (sender, events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+    sender.wants_another();
+    server.was_asked(2).await;
+    sender.wants_another();
+    // The sender has seen it before the no comes.
+    tokio::time::sleep(A_MOMENT).await;
+    server.may_go.add_permits(100);
+    until("the newest", || talk.all() == ["t3"]).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!(*server.asked.lock().unwrap(), 3, "once");
+    assert!(events.lock().unwrap().is_empty());
+}
+
+/// The question that was on its way goes with the connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_asked_for_when_the_connection_broke_is_asked_for_on_the_next_one() {
+    let relay = Relay::start(vec![Does::Dies(1), Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
+    server.may_go.add_permits(1);
+    let (sender, _events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    let recording = Recording::start();
+    recording.listen(Channel::Mic, Some(&sender));
+    until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+    sender.wants_another();
+    server.was_asked(2).await;
+    play(&recording, (0..100).map(|n| chunk(Channel::Mic, n * PACKET, PACKET, nanos(n * PACKET))).collect()).await;
+    until("the next connection", || relay.got.lock().unwrap().tickets.len() == 2).await;
+    server.may_go.add_permits(100);
+    until("the newest", || talk.all() == ["t3"]).await;
+}
+
+/// A relay that was away hears of it as soon as it is back, though the ticket it is opened with is still good.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_wanted_while_the_relay_was_away_comes_when_it_is_back() {
+    let relay = Relay::start(vec![Does::Away, Does::Away, Does::Away, Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
+    server.may_go.add_permits(100);
+    let (sender, _events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    until("the first try", || !relay.got.lock().unwrap().tickets.is_empty()).await;
+    sender.wants_another();
+    until("the newest", || !talk.all().is_empty()).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!((talk.all(), relay.got.lock().unwrap().tickets.len()), (vec!["t2".to_string()], 4));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_relay_that_refuses_the_call_ends_it_for_good() {
     let over = EndReason::GaveUp("The relay has ended this call.".into());
@@ -503,7 +758,9 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
     let relay = Relay::start(vec![Does::Listens]).await;
     let (sender, _events) = sender_to(&relay, quick());
     let recording = Recording::start();
-    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    for side in SIDES {
+        recording.listen(side, Some(&sender));
+    }
     let give = |from: u64, to: u64, mic: f32| {
         for packet in from..to {
             for (side, value) in [(Channel::Mic, mic), (Channel::System, 0.1)] {
@@ -513,14 +770,20 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
         }
     };
     give(0, 100, 0.2);
+    // The last packet given may still be in work: who hears it is asked then. Without this wait the mute begins a packet
+    // early or ends one early, on a machine that is busy enough.
+    recording.is_done();
     recording.listen(Channel::Mic, None);
     give(100, 200, SECRET);
+    recording.is_done();
     recording.listen(Channel::Mic, Some(&sender));
     give(200, 300, 0.2);
     // Paused: the recorder drops both sides itself, so nothing can reach the checks either.
     recording.chunks.send(pause_marker()).unwrap();
     give(300, 400, SECRET);
-    recording.link.resume_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    // In the app no device runs while the call is paused, so nothing of the pause is still in work when it ends.
+    recording.is_done();
+    recording.chunks.send(resume_marker()).unwrap();
     give(400, 500, 0.2);
     let (files, _) = recording.end();
     until("the last sound of both sides", || ends_at(&relay, 3_980) == 2).await;
@@ -642,10 +905,12 @@ impl Talk for Words {
         *self.sound.lock().unwrap()
     }
     fn next(&self) -> Next {
-        match self.waiting.lock().unwrap().is_empty() {
-            true => Next::Nothing,
-            false if self.after_sound.load(std::sync::atomic::Ordering::SeqCst) => Next::AfterSound,
-            false => Next::Text,
+        match self.waiting.lock().unwrap().front().map(String::as_str) {
+            None => Next::Nothing,
+            Some(_) if self.after_sound.load(std::sync::atomic::Ordering::SeqCst) => Next::AfterSound,
+            // The first part of the whole call takes its turn as any other text.
+            Some("t7") => Next::FirstPart,
+            Some(_) => Next::Text,
         }
     }
     fn take(&self) -> Option<String> {
@@ -692,13 +957,92 @@ async fn sound_and_text_take_turns_and_a_word_for_the_end_waits_for_the_sound_be
     *talk.sound.lock().unwrap() = Sound::Unwanted;
     let before = relay.got.lock().unwrap().raw;
     give(213, 400);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    recording.is_done();
+    let way = sender.sink();
+    until("all of it to be thrown away", || way.capacity() == way.max_capacity()).await;
     *talk.sound.lock().unwrap() = Sound::Goes;
     give(400, 430);
     until("the sound after it", || relay.got.lock().unwrap().raw > before + 1).await;
     recording.end();
     let got = relay.got.lock().unwrap();
     assert!(got.messages.iter().all(|(_, start, _)| *start < 2_130 || *start >= 4_000), "nothing of the time in between");
+}
+
+/// The whole call for a web page: all its parts are ready to go, and none is ever in a hurry.
+struct Pages(Mutex<Vec<String>>, Notify);
+
+impl Pages {
+    fn of(count: usize) -> Arc<Self> {
+        Arc::new(Self(Mutex::new((0..count).rev().map(|n| format!("part {n}")).collect()), Notify::new()))
+    }
+
+    fn left(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+}
+
+impl Talk for Pages {
+    fn sound(&self) -> Sound {
+        Sound::Goes
+    }
+    fn next(&self) -> Next {
+        match self.0.lock().unwrap().last().map(String::as_str) {
+            None => Next::Nothing,
+            Some("part 0") => Next::FirstPart,
+            Some(_) => Next::Part,
+        }
+    }
+    fn take(&self) -> Option<String> {
+        self.0.lock().unwrap().pop()
+    }
+    fn news(&self) -> &Notify {
+        &self.1
+    }
+    fn ready(&self, _: &str) {}
+    fn heard(&self, _: &str) {}
+    fn ticket(&self, _: &str) {}
+    fn lost(&self) {}
+}
+
+/// A line that is slow has room for many parts, and the sound would wait behind them all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn of_the_whole_call_one_part_is_on_its_way_at_a_time_and_the_sound_of_that_time_goes_before_the_next() {
+    let relay = Relay::start(vec![Does::Waits]).await;
+    let pages = Pages::of(4);
+    let (sender, events) = sender_with(relay.tickets(), pages.clone(), quick());
+    let (sink, mut packet) = (sender.sink(), 0);
+    for part in 0..3 {
+        until("the part", || relay.got.lock().unwrap().all.iter().flatten().count() == part + 1).await;
+        // A second of sound comes, and all of it is on its way while the relay still has the part before it.
+        for _ in 0..100 {
+            sink.send(Piece { channel: Channel::Mic, start: packet * PACKET, silence: 0, broken: false, samples: vec![7; PACKET as usize] }).await.unwrap();
+            packet += 1;
+        }
+        until("the sound", || sender.counts().sent[0] == 1_000 * (part as u64 + 1)).await;
+        assert_eq!(pages.left(), 3 - part, "the next part waits");
+        relay.got.lock().unwrap().go += 1;
+    }
+    until("the last part", || relay.got.lock().unwrap().all.last() == Some(&Some("part 3".into()))).await;
+    let second = std::iter::repeat_n(None, 10);
+    let wanted: Vec<Option<String>> = (0..3).flat_map(|part| std::iter::once(Some(format!("part {part}"))).chain(second.clone())).chain([Some("part 3".into())]).collect();
+    assert_eq!(relay.got.lock().unwrap().all, wanted);
+    assert!(events.lock().unwrap().is_empty(), "no sound waited for too long");
+}
+
+/// Nobody will ever say that a part was read that went with the old connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_part_that_was_on_its_way_when_the_line_broke_holds_up_no_other_and_the_end_waits_for_none() {
+    let relay = Relay::start(vec![Does::Dies(0), Does::Waits]).await;
+    let pages = Pages::of(4);
+    let (sender, events) = sender_with(relay.tickets(), pages.clone(), quick());
+    let texts = || relay.got.lock().unwrap().all.iter().flatten().cloned().collect::<Vec<_>>();
+    until("a part on each connection", || texts() == ["part 0", "part 1"]).await;
+    // The call is over with a part on its way and two that wait: the goodbye goes, and no page needs them any more.
+    sender.stop();
+    relay.got.lock().unwrap().go = 9;
+    until("the goodbye", || relay.got.lock().unwrap().closed == Some(1_000)).await;
+    until("the end", || *events.lock().unwrap() == [SoundEvent::Ended(EndReason::Closed)]).await;
+    assert_eq!((texts().len(), pages.left()), (2, 2));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -725,6 +1069,7 @@ async fn a_server_that_says_no_ends_it_and_one_that_cannot_say_is_asked_again() 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_ticket_of_a_call_is_asked_for_and_read() {
     use desktop_lib::hearing::app::ticket;
+    use desktop_lib::madad::call::Person;
     use desktop_lib::net::api::ApiClient;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -744,8 +1089,9 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
             tcp.write_all(answer.as_bytes()).await.unwrap();
             String::from_utf8(request).unwrap()
         });
+        common::init_tls();
         let api = ApiClient::new(&base, &[], Some("device-token".into())).unwrap();
-        let answer = ticket(&api, "s-1", vec!["pin".into()]).await;
+        let answer = ticket(&api, "s-1", &Person::AsBefore, vec!["pin".into()]).await;
         (served.await.unwrap(), answer)
     }
     let (request, answer) = asked(200, r#"{"url": "wss://relay.example.com/v1/call", "token": "t1", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2"]}"#).await;
@@ -760,5 +1106,5 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
         assert_eq!(asked(status, body).await.1, Err(NoTicket::Later), "{status}");
     }
     let nobody = ApiClient::new("http://127.0.0.1:1", &[], Some("t".into())).unwrap();
-    assert_eq!(ticket(&nobody, "s-1", vec![]).await, Err(NoTicket::Later));
+    assert_eq!(ticket(&nobody, "s-1", &Person::AsBefore, vec![]).await, Err(NoTicket::Later));
 }

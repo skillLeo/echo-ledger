@@ -65,17 +65,30 @@ final class UsageLedger
     }
 
     /**
+     * How much of a report not stored yet counts (StreamingGrants::take), for a caller that stores it inside a transaction
+     * of its own; null when it is stored already, so a repeat takes nothing.
+     *
+     * @param  array{report_id: string, streamed_ms: int|string}  $data
+     */
+    public function countStreaming(Device $device, array $data): ?int
+    {
+        return UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $device->user_id)->where('report_id', $data['report_id'])->exists()
+            ? null : $this->grants->take($device, (int) $data['streamed_ms']);
+    }
+
+    /**
      * Stores one streaming report, idempotent on (owner, report_id): a repeat returns the stored row unchanged. Since v1.5
      * it counts only for streaming the device was granted (StreamingGrants): past that, with what was left, down to 0.
      *
      * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-ax) is priced as dictation on one channel and kept as
      * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
-     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
+     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes. [$counted] is
+     * what countStreaming() took for it already.
      *
      * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null, grant_id?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
      */
-    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null): array
+    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null, ?int $counted = null): array
     {
         $provider = SttProviderKey::from($data['provider']);
         $useCase = $practice !== null || $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);
@@ -87,8 +100,8 @@ final class UsageLedger
         $entry = UsageLedgerEntry::query()->firstOrCreate(
             ['user_id' => $device->user_id, 'report_id' => $data['report_id']],
             // A function: a repeat of a report is stored already and takes nothing from what the device has left.
-            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data): array {
-                $counted = $this->grants->take($device, $streamed);
+            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data, $counted): array {
+                $counted ??= $this->grants->take($device, $streamed);
                 // Since launch (2.3): the grant it came under is marked; under one charged already, what goes beyond.
                 $counted = app(SttGrants::class)->report($device, self::grantKinds($data['use_case'], $practice), $provider->value, $streamed, $counted,
                     $this->clampedEnd($data['ended_at'] ?? null), is_string($data['grant_id'] ?? null) ? $data['grant_id'] : null);
@@ -103,7 +116,7 @@ final class UsageLedger
                     'capture_session_id' => $sessionId,
                     'source' => UsageLedgerEntry::SOURCE_DEVICE,
                     ...$priced,
-                    'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider, $useCase),
+                    'model' => self::grantedStreamingModel($provider, $sessionId, $useCase) ?? $this->streamingModel($provider, $useCase),
                     'occurred_at' => $this->clampedEnd($data['ended_at'] ?? null),
                 ];
             },
@@ -160,12 +173,52 @@ final class UsageLedger
         );
     }
 
+    /** The usage row of a recording's caption time the server counted itself (CaptionTime); no device can send this id. */
+    public static function captionReportId(string $sessionId): string
+    {
+        return 'captions/'.$sessionId;
+    }
+
+    /**
+     * Live captions the app did not report (CaptionTime): [$missingMs], both channels' time added up, in the recording's
+     * one row, [$row] when it is there already. Nothing missing removes it. It counts in the month of [$at], when the server
+     * gave a grant for it; changed in place, its price and its month stay what they were.
+     */
+    public function recordCaptionTime(CaptureSession $session, SttProviderKey $provider, int $missingMs, int $channels, Carbon $at, ?UsageLedgerEntry $row): void
+    {
+        if ($missingMs <= 0) {
+            $row?->delete();
+
+            return;
+        }
+        $channels = max(1, $channels);
+        $priced = $this->pricing($provider, SttUseCase::LiveCaptions, intdiv($missingMs, $channels), $channels);
+        if ($row !== null) {
+            $row->forceFill([...$priced, 'unit_price_usd' => $row->unit_price_usd,
+                'cost_usd' => round($priced['billed_ms'] / self::MS_PER_HOUR * (float) $row->unit_price_usd, 6)])->save();
+
+            return;
+        }
+        UsageLedgerEntry::query()->create([
+            'user_id' => $session->user_id,
+            'report_id' => self::captionReportId($session->id),
+            'workspace_id' => $session->workspace_id,
+            'device_id' => $session->device_id,
+            'capture_session_id' => $session->id,
+            'source' => UsageLedgerEntry::SOURCE_SERVER,
+            ...$priced,
+            'model' => CaptionTime::MODEL,
+            'occurred_at' => $at,
+        ]);
+    }
+
     /**
      * Stores the provider minutes of a completed final transcript. Returns the existing row when the same provider
      * job was recorded before (a webhook and the reconciler may both complete it). A transcript takes the person's
-     * minutes once (minutesTaken): a run after that has its cost and no billed minutes.
+     * minutes once (minutesTaken): a run after that has its cost and no billed minutes, and so has one whose words came too
+     * late to be kept ([$kept] false).
      */
-    public function recordFinal(Transcript $transcript, NormalizedTranscript $result): ?UsageLedgerEntry
+    public function recordFinal(Transcript $transcript, NormalizedTranscript $result, bool $kept = true): ?UsageLedgerEntry
     {
         $provider = $transcript->providerKey();
         // The session may already be soft-deleted when a late webhook completes the job.
@@ -218,8 +271,8 @@ final class UsageLedger
                 'capture_session_id' => $session->id,
                 'transcript_id' => $transcript->id,
                 'source' => $ownKey ? UsageLedgerEntry::SOURCE_OWN_KEY : UsageLedgerEntry::SOURCE_SERVER,
-                ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable),
-                ...(self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
+                ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable, $this->tokensCost($provider, $useCase, $meta)),
+                ...(! $kept || self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
                 'model' => is_string($model) ? mb_substr($model, 0, 64) : null,
                 'occurred_at' => now(),
             ],
@@ -259,6 +312,27 @@ final class UsageLedger
         }
         [$duration, $channels] = $paid->sides() > 0 ? [PlanLimits::recordingMs($session), $paid->sides()] : [$paid->ms(), 1];
 
+        return $this->recordUnread($transcript, $session, $provider, $duration, $channels, $paid->model());
+    }
+
+    /**
+     * A run that was stopped after the engine had taken the whole recording. The engine works on and charges for it, and
+     * nobody asks for its answer: counted as BudgetGuard expected it before the run, with no minutes of the person's plan.
+     */
+    public function recordStopped(Transcript $transcript): ?UsageLedgerEntry
+    {
+        $provider = $transcript->providerKey();
+        $session = CaptureSession::withTrashed()->find($transcript->capture_session_id);
+        if ($provider === null || $session === null || ! self::isBillable($provider) || (bool) (($transcript->meta ?? [])['own_key'] ?? false)) {
+            return null;
+        }
+
+        return $this->recordUnread($transcript, $session, $provider, PlanLimits::recordingMs($session), PlanLimits::billedChannels($session, $provider));
+    }
+
+    /** One run whose words nobody got: its cost, and no minutes. Once for a run, as a finished one (finalReportId). */
+    private function recordUnread(Transcript $transcript, CaptureSession $session, SttProviderKey $provider, int $duration, int $channels, ?string $model = null): UsageLedgerEntry
+    {
         return UsageLedgerEntry::query()->firstOrCreate(
             ['user_id' => $session->user_id, 'report_id' => self::finalReportId($transcript)],
             [
@@ -269,7 +343,7 @@ final class UsageLedger
                 'source' => UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, FinalTranscriptCoordinator::useCaseFor($session), $duration, $channels),
                 'billed_ms' => 0,
-                'model' => $paid->model() !== null ? mb_substr($paid->model(), 0, 64) : null,
+                'model' => $model !== null ? mb_substr($model, 0, 64) : null,
                 'occurred_at' => now(),
             ],
         );
@@ -357,14 +431,38 @@ final class UsageLedger
     }
 
     /**
+     * What a finished Gemini run cost by the tokens Google reported, on the model that wrote it and at today's price; null
+     * when the price table holds a price of the super admin's own, or no tokens were reported (then the hour counts).
+     *
+     * @param  array<string, mixed>  $meta  the transcript's
+     */
+    private function tokensCost(SttProviderKey $provider, SttUseCase $useCase, array $meta): ?float
+    {
+        if ($provider !== SttProviderKey::Gemini || ! is_array($meta['tokens'] ?? null) || ! is_string($meta['model'] ?? null)
+            || ! GeminiPrices::follows($this->settings->enteredPrice($provider, $useCase))) {
+            return null;
+        }
+
+        return GeminiPrices::ofTokens($meta['model'], $meta['tokens']);
+    }
+
+    /**
+     * [$cost]: what the run cost when that is known, whatever length it was given; the hour's price is then the one it
+     * comes to.
+     *
      * @return array{use_case: string, provider: string, duration_ms: int, channels: int, billed_ms: int,
      *     unit_price_usd: float, cost_usd: float, billable: bool}
      */
-    private function pricing(SttProviderKey $provider, SttUseCase $useCase, int $durationMs, int $channels, ?bool $billable = null): array
+    private function pricing(SttProviderKey $provider, SttUseCase $useCase, int $durationMs, int $channels, ?bool $billable = null, ?float $cost = null): array
     {
         $billable ??= self::isBillable($provider);
-        $price = $billable ? $this->settings->priceFor($provider, $useCase) : 0.0;
         $billed = $durationMs * $channels;
+        $price = match (true) {
+            ! $billable => 0.0,
+            // Under a second it would be no price an hour, and too long for its column.
+            $cost !== null && $billed >= 1000 => $cost / ($billed / self::MS_PER_HOUR),
+            default => $this->settings->priceFor($provider, $useCase),
+        };
 
         return [
             'use_case' => $useCase->value,
@@ -373,24 +471,26 @@ final class UsageLedger
             'channels' => $channels,
             'billed_ms' => $billed,
             'unit_price_usd' => round($price, 4),
-            'cost_usd' => round($billed / self::MS_PER_HOUR * $price, 6),
+            'cost_usd' => round($billable && $cost !== null ? $cost : $billed / self::MS_PER_HOUR * $price, 6),
             'billable' => $billable,
         ];
     }
 
     /**
-     * Remembers the model a recording's live-caption grant named in its `speech_model` (AssemblyAI), for the reports that
-     * follow; six hours, longer than a recording's longest stream.
+     * Remembers the model a recording's grant named, for the reports that follow: [$named] is the address of the stream
+     * with its `speech_model` (AssemblyAI) or the model itself (Soniox names it in the first message). One for each engine
+     * and use case, as captions can move to another engine in the middle of a call. Six hours, longer than a recording's
+     * longest stream.
      */
-    public static function rememberStreamingModel(string $provider, string $sessionId, mixed $wsUrl): void
+    public static function rememberStreamingModel(string $provider, string $sessionId, mixed $named, SttUseCase $useCase = SttUseCase::LiveCaptions): void
     {
-        if ($provider !== SttProviderKey::AssemblyAi->value || ! is_string($wsUrl)) {
-            return;
+        if (is_string($named) && str_contains($named, '://')) {
+            parse_str((string) parse_url($named, PHP_URL_QUERY), $query);
+            $named = $query['speech_model'] ?? null;
         }
-        parse_str((string) parse_url($wsUrl, PHP_URL_QUERY), $query);
-        $model = $query['speech_model'] ?? null;
-        if (is_string($model) && $model !== '') {
-            Cache::put('stt-granted-model:'.$sessionId, mb_substr($model, 0, 64), now()->addHours(6));
+        if (is_string($named) && $named !== '') {
+            $known = Cache::get('stt-granted-model:'.$sessionId);
+            Cache::put('stt-granted-model:'.$sessionId, [...(is_array($known) ? $known : []), $provider.':'.$useCase->value => mb_substr($named, 0, 64)], now()->addHours(6));
         }
     }
 
@@ -400,15 +500,16 @@ final class UsageLedger
         Cache::forget('stt-granted-model:'.$sessionId);
     }
 
-    /** The model the recording's grant used, when it was an AssemblyAI grant this server remembers. */
-    private static function grantedStreamingModel(SttProviderKey $provider, ?string $sessionId): ?string
+    /** The model this engine was granted with for the recording, when this server remembers it. */
+    private static function grantedStreamingModel(SttProviderKey $provider, ?string $sessionId, SttUseCase $useCase): ?string
     {
-        if ($provider !== SttProviderKey::AssemblyAi || $sessionId === null) {
-            return null;
+        $known = $sessionId === null ? null : Cache::get('stt-granted-model:'.$sessionId);
+        // Until this release only AssemblyAI's was kept, as the name alone: a call that runs while the server is updated.
+        if (is_string($known)) {
+            return $provider === SttProviderKey::AssemblyAi ? $known : null;
         }
-        $model = Cache::get('stt-granted-model:'.$sessionId);
 
-        return is_string($model) ? $model : null;
+        return is_array($known) ? $known[$provider->value.':'.$useCase->value] ?? null : null;
     }
 
     /** The streaming model configured when the report arrived (informational), when no grant of the recording says. */

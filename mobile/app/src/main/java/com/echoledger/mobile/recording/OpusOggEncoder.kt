@@ -8,7 +8,8 @@ import java.io.File
 /**
  * PCM 16-bit interleaved → Opus (MediaCodec, Android 10+) → Ogg (MediaMuxer MUXER_OUTPUT_OGG, Android 10+).
  * Two channels keep "Me" (left) and "Client" (right) separate for multichannel transcription.
- * Writes a plaintext temp file in app-private cache; RecordingStore encrypts it immediately after [finish].
+ * Writes a plaintext file of the app's own ([UnfinishedRecordings]); RecordingStore encrypts it immediately after [finish].
+ * Android writes every 20 ms as a page of its own, at once: what is written can be read without [finish] ([OggPages]).
  */
 class OpusOggEncoder(
     private val output: File,
@@ -55,8 +56,9 @@ class OpusOggEncoder(
             framesQueued += n / bytesPerFrame
             offset += n
             drain(endOfStream = false)
+            // Counted piece by piece: a long sound that breaks off in the middle is in the file as far as it got.
+            framesWritten = framesQueued
         }
-        framesWritten = framesQueued
     }
 
     @Synchronized

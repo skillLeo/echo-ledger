@@ -56,6 +56,8 @@ import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ListDto
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.PlaceNames
+import com.echoledger.mobile.ui.placeText
 import com.echoledger.mobile.ui.v2.components.EchoBackToTop
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
@@ -1156,7 +1158,7 @@ fun V2LibraryContent(
                     onTitleClick = tools?.onTitle,
                     titleClickLabel = stringResource(R.string.v2_lf_choose_view)
                 ) {
-                    onProjects?.let { EchoIconButton(EchoIcons.Folder, stringResource(R.string.v2_ws_projects), it) }
+                    onProjects?.let { EchoIconButton(EchoIcons.Folder, placeText(PlaceNames.Line.Heading), it) }
                     if (tools == null) EchoIconButton(EchoIcons.Delete, text.trash, onTrash)
                     if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, ::openSearch)
                     extras?.actions?.invoke()
@@ -1627,6 +1629,8 @@ private fun LibraryRow(
     val context = androidx.compose.ui.platform.LocalContext.current
     val quiet = row.status == RowStatus.Untranscribed &&
         androidx.compose.runtime.remember(row.id) { com.echoledger.mobile.calls.QuietSaved.has(context, row.item.id, row.item.clientRef) }
+    // EchoLedger was closed in the middle of it: what was recorded until then was saved at its next start.
+    val afterClose = savedAfterClose(row.item)
     val important = stringResource(R.string.v2_lib_important_mark)
     val talkBack = rowActions(row, onMenu, onAction)
     EchoListRow(
@@ -1647,6 +1651,7 @@ private fun LibraryRow(
             problem != null -> null
             conversion != null -> conversion
             transcribing != null -> transcribing
+            afterClose -> stringResource(R.string.v2_rec_saved_after_close)
             quiet -> stringResource(R.string.cc_quiet_saved)
             row.status != RowStatus.Done -> row.item.client?.name?.takeIf { it.isNotBlank() }
             else -> row.meta

@@ -45,6 +45,9 @@ pub enum Event {
     Open,
     /// The page was given up (`crash::Step::GiveUp`).
     Failed,
+    /// The account that was signed in here goes, and another one may come: a window no call is recorded for goes with it. It
+    /// shows that account's page before a call, or its last call. The window of a call that is recorded goes as that ends.
+    SignInEnds,
     /// The window's switch went off (`super::FLAG`): both windows go, whatever is recorded.
     TurnedOff,
 }
@@ -53,6 +56,8 @@ pub enum Event {
 pub struct Call {
     pub recording: Recording,
     pub shows: Shows,
+    /// The sign-in it began in has ended ([`Event::SignInEnds`]).
+    pub signed_out: bool,
 }
 
 /// What the small bar's page draws ("Window closed. Recording continues." with a red dot, "Window closed. Recording is
@@ -66,17 +71,18 @@ pub struct BarNews {
 impl Call {
     /// The call after `event`.
     pub fn after(self, event: Event) -> Self {
-        let Self { recording, shows } = self;
+        let Self { recording, shows, signed_out } = self;
         match event {
             // A call starts: its window, whatever was left from the one before.
-            Event::Recording(now) if recording == Recording::Off && now != Recording::Off => Self { recording: now, shows: Shows::Window },
+            Event::Recording(now) if recording == Recording::Off && now != Recording::Off => Self { recording: now, shows: Shows::Window, signed_out: false },
             // It ended: there is nothing left for the bar to say. An open window stays, for what comes after the call.
-            Event::Recording(Recording::Off) => Self { recording: Recording::Off, shows: if shows == Shows::Window { shows } else { Shows::Nothing } },
-            Event::Recording(now) => Self { recording: now, shows },
-            Event::Open => Self { recording, shows: Shows::Window },
+            Event::Recording(Recording::Off) if signed_out || shows != Shows::Window => Self::default(),
+            Event::Recording(now) => Self { recording: now, ..self },
+            Event::Open => Self { shows: Shows::Window, ..self },
             Event::Close => self.without_window(Why::Closed),
             Event::Failed => self.without_window(Why::Failed),
-            Event::TurnedOff => Self::default(),
+            Event::SignInEnds if recording != Recording::Off => Self { signed_out: true, ..self },
+            Event::SignInEnds | Event::TurnedOff => Self::default(),
         }
     }
 
@@ -137,6 +143,16 @@ pub fn heard(payload: &str) -> Option<(Recording, u64)> {
     Some((recording, told.elapsed_ms))
 }
 
+/// The recording a `recording:state` payload is about (its client ref, the name of its folder).
+pub fn recording_id(payload: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Told {
+        recording_id: Option<String>,
+    }
+    serde_json::from_str::<Told>(payload).ok()?.recording_id
+}
+
 /// A call first heard of when it has run for this long began before anybody listened here.
 const BEGAN_BEFORE_MS: u64 = 5_000;
 
@@ -190,6 +206,24 @@ mod tests {
         assert_eq!(play(&[START, Event::Close, END]).shows, Shows::Nothing, "no bar without a recording");
         assert_eq!(play(&[START, Event::Close, END, START]).shows, Shows::Window, "the next call has its window again");
         assert_eq!(play(&[Event::Open, START]).shows, Shows::Window);
+    }
+
+    #[test]
+    fn a_window_no_call_is_recorded_for_goes_with_the_sign_in() {
+        for before in [&[][..], &[Event::Open], &[START, END], &[START, Event::Close, END]] {
+            assert_eq!(play(before).after(Event::SignInEnds), Call::default(), "{before:?}");
+        }
+        // A call that is recorded goes on, and so does what shows of it. As it ends, nothing of it is left for the next account.
+        for before in [&[START][..], &[START, PAUSE], &[START, Event::Close], &[START, Event::Failed]] {
+            let after = play(before).after(Event::SignInEnds);
+            assert_eq!((after.recording, after.shows), (play(before).recording, play(before).shows), "{before:?}");
+            assert_eq!(after.after(PAUSE).after(START).after(Event::Open).shows, Shows::Window, "{before:?}");
+            for ends in [&[END][..], &[Event::Open, END], &[PAUSE, START, END], &[Event::Close, END]] {
+                assert_eq!(ends.iter().fold(after, |call, event| call.after(*event)), Call::default(), "{before:?} {ends:?}");
+            }
+        }
+        // The next call is the next account's own: its window stays after it.
+        assert_eq!(play(&[START, Event::SignInEnds, END, START, END]).shows, Shows::Window);
     }
 
     #[test]
@@ -257,6 +291,15 @@ mod tests {
         assert_eq!(heard(r#"{"active":false,"switching":true}"#), None, "a note being saved for a call: wait for the call");
         for broken in ["", "null", "[]", r#"{"paused":true}"#, r#"{"active":true,"mode":"later"}"#] {
             assert_eq!(heard(broken), None, "{broken}");
+        }
+    }
+
+    #[test]
+    fn the_recording_s_own_name_is_read_from_the_app_s_own_words() {
+        let now = crate::commands::RecordingState { active: true, recording_id: Some("01J8Z".into()), ..Default::default() };
+        assert_eq!(recording_id(&serde_json::to_string(&now).unwrap()).as_deref(), Some("01J8Z"));
+        for without in ["", "{}", r#"{"recordingId":null}"#] {
+            assert_eq!(recording_id(without), None, "{without}");
         }
     }
 }

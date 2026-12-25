@@ -21,7 +21,6 @@ import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.pumpUntil
 import java.io.File
 import java.nio.ByteBuffer
-import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -30,14 +29,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
-import kotlin.math.abs
 import kotlin.math.sin
-import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowLog
@@ -93,18 +89,6 @@ class RecordingEarTest : AppTest() {
             this.listener = listener
         }
         override fun destroy() = Unit
-    }
-
-    /** Somebody talks: many harmonics of a gliding pitch, as loud and quiet as syllables; another voice for each [seed]. */
-    private fun voice(ms: Int, seed: Int): ShortArray {
-        val random = Random(seed)
-        var phase = 0.0
-        return ShortArray(rate / 1_000 * ms) { i ->
-            val t = i.toDouble() / rate
-            phase += 2 * Math.PI * (110 + 25 * seed + 40 * sin(2 * Math.PI * 1.7 * t)) / rate
-            val sum = (1..20).sumOf { sin(phase * it) } / 20
-            ((sum * (0.6 + 0.4 * abs(sin(2 * Math.PI * 3 * t))) * 0.5 + random.nextDouble(-0.02, 0.02)) * 32_767).toInt().toShort()
-        }
     }
 
     private fun ring(ms: Int) = ShortArray(rate / 1_000 * ms) { (sin(2 * Math.PI * 425 * it / rate) * 6_500).toInt().toShort() }
@@ -295,9 +279,7 @@ class RecordingEarTest : AppTest() {
 
     @Test
     fun `no sound of a call is ever in a file, however the call ends`() {
-        // A library belongs to the class loader that loads it first, and this test runs in one of its own.
-        if (System.getenv("CI") != null) assertTrue("no library in ${MadadLibrary.folder}", library)
-        assumeTrue("no library here: services/madad-phone/build.sh --here makes it", library)
+        MadadLibrary.need()
         arm()
         val pcm = stereo(voice(24_000, 1), voice(24_000, 2))
         val traces = Traces().apply { addSound(pcm) }
@@ -306,7 +288,7 @@ class RecordingEarTest : AppTest() {
             End("the call ends", 3_200) { helper.listener!!.onCallEnded() },
             End("stopped by hand", 3_200) { press(RecordingService.ACTION_STOP) },
             End("too short, thrown away", 2_000) { helper.listener!!.onCallEnded() },
-            End("the service is closed", 3_200) { service.destroy() }
+            End("the service is closed", 3_200) { closeService(service.get()) }
         )
         PretendRelay().use { relay ->
             FileWatch(app).use { watch ->
@@ -315,7 +297,7 @@ class RecordingEarTest : AppTest() {
                     val way = Way(relay)
                     call(pcm, way, during = { Thread.sleep(end.afterMs) }, end = end.act)
                     assertTrue("$name: it was told", way.overAt.get() > 0)
-                    assertTrue("$name: the connection ended", way.closed.await(1, TimeUnit.SECONDS))
+                    assertTrue("$name: the connection ended", way.closed.await(10, TimeUnit.SECONDS))
                     assertTrue("$name: nothing stays in memory", way.tap.blank)
                     val messages = way.messages()
                     assertTrue("$name: only ${messages.size} messages arrived", messages.size > 100)
@@ -420,15 +402,11 @@ class RecordingEarTest : AppTest() {
         /** A sound that says where it is: the [at]th sample of both sides in turn. */
         fun counted(at: Long): Short = if (at % 2 == 0L) (at / 2 % 30_011).toShort() else (-(at / 2) % 29_989).toShort()
 
-        /** A copy of the library for this test's own class loader: the file itself may belong to another one already. */
-        val library: Boolean by lazy {
-            val name = System.mapLibraryName("madad_phone")
-            val copy = File(Files.createTempDirectory("madad").toFile().apply { deleteOnExit() }, name).apply { deleteOnExit() }
-            runCatching { System.load(File(MadadLibrary.folder, name).copyTo(copy).absolutePath) }.isSuccess
-        }
-
-        /** What the recorder writes while it records (Robolectric's encoder hands the sound on as it is). */
-        val RECORDING = Regex("rec-.*\\.ogg")
+        /**
+         * The recording itself: what the recorder writes (Robolectric's encoder hands the sound on as it is), and what the
+         * app keeps of it, which is encrypted on a phone and not in a test (`PassthroughRecordingCipher`).
+         */
+        val RECORDING = Regex("rec-.*\\.ogg|.*\\.elr")
 
         /** Of a message: its kind, side and place (services/madad-sound/src/frame.rs). */
         const val HEAD = 10

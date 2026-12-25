@@ -5,12 +5,17 @@ mod cards;
 mod doubts;
 mod late;
 mod line;
+mod pace;
 mod places;
 mod row;
+mod secrets;
 mod speaking;
 #[cfg(test)]
 mod testing;
 mod translate;
+
+/// How important a card is: the lowest number goes first. For whoever shows one card without a call.
+pub use cards::rank as rank_of_card;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -21,7 +26,7 @@ use crate::facts;
 use crate::input::{Input, Relay};
 use crate::json;
 use crate::output::{Job, Message, Out};
-use crate::record::{CallState, Checks, Fact, Line, Moment, Side, State};
+use crate::record::{CallState, Checks, Fact, Line, Moment, Pack, PackState, Side, State};
 
 /// The two clocks at this moment.
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +85,9 @@ pub struct Keeper {
     /// What the app wants of the checks. The readers see `paused` while the relay is away.
     checks: Checks,
     relay: Relay,
+    /// What the app itself said of the person's file, and what the checks of the relay have of it. `None`: nobody said anything.
+    pack: Option<Pack>,
+    relay_pack: Option<PackState>,
     /// `facts::certain` for the first answer of a model, `facts::believable` for the last one.
     trusts: [translate::Trusts; 2],
     commands: HashSet<String>,
@@ -89,6 +97,8 @@ pub struct Keeper {
     /// The last line number of each side.
     newest: [u32; 3],
     speaking: [Option<speaking::Speaking>; 3],
+    /// The `line.words` of each side.
+    paces: [pace::Pace; 3],
     /// The last line of each side that ended here and not by ear 1.
     over: [Option<speaking::Over>; 3],
     /// The finished lines in which something is still open.
@@ -114,12 +124,17 @@ struct Entry {
     sounds: Vec<(u32, u32, f32)>,
     /// How often our user asked for a fact again, and which rounds ended here. Results of an older round are dropped.
     rounds: Vec<(String, u32)>,
+    /// The facts that are heard again because our user wants it, each with the command he gave.
+    wanted: Vec<(String, String)>,
     /// Open questions, with the words that stood in their place.
     asked: Vec<doubts::Asked>,
     /// Facts whose value our user tapped, or the one who said it said again.
     picked: Vec<String>,
     /// Facts that are clear by themselves and wait for another one.
     waiting: Vec<doubts::Waiting>,
+    /// Somebody heard a "not" or a yes in it, or that nobody said one, and it could not come into the record. So nothing is used of
+    /// this line any more (section 2, rule 5).
+    is_unsure: bool,
     /// The translation without the open questions in it, while there is one.
     plain: Option<String>,
     /// How good the settled translation is.
@@ -140,16 +155,24 @@ enum Phase {
 struct Work {
     /// The steady clock at the end of the line.
     ended_at: u64,
-    /// Since when a fact of it is `held`.
-    held_from: u64,
+    /// The facts that are `held` once more, because another one beside them is heard again, and since when. All others are since the
+    /// end of the line.
+    held_since: Vec<(String, u64)>,
     /// Ear 2 was asked, its answer has not come.
     ear2: bool,
     /// The words of ear 1 with their times, until the line is settled.
     words: Vec<crate::input::HeardWord>,
     /// Facts that both ears heard in the same way, but only after the line was settled, and that wait for a quiet check.
-    agreed: Vec<Fact>,
+    agreed: Vec<doubts::Change>,
     doubts: Vec<doubts::Open>,
     translating: translate::Translating,
+}
+
+impl Work {
+    /// How long this fact may be `held`.
+    fn held_until(&self, id: &str) -> u64 {
+        self.held_since.iter().find(|(held, _)| held == id).map_or(self.ended_at, |(_, since)| *since) + limit::HELD
+    }
 }
 
 impl Entry {
@@ -180,7 +203,7 @@ impl Entry {
         if self.phase == Phase::Final {
             return Some(work.ended_at + limit::SETTLED);
         }
-        let held = self.line.facts.iter().any(|fact| fact.state == State::Held).then_some(work.held_from + limit::HELD);
+        let held = self.line.facts.iter().filter(|fact| fact.state == State::Held).map(|fact| work.held_until(&fact.id)).min();
         let doubts = work.doubts.iter().map(|doubt| doubt.until).min();
         let translation = work.translating.due(&self.line);
         [held, doubts, translation].into_iter().flatten().min()
@@ -202,6 +225,8 @@ impl Keeper {
             at_ms: now.rec_ms,
             checks: state.checks,
             wall_at: now.steady_ms,
+            pack: state.pack.clone(),
+            relay_pack: None,
             state,
             relay: Relay::On,
             trusts: [facts::certain, facts::believable],
@@ -210,6 +235,7 @@ impl Keeper {
             by_id: HashMap::new(),
             newest: [0; 3],
             speaking: [None, None, None],
+            paces: Default::default(),
             over: [None, None, None],
             open: Vec::new(),
             help: cards::Help::default(),
@@ -261,6 +287,9 @@ impl Keeper {
             Input::CardGone(away) => self.card_gone(&away),
             Input::Say(say) => self.say(say),
             Input::SayGone(away) => self.say_gone(&away),
+            Input::Sentences(said) => self.sentences(said),
+            Input::Looks(said) => self.looks(said),
+            Input::Pack(has) => self.has_pack(&has),
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }
@@ -284,6 +313,9 @@ impl Keeper {
                 | Input::CardGone(_)
                 | Input::Say(_)
                 | Input::SayGone(_)
+                | Input::Sentences(_)
+                | Input::Looks(_)
+                | Input::Pack(_)
                 | Input::Agreed(_)),
             ) => self.take(now, input),
             _ => {
@@ -304,7 +336,7 @@ impl Keeper {
         if self.state.state == Moment::Ended {
             return None;
         }
-        let speaking = self.speaking.iter().flatten().filter_map(speaking::Speaking::due);
+        let speaking = self.speaking.iter().zip(&self.paces).filter_map(|(open, pace)| open.as_ref()?.due(pace.next_at()));
         let open = self.open.iter().filter_map(|i| self.lines[*i].due());
         speaking.chain(open).chain(self.help.due(self.now.steady_ms)).min()
     }
@@ -456,6 +488,8 @@ struct About {
     changed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     by: Option<crate::input::By>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    command_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -481,6 +515,13 @@ pub struct Counts {
     pub unreadable: u64,
     /// Lines and facts that nobody could hear again.
     pub not_heard_again: u64,
+}
+
+impl Counts {
+    /// How many results could not be used.
+    fn lost(&self) -> u64 {
+        self.old_text + self.late + self.unreadable
+    }
 }
 
 #[cfg(test)]

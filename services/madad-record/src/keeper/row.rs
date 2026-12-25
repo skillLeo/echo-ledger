@@ -10,6 +10,12 @@ use super::places::units;
 const HALF_MS: u64 = 200;
 /// A line has at most so many units (contract, section 6).
 pub const MOST_UNITS: usize = 2000;
+/// So many of them are for what was said. The rest is for the questions that may come into it: "15% or 50%?" for "15%".
+pub const MOST_SAID: usize = 1600;
+/// Nobody says so many facts in the 18 seconds of a line. With more of them its message would not fit into the 64 KiB of section 3.
+pub const MOST_FACTS: usize = 50;
+/// So many facts of one line may wait for an ear at the same time. The others are "not checked" at once.
+pub const MOST_OPEN: usize = 20;
 
 #[derive(Default)]
 pub struct Row {
@@ -26,6 +32,28 @@ struct Half {
     until: u64,
 }
 
+/// What a reader sees that he did not see before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum News {
+    Nothing,
+    /// The same words, and more of them do not change any more.
+    Firm,
+    Words,
+}
+
+/// A sentence ends or stops with it, so no letter follows. Behind a digit the word can go on ("5," for "5,000"), and behind one
+/// letter alone a full stop can stand in the middle ("U.S.").
+fn is_closed(word: &str) -> bool {
+    let mut before = word.chars().rev();
+    let Some(mark) = before.next() else { return false };
+    let last = before.next();
+    match mark {
+        '.' => last.is_some_and(char::is_alphabetic) && before.next().is_some_and(char::is_alphabetic),
+        '?' | '!' | ',' | ';' | ':' | '،' | '؛' | '؟' | '۔' | '…' => last.is_some_and(|last| !last.is_numeric()),
+        _ => false,
+    }
+}
+
 impl Row {
     /// A message of ear 1: all words so far.
     pub fn take(&mut self, fixed: &[String], moving: &[String], now: u64) {
@@ -39,7 +67,7 @@ impl Row {
             let before = self.half.take().filter(|half| half.at == count - 1);
             let until = before.as_ref().map_or(now + HALF_MS, |half| half.until);
             let twice = before.is_some_and(|half| half.word == *last);
-            if !twice && now < until {
+            if !twice && now < until && !is_closed(last) {
                 self.half = Some(Half { at: count - 1, word: last.clone(), until });
                 whole = others;
             }
@@ -62,14 +90,14 @@ impl Row {
         self.half.as_ref().map(|half| half.until)
     }
 
-    /// Takes over what may be shown now. `true` when a reader sees something new.
-    pub fn step(&mut self) -> bool {
+    /// Takes over what may be shown now.
+    pub fn step(&mut self) -> News {
         let (mut text, mut stable, mut all_final) = (String::new(), 0, true);
         let mut length = 0;
         for word in &self.line.words {
             let space = usize::from(!text.is_empty());
             let more = space + units(&word.text);
-            if length + more > MOST_UNITS {
+            if length + more > MOST_SAID {
                 break;
             }
             if space == 1 {
@@ -83,11 +111,16 @@ impl Row {
             }
         }
         // A shorter text waits until more words come or the line ends, so the row never shrinks while it is read.
-        if length < units(&self.text) || (text == self.text && stable == self.stable) {
-            return false;
+        if length < units(&self.text) {
+            return News::Nothing;
         }
+        let news = match (text == self.text, stable == self.stable) {
+            (true, true) => News::Nothing,
+            (true, false) => News::Firm,
+            (false, _) => News::Words,
+        };
         (self.text, self.stable) = (text, stable);
-        true
+        news
     }
 
     pub fn text(&self) -> &str {
@@ -129,8 +162,19 @@ mod tests {
         assert_eq!(say(&mut row, "it", "is thousand riyals and", 300), "it is thousand riyals", "another word follows");
         assert_eq!(row.stable(), Some(2));
         row.tick(row.due().unwrap());
-        assert!(row.step());
+        assert_eq!(row.step(), News::Words);
         assert_eq!((row.text(), row.due()), ("it is thousand riyals and", None), "it never waits longer than a moment");
+    }
+
+    #[test]
+    fn a_sentence_mark_says_that_the_word_is_whole() {
+        for line in ["are you ready?", "yes, on Monday.", "هل نبدأ يوم الأحد؟", "نعم، شكراً،", "کیا یہ ٹھیک ہے؟", "جی ہاں۔", "it is 15%,", "wait…"] {
+            assert_eq!(say(&mut Row::default(), "", line, 0), line);
+        }
+        // More can follow: "5,000", "2.5", "U.S.", "a.m.", "10:30".
+        for (line, shown) in [("it is 5,", "it is"), ("it is 2.", "it is"), ("the U.", "the"), ("the U.S.", "the"), ("at 10:", "at"), ("السعر ٥،", "السعر"), ("well-", ""), (".", "")] {
+            assert_eq!(say(&mut Row::default(), "", line, 0), shown, "{line}");
+        }
     }
 
     #[test]

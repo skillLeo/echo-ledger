@@ -17,6 +17,14 @@
     "Hamdan",
     "حمدان"
    ]
+  },
+  {
+   "id": "waad",
+   "kind": "person",
+   "forms": [
+    "Waad",
+    "وعد"
+   ]
   }
  ],
  "cases": [
@@ -1340,14 +1348,16 @@
      "amount",
      6,
      6,
-     "6"
+     "6",
+     "odd"
     ],
     [
      "held",
      "amount",
      6000,
      6000,
-     "6,000 dollars"
+     "6,000 dollars",
+     "odd"
     ]
    ]
   },
@@ -1370,14 +1380,16 @@
      "number",
      6,
      6,
-     "6"
+     "6",
+     "odd"
     ],
     [
      "held",
      "number",
      3,
      3,
-     "3"
+     "3",
+     "odd"
     ]
    ]
   },
@@ -1460,14 +1472,16 @@
      "amount",
      60,
      60,
-     "60"
+     "60",
+     "odd"
     ],
     [
      "held",
      "amount",
      6000,
      6000,
-     "6,000 dollars"
+     "6,000 dollars",
+     "odd"
     ]
    ]
   },
@@ -1490,7 +1504,8 @@
      "duration",
      3,
      3,
-     "ثلاث شهور"
+     "ثلاث شهور",
+     "odd"
     ]
    ]
   },
@@ -1513,7 +1528,8 @@
      "number",
      3,
      3,
-     "3"
+     "3",
+     "odd"
     ]
    ]
   },
@@ -1539,7 +1555,8 @@
      "number",
      3,
      3,
-     "3"
+     "3",
+     "odd"
     ],
     [
      "held",
@@ -1830,7 +1847,8 @@
      "amount",
      50,
      50,
-     "fifty riyals"
+     "fifty riyals",
+     "odd"
     ]
    ]
   },
@@ -1899,7 +1917,8 @@
      "amount",
      30000,
      30000,
-     "ثلاثين ألف ريال"
+     "ثلاثين ألف ريال",
+     "odd"
     ]
    ]
   },
@@ -1922,7 +1941,8 @@
      "amount",
      20500,
      20500,
-     "20 500 riyal"
+     "20 500 riyal",
+     "odd"
     ]
    ]
   },
@@ -1945,7 +1965,8 @@
      "number",
      150200,
      150200,
-     "150 ,200"
+     "150 ,200",
+     "odd"
     ],
     [
      "clear",
@@ -2032,6 +2053,1872 @@
      "friday",
      "friday",
      "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W101",
+   "name": "both wrote the \"not\" into a name: it is written apart",
+   "lang": "ar",
+   "ear1": "أسأل راشد موليلا",
+   "ear2": "أسأل راشد موليلا",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "أسأل راشد مو ليلا",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W102",
+   "name": "a \"not\" between two names, one ear lost one space, the other both",
+   "lang": "ar",
+   "ear1": "البضاعة تروح لهورمو دبي",
+   "ear2": "البضاعة تروح لهورمودبي",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "البضاعة تروح لهور مو دبي",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W103",
+   "name": "both wrote it into a place",
+   "lang": "ar",
+   "ear1": "البضاعة تروح الدوحة موكراتشي",
+   "ear2": "البضاعة تروح الدوحة موكراتشي",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "البضاعة تروح الدوحة مو كراتشي",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W104",
+   "name": "مؤامنة is مو آمنة",
+   "lang": "ar",
+   "ear1": "أسأل إبراهيم مؤامنة",
+   "ear2": "أسأل إبراهيم مؤامنة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "أسأل إبراهيم مو امنة",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W105",
+   "name": "one ear only has the م left",
+   "lang": "ar",
+   "ear1": "أسأل وليد مكامرة",
+   "ear2": "أسأل وليد موكامران",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "أسأل وليد مكامرة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "مكامرة"
+    ]
+   ]
+  },
+  {
+   "id": "W106",
+   "name": "the و of the \"not\" went to the next name",
+   "lang": "ar",
+   "ear1": "البضاعة تروح كراتشيم والشارقة",
+   "ear2": "البضاعة تروح كراتشيموالشارقة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "البضاعة تروح كراتشيم والشارقة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "كراتشيم"
+    ]
+   ]
+  },
+  {
+   "id": "W107",
+   "name": "only the م is left for both: nobody can tell, so it is a doubt",
+   "lang": "ar",
+   "ear1": "كلمنا عمر مديفيد",
+   "ear2": "كلمنا عمر مديفيد",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمنا عمر مديفيد",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "مديفيد"
+    ]
+   ]
+  },
+  {
+   "id": "W108",
+   "name": "the same with a name of two spellings",
+   "lang": "ar",
+   "ear1": "نتكلم مع عمران موليد",
+   "ear2": "نتكلم مع عمران موليد",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "نتكلم مع عمران موليد",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "موليد"
+    ]
+   ]
+  },
+  {
+   "id": "W109",
+   "name": "the same with a name of the list",
+   "lang": "ar",
+   "ear1": "كلم خالد محمدان",
+   "ear2": "كلم خالد محمدان",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلم خالد محمدان",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "محمدان"
+    ]
+   ]
+  },
+  {
+   "id": "W110",
+   "name": "one ear has the \"not\" and the other only its م",
+   "lang": "ar",
+   "ear1": "كلم خالد موحمدان",
+   "ear2": "كلم خالد محمدان",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلم خالد مو حمدان",
+   "facts": [
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W111",
+   "name": "an everyday word after a name can be a \"not\"",
+   "lang": "ar",
+   "ear1": "اسأل آمنة منورة",
+   "ear2": "اسأل آمنة منورة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "اسأل آمنة منورة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "منورة"
+    ]
+   ]
+  },
+  {
+   "id": "W112",
+   "name": "the same word alone is an everyday word",
+   "lang": "ar",
+   "ear1": "المدينة كلها منورة",
+   "ear2": "المدينة كلها منورة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "المدينة كلها منورة",
+   "facts": []
+  },
+  {
+   "id": "W113",
+   "name": "everyday words that begin like a \"not\"",
+   "lang": "ar",
+   "ear1": "الموهبة موجودة في المدينة",
+   "ear2": "الموهبة موجودة في المدينة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الموهبة موجودة في المدينة",
+   "facts": []
+  },
+  {
+   "id": "W114",
+   "name": "names that begin like a \"not\"",
+   "lang": "ar",
+   "ear1": "محمد ومحمود ومريم موجودين",
+   "ear2": "محمد ومحمود ومريم موجودين",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "محمد ومحمود ومريم موجودين",
+   "facts": []
+  },
+  {
+   "id": "W115",
+   "name": "a \"not\" written into a number",
+   "lang": "ar",
+   "ear1": "السعر موثلاثة آلاف",
+   "ear2": "السعر مو ثلاثة آلاف",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو ثلاثة آلاف",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "number",
+     3000,
+     3000,
+     "ثلاثة آلاف"
+    ]
+   ]
+  },
+  {
+   "id": "W116",
+   "name": "a \"not\" written into a day",
+   "lang": "ar",
+   "ear1": "الاجتماع موالخميس",
+   "ear2": "الاجتماع موالخميس",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "الاجتماع مو الخميس",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "weekday",
+     "thursday",
+     "thursday",
+     "الخميس"
+    ]
+   ]
+  },
+  {
+   "id": "W117",
+   "name": "the other short ones, مب and مش",
+   "lang": "ar",
+   "ear1": "كلم مريم مبخالد",
+   "ear2": "كلم مريم مبخالد",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "كلم مريم مب خالد",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مب"
+    ]
+   ]
+  },
+  {
+   "id": "W118",
+   "name": "one ear: the \"not\" of a name waits like every \"not\"",
+   "lang": "ar",
+   "ear1": "أسأل راشد موليلا",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "أسأل راشد مو ليلا",
+   "facts": [
+    [
+     "held",
+     "not",
+     "not",
+     null,
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W119",
+   "name": "one ear: a lone م waits too",
+   "lang": "ar",
+   "ear1": "كلمنا عمر مديفيد",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمنا عمر مديفيد",
+   "facts": [
+    [
+     "held",
+     "not",
+     "not",
+     null,
+     "مديفيد"
+    ]
+   ]
+  },
+  {
+   "id": "W120",
+   "name": "one price or two: the words are the same, so both wait",
+   "lang": "ar",
+   "ear1": "خمسة آلاف ريال وخمسمية ريال للتوصيل",
+   "ear2": "خمسة آلاف ريال وخمسمية ريال للتوصيل",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "خمسة آلاف ريال وخمسمية ريال للتوصيل",
+   "facts": [
+    [
+     "held",
+     "amount",
+     5000,
+     5000,
+     "خمسة آلاف ريال",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "وخمسمية ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W121",
+   "name": "a short number is no trap: the \"not\" stands before a thousand",
+   "lang": "ar",
+   "ear1": "السعر موألف ريال",
+   "ear2": "السعر موألف ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو ألف ريال",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "amount",
+     1000,
+     1000,
+     "ألف ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W122",
+   "name": "and before a hundred, written as one word",
+   "lang": "ar",
+   "ear1": "السعر مومية ريال",
+   "ear2": "السعر مومية ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو مية ريال",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "amount",
+     100,
+     100,
+     "مية ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W123",
+   "name": "and before a month",
+   "lang": "ar",
+   "ear1": "نبدأ مورمضان",
+   "ear2": "نبدأ مورمضان",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "نبدأ مو رمضان",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "event",
+     "ramadan",
+     "ramadan",
+     "رمضان"
+    ]
+   ]
+  },
+  {
+   "id": "W124",
+   "name": "with a ة it is no everyday word: \"not Sara\"",
+   "lang": "ar",
+   "ear1": "كلمنا عمر مسارة",
+   "ear2": "كلمنا عمر مسارة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمنا عمر مسارة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "مسارة"
+    ]
+   ]
+  },
+  {
+   "id": "W125",
+   "name": "his path, with a ه, is one",
+   "lang": "ar",
+   "ear1": "خالد يعرف مساره",
+   "ear2": "خالد يعرف مساره",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "خالد يعرف مساره",
+   "facts": []
+  },
+  {
+   "id": "W126",
+   "name": "behind a name, an everyday word stays one",
+   "lang": "ar",
+   "ear1": "كلمت سارة مديرة المبيعات",
+   "ear2": "كلمت سارة مديرة المبيعات",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمت سارة مديرة المبيعات",
+   "facts": []
+  },
+  {
+   "id": "W127",
+   "name": "also when the rest is a name of the list: an appointment",
+   "lang": "ar",
+   "ear1": "كلمت خالد موعد التسليم",
+   "ear2": "كلمت خالد موعد التسليم",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمت خالد موعد التسليم",
+   "facts": []
+  },
+  {
+   "id": "W128",
+   "name": "a subscriber is no \"not\" either",
+   "lang": "ar",
+   "ear1": "مشتركي الشبكة وصلهم الإيميل",
+   "ear2": "مشتركي الشبكة وصلهم الإيميل",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "مشتركي الشبكة وصلهم الإيميل",
+   "facts": []
+  },
+  {
+   "id": "W129",
+   "name": "a word that ends in م, and a name behind the و",
+   "lang": "ar",
+   "ear1": "عندنا مهام وخالد هنا",
+   "ear2": "عندنا مهام وخالد هنا",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "عندنا مهام وخالد هنا",
+   "facts": []
+  },
+  {
+   "id": "W130",
+   "name": "confirmed is no \"not like this\"",
+   "lang": "ar",
+   "ear1": "الطلبية مؤكدة",
+   "ear2": "الطلبية مؤكدة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الطلبية مؤكدة",
+   "facts": []
+  },
+  {
+   "id": "W131",
+   "name": "\"the car, not more than 90,000\": the \"not\" stands at the end of the word before it",
+   "lang": "ar",
+   "ear1": "للكارمو أكثر من 90,000",
+   "ear2": "للكارمو أكثر من 90,000",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "للكار مو أكثر من 90,000",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "number",
+     90000,
+     90000,
+     "90,000"
+    ]
+   ]
+  },
+  {
+   "id": "W132",
+   "name": "the same, and one ear wrote it apart",
+   "lang": "ar",
+   "ear1": "السعرمو أكثر من تسعين ألف",
+   "ear2": "السعر مو أكثر من تسعين ألف",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو أكثر من تسعين ألف",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "number",
+     90000,
+     90000,
+     "تسعين ألف"
+    ]
+   ]
+  },
+  {
+   "id": "W133",
+   "name": "a word with a ة ends there",
+   "lang": "ar",
+   "ear1": "السيارةمو جاهزة",
+   "ear2": "السيارةمو جاهزة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "السيارة مو جاهزة",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W134",
+   "name": "behind a small word",
+   "lang": "ar",
+   "ear1": "الجهاز الليمو شغال نرجعه",
+   "ear2": "الجهاز الليمو شغال نرجعه",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "الجهاز اللي مو شغال نرجعه",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W135",
+   "name": "in one word with both",
+   "lang": "ar",
+   "ear1": "السعرموأقل من تسعين",
+   "ear2": "السعرموأقل من تسعين",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو أقل من تسعين",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "number",
+     90,
+     90,
+     "تسعين"
+    ]
+   ]
+  },
+  {
+   "id": "W136",
+   "name": "nobody knows the word before it: more ears have to say it",
+   "lang": "ar",
+   "ear1": "سعرمو أكثر من تسعين",
+   "ear2": "سعرمو أكثر من تسعين",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "سعرمو أكثر من تسعين",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "سعرمو"
+    ],
+    [
+     "clear",
+     "number",
+     90,
+     90,
+     "تسعين"
+    ]
+   ]
+  },
+  {
+   "id": "W137",
+   "name": "the م belongs to the word, or to a \"not\"",
+   "lang": "ar",
+   "ear1": "النظامو أكثر من تسعين",
+   "ear2": "النظامو أكثر من تسعين",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "النظامو أكثر من تسعين",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "النظامو"
+    ],
+    [
+     "clear",
+     "number",
+     90,
+     90,
+     "تسعين"
+    ]
+   ]
+  },
+  {
+   "id": "W138",
+   "name": "\"they called more than ten suppliers\" is no \"not\"",
+   "lang": "ar",
+   "ear1": "كلمو أكثر من عشرة موردين",
+   "ear2": "كلمو أكثر من عشرة موردين",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "كلمو أكثر من عشرة موردين",
+   "facts": [
+    [
+     "clear",
+     "number",
+     10,
+     10,
+     "عشرة"
+    ]
+   ]
+  },
+  {
+   "id": "W139",
+   "name": "nor \"providers of\"",
+   "lang": "ar",
+   "ear1": "مقدمو أكثر من عشرة عروض",
+   "ear2": "مقدمو أكثر من عشرة عروض",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "مقدمو أكثر من عشرة عروض",
+   "facts": [
+    [
+     "clear",
+     "number",
+     10,
+     10,
+     "عشرة"
+    ]
+   ]
+  },
+  {
+   "id": "W140",
+   "name": "nor \"they use\"",
+   "lang": "ar",
+   "ear1": "يستخدمو أكثر من عشرة أجهزة",
+   "ear2": "يستخدمو أكثر من عشرة أجهزة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "يستخدمو أكثر من عشرة أجهزة",
+   "facts": [
+    [
+     "clear",
+     "number",
+     10,
+     10,
+     "عشرة"
+    ]
+   ]
+  },
+  {
+   "id": "W141",
+   "name": "nor growth",
+   "lang": "ar",
+   "ear1": "النمو أكثر من خمسة بالمية",
+   "ear2": "النمو أكثر من خمسة بالمية",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "النمو أكثر من خمسة بالمية",
+   "facts": [
+    [
+     "clear",
+     "percent",
+     5,
+     5,
+     "خمسة بالمية"
+    ]
+   ]
+  },
+  {
+   "id": "W142",
+   "name": "nor a promotion, nor the dynamo of a car",
+   "lang": "ar",
+   "ear1": "البرومو أكثر من شهر والدينمو جديد",
+   "ear2": "البرومو أكثر من شهر والدينمو جديد",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "البرومو أكثر من شهر والدينمو جديد",
+   "facts": []
+  },
+  {
+   "id": "W143",
+   "name": "nor the margin",
+   "lang": "ar",
+   "ear1": "الهامش أقل من خمسة بالمية",
+   "ear2": "الهامش أقل من خمسة بالمية",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "الهامش أقل من خمسة بالمية",
+   "facts": [
+    [
+     "clear",
+     "percent",
+     5,
+     5,
+     "خمسة بالمية"
+    ]
+   ]
+  },
+  {
+   "id": "W144",
+   "name": "nor His Highness",
+   "lang": "ar",
+   "ear1": "سمو الشيخ خالد هنا",
+   "ear2": "سمو الشيخ خالد هنا",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "سمو الشيخ خالد هنا",
+   "facts": []
+  },
+  {
+   "id": "W145",
+   "name": "nor \"is there\"",
+   "lang": "ar",
+   "ear1": "السيارةموجودة هنا",
+   "ear2": "السيارةموجودة هنا",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السيارةموجودة هنا",
+   "facts": []
+  },
+  {
+   "id": "W146",
+   "name": "nor their commitment",
+   "lang": "ar",
+   "ear1": "التزمو أكثر من شهر",
+   "ear2": "التزمو أكثر من شهر",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "التزمو أكثر من شهر",
+   "facts": []
+  },
+  {
+   "id": "W147",
+   "name": "\"reals\" are riyals, on the screen too",
+   "lang": "en",
+   "ear1": "That is 750 reals a month",
+   "ear2": "That is 750 riyals a month",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "That is 750 riyals a month",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     750,
+     750,
+     "750 riyals"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "a month"
+    ]
+   ]
+  },
+  {
+   "id": "W148",
+   "name": "the same behind a thousand, and both ears wrote it: nobody heard a coin, so the word stays and the price waits",
+   "lang": "en",
+   "ear1": "It costs 8,200 rails",
+   "ear2": "It costs 8,200 rails",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "It costs 8,200 rails",
+   "facts": [
+    [
+     "held",
+     "amount",
+     8200,
+     8200,
+     "8,200 rails",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W149",
+   "name": "reels that are films stay",
+   "lang": "en",
+   "ear1": "we need 30 reels for the page",
+   "ear2": "we need 30 reels for the page",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "we need 30 reels for the page",
+   "facts": [
+    [
+     "clear",
+     "number",
+     30,
+     30,
+     "30"
+    ]
+   ]
+  },
+  {
+   "id": "W150",
+   "name": "the name is written like on the list, and the coin behind it too",
+   "lang": "en",
+   "ear1": "Khalid Al Mansouri pays 750 reals on Monday",
+   "ear2": "Khalid Al Mansouri pays 750 riyals on Monday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "Khalid Al Mansoori pays 750 riyals on Monday",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     750,
+     750,
+     "750 riyals"
+    ],
+    [
+     "clear",
+     "weekday",
+     "monday",
+     "monday",
+     "Monday"
+    ]
+   ]
+  },
+  {
+   "id": "W151",
+   "name": "dirhams, as an engine writes the English word",
+   "lang": "ur",
+   "ear1": "پیمنٹ 76,000 ڈیرہمز تھی",
+   "ear2": "پیمنٹ 76,000 درہم تھی",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "پیمنٹ 76,000 درہم تھی",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     76000,
+     76000,
+     "76,000 درہم"
+    ]
+   ]
+  },
+  {
+   "id": "W152",
+   "name": "and a month",
+   "lang": "ur",
+   "ear1": "ڈیلیوری 28 جنویری تک چاہیے",
+   "ear2": "ڈیلیوری 28 جنوری تک چاہیے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "ڈیلیوری 28 جنوری تک چاہیے",
+   "facts": [
+    [
+     "clear",
+     "date",
+     "28-1",
+     "28-1",
+     "28 جنوری"
+    ]
+   ]
+  },
+  {
+   "id": "W153",
+   "name": "the other ear heard another number: the coin is right all the same",
+   "lang": "en",
+   "ear1": "It costs 8,200 reels",
+   "ear2": "It costs 8,300 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "It costs 8,200 riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     8200,
+     8300,
+     "8,200 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W154",
+   "name": "in Arabic letters",
+   "lang": "ar",
+   "ear1": "السعر 5000 ديرهمس",
+   "ear2": "السعر 5000 ديرهمس",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "السعر 5000 درهم",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     5000,
+     5000,
+     "5000 درهم"
+    ]
+   ]
+  },
+  {
+   "id": "W155",
+   "name": "a day of the week stays as it was written",
+   "lang": "ar",
+   "ear1": "نتقابل الثرسدي",
+   "ear2": "نتقابل الثرسدي",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "نتقابل الثرسدي",
+   "facts": [
+    [
+     "clear",
+     "weekday",
+     "thursday",
+     "thursday",
+     "الثرسدي"
+    ]
+   ]
+  },
+  {
+   "id": "W156",
+   "name": "one ear only",
+   "lang": "en",
+   "ear1": "It costs 8,200 rails",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "It costs 8,200 rails",
+   "facts": [
+    [
+     "held",
+     "amount",
+     8200,
+     null,
+     "8,200 rails",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W157",
+   "name": "the time has its red line, and \"سبع إلا\" lies in it: the word mark is free for the key",
+   "lang": "ar",
+   "ear1": "نوصل البضاعة على الساعة سبع إلا ربع ونسلم المفتاح عند الباب",
+   "ear2": "نوصل البضاعة على الساعة تسع إلا كم ونسلم الصندوق عند الباب",
+   "confidence": {
+    "المفتاح": 0.4
+   },
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": [
+    "المفتاح",
+    "الصندوق"
+   ],
+   "shown": "نوصل البضاعة على الساعة سبع إلا ربع ونسلم المفتاح عند الباب",
+   "facts": [
+    [
+     "checking",
+     "time",
+     405,
+     540,
+     "الساعة سبع إلا ربع"
+    ],
+    [
+     "held",
+     "word",
+     "المفتاح",
+     "الصندوق",
+     "المفتاح"
+    ]
+   ]
+  },
+  {
+   "id": "W158",
+   "name": "both ears wrote the same broken price: to hear it again settles nothing",
+   "lang": "en",
+   "ear1": "It is 8-1000 riyals.",
+   "ear2": "It is 8-1000 riyals.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "It is 8-1000 riyals.",
+   "facts": [
+    [
+     "held",
+     "amount",
+     8,
+     8,
+     "8",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     1000,
+     1000,
+     "1000 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W159",
+   "name": "one ear only, a broken price",
+   "lang": "en",
+   "ear1": "It is 8-1000 riyals.",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "It is 8-1000 riyals.",
+   "facts": [
+    [
+     "held",
+     "amount",
+     8,
+     null,
+     "8",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     1000,
+     null,
+     "1000 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W160",
+   "name": "the same in Arabic",
+   "lang": "ar",
+   "ear1": "السعر 8-1000 ريال",
+   "ear2": "السعر 8-1000 ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 8-1000 ريال",
+   "facts": [
+    [
+     "held",
+     "amount",
+     8,
+     8,
+     "8",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     1000,
+     1000,
+     "1000 ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W161",
+   "name": "a real range is not odd",
+   "lang": "en",
+   "ear1": "It is 800-1000 riyals.",
+   "ear2": "It is 800-1000 riyals.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "It is 800-1000 riyals.",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     800,
+     800,
+     "800"
+    ],
+    [
+     "clear",
+     "amount",
+     1000,
+     1000,
+     "1000 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W162",
+   "name": "'Sara is not coming tomorrow': ما is in the name, in both ears",
+   "lang": "ar",
+   "ear1": "سارما بيجي بكرة",
+   "ear2": "سارما بيجي بكرة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "سارما بيجي بكرة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "سارما"
+    ],
+    [
+     "clear",
+     "day",
+     "tomorrow",
+     "tomorrow",
+     "بكرة"
+    ]
+   ]
+  },
+  {
+   "id": "W163",
+   "name": "a name that is whole without the ما: it is written apart",
+   "lang": "ar",
+   "ear1": "خالدما بيدفع اليوم",
+   "ear2": "خالد ما بيدفع اليوم",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "خالد ما بيدفع اليوم",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "ما"
+    ],
+    [
+     "clear",
+     "day",
+     "today",
+     "today",
+     "اليوم"
+    ]
+   ]
+  },
+  {
+   "id": "W164",
+   "name": "both ears glued it to the whole name",
+   "lang": "ar",
+   "ear1": "سالمما بيجي بكرة",
+   "ear2": "سالمما بيجي بكرة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "سالم ما بيجي بكرة",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "ما"
+    ],
+    [
+     "clear",
+     "day",
+     "tomorrow",
+     "tomorrow",
+     "بكرة"
+    ]
+   ]
+  },
+  {
+   "id": "W165",
+   "name": "only one ear has the ما, and it is glued",
+   "lang": "ar",
+   "ear1": "فهدما بيوافق على السعر",
+   "ear2": "فهد بيوافق على السعر",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "فهد ما بيوافق على السعر",
+   "facts": [
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "ما"
+    ]
+   ]
+  },
+  {
+   "id": "W166",
+   "name": "Ali is a name, and \"على ما\" is \"until\"",
+   "lang": "ar",
+   "ear1": "علي بيجي بكرة",
+   "ear2": "علي ما بيجي بكرة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "علي بيجي بكرة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "بيجي"
+    ],
+    [
+     "clear",
+     "day",
+     "tomorrow",
+     "tomorrow",
+     "بكرة"
+    ]
+   ]
+  },
+  {
+   "id": "W167",
+   "name": "whatever happens: مهما is no name",
+   "lang": "ar",
+   "ear1": "مهما بيدفع اليوم",
+   "ear2": "مهما بيدفع اليوم",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "مهما بيدفع اليوم",
+   "facts": [
+    [
+     "clear",
+     "day",
+     "today",
+     "today",
+     "اليوم"
+    ]
+   ]
+  },
+  {
+   "id": "W168",
+   "name": "\"Sara is not with us today\": عندنا takes the \"not\" too",
+   "lang": "ar",
+   "ear1": "سارما عندنا اليوم",
+   "ear2": "سارما عندنا اليوم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "سارما عندنا اليوم",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "سارما"
+    ],
+    [
+     "clear",
+     "day",
+     "today",
+     "today",
+     "اليوم"
+    ]
+   ]
+  },
+  {
+   "id": "W169",
+   "name": "written with the article and with a ى",
+   "lang": "ar",
+   "ear1": "الهنمى بتقدر تجي قبل خمس",
+   "ear2": "هنما بتقدر تجي قبل خمس",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "الهنمى بتقدر تجي قبل خمس",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "الهنمى"
+    ],
+    [
+     "clear",
+     "time",
+     300,
+     300,
+     "خمس"
+    ]
+   ]
+  },
+  {
+   "id": "W170",
+   "name": "no word behind it that can have the \"not\": a word like any other",
+   "lang": "ar",
+   "ear1": "سارما في المكتب اليوم",
+   "ear2": "سارما في المكتب اليوم",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "سارما في المكتب اليوم",
+   "facts": [
+    [
+     "clear",
+     "day",
+     "today",
+     "today",
+     "اليوم"
+    ]
+   ]
+  },
+  {
+   "id": "W174",
+   "name": "the Royals are no riyals: a coin is written only where it is a price",
+   "lang": "ur",
+   "ear1": "راجستھان رائلز کا میچ ہے",
+   "ear2": "راجستھان رائلز کا میچ ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "راجستھان رائلز کا میچ ہے",
+   "facts": []
+  },
+  {
+   "id": "W175",
+   "name": "Freddy is no Friday",
+   "lang": "ur",
+   "ear1": "فریڈی نے پیسے دیے",
+   "ear2": "فریڈی نے پیسے دیے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "فریڈی نے پیسے دیے",
+   "facts": []
+  },
+  {
+   "id": "W176",
+   "name": "a water tap is not twenty",
+   "lang": "ur",
+   "ear1": "باتھ روم کی ٹونٹی خراب ہے",
+   "ear2": "باتھ روم کی ٹونٹی خراب ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "باتھ روم کی ٹونٹی خراب ہے",
+   "facts": []
+  },
+  {
+   "id": "W177",
+   "name": "a cheque that bounced",
+   "lang": "ar",
+   "ear1": "صار عنده شيك باونس بخمسة آلاف ريال",
+   "ear2": "صار عنده شيك باونس بخمسة آلاف ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "صار عنده شيك باونس بخمسة آلاف ريال",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     5000,
+     5000,
+     "بخمسة آلاف ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W178",
+   "name": "their village, no dirham",
+   "lang": "ar",
+   "ear1": "ديرهم بعيدة عن الرياض",
+   "ear2": "ديرهم بعيدة عن الرياض",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ديرهم بعيدة عن الرياض",
+   "facts": []
+  },
+  {
+   "id": "W179",
+   "name": "both ears heard \"reels\": films or riyals, nobody can say",
+   "lang": "en",
+   "ear1": "We made 1,200 reels for them last year",
+   "ear2": "We made 1,200 reels for them last year",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "We made 1,200 reels for them last year",
+   "facts": [
+    [
+     "held",
+     "amount",
+     1200,
+     1200,
+     "1,200 reels",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W180",
+   "name": "the other ear heard the coin",
+   "lang": "en",
+   "ear1": "It costs 8,200 reels",
+   "ear2": "It costs 8,200 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "It costs 8,200 riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     8200,
+     8200,
+     "8,200 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W181",
+   "name": "dials or riyals",
+   "lang": "ur",
+   "ear1": "دو ہزار ڈائیلز بنائے",
+   "ear2": "دو ہزار ڈائیلز بنائے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "دو ہزار ڈائیلز بنائے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     2000,
+     2000,
+     "دو ہزار ڈائیلز",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W182",
+   "name": "eleven begins with ال, and in Urdu that is no article",
+   "lang": "ur",
+   "ear1": "الیوین ہزار درہم دیں گے",
+   "ear2": "الیوین ہزار درہم دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "الیون ہزار درہم دیں گے",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     11000,
+     11000,
+     "الیون ہزار درہم"
     ]
    ]
   }

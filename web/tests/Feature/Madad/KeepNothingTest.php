@@ -55,7 +55,7 @@ beforeEach(function () {
 function keepNothingLeftovers(array $needles): array
 {
     $found = [];
-    foreach (Schema::getTableListing(schemaQualified: false) as $table) {
+    foreach (Schema::getTableListing(Schema::getCurrentSchemaListing(), schemaQualified: false) as $table) {
         foreach (DB::table($table)->get() as $row) {
             foreach (array_filter((array) $row, is_string(...)) as $value) {
                 $text = mb_strtolower($value.' '.rescue(fn (): string => Crypt::decryptString($value), '', false));
@@ -366,7 +366,7 @@ describe('a recording already open when the person chooses to keep nothing', fun
         $this->assist = AssistSession::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->device->user_id, 'device_id' => $this->device->id,
             'capture_session_id' => $this->id, 'mode' => 'fast', 'plan' => 'pro', 'practice' => false, 'platform' => 'desktop', 'transport' => 'http', 'status' => 'active', 'started_at' => now(),
             'summary' => 'Zephyrine agreed', 'facts' => ['client' => 'Zephyrine']]);
-        $this->assist->turns()->create(['client_ref' => 'turn-1', 'channel' => 'client', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'Zephyrine speaking', 'language' => 'en', 'is_question' => false]);
+        $this->assist->turns()->create(['client_ref' => 'turn-1', 'channel' => 'other', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'Zephyrine speaking', 'language' => 'en', 'is_question' => false]);
         $this->assist->suggestions()->create(['suggestion_id' => 'suggestion-1', 'text' => 'Tell Zephyrine yes']);
         $this->person = User::query()->findOrFail($this->device->user_id);
         $this->person->notifications()->create(['id' => (string) Str::uuid(), 'type' => 'item', 'dedupe_key' => 'upload_failed:'.$this->id, 'repeat_count' => 1,
