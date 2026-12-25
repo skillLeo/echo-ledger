@@ -495,6 +495,8 @@ export const LucideCopyIcon = (p: IconProps) => (
   <Svg {...p}><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></Svg>
 );
 export const LucideCheckIcon = L(["M20 6 9 17l-5-5"]);
+/** Two ticks: both sides said yes. */
+export const LucideCheckCheckIcon = L(["M18 6 7 17l-5-5", "m22 10-7.5 7.5L13 16"]);
 /** Screen-share privacy, "Visible in screen share": an open eye. */
 export const LucideEyeIcon = L(["M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"], () => <circle cx="12" cy="12" r="3" />);
 /** Screen-share privacy: an eye crossed out (EchoLedger is left out of what others see). */

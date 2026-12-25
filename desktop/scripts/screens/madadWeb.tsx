@@ -1,5 +1,5 @@
 // The cards of a call and the web page that follows one (flag md_window), for the pictures of MC-13a.
-//   madadWeb.html?board=page&source=<address of a pretend call, or "long">&lang=…&theme=…[&file=none]: the page itself. "long" is
+//   madadWeb.html?board=page&source=<address of a pretend call, or "long">&lang=…&theme=…[&file=none][&points=6]: the page itself. "long" is
 //     a call of two hours made here; window.madadHand says "lost", "found", "over" and "refused" in the source's place
 //   madadWeb.html?board=state&source=…: no page, only what it would know: window.madadState()
 //   madadWeb.html?board=cards&lang=en|ar|ur&theme=dark|light&place=strip|side|row[&digits=local][&buttons=1]
@@ -34,6 +34,9 @@ const cards = Object.entries(import.meta.glob<{ data: { card: AnyCard } }>("../.
 const says = Object.values(import.meta.glob<{ data: Say }>("../../../docs/madad-samples/say.text*.json", { eager: true, import: "default" })).map((file) => file.data);
 const example = await import("../../../docs/madad-samples/check.card.json");
 const all: readonly (readonly [string, AnyCard])[] = [["check.card", (example.default as unknown as { data: { card: AnyCard } }).data.card], ...cards];
+/** The two clocks once more, late in the evening: then it is another day in the other place. */
+const late = cards.flatMap(([name, card]) => (name === "8-other-words-clock" && card.check === 8 && card.vars?.clock
+  ? [["8-other-words-clock-two-days", { ...card, vars: { ...card.vars, clock: { me: { ...card.vars.clock.me, date: "2026-12-26", time: "00:30" }, them: { ...card.vars.clock.them, date: "2026-12-25", time: "21:30" } } } } as AnyCard] as const] : []));
 const NAME = { en: "James", ar: "جيمس", ur: "جیمز" }[lang];
 const button = (text: string) => <button type="button" className="mdt-button">{text}</button>;
 const actions = params.has("buttons") ? { end: button("Not important"), proof: () => button("Hear it"), choices: <span className="mdt-choices">{button("15%")}{button("50%")}</span> } : undefined;
@@ -53,6 +56,17 @@ function longCall(): CallSource {
   return { open: (_, listener) => (setTimeout(() => (performance.mark("sent"), parts.forEach((part) => listener.message(part)))), () => undefined) };
 }
 
+/** The same call with two more points in its deal than the strip draws at once. */
+function morePoints(source: CallSource): CallSource {
+  const more = <T extends { items: readonly { id: string }[] }>(agreed: T): T => ({ ...agreed, items: [...agreed.items, ...agreed.items.slice(0, 2).map((item) => ({ ...item, id: `${item.id}-more` }))] });
+  return {
+    open: (from, listener) => source.open(from, {
+      ...listener,
+      message: (message) => listener.message(message.type === "agreed.changed" ? { ...message, data: more(message.data) } : message.type === "call.snapshot" && message.data.agreed ? { ...message, data: { ...message.data, agreed: more(message.data.agreed) } } : message),
+    }),
+  };
+}
+
 /** The source with a hand on it: the test can say what a real line would say. */
 function inHand(source: CallSource): CallSource {
   return {
@@ -66,7 +80,8 @@ function inHand(source: CallSource): CallSource {
 
 if (board !== "cards") {
   const address = params.get("source") ?? "long";
-  const source = inHand(address === "long" ? longCall() : pretendCall(address));
+  const call = address === "long" ? longCall() : pretendCall(address);
+  const source = inHand(params.get("points") === "6" ? morePoints(call) : call);
   if (board === "state") {
     const follower = follow(source);
     hands.madadState = () => {
@@ -82,9 +97,9 @@ if (board !== "cards") {
   ReactDOM.createRoot(here).render(
     <React.StrictMode>
       <main className="mdw mdt" data-place={place} data-lang={lang}>
-        {all.map(([name, card], i) => (
+        {[...all, ...late].map(([name, card], i) => (
           <section key={name} className="mdt-strip" data-shot={name}>
-            <div className="mdt-card"><CheckCardView card={card} lang={lang} digits={digits} name={NAME} readings={["15%", "50%"]} row={place === "row"} actions={actions} /></div>
+            <div className="mdt-card"><CheckCardView card={card} lang={lang} digits={digits} name={NAME} readings={["15%", "50%"]} spoken="en" row={place === "row"} actions={actions} /></div>
             <div className="mdt-say"><SayCard say={says[i % says.length]} lang={lang} digits={digits} row={place === "row"} actions={actions && { end: button("Copy"), source: () => button("Open") }} /></div>
           </section>
         ))}

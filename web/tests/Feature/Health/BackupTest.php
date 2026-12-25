@@ -2,8 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Models\RequestLink;
+use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
+use App\Models\User;
 use App\Services\Backup\BackupCipher;
+use App\Services\Backup\Backups;
 use App\Services\Backup\DatabaseDumper;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Client\Request;
@@ -199,6 +205,54 @@ describe('the recordings, off the server', function () {
             'recordings/files/2026/12/a.elr', 'recordings/client-files/7/f.elr', 'recordings/payment-proofs/2026/12/p.elr',
             'recordings/avatars/9/3-128.elr', 'recordings/assist-library/9/01KDOC.elr', 'recordings/assist-prep/01KPREP/01KITEM.elr',
         ]);
+    });
+
+    it('copies the files a request message keeps once it is sent, never one that was not', function () {
+        backupOffsite();
+        $user = User::factory()->create();
+        $workspace = app(Workspaces::class)->createFor($user, 'Studio')->id;
+        $link = RequestLink::acrossPeople()->create(['workspace_id' => $workspace, 'user_id' => $user->id, 'token_hash' => str_repeat('a', 64), 'title' => 'Files']);
+        $message = RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $workspace, 'user_id' => $user->id,
+            'message_html' => '<p>Hi</p>', 'message_text' => 'Hi', 'message_chars' => 2]);
+        $source = Storage::disk('recordings');
+        $held = function (string $name, ?string $submission) use ($link, $source): string {
+            $path = 'request-held/'.$link->id.'/'.$name.'.elr';
+            $source->put($path, 'sealed-'.$name);
+            $link->uploads()->create(['kind' => 'file', 'name' => $name.'.txt', 'size_bytes' => 5, 'sha256' => str_repeat('b', 64), 'status' => 'ready',
+                'path' => $path, 'request_submission_id' => $submission, 'chunk_size_bytes' => 1024, 'total_chunks' => 1]);
+
+            return $path;
+        };
+        $sent = $held('sent', $message->id);
+        $picked = $held('picked', null);
+        // A file no upload points to is on its way out (TempFileSweeper).
+        $source->put('request-held/'.$link->id.'/nobodys.elr', 'sealed-nobodys');
+
+        $this->artisan('echoledger:backup')->expectsOutputToContain('Recordings: 1 copied')->assertSuccessful();
+        $target = Storage::disk('backup-target');
+        expect($target->allFiles('recordings'))->toBe(['recordings/'.$sent])->and($target->get('recordings/'.$sent))->toBe('sealed-sent');
+
+        // Its sender presses Send: the next night has it. The message deleted: its file leaves the copy as any other.
+        RequestUpload::query()->where('path', $picked)->update(['request_submission_id' => $message->id]);
+        $source->delete($sent);
+        RequestUpload::query()->where('path', $sent)->update(['path' => null]);
+        $this->artisan('echoledger:backup')->expectsOutputToContain('Recordings: 1 copied')->expectsOutputToContain('1 removed')->assertSuccessful();
+        expect($target->allFiles('recordings'))->toBe(['recordings/'.$picked])
+            ->and($target->allFiles('removed'))->toBe(['removed/'.now()->utc()->format('Ymd').'/recordings/'.$sent]);
+    });
+
+    it('knows every folder the app keeps sealed files in', function () {
+        $folders = [];
+        foreach ((new Filesystem)->allFiles(app_path()) as $file) {
+            foreach (preg_grep('/\.elr[\'"]|freshKey\(/', explode("\n", $file->getContents())) ?: [] as $line) {
+                preg_match_all('~[\'"]([a-z]+(?:-[a-z]+)*/)~', $line, $found);
+                array_push($folders, ...$found[1]);
+            }
+        }
+        $folders = array_values(array_unique($folders));
+        // A new one is copied, or named here with the reason: an export is made again from what is kept.
+        $copied = (new ReflectionClassConstant(Backups::class, 'ENCRYPTED_FOLDERS'))->getValue();
+        expect($folders)->toContain('files/', 'client-files/', 'request-held/')->and(array_values(array_diff($folders, $copied)))->toBe(['exports/']);
     });
 
     it('keeps erased files aside under the target\'s own folder, with BACKUP_PREFIX and a local copy of the recordings', function () {

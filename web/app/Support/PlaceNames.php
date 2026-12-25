@@ -85,6 +85,16 @@ final class PlaceNames
         return __($line, $replace);
     }
 
+    /** The name where only one word fits (the rail, the phone's bar): "People", or "Projects" while the flag is off. */
+    public static function short(?User $user = null): string
+    {
+        if (! self::isNew($user)) {
+            return __('Projects');
+        }
+
+        return app()->getLocale() === 'ar' && ! trans()->hasForLocale('People') ? 'الأشخاص' : __('People');
+    }
+
     /**
      * A piece of the user guide (its text, or a heading in English or Urdu) as the flag says. The guide is one file for
      * everybody, so it keeps today's name and gets the new one here, for the people who see it.

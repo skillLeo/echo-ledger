@@ -519,7 +519,7 @@ fn a_recording_s_language_is_one_of_the_keys_its_patch_sends() {
     patch.insert("status".into(), json!("completed"));
     let sent = allowed_patch(&patch, &SESSION_PATCH_KEYS);
     assert_eq!(serde_json::Value::Object(sent), json!({"language": "ur"}), "language goes, anything unknown does not");
-    assert!(EXPORT_VIEWS.contains(&"roman") && !EXPORT_VIEWS.contains(&"original"), "the views an export takes");
+    assert!(EXPORT_VIEWS.contains(&"roman") && EXPORT_VIEWS.contains(&"arabic") && !EXPORT_VIEWS.contains(&"original"), "the views an export takes");
 }
 
 /// The body of `fn name` in `text` (from its line to the next item at the start of a line).
@@ -805,6 +805,10 @@ fn a_sign_in_or_sign_out_ends_the_sign_in_before_under_the_queue_lock_and_always
         at(&unpair, "stop_live_translate(&app);"),
     );
     assert!(lock < stamped && stamped < ended && ended < token && token < stop, "{unpair}");
+    // The second hearing of a call that runs ends with its sign-in: before the token goes, and after every sign-in.
+    assert!(at(&unpair, "crate::madad::sign_in_ends();") < at(&unpair, "state.token_store.forget()"), "{unpair}");
+    let hearing = at(&adopt, "crate::madad::sign_in_ends();");
+    assert!(hearing > token && !adopt[..hearing].trim_end().ends_with('{'), "{adopt}");
     // A sign-out still clears the token when the stamping fails: the next sign-in stamps again first (above).
     assert!(unpair[stamped..ended].contains("stamped at the next sign-in"), "{unpair}");
 }

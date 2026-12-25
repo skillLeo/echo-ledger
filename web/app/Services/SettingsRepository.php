@@ -10,6 +10,7 @@ use App\Models\Device;
 use App\Models\Setting;
 use App\Models\User;
 use App\Rules\CertificatePin;
+use App\Services\Usage\GeminiPrices;
 use App\Stt\Drivers\GeminiDriver;
 use App\Stt\GroqPacer;
 use App\Stt\KeytermPolicy;
@@ -186,8 +187,8 @@ final class SettingsRepository
             // real-time price.
             'soniox' => ['live_captions' => 0.12, 'dictation' => 0.12, 'final_transcript' => 0.10, 'voice_note' => 0.10, 'game_translate' => 0.18, 'watch_translate' => 0.18],
             'groq' => ['final_transcript' => 0.111, 'voice_note' => 0.111],
-            // Since v1.5: the audio input of Gemini 3.1 Pro (32 tokens a second at US$2 per million); the answer's
-            // tokens come on top and are not in this price.
+            // Since v1.5: the audio input of Gemini 3.1 Pro. While this is not changed, each Gemini model is counted at
+            // Google's own price for its tokens and the day (App\Services\Usage\GeminiPrices).
             'gemini' => ['final_transcript' => 0.23, 'voice_note' => 0.23],
         ],
     ];
@@ -421,10 +422,33 @@ final class SettingsRepository
     }
 
     /**
-     * US$ per audio hour per channel for a provider and use case, from the console price table. A stored value that
-     * is not a number, or is negative, falls back to the default; a pair the default table does not list costs 0.
+     * US$ per audio hour per channel for a provider and use case: the price table's (enteredPrice), and for Gemini, while
+     * its price there is the default, what an hour costs today on the model in use (GeminiPrices).
      */
     public function priceFor(SttProviderKey $provider, SttUseCase $useCase): float
+    {
+        $entered = $this->enteredPrice($provider, $useCase);
+
+        return $provider === SttProviderKey::Gemini && GeminiPrices::follows($entered)
+            ? GeminiPrices::hour(GeminiDriver::modelOr($this->get('gemini.model', GeminiDriver::DEFAULT_MODEL)))
+            : $entered;
+    }
+
+    /**
+     * The price that puts the engines for a clip in order, the cheapest first: the price table's. Not priceFor(), by which
+     * Gemini costs more than ElevenLabs: ElevenLabs may train on what it hears until that is switched off in its account,
+     * and nothing here says that it is. Until then it hears no more clips than it did.
+     */
+    public function orderPrice(SttProviderKey $provider, SttUseCase $useCase): float
+    {
+        return $this->enteredPrice($provider, $useCase);
+    }
+
+    /**
+     * US$ per audio hour per channel as the console price table holds it. A stored value that is not a number, or is
+     * negative, falls back to the default; a pair the default table does not list costs 0.
+     */
+    public function enteredPrice(SttProviderKey $provider, SttUseCase $useCase): float
     {
         $stored = $this->get('budget.prices');
         $value = is_array($stored) && is_array($stored[$provider->value] ?? null) ? ($stored[$provider->value][$useCase->value] ?? null) : null;
