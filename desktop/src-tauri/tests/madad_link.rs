@@ -38,7 +38,7 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-async fn until(what: &str, done: impl Fn() -> bool) {
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(30);
     while !done() {
         assert!(Instant::now() < deadline, "timed out: {what}");
@@ -515,6 +515,34 @@ async fn a_relay_that_goes_and_comes_back_never_stops_a_caption_and_never_clears
     }
     // The pause between two tries never ends the tries.
     assert_eq!(Policy::default().connection.pause(10_000), Duration::from_secs(30));
+}
+
+/// Nobody can hear the line again: it does not wait for its time to run out (the clock stands still here), and its price
+/// stays unchecked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_line_the_relay_cannot_hear_again_is_done_at_once_and_its_fact_is_not_checked() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the checks", || stage.window.state()["checks"] == "on").await;
+    stage.passes(5_000);
+    let reasons = ["busy", "no_ear", "gap", "not_here"];
+    for (n, why) in reasons.iter().enumerate() {
+        let start = 1_000 * n as u64;
+        stage.hears(start, start + 900, &format!("The price is {} riyals.", PRICES[n]));
+        until("its job", || relay.line().jobs("second_ear").len() == n + 1).await;
+        let line = relay.line();
+        let (call, id) = (&line.messages[0]["call"], &line.jobs("second_ear")[n]["data"]["line_id"]);
+        relay.says(match *why {
+            "not_here" => json!({"type": "not_here", "call": call, "do": "second_ear", "line_id": id}),
+            why => json!({"type": "result", "call": call, "line_id": id, "text": "…", "of": "ear2", "data": {"no_clip": why}}),
+        });
+        until("the line without it", || stage.window.of("line.settled").len() == n + 1).await;
+        let line = &stage.window.lines()[id.as_str().unwrap()];
+        assert_eq!((line["ears"].as_u64(), facts_of(line)), (Some(1), vec![(PRICES[n].replace(',', ""), "\"not_checked\"".to_string())]), "{why}");
+    }
+    assert_eq!(stage.window.state()["checks"], "on", "the checks of the call go on");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
