@@ -1,0 +1,112 @@
+// The page before a call: on your side what works and what you want, on their side what was agreed last, what is still open and
+// three sentences you may need. "You are ready" stands there only while every check is good.
+import { useId, useRef, type ReactNode } from "react";
+import { langProps } from "../bidi";
+import { FrameIcon, type FrameIconName } from "../frame/icons";
+import { word, type WindowLang, type WordKey } from "../words";
+import { Act } from "./Act";
+import type { BeforeData, Check, Known } from "./data";
+import { There, WhereAsk, type WhereAskProps } from "./Where";
+import { Words } from "./Words";
+
+export interface BeforeProps {
+  lang: WindowLang;
+  assistant: string;
+  data: BeforeData;
+  goal: string;
+  onGoal: (goal: string) => void;
+  /** The field was left. */
+  onGoalLeft?: () => void;
+  onCheck: (kind: Check["kind"]) => void;
+  onPick: () => void;
+  /** Null while there is no voice to read a sentence with. */
+  onHear: ((id: string) => void) | null;
+  /** The sentence that is being read aloud. */
+  hearing?: string | null;
+  /** The answer to "Is James in London?". Null: it cannot be kept yet, so nobody is asked. */
+  onWhere?: WhereAskProps["onWhere"] | null;
+  findPlaces?: WhereAskProps["find"];
+  /** What has to be done with the other side before the call can start. It stands above all that is known about them. */
+  first?: ReactNode;
+}
+
+/** A goal is one sentence, not a note. */
+export const GOAL_LETTERS = 300;
+
+const ICON: Record<Check["kind"], FrameIconName> = { my_voice: "mic", their_voice: "speaker", my_language: "languages", their_language: "languages" };
+const NAME: Record<Check["kind"], WordKey> = { my_voice: "bar.0", their_voice: "bar.1", my_language: "before.youSpeak", their_language: "before.theySpeak" };
+
+export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onCheck, onPick, onHear, hearing, onWhere = null, findPlaces = null, first }: BeforeProps) {
+  const id = useId();
+  const { them, file, where } = data;
+  const head = useRef<HTMLHeadingElement>(null);
+  const name = them?.name ?? "";
+  const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
+  // Every kind has to be looked at: with none of them nothing is known.
+  const ready = (Object.keys(ICON) as Check["kind"][]).every((kind) => data.checks.some((c) => c.kind === kind)) && data.checks.every((c) => c.state === "ok");
+  const wrong = data.checks.some((c) => c.state === "wrong");
+  return (
+    <div className="mdp">
+      <section className="mdp-side mdp-side--me" aria-labelledby={`${id}-you`}>
+        <div className="mdp-head">
+          <span className="mdp-face" data-side="me" aria-hidden="true">{data.me.initial}</span>
+          <h2 id={`${id}-you`}>{w("L.you")}</h2>
+          <span className="mdp-ready" role="status" data-ready={ready || undefined} data-wrong={wrong || undefined}>
+            {ready && <FrameIcon name="check" />}{w(ready ? "L.ready" : wrong ? "before.fixFirst" : "before.checking")}
+          </span>
+        </div>
+        <div className="mdp-list">
+          {data.checks.map((c) => (
+            <button key={c.kind} type="button" className="mdp-check" data-state={c.state} onClick={() => onCheck(c.kind)}>
+              <FrameIcon name={ICON[c.kind]} />
+              <span className="mdp-words"><span className="mdp-quiet">{w(NAME[c.kind], { name: name || w("before.they") })}</span><span className="mdp-value"><Words lang={lang}>{c.value}</Words></span>{c.state === "wrong" && c.help && <span className="mdp-help"><Words lang={lang}>{c.help}</Words></span>}</span>
+              <FrameIcon name={c.state === "ok" ? "check" : c.state === "wrong" ? "warn" : "more"} />
+            </button>
+          ))}
+        </div>
+        <label className="mdp-goal"><span className="mdp-quiet">{w("L.goalQ")}</span><input type="text" value={goal} dir={goal ? "auto" : undefined} maxLength={GOAL_LETTERS} onChange={(e) => onGoal(e.target.value)} onBlur={onGoalLeft} /></label>
+      </section>
+      <section className="mdp-side" aria-labelledby={`${id}-them`}>
+        <div className="mdp-head">
+          <span className="mdp-face" data-side="them" aria-hidden="true">{them?.initial ?? "?"}</span>
+          <h2 id={`${id}-them`} ref={head} tabIndex={-1}>{them ? w("L.brief", { name }) : w("L.pickT")}</h2>
+          {them && where?.state === "known" && <There lang={lang} place={where.place} tz={where.tz} />}
+          {them && file.state === "reading" && <span className="mdp-quiet" role="status">{w("before.reading", { assistant, read: file.read, of: file.of })}</span>}
+        </div>
+        {first}
+        {!them ? (
+          <div className="mdp-empty"><p>{w("before.pickWhy", { assistant })}</p><Act look="main" onPress={onPick}>{w("before.pick")}</Act></div>
+        ) : (
+          <>
+            {/* The question goes with its answer; the keyboard stays at this side's heading. */}
+            {where?.state === "ask" && onWhere && <WhereAsk key={name} lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => { head.current?.focus(); onWhere(answer); }} />}
+            <div className="mdp-two">
+              <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={data.lastAgreed ? [data.lastAgreed] : []} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />
+              <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={data.open} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />
+            </div>
+            <h3 className="mdp-title">{w("L.lines")}</h3>
+            {data.sentences.length === 0 && <p className="mdp-quiet">{w("before.sentencesLater", { assistant })}</p>}
+            <ul className="mdp-sentences">
+              {data.sentences.map((s) => (
+                <li key={s.id} className="mdp-sentence">
+                  <span className="mdp-words"><span className="mdp-say" {...langProps(s.text.lang)}><Words lang={s.text.lang}>{s.text.text}</Words></span>{s.meaning && <span className="mdp-meaning" {...langProps(s.meaning.lang)}><Words lang={s.meaning.lang}>{s.meaning.text}</Words></span>}</span>
+                  <Act look="tint" icon={hearing === s.id ? "stop" : "play"} label={`${w(hearing === s.id ? "before.stop" : "L.hear")}: ${s.text.text}`} reason={onHear ? null : w("after.notYet")} onPress={() => onHear?.(s.id)}>{w(hearing === s.id ? "before.stop" : "L.hear")}</Act>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Brief({ lang, icon, tone, name, known, none }: { lang: WindowLang; icon: FrameIconName; tone: "good" | "care"; name: string; known: Known[]; none: string }) {
+  return (
+    <section className="mdp-brief" aria-label={name}>
+      <h3 data-tone={known.length > 0 ? tone : undefined}><FrameIcon name={icon} />{name}</h3>
+      {known.length === 0 && <p className="mdp-quiet">{none}</p>}
+      {known.map((k) => <p key={k.id} className="mdp-known"><strong><Words lang={lang}>{k.text}</Words></strong><span className="mdp-quiet"><Words lang={lang}>{k.from}</Words></span></p>)}
+    </section>
+  );
+}
