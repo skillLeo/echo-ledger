@@ -357,16 +357,67 @@ class LiveTranslateTest {
         // Since the key goes with the connection (MA-01) Soniox can refuse it before any reply: HTTP 401 at the upgrade.
         server.enqueue(MockResponse.Builder().code(401).body("""{"error_code":401}""").build())
         upgrade()
+        val recorded = Recorded()
         var asked = 0
         val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
             asked++
-            token()
-        }, backoffMs = { 20 })
+            token(grantId = "grant-$asked")
+        }, backoffMs = { 20 }, usage = recorded)
 
         session.send(speech())
         assertTrue("the next key opened the stream", opened.await(10, TimeUnit.SECONDS))
         assertEquals("a new key after the refusal, not the refused one again", 2, asked)
+        val givenBack = recorded.said.filter { it.startsWith("unused") }
+        assertEquals("the refused key is given back at once, once", listOf("unused grant-1"), givenBack)
         session.stop()
+        assertEquals(1, recorded.said.count { it == "unused grant-1" })
+    }
+
+    /** The next stream: once the configuration is there, Soniox sends [replies], and closes when the phone does. */
+    private fun upgradeThatSays(vararg replies: String) {
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    replies.forEach { webSocket.send(it) }
+                }
+
+                // Unanswered, the phone's close leaves the stream half open, and the server cannot shut down (5 s, then an error).
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, null)
+                }
+            }).build()
+        )
+    }
+
+    @Test
+    fun `after a refusal on an open stream each wait is longer until a reply comes`() {
+        val refused = """{"error_code":401,"error_message":"unauthenticated"}"""
+        upgradeThatSays(refused)
+        upgradeThatSays(refused)
+        upgradeThatSays("""{"tokens":[{"text":"Hello","is_final":true}]}""", refused)
+        upgrade()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val waits = CopyOnWriteArrayList<Int>()
+        val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
+            asked.incrementAndGet()
+            token()
+        }, refusedMs = { attempt ->
+            waits += attempt
+            20
+        })
+
+        session.send(speech())
+        assertTrue("the fourth stream opened", opened.await(10, TimeUnit.SECONDS))
+        assertEquals("longer after each refusal, from the start again after a reply", listOf(0, 1, 0), waits.toList())
+        assertEquals("a refused key is never used again", 4, asked.get())
+        session.stop()
+    }
+
+    @Test
+    fun `a printed key response never holds the key`() {
+        val printed = token(grantId = "grant-1").toString()
+        assertFalse(printed, printed.contains(token().apiKey))
+        assertTrue(printed, printed.contains("grant-1"))
     }
 
     @Test
