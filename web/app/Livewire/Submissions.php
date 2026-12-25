@@ -4,18 +4,31 @@ declare(strict_types=1);
 
 namespace App\Livewire;
 
+use App\Exceptions\ApiError;
+use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\Shell;
+use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\RequestSubmission;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestMessage;
+use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Sharing\RequestSubmissionView;
+use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use Closure;
+use Filament\Actions\Action;
+use Filament\Actions\Concerns\InteractsWithActions;
+use Filament\Actions\Contracts\HasActions;
+use Filament\Forms\Components\Select;
+use Filament\Schemas\Concerns\InteractsWithSchemas;
+use Filament\Schemas\Contracts\HasSchemas;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Renderless;
 use Livewire\Component;
 use Throwable;
 
@@ -23,10 +36,19 @@ use Throwable;
  * What people sent through request links (docs/API.md "Request messages", since 2.0.0-cc; flag request_messages), as
  * the desktop app shows it: one card per submission with who sent it, when and through which link, the message (its
  * stored HTML cleaned again on the way out) and its parts, each where it is now. A project's Submissions tab shows its
- * own; the Library's Submissions those with no project. Only the link's maker sees them.
+ * own; the Library's Submissions those with no project. Only the link's maker sees them. Each card and each part has a
+ * ⋮ menu, as the desktop's Submissions: in the whole console it moves a submission or one of its parts to a project
+ * (or none), takes a part out to Trash and puts it back, and deletes a submission; everywhere it copies the message.
+ * The changes are the apps' own, through the API's service (RequestSubmissionChanges).
  */
-class Submissions extends Component
+class Submissions extends Component implements HasActions, HasSchemas
 {
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    /** Move's choice for no project: the Library's Submissions. */
+    public const NO_PROJECT = 'none';
+
     /** How many cards show at first, and how many more Show more adds. */
     public const PAGE = 30;
 
@@ -61,6 +83,145 @@ class Submissions extends Component
     public function showMore(): void
     {
         $this->shown += self::PAGE;
+    }
+
+    /** Whether the signed-in person changes submissions here: the flag on and the whole console (the small one reads). */
+    public static function changesShown(): bool
+    {
+        return self::shownTo() && ! ConsoleAccess::readOnly();
+    }
+
+    /** The whole submission, or only the part named, to a project of the person's or to none. */
+    public function moveAction(): Action
+    {
+        return Action::make('move')
+            ->visible(fn (): bool => self::changesShown())
+            ->modalHeading(fn (array $arguments): string => isset($arguments['part']) ? __('Move :name', ['name' => $this->partName($arguments)]) : __('Move this submission'))
+            ->modalDescription(fn (array $arguments): string => isset($arguments['part'])
+                ? __('Only this part moves. The rest stays where it is.')
+                : __('Its message, voice notes, screenshots and files move together.'))
+            ->modalSubmitActionLabel(__('Move'))
+            ->modalWidth('md')
+            ->schema([
+                Select::make('project')->label(__('Move to'))->placeholder(__('Choose a project'))->required()->native()->options(fn (): array => $this->projectChoices()),
+            ])
+            ->action(function (array $arguments, array $data): void {
+                $submission = $this->submission($arguments);
+                $to = (string) $data['project'] === self::NO_PROJECT ? null : (string) $data['project'];
+                $this->change(fn (RequestSubmissionChanges $changes) => $changes->move($submission, $to, isset($arguments['part']) ? [(string) $arguments['part']] : null, $this->maker()),
+                    $to === null ? __('Moved, with no project') : __('Moved to :project', ['project' => e($this->projectChoices()[$to] ?? __('A project'))]));
+            });
+    }
+
+    /** One part out to Trash at once, as the apps take it out: it can be restored, so nothing is asked first. */
+    public function removePart(string $submission, string $part): void
+    {
+        abort_unless(self::changesShown(), 404);
+        $found = $this->submission(['submission' => $submission]);
+        $this->change(fn (RequestSubmissionChanges $changes) => $changes->removePart($found, $part, $this->maker()),
+            __('Moved to Trash. You can restore it for :time.', ['time' => CaptureSession::binWords()]));
+    }
+
+    /** A part taken out, back where the submission is. */
+    public function restorePart(string $submission, string $part): void
+    {
+        abort_unless(self::changesShown(), 404);
+        $found = $this->submission(['submission' => $submission]);
+        $name = $this->partName(['submission' => $submission, 'part' => $part]);
+        $this->change(fn (RequestSubmissionChanges $changes) => $changes->restorePart($found, $part), __('Restored :name', ['name' => e($name)]));
+    }
+
+    /** The whole submission: its recordings to Trash, its message and other files deleted now. */
+    public function deleteSubmissionAction(): Action
+    {
+        return Action::make('deleteSubmission')
+            ->visible(fn (): bool => self::changesShown())
+            ->requiresConfirmation()
+            ->color('danger')
+            ->modalHeading(__('Delete this submission?'))
+            ->modalDescription(fn (): string => __('Its recordings go to Trash for :time. Its message, screenshots and files are deleted now. Parts you moved to another project stay there.', ['time' => CaptureSession::binWords()]))
+            ->modalSubmitActionLabel(__('Delete'))
+            ->action(function (array $arguments): void {
+                $submission = $this->submission($arguments);
+                $this->change(fn (RequestSubmissionChanges $changes) => $changes->delete($submission, $this->maker()), __('Submission deleted'));
+            });
+    }
+
+    /** The message as plain text, for Copy message: nothing on the page changes, so nothing is drawn again. */
+    #[Renderless]
+    public function messageText(string $submission): string
+    {
+        abort_unless(self::shownTo(), 404);
+
+        return (string) $this->submission(['submission' => $submission])->message_text;
+    }
+
+    /**
+     * One of this list's submissions, the person's own in this workspace; any other is not found.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    private function submission(array $arguments): RequestSubmission
+    {
+        $submission = self::query($this->clientId)->find((string) ($arguments['submission'] ?? ''));
+        abort_unless($submission instanceof RequestSubmission, 404);
+
+        return $submission;
+    }
+
+    /** @param  array<string, mixed>  $arguments */
+    private function partName(array $arguments): string
+    {
+        $submission = self::query($this->clientId)->find((string) ($arguments['submission'] ?? ''));
+        if (! $submission instanceof RequestSubmission) {
+            return __('this part');
+        }
+        /** @var list<array{id: string, name: string}> $parts */
+        $parts = app(RequestSubmissionView::class)->one($submission)['parts'];
+        foreach ($parts as $part) {
+            if ($part['id'] === (string) ($arguments['part'] ?? '')) {
+                return $part['name'];
+            }
+        }
+
+        return __('this part');
+    }
+
+    /**
+     * The person's own projects in this workspace that take what is moved (not archived), and No project.
+     *
+     * @return array<string, string>
+     */
+    private function projectChoices(): array
+    {
+        $projects = Client::query()->withoutGlobalScopes()->where('workspace_id', (int) CurrentWorkspace::id())->where('user_id', (int) auth()->id())
+            ->whereNull('archived_at')->orderBy('name')->pluck('name', 'id')->mapWithKeys(fn ($name, $id): array => [(string) $id => (string) $name])->all();
+
+        return [self::NO_PROJECT => __('No project')] + $projects;
+    }
+
+    private function maker(): User
+    {
+        $user = auth()->user();
+        abort_unless($user instanceof User, 403);
+
+        return $user;
+    }
+
+    /**
+     * Runs a change; what the server refuses (a project archived, a part in Trash) is told, not thrown. A notice's title
+     * is read as HTML, so [$done] comes with any name in it (a sender's file name) escaped.
+     */
+    private function change(Closure $change, string $done): void
+    {
+        try {
+            $change(app(RequestSubmissionChanges::class));
+        } catch (ApiError $e) {
+            Notification::make()->title(__($e->getMessage()))->warning()->send();
+
+            return;
+        }
+        Notification::make()->title($done)->success()->send();
     }
 
     public function render(): View

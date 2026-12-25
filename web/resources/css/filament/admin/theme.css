@@ -5226,6 +5226,15 @@ html[lang='ur'] .el-auth-btn {
 .el-submission { display: flex; flex-direction: column; gap: var(--space-3); }
 .el-submission-head { display: flex; flex-direction: column; gap: 2px; }
 .el-submission-head .el-row-meta { margin: 0; }
+/* A card's head with its ⋮ menu at the end, and a part row with its own, as the desktop's Submissions. */
+.el-submission-head.has-menu { flex-direction: row; align-items: flex-start; gap: var(--space-2); }
+.el-submission-head-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.el-submission-menu { flex: none; }
+.el-submission .el-row-item.has-menu { display: flex; align-items: center; gap: var(--space-1); }
+.el-submission .el-row-item.has-menu > .el-row { flex: 1; min-width: 0; }
+/* A part in Trash reads quieter than a live one. */
+.el-submission .el-row-item.is-removed .el-tile,
+.el-submission .el-row-item.is-removed .el-row-title { opacity: 0.55; }
 .el-message { --el-msg-gray: #6B7280; --el-msg-red: #C0362C; --el-msg-amber: #B25E09; --el-msg-green: #1F7A4D; --el-msg-blue: #1F5FBF; --el-msg-purple: #7A3FB8;
     font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .dark .el-message { --el-msg-gray: #A1A1AA; --el-msg-red: #F97066; --el-msg-amber: #FDB022; --el-msg-green: #4ADE80; --el-msg-blue: #7CB4FF; --el-msg-purple: #C4A2F5; }
