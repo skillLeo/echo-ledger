@@ -308,7 +308,8 @@ final class DeployPreflight
     /**
      * A lock reads the newest row: MariaDB's `innodb_snapshot_isolation` (on by default since 11.6.2) is off for the app's
      * own connection (config/database.php), else a save that meets another one ends in error 1020, a 500 for the person.
-     * Read from the connection itself, so a settings file cached before a deploy shows here too.
+     * And a transaction sees what others have saved by now (READ COMMITTED), as everywhere the app is tested. Read from the
+     * connection itself, so a settings file cached before a deploy shows here too.
      *
      * @return array{check: string, ok: bool, line: string}
      */
@@ -320,13 +321,18 @@ final class DeployPreflight
             return self::result($name, true, $connection->getDriverName().' (production uses MariaDB or MySQL).');
         }
         $version = (string) $connection->scalar('select version()');
-        $row = $connection->selectOne("show session variables like 'innodb_snapshot_isolation'");
-        $value = $row === null ? null : strtoupper((string) $row->Value);
+        $is = array_change_key_case(array_column($connection->select("show session variables where Variable_name in ('innodb_snapshot_isolation', 'transaction_isolation', 'tx_isolation')"), 'Value', 'Variable_name'));
+        $value = isset($is['innodb_snapshot_isolation']) ? strtoupper((string) $is['innodb_snapshot_isolation']) : null;
+        // MariaDB before 11.1 has only the older name.
+        $level = strtoupper((string) ($is['transaction_isolation'] ?? $is['tx_isolation'] ?? 'unknown'));
+        if ($level !== 'READ-COMMITTED') {
+            return self::result($name, false, 'the isolation is '.$level.' ('.$version.'): inside a transaction the app may decide from older rows. config/database.php sets READ COMMITTED: run php artisan config:cache.');
+        }
 
         return self::result($name, $value !== 'ON', match ($value) {
-            null => $version.' has no innodb_snapshot_isolation: a lock reads the newest row.',
-            'ON' => 'innodb_snapshot_isolation is ON ('.$version.'): two saves that meet end in an error. config/database.php switches it off: run php artisan config:cache.',
-            default => 'innodb_snapshot_isolation is '.$value.' for this connection ('.$version.'): a lock reads the newest row.',
+            null => $version.' has no innodb_snapshot_isolation: a lock reads the newest row ('.$level.').',
+            'ON' => 'innodb_snapshot_isolation is ON ('.$version.'): two saves that meet can end in an error. config/database.php switches it off: run php artisan config:cache.',
+            default => 'innodb_snapshot_isolation is '.$value.' for this connection ('.$version.', '.$level.'): a lock reads the newest row.',
         });
     }
 

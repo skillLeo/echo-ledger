@@ -343,34 +343,35 @@ it('needs the AssemblyAI new live sessions a minute stored as the plan allows', 
     expect(preflightChecks()['AssemblyAI new live sessions per minute']['ok'])->toBeTrue();
 });
 
-it('says what innodb_snapshot_isolation really is for the app\'s own connection, and is red when it is on', function (string $version, ?string $value, string $line) {
+it('says what innodb_snapshot_isolation and the isolation really are for the app\'s own connection, and is red when one is not as we set it', function (string $version, ?string $value, array $level, string $line) {
     $before = config('database.default');
-    DB::extend('preflight_maria', fn (array $config): MariaDbConnection => new class($version, $value, $config) extends MariaDbConnection
+    DB::extend('preflight_maria', fn (array $config): MariaDbConnection => new class($version, array_filter(['innodb_snapshot_isolation' => $value, ...$level]), $config) extends MariaDbConnection
     {
-        /** @param  array<string, mixed>  $config */
-        public function __construct(private readonly string $version, private readonly ?string $value, array $config)
+        /**
+         * @param  array<string, string>  $variables
+         * @param  array<string, mixed>  $config
+         */
+        public function __construct(private readonly string $version, private readonly array $variables, array $config)
         {
             parent::__construct(fn () => throw new LogicException('No server is asked here.'), config: $config);
         }
 
         public function select($query, $bindings = [], $useReadPdo = true, array $fetchUsing = [])
         {
-            return match (true) {
-                $query === 'select version()' => [(object) ['version()' => $this->version]],
-                $this->value === null => [],
-                default => [(object) ['Variable_name' => 'innodb_snapshot_isolation', 'Value' => $this->value]],
-            };
+            return $query === 'select version()' ? [(object) ['version()' => $this->version]]
+                : array_map(fn (string $name): object => (object) ['Variable_name' => $name, 'Value' => $this->variables[$name]], array_keys($this->variables));
         }
     });
     config(['database.connections.preflight_maria' => ['driver' => 'mariadb'], 'database.default' => 'preflight_maria']);
     $check = preflightChecks()['Database locks'];
     config(['database.default' => $before]);
 
-    expect($check['line'])->toBe($line)->and($check['ok'])->toBe($value !== 'ON');
+    expect($check['line'])->toBe($line)->and($check['ok'])->toBe(str_starts_with($line, 'OK'));
 })->with([
-    'off, as config/database.php sets it' => ['11.8.9-MariaDB', 'OFF', 'OK       Database locks: innodb_snapshot_isolation is OFF for this connection (11.8.9-MariaDB): a lock reads the newest row.'],
-    'on, as the server comes' => ['11.8.9-MariaDB', 'ON', 'MISSING  Database locks: innodb_snapshot_isolation is ON (11.8.9-MariaDB): two saves that meet end in an error. config/database.php switches it off: run php artisan config:cache.'],
-    'a server without it' => ['10.4.28-MariaDB', null, 'OK       Database locks: 10.4.28-MariaDB has no innodb_snapshot_isolation: a lock reads the newest row.'],
+    'off, as config/database.php sets it' => ['12.3.4-MariaDB', 'OFF', ['transaction_isolation' => 'READ-COMMITTED'], 'OK       Database locks: innodb_snapshot_isolation is OFF for this connection (12.3.4-MariaDB, READ-COMMITTED): a lock reads the newest row.'],
+    'on, as the server comes' => ['12.3.4-MariaDB', 'ON', ['transaction_isolation' => 'READ-COMMITTED'], 'MISSING  Database locks: innodb_snapshot_isolation is ON (12.3.4-MariaDB): two saves that meet can end in an error. config/database.php switches it off: run php artisan config:cache.'],
+    'a server without it' => ['10.4.28-MariaDB', null, ['tx_isolation' => 'READ-COMMITTED'], 'OK       Database locks: 10.4.28-MariaDB has no innodb_snapshot_isolation: a lock reads the newest row (READ-COMMITTED).'],
+    'older rows inside a transaction, as the server comes' => ['12.3.4-MariaDB', 'OFF', ['transaction_isolation' => 'REPEATABLE-READ'], 'MISSING  Database locks: the isolation is REPEATABLE-READ (12.3.4-MariaDB): inside a transaction the app may decide from older rows. config/database.php sets READ COMMITTED: run php artisan config:cache.'],
 ]);
 
 it('names a pending migration', function () {

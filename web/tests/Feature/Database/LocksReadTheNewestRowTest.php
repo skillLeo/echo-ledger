@@ -44,7 +44,7 @@ require_once __DIR__.'/../CardPayments/Support/freemius_helpers.php';
  * Two saves that meet: a transaction has read something, somebody else saves a row, and the transaction then locks or
  * changes that row. MariaDB since 11.6.2 answers error 1020 "Record has changed since last read" there unless
  * innodb_snapshot_isolation is off (config/database.php). With it off, whatever is decided under a lock must be read under
- * it too: a plain read still shows what was there before. On a real server:
+ * it too: what was read before it may be out of date. On a real server:
  * DB_CONNECTION=mariadb DB_HOST=… DB_DATABASE=<empty, for tests only> vendor/bin/pest tests/Feature/Database/LocksReadTheNewestRowTest.php
  */
 
@@ -52,7 +52,8 @@ it('switches innodb_snapshot_isolation off on every connect, where the server ha
     $options = config("database.connections.{$name}.options");
     $init = PHP_VERSION_ID >= 80500 ? Mysql::ATTR_INIT_COMMAND : PDO::MYSQL_ATTR_INIT_COMMAND;
 
-    expect($options[$init] ?? null)->toBe('SET @echoledger = 1 /*M!110602 , SESSION innodb_snapshot_isolation = OFF */');
+    expect($options[$init] ?? null)->toBe('SET @echoledger = 1 /*M!110602 , SESSION innodb_snapshot_isolation = OFF */')
+        ->and(config("database.connections.{$name}.isolation_level"))->toBe(env('DB_ISOLATION', 'READ COMMITTED'));
 })->with(['mysql', 'mariadb'])->skip(! extension_loaded('pdo_mysql'), 'This PHP has no pdo_mysql.');
 
 describe('on a real MariaDB or MySQL', function () {
@@ -60,8 +61,9 @@ describe('on a real MariaDB or MySQL', function () {
         if (! locksRows()) {
             $this->markTestSkipped('Only MariaDB and MySQL lock rows.');
         }
-        // Two connections of their own: the test's one stays inside its transaction.
-        config(['database.connections.mine' => DB::connection()->getConfig(), 'database.connections.theirs' => DB::connection()->getConfig()]);
+        // Two connections of their own: the test's one stays inside its transaction. Ours keeps the older rows of its first
+        // read (REPEATABLE READ, the default of a server): only there somebody else's save can be refused or overlooked.
+        config(['database.connections.mine' => [...DB::connection()->getConfig(), 'isolation_level' => 'REPEATABLE READ'], 'database.connections.theirs' => [...DB::connection()->getConfig(), 'isolation_level' => 'READ COMMITTED']]);
         [$this->mine, $this->theirs] = [DB::connection('mine'), DB::connection('theirs')];
         $this->mine->getSchemaBuilder()->dropIfExists('locks_probe');
         $this->mine->getSchemaBuilder()->create('locks_probe', function (Blueprint $table): void {
@@ -92,6 +94,21 @@ describe('on a real MariaDB or MySQL', function () {
         expect(($this->meet)(fn ($rows) => (clone $rows)->where('id', 1)->value('n')))->toBe(1);
         $this->mine->table('locks_probe')->where('id', 3)->delete();
         expect(($this->meet)(fn ($rows) => $rows->where('id', 1)->lockForUpdate()->value('n')))->toBe(9);
+    });
+
+    it('shows everybody\'s newest saves to a plain read too with READ COMMITTED, as the live server has it', function () {
+        config(['database.connections.mine.isolation_level' => 'READ COMMITTED']);
+        DB::purge('mine');
+        $this->mine = DB::connection('mine');
+        expect(($this->meet)(fn ($rows) => $rows->where('id', 1)->value('n')))->toBe(9);
+    });
+
+    it('keeps nobody from adding a row by counting under a lock: whoever adds has to lock what the rows belong to', function () {
+        $this->theirs->transaction(function (Connection $theirs): void {
+            expect($theirs->table('locks_probe')->where('n', '>', 0)->lockForUpdate()->count())->toBe(2);
+            $this->mine->table('locks_probe')->insert(['id' => 3, 'name' => 'three', 'n' => 3]);
+            expect($theirs->table('locks_probe')->where('n', '>', 0)->lockForUpdate()->count())->toBe(3);
+        });
     });
 
     it('adds to somebody else\'s newest save', function () {

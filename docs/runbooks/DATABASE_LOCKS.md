@@ -4,24 +4,33 @@ For everybody who writes code that locks rows (`lockForUpdate()`) or decides som
 
 ## Why
 
-Production runs MariaDB. A transaction there sees the database as it was at its first plain read, whatever others save
-meanwhile. A decision made from such a read ("a seat is free", "nobody has edited this line") can be out of date when it
-is saved. The tests' SQLite never shows it.
+Production runs MariaDB (12.3.4 in December 2026) with `READ COMMITTED`: every read shows what others have saved by that
+moment. So what was read before a lock ("a seat is free", "nobody has edited this line") can be out of date when it is
+saved. The tests' SQLite never shows it.
 
-MariaDB since 11.6.2 can refuse such a save with error 1020, "Record has changed since last read". The app switches that
-off for its own connections (`config/database.php`; the deploy preflight's line "Database locks" shows it), so nothing
-stops an out-of-date save but the rules below.
+`config/database.php` sets two things for the app's own connections, and the deploy preflight's line "Database locks" shows
+what they really are:
+
+- `READ COMMITTED`, as the live server has it. With a server's usual default, `REPEATABLE READ`, a transaction sees the
+  database as it was at its first plain read.
+- `innodb_snapshot_isolation` off. MariaDB since 11.6.2 can refuse a save after such an older read with error 1020, "Record
+  has changed since last read". It needs `REPEATABLE READ`, so it has not come up on the live server.
+
+So nothing stops an out-of-date save but the rules below.
 
 ## The rules
 
 1. **Lock first, then read.** The lock is the first statement of the transaction. What the decision needs is read after it.
-2. **Inside a transaction that has read before** (yours is nested in it), a plain read still shows the old state, also
-   under the lock. Read with `lockForUpdate()` there: a locking read always shows the row as it is now.
-3. **Change the row you locked**, not the model you were given: take its fields from the locked row, or use
+2. **Do not trust what was read before the lock**, also not a model you were given or a value kept in memory. Read with
+   `lockForUpdate()` what you decide from: a locking read shows the row as it is now, on every server and setting.
+3. **A locked count keeps nobody from adding a row.** `READ COMMITTED` locks the rows that are there, not the gaps between
+   them. Where a number is limited (seats, devices, labels) or a row may be there only once, lock what the rows belong to
+   first: the workspace or the person. A unique index is the second fence.
+4. **Change the row you locked**, not the model you were given: take its fields from the locked row, or use
    `Transcript::changeMeta()` for a transcript's notes. Forget what was kept in memory (`Entitlements::forget()`).
-4. **Long work stays outside.** Ask a model or an engine first, then lock, then look whether the row is still there and
+5. **Long work stays outside.** Ask a model or an engine first, then lock, then look whether the row is still there and
    still the same run, and save.
-5. **What lives in the cache is changed outside the transaction**: the cache may be a table of the same database.
+6. **What lives in the cache is changed outside the transaction**: the cache may be a table of the same database.
 
 ## The order
 
@@ -59,3 +68,4 @@ Several rows of one kind are locked in one query. Where two places still take th
 
 Run them on a real server, on an empty database for tests only:
 `DB_CONNECTION=mariadb DB_HOST=… DB_DATABASE=… vendor/bin/pest tests/Feature/Database/SavesThatMeetTest.php`
+With `DB_ISOLATION="REPEATABLE READ"` in front, once more: a test must not be green only because of the isolation.

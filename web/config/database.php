@@ -10,6 +10,9 @@ use Pdo\Mysql;
  * own connections, on every connect and reconnect. Only a MariaDB of 11.6.2 or newer reads the part in the comment; every
  * other server only sets a variable nobody uses. What a transaction writes back it must therefore read under the lock:
  * docs/runbooks/DATABASE_LOCKS.md has the rules and the order of the locks.
+ *
+ * `isolation_level` below is what the live server has. Said here, it is the same on every server, whatever its own default.
+ * DB_ISOLATION is for test runs only: the locks have to hold with REPEATABLE READ too.
  */
 $locksReadTheNewestRow = 'SET @echoledger = 1 /*M!110602 , SESSION innodb_snapshot_isolation = OFF */';
 
@@ -69,6 +72,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            'isolation_level' => env('DB_ISOLATION', 'READ COMMITTED'),
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_INIT_COMMAND : PDO::MYSQL_ATTR_INIT_COMMAND) => $locksReadTheNewestRow,
@@ -90,6 +94,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            'isolation_level' => env('DB_ISOLATION', 'READ COMMITTED'),
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_INIT_COMMAND : PDO::MYSQL_ATTR_INIT_COMMAND) => $locksReadTheNewestRow,
