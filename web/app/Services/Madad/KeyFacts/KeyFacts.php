@@ -55,6 +55,10 @@ final class KeyFacts
         foreach (Text::tokens($translation, 'en') as $t) {
             $there[$t->word] = true;
         }
+        $units = Book::data()['units'];
+        foreach ([...$units['percent'], ...array_merge(...array_values($units['currency']))] as $word) { // "fifteen percent" → "15%"
+            $there[Text::fold((string) $word, 'en')] = true;
+        }
         $en = Book::for('en')->words;
         foreach (Text::tokens($line, 'en') as $t) {
             if (! isset($there[$t->word]) && ! isset($en->value[$t->word]) && ! isset($en->hundred[$t->word]) && ! isset($en->scale[$t->word])

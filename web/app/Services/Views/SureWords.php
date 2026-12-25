@@ -36,8 +36,7 @@ final class SureWords
         if ($view !== null) {
             $views = app(TranscriptViews::class);
             $lines = $views->textsFor($final, $view) ?? [];
-            $check = (array) ($views->state($final)['check'] ?? []);
-            $check = (array) ($check[$view] ?? []);
+            $check = (array) (((array) $views->state($final)['check'])[$view] ?? []);
         } else {
             $threshold = UnsureMarkers::settings()['threshold'];
             $segments = $final->segments ?? [];

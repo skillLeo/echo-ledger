@@ -16,7 +16,7 @@ final class Translation
     public function __construct(string $line, string $translation, string $from, string $to)
     {
         [$a, $b] = [self::read($line, $from), self::read($translation, $to)];
-        $hours = [self::plainHours($a, $from), self::plainHours($b, $to)];
+        $hours = [self::plainHours($a, $line, $from), self::plainHours($b, $translation, $to)];
         foreach (KeyFacts::GROUPS as $group) {
             [$x, $weakX] = self::split($a->of($group));
             [$y, $weakY] = self::split($b->of($group));
@@ -145,15 +145,16 @@ final class Translation
     }
 
     /**
-     * The numbers that can be an hour, by the word beside them: "at 3", "from three", "تین سے". By where they start.
+     * The numbers that can be an hour, by what stands beside them: "at 3", "from three", "3 or 4", "is 3 okay?", "تین سے",
+     * or nothing more. "3 chairs" are none. By where they start.
      *
      * @return array<int, true>
      */
-    private static function plainHours(Line $line, string $lang): array
+    private static function plainHours(Line $line, string $text, string $lang): array
     {
         $beside = Book::data()['units']['clock_plain'];
         $words = ['before' => [], 'after' => []];
-        foreach ($words as $side => $_) {
+        foreach (array_keys($words) as $side) {
             foreach ($beside[$side] as $word) {
                 $words[$side][Text::fold($word, $lang)] = true;
             }
@@ -168,11 +169,11 @@ final class Translation
                 if ($t->end <= $f->start) {
                     $before = $t->word;
                 } elseif ($t->start >= $f->end) {
-                    $after = $t->word;
+                    $after = preg_match('/[.,;:!?،؛؟۔]/u', mb_substr($text, $f->end, $t->start - $f->end)) === 1 ? null : $t->word;
                     break;
                 }
             }
-            if (isset($words['before'][$before ?? '']) || isset($words['after'][$after ?? ''])) {
+            if ($after === null || isset($words['after'][$after]) || isset($words['before'][$before ?? ''])) {
                 $out[$f->start] = true;
             }
         }
