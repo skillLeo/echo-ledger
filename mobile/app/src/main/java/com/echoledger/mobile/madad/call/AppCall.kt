@@ -23,6 +23,7 @@ import com.echoledger.mobile.madad.relay.CallNews as RelayNews
 import com.echoledger.mobile.madad.relay.CallRelay
 import com.echoledger.mobile.madad.relay.Networks
 import com.echoledger.mobile.madad.relay.PhoneNetworks
+import com.echoledger.mobile.madad.relay.Picked
 import com.echoledger.mobile.madad.relay.RelayTalk
 import com.echoledger.mobile.madad.relay.ServerTickets
 import com.echoledger.mobile.madad.sound.CallSound
@@ -157,6 +158,10 @@ internal class AppCall(
 
         override fun names(input: String) = ear.names(input)
 
+        override fun isWith(file: String?) {
+            tickets.project = file
+        }
+
         override fun finish() = ear.close()
 
         override fun leave() = ear.forget()
@@ -176,10 +181,11 @@ internal class AppCall(
             }
         )
         private val sound = CallSound(tap)
+        private val picked = Picked()
         private val relay = CallRelay(
-            ServerTickets({ !left }, host::session, host::relayPins) { session ->
+            ServerTickets({ !left }, host::session, host::relayPins, picked) { session, person ->
                 val now = host.now()
-                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks))
+                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks), person)
             },
             talk,
             sound,
@@ -206,6 +212,10 @@ internal class AppCall(
         }
 
         override fun names(json: String) = talk.names(json)
+
+        override fun isWith(file: String?) {
+            if (picked.pick(file)) relay.wantsAnother()
+        }
 
         override fun stop() = relay.stop()
 

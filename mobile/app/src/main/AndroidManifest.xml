@@ -189,6 +189,15 @@
             android:taskAffinity=""
             android:theme="@style/Theme.EchoLedger.Translucent" />
 
+        <!-- The app lock before the call's window shows the names of our user's files: only the question, nothing drawn. -->
+        <activity
+            android:name=".madad.call.CallUnlockActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|fontScale|density|locale"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.EchoLedger.Translucent" />
+
         <service
             android:name=".notify.CallerNameListener"
             android:exported="true"

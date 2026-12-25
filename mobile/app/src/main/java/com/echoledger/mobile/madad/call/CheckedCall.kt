@@ -355,7 +355,15 @@ internal class CheckedCall(
             }
         }
         before?.let(::drop)
-        return now.way?.give(at, leaves) ?: false
+        val gone = now.way?.give(at, leaves) ?: false
+        Picks.of(leaves)?.let { picks -> isWith(now, picks.file) }
+        return gone
+    }
+
+    /** The record says whose file it is: the relay opens it only when the newest ticket names the same one. */
+    private fun isWith(link: Link, file: String?) {
+        attempt { link.way?.isWith(file) }
+        attempt { hearing?.ear?.isWith(file) }
     }
 
     private fun newLink(call: String): Link {

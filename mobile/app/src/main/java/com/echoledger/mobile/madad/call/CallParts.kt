@@ -40,6 +40,9 @@ internal interface Ear {
     /** The names of the call, as the record gets them. */
     fun names(input: String)
 
+    /** Whose file our user picked for the call; null: nobody's. */
+    fun isWith(file: String?)
+
     /** The recording is over. What was said before that still comes. */
     fun finish()
 
@@ -75,6 +78,9 @@ internal interface Way {
 
     /** The names of the call, the likeliest first: a list as the contract has it. */
     fun names(json: String)
+
+    /** Whose file our user picked for the call, right behind the state that says so; null: nobody's. It must not wait. */
+    fun isWith(file: String?)
 
     /** The record has said its last. What waits here still goes, then the relay is told that the call is over. */
     fun stop()

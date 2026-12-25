@@ -49,18 +49,24 @@ import com.echoledger.mobile.data.OpenSessionRequest
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.SttTokenResponse
 import com.echoledger.mobile.data.UsageReport
+import com.echoledger.mobile.madad.CallPerson
 import com.echoledger.mobile.madad.call.AppCall
 import com.echoledger.mobile.madad.call.AppHost
 import com.echoledger.mobile.madad.call.CallBubble
 import com.echoledger.mobile.madad.call.CallChecks
 import com.echoledger.mobile.madad.call.CallOwner
+import com.echoledger.mobile.madad.call.CallPeople
+import com.echoledger.mobile.madad.call.CallUnlock
+import com.echoledger.mobile.madad.call.PeopleHost
 import com.echoledger.mobile.madad.ear.EarSide
 import com.echoledger.mobile.madad.ear.EarTickets
 import com.echoledger.mobile.madad.keeper.Recorded
+import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.CallEndWorker
 import com.echoledger.mobile.net.CaptionTokens
 import com.echoledger.mobile.net.DiscardWorker
 import com.echoledger.mobile.net.LiveUsage
+import com.echoledger.mobile.net.NotPairedException
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
@@ -72,7 +78,9 @@ import com.echoledger.mobile.overlay.CaptionFeed
 import com.echoledger.mobile.overlay.CaptionLine
 import com.echoledger.mobile.overlay.CaptionPanel
 import com.echoledger.mobile.overlay.ControlPill
+import com.echoledger.mobile.ui.Method
 import com.echoledger.mobile.ui.formatDuration
+import com.echoledger.mobile.ui.lockAvailability
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.time.Instant
 import java.util.UUID
@@ -311,6 +319,9 @@ class RecordingService : LifecycleService() {
 
     /** The checks of the calls (madad). Null until a call begins while the call window is switched on. */
     @Volatile private var checks: CallChecks<CheckedRecording>? = null
+
+    /** Who the call of this recording can be with. It outlives the bubble, so a picked name is known when it opens again. */
+    private var callPeople: CallPeople? = null
 
     // The helper's thread reads it too.
     @Volatile private var capture: Capture? = null
@@ -2216,14 +2227,36 @@ class RecordingService : LifecycleService() {
             checks = made
             forgetChecks = made::forget
         }
-        calls.expects(CheckedRecording(session))
+        val checked = CheckedRecording(session)
+        calls.expects(checked)
+        callPeople?.close()
+        callPeople = CallPeople(AskedPeople(session, checked::api), graph.scope)
+    }
+
+    /** What the question who the call is with needs: the app lock, and our user's own files. */
+    private inner class AskedPeople(private val session: Capture, private val api: suspend () -> ApiClient?) : PeopleHost {
+        override suspend fun unlocked(): Boolean {
+            if (!graph.settings.current().appLockEnabled) return true
+            // The phone has no lock any more: then the app has none to open either.
+            if (lockAvailability(this@RecordingService).method == Method.None) return true
+            return CallUnlock.ask(this@RecordingService)
+        }
+
+        override suspend fun everybody() = client().clients().data.filter { it.archivedAt == null }.map { CallPerson(it.id, it.name) }
+
+        override suspend fun maybe() = client().callWho(session.who, session.sourceApp)
+
+        override suspend fun add(name: String) = client().createClient(name).let { CallPerson(it.id, it.name) }
+
+        private suspend fun client() = api() ?: throw NotPairedException()
     }
 
     private fun callBubble(calls: CallChecks<*>) = CallBubble(
         calls.shown,
         language = { readIn() },
         tap = ::onPillEvent,
-        mark = { capture?.let { mark(it, null) } }
+        mark = { capture?.let { mark(it, null) } },
+        people = callPeople
     )
 
     /** The language our user reads: the app's. */
