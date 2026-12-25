@@ -43,7 +43,9 @@ function toConfirmRecord(string $side, int $start, string $text, array $facts, s
         $rows[] = ['kind' => $kind, 'state' => $state, 'in_shown' => [$from, $from + $units($words)]];
     }
 
-    return ['side' => $side, 'state' => 'clear', 'start_ms' => $start, 'end_ms' => $start + 500 * count(explode(' ', $text)), 'lang' => $language,
+    $open = array_values(array_diff(array_column($facts, 2), ['clear']));
+
+    return ['side' => $side, 'state' => $open[0] ?? 'clear', 'start_ms' => $start, 'end_ms' => $start + 500 * count(explode(' ', $text)), 'lang' => $language,
         'heard' => ['text' => $text], 'shown' => ['text' => $text, 'from' => 'ear1'], 'facts' => $rows];
 }
 
@@ -190,6 +192,19 @@ it('finds the one "not" that is lost among others', function () {
     expect(ToConfirm::points($best, $live))->toBe([['side' => 'me', 'at_ms' => 2000, 'kind' => 'not', 'screen' => null, 'best' => "can't", 'why' => 'only in the transcript']]);
 });
 
+it('keeps the last price of the captions beside its partner when a "not" behind it is lost', function (string $best, string $live, string $price, string $not, string $language) {
+    $best = toConfirmRows([[2, 0, $best]], $language);
+    $live = [toConfirmRecord('them', 0, $live, [['amount', $price, 'clear']], $language)];
+
+    expect(toConfirmShort($best, $live))->toBe([['not', null, $not, 'only in the transcript']])
+        // The price was right; only the "not" was wrong.
+        ->and(ToConfirm::counts($best, $live))->toBe([['language' => $language, 'clear_checked' => 2, 'clear_wrong' => 1]]);
+})->with([
+    ['4,200 dirhams is not enough.', '4,200 dirhams is enough.', '4,200 dirhams', 'not', 'en'],
+    ['السعر 4,200 درهم ما يكفي.', 'السعر 4,200 درهم يكفي.', '4,200 درهم', 'ما', 'ar'],
+    ['ہم 4,200 درہم سے نیچے نہیں جا سکتے۔', 'ہم 4,200 درہم سے نیچے جا سکتے ہیں۔', '4,200 درہم', 'نہیں', 'ur'],
+]);
+
 // What is no point. Each of these turns red when its rule is taken out.
 
 it('shows nothing for the same value written another way', function (string $best, string $live, string $language) {
@@ -312,6 +327,21 @@ it('counts for each language how many clear facts were checked and how many were
         ['language' => 'en', 'clear_checked' => 3, 'clear_wrong' => 1],
     ]);
 });
+
+it('counts a "not" that is missing in a clear line as checked and wrong', function (string $said, string $shown, string $word, string $language) {
+    $best = toConfirmRows([[2, 0, $said]], $language);
+    $counts = static fn (array $facts): array => ToConfirm::counts($best, [toConfirmRecord('them', 0, $shown, $facts, $language)]);
+
+    expect($counts([]))->toBe([['language' => $language, 'clear_checked' => 1, 'clear_wrong' => 1]])
+        // With a red line there the captions said themselves that they were not sure.
+        ->and($counts([['not', $word, 'ask']]))->toBe([])->and($counts([['word', $word, 'unsure']]))->toBe([])
+        ->and(ToConfirm::counts([['uncertain' => true] + $best[0]], [toConfirmRecord('them', 0, $shown, [], $language)]))->toBe([])
+        ->and(ToConfirm::counts($best, toConfirmRows([[2, 0, $shown]], $language)))->toBe([]);
+})->with([
+    ['I do not agree.', 'I do agree.', 'agree', 'en'],
+    ['أنا ما أوافق على هذا.', 'أنا أوافق على هذا.', 'أوافق', 'ar'],
+    ['میں اس سے متفق نہیں ہوں۔', 'میں اس سے متفق ہوں۔', 'متفق', 'ur'],
+]);
 
 it('counts nothing for plain captions, which never said "clear"', function () {
     $rows = toConfirmRows([[2, 0, 'The website costs 5,000 riyals.']]);

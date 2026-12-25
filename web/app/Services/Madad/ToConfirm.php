@@ -29,9 +29,9 @@ use App\Stt\Data\Word;
  * (docs/MADAD_CONTRACT.md, 4), which also knows what was never cleared.
  *
  * @phpstan-type Mark array{start: int, end: int, kind: string, state: string, sound: array{int, int}|null}
- * @phpstan-type Line array{side: string, from: int, to: int, until: int, text: string, lang: string|null, unsure: bool, words: list<array{int, int, int, int, bool}>, marks: list<Mark>}
+ * @phpstan-type Line array{side: string, from: int, to: int, until: int, text: string, lang: string|null, state: string|null, unsure: bool, words: list<array{int, int, int, int, bool}>, marks: list<Mark>}
  * @phpstan-type Heard array{facts: non-empty-list<Fact>, text: string, lang: string, from: int, to: int, at: int, play: int, unsure: bool, state: string|null}
- * @phpstan-type Pair array{side: string, screen: Heard|null, best: Heard|null, same: bool, corrected: bool}
+ * @phpstan-type Pair array{side: string, screen: Heard|null, best: Heard|null, same: bool, corrected: bool, lostIn: Line|null}
  */
 final class ToConfirm
 {
@@ -146,7 +146,8 @@ final class ToConfirm
     /**
      * How often the screen was right where it said "clear", for the weekly table: numbers only, a row for each language.
      * Only a line's record says "clear", so plain captions count nothing. A value the captions corrected themselves counts
-     * as wrong: it stood there as settled.
+     * as wrong: it stood there as settled. So does a "not" that is missing in a clear line: "I agree" for "I do not agree" is
+     * the worst mistake there is, and no fact on the screen shows it.
      *
      * @param  array<mixed>  $best
      * @param  array<mixed>  $live
@@ -155,14 +156,15 @@ final class ToConfirm
     public static function counts(array $best, array $live): array
     {
         $rows = [];
-        foreach (self::compared($best, $live) as ['screen' => $a, 'best' => $b, 'same' => $same]) {
-            if ($a === null || $a['state'] !== 'clear' || ($b['unsure'] ?? false)) {
+        foreach (self::compared($best, $live) as ['screen' => $a, 'best' => $b, 'same' => $same, 'lostIn' => $line]) {
+            if (($a['state'] ?? $line['state'] ?? null) !== 'clear' || ($b['unsure'] ?? false)) {
                 continue; // an unsure hearing proves nothing, also when it says the same
             }
-            $row = $rows[$a['lang']] ?? ['language' => $a['lang'], 'clear_checked' => 0, 'clear_wrong' => 0];
+            $language = $a['lang'] ?? (($line['lang'] ?? '') ?: $b['lang'] ?? 'en');
+            $row = $rows[$language] ?? ['language' => $language, 'clear_checked' => 0, 'clear_wrong' => 0];
             $row['clear_checked']++;
             $row['clear_wrong'] += $same ? 0 : 1;
-            $rows[$a['lang']] = $row;
+            $rows[$language] = $row;
         }
         ksort($rows);
 
@@ -208,7 +210,11 @@ final class ToConfirm
                     if (! $same && ! self::canJudge($a, $b, $mineHere, $theirsHere, $screen, $better)) {
                         continue;
                     }
-                    $out[] = ['side' => $side, 'screen' => $a, 'best' => $b, 'same' => $same, 'corrected' => $i !== null && $j === null && self::isCorrected($x, $i, $right)];
+                    $out[] = [
+                        'side' => $side, 'screen' => $a, 'best' => $b, 'same' => $same,
+                        'corrected' => $i !== null && $j === null && self::isCorrected($x, $i, $right),
+                        'lostIn' => $a === null && $b !== null && $b['facts'][0]->kind === 'not' ? self::lineAt($mineHere, $b) : null,
+                    ];
                 }
             }
         }
@@ -300,6 +306,27 @@ final class ToConfirm
     }
 
     /**
+     * The line that shares the most time with a fact of the other transcript, or is the nearest; null when all is silent there.
+     *
+     * @param  list<Line>  $lines
+     * @param  Heard  $fact
+     * @return Line|null
+     */
+    private static function lineAt(array $lines, array $fact): ?array
+    {
+        $at = null;
+        $most = -self::PAUSE_MS;
+        foreach (self::near($lines, $fact, self::PAUSE_MS) as $line) {
+            $together = min($line['to'], $fact['to']) - max($line['from'], $fact['from']);
+            if ($together > $most) {
+                [$at, $most] = [$line, $together];
+            }
+        }
+
+        return $at;
+    }
+
+    /**
      * How sure a transcript is of its words around a fact that stands only in the other one.
      *
      * @param  list<Line>  $lines
@@ -307,22 +334,19 @@ final class ToConfirm
      */
     private static function around(array $lines, array $fact): string
     {
-        $around = self::SILENT;
-        $most = -self::PAUSE_MS;
-        foreach (self::near($lines, $fact, self::PAUSE_MS) as $line) {
-            $together = min($line['to'], $fact['to']) - max($line['from'], $fact['from']);
-            if ($together <= $most) {
-                continue; // the line that shares the most time with the fact speaks for it, never the unsure one behind it
-            }
-            $most = $together;
-            $unsure = $line['unsure'];
-            foreach ($line['words'] as [, , $from, $to, $wordUnsure]) {
-                $unsure = $unsure || ($wordUnsure && $from <= $fact['to'] && $to >= $fact['from']);
-            }
-            $around = $line['lang'] === null ? self::UNREADABLE : ($unsure ? self::UNSURE : self::SURE);
+        $line = self::lineAt($lines, $fact);
+        if ($line === null) {
+            return self::SILENT;
+        }
+        if ($line['lang'] === null) {
+            return self::UNREADABLE;
+        }
+        $unsure = $line['unsure'];
+        foreach ($line['words'] as [, , $from, $to, $wordUnsure]) {
+            $unsure = $unsure || ($wordUnsure && $from <= $fact['to'] && $to >= $fact['from']);
         }
 
-        return $around;
+        return $unsure ? self::UNSURE : self::SURE;
     }
 
     /**
@@ -368,6 +392,7 @@ final class ToConfirm
         $first = $last = [];
         $latest = PHP_INT_MIN;
         for ($i = $low = $high = 0; $i <= $n; $i++) {
+            $first[$i] = $low; // a step into this row pairs the fact before it, so it starts where that one may look
             while ($low < $m && $y[$low]['to'] + self::REACH_MS < $soonest[$i]) {
                 $low++; // too early for this fact and for all that follow
             }
@@ -375,7 +400,6 @@ final class ToConfirm
             while ($high < $m && $y[$high]['from'] - self::REACH_MS <= $latest) {
                 $high++;
             }
-            $first[$i] = $i === 0 ? 0 : $low;
             $last[$i] = max($low, $high);
         }
         $last[$n] = $m;
@@ -697,6 +721,7 @@ final class ToConfirm
                 'until' => 0,
                 'text' => $text,
                 'lang' => isset($row['flag']) ? null : self::languageOf($text, $row['lang'] ?? $row['language'] ?? null), // flagged: heard in the wrong letters
+                'state' => is_string($row['state'] ?? null) ? $row['state'] : null,
                 'unsure' => (bool) ($row['uncertain'] ?? false),
                 'words' => self::words($text, (array) ($row['words'] ?? [])),
                 'marks' => self::marks($text, (array) ($row['facts'] ?? [])),
