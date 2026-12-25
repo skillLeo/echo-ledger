@@ -179,7 +179,7 @@ The same line while the person still speaks:
 | Field | Rule |
 |---|---|
 | `id` | `"<line id>/f<k>"`, k from 1 in the order they were found. Stable |
-| `kind`, `value`, `unit?` | the table below. Only what was said, never a guess. While the fact is not clear: the best reading so far |
+| `kind`, `value`, `unit?` | the table below. Only what was said, never a guess. While the fact is not clear: the value whose words stand in the text. Where they do not, as with a lost "not", `missing` names the text |
 | `per?` | on an amount, only when it was said: `hour`, `day`, `week`, `month`, `year`, `piece`. Missing means "not said" |
 | `range?` | `{"with": "<fact id>", "end": "low"}` or `"high"`: "4 to 5 thousand" is one range, not two prices |
 | `soft?` | `true`: said as "about", "around", "a week or so" |
@@ -208,7 +208,7 @@ The same line while the person still speaks:
 | `month` | 1 to 12 | | before the end of December |
 | `per` | `"hour"` … `"year"`, `"piece"` | | every month |
 | `prayer` | `"fajr"`, `"dhuhr"`, `"asr"`, `"maghrib"`, `"isha"` | `after`, `before` | after Maghrib |
-| `event` | `"ramadan"`, `"eid"`, `"national day"` | `after`, `before` | after Eid |
+| `event` | `"ramadan"`, `"eid"`, `"national day"`; `"q1"`, `"q2"`, `"q3"`, `"q4"`: a quarter of the year | `after`, `before` | after Eid, in the third quarter |
 | `code` | text | | 0551234567 |
 | `not` | `"not"` | | we can't |
 | `name` | text | | Khalid |
@@ -394,7 +394,8 @@ becomes `ask`, or `unsure` for a `word`; `held` becomes `not_checked`; an open c
 - **What did I miss?** After `say.missed` comes one `say.text` with the purpose `missed`. Instead of `text` and `note` it has `points`: one to three
   `{"line_id", "text"}`, the oldest first, in `lang`, the language our user reads. Who spoke and the minute come from the line. A point whose line is not
   settled, or ended more than 60 seconds ago, is dropped, and without a point nothing comes. `why` names the line of the newest point. When a clear
-  fact of one of these lines is doubted, its words change, or the line goes, the sentence goes first.
+  fact of one of these lines is doubted, its words change, or the line goes, the sentence goes first. When no sentence comes within 5 seconds, the window
+  says in its own words that there is nothing to tell from the last minute.
 - The sentence does not leave with its card. It stays until the next one, `say.gone` or the end of the call.
 
 ### 6.3 The deal of this call
@@ -463,7 +464,7 @@ A window sends a command to the recording app. There is no answer of its own: wh
 | Command | `data` | The user |
 |---|---|---|
 | `fact.pick` | `line_id`, `fact_id`, `reading` (its place in `readings`, from 0) | taps the right reading |
-| `line.listen_again` | `line_id`, `at?` (place in `shown.text`) | wants a line or a word heard again |
+| `line.listen_again` | `line_id`, `at?` (a place `[from, to)` in `shown.text`) | wants a line or a word heard again |
 | `card.not_important`, `card.wrong`, `card.close` | `card_id` | answers a card |
 | `card.day` | `card_id`, `date` | takes another day of the week on a card of check 4 |
 | `say.another`, `say.close` | `id` | wants another sentence, or none |
@@ -489,13 +490,14 @@ A reader that opens late, loses a message or reconnects asks the recording app (
 The answer is **a replay** (every message from there on) when the app still has them, about the last 2 minutes, otherwise **a snapshot**:
 
 ```json
-{"part": 1, "last": true, "older": 0, "call": {"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on",
+{"part": 1, "last": true, "older": 0, "call": {"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on",
  "wall": "2026-12-25T11:02:10+03:00", "level": "needed", "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}},
  "agreed": {"state": "none", "items": []}, "lines": []}
 ```
 
 - The snapshot comes in parts of at most 64 KiB, directly one after another. Each part is a `call.snapshot` whose `seq` is the number of the newest message
-  that is already in it; a snapshot takes no number of its own. The next message has `seq` + 1.
+  that is already in it; a snapshot takes no number of its own. The next message has `seq` + 1. All parts of one snapshot carry the same `seq` and the
+  same `at_ms`, and `wall` in `call` is the time of day at this `at_ms`.
 - Part 1 holds `call`, `agreed`, the open card (`card?`), the sentence (`say?`), the lines these three point to, and the newest lines. The other parts hold older `lines`. Newest line first. A reader
   can paint after part 1. The part with `"last": true` says in `older` how many lines were left out.
 - A snapshot replaces everything the reader had. Old lines stay on the screen until the last part is there; then lines that were in no part go, when
@@ -521,7 +523,7 @@ A real call keeps the last record of each line with the recording, under the sam
 A test call is a text file with one message in each row (JSON Lines), in the order of `seq`. The first row is a header, not a message:
 
 ```json
-{"madad_call": "1.1.0", "name": "story-en", "title": "A price that changed", "duration_ms": 610000,
+{"madad_call": "1.3.0", "name": "story-en", "title": "A price that changed", "duration_ms": 610000,
  "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "invented": true}
 ```
 
@@ -551,6 +553,8 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 | 1.3.0 | 2026-12-25 | `card.day`: our user chooses from the week on the card. The text did not say on which day this week starts, nor that a day is off when only one side is closed |
 | 1.3.0 | 2026-12-25 | `say.missed`, and `points` in a sentence with the purpose `missed`: each point opens its line |
 | 1.3.0 | 2026-12-25 | Jobs for the relay are named: they look like messages and are none |
+| 1.3.0 | 2026-12-25 | `event` knows the four quarters of a year: people say when that way ("we deliver in Q3") |
+| 1.3.0 | 2026-12-25 | Said exactly, no new field: the value of a fact that is not clear is the one that stands in the text; `at` of `line.listen_again` is a place; all parts of a snapshot carry the same `seq`, and `wall` belongs to its `at_ms`; what the window says when nothing was missed |
 | 1.2.1 | 2026-12-25 | The schema refuses what section 6 already forbade: a settled line with a fact that has two readings and is `clear`. `checking` may end as `not_checked` when the fact has only one reading: Listen again heard nothing new |
 | 1.2.0 | 2026-12-25 | A reading may say its own `kind`: two engines can hear a time and a price for the same words, and a tap must find the right one |
 | 1.1.0 | 2026-12-25 | Before any reader existed: every message carries the whole line; one part gives the numbers; `line.settled`, `line.gone`, `say.gone`, `not_checked`; kinds of the shared tables; a lost "not"; a wrong translation; values only as they were said; deal and offer apart; private cards; proof that opens; commands; snapshots in parts |
