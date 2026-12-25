@@ -26,7 +26,7 @@ final class SettingsRegistry
         // Since the parity work: the account's own part of the apps' Calls & meetings, while call rules are on.
         'Recording' => ['calls'],
         'Transcription' => ['language', 'transcription-key'],
-        'App' => ['appearance', 'notifications', 'storage', 'shortcuts'],
+        'App' => ['appearance', 'notifications', 'storage', 'labels', 'shortcuts'],
         'Account' => ['profile', 'plan', 'security', 'devices', 'workspace', 'privacy'],
         'Support' => ['help'],
     ];
@@ -39,6 +39,7 @@ final class SettingsRegistry
         'appearance' => 'appearance',
         'notifications' => 'notifications',
         'storage' => 'storage',
+        'labels' => 'labels',
         'shortcuts' => 'shortcuts',
         'profile' => 'profile',
         'plan' => 'plan',
@@ -175,6 +176,11 @@ final class SettingsRegistry
                 'keywords' => ['audio only', 'keep transcripts', 'delete audio'], 'ru' => ['sirf audio'], 'ur' => ['کیا حذف ہو', 'صرف آڈیو']]),
             $e('storage.bin', 'Trash', 'storage', 'info', ['aliases' => ['Bin', 'Recently deleted'], 'keywords' => ['trash', 'deleted', 'restore', 'recently deleted'], 'ru' => ['kachra', 'mitaya hua']]),
             $e('storage.when_full', 'When storage is full', 'storage', 'info', ['keywords' => ['full', 'kept on phone', 'kept on computer', 'offline', 'safety net']]),
+            // labels_v2 (contract 2.0.0-ce): the person's labels with their colours and counts, and the suggested ones.
+            $e('labels', 'Labels', 'labels', 'page', ['section' => 'App', 'requires' => ['labels_v2' => true],
+                'description' => "Your labels' names, colours and icons, and the suggested ones.",
+                'keywords' => ['label', 'tags', 'tag', 'lists', 'colours', 'icons', 'suggested labels', 'default labels', 'restore default labels'],
+                'ru' => ['label', 'labels'], 'ur' => ['لیبل', 'لیبلز']]),
             $e('shortcuts', 'Keyboard shortcuts', 'shortcuts', 'page', ['section' => 'App', 'keywords' => ['hotkeys', 'keys', 'keyboard']]),
 
             // Account
@@ -274,7 +280,7 @@ final class SettingsRegistry
 
     /** @var array<string, array{0: string, 1: string, 2: string, 3: array<string, bool>}> help entries: question, answer, target, requires */
     public const HELP = [
-        'help.article.pay' => ['How do I pay for Pro or Business?', 'Choose Upgrade, pick a plan and send the amount to our bank account. Then add a screenshot of the receipt.', 'plan.upgrade', ['buyer' => true]],
+        'help.article.pay' => ['How do I pay for Pro or Business?', 'Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.', 'plan.upgrade', ['buyer' => true]],
         'help.article.approval_time' => ['How long does approval take?', 'We check receipts every day. Most are done within a few hours.', 'plan.request', ['buyer' => true]],
         'help.article.receipt' => ['How do I send my payment screenshot?', 'Open Settings › Plan & usage, open your request and choose Add receipt.', 'plan.receipt', ['buyer' => true]],
         'help.article.free_key' => ['When do transcripts use my own Groq key?', 'On a plan without included transcription, transcripts use your own free Groq key. Create one at console.groq.com and paste it in Settings › Transcription key. It takes about 2 minutes.', 'key', ['free_or_key' => true]],

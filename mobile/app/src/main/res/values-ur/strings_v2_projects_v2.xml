@@ -24,6 +24,28 @@
     <string name="v2_pj_icon">آئیکن</string>
     <string name="v2_pj_icon_initials">ابتدائی حروف</string>
     <string name="v2_pj_description">یہ پروجیکٹ کیا ہے؟ (اختیاری)</string>
+    <!-- The redesigned New project (projects_v2): the desktop's and the website's words. -->
+    <string name="v2_pj_name_needed">پروجیکٹ کو نام دیں۔</string>
+    <string name="v2_pj_what">یہ پروجیکٹ کیا ہے؟</string>
+    <string name="v2_pj_one_line">چاہیں تو ایک سطر۔</string>
+    <string name="v2_pj_auto_file">ان کی کالز خود یہاں آئیں</string>
+    <string name="v2_pj_auto_file_hint">کسی رابطے کا نمبر یا ای میل: ان کی کالز خود اس پروجیکٹ میں چلی جائیں گی۔</string>
+    <string name="v2_pj_create">پروجیکٹ بنائیں</string>
     <string name="v2_pj_c_indigo">گہرا نیلا</string>
     <string name="v2_pj_c_purple">جامنی</string>
+    <!-- A project's Overview (projects_v2), the desktop's and the website's words. -->
+    <string name="v2_po_tab">جائزہ</string>
+    <string name="v2_po_start">شروع کریں</string>
+    <string name="v2_po_request_body">لنک بھیجیں؛ لوگ جو وائس نوٹس اور فائلیں بھیجیں وہ یہاں آئیں گی۔</string>
+    <string name="v2_po_rule">رکھنے کا قاعدہ شامل کریں</string>
+    <string name="v2_po_rule_body">جو کالز کسی قاعدے سے ملیں وہ خود اس پروجیکٹ میں چلی جاتی ہیں۔</string>
+    <string name="v2_po_summary">خلاصہ</string>
+    <string name="v2_po_working">خلاصہ لکھا جا رہا ہے…</string>
+    <string name="v2_po_open_q">حل طلب سوالات</string>
+    <string name="v2_po_decisions">فیصلے</string>
+    <string name="v2_po_ask_label">اس پروجیکٹ کے بارے میں کچھ بھی پوچھیں</string>
+    <string name="v2_po_ask_hint">ڈیلیوری کی تاریخ پر ہم نے کیا طے کیا تھا؟</string>
+    <string name="v2_po_ask">پوچھیں</string>
+    <string name="v2_po_recent">حالیہ</string>
+    <string name="v2_po_view_all">تمام %1$s دیکھیں</string>
 </resources>

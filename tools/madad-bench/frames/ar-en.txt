@@ -1,0 +1,34 @@
+# Gulf Arabic with English words in it. {en:amount} is said in English, {amount} in Arabic.
+الـ budget عندنا {amount}. | Our budget is {amount}.
+سعر الـ website {en:amount}. | The price of the website is {amount}.
+الـ deadline يوم {en:weekday}. | The deadline is {weekday}.
+أبغى discount {en:percent}. | I want a discount of {percent}.
+الـ delivery ياخذ {en:duration}. | The delivery takes {duration}.
+[ما|not] نقدر نسوي الـ design بأقل من {amount}. | We [can't/can|not] do the design for less than {amount}.
+نرسل الـ invoice يوم {en:date}. | We send the invoice on {date}.
+الـ first payment {en:percent} والباقي بعد الـ delivery. | The first payment is {percent} and the rest after the delivery.
+الـ contract مدته {en:duration}. | The contract runs for {duration}.
+الـ meeting يوم {weekday} الساعة {time}. | The meeting is on {weekday} at {time}.
+الـ total {en:amount} مع الـ tax. | The total is {amount} with tax.
+الـ maintenance {amount} [في الشهر|per:month]. | The maintenance is {amount} [per month|per:month].
+الـ price [ما|not] يشمل الـ tax. | The price does [not|not] include tax.
+الـ team فيه {en:number} developers. | The team has {number} developers.
+الـ order number {en:code}. | The order number is {code}.
+الـ app يكلف {en:amount} والـ website {amount}. | The app costs {amount} and the website {amount}.
+الـ warranty {duration}. | The warranty is {duration}.
+الـ client [ما|not] يدفع {en:percent} advance. | The client does [not|not] pay {percent} in advance.
+حول لي {amount} على الـ account. | Transfer {amount} to my account.
+الـ testing يبدأ {en:date}. | The testing starts on {date}.
+الـ rent حق الـ server {en:amount}. | The rent of the server is {amount}.
+حصتك {percent} من الـ profit. | Your share is {percent} of the profit.
+الـ launch يوم {date}. | The launch is on {date}.
+[ما|not] نوافق على {en:amount}. | We [don't|not] agree to {amount}.
+# ordinary
+الـ design حلو. | The design is nice.
+سوي screen share لو سمحت. | Please share the screen.
+الـ team عجبته الـ colours. | The team liked the colours.
+برسل لك الـ file على الـ email. | I will send you the file by email.
+الـ menu سهل في الـ website. | The menu is easy on the website.
+الـ client مبسوط. | The client is happy.
+خلنا نتكلم عن الـ logo. | Let us talk about the logo.
+ارفع الـ photos على الـ drive. | Upload the photos to the drive.

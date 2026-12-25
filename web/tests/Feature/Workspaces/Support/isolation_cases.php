@@ -14,8 +14,10 @@ use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\LabelList;
+use App\Models\LabelListUndo;
 use App\Models\MissedRecording;
 use App\Models\Passkey;
+use App\Models\RequestSubmission;
 use App\Models\SavedView;
 use App\Models\Screen;
 use App\Models\SentItem;
@@ -31,6 +33,7 @@ use App\Models\WorkspaceInviteLink;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
 use App\Services\Library\SavedViews;
+use App\Services\Lists\LabelLists;
 use App\Services\ShareLinks;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\StorageMeter;
@@ -184,6 +187,11 @@ function isoWorld(bool $sameWorkspace = false): array
     $transcript = Fx::transcript($session, 'BOBSECRETTRANSCRIPT spoken here');
     $marker = SessionMarker::query()->create(['capture_session_id' => $session->id, 'at_ms' => 1000, 'note' => 'BOBSECRETNOTE', 'source' => 'device']);
     SessionLabel::query()->create(['capture_session_id' => $session->id, 'label' => 'bobsecretlabel']);
+    // Since 2.0.0-ce: labels v2 on for everyone, and a list Bob deleted a moment ago, his alone to bring back.
+    app(InterfaceFlags::class)->set(InterfaceFlags::LABELS_V2, true, 0, [], []);
+    $bobUndo = LabelListUndo::query()->create(['workspace_id' => $session->workspace_id, 'user_id' => $bob->id, 'label_key' => 'bobsecretlabel deleted',
+        'name' => 'bobsecretlabel deleted', 'color' => '#e15f56', 'icon' => 'flame', 'position' => 0, 'labels' => ['bobsecretlabel deleted' => [$session->id]],
+        'restore_until' => now()->addMinute()]);
     // Since 2.0.0-p: Bob's saved view, its name and search his own.
     $bobView = app(SavedViews::class)->create((int) $session->workspace_id, $bob->id, ['name' => 'BOB-SECRET-TITLE view', 'search' => 'BOBSECRETTRANSCRIPT',
         'filters' => ['labels' => ['op' => 'is', 'values' => ['bobsecretlabel']]]])['view'];
@@ -195,6 +203,10 @@ function isoWorld(bool $sameWorkspace = false): array
     $uploading = Fx::session($bob, $device, ['title' => 'BOB-SECRET-TITLE uploading']);
     $upload = Fx::pendingRecording($uploading, str_repeat('b', 2048), 1024);
     ['link' => $requestLink] = app(RequestLinks::class)->create($client->workspace_id, $bob->id, $client, 'BOB-SECRET-TITLE request', null, 20, 100);
+    // Since 2.0.0-cc: request messages on for everyone, and a message someone sent Bob with his link.
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, true, 0, [], []);
+    $requestSubmission = RequestSubmission::acrossPeople()->create(['request_link_id' => $requestLink->id, 'workspace_id' => $requestLink->workspace_id, 'user_id' => $bob->id,
+        'client_id' => $client->id, 'sender_name' => 'BOB-SECRET-CLIENT sender', 'message_html' => '<p>BOBSECRETNOTE</p>', 'message_text' => 'BOBSECRETNOTE', 'message_chars' => 13]);
     $sent = SentItem::query()->create(['workspace_id' => $session->workspace_id, 'from_user_id' => $bob->id, 'to_user_id' => Fx::user()->id, 'kind' => 'session', 'capture_session_id' => $session->id, 'title' => 'BOB-SECRET-TITLE sent', 'sent_at' => now()]);
     // Since v1.7: Bob's upgrade request with a receipt not sent yet.
     $upgrade = UpgradeRequest::query()->create(['user_id' => $bob->id, 'workspace_id' => $bob->current_workspace_id, 'plan' => 'pro', 'status' => UpgradeRequest::PENDING]);
@@ -245,13 +257,13 @@ function isoWorld(bool $sameWorkspace = false): array
         'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
     app('auth')->forgetGuards();
 
-    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'bobUndo', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'requestSubmission', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
 function isoIds(array $b): array
 {
-    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, ...($b['bobWaiting'] !== null ? [$b['bobWaiting']->id] : []), $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
+    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['requestSubmission']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, ...($b['bobWaiting'] !== null ? [$b['bobWaiting']->id] : []), $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
 }
 
 /**
@@ -316,6 +328,14 @@ function isoApiCases(array $b): array
         'api.lists.destroy' => ['DELETE', '/api/lists/bobsecretlabel', [], 404],
         'api.lists.order' => ['PUT', '/api/lists/order', ['keys' => ['bobsecretlabel']], fn (TestResponse $r): bool => $r->status() === 422
             && unscoped(fn (): bool => LabelList::query()->where('user_id', $b['bob']->id)->doesntExist() || LabelList::query()->where('user_id', $b['bob']->id)->pluck('position')->all() === [0])],
+        // Since 2.0.0-ce: the default labels go to this person's own lists only, and the list Bob deleted is his alone to
+        // bring back: to anybody else it is gone (410), and his recording, his lists and his Undo stay as they were.
+        'api.lists.defaults' => ['POST', '/api/lists/defaults', [], fn (TestResponse $r): bool => $r->status() === 200 && count((array) $r->json('added')) === 5
+            && unscoped(fn (): bool => LabelList::query()->where('user_id', $b['bob']->id)->whereIn('label_key', array_keys(LabelLists::DEFAULTS))->doesntExist())],
+        'api.lists.restore' => ['POST', '/api/lists/'.rawurlencode('bobsecretlabel deleted').'/restore', [], fn (TestResponse $r): bool => $r->status() === 410
+            && $r->json('code') === 'restore_expired' && unscoped(fn (): bool => LabelListUndo::query()->whereKey($b['bobUndo']->id)->exists()
+                && LabelList::query()->where('label_key', 'bobsecretlabel deleted')->doesntExist()
+                && SessionLabel::query()->where('capture_session_id', $b['session']->id)->pluck('label')->all() === ['bobsecretlabel'])],
         'api.clients.store' => ['POST', '/api/clients', ['name' => 'Alice new client'], fn (TestResponse $r): bool => $r->status() === 201],
         'api.clients.update' => ['PATCH', "/api/clients/{$b['client']->id}", ['name' => 'hijacked'], 404],
         'api.clients.destroy' => ['DELETE', "/api/clients/{$b['client']->id}", [], 404],
@@ -375,6 +395,13 @@ function isoApiCases(array $b): array
         'api.request-links' => ['GET', '/api/request-links', [], 'list'],
         'api.request-links.update' => ['PATCH', "/api/request-links/{$b['requestLink']->id}", ['name_required' => true], 404],
         'api.request-links.destroy' => ['DELETE', "/api/request-links/{$b['requestLink']->id}", [], 404],
+        'api.request-submissions' => ['GET', '/api/request-submissions', [], 'list'],
+        'api.request-submissions.show' => ['GET', "/api/request-submissions/{$b['requestSubmission']->id}", [], 404],
+        'api.request-submissions.zip' => ['GET', "/api/request-submissions/{$b['requestSubmission']->id}/zip", [], 404],
+        'api.request-submissions.destroy' => ['DELETE', "/api/request-submissions/{$b['requestSubmission']->id}", [], 404],
+        'api.request-submissions.move' => ['POST', "/api/request-submissions/{$b['requestSubmission']->id}/move", ['client_id' => null], 404],
+        'api.request-submissions.parts.destroy' => ['DELETE', "/api/request-submissions/{$b['requestSubmission']->id}/parts/message", [], 404],
+        'api.request-submissions.parts.restore' => ['POST', "/api/request-submissions/{$b['requestSubmission']->id}/parts/message/restore", [], 404],
         // B's own share link is not A's to open in the app: the same 404 as an unknown link.
         'api.links.resolve' => ['GET', '/api/links/resolve?url='.rawurlencode($b['shareUrl']), [], 404],
         'api.vocabulary.keyterms' => ['POST', '/api/vocabulary/keyterms', ['term' => 'Hijack', 'client_id' => $b['client']->id], 404],

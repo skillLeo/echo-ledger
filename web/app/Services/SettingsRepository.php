@@ -107,6 +107,10 @@ final class SettingsRepository
         'routing.urdu_wait_hours' => EngineWait::DEFAULT_HOURS,
         // Since 2.1 (REC-02): a recording in one room goes first to an engine that tells speakers apart (LanguageRouter).
         'routing.in_person_speakers' => true,
+        // Since GT-01 (Gulf plan): languages whose recordings use ElevenLabs on every paid plan and the free trial,
+        // premium engines or not (Entitlements::opensPremiumFor): ['ar'] for Arabic. Off by default, it costs more than
+        // Whisper; Free stays on its engines.
+        'routing.open_premium_for' => [],
         'azure.region' => null,
         'azure.endpoint' => null,
         'azure.model' => 'MAI-Transcribe-2',         // MAI-Transcribe-2 | standard
@@ -261,9 +265,15 @@ final class SettingsRepository
 
     public function providerFor(SttUseCase $useCase): SttProviderKey
     {
-        $value = $this->get('provider.'.$useCase->value);
+        return self::engine($useCase, $this->get('provider.'.$useCase->value));
+    }
 
-        return (is_string($value) ? SttProviderKey::tryFrom($value) : null) ?? SttProviderKey::AssemblyAi;
+    /** What [$value], stored for $useCase, means: AssemblyAI for none, and for ElevenLabs stored for live captions or dictation (recordings only, as its driver says). */
+    public static function engine(SttUseCase $useCase, mixed $value): SttProviderKey
+    {
+        $key = is_string($value) ? SttProviderKey::tryFrom($value) : null;
+
+        return $key === null || ($key === SttProviderKey::ElevenLabs && $useCase->isStreaming()) ? SttProviderKey::AssemblyAi : $key;
     }
 
     /** The site's IANA time zone (Settings): month limits and other shared periods count in it; UTC for anything unrecognised. */

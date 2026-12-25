@@ -32,6 +32,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -216,6 +217,38 @@ final class AssemblyAiDriver implements SttProvider
         return null;
     }
 
+    /**
+     * Whether [$response] may refuse a request for its field [$field]: `named` when a 400 names it, `general` when it
+     * names none of the fields that were [$sent]; null for a 400 about another field, a missing credit, a key or an
+     * account that is not allowed, and any other answer.
+     *
+     * @param  list<string>  $sent
+     */
+    private static function mayRefuse(Response $response, string $field, array $sent): ?string
+    {
+        if ($response->status() !== 400) {
+            return null;
+        }
+        $named = self::fieldsNamed($response, $sent);
+        if (in_array($field, $named, true)) {
+            return 'named';
+        }
+
+        return $named === [] && self::refusalKind($response) === null && preg_match('/authori[sz]|authenti|api key|permission|forbidden/i', $response->body()) !== 1
+            ? 'general' : null;
+    }
+
+    /**
+     * The fields of [$sent] that the refusal [$response] names, as whole words.
+     *
+     * @param  list<string>  $sent
+     * @return list<string>
+     */
+    private static function fieldsNamed(Response $response, array $sent): array
+    {
+        return array_values(array_filter($sent, fn (string $field): bool => preg_match('/\b'.preg_quote($field, '/').'\b/i', $response->body()) === 1));
+    }
+
     public function submitFinal(FinalJobRequest $request): SubmitResult
     {
         $base = $this->restBase();
@@ -241,6 +274,10 @@ final class AssemblyAiDriver implements SttProvider
             'multichannel' => $request->isStereo(),
             'punctuate' => true,
             'format_text' => true,
+            // "um" and "uh" stay out whichever model hears it: Universal-3.5 Pro and Universal-2 leave them out by default,
+            // AssemblyAI-STT-3.7, which answers for 3.5 Pro once that closes (2027-03-01), keeps them unless told (docs,
+            // 2026-12-25: pre-recorded-audio/include-filler-words).
+            'disfluencies' => false,
         ];
         // Since 2.1: speakers told apart on one channel, for a recording in one room (REC-02) or with Improve's Speakers
         // (RTX-01: 2, or 3 for "3 or more"); a call's two channels already tell its sides apart, so never there.
@@ -277,8 +314,25 @@ final class AssemblyAiDriver implements SttProvider
             $body['webhook_auth_header_value'] = self::webhookToken($secret, $request->transcript->id);
         }
 
-        $id = (string) Http::withHeaders(['Authorization' => $apiKey])->acceptJson()->connectTimeout(15)->timeout(60)
-            ->post($base.'/v2/transcript', $body)->throw()->json('id');
+        $start = fn (array $body): Response => Http::withHeaders(['Authorization' => $apiKey])->acceptJson()->connectTimeout(15)->timeout(60)
+            ->post($base.'/v2/transcript', $body);
+        $response = $start($body);
+        // Their reference names `disfluencies` for AssemblyAI-STT-3.7 and Universal-2 only, and does not say what another
+        // model answers to it: a 400 that may be about it is followed by the same request without it, once. A 400 starts
+        // nothing, so nothing is billed twice. The notes never hold the recording or AssemblyAI's words (they can quote
+        // what we sent); the transcript keeps the last answer's words, as for any refusal.
+        $about = self::mayRefuse($response, 'disfluencies', array_keys($body));
+        if ($about !== null) {
+            $note = ['field' => 'disfluencies', 'answer' => $about, 'speech_models' => $body['speech_models']];
+            Log::warning('AssemblyAI refused a transcript sent with a field it may not take: asked for again without it', $note);
+            unset($body['disfluencies']);
+            $response = $start($body);
+            if ($response->failed()) {
+                Log::warning('AssemblyAI refused the transcript again, now without the field the first try carried', [...$note,
+                    'status' => $response->status(), 'names' => self::fieldsNamed($response, array_keys($body))]);
+            }
+        }
+        $id = (string) $response->throw()->json('id');
         if ($id === '') {
             throw new RuntimeException('AssemblyAI returned no transcript id.');
         }
@@ -445,6 +499,11 @@ final class AssemblyAiDriver implements SttProvider
                 'audio_duration_s' => $data['audio_duration'] ?? null,
             ], fn ($v) => $v !== null),
         );
+    }
+
+    public function keepsCopy(): bool
+    {
+        return true;
     }
 
     public function deleteRemote(Transcript $transcript): void
