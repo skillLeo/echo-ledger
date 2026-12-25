@@ -15,10 +15,12 @@ import munsit from './engines/munsit.mjs';
 import sada from './engines/sada.mjs';
 import scribe from './engines/scribe-v3.mjs';
 import soniox from './engines/soniox-async-v6.mjs';
+import sonioxLive from './engines/soniox-live.mjs';
 import { Mistake } from './mistake.mjs';
 import { clipOf, clipsIn, jsonOf, partsOf, textsOf } from './read.mjs';
+import { openSocket } from './socket.mjs';
 
-const ENGINES = [azureMai, assemblyaiSync, scribe, gptTranscribe, sada, munsit, soniox, groqWhisper, gemini, gptAstra, claude];
+const ENGINES = [azureMai, assemblyaiSync, scribe, gptTranscribe, sada, munsit, soniox, groqWhisper, gemini, gptAstra, claude, sonioxLive];
 /** Every address of every engine. `{name}` stands for one piece of a path. */
 const ROUTES = ENGINES.flatMap((engine) => Object.entries({ ...engine.open, ...engine.routes }).map(([route, answer]) => ({
   engine,
@@ -57,13 +59,22 @@ const LARGEST_BODY = 64 * 1024 * 1024;
 const KEYS = ['authorization', 'x-api-key', 'xi-api-key', 'x-goog-api-key', 'ocp-apim-subscription-key', 'api-key'];
 const LEFT_OUT = '(left out: it may be a real key)';
 const isMadeUp = (key) => /test|pretend/i.test(key);
+const NOT_MADE_UP = 'this key does not say "test" or "pretend", so it may be a real one: use a made-up key here';
+/** The headers and the address of a request, and whether a key had to be left out of them. */
+function withoutRealKeys(incoming) {
+  const headers = { ...incoming.headers };
+  const url = incoming.url.replace(/([?&](?:key|api_key|token)=)([^&]*)/gi, (all, name, key) => (isMadeUp(key) ? all : name + LEFT_OUT));
+  let real = url !== incoming.url;
+  for (const name of KEYS) if (headers[name] !== undefined && !isMadeUp(headers[name])) [headers[name], real] = [LEFT_OUT, true];
+  return { headers, url, real };
+}
 /** Where a test talks to the program itself. No vendor has such a path. */
 const OWN = '/_pretend/';
 
 /** The rows of answers, checked, so a wrong field name does not turn into an answer that is quietly never given. */
 function checkedRows(rows) {
   if (!Array.isArray(rows)) throw new Mistake('the answers are a list of rows');
-  const known = ['engine', 'clip', 'lang', 'longer_than_ms', 'text', 'phrases', 'words', 'confidence', 'locale', 'asks', 'hears', 'writes', 'finish', 'id', 'ms', 'after_ms'];
+  const known = ['engine', 'clip', 'lang', 'longer_than_ms', 'text', 'draft', 'translated', 'phrases', 'words', 'confidence', 'locale', 'asks', 'hears', 'writes', 'finish', 'id', 'ms', 'after_ms'];
   for (const [i, row] of rows.entries()) {
     const wrong = Object.keys(row ?? {}).find((name) => !known.includes(name));
     if (wrong !== undefined) throw new Mistake(`row ${i + 1} has "${wrong}"; a row has ${known.join(', ')}`);
@@ -93,16 +104,23 @@ export class PretendEngines {
   #faults = new Map();
   #requests = [];
   #copies = [];
+  #streams = new Set();
+  #idleMs;
 
-  /** `port` 0 takes any free one. `answers` are the rows of README.md, "The answers". */
-  static async start({ port = 0, answers = [] } = {}) {
+  /**
+   * `port` 0 takes any free one. `answers` are the rows of README.md, "The answers". `idleMs` is how long a stream may
+   * send nothing.
+   */
+  static async start({ port = 0, answers = [], idleMs = 20_000 } = {}) {
     const engines = new PretendEngines();
+    engines.#idleMs = idleMs;
     engines.answers(answers);
     engines.#server = createServer((request, response) => engines.#take(request, response).catch((error) => {
       // Whatever a request does to an engine here, the next one still gets its answer.
       if (response.headersSent) response.destroy();
       else send(response, { status: 500, json: { error: `the pretend engine could not read this request: ${error.message}` } });
     }));
+    engines.#server.on('upgrade', (request, socket, head) => engines.#listen(request, socket, head));
     await new Promise((done, failed) => engines.#server.once('error', failed).listen(port, '127.0.0.1', done));
     return engines;
   }
@@ -182,15 +200,14 @@ export class PretendEngines {
   async close() {
     const closed = new Promise((done) => this.#server.close(done));
     this.#server.closeAllConnections();
+    for (const socket of this.#streams) socket.destroy();
     await closed;
   }
 
   async #take(incoming, response) {
     const [path] = incoming.url.split('?', 1);
     const own = path.startsWith(OWN);
-    // A web page in a browser on this computer could reach the port too. No driver and no test sends these.
-    const here = [`127.0.0.1:${this.port}`, `localhost:${this.port}`].includes(incoming.headers.host);
-    if (!here || incoming.headers.origin !== undefined) return send(response, { status: 403, json: { error: 'only programs on this computer' } });
+    if (!this.#isFromHere(incoming)) return send(response, { status: 403, json: { error: 'only programs on this computer' } });
     const at_ms = Math.round(performance.now() - this.#started);
     const body = await wholeBody(incoming);
     if (body === undefined) return undefined;
@@ -198,12 +215,137 @@ export class PretendEngines {
     return own ? this.#ownAnswer(incoming, path, body, response) : this.#play(incoming, path, body, at_ms, response);
   }
 
+  /** A web page in a browser on this computer could reach the port too. No driver and no test sends these. */
+  #isFromHere({ headers }) {
+    return [`127.0.0.1:${this.port}`, `localhost:${this.port}`].includes(headers.host) && headers.origin === undefined;
+  }
+
+  /**
+   * A WebSocket. It is kept as one request: `body` is every text it sent, one in a line, the part `audio` its whole sound,
+   * and `clips` each run of sound between two silences. `status` is 101, or the error_code of its last message.
+   */
+  #listen(incoming, socket, head) {
+    socket.on('error', () => {});
+    const [path] = incoming.url.split('?', 1);
+    const no = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    if (!this.#isFromHere(incoming)) return no('403 Forbidden');
+    const found = ROUTES.find((one) => one.fits.test(`WS ${path}`));
+    const engine = found?.engine;
+    const [texts, sound] = [[], []];
+    const { headers, url, real: realKey } = withoutRealKeys(incoming);
+    const kept = {
+      n: (this.#requests.at(-1)?.n ?? 0) + 1,
+      engine: engine?.id ?? null,
+      method: 'WS',
+      path: url,
+      headers,
+      get body() { return Buffer.from(texts.join('\n')); },
+      parts: [{ name: 'audio', filename: null, mime: 'audio/pcm', get body() { return Buffer.concat(sound); } }],
+      clips: [],
+      clip: null,
+      at_ms: Math.round(performance.now() - this.#started),
+      status: null,
+      fault: null,
+      hung_up: false,
+    };
+    this.#requests.push(kept);
+    if (!found) return no('404 Not Found');
+
+    let stream;
+    let idle;
+    const later = new Set();
+    const line = openSocket(incoming, socket, head, {
+      message: (bytes, isText) => {
+        idle.refresh();
+        try {
+          if (!stream) open(isText ? bytes.toString('utf8') : null);
+          else if (isText) {
+            texts.push(bytes.toString('utf8'));
+            stream.text(texts.at(-1));
+          } else {
+            sound.push(bytes);
+            stream.sound(bytes);
+          }
+        } catch (error) {
+          end({ error_code: 500, error_type: 'pretend', error_message: error.message, tokens: [] });
+        }
+      },
+      closed: (byCaller) => {
+        kept.hung_up = byCaller;
+        clearTimeout(idle);
+        for (const timer of later) clearTimeout(timer);
+        this.#streams.delete(socket);
+      },
+    });
+    if (!line) return no('400 Bad Request');
+    this.#streams.add(socket);
+    kept.status = 101;
+
+    const broken = this.#faultFor(engine.id, found.route, (fault) => !fault.row);
+    const said = this.#faultFor(engine.id, found.route, (fault) => fault.row);
+    kept.fault = [broken, said].filter(Boolean).map((one) => one.fault).join(' and ') || null;
+    const refused = engine.refuse[FAULTS[broken?.fault]?.refuse];
+    let quiet = broken?.fault === 'never';
+    let spoilt = false;
+    idle = setTimeout(() => end({ tokens: [], error_code: 408, error_type: 'request_timeout', error_message: 'No sound and no keepalive came.' }), this.#idleMs);
+    idle.unref();
+
+    /** One message goes out, or what the fault makes of it. The first one with words is where a stream breaks. */
+    const out = (message, isLast) => {
+      if (quiet || !line.open) return;
+      const text = JSON.stringify(message);
+      const breaks = message.tokens?.length && !spoilt && ['gone', 'broken', 'stalls', 'stops'].includes(broken?.fault);
+      spoilt ||= Boolean(breaks);
+      if (breaks && broken.fault === 'gone') return line.cut(text, broken.missing ?? Math.floor(text.length / 2));
+      line.send(breaks && broken.fault === 'broken' ? cutShort(text, broken.missing) : text);
+      if (breaks && broken.fault === 'stalls') quiet = true;
+      if (breaks && broken.fault === 'stops') return out(engine.asMessage(engine.refuse.down), true);
+      if (message.error_code) kept.status = message.error_code;
+      if (isLast) line.close();
+    };
+    /** Messages keep their order, also when one takes longer. */
+    let free = 0;
+    const say = (message, after_ms = 0, isLast = false) => {
+      const wait = after_ms + (broken?.fault === 'slow' ? broken.ms : 0);
+      const at = Math.max(free, performance.now() + wait);
+      free = at;
+      if (at <= performance.now()) return out(message, isLast);
+      const timer = setTimeout(() => { later.delete(timer); out(message, isLast); }, at - performance.now());
+      later.add(timer);
+    };
+    const end = (message) => say(message, 0, true);
+    const pick = (clip, { languages = [], raw } = {}) => {
+      if (Buffer.isBuffer(clip)) {
+        clip = clipOf(clip, raw);
+        kept.clips.push(clip);
+        kept.clip ??= clip;
+      }
+      return { row: FAULTS[said?.fault]?.row ?? this.#rowFor(engine, clip, languages, '') ?? null, ms: clip.ms };
+    };
+
+    /** The first message says the key and how the sound is written. */
+    const open = (text) => {
+      stream = { sound() {}, text() {} };
+      const asked = text === null ? undefined : jsonOf(Buffer.from(text));
+      const key = typeof asked?.api_key === 'string' ? asked.api_key : '';
+      const real = key && !isMadeUp(key);
+      texts.push(real ? text.replaceAll(key, LEFT_OUT) : text ?? '');
+      if (real || realKey) return end({ tokens: [], error_code: 500, error_type: 'pretend', error_message: NOT_MADE_UP });
+      if (asked === null || typeof asked !== 'object') return end(engine.asMessage(engine.wrong('the first message is not a JSON object')));
+      if (refused) return end(engine.asMessage(refused));
+      if (broken?.fault === 'repeats') return end(engine.asMessage(engine.wrong(`The request could not be used. ${text}`)));
+      if (!key) return end(engine.asMessage(engine.refuse.key));
+      const wanted = found.answer({ asked, say, end, pick });
+      if (wanted.refusal) return end(wanted.refusal);
+      stream = wanted;
+      return undefined;
+    };
+    return undefined;
+  }
+
   async #play(incoming, path, body, at_ms, response) {
     const { method } = incoming;
-    const headers = { ...incoming.headers };
-    const url = incoming.url.replace(/([?&](?:key|api_key|token)=)([^&]*)/gi, (all, name, key) => (isMadeUp(key) ? all : name + LEFT_OUT));
-    let real = url !== incoming.url;
-    for (const name of KEYS) if (headers[name] !== undefined && !isMadeUp(headers[name])) [headers[name], real] = [LEFT_OUT, true];
+    const { headers, url, real } = withoutRealKeys(incoming);
     const found = ROUTES.find((one) => one.fits.test(`${method} ${path}`));
     const engine = found?.engine;
     const parts = partsOf(headers['content-type'], body);
@@ -214,7 +356,7 @@ export class PretendEngines {
       kept.status = answer.status;
       return send(response, answer);
     };
-    if (real) return answers({ status: 500, json: { error: 'this key does not say "test" or "pretend", so it may be a real one: use a made-up key here' } });
+    if (real) return answers({ status: 500, json: { error: NOT_MADE_UP } });
     if (!found) return answers({ status: 404, json: { error: `no pretend engine has ${method} ${path}` } });
     if (found.open) return answers(found.answer());
 

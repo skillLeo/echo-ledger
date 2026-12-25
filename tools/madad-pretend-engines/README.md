@@ -18,6 +18,7 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `groq-whisper` | `POST /openai/v1/audio/transcriptions` (whisper-large-v3 and -turbo) | 25 December 2026 |
 | `gemini-3.8-flash`, a judge | `POST /v1beta/models/{model}:generateContent` | 25 December 2026 |
 | `gpt-6.3-astra`, a judge | `POST /v1/responses`, `DELETE /v1/responses/{id}` | 25 December 2026 |
+| `soniox-live` | WebSocket `/transcribe-websocket` (stt-rt), `POST /v1/auth/temporary-api-key` | 25 December 2026 |
 | `claude-messages`, which only reads | `POST /v1/messages`, as a stream or in one piece | 25 December 2026 |
 
 | Fault | What happens |
@@ -27,7 +28,7 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `gone` | the connection breaks in the middle of the answer, or `missing` characters before its end |
 | `broken` | a 200 whose JSON stops in the middle, or `missing` characters before its end |
 | `stalls` | half of the answer, or all but `missing` characters, then nothing until the caller leaves |
-| `stops` | a stream that begins well and ends with an error in the middle (`claude-messages` only) |
+| `stops` | a stream that begins well and ends with an error in the middle (`claude-messages` and `soniox-live`) |
 | `empty` | a 200 without a word, as if nobody spoke |
 | `nonsense` | a 200 in the right shape, with words and a number that nobody said |
 | `refuses` | the model will not answer this question (judges and `claude-messages`) |
@@ -82,6 +83,8 @@ A list of rows. The first row that fits the clip gives the answer.
 | What it gives | |
 |---|---|
 | `text` | the words. An empty text is a clip without speech |
+| `draft` | for `soniox-live`: the words it shows before it is sure; without it they are those of `text` |
+| `translated` | for `soniox-live`: the translation, when the request asks for one |
 | `after_ms` | how long the engine takes |
 | `words` | `[{ "text", "start_ms", "end_ms", "confidence" }]`; without it the words are spread over the clip |
 | `confidence`, `locale` | of the whole phrase, where the engine gives one |
@@ -261,3 +264,21 @@ correct it here. Where a page gives a limit without the answer above it, the ans
 - A refusal is a 200 with the `stop_reason` `refusal`. Too many people at once is a 529.
 - Not played: the cache (its counts are always 0), tools, and the change to another model after a refusal.
 - Guesses: the words of each error, and `Retry-After: 1`.
+
+`soniox-live`
+
+- It hears `pcm_s16le`. A run of words ends after 200 ms of silence: leave that much between two lines of a tape, and
+  each line finds its row by its loudness. Below 2% of the loudest sample of a run is silence, so a real voice works
+  too.
+- While a run lasts, its words come one for each 300 ms, not final and all of them again in every answer. When it ends
+  they come once as final ones, at their own times.
+- `<end>` comes only with `enable_endpoint_detection`, after `max_endpoint_delay_ms` of silence (2,000 when not said).
+  The real one often finds the end sooner.
+- An empty text ends the stream. `keepalive` and `finalize` (with its `<fin>`) work. After 20 s without sound and
+  without a keepalive it sends a 408 and closes.
+- The key stands in the first message: it too must have "test" or "pretend" in it.
+- `gone`, `broken`, `stalls` and `stops` happen at the first answer with words. `broken` spoils that one, and the stream
+  goes on.
+- It is kept as one request with the method `WS`: `body` is every text, one in a line; the part `audio` is the whole
+  sound; `clips` is each run of words. `status` is 101, or the `error_code` it ended with.
+- Guesses: when words become final, that a translation comes with them and has no times, and the 201 for a lent key.

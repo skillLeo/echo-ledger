@@ -554,14 +554,14 @@ describe('the pretend engines', () => {
     });
 
     test('fails when its file is deleted too early, when the file is no sound, and when the row says so', async () => {
-      engines.answers([{ clip: 1, text: 'hello' }, { clip: 2, text: 'hello', finish: 'error' }, { text: 'hello' }]);
+      engines.answers([{ clip: 1, text: 'hello', after_ms: 1000 }, { clip: 2, text: 'hello', finish: 'error' }, { text: 'hello' }]);
       const why = async (sound, early) => {
         const [, file] = await upload(sound);
         const { json } = await order(file);
         if (early) await call('DELETE', `/v1/files/${file}`);
         return (await ready(json.id)).json.error_type;
       };
-      assert.deepEqual([await why(wav(1), true), await why(Buffer.from('no sound')), await why(wav(2)), await why(wav(1))], ['file_not_found', 'invalid_audio_file', 'internal_error', null]);
+      assert.deepEqual([await why(wav(1), true), await why(Buffer.from('no sound')), await why(wav(2)), await why(wav(3))], ['file_not_found', 'invalid_audio_file', 'internal_error', null]);
     });
 
     test('refuses what the real one does not take', async () => {
@@ -770,6 +770,148 @@ describe('the pretend engines', () => {
       assert.equal((await send({ messages: [{ role: 'user', content: 'something else' }] })).status, 500);
       assert.equal((await send()).status, 200);
       assert.deepEqual([JSON.parse(written((await gemini(wav(1))).json)).answer, JSON.parse(written((await gemini(wav(1), { ask: question('six', 'nine') })).json)).answer], ['A', 'B']);
+    });
+  });
+
+  describe('Soniox while somebody speaks', () => {
+    const SAY = { api_key: KEY, model: 'stt-rt-v5', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, language_hints: ['en'], enable_endpoint_detection: true, max_endpoint_delay_ms: 500 };
+    const silence = (ms) => Buffer.alloc(ms * 32);
+    const settled = (answers) => answers.flatMap((answer) => answer.tokens ?? []).filter((token) => token.is_final).map((token) => token.text).join('');
+    const nextTurn = () => new Promise((done) => { setTimeout(done, 5); });
+
+    /** Speaks a list of sounds and texts in pieces of 100 ms, and gives every answer until the connection closes. */
+    async function speak(list, changes = {}, { at = engines, first = JSON.stringify({ ...SAY, ...changes }), until = () => false } = {}) {
+      const socket = new WebSocket(`ws://127.0.0.1:${at.port}/transcribe-websocket`);
+      const [answers, bad] = [[], []];
+      const closed = new Promise((done) => { socket.onclose = (event) => done(event.code); });
+      socket.onmessage = ({ data }) => {
+        try { answers.push(JSON.parse(data)); } catch { bad.push(data); }
+        if (until(answers)) socket.close();
+      };
+      await new Promise((done, failed) => { [socket.onopen, socket.onerror] = [done, failed]; });
+      socket.onerror = null;
+      socket.send(first);
+      for (const one of list) {
+        if (typeof one === 'string') socket.send(one);
+        else for (let i = 0; i < one.length; i += 3200) socket.send(one.subarray(i, i + 3200));
+      }
+      return { code: await closed, answers, bad };
+    }
+
+    test('first words that change, then the final ones, the end of a sentence, and the end of the stream', async () => {
+      engines.answers([{ clip: 1, text: 'the price is nine thousand', draft: 'the price is seven' }, { clip: 2, text: 'okay bye' }]);
+      const { code, answers } = await speak([pcm(1, 1600), silence(700), pcm(2, 900), '']);
+      assert.equal(code, 1000);
+      const drafts = answers.map((answer) => answer.tokens.filter((token) => !token.is_final).map((token) => token.text).join('')).filter(Boolean);
+      assert.ok(drafts.includes('the price is seven') && drafts.includes('okay'), drafts.join(' / '));
+      assert.equal(settled(answers), 'the price is nine thousand<end>okay bye');
+      assert.deepEqual(answers.at(-1), { tokens: [], final_audio_proc_ms: 3200, total_audio_proc_ms: 3200, finished: true });
+      const words = answers.flatMap((answer) => answer.tokens).filter((token) => token.is_final && token.text === 'okay');
+      assert.deepEqual([words[0].start_ms >= 2300, Object.keys(words[0])], [true, ['text', 'start_ms', 'end_ms', 'confidence', 'is_final']]);
+      const [kept] = engines.requests();
+      assert.deepEqual([kept.engine, kept.method, kept.status, kept.hung_up, kept.clips.map((clip) => [clip.loudest, clip.ms])], ['soniox-live', 'WS', 101, false, [[1, 1600], [2, 900]]]);
+      assert.equal(kept.parts[0].body.length, 3200 * 32);
+    });
+
+    test('without the end of sentences there is no mark, and finalize gives one of its own', async () => {
+      engines.answers([{ text: 'hello there' }]);
+      assert.equal(settled((await speak([pcm(1), silence(900), pcm(1), ''], { enable_endpoint_detection: false })).answers), 'hello there hello there');
+      const { answers } = await speak([pcm(1), '{"type":"finalize"}', '{"type":"keepalive"}', '']);
+      assert.equal(settled(answers), 'hello there<fin>');
+    });
+
+    test('a voice with noise in its pauses is cut at the pauses too', async () => {
+      engines.answers([{ text: 'hello' }]);
+      await speak([pcm(9000, 800), pcm(40, 400), pcm(8000, 700), '']);
+      assert.deepEqual(engines.requests()[0].clips.map((clip) => [clip.loudest, clip.ms]), [[9000, 800], [8000, 700]]);
+    });
+
+    test('names the language and gives the translation when asked', async () => {
+      engines.answers([{ text: 'hello', translated: 'bonjour' }]);
+      const { answers } = await speak([pcm(1), ''], { translation: { type: 'one_way', target_language: 'fr' } });
+      const tokens = answers.flatMap((answer) => answer.tokens).filter((token) => token.is_final);
+      assert.deepEqual(tokens.map((token) => [token.text, token.language, token.translation_status]), [['hell', 'en', 'original'], ['o', 'en', 'original'], ['bonj', 'fr', 'translation'], ['our', 'fr', 'translation']]);
+    });
+
+    test('a marker in the names, and a caller that leaves, are seen', async () => {
+      engines.answers([{ text: 'hello there' }]);
+      await speak([pcm(1)], { context: { terms: ['علامة-7731'] } }, { until: (answers) => answers.length > 1 });
+      while (!engines.requests()[0].hung_up) await nextTurn();
+      assert.deepEqual(engines.holding('علامة-7731').map((request) => request.n), [1]);
+    });
+
+    test('hangs up after silence on the line: no sound and no keepalive', async () => {
+      const short = await PretendEngines.start({ answers: [{ text: 'hello' }], idleMs: 60 });
+      const { code, answers } = await speak([pcm(1)], {}, { at: short });
+      await short.close();
+      assert.deepEqual([code, answers.at(-1).error_code], [1000, 408]);
+    });
+
+    test('refuses a wrong first message, in a message, and then closes', async () => {
+      const why = async (changes, first) => { const { answers } = await speak([], changes, { first }); assert.equal(answers.length, 1); return answers[0].error_code; };
+      assert.equal(await why({ api_key: undefined }), 401);
+      for (const changes of [{ model: 'stt-async-v6' }, { audio_format: 'auto' }, { sample_rate: undefined }, { language_hints: ['xx'] }, { max_endpoint_delay_ms: 100 }, { context: { terms: 'Khan' } }, { enable_endpoint_detection: 'yes' }, { translation: { type: 'one_way' } }]) assert.equal(await why(changes), 400, JSON.stringify(changes));
+      for (const first of ['no json', 'null', '7', Buffer.alloc(10)]) assert.equal(await why({}, first), 400);
+      assert.equal(await why({ api_key: 'c0ffee-a-real-one' }), 500);
+      assert.deepEqual(engines.holding('c0ffee'), []);
+      const { answers } = await speak([pcm(1), '{"type":"dance"}']);
+      assert.equal(answers.at(-1).error_code, 400);
+    });
+
+    test('every fault of a stream', async () => {
+      engines.answers([{ text: 'the price is nine thousand' }]);
+      const all = [pcm(1, 1600), silence(700), ''];
+      const run = async (fault, options, list = all) => { engines.mend(); engines.fail('soniox-live', fault, options); return speak(list); };
+      for (const [fault, code] of [['no-key', 401], ['no-money', 402], ['busy', 429], ['down', 503]]) assert.deepEqual((await run(fault)).answers.map((answer) => answer.error_code), [code], fault);
+      assert.ok(JSON.stringify((await run('repeats')).answers).includes(KEY));
+      assert.equal(settled((await run('empty')).answers), '');
+      assert.match(settled((await run('nonsense')).answers), /^zub 88 zub/);
+      const gone = await run('gone');
+      assert.deepEqual([gone.code, gone.answers.some((answer) => answer.finished)], [1006, false]);
+      const broken = await run('broken', { missing: 1 });
+      assert.deepEqual([broken.bad.length, settled(broken.answers)], [1, 'the price is nine thousand<end>'], 'one broken message, and the stream goes on');
+      const stops = await run('stops');
+      assert.deepEqual([stops.code, stops.answers.at(-1).error_code, stops.answers.some((answer) => answer.tokens.length)], [1000, 503, true]);
+      const start = performance.now();
+      await run('slow', { ms: 80 });
+      assert.ok(performance.now() - start >= 75);
+      for (const [fault, count] of [['never', 0], ['stalls', 1]]) {
+        engines.mend();
+        engines.fail('soniox-live', fault);
+        const socket = new WebSocket(`ws://127.0.0.1:${engines.port}/transcribe-websocket`);
+        let got = 0;
+        socket.onmessage = () => { got += 1; };
+        await new Promise((done) => { socket.onopen = done; });
+        socket.send(JSON.stringify(SAY));
+        socket.send(pcm(1, 1600));
+        socket.send('');
+        while (got < count || engines.requests().at(-1).parts[0].body.length < 1600 * 32) await nextTurn();
+        await new Promise((done) => { setTimeout(done, 40); });
+        assert.equal(got, count, fault);
+        socket.close();
+        while (!engines.requests().at(-1).hung_up) await nextTurn();
+      }
+    });
+
+    test('lends a key for one stream', async () => {
+      const { status, json } = await call('POST', '/v1/auth/temporary-api-key', { usage_type: 'transcribe_websocket', expires_in_seconds: 600 });
+      assert.equal(status, 201);
+      engines.answers([{ text: 'hello' }]);
+      assert.equal(settled((await speak([pcm(1), ''], { api_key: json.api_key })).answers), 'hello');
+      assert.equal((await call('POST', '/v1/auth/temporary-api-key', { usage_type: 'transcribe_websocket' })).status, 400);
+    });
+
+    test('takes no page of a browser, no other address and no plain request', async () => {
+      const upgrade = (path, headers) => new Promise((done, failed) => {
+        const sent = httpRequest(engines.address + path, { headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'AAAAAAAAAAAAAAAAAAAAAA==', ...headers } }, (answer) => { answer.resume(); done(answer.statusCode); });
+        sent.once('upgrade', (_, socket) => { socket.destroy(); done(101); });
+        sent.once('error', failed).end();
+      });
+      assert.deepEqual([
+        await upgrade('/transcribe-websocket', {}), await upgrade('/transcribe-websocket', { origin: 'https://example.com' }), await upgrade('/transcribe-websocket', { host: 'example.com' }),
+        await upgrade('/somewhere', {}), await upgrade('/transcribe-websocket', { 'sec-websocket-version': '8' }),
+      ], [101, 403, 403, 404, 400]);
+      assert.equal((await fetch(`${engines.address}/transcribe-websocket`)).status, 404);
     });
   });
 
