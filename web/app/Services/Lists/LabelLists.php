@@ -202,31 +202,40 @@ final class LabelLists
      * PATCH /api/lists/{key}: a new name, a new colour, a new icon (since 2.0.0-ce), or any of them. A new name is the
      * label's new spelling on every recording of the person that carries it, all in one transaction; a change of
      * capitals alone is allowed. While labels_v2 is on, a new name is at most 30 characters (the name it has stays
-     * whatever its length).
+     * whatever its length). Only what the call changes is written, on the list as it is under the lock.
      *
      * @return array{key: string, name: string, color: string|null, icon: string|null, position: int, count: int}
      */
     public function update(int $workspaceId, int $userId, string $key, bool $renaming, mixed $name, bool $recolouring, ?string $color,
         bool $changingIcon = false, ?string $icon = null): array
     {
-        $list = $this->find($workspaceId, $userId, $key);
+        $found = $this->find($workspaceId, $userId, $key);
         if ($renaming) {
             $this->ensure($workspaceId, $userId, $this->carried($workspaceId, $userId, true));
         }
-        $newName = $renaming ? $this->freeName($workspaceId, $userId, $name, $list, $this->v2($workspaceId, $userId) ? self::MAX_NAME_V2 : self::MAX_NAME) : $list->name;
-        $newColor = $recolouring ? self::colour((string) $color) : $list->color;
-        $newIcon = $changingIcon ? self::icon($icon) : $list->icon;
-        $renamed = $newName !== $list->name;
-        $reiconed = $newIcon !== $list->icon;
-        if (! $renamed && $newColor === $list->color && ! $reiconed) {
-            return self::payload($list, $this->counts($workspaceId, $userId)[$list->label_key] ?? 0);
+        $newName = $renaming ? $this->freeName($workspaceId, $userId, $name, $found, $this->v2($workspaceId, $userId) ? self::MAX_NAME_V2 : self::MAX_NAME) : $found->name;
+        $newColor = $recolouring ? self::colour((string) $color) : $found->color;
+        $newIcon = $changingIcon ? self::icon($icon) : $found->icon;
+        // What this call changes: what differs from the list as it was read.
+        $renamed = $newName !== $found->name;
+        $recoloured = $newColor !== $found->color;
+        $reiconed = $newIcon !== $found->icon;
+        if (! $renamed && ! $recoloured && ! $reiconed) {
+            return self::payload($found, $this->counts($workspaceId, $userId)[$found->label_key] ?? 0);
         }
-        $oldName = $list->name;
+        $oldName = $found->name;
         try {
-            DB::transaction(function () use ($workspaceId, $userId, $list, $newName, $newColor, $newIcon, $renamed, $reiconed): void {
+            $list = DB::transaction(function () use ($workspaceId, $userId, $found, $newName, $newColor, $newIcon, $renamed, $recoloured, $reiconed, &$oldName): LabelList {
+                // Read again under the lock, and changed as it is now: when another device renamed it meanwhile, the
+                // recordings that carry its name now get the new one, so the list and its recordings keep one name.
+                $list = LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->whereKey($found->id)->lockForUpdate()->first();
+                if (! $list instanceof LabelList) {
+                    throw new ApiError(404, 'list_not_found', 'List not found.');
+                }
+                $oldName = $list->name;
                 $labels = $this->labelsOf($workspaceId, $userId);
                 $carriers = array_values(array_filter($labels, fn (object $l): bool => self::key((string) $l->label) === $list->label_key));
-                if ($renamed) {
+                if ($renamed && $newName !== $list->name) {
                     $newKey = self::key($newName);
                     // The recordings that already carry the new name (read with the carriers, in the same locked
                     // read): they keep one label. So does one that carries the old name twice in other capitals.
@@ -257,22 +266,26 @@ final class LabelLists
                     $list->label_key = $newKey;
                     $list->name = $newName;
                 }
-                $list->color = $newColor;
+                if ($recoloured) {
+                    $list->color = $newColor;
+                }
                 if ($reiconed) {
                     $list->icon = $newIcon;
                 }
                 $list->save();
                 // The other devices read the lists again when their library changes: the recordings in it sync.
                 self::touch(array_map(fn (object $l): string => (string) $l->capture_session_id, $carriers));
+
+                return $list;
             });
         } catch (UniqueConstraintViolationException) {
             // Another device gave a list this name in the same moment, or a recording carries a label the database
             // counts as the same ("Résumé" and "Resume" under MySQL's accent-blind collation): nothing changed.
-            throw self::exists($this->clashing($workspaceId, $userId, $newName, $list->id));
+            throw self::exists($this->clashing($workspaceId, $userId, $newName, $found->id));
         }
         app(LibraryOrganiser::class)->forgetColors($workspaceId, $userId);
-        if ($renamed) {
-            app(AuditLog::class)->record('list_renamed', null, null, "List renamed: {$oldName} → {$newName}");
+        if ($list->name !== $oldName) {
+            app(AuditLog::class)->record('list_renamed', null, null, "List renamed: {$oldName} → {$list->name}");
         }
 
         return self::payload($list, $this->counts($workspaceId, $userId)[$list->label_key] ?? 0);

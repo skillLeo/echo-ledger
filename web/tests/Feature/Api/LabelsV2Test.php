@@ -554,6 +554,26 @@ describe('Undo after a delete', function () {
             ->and(LabelListUndo::query()->sole()->only(['label_key', 'name', 'labels']))->toBe(['label_key' => 'customers', 'name' => 'Customers', 'labels' => ['Customers' => [$session->id]]]);
     });
 
+    it('keeps one name on the list and its recordings when two devices rename it in the same moment', function () {
+        $session = lv2Labelled($this->me, ['Clients', 'Other']);
+        lv2ListsOf($this, $this->token);
+        $lists = app(LabelLists::class);
+        $renamed = false;
+        LabelList::retrieved(function () use (&$renamed, $lists): void {
+            if (! $renamed) {
+                $renamed = true;
+                // The other device's rename goes through just after this rename read the list.
+                $lists->update($this->workspace->id, $this->me->id, 'clients', true, 'Customers', false, null);
+            }
+        });
+
+        expect($lists->update($this->workspace->id, $this->me->id, 'clients', true, 'Buyers', false, null))->toMatchArray(['key' => 'buyers', 'name' => 'Buyers', 'count' => 1])
+            ->and(lv2LabelsOf($session->id))->toBe(['Buyers', 'Other'])
+            ->and(lv2Names($this->me, $this->workspace->id))->toBe(['Buyers', 'Other'])
+            ->and(AuditEvent::query()->where('event', 'list_renamed')->orderBy('id')->pluck('summary')->all())
+            ->toBe(['List renamed: Clients → Customers', 'List renamed: Customers → Buyers']);
+    });
+
     it('brings back the latest delete of a name', function () {
         lv2Labelled($this->me, ['Clients']);
         $this->api($this->token)->deleteJson('/api/lists/clients')->assertOk()->assertJsonPath('changed', 1);
