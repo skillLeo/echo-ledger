@@ -132,6 +132,48 @@ it('runs one job per recording: a second tap returns the running job', function 
     Queue::assertPushed(TranscribeFinalJob::class, 1);
 });
 
+it('starts at most three a day for one recording, however they end, and says so in a plain sentence', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    $stopped = fn () => $this->deleteJson("/api/sessions/{$session->id}/improve")->assertOk();
+    foreach ([1, 2] as $_) {
+        $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202);
+        $stopped();
+    }
+    finishRun($this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202)->json('job.transcript_id'));
+
+    foreach (['improve' => [], 'retranscribe' => ['language' => 'en']] as $address => $body) {
+        $this->postJson("/api/sessions/{$session->id}/{$address}", $body)->assertStatus(409)->assertJsonPath('code', 'improved_often')
+            ->assertJsonPath('message', 'You can improve a recording 3 times a day. Try again tomorrow.');
+    }
+    // Nothing of the refused start stays: no run, and the recording's own language.
+    expect($session->transcripts()->where('kind', 'alternate')->count())->toBe(0)->and($session->fresh()->language)->toBe('ur');
+    // Another recording has its own three, and this one has them again a day later.
+    $other = improvable($this, 'ur');
+    $this->postJson("/api/sessions/{$other->id}/improve", [])->assertStatus(202);
+    $this->travel(25)->hours();
+    $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202);
+});
+
+it('does not count a run that failed, nor stands in the way of a first transcript', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    foreach (range(1, 4) as $_) {
+        $run = Transcript::query()->findOrFail($this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202)->json('job.transcript_id'));
+        app(TranscriptStore::class)->failWith($run, TranscriptErrorCode::NoAudio);
+        expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job.status'))->toBe('failed');
+    }
+
+    $first = improvable($this, 'ur');
+    foreach (range(1, 3) as $_) {
+        RetranscribeJob::query()->create(['capture_session_id' => $first->id, 'user_id' => $first->user_id, 'status' => 'done', 'progress' => 100, 'started_at' => now()]);
+    }
+    $first->finalTranscript->update(['status' => TranscriptStatus::Failed, 'error_code' => TranscriptErrorCode::Interrupted->value]);
+    $this->postJson("/api/sessions/{$first->id}/improve", [])->assertStatus(202);
+});
+
 it('says waiting, running with a percent, then done, and the better transcript replaces the quick one', function () {
     Queue::fake();
     $this->asToken($this->token);

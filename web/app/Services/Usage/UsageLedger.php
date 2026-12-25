@@ -287,9 +287,8 @@ final class UsageLedger
         if ($provider === null || $session === null || ! self::isBillable($provider) || (bool) (($transcript->meta ?? [])['own_key'] ?? false)) {
             return null;
         }
-        $channels = (int) ($session->recordings()->where('role', RecordingRole::Primary->value)->value('channels') ?? 1);
 
-        return $this->recordUnread($transcript, $session, $provider, PlanLimits::recordingMs($session), self::estimatedChannels($provider, $channels));
+        return $this->recordUnread($transcript, $session, $provider, PlanLimits::recordingMs($session), PlanLimits::billedChannels($session, $provider));
     }
 
     /** One run whose words nobody got: its cost, and no minutes. Once for a run, as a finished one (finalReportId). */

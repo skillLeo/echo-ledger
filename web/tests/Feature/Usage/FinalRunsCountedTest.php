@@ -102,9 +102,9 @@ function azureAnswers(string|int|null ...$answers): void
 }
 
 /** A recording with a finished transcript and an Improve of it on [$provider] that somebody asked for. */
-function improving(object $test, string $provider, int $channels = 1): Transcript
+function improving(object $test, string $provider, int $channels = 1, bool $sides = false): Transcript
 {
-    $final = countedFinal($test, $provider, $channels);
+    $final = countedFinal($test, $provider, $channels, sides: $sides);
     $final->update(['status' => TranscriptStatus::Completed, 'text' => 'Hello there.', 'segments' => [], 'completed_at' => now()]);
     $final->captureSession->update(['status' => SessionStatus::Completed]);
     $id = $test->postJson("/api/sessions/{$final->capture_session_id}/improve", [])->assertStatus(202)->json('job.transcript_id');
@@ -125,8 +125,8 @@ function azureAnswersAfter(Closure $meanwhile): void
 }
 
 /*
- * A person pays minutes once, for the first transcript they really get. A run that was stopped, or whose recording is gone
- * when the engine answers, gives them none: the engine's cost stays in the ledger as the server's own.
+ * What an engine worked on is paid for, whoever reads it: the cost is in the ledger once. A recording that is gone when
+ * the engine answers takes no minutes of the plan. What a stopped Improve takes is what it always took.
  */
 describe('a run nobody got a transcript from', function () {
     /** The job as a worker runs it: the transcript's row may be gone at its end. */
@@ -136,14 +136,14 @@ describe('a run nobody got a transcript from', function () {
         $this->used = fn (): float => app(PlanLimits::class)->minutesUsed($this->device->workspace_id);
     });
 
-    it('takes no minutes when it was stopped while the engine worked, and keeps its cost', function () {
+    it('takes the minutes of an Improve that was stopped while an engine that answers at once worked, as before', function () {
         $run = improving($this, 'azure_mai');
         azureAnswersAfter(fn () => $this->deleteJson("/api/sessions/{$run->capture_session_id}/improve")->assertOk()->assertJsonPath('job.status', 'cancelled'));
 
         ($this->work)($run);
 
         expect(Transcript::query()->find($run->id))->toBeNull()
-            ->and(($this->booked)($run))->toBe([[0, true, 0.009]])->and(($this->used)())->toBe(0.0);
+            ->and(($this->booked)($run))->toBe([[60_000, true, 0.009]])->and(($this->used)())->toBe(1.0);
     });
 
     it('takes no minutes when its recording was erased while the engine worked, and keeps its cost', function () {
@@ -182,6 +182,47 @@ describe('a run nobody got a transcript from', function () {
         app(UsageLedger::class)->recordStopped($run);
         expect(countedRows($run))->toHaveCount(1);
     })->with([['soniox', 1], ['soniox', 2], ['assemblyai', 1], ['elevenlabs', 2]]);
+
+    it('counts both sides of a call, each a job of its own, though its playback file has one channel', function () {
+        $run = improving($this, 'soniox', sides: true);
+        $run->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job_1,job_2', 'submitted_at' => now()]);
+
+        $this->deleteJson("/api/sessions/{$run->capture_session_id}/improve")->assertOk();
+
+        expect(countedRows($run)->map(fn (UsageLedgerEntry $r): array => [$r->channels, $r->billed_ms])->all())->toBe([[2, 0]]);
+    });
+
+    it('keeps the cost of a run that was stopped in the moment an engine that answers later took it', function () {
+        $run = improving($this, 'assemblyai');
+        app(CredentialVault::class)->put('assemblyai', 'api_key', 'assembly_test_key_1234567890');
+        Http::fake([
+            'api.*assemblyai.com/v2/upload' => Http::response(['upload_url' => 'https://cdn.assemblyai.com/upload/1']),
+            'api.*assemblyai.com/v2/transcript' => function () use ($run) {
+                $this->deleteJson("/api/sessions/{$run->capture_session_id}/improve")->assertOk();
+
+                return Http::response(['id' => 'job_1', 'status' => 'queued']);
+            },
+            '*' => Http::response([]),
+        ]);
+
+        ($this->work)($run);
+
+        expect(Transcript::query()->find($run->id))->toBeNull()
+            ->and(countedRows($run)->map(fn (UsageLedgerEntry $r): array => [$r->report_id, $r->billed_ms, $r->duration_ms])->all())->toBe([["final/{$run->id}/job_1", 0, 60_000]]);
+    });
+
+    it('keeps the cost of a run whose recording is erased while an engine that answers later has it', function (string $erase) {
+        $transcript = countedFinal($this, 'soniox', sides: true);
+        $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job_1', 'submitted_at' => now()]);
+        $session = $transcript->captureSession;
+        $session->delete();
+
+        $session->{$erase}();
+
+        expect(Transcript::query()->find($transcript->id))->toBeNull()
+            ->and(countedRows($transcript)->map(fn (UsageLedgerEntry $r): array => [$r->channels, $r->billed_ms, $r->duration_ms])->all())->toBe([[2, 0, 60_000]])
+            ->and(($this->used)())->toBe(0.0);
+    })->with(['purgeMedia', 'eraseMedia']);
 
     it('writes nothing for one that was stopped before any engine had it, or that ran on the person\'s own key', function (array $as) {
         $run = improving($this, 'groq');
