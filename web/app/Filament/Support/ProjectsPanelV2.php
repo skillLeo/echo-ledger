@@ -8,6 +8,7 @@ use App\Enums\SourceApp;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Models\CaptureSession;
+use App\Models\Client;
 use App\Services\Library\LibraryFilters;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
@@ -43,8 +44,13 @@ final class ProjectsPanelV2
         $record = request()->route('record');
         $record = is_object($record) && isset($record->id) ? (string) $record->id : (is_scalar($record) ? (string) $record : null);
         $current = $routes && request()->routeIs('filament.app.resources.clients.view') ? $record : null;
-        $live = self::rows(Shell::projects(), $current);
-        $archived = self::rows(Shell::projects(archived: true), $current);
+        $projects = Shell::projects();
+        $archivedProjects = Shell::projects(archived: true);
+        // Each one's own colour and initials, when it has them (the server's project looks, 2.0.0-cd), in one query.
+        $looks = Client::query()->whereIn('id', array_column([...$projects, ...$archivedProjects], 'id'))->get(['id', 'name', 'avatar', 'color_token'])
+            ->mapWithKeys(fn (Client $client): array => [(string) $client->id => ProjectLooks::of($client)])->all();
+        $live = self::rows($projects, $current, $looks);
+        $archived = self::rows($archivedProjects, $current, $looks);
         $newest = self::newest(array_merge(array_keys($live['byId']), array_keys($archived['byId'])));
 
         // A pinned project or folder is under Pinned only, never in its project as well (the desktop's rule).
@@ -81,9 +87,10 @@ final class ProjectsPanelV2
      * each one's folders.
      *
      * @param  list<array{id: string, name: string, pinned: bool, depth: int, count: int, url: string}>  $flat
+     * @param  array<string, array{color: string, drawn: string, initials: string}>  $looks  each project's look by id
      * @return array{byId: array<string, array<string, mixed>>, top: list<array<string, mixed>>, children: array<string, list<array<string, mixed>>>}
      */
-    private static function rows(array $flat, ?string $current): array
+    private static function rows(array $flat, ?string $current, array $looks): array
     {
         $byId = [];
         $top = [];
@@ -91,7 +98,7 @@ final class ProjectsPanelV2
         $parents = [];
         foreach ($flat as $p) {
             $row = ['id' => $p['id'], 'name' => $p['name'], 'count' => $p['count'], 'url' => $p['url'], 'active' => $current === $p['id'], 'pinned' => (bool) $p['pinned'],
-                'looks' => ['color' => ProjectLooks::defaultColor($p['name']), 'drawn' => ProjectLooks::drawn(ProjectLooks::defaultColor($p['name'])), 'initials' => ProjectLooks::initials($p['name'])]];
+                'looks' => $looks[$p['id']] ?? ProjectLooks::of(new Client(['name' => $p['name']]))];
             $byId[$p['id']] = $row;
             $depth = (int) $p['depth'];
             $parents[$depth] = $p['id'];

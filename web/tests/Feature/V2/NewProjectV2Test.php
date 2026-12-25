@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\WorkspaceRole;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ListClients;
+use App\Filament\Support\ProjectLooks;
 use App\Filament\Support\SettingsContext;
 use App\Livewire\Shell\Sidebar;
 use App\Models\Client;
@@ -19,8 +20,9 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 /*
  * New project in the redesigned Projects (projects_v2, PROJECTS_REDESIGN.md 4; the desktop's NewProjectDialog.tsx) on
  * the web console: the Projects panel's + on any page, All projects' New project and the empty page's Create your first
- * project open one dialog. Its name (its mark drawn as it is typed) and, if wanted, a contact whose calls are filed into
- * it; Create project always looks ready, and with no name the field says so. Then the project's Overview opens.
+ * project open one dialog. Its name (its mark drawn as it is typed), its colour, a line on what it is and, if wanted, a
+ * contact whose calls are filed into it; Create project always looks ready, and with no name the field says so. Then
+ * the project's Overview opens.
  */
 
 beforeEach(function () {
@@ -33,15 +35,18 @@ beforeEach(function () {
     $this->actingAs($this->owner, 'web');
 });
 
-it('opens from the Projects panel\'s + or the top bar\'s +, with its name, its mark and Auto-file calls from', function () {
+it('opens from the Projects panel\'s + or the top bar\'s +, with its name, its look, what it is and Auto-file calls from', function () {
     Livewire::test(Sidebar::class)->mountAction('newProject')->assertActionMounted('newProject');
     // Drawn on a page (the sidebar draws its dialogs in the page's frame).
     Livewire::test(ListClients::class)->mountAction('newProject')
         ->assertMountedActionModalSee(['New project', 'A project keeps its calls, files, a brief and notes together, and Ask answers from all of them.',
-            'Name', 'Auto-file calls from', "A contact's number or email: their calls go into this project by themselves.", 'Create project'])
-        // The mark follows the name as it is typed.
-        ->assertMountedActionModalSeeHtml('data-new-project-mark')
-        ->set('mountedActions.0.data.name', 'Delta Traders')->assertMountedActionModalSeeHtml('<span class="v2-project-icon-letters" dir="auto">DT</span>');
+            'Name', 'What is this project?', 'One line, if you like.', 'Auto-file calls from',
+            "A contact's number or email: their calls go into this project by themselves.", 'Create project'])
+        // Its mark and its colour, the six swatches; the mark follows the name as it is typed, on the colour it gives.
+        ->assertMountedActionModalSeeHtml(['data-project-look', 'role="radiogroup" aria-label="Colour"', 'data-project-colour="pink"', 'data-new-project-description'])
+        ->set('mountedActions.0.data.name', 'Delta Traders')
+        ->assertMountedActionModalSeeHtml(['v2-project-icon v2-project-icon--lg v2-project-icon--'.ProjectLooks::drawn(ProjectLooks::defaultColor('Delta Traders')),
+            '<span class="v2-project-icon-letters" dir="auto">DT</span>', "\$wire.\$entangle('mountedActions.0.data.color_token')"]);
 });
 
 it('makes the project, files a contact\'s calls into it and opens its Overview', function () {
@@ -55,6 +60,22 @@ it('makes the project, files a contact\'s calls into it and opens its Overview',
     Livewire::test(ListClients::class)->callAction('newProject', ['name' => 'Echo'])
         ->assertRedirect(ClientResource::getUrl('view', ['record' => Client::query()->where('name', 'Echo')->sole()]));
     expect(FilingRule::query()->where('client_id', Client::query()->where('name', 'Echo')->value('id'))->exists())->toBeFalse();
+});
+
+it('keeps the colour picked and the line on what it is, cleaned as the API keeps it, or none of them', function () {
+    Livewire::test(Sidebar::class)->callAction('newProject', ['name' => 'Delta', 'color_token' => 'green', 'description' => "  An online shop\nfor spare parts\u{202E} "])
+        ->assertHasNoErrors();
+    $delta = Client::query()->where('name', 'Delta')->sole();
+    expect($delta->color_token)->toBe('green')->and($delta->description)->toBe('An online shop for spare parts');
+
+    // Nothing picked: the colour follows the name (null), and no line.
+    Livewire::test(Sidebar::class)->callAction('newProject', ['name' => 'Echo', 'description' => '   '])->assertHasNoErrors();
+    $echo = Client::query()->where('name', 'Echo')->sole();
+    expect($echo->color_token)->toBeNull()->and($echo->description)->toBeNull();
+
+    Livewire::test(Sidebar::class)->callAction('newProject', ['name' => 'Foxtrot', 'color_token' => 'chartreuse'])->assertHasFormErrors(['color_token']);
+    Livewire::test(Sidebar::class)->callAction('newProject', ['name' => 'Foxtrot', 'description' => str_repeat('a', 141)])->assertHasFormErrors(['description']);
+    expect(Client::query()->where('name', 'Foxtrot')->exists())->toBeFalse();
 });
 
 it('says what is missing under the field: no name, a name taken or a contact that is not one', function () {
@@ -103,5 +124,6 @@ it('says the dialog in Urdu', function () {
     app()->setLocale('ur');
 
     Livewire::test(ListClients::class)->mountAction('newProject')
-        ->assertMountedActionModalSee(['نیا پروجیکٹ', 'پروجیکٹ بنائیں', 'ان کی کالز خود یہاں آئیں']);
+        ->assertMountedActionModalSee(['نیا پروجیکٹ', 'پروجیکٹ بنائیں', 'ان کی کالز خود یہاں آئیں', 'یہ پروجیکٹ کیا ہے؟', 'چاہیں تو ایک سطر۔'])
+        ->assertMountedActionModalSeeHtml(['aria-label="رنگ"', 'aria-label="فیروزی"']);
 });

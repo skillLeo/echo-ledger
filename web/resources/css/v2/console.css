@@ -2649,8 +2649,8 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
 
 /* A project's mark in the redesigned Projects (projects_v2): its initials on its colour, a rounded square the label
    colours' fill and text, as the apps draw it (desktop .el-project-icon). sm in the panel's rows, md on cards, lg on
-   the project's page. Six of the eight project colours are drawn; the other two come as their nearest
-   (ProjectLooks::drawn) until the labels' twelve colours bring their own. */
+   the project's page. Eight of the project colours are the labels' own; the others come as their nearest
+   (ProjectLooks::DRAWN_AS) until the labels' twelve colours bring their own. */
 .v2-project-icon {
     display: inline-flex;
     flex: none;
@@ -2691,6 +2691,43 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
 .v2-project-icon--red { background-color: var(--el-role-label-red-fill); color: var(--el-role-label-red-text); }
 .v2-project-icon--amber { background-color: var(--el-role-label-amber-fill); color: var(--el-role-label-amber-text); }
 .v2-project-icon--green { background-color: var(--el-role-label-green-fill); color: var(--el-role-label-green-text); }
+.v2-project-icon--orange { background-color: var(--el-role-label-orange-fill); color: var(--el-role-label-orange-text); }
+.v2-project-icon--grey { background-color: var(--el-role-label-grey-fill); color: var(--el-role-label-grey-text); }
+
+/* A project's look (x-el.v2.project-look), as the apps' (desktop .el-pv2-settings__looks, .el-pv2-colours): the mark,
+   large, beside six swatches with the project's initials; the one chosen has the accent ring, the focused one the
+   focus ring outside it. */
+.v2-project-look {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-16);
+}
+
+.v2-project-colours {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+}
+
+.v2-project-colour {
+    display: inline-flex;
+    box-sizing: border-box;
+    padding: var(--el-space-2);
+    border: var(--el-focus-width) solid transparent;
+    border-radius: var(--el-radius-md);
+    background: none;
+    cursor: pointer;
+}
+
+.v2-project-colour[aria-checked="true"] {
+    border-color: var(--el-role-accent-default);
+}
+
+.v2-project-colour:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-width);
+}
 
 /* The redesigned Projects panel (projects_v2, filament.v2.frame-panel-projects-v2), as the apps' (desktop .el-pv2-*):
    32 px rows of 13 px text, 20 px marks, names in the primary colour; a project's chevron and its menu's chevron sit in
@@ -3316,22 +3353,6 @@ button.v2-pp-name:focus-visible,
     gap: var(--el-space-16);
     /* As wide as the filing rules it holds (tab-rules), so their card lines up with the others. */
     max-inline-size: calc(var(--el-space-16) * 55);
-}
-
-/* New project (projects_v2, NewProjectV2): the mark as Projects will draw it, following the name. */
-.v2-np-mark {
-    display: flex;
-    align-items: center;
-    gap: var(--el-space-12);
-    min-inline-size: 0;
-}
-
-.v2-np-mark-name {
-    overflow: hidden;
-    font-weight: 600;
-    color: var(--el-role-text-primary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .v2-ps-rules {

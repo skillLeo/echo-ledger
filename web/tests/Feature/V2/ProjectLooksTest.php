@@ -44,15 +44,48 @@ it('takes the first letters of the first two words, or two letters of one word, 
         ->and(ProjectLooks::initials('اسلام آباد'))->toBe('اآ');
 });
 
-it('uses a colour the server keeps once it is one of the eight, else the default', function () {
+it('uses a colour the server keeps once it is one it knows, else the default', function () {
     $project = Client::factory()->make(['name' => 'Acme']);
     expect(ProjectLooks::color($project))->toBe('amber');
 
     $project->setAttribute('color_token', 'green');
     expect(ProjectLooks::color($project))->toBe('green');
 
+    $project->setAttribute('color_token', 'orange');
+    expect(ProjectLooks::color($project))->toBe('orange');
+
     $project->setAttribute('color_token', 'chartreuse');
     expect(ProjectLooks::color($project))->toBe('amber');
+});
+
+it('has the server\'s colours, offers the apps\' six and draws every colour in one the console has', function () {
+    expect(ProjectLooks::COLOR_TOKENS)->toBe(App\Services\Projects\ProjectLooks::COLOR_TOKENS)
+        ->and(array_keys(ProjectLooks::PICKABLE))->toBe(['teal', 'blue', 'green', 'amber', 'red', 'pink']);
+    $css = (string) file_get_contents(resource_path('css/v2/console.css'));
+    foreach (ProjectLooks::COLOR_TOKENS as $token) {
+        expect($css)->toContain('.v2-project-icon--'.ProjectLooks::drawn($token).' { background-color: var(--el-role-label-'.ProjectLooks::drawn($token).'-fill);');
+    }
+    expect(ProjectLooks::drawn('indigo'))->toBe('blue')->and(ProjectLooks::drawn('purple'))->toBe('pink')
+        ->and(ProjectLooks::drawn('cyan'))->toBe('teal')->and(ProjectLooks::drawn('orange'))->toBe('orange')->and(ProjectLooks::drawn('grey'))->toBe('grey');
+});
+
+it('draws the look picker: the mark and six swatches, the chosen one checked, the default while none is', function () {
+    $html = Blade::render('<x-el.v2.project-look name="Acme" model="data.color_token" />');
+
+    expect($html)->toContain('role="radiogroup" aria-label="Colour"')->toContain('data-project-look-mark')
+        ->toContain('v2-project-icon v2-project-icon--lg v2-project-icon--amber')
+        ->and(substr_count($html, 'role="radio"'))->toBe(6)
+        ->and($html)->toMatch('~aria-label="Amber" title="Amber"\s+aria-checked="true" tabindex="0"~')
+        ->toMatch('~aria-label="Teal" title="Teal"\s+aria-checked="false" tabindex="-1"~')
+        ->toContain("\$wire.\$entangle('data.color_token')");
+
+    $green = Blade::render('<x-el.v2.project-look name="Acme" model="data.color_token" value="green" />');
+    expect($green)->toMatch('~aria-label="Green" title="Green"\s+aria-checked="true" tabindex="0"~')->toContain('v2-project-icon--lg v2-project-icon--green');
+
+    // A colour no swatch has stays as it is, none checked, the first one reached by Tab.
+    $grey = Blade::render('<x-el.v2.project-look name="Acme" model="data.color_token" value="grey" />');
+    expect($grey)->not->toContain('aria-checked="true"')->toMatch('~aria-label="Teal" title="Teal"\s+aria-checked="false" tabindex="0"~')
+        ->toContain('v2-project-icon--lg v2-project-icon--grey');
 });
 
 it('draws the mark as the initials on the colour, indigo as blue until the labels bring their own', function () {
