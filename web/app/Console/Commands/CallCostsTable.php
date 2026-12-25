@@ -175,7 +175,7 @@ final class CallCostsTable extends Command
     }
 
     /** Rounded up: never less than the companies take. */
-    private static function dollars(int|float $micros, bool $short, int $places): string
+    public static function dollars(int|float $micros, bool $short, int $places): string
     {
         $step = 10 ** (6 - $places);
 

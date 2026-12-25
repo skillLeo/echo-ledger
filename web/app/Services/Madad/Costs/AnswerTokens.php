@@ -165,7 +165,8 @@ final class AnswerTokens
     private static function joined(string $stream): array
     {
         $body = [];
-        foreach (preg_split('/\R/', $stream) ?: [] as $line) {
+        // Not \R: without the u flag it also cuts through letters, such as the Arabic meem.
+        foreach (preg_split('/\r\n|\n|\r/', $stream) ?: [] as $line) {
             $event = str_starts_with($line, 'data:') ? json_decode(trim(substr($line, 5)), true) : null;
             if (! is_array($event)) {
                 continue;

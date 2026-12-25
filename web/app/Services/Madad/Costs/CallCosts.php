@@ -46,6 +46,9 @@ final class CallCosts
     /** Fast mode is only thought of here: somebody waits for the first words. */
     public const FAST_STEP = 'sentence';
 
+    /** Asked once for a call, or without the person's file: nothing of them needs to be kept. */
+    private const NOT_KEPT = ['translation', 'answer', 'before_call', 'missed', 'after_call'];
+
     /** How the counts of a line were found. */
     public const HOW = ['measured', 'counted', 'estimated'];
 
@@ -74,9 +77,6 @@ final class CallCosts
     /** No time, length or count is higher. */
     public const MOST = 1_000_000_000;
 
-    /** Claude keeps nothing shorter in its cache. */
-    private const SHORTEST_CACHED = 512;
-
     /** @var array<string, int> each call's name and its number here */
     private array $calls = [];
 
@@ -94,7 +94,7 @@ final class CallCosts
     /** The speech engines' own list, one JSON object in each line, as `madad-clip --list` prints it. */
     public function engines(string $list): void
     {
-        foreach (preg_split('/\R/', $list) ?: [] as $line) {
+        foreach (explode("\n", $list) as $line) {
             $row = json_decode($line, true);
             if (! is_array($row) || ! is_string($row['id'] ?? null)) {
                 continue;
@@ -147,7 +147,7 @@ final class CallCosts
         $this->answers[] = [
             'call' => $this->call($name), 'step' => $step, 'times' => $times,
             'ms' => self::ms($row['ms'] ?? $row['total_ms'] ?? $row['answer']['ms'] ?? null), 'first_ms' => self::ms($row['first_ms'] ?? null), 'how' => $how,
-            ...$step === 'ear_1' ? $this->live($row) : $this->answer($row, $said, $step === self::FAST_STEP),
+            ...$step === 'ear_1' ? $this->live($row) : $this->answer($row, $said, $step),
         ];
 
         return null;
@@ -281,7 +281,7 @@ final class CallCosts
      * @param  array<string, mixed>  $row
      * @return Cost
      */
-    private function answer(array $row, ?AnswerTokens $said, bool $mayBeFast): array
+    private function answer(array $row, ?AnswerTokens $said, string $step): array
     {
         $answer = $row['answer'] ?? null;
         $asked = is_string($row['model'] ?? null) ? $row['model'] : null;
@@ -299,14 +299,14 @@ final class CallCosts
             return ['model' => $name, 'tokens' => self::none(), 'micros' => 0, 'fast' => null, 'gaps' => $gaps, 'none' => $error !== null, 'cached' => null];
         }
         [$micros, $gaps] = $this->bill($said, $asked, $said->fast);
-        [$fast, $fastGaps] = $mayBeFast ? $this->bill($said, $asked, true) : [null, []];
+        [$fast, $fastGaps] = $step === self::FAST_STEP ? $this->bill($said, $asked, true) : [null, []];
         $tokens = array_reduce(array_column($said->attempts, 'tokens'), self::plus(...), self::none());
         // With one attempt, the model that answered is the one to name.
         $name = count($said->attempts) === 1 ? $this->billed($said->attempts[0]['model'], $asked) ?? self::NOT_LISTED : $name;
         $prompt = $tokens['input'] + $tokens['cached'] + $tokens['written'];
 
         return ['model' => $name, 'tokens' => $tokens, 'micros' => $micros, 'fast' => array_intersect(['fast', 'price'], $fastGaps) === [] ? $fast : null, 'gaps' => $gaps, 'none' => false,
-            'cached' => str_starts_with($name, 'claude-') && $prompt >= self::SHORTEST_CACHED ? $tokens['cached'] > 0 : null];
+            'cached' => str_starts_with($name, 'claude-') && $prompt >= Prompt::SHORTEST && ($tokens['written'] > 0 || ! in_array($step, self::NOT_KEPT, true)) ? $tokens['cached'] > 0 : null];
     }
 
     /**

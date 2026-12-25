@@ -128,6 +128,14 @@ it('reads the counts of every company', function (mixed $answer, array $tokens) 
     'a stream of Claude: the last count of the answer' => ["event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":40,\"cache_read_input_tokens\":2000,\"cache_creation_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":null,\"output_tokens\":57}}\n\n", [40, 2000, 0, 57]],
 ]);
 
+it('reads the counts of a stream that brings them in the same line as Arabic or Urdu words', function (string $stream, array $tokens) {
+    // The second byte of the letter meem is also an old sign for the end of a line.
+    expect(array_values(AnswerTokens::of($stream)?->attempts[0]['tokens'] ?? []))->toBe($tokens);
+})->with([
+    'Gemini' => ["data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"نعم، تمام\"}]}}],\"usageMetadata\":{\"promptTokenCount\":900,\"candidatesTokenCount\":14}}\n\n", [900, 0, 0, 14]],
+    'OpenAI' => ["event: response.completed\r\ndata: {\"type\":\"response.completed\",\"response\":{\"output\":[{\"text\":\"معلوم ہے\"}],\"usage\":{\"input_tokens\":900,\"input_tokens_details\":{\"cached_tokens\":600},\"output_tokens\":80}}}\r\n\r\n", [300, 600, 0, 80]],
+]);
+
 it('takes nothing for a count that is none', function (mixed $answer) {
     expect(AnswerTokens::of($answer))->toBeNull();
 })->with([[null], [7], ['data: nonsense'], [['usage' => []]], [['usage' => ['input_tokens' => '900', 'output_tokens' => 1]]], [['usage' => ['input_tokens' => -1, 'output_tokens' => 1]]],
@@ -217,6 +225,9 @@ it('says when the cache is not read', function () {
         ->and(callCosts([$ask(0, 300), $ask(0, 300)])->cold())->toBe([])                 // too short to be kept
         ->and(callCosts([$ask(0), $ask(0), $ask(700)])->cold())->toBe([['step' => 'First look', 'model' => 'claude-haiku-5-5', 'times' => 1, 'of' => 2]]);
     expect(costTable([$ask(0), $ask(0)])[1])->toContain('1 of 1 later requests read nothing from the cache');
+    // A question to the web carries no file. When it writes one into the cache all the same, it counts.
+    $web = fn (int $written): string => costLine('answer', claudeAnswer(['input_tokens' => 9_000, 'cache_creation_input_tokens' => $written, 'output_tokens' => 9]));
+    expect(callCosts([$web(0), $web(0)])->cold())->toBe([])->and(callCosts([$web(700), $web(700)])->cold())->toHaveCount(1);
 });
 
 it('shows an hour from the calls whose length is known', function () {
