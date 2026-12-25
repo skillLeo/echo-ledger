@@ -768,6 +768,7 @@ of a teammate in the same workspace, answers `404`.
     "by": "them", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "closed_by": "user",
     "at": "2026-12-01T15:12:00+03:00", "proof": [{"kind": "call", "…": "…"}]
   },
+  "which": null,
   "open": [
     {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
     {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "me", "yes_by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
@@ -782,10 +783,12 @@ of a teammate in the same workspace, answers `404`.
 | `where`, `where_guess`, `where_ask` | where the person is, or the question for it: see the next address |
 | `read` | how many calls, voice notes and documents are read, of all. `done` < `of`: something is still being read, or could not be |
 | `counts` | `calls` that are over, `voice_notes` and `documents` of the file; `knows`: on how many topics something is known; `agreed`: sure deals; `open`: all open points, also those after the sixth; `last_call_at` or null. The same numbers as in the list of all files |
-| `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older |
+| `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older. A thing both sides called off, or agreed to be `included`, has the `value` `{"kind": "scope", "value": "cancelled"}` |
+| `which` | the question about two values of one topic ("Two prices. Which one is right?"), or null: its shape and its answers stand with [`POST …/topics/{topic}/answer`](#post-apimadadtopicstopicanswer). While it is asked, and after "Later" for the rest of that day, the yes to that topic is not in `open`: nothing is asked twice. The person's page has it all the time |
 | `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered |
 | `by` | who said it: `me` or `them`; missing for a document |
-| `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me` |
+| `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me`. A yes from before the topic was closed is not asked about, and one to a promise stands with the promises |
+| `soft` | `true` when the value was said as "about" so much: the page says "about" too |
 | `value`, `proof` | in the shape of the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md), 4.3 and 6.1). Every entry has a proof |
 | `tax` | `plus` or `included`, only when it was said |
 | `due`, `late` | the last day a promise fits, and whether it is over in the person's own time zone. Without a clear day there is no `due`, and it is never `late` |

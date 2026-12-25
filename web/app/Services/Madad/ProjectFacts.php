@@ -227,13 +227,19 @@ final class ProjectFacts
      * read that began later: a warning with the older value could be wrong. "Right" after that call makes it sure again
      * (confirm).
      *
+     * What is unread is asked before the facts: a call whose reading ends in between is unread here, or its facts are seen.
+     * And what waits before what stands: a yes that is confirmed in between is seen as one of the two.
+     *
+     * @param  array{unread: Unread|null, ...}|null  $reading  what reading() said a moment ago
      * @return array<string, FactRow> by topic id
      */
-    public function deal(): array
+    public function deal(?array $reading = null): array
     {
+        $unread = ($reading ?? $this->reading())['unread'];
         $open = $this->openFacts()->whereNotNull('topic_id');
+        $waiting = $open->clone()->waiting()->get();
 
-        return self::sure($open->clone()->standing()->get(), $open->waiting()->get(), $this->reading()['unread'])->map($this->factRow(...))->all();
+        return self::sure($open->standing()->get(), $waiting, $unread)->map($this->factRow(...))->all();
     }
 
     /**
@@ -265,6 +271,21 @@ final class ProjectFacts
     public function waiting(): array
     {
         return array_values($this->openFacts()->waiting()->get()->map($this->factRow(...))->all());
+    }
+
+    /**
+     * The promises that are "Not important" to the person, without their words: they are in no list, and an older one of the
+     * same side about the same topic is settled with them. Only while their proof opens: a call that is in another project
+     * now says nothing here.
+     *
+     * @return list<array{id: string, topic_id: ?string, said_by: ?string, happened_at: ?Carbon, start_ms: ?int}>
+     */
+    public function dismissedPromises(): array
+    {
+        return array_values($this->rows(ClientFact::class)->withOpenProof()->where(['kind' => 'promise', 'verdict' => 'not_important'])
+            ->get(['id', 'topic_id', 'said_by', 'happened_at', 'start_ms'])->map(fn (ClientFact $fact): array => [
+                'id' => $fact->id, 'topic_id' => $fact->topic_id, 'said_by' => $fact->said_by, 'happened_at' => $fact->happened_at, 'start_ms' => $fact->start_ms,
+            ])->all());
     }
 
     /**
@@ -1390,9 +1411,12 @@ final class ProjectFacts
         $there = $this->there($everyFile);
         $rules = $this->rows(ClientRule::class, $everyFile)->toBase()->groupBy('client_id')->selectRaw('client_id, count(*) as rules')->pluck('rules', 'client_id');
         $today = now($this->zone())->toDateString();
-        $known = $this->rows(ClientFact::class, $everyFile)->important()->whereNull('replaced_at')->withOpenProof()->newestFirst()
+        $known = $this->rows(ClientFact::class, $everyFile)->withOpenProof()->newestFirst()
+            // What stands, and the promises that are "Not important": they are counted nowhere, and settle older ones.
+            ->where(fn (Builder $q) => $q->where(fn (Builder $stands) => $stands->important()->whereNull('replaced_at'))
+                ->orWhere(fn (Builder $dismissed) => $dismissed->where(['kind' => 'promise', 'verdict' => 'not_important'])))
             ->get(['id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'outcome', 'said_by', 'source_type', 'capture_session_id', 'transcript_id', 'start_ms', 'end_ms', 'happened_at', 'confirmed_at', 'verdict'])
-            ->groupBy('client_id')->map(fn (Collection $stands, string $file): array => self::points($stands, $there[$file]['unread'] ?? null, $today));
+            ->groupBy('client_id')->map(fn (Collection $facts, string $file): array => self::points($facts, $there[$file]['unread'] ?? null, $today));
         $topics = $this->rows(ClientTopic::class, $everyFile)
             ->whereKey($known->flatMap(fn (array $of): array => [...$of['deals'], ...array_column($of['open'], 'fact')])->pluck('topic_id')->filter()->unique()->values()->all())
             ->get(['id', 'slug', 'kind', 'names'])->keyBy('id');
@@ -1416,17 +1440,18 @@ final class ProjectFacts
      * What stands in one file, counted as the page of this file shows it (Pack\Known): worked out from everything that
      * stands, and only what has a proof to show is told.
      *
-     * @param  Collection<int, ClientFact>  $stands  newest said first
+     * @param  Collection<int, ClientFact>  $facts  what stands and the promises that are "Not important", newest said first
      * @param  Unread|null  $unread
      * @return array{knows: int, agreed: int, still_open: int, deals: list<ClientFact>, open: list<array{what: 'promise'|'yes_waits'|'offer', fact: ClientFact, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}>}
      */
-    private static function points(Collection $stands, ?array $unread, string $today): array
+    private static function points(Collection $facts, ?array $unread, string $today): array
     {
+        [$dismissed, $stands] = $facts->partition(fn (ClientFact $fact): bool => $fact->verdict === 'not_important');
         $closed = $stands->filter(fn (ClientFact $fact): bool => $fact->topic_id !== null && in_array($fact->status, ClientFact::DEAL_STATUSES, true));
         $waiting = $stands->filter(fn (ClientFact $fact): bool => $fact->topic_id !== null && $fact->status === 'accepted' && $fact->verdict === null);
         $deals = self::sure($closed, $waiting, $unread)->filter(FactProof::isWhole(...))->sortByDesc('happened_at');
         $shown = array_values($stands->filter(FactProof::isWhole(...))->all());
-        $open = (new OpenPoints($shown))->all($today);
+        $open = (new OpenPoints($shown, array_values($dismissed->all())))->all($today);
 
         return ['knows' => count(array_unique(array_filter(array_map(fn (ClientFact $fact): ?string => $fact->topic_id, $shown)))), 'agreed' => $deals->count(), 'still_open' => count($open),
             'deals' => array_values($deals->take(self::LAST_AGREED)->all()), 'open' => array_slice($open, 0, self::TO_SETTLE)];
