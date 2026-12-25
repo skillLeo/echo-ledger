@@ -224,7 +224,7 @@ describe('POST /api/ask', function () {
     it('answers across the person\'s own recordings in this workspace, projects and Inbox alike, and bills no project', function () {
         $acme = Fx::client($this->me, 'Acme');
         $globex = Fx::client($this->me, 'Globex');
-        $one = askRecording($this->me, $this->device, 'Acme call', ['Hello', 'The invoice is due', 'Fine', 'Acme pays the invoice on Friday'], ['client_id' => $acme->id, 'started_at' => now()->subDays(2)]);
+        $one = askRecording($this->me, $this->device, 'Acme call', ['Hello', 'The invoice is due', 'We launch on November 15', 'Acme pays the invoice on Friday'], ['client_id' => $acme->id, 'started_at' => now()->subDays(2)]);
         $two = askRecording($this->me, $this->device, 'Globex call', ['Hi', 'Globex invoice next month'], ['client_id' => $globex->id, 'started_at' => now()->subDay()]);
         $three = askRecording($this->me, $this->device, 'Voice note', ['Remember the invoice for the van'], ['started_at' => now()]);
 
@@ -377,7 +377,9 @@ it('reads a heavy account\'s transcripts ten at a time, only the columns it sear
     $this->api($this->token)->postJson('/api/ask', ['question' => 'What about the zebrafish contract?'])->assertOk();
 
     // Three batches of 10, each only the columns the search uses, never the text or meta of the rows.
-    expect($reads)->toHaveCount(3)
+    // The check of the answer's numbers reads one more thing of the recordings it was made from: their language.
+    expect($reads)->toHaveCount(4)
+        ->and(array_pop($reads)->sql)->toStartWith('select distinct "language" from "transcripts"')
         ->and(array_map(fn (QueryExecuted $q): int => count(array_filter($q->bindings, fn ($b): bool => in_array($b, $ids, true))), $reads))->toBe([10, 10, 10]);
     foreach ($reads as $read) {
         expect($read->sql)->toStartWith('select "id", "capture_session_id", "kind", "status", "segments" from "transcripts"');
