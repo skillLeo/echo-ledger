@@ -305,12 +305,12 @@ describe('nobody else reads them', function (): void {
             $logged[] = $message->message.' '.json_encode(array_map(fn ($c) => $c instanceof Throwable ? (string) $c : $c, $message->context), JSON_PARTIAL_OUTPUT_ON_ERROR);
         });
         $call = captionedCall($this->device);
-        DB::statement('DROP TABLE transcript_line_records');
-        Schema::create('transcript_line_records', function ($table): void {
-            $table->ulid('id')->primary();
-            $table->foreignUlid('transcript_id');
-            $table->string('contract');
-            $table->unsignedInteger('line_count');
+        // The refusal comes from the connection, with the whole row in its text as a real one has it. No table is changed: on
+        // MariaDB that would end the test's own transaction.
+        DB::connection()->beforeExecuting(function (string $sql, array $row): void {
+            if (str_starts_with($sql, 'insert into') && str_contains($sql, 'transcript_line_records')) {
+                throw new QueryException('refused', $sql, $row, new PDOException('Unknown column'));
+            }
         });
 
         sendLines($this->device, $call, [markedLine()])->assertServerError()->assertDontSee('MARKER');
@@ -508,7 +508,7 @@ it('leaves out of the export only what cannot be opened, and says so in its list
 });
 
 it('only adds its own table, and takes only that away again', function (): void {
-    $columns = fn (): array => collect(Schema::getTableListing(schemaQualified: false))->diff(['transcript_line_records'])->mapWithKeys(fn (string $t): array => [$t => Schema::getColumnListing($t)])->all();
+    $columns = fn (): array => collect(Schema::getTableListing(Schema::getCurrentSchemaListing(), schemaQualified: false))->diff(['transcript_line_records'])->mapWithKeys(fn (string $t): array => [$t => Schema::getColumnListing($t)])->all();
     $before = $columns();
     $migration = require database_path('migrations/2027_03_07_000001_create_transcript_line_records_table.php');
 
