@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -80,7 +81,9 @@ class HomeActions(
     val onOpenUntranscribed: () -> Unit,
     val onSeeAll: () -> Unit,
     val onPlan: () -> Unit,
-    val onAccount: () -> Unit
+    val onAccount: () -> Unit,
+    /** Activity, where skipped short calls and the notifications that need the person are listed. */
+    val onActivity: () -> Unit = {}
 )
 
 /**
@@ -274,6 +277,19 @@ fun V2HomeContent(
                         icon = EchoIcons.Error,
                         onClick = actions.onOpenUntranscribed
                     )
+
+                    is NeedsAction.Skipped -> EchoSettingRow(
+                        pluralStringResource(R.plurals.v2_lib_need_skipped, need.count, need.count),
+                        icon = EchoIcons.Missed,
+                        onClick = actions.onActivity
+                    )
+
+                    is NeedsAction.Notifications -> EchoSettingRow(
+                        pluralStringResource(R.plurals.v2_lib_need_notifications, need.count, need.count),
+                        subtitle = stringResource(R.string.v2_lib_need_notifications_line),
+                        icon = EchoIcons.Bell,
+                        onClick = actions.onActivity
+                    )
                 }
             }
             item {
@@ -347,6 +363,8 @@ private fun NeedsAction.key(): String = when (this) {
     is NeedsAction.FailedUploads -> "uploads"
     is NeedsAction.Untranscribed -> "untranscribed"
     is NeedsAction.FailedTranscripts -> "failed"
+    is NeedsAction.Skipped -> "skipped"
+    is NeedsAction.Notifications -> "notifications"
 }
 
 /** The status strip: what calls are doing now, in one line, with the fix when something needs setting up. */

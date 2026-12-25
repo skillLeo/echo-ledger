@@ -757,6 +757,8 @@ private fun ShellBody(
                         V2Route.Tabs -> when (tab) {
                             V2Tab.Library -> if (flags.library) {
                                 val coachAvailable = flags.isOn(UiFlags.LIVE_ASSIST)
+                                // As the computer's Home: "2 notifications need you", the ones Activity lists as needing action.
+                                val needYou = remember(activityItems, missed) { ActivityBadge.notifications(activityItems, missed) }
                                 // Worked out again only when what it reads changes (not each second of a recording).
                                 val facts = remember(
                                     readiness,
@@ -766,7 +768,8 @@ private fun ShellBody(
                                     pending,
                                     settings.transcriptionLanguage,
                                     firstDay,
-                                    coachAvailable
+                                    coachAvailable,
+                                    needYou
                                 ) {
                                     HomeFacts(
                                         chip = readiness.chip,
@@ -783,7 +786,8 @@ private fun ShellBody(
                                         offline = false,
                                         usedMinutes = null,
                                         monthlyMinutes = null,
-                                        firstDay = FirstDay.input(firstDay, coachAvailable)
+                                        firstDay = FirstDay.input(firstDay, coachAvailable),
+                                        noticesNeedingYou = needYou
                                     )
                                 }
                                 val home = remember(facts) { HomeModel.state(facts) }

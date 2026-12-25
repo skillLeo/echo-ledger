@@ -131,6 +131,7 @@ class CallShotsShotsTest {
     @After
     fun reset() {
         CallPictures.ours = CallShots { emptyList() }
+        runCatching { WorkManagerTestInitHelper.closeWorkDatabase() }
     }
 
     private fun page() = compose.setContent {

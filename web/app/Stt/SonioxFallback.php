@@ -36,13 +36,17 @@ use Throwable;
  */
 final class SonioxFallback
 {
-    /** The grant protocol an app lists in `protocols` when it speaks Soniox's real-time WebSocket. */
+    /**
+     * The grant protocol an app lists in `protocols` when it speaks Soniox's real-time WebSocket with the key in the
+     * grant's first message (until SonioxKey's cutoff only). An app that sends the key with the connection lists
+     * SonioxKey::ON_CONNECT, and its grants say that protocol and carry the key as `api_key` (2.0.0-ck).
+     */
     public const PROTOCOL = 'soniox_rt';
 
     /** The `fallback` value an app sends after AssemblyAI refused its stream as busy (close 1008). */
     public const HINT = 'soniox';
 
-    /** Soniox's real-time endpoint: the grant's first init message, sent as the first frame, carries the key. */
+    /** Soniox's real-time endpoint: the key goes with the connection (SonioxKey::ON_CONNECT), or until the cutoff in the first frame. */
     public const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 
     /** Soniox's real-time model when config has none (docs: soniox.com/docs/stt/models, one model for every language). */
@@ -119,7 +123,13 @@ final class SonioxFallback
     /** Whether the request's `protocols` or `fallback` say the app speaks Soniox's stream. */
     public static function spokenBy(mixed $protocols, mixed $fallback): bool
     {
-        return $fallback === self::HINT || (is_array($protocols) && in_array(self::PROTOCOL, $protocols, true));
+        if (SonioxKey::sentWithConnection($protocols)) {
+            return true;
+        }
+
+        // An app that puts the key in the first message: only until Soniox stops taking it there (MA-01); after that its
+        // start waits its turn, as every older app's does, rather than stream from a key Soniox refuses.
+        return SonioxKey::inMessageWorks() && ($fallback === self::HINT || (is_array($protocols) && in_array(self::PROTOCOL, $protocols, true)));
     }
 
     /** @return list<string> the languages a fallback may stream in (Auto always may) */
