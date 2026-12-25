@@ -4377,6 +4377,256 @@ html[lang='ur'] .v2-library .v2-row-length {
     outline: var(--el-focus-width) solid var(--el-role-accent-focus);
 }
 
+/* ================================================================== 4a. labels (labels_v2, contract 2.0.0-ce)
+   LABELS.md: a label draws in its colour's three shades, the role tokens of the 12 presets and grey, or a custom
+   colour's worked out for both themes (App\Support\Labels\DataColours, as --lbl-*-l and --lbl-*-d): the dot, and the
+   chip's fill and text. Its name is always beside the colour (LB6). These are a person's data colours, never accents. */
+.v2-lbl { --lbl-fill: var(--el-role-label-grey-fill); --lbl-text: var(--el-role-label-grey-text); --lbl-dot: var(--el-role-label-grey-dot); }
+.v2-lbl--red { --lbl-fill: var(--el-role-label-red-fill); --lbl-text: var(--el-role-label-red-text); --lbl-dot: var(--el-role-label-red-dot); }
+.v2-lbl--orange { --lbl-fill: var(--el-role-label-orange-fill); --lbl-text: var(--el-role-label-orange-text); --lbl-dot: var(--el-role-label-orange-dot); }
+.v2-lbl--amber { --lbl-fill: var(--el-role-label-amber-fill); --lbl-text: var(--el-role-label-amber-text); --lbl-dot: var(--el-role-label-amber-dot); }
+.v2-lbl--yellow { --lbl-fill: var(--el-role-label-yellow-fill); --lbl-text: var(--el-role-label-yellow-text); --lbl-dot: var(--el-role-label-yellow-dot); }
+.v2-lbl--lime { --lbl-fill: var(--el-role-label-lime-fill); --lbl-text: var(--el-role-label-lime-text); --lbl-dot: var(--el-role-label-lime-dot); }
+.v2-lbl--green { --lbl-fill: var(--el-role-label-green-fill); --lbl-text: var(--el-role-label-green-text); --lbl-dot: var(--el-role-label-green-dot); }
+.v2-lbl--teal { --lbl-fill: var(--el-role-label-teal-fill); --lbl-text: var(--el-role-label-teal-text); --lbl-dot: var(--el-role-label-teal-dot); }
+.v2-lbl--cyan { --lbl-fill: var(--el-role-label-cyan-fill); --lbl-text: var(--el-role-label-cyan-text); --lbl-dot: var(--el-role-label-cyan-dot); }
+.v2-lbl--blue { --lbl-fill: var(--el-role-label-blue-fill); --lbl-text: var(--el-role-label-blue-text); --lbl-dot: var(--el-role-label-blue-dot); }
+.v2-lbl--indigo { --lbl-fill: var(--el-role-label-indigo-fill); --lbl-text: var(--el-role-label-indigo-text); --lbl-dot: var(--el-role-label-indigo-dot); }
+.v2-lbl--purple { --lbl-fill: var(--el-role-label-purple-fill); --lbl-text: var(--el-role-label-purple-text); --lbl-dot: var(--el-role-label-purple-dot); }
+.v2-lbl--pink { --lbl-fill: var(--el-role-label-pink-fill); --lbl-text: var(--el-role-label-pink-text); --lbl-dot: var(--el-role-label-pink-dot); }
+.v2-lbl--own { --lbl-fill: var(--lbl-fill-l); --lbl-text: var(--lbl-text-l); --lbl-dot: var(--lbl-dot-l); }
+html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-text-d); --lbl-dot: var(--lbl-dot-d); }
+
+.v2-lbl-dot {
+    display: inline-block;
+    flex: none;
+    inline-size: var(--el-component-status-dot-size);
+    block-size: var(--el-component-status-dot-size);
+    border-radius: var(--el-radius-full);
+    background-color: var(--lbl-dot);
+}
+
+.v2-lbl-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-8);
+    max-inline-size: 100%;
+    min-block-size: var(--el-component-chip-height);
+    padding-inline: var(--el-space-12);
+    border-radius: var(--el-component-chip-radius);
+    background-color: var(--lbl-fill);
+    color: var(--lbl-text);
+    font-size: var(--el-text-label-size);
+    font-weight: var(--el-text-body-strong-weight);
+    line-height: var(--el-text-label-line);
+}
+
+.v2-lbl-chip > bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The sidebar's labels: a drag shows where the label will go; + New label reads as a row of the list. */
+.v2-sb-view.is-dragging {
+    opacity: 0.5;
+}
+
+.v2-sb-view.is-drop::after {
+    content: '';
+    position: absolute;
+    inset-inline: var(--el-space-8);
+    inset-block-end: 0;
+    block-size: var(--el-border-strong);
+    border-radius: var(--el-radius-full);
+    background-color: var(--el-role-accent-default);
+}
+
+.v2-sb-new-label {
+    inline-size: 100%;
+    border: 0;
+    background: none;
+    color: var(--el-role-text-secondary);
+    text-align: start;
+    cursor: pointer;
+}
+
+.v2-sb-new-label:hover {
+    color: var(--el-role-text-primary);
+}
+
+/* The label editor: the chip as it will look on a quiet panel, the name, then the colours as round swatches. */
+.v2-label-editor {
+    display: grid;
+    gap: var(--el-space-16);
+}
+
+.v2-label-editor__preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: var(--el-space-64);
+    padding: var(--el-space-12);
+    border-radius: var(--el-radius-md);
+    background-color: var(--el-role-bg-subtle);
+}
+
+.v2-label-editor__field {
+    display: grid;
+    gap: var(--el-space-8);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.v2-label-editor__label {
+    padding: 0;
+    color: var(--el-role-text-primary);
+    font-size: var(--el-text-label-size);
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-label-editor__error,
+.v2-label-editor__refused {
+    margin: 0;
+    color: var(--el-role-danger-default);
+    font-size: var(--el-text-caption-size);
+}
+
+.v2-label-editor__refused {
+    padding: var(--el-space-8) var(--el-space-12);
+    border-radius: var(--el-radius-sm);
+    background-color: var(--el-role-danger-soft);
+}
+
+.v2-label-editor__hint {
+    margin: 0;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+}
+
+.v2-label-editor__code {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-8);
+}
+
+.v2-label-editor__code > .fi-input-wrp {
+    flex: 1 1 auto;
+}
+
+.v2-label-editor__well {
+    flex: none;
+    inline-size: var(--el-component-field-height);
+    block-size: var(--el-component-field-height);
+    padding: var(--el-space-2);
+    border: var(--el-border-hairline) solid var(--el-role-border-strong);
+    border-radius: var(--el-component-field-radius);
+    background: none;
+    cursor: pointer;
+}
+
+.v2-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+}
+
+.v2-swatch {
+    position: relative;
+    display: inline-flex;
+    padding: var(--el-space-4);
+    border-radius: var(--el-radius-full);
+    cursor: pointer;
+}
+
+.v2-swatch input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.v2-swatch .v2-lbl-dot {
+    inline-size: var(--el-space-24);
+    block-size: var(--el-space-24);
+}
+
+/* Custom colour: the palette on a quiet circle until a colour is typed, then that colour. */
+.v2-swatch--custom .v2-lbl-dot {
+    display: grid;
+    place-items: center;
+    border: var(--el-border-hairline) solid var(--el-role-border-strong);
+    background-color: var(--el-role-bg-subtle);
+    color: var(--el-role-text-secondary);
+}
+
+.v2-swatch--custom .v2-icon {
+    inline-size: var(--el-space-16);
+    block-size: var(--el-space-16);
+}
+
+/* The chosen colour: a ring in the text colour around it, never the colour alone. */
+.v2-swatch input:checked + .v2-lbl-dot {
+    outline: var(--el-border-strong) solid var(--el-role-text-primary);
+    outline-offset: var(--el-border-strong);
+}
+
+.v2-swatch:has(input:focus-visible) {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-border-strong);
+}
+
+/* Settings › Labels: each label's dot before its name, Edit and Delete at the end; the page's buttons under the list. */
+.v2-label-settings {
+    display: grid;
+    gap: var(--el-space-16);
+}
+
+.v2-label-settings__row > .v2-lbl-dot {
+    inline-size: var(--el-space-12);
+    block-size: var(--el-space-12);
+}
+
+/* Right to left: a label's name takes its own direction (dir="auto"), keeps the row's right edge beside its dot, and a long
+   English name's "…" falls at the end of its own words. Not a bdi inside it: dir="auto" skips a bdi, finds no letters and
+   goes left to right, which put an Urdu name at the far end. */
+html[dir='rtl'] [data-labels-v2] .v2-sb-label[dir='auto'],
+html[dir='rtl'] .v2-label-settings__row .el-set-title[dir='auto'] {
+    text-align: right;
+}
+
+/* Left to right: the left edge, so an Urdu name on an English page sits beside its dot too, not at the far right. */
+html[dir='ltr'] [data-labels-v2] .v2-sb-label[dir='auto'],
+html[dir='ltr'] .v2-label-settings__row .el-set-title[dir='auto'] {
+    text-align: left;
+}
+
+.v2-label-settings__empty {
+    display: grid;
+    gap: var(--el-space-12);
+    padding: var(--el-space-16);
+}
+
+.v2-label-settings__empty-text {
+    margin: 0;
+    color: var(--el-role-text-primary);
+}
+
+.v2-label-settings__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+}
+
+.v2-label-settings__note {
+    margin: 0;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+}
+
 /* ================================================================== 4b. the Library's filters and views (2.0.0-p)
    docs/PLAN_LIBRARY_FILTERS.md: one toolbar row (the view's name, Search, Filters, Sort & display), the pills on a
    second row only while filters are on, and the filter panel left of the list (280: seven of space-40), closed until
