@@ -213,8 +213,13 @@ fun V2SettingsScreen(
                 onSwitchToClassic,
                 highlight,
                 back,
-                onAccountLanguage = { vm.setAccountLanguage(it) }
+                onAccountLanguage = { vm.setAccountLanguage(it) },
+                onBottomBar = { follow(com.echoledger.mobile.ui.v2.shell.BottomBar.PAGE, null) }.takeIf {
+                    com.echoledger.mobile.ui.v2.shell.BottomBar.on(flags)
+                }
             )
+
+            com.echoledger.mobile.ui.v2.shell.BottomBar.PAGE -> BottomBarPage(settings.phoneTabs.orEmpty(), vm::choosePhoneTabs, back)
 
             "notifications" -> NotificationsPage(settings, vm::updateSettings, highlight, back)
 

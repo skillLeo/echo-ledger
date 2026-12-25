@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -267,13 +269,17 @@ private fun SegmentOption(label: String, supporting: String?, selected: Boolean,
     }
 }
 
-/** One destination of the bottom bar. */
-data class EchoDestination(val key: String, val label: String, val icon: ImageVector)
+/**
+ * One destination of the bottom bar. A [badge] above 0 shows on its icon (Activity's number), [badgeName] saying what
+ * it counts ("Activity, 6 need you"); the destination is then read by that name.
+ */
+data class EchoDestination(val key: String, val label: String, val icon: ImageVector, val badge: Int = 0, val badgeName: String? = null)
 
 /**
  * The phone's bottom bar (Library · Projects · [Record] · Live · Ask). Labels always show; the selected destination has
- * the strong text colour and a tinted indicator behind its icon. [centre] (the Record button) sits in the middle of the
- * destinations; a destination tapped again calls [onReselect] (its list scrolls to the top).
+ * the strong text colour and a tinted indicator behind its icon. [centre] (the Record button) sits before the
+ * destination at [centreAt], the middle by default; a destination tapped again calls [onReselect] (its list scrolls to
+ * the top).
  */
 @Composable
 fun EchoBottomBar(
@@ -282,10 +288,13 @@ fun EchoBottomBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     onReselect: (String) -> Unit = {},
+    centreAt: Int = (destinations.size + 1) / 2,
+    /** Off for a preview inside a page (Settings › Bottom bar): no room kept for the system's navigation bar. */
+    insets: Boolean = true,
     centre: (@Composable () -> Unit)? = null
 ) {
     val c = EchoV2.colors
-    val half = (destinations.size + 1) / 2
+    val half = centreAt.coerceIn(0, destinations.size)
     // The labels grow with the text size up to 1.3×, as Material's navigation bar does: five tabs and the Record
     // button share the phone's width, so at 200 % "Library" would be cut to "Libr…". The icons carry the meaning;
     // screen readers get the full label at any size.
@@ -301,7 +310,7 @@ fun EchoBottomBar(
     Column(modifier.fillMaxWidth().background(c.bgSurface)) {
         EchoDivider()
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup(),
+            Modifier.fillMaxWidth().then(if (insets) Modifier.navigationBarsPadding() else Modifier).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             destinations.forEachIndexed { i, d ->
@@ -309,12 +318,14 @@ fun EchoBottomBar(
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { centre() }
                 }
                 val selected = d.key == selectedKey
+                val counted = d.badgeName.takeIf { d.badge > 0 }
                 Column(
                     Modifier
                         .weight(1f)
                         .selectable(selected = selected, role = Role.Tab, onClick = {
                             if (selected) onReselect(d.key) else onSelect(d.key)
                         })
+                        .then(if (counted != null) Modifier.clearAndSetSemantics { contentDescription = counted } else Modifier)
                         .defaultMinSize(minHeight = EchoTokens.Space.s64)
                         .padding(vertical = EchoTokens.Space.s8),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -327,6 +338,16 @@ fun EchoBottomBar(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(d.icon, null, Modifier.size(EchoTokens.Icon.lg), tint = if (selected) c.accentText else c.textSecondary)
+                        if (counted != null) {
+                            // Its start just past the icon's middle (on the icon's left in Urdu, mirrored), as the bell's,
+                            // so the icon stays readable and a wider number ("99+") grows outwards.
+                            EchoCountBadge(
+                                d.badge,
+                                counted,
+                                Modifier.align(Alignment.TopStart).offset(x = EchoTokens.Space.s16, y = -EchoTokens.Space.s8),
+                                cap = 99
+                            )
+                        }
                     }
                     // A small gap at each side, so a long word (Nastaliq at large text) never touches the next tab's. A
                     // label too wide for its tab gets a little smaller ("Assistant" at 200 %) before it would be cut.
@@ -343,6 +364,9 @@ fun EchoBottomBar(
                         )
                     )
                 }
+            }
+            if (half == destinations.size && centre != null) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { centre() }
             }
         }
     }

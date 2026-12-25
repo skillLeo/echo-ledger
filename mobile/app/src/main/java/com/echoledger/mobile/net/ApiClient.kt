@@ -1924,6 +1924,18 @@ class ApiClient(
         com.echoledger.mobile.data.RetentionDto.serializer()
     )!!
 
+    /** `GET /api/settings/sidebar` (contract 2.0.0-cg, while `sidebar_custom` is on): the bottom bar's tabs. */
+    suspend fun sidebar(): com.echoledger.mobile.data.SidebarDto =
+        call(request("settings/sidebar").get().build(), com.echoledger.mobile.data.SidebarDto.serializer())!!
+
+    /** `PUT /api/settings/sidebar {phone_tabs}`: only the bottom bar's tabs; the computer's sidebar stays as it is. */
+    suspend fun setPhoneTabs(tabs: List<String>): com.echoledger.mobile.data.SidebarDto = call(
+        request("settings/sidebar").put(
+            jsonBody { put("phone_tabs", kotlinx.serialization.json.JsonArray(tabs.map { kotlinx.serialization.json.JsonPrimitive(it) })) }
+        ).build(),
+        com.echoledger.mobile.data.SidebarDto.serializer()
+    )!!
+
     /** `GET /api/settings/retention/preview?days&scope`: what [days] and [scope] would move to Trash at the next run. */
     suspend fun retentionPreview(days: Int, scope: String): com.echoledger.mobile.data.RetentionPreviewDto = call(
         request("settings/retention/preview?days=$days&scope=${segment(scope)}").get().build(),

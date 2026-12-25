@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings › Bottom bar and the bar's More (contract 2.0.0-cg, behind sidebar_custom). values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="v2_bar_more">مزید</string>
+    <string name="v2_bar_more_counted">مزید، %1$s</string>
+    <string name="v2_bar_title">نیچے کی بار</string>
+    <string name="v2_bar_help">زیادہ سے زیادہ 4 ٹیبز چنیں اور انہیں ترتیب دیں۔ باقی سب مزید میں ہے۔ آپ کا اکاؤنٹ اسے ہر فون کے لیے یاد رکھتا ہے۔</string>
+    <string name="v2_bar_on">بار پر</string>
+    <string name="v2_bar_under_more">مزید میں</string>
+    <string name="v2_bar_full">بار پر 4 ٹیبز ہیں۔ نیا لگانے کے لیے ایک ہٹائیں۔</string>
+    <string name="v2_bar_remove">%1$s کو بار سے ہٹائیں</string>
+    <string name="v2_bar_add">%1$s کو بار پر لگائیں</string>
+    <string name="v2_bar_place">%1$s، بار پر، %3$d میں سے %2$d</string>
+    <string name="v2_bar_in_more">%1$s، مزید میں</string>
+    <string name="v2_bar_reset">پہلے سے طے شدہ پر واپس</string>
+    <string name="v2_bar_reset_text">نیچے کی بار کو اس کے اصل ٹیبز پر واپس کریں؟</string>
+    <string name="v2_bar_reset_confirm">واپس کریں</string>
+    <string name="v2_bar_edit">نیچے کی بار میں ترمیم</string>
+    <string name="v2_bar_preview">جھلک: %1$s</string>
+</resources>

@@ -273,7 +273,16 @@ data class AppSettings(
     /** How long a deleted recording can be restored, in hours, from the server (since 2.0.0-b; 48 on an older one). */
     val trashKeepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS,
     /** How to reach support outside the app (`support` in `GET /api/config`, since 2.1); null: none offered. */
-    val support: com.echoledger.mobile.data.SupportDto? = null
+    val support: com.echoledger.mobile.data.SupportDto? = null,
+    /**
+     * The bottom bar's tabs as the account keeps them (`phone_tabs`, behind `sidebar_custom`), or as chosen here and
+     * not sent yet; null while the flag is off or before they were read ([com.echoledger.mobile.ui.v2.shell.BottomBar]).
+     */
+    val phoneTabs: List<String>? = null,
+    /** The tabs chosen here that the server doesn't have yet: sent again after the next config read. */
+    val phoneTabsPending: List<String>? = null,
+    /** The sidebar `version` the tabs above were read at; a config with another one reads them again. */
+    val sidebarVersion: Int? = null
 ) {
     /** What happens to an undecided recording: "keep", "discard" or "wait" (the default; nothing is uploaded or paid for). */
     val afterCallTimeout: String get() = if (decisionTimeoutChosen) decisionTimeout else "wait"

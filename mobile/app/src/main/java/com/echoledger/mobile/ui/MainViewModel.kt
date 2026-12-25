@@ -655,6 +655,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The account's language as the server last said it (put back when a change is refused). */
     @Volatile private var confirmedLanguage: String? = null
 
+    /** Settings › Bottom bar (2.0.0-cg): the bar shows [tabs] at once, and the account keeps them for every phone. */
+    fun choosePhoneTabs(tabs: List<String>) = viewModelScope.launch(Dispatchers.IO) {
+        com.echoledger.mobile.ui.v2.shell.BottomBarSync.choose(graph.settings, graph.api(), tabs)
+    }
+
     /**
      * Settings › Appearance › App language while signed in: the account's language (`PATCH /api/account`), so it
      * changes on every device. Shown at once. Only the latest choice applies its answer; when the server refuses it,
@@ -848,6 +853,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         // V23-12: the account's "During calls, keep EchoLedger windows private" (ca_privacy_v2).
                         graph.api()?.let { api ->
                             runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config) }
+                            // 2.0.0-cg: the bottom bar's tabs, as the account keeps them (sidebar_custom).
+                            runCatching { com.echoledger.mobile.ui.v2.shell.BottomBarSync.follow(graph.settings, api, config) }
                         }
                     }
                 } catch (e: ApiException) {

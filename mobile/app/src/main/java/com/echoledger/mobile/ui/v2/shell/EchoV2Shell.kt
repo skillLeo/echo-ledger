@@ -85,8 +85,24 @@ import kotlinx.coroutines.launch
 /** The one feedback system of the v2 screens: every message and Undo goes through this toast host. */
 val LocalEchoToasts = staticCompositionLocalOf<EchoToastState> { error("No EchoToastState: draw v2 screens inside EchoV2Shell") }
 
-/** The destinations of the bottom bar (docs/PLAN_V2_PARITY.md section 2): Library · Projects · [Record] · Live · Ask. */
-enum class V2Tab { Library, Projects, Live, Ask }
+/**
+ * The destinations of the bottom bar (docs/PLAN_V2_PARITY.md section 2): Library · Projects · [Record] · Live · Ask, by
+ * the contract's ids ([id]). With `sidebar_custom` the person picks up to four of them, Activity too ([BottomBar]).
+ */
+enum class V2Tab(val id: String) {
+    Library("library"),
+    Projects("projects"),
+    Live("live"),
+    Ask("ask"),
+    Activity("activity");
+
+    companion object {
+        /** The bar as it is without `sidebar_custom`. */
+        val Bar = listOf(Library, Projects, Live, Ask)
+
+        fun of(id: String): V2Tab? = entries.firstOrNull { it.id == id }
+    }
+}
 
 /** Where the shell is: a tab, or a page opened above the tabs. */
 sealed interface V2Route {
@@ -334,6 +350,13 @@ private fun ShellBody(
     // · Hold for more" over Record, at most three times and never after the first long press.
     var openCounted by rememberSaveable { mutableStateOf(false) }
     var recordHint by rememberSaveable { mutableStateOf(false) }
+    // The bar's tabs (2.0.0-cg): the person's own with sidebar_custom, then More; today's four without it.
+    val customBar = BottomBar.on(flags)
+    val barTabs = remember(customBar, settings.phoneTabs) {
+        if (customBar) BottomBar.tabs(settings.phoneTabs).mapNotNull(V2Tab::of) else V2Tab.Bar
+    }
+    LaunchedEffect(customBar) { if (!customBar && tab == V2Tab.Activity) tab = V2Tab.Library }
+    var moreOpen by remember { mutableStateOf(false) }
     var hintAsked by rememberSaveable { mutableStateOf(false) }
     // v2.1 UX-19: the avatar's tip comes next, once the Record hint is over, in a session the hint did not show in; it is
     // chosen once a session ([avatarAsked]) and counted once, when first drawn ([avatarTipCounted]).
@@ -493,6 +516,28 @@ private fun ShellBody(
     var searchAsked by remember { mutableIntStateOf(0) }
     // Search's "Ask about “…”": the words Ask starts from, until its field has them.
     var askStart by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Activity's actions, on its page (Back to the tabs) and as a tab of the bar (no Back): a recording opened from it
+    // comes back to [from].
+    fun activityActions(from: V2Route, onBack: (() -> Unit)?) = ActivityActions(
+        onOpenRecording = { id -> if (flags.library) route = V2Route.Recording(id, from = from) },
+        onFix = { fix ->
+            when (fix) {
+                MissedFix.TEST -> route = V2Route.Setup
+                MissedFix.PLANS -> classic.upgrade()
+                MissedFix.TURN_ON -> onReadyCheck(true)
+                else -> onReadyCheck(false)
+            }
+        },
+        onOpenUntranscribed = {
+            libraryViews = setOf(SavedView.Untranscribed)
+            tab = V2Tab.Library
+            route = V2Route.Tabs
+        },
+        onUnread = { vm.refreshBadge() },
+        onBack = onBack,
+        onOpenStorage = { route = V2Route.SettingsPage("storage") }
+    )
     val askOn = flags.isOn(UiFlags.ASK)
     // A storage notification's Free up space (STO-C), over whatever is open.
     var freeUpAsked by remember { mutableIntStateOf(0) }
@@ -622,28 +667,7 @@ private fun ShellBody(
 
                         V2Route.Setup -> SetupPage(vm, flags, classic, null) { route = V2Route.Tabs }
 
-                        V2Route.Activity -> V2ActivityScreen(
-                            vm,
-                            ActivityActions(
-                                onOpenRecording = { id -> if (flags.library) route = V2Route.Recording(id, from = V2Route.Activity) },
-                                onFix = { fix ->
-                                    when (fix) {
-                                        MissedFix.TEST -> route = V2Route.Setup
-                                        MissedFix.PLANS -> classic.upgrade()
-                                        MissedFix.TURN_ON -> onReadyCheck(true)
-                                        else -> onReadyCheck(false)
-                                    }
-                                },
-                                onOpenUntranscribed = {
-                                    libraryViews = setOf(SavedView.Untranscribed)
-                                    tab = V2Tab.Library
-                                    route = V2Route.Tabs
-                                },
-                                onUnread = { vm.refreshBadge() },
-                                onBack = { route = V2Route.Tabs },
-                                onOpenStorage = { route = V2Route.SettingsPage("storage") }
-                            )
-                        )
+                        V2Route.Activity -> V2ActivityScreen(vm, activityActions(V2Route.Activity) { route = V2Route.Tabs })
 
                         is V2Route.ClassicPage -> classic.settingsPage(r.id) { route = V2Route.Tabs }
 
@@ -925,6 +949,9 @@ private fun ShellBody(
                             } else {
                                 classic.ask()
                             }
+
+                            // A tab only with sidebar_custom (the person put it on the bar, or opened it from More).
+                            V2Tab.Activity -> V2ActivityScreen(vm, activityActions(V2Route.Tabs, null), scrollToTop = reselected)
                         }
                     }
                     AccountSheetHost(accountSheet, vm, accountRoutes)
@@ -936,17 +963,29 @@ private fun ShellBody(
                     // While recording: the time and Stop above the bar, as classic's strip; a tap opens the voice page.
                     if (recording) RecordingStrip(onStop = ::recordNow, onOpen = { open(LiveEntry.VoiceNote) })
                     if (recordHint && !recording) RecordHintBubble { recordHint = false }
+                    val tabWords = barWords()
+                    val counted = bell.count.takeIf { it > 0 }?.let { n ->
+                        androidx.compose.ui.res.pluralStringResource(R.plurals.v2_nav_activity_n, n, n)
+                    }
                     EchoBottomBar(
-                        destinations = listOf(
-                            EchoDestination(V2Tab.Library.name, text.library, EchoIcons.Library),
-                            EchoDestination(V2Tab.Projects.name, stringResource(R.string.v2_nav_projects), EchoIcons.Projects),
-                            // Call Assistant's tab (D1): "Assistant", with its tools under Tools on the same page.
-                            EchoDestination(V2Tab.Live.name, text.live, EchoIcons.Assist),
-                            EchoDestination(V2Tab.Ask.name, text.ask, EchoIcons.Ask)
+                        destinations = barTabs.map { t ->
+                            barDestination(t, tabWords).let { d ->
+                                if (t == V2Tab.Activity && counted != null) d.copy(badge = bell.count, badgeName = counted) else d
+                            }
+                        } + listOfNotNull(
+                            EchoDestination(BottomBar.MORE, stringResource(R.string.v2_bar_more), EchoIcons.MoreTabs).let { d ->
+                                if (counted != null && BottomBar.moreCounts(barTabs.map { it.id })) {
+                                    d.copy(badge = bell.count, badgeName = stringResource(R.string.v2_bar_more_counted, counted))
+                                } else {
+                                    d
+                                }
+                            }.takeIf { customBar }
                         ),
-                        selectedKey = tab.name,
-                        onSelect = { tab = V2Tab.valueOf(it) },
-                        onReselect = { reselected++ },
+                        selectedKey = if (customBar && tab !in barTabs) BottomBar.MORE else tab.name,
+                        onSelect = { key -> if (key == BottomBar.MORE) moreOpen = true else tab = V2Tab.valueOf(key) },
+                        onReselect = { key -> if (key == BottomBar.MORE) moreOpen = true else reselected++ },
+                        // The Record button stays between the tabs' halves; More comes after the last tab.
+                        centreAt = (barTabs.size + 1) / 2,
                         centre = {
                             EchoRecordButton(recording, onTap = ::recordNow, onLongPress = {
                                 recordHint = false
@@ -955,6 +994,23 @@ private fun ShellBody(
                             })
                         }
                     )
+                    if (moreOpen) {
+                        BottomBarMoreSheet(
+                            more = BottomBar.more(barTabs.map { it.id }).mapNotNull(V2Tab::of),
+                            words = tabWords,
+                            activity = counted?.let { BarCount(bell.count, it) },
+                            onOpen = { t ->
+                                moreOpen = false
+                                tab = t
+                            },
+                            // Settings › Bottom bar is a page of the new Settings only.
+                            onEdit = {
+                                moreOpen = false
+                                route = V2Route.SettingsPage(BottomBar.PAGE)
+                            }.takeIf { flags.settings },
+                            onDismiss = { moreOpen = false }
+                        )
+                    }
                 }
             }
         }
