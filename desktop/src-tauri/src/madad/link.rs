@@ -6,6 +6,8 @@
 //!   dropped and counted; the record ends such a line by itself.
 //! - The messages go as they are. The first one on every connection is a `call.state` of the record that runs: the relay
 //!   takes the name of the call from it, and takes no sound before it.
+//! - While nobody wants the call checked (checks off, or no captions), the relay hears only what the call is at, and no
+//!   line, name or job of it.
 //! - A result is passed on only when it names the record that runs. Whether its line is still there and still says the same
 //!   is the record's to judge.
 //! - When the relay is away, pauses, or can't hear a line again, the record is told at once, so that nobody waits for it. No
@@ -80,11 +82,21 @@ impl State {
     }
 }
 
+/// What a text is about.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum About {
+    /// What the call is at: it always goes, because the relay has to know when it may take no more sound.
+    State(State),
+    /// A newer ticket: it goes too, or the connection ends with the old one.
+    Ticket,
+    /// The lines, the names and the jobs of the call: these can be left out.
+    Call,
+}
+
 struct Text {
     json: String,
     at: Instant,
-    /// Of a `call.state`.
-    state: Option<State>,
+    about: About,
 }
 
 struct Inner {
@@ -94,7 +106,7 @@ struct Inner {
     state: Option<(State, Arc<str>)>,
     /// What the relay heard last on this connection.
     told: Option<State>,
-    /// The relay takes sound with this ticket.
+    /// The relay takes sound with this ticket. It has to say so: silence is a no.
     takes_sound: bool,
     names: Vec<Name>,
     /// Where the recording was, and when.
@@ -176,7 +188,7 @@ impl Way {
         inner.at = (now.rec_ms, Instant::now());
         match out {
             Out::Send(message) => inner.message(&self.call, message),
-            Out::Do(job) if inner.stage == Stage::Open => inner.ours(&self.call, "job", now.rec_ms, job),
+            Out::Do(job) if inner.stage == Stage::Open && inner.is_wanted() => inner.ours(&self.call, "job", now.rec_ms, job),
             Out::Do(_) if inner.stage == Stage::Greets => inner.counts.dropped += 1,
             Out::Do(_) => {}
         }
@@ -219,19 +231,25 @@ impl Way {
 impl Inner {
     fn message(&mut self, call: &str, message: &Message) {
         let state = (message.kind == "call.state").then(|| state_in(message)).flatten();
+        let was_wanted = self.is_wanted();
         if let Some(state) = state {
             self.state = Some((state, message.json.clone()));
         }
         match (self.stage, state) {
             (Stage::Away, _) => {}
-            (Stage::Open, state) => {
-                // Too many of them only make the rest late.
-                if message.kind == "line.words" && self.texts.len() >= FEW {
-                    self.counts.dropped += 1;
-                } else {
-                    self.put(message.json.to_string(), state);
+            (Stage::Open, Some(state)) => {
+                if !state.is_wanted() {
+                    self.texts.retain(|text| text.about != About::Call);
+                }
+                self.put(message.json.to_string(), About::State(state));
+                if !was_wanted {
+                    self.put_names(call);
                 }
             }
+            (Stage::Open, None) if !was_wanted => {}
+            // Too many of them only make the rest late.
+            (Stage::Open, None) if message.kind == "line.words" && self.texts.len() >= FEW => self.counts.dropped += 1,
+            (Stage::Open, None) => self.put(message.json.to_string(), About::Call),
             // The record still says "paused" because the relay was away, and says "on" as soon as it knows better.
             (Stage::Greets, Some(state)) if state.checks != Checks::Paused => self.greet(call, message.json.to_string(), state),
             (Stage::Greets, _) => self.counts.dropped += 1,
@@ -241,13 +259,18 @@ impl Inner {
     /// The first message of a connection, and the names behind it.
     fn greet(&mut self, call: &str, json: String, state: State) {
         self.stage = Stage::Open;
-        self.put(json, Some(state));
+        self.put(json, About::State(state));
         self.put_names(call);
+    }
+
+    /// Somebody wants the call checked. Before its first state nobody has said otherwise.
+    fn is_wanted(&self) -> bool {
+        self.state.as_ref().is_none_or(|(state, _)| state.is_wanted())
     }
 
     fn put_names(&mut self, call: &str) {
         // A call without names is usual, and so is a relay that has none of it yet.
-        if self.stage != Stage::Open || self.names.is_empty() {
+        if self.stage != Stage::Open || !self.is_wanted() || self.names.is_empty() {
             return;
         }
         let names = json!({"data": {"names": self.names}});
@@ -255,8 +278,9 @@ impl Inner {
     }
 
     fn ours(&mut self, call: &str, kind: &'static str, at_ms: u64, what: impl Serialize) {
+        let about = if kind == "ticket" { About::Ticket } else { About::Call };
         match serde_json::to_string(&Ours { kind, call, at_ms, what }) {
-            Ok(json) => self.put(json, None),
+            Ok(json) => self.put(json, about),
             Err(_) => self.counts.dropped += 1,
         }
     }
@@ -268,13 +292,12 @@ impl Inner {
         self.at.0.saturating_add(u64::try_from(since).unwrap_or(u64::MAX))
     }
 
-    fn put(&mut self, json: String, state: Option<State>) {
-        // What the call is at always goes: the relay has to know when it may take no more sound.
-        if json.len() > MAX_TEXT || (state.is_none() && self.texts.len() >= MOST) {
+    fn put(&mut self, json: String, about: About) {
+        if json.len() > MAX_TEXT || (about == About::Call && self.texts.len() >= MOST) {
             self.counts.dropped += 1;
             return;
         }
-        self.texts.push_back(Text { json, at: Instant::now(), state });
+        self.texts.push_back(Text { json, at: Instant::now(), about });
     }
 
     fn drop_texts(&mut self) {
@@ -284,7 +307,7 @@ impl Inner {
 
     /// The texts that waited too long go.
     fn prune(&mut self) {
-        while self.texts.front().is_some_and(|text| text.state.is_none() && text.at.elapsed() >= TOO_LATE) {
+        while self.texts.front().is_some_and(|text| text.about == About::Call && text.at.elapsed() >= TOO_LATE) {
             self.texts.pop_front();
             self.counts.dropped += 1;
         }
@@ -294,8 +317,7 @@ impl Inner {
 impl Talk for Way {
     fn sound(&self) -> Sound {
         let inner = self.lock();
-        let wanted = inner.state.as_ref().is_none_or(|(state, _)| state.is_wanted());
-        if !wanted || !inner.takes_sound {
+        if !inner.is_wanted() || !inner.takes_sound {
             return Sound::Unwanted;
         }
         match inner.told {
@@ -309,7 +331,7 @@ impl Talk for Way {
         inner.prune();
         match inner.texts.front() {
             None => Next::Nothing,
-            Some(Text { state: Some(state), .. }) if !state.is_recorded() => Next::AfterSound,
+            Some(Text { about: About::State(state), .. }) if !state.is_recorded() => Next::AfterSound,
             Some(_) => Next::Text,
         }
     }
@@ -317,7 +339,7 @@ impl Talk for Way {
     fn take(&self) -> Option<String> {
         let mut inner = self.lock();
         let text = inner.texts.pop_front()?;
-        if let Some(state) = text.state {
+        if let About::State(state) = text.about {
             inner.told = Some(state);
         }
         inner.counts.sent += 1;
@@ -334,7 +356,7 @@ impl Talk for Way {
         let mut inner = self.lock();
         inner.drop_texts();
         (inner.stage, inner.told) = (Stage::Greets, None);
-        inner.takes_sound = said.and_then(|said| said.sound).unwrap_or(true);
+        inner.takes_sound = said.and_then(|said| said.sound).unwrap_or(false);
         // The record says by itself that the checks are on again, and that is the first message. Checks that our user
         // switched off stay off, so it says nothing: the relay hears it from here, and lets go of what it still has.
         if let Some((state, json)) = inner.state.clone().filter(|(state, _)| state.checks == Checks::Off) {
@@ -370,7 +392,7 @@ impl Talk for Way {
             ("checks", Some("paused")) => Some(FromRelay::Is(Relay::Away)),
             ("checks", Some("on")) => Some(FromRelay::Is(Relay::On)),
             ("ticket", _) => {
-                inner.takes_sound = said.sound.unwrap_or(true);
+                inner.takes_sound = said.sound.unwrap_or(false);
                 None
             }
             ("error", _) => {

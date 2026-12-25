@@ -2,7 +2,8 @@
 //! link ([`Calls::links`]); with it come the ticket, the connection, the sound of both sides beside the recording, and the
 //! two languages for the live engine. They all end together:
 //!
-//! - with the last message of the record, or when the window's switch goes off,
+//! - with the last message of the record,
+//! - when the window's switch goes off, or the person signs out or somebody signs in ([`Calls::end_all`]),
 //! - when another record takes its place: a new call, or the same one after a fault in its record,
 //! - when the app quits in the middle of it ([`Calls::goodbye`]): a relay that only loses the connection keeps the sound for
 //!   an app that may come back,
@@ -69,6 +70,17 @@ struct Current {
     /// The sides the person muted, by `Channel::index`, and in which recording. It belongs to the recording and not to the
     /// link: a record that begins again after a fault gets a new link, and must not open a muted side.
     muted: Option<(Arc<str>, [bool; 2])>,
+    /// This recording gets no other link: its sign-in is over, or the switch went off in the middle of it.
+    no_more: Option<Arc<str>>,
+}
+
+/// What becomes of the sound and the texts that still wait when a call ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rest {
+    /// The call is over as calls are: they still go.
+    Goes,
+    /// Nobody may have them any more, or nobody could use what comes back.
+    Stays,
 }
 
 impl Current {
@@ -131,11 +143,16 @@ impl Calls {
         }
     }
 
-    /// The switch went off: at once, whatever the record of the call still has to say.
+    /// The switch went off, or the sign-in of the call is over: at once, whatever the record of the call still has to say.
+    /// The recording that runs now gets no other link, also when its record begins again.
     pub fn end_all(&self) {
-        let run = self.lock().run.clone();
+        let run = {
+            let mut now = self.lock();
+            now.no_more = self.here.recording();
+            now.run.clone()
+        };
         if let Some(run) = run {
-            self.end(&run);
+            self.end(&run, Rest::Stays);
         }
     }
 
@@ -144,7 +161,7 @@ impl Calls {
     pub fn goodbye(&self, wait: Duration) {
         let run = self.lock().run.clone();
         if let Some(run) = run {
-            self.end(&run);
+            self.end(&run, Rest::Stays);
             let _ = run.gone.lock().unwrap_or_else(|p| p.into_inner()).recv_timeout(wait);
         }
     }
@@ -158,8 +175,11 @@ impl Calls {
         let Some(door) = self.door.get().cloned() else { return Box::new(Unreachable) };
         let mut now = self.lock();
         let Some(recording) = self.here.recording() else { return Box::new(Unreachable) };
+        if now.no_more.as_ref() == Some(&recording) {
+            return Box::new(Unreachable);
+        }
         if let Some(before) = now.run.take() {
-            self.stop(&before);
+            self.stop(&before, Rest::Stays);
         }
         let way = Arc::new(Way::new(call.clone(), door));
         let (held, gone) = channel();
@@ -189,20 +209,23 @@ impl Calls {
     }
 
     /// The call is over for the relay. Only the newest one still has something in the recorder and at the live engine.
-    fn end(&self, run: &Arc<Run>) {
+    fn end(&self, run: &Arc<Run>, rest: Rest) {
         let mut now = self.lock();
         if now.run.take_if(|newest| Arc::ptr_eq(newest, run)).is_some() {
-            self.stop(run);
+            self.stop(run, rest);
             self.here.translate(None);
         }
     }
 
-    fn stop(&self, run: &Run) {
+    fn stop(&self, run: &Run, rest: Rest) {
         run.over.store(true, Ordering::SeqCst);
         for side in [Channel::Mic, Channel::System] {
             self.here.listen(&run.recording, side, None);
         }
-        run.sender.stop();
+        match rest {
+            Rest::Goes => run.sender.stop(),
+            Rest::Stays => run.sender.leave(),
+        }
         let (sound, texts) = (run.sender.counts(), run.way.counts());
         eprintln!("[echoledger] the second hearing of a call ended: {sound:?}, {texts:?}");
     }
@@ -216,7 +239,7 @@ impl Calls {
             }
             gone = if self.here.recording().as_deref() == Some(&*run.recording) { 0 } else { gone + 1 };
         }
-        self.end(&run);
+        self.end(&run, Rest::Stays);
     }
 }
 
@@ -237,7 +260,7 @@ impl Link for Line {
             }
             self.sides = Some(sides);
             if self.run.way.is_over() {
-                self.calls.end(&self.run);
+                self.calls.end(&self.run, Rest::Goes);
             }
         }
         is_there
@@ -246,6 +269,6 @@ impl Link for Line {
 
 impl Drop for Line {
     fn drop(&mut self) {
-        self.calls.end(&self.run);
+        self.calls.end(&self.run, Rest::Stays);
     }
 }
