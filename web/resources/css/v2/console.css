@@ -80,9 +80,11 @@ html[lang='ur'] .v2-row-meta {
     padding-block: var(--el-space-2);
 }
 
-/* the classic pages' text sizes, with Nastaliq's room above and below */
+/* the classic pages' text sizes, with Nastaliq's room above and below; a field's error, helper text and hint are in the
+   14 px size too but carry Filament's own classes, so .text-sm doesn't reach them (a two-line error's lines touched) */
 html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-description, .fi-wi-stats-overview-stat-description,
-    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose) {
+    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose, .fi-fo-field-wrp-error-message,
+    .fi-fo-field-wrp-helper-text, .fi-fo-field-wrp-hint) {
     line-height: var(--el-text-urdu-body-line);
 }
 
@@ -402,6 +404,21 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Right to left: a name, or a tile's description, takes its own direction (dir="auto") and keeps the row's right edge beside
+   its icon or dot, and a long English name's "…" falls at the end of its own words. Not a bdi inside it: dir="auto" skips a
+   bdi, finds no letters and goes left to right, which put an Urdu name at the far end. */
+html[dir='rtl'] :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, .v2-ap-tile-description, .v2-po-rec-title,
+    .v2-ps-value)[dir='auto'] {
+    text-align: right;
+}
+
+/* And the mirror (BW-93): left to right, an Urdu name or description takes right to left from dir="auto", whose start is the
+   right, so on an English page it sat at the far end of its box, away from its icon, mark or dot; it keeps the left edge. */
+html:not([dir='rtl']) :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, .v2-ap-tile-description, .v2-po-rec-title,
+    .v2-ps-value)[dir='auto'] {
+    text-align: left;
 }
 
 .v2-sb-subcount,
@@ -2644,6 +2661,12 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     text-align: right;
 }
 
+/* And left to right (BW-93): an Urdu title or line (dir="auto") keeps the list's left edge, not the far end of the row. */
+html:not([dir='rtl']) .v2-row-title[dir='auto'],
+html:not([dir='rtl']) .v2-lib-line .v2-row-meta[dir='auto'] {
+    text-align: left;
+}
+
 /* A settings row's description never runs past the box at phone width: as wide as the row at most, then it wraps. */
 .el-set-text {
     max-width: 100%;
@@ -3320,6 +3343,16 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     line-height: var(--el-text-caption-line);
 }
 
+/* BW-91: a card's counts line is read whole: it wraps between "3 recordings", "2 files" and "Last call 24 Dec", never
+   inside one, rather than cut with an ellipsis on the usual desktop widths. */
+.v2-ap-tile-meta[data-project-line] {
+    white-space: normal;
+}
+
+.v2-ap-tile-part {
+    white-space: nowrap;
+}
+
 .v2-ap-tile-pin {
     display: inline-flex;
     flex: none;
@@ -3448,6 +3481,54 @@ button.v2-pp-name:hover {
     background-color: var(--el-role-state-hover);
 }
 
+/* Under the name, as the desktop's header: the project's own line, then its counts in the caption size. */
+.fi-header-subheading:has(.v2-pp-line) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-2);
+}
+
+/* The Recordings tab's search, sort and folders' switch on one row, as the apps' (the field's own width is the whole row). */
+.v2-pp-page select#project-sort {
+    inline-size: auto;
+}
+
+.v2-pp-page .el-include-folders {
+    white-space: nowrap;
+}
+
+/* projects_v2: an empty state in a project's tabs (no rules yet, no recordings yet) on the Urdu lines, so its words never
+   run into each other. */
+html[lang='ur'] .v2-pp-page .el-empty-title {
+    font-size: var(--el-text-urdu-title-s-size);
+    line-height: var(--el-text-urdu-title-s-line);
+}
+
+html[lang='ur'] .v2-pp-page .el-empty-text {
+    font-size: var(--el-text-urdu-body-size);
+    line-height: var(--el-text-urdu-body-line);
+}
+
+.v2-pp-desc {
+    color: var(--el-role-text-primary);
+    overflow-wrap: anywhere;
+}
+
+.v2-pp-line {
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+html[lang='ur'] .v2-pp-desc {
+    font-size: var(--el-text-urdu-body-size);
+    line-height: var(--el-text-urdu-body-line);
+}
+
+html[lang='ur'] .v2-pp-line {
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 button.v2-pp-name:focus-visible,
 .v2-po-step-link:focus-visible,
 .v2-po-all:focus-visible,
@@ -3463,7 +3544,7 @@ button.v2-pp-name:focus-visible,
     display: flex;
     flex-direction: column;
     gap: var(--el-space-16);
-    /* As wide as the filing rules it holds (tab-rules), so their card lines up with the others. */
+    /* The classic filing rules' width (tab-rules), kept for the page's measure. */
     max-inline-size: calc(var(--el-space-16) * 55);
 }
 
@@ -3471,6 +3552,31 @@ button.v2-pp-name:focus-visible,
     display: flex;
     flex-direction: column;
     gap: var(--el-space-8);
+}
+
+/* Settings' filing rules (tab-rules-v2): kind, words or app and Add on one row, Add as Save is; the rules as rows. */
+.v2-ps-rule-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--el-space-8);
+}
+
+.v2-ps-rule-form > #rule-kind {
+    flex: none;
+    inline-size: auto;
+}
+
+.v2-ps-rule-form > #rule-value {
+    flex: 1 1 calc(var(--el-space-64) * 3);
+    inline-size: auto;
+    min-inline-size: 0;
+}
+
+.v2-ps-rule-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
 .v2-po-card {
@@ -3513,6 +3619,40 @@ button.v2-pp-name:focus-visible,
 .v2-po-what {
     margin: 0;
     color: var(--el-role-text-primary);
+}
+
+/* A summary line's day and its call, after it in the caption size; wrapped, they start where the line's words do. */
+.v2-po-lines > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--el-space-8);
+}
+
+.v2-po-line-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+}
+
+.v2-po-at {
+    color: var(--el-role-accent-text);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-po-at:hover {
+    text-decoration: underline;
+}
+
+.v2-po-at:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-width);
+}
+
+html[lang='ur'] .v2-po-at {
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
 }
 
 .v2-po-lines {
@@ -3621,6 +3761,43 @@ button.v2-pp-name:focus-visible,
 .v2-po-ask-btn:hover,
 .v2-ps-btn:hover {
     background-color: var(--el-role-state-hover);
+}
+
+.v2-ps-btn--primary {
+    border-color: var(--el-role-accent-default);
+    background-color: var(--el-role-accent-default);
+    color: var(--el-role-text-on-accent);
+}
+
+.v2-ps-btn--primary:hover {
+    background-color: var(--el-role-accent-hover);
+}
+
+/* Settings' form, as the desktop's: the look, then the name and the line, each with its label above it, one Save. */
+.v2-ps-form {
+    gap: var(--el-space-16);
+}
+
+.v2-ps-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-4);
+}
+
+.v2-ps-error {
+    color: var(--el-role-danger-default);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+html[lang='ur'] .v2-ps-error {
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
+}
+
+.v2-ps-actions {
+    display: flex;
+    justify-content: flex-end;
 }
 
 .v2-ps-btn--danger {

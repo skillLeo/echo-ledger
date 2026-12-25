@@ -30,7 +30,7 @@ describe("the goal groups", () => {
     const ids = GOAL_GROUPS.flatMap((g) => g.ids);
     expect(new Set(ids).size).toBe(ids.length);
     expect(GOAL_GROUPS.map((g) => g.title)).toEqual([
-      "Recording", "Transcription & language", "Live & overlays", "Privacy & data", "Storage", "Notifications", "Appearance",
+      "Recording", "Transcription & language", "Live & overlays", "Privacy & data", "Storage", "Labels", "Notifications", "Appearance",
       "Account & plan", "Setup & health", "Shortcuts & start-up", "About & help",
     ]);
   });

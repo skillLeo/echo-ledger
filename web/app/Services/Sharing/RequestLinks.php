@@ -12,6 +12,7 @@ use App\Enums\SttUseCase;
 use App\Enums\UploadStatus;
 use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
+use App\Jobs\HoldRequestUploadJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Recording;
@@ -74,6 +75,9 @@ final class RequestLinks
      * TempFileSweeper ends it (sooner once its link is revoked or expired, as nobody can resume it then).
      */
     public const ABANDONED_HOURS = 24;
+
+    /** An upload still coming: chunks being sent, or (a message page's large file) being finished in the queue. */
+    public const COMING = ['uploading', 'assembling'];
 
     public const ABANDONED = 'This file was not finished. Send it again.';
 
@@ -260,7 +264,7 @@ final class RequestLinks
             ->where(fn ($q) => $q->whereNull('request_send_id')->orWhereNotNull('request_submission_id')
                 ->when($send !== null, fn ($q) => $q->orWhere('request_send_id', $send?->id)))
             ->where(fn ($q) => $q->where('status', 'ready')
-                ->orWhere(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS))))->count();
+                ->orWhere(fn ($q) => $q->whereIn('status', self::COMING)->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS))))->count();
     }
 
     public static function tooManyFiles(RequestLink $link): ApiError
@@ -277,7 +281,7 @@ final class RequestLinks
     {
         // The storage is the owner's, across their workspaces: so are the files still coming to it.
         $links = RequestLink::acrossPeople()->where('user_id', $link->user_id)->select('id');
-        $alive = fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS));
+        $alive = fn ($q) => $q->whereIn('status', self::COMING)->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS));
         $coming = (int) RequestUpload::query()->whereIn('request_link_id', $links)
             ->where(fn ($q) => $q->where(fn ($q) => $alive($q)->whereNull('request_send_id'))
                 // Since 2.0.0-cc: held on its upload for a send not sent yet (once sent, StorageMeter counts it).
@@ -413,8 +417,12 @@ final class RequestLinks
                 $files->encryptInto($plain, $path, $upload->id);
                 // Kept only if it still fits, one at a time for the owner's storage as start() runs: chunks sent at once
                 // each pass their own check (chunk()), but what is kept never passes the plan's storage.
-                $kept = DB::transaction(function () use ($link, $upload, $path, $mime): bool {
+                $kept = DB::transaction(function () use ($link, $upload, $path, $mime): ?bool {
                     User::query()->whereKey($link->user_id)->lockForUpdate()->first();
+                    // Cleared meanwhile (its send ended, say): it is not kept.
+                    if (! in_array(RequestUpload::query()->whereKey($upload->id)->lockForUpdate()->value('status'), self::COMING, true)) {
+                        return null;
+                    }
                     try {
                         $this->assertRoom($link, 0);
                     } catch (ApiError) {
@@ -428,6 +436,10 @@ final class RequestLinks
                 $files->erase($path);
                 throw $e;
             }
+            if ($kept === null) {
+                $files->erase($path);
+                throw new ApiError(409, 'upload_finished', 'This file was not taken.');
+            }
             if (! $kept) {
                 $files->erase($path);
                 $this->refuse($upload, 'This link cannot take more files right now.', 507, 'storage_full');
@@ -438,6 +450,68 @@ final class RequestLinks
         $files->eraseFolder($upload->partsDirectory());
 
         return ['status' => 'ready'];
+    }
+
+    /** A message page's file this large is finished in the queue, not in the `complete` request (as recordings are). */
+    private static function holdInlineMaxBytes(): int
+    {
+        return (int) config('echoledger.request_hold_inline_max_bytes', ChunkedUploadService::SYNC_ASSEMBLE_MAX_BYTES);
+    }
+
+    /**
+     * `{"status": "assembling"}` once every chunk is in: HoldRequestUploadJob finishes the file, and `complete` asked
+     * again answers this until it is ready, or refuses it as `complete` would have.
+     *
+     * @return array{status: string}
+     */
+    private function queueHold(RequestUpload $upload): array
+    {
+        $missing = $this->missingParts($upload);
+        if ($missing !== []) {
+            throw new ApiError(422, 'upload_incomplete', 'Upload is incomplete.', ['missing_chunks' => $missing]);
+        }
+        $upload->update(['status' => 'assembling']);
+        HoldRequestUploadJob::dispatch($upload->id);
+
+        return ['status' => 'assembling'];
+    }
+
+    /** Finishes a file queueHold() queued (HoldRequestUploadJob), one run at a time; a refusal is kept for `complete`. */
+    public function holdQueued(RequestUpload $upload): void
+    {
+        $lock = Cache::lock('request-hold:'.$upload->id, self::COMPLETE_LOCK_SECONDS);
+        if (! $lock->get()) {
+            return;
+        }
+        try {
+            if ($upload->refresh()->status !== 'assembling') {
+                return;
+            }
+            $this->hold($upload);
+        } catch (ApiError) {
+            // Refused (refuse() keeps what to say), or incomplete after all: then it is sent again.
+            $this->notFinished($upload);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** A queued file that could not be finished, while it still waits: not taken, and `complete` asks for it again. */
+    public function notFinished(RequestUpload $upload): void
+    {
+        if ($upload->refresh()->status !== 'assembling') {
+            return;
+        }
+        try {
+            $this->refuse($upload, ChunkedUploadService::NOT_FINISHED, 422, 'upload_not_finished');
+        } catch (ApiError) {
+            // Said by `complete` when it is asked next.
+        }
+    }
+
+    private static function refusalKey(RequestUpload $upload): string
+    {
+        return 'request-refusal:'.$upload->id;
     }
 
     /** What the assembled file at [$plain] really is, or the upload is refused. */
@@ -552,6 +626,10 @@ final class RequestLinks
      */
     public function complete(RequestUpload $upload): array
     {
+        // A large file of a message page is being finished in the queue (HoldRequestUploadJob): asked again, same answer.
+        if ($upload->refresh()->status === 'assembling') {
+            return ['status' => 'assembling'];
+        }
         $lock = Cache::lock('request-complete:'.$upload->id, self::COMPLETE_LOCK_SECONDS);
         if (! $lock->get()) {
             throw new ApiError(409, 'upload_finished', 'This file is already being finished.');
@@ -571,11 +649,18 @@ final class RequestLinks
         if ($upload->status === 'ready') {
             return ['status' => 'ready'];
         }
+        if ($upload->status === 'assembling') {
+            return ['status' => 'assembling'];
+        }
         if ($upload->status !== 'uploading') {
-            throw new ApiError(409, 'upload_finished', $upload->error ?? 'This file was not taken.');
+            // A message page's file refused once read whole is refused the same way when asked again (one finished in
+            // the queue is first told this way).
+            $refusal = $upload->request_send_id !== null ? Cache::get(self::refusalKey($upload)) : null;
+            throw is_array($refusal) ? new ApiError((int) $refusal[0], (string) $refusal[1], (string) $refusal[2], (array) $refusal[3])
+                : new ApiError(409, 'upload_finished', $upload->error ?? 'This file was not taken.');
         }
         if ($upload->request_send_id !== null) {
-            return $this->hold($upload);
+            return $upload->size_bytes > self::holdInlineMaxBytes() ? $this->queueHold($upload) : $this->hold($upload);
         }
         if ($upload->kind === 'recording') {
             $outcome = $this->uploads->markComplete($this->recordingOf($upload));
@@ -700,6 +785,9 @@ final class RequestLinks
         }
         app(RecordingFiles::class)->eraseFolder($upload->partsDirectory());
         $upload->update(['status' => 'refused', 'error' => $message]);
+        if ($upload->request_send_id !== null) {
+            Cache::put(self::refusalKey($upload), [$status, $code, $message, $extra], now()->addHours(RequestSends::HOURS));
+        }
 
         throw new ApiError($status, $code, $message, $extra);
     }

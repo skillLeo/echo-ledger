@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\Teammates;
 use App\Services\Workspaces\CurrentWorkspace;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
@@ -102,7 +103,7 @@ final class AllProjectsV2
         })->values();
     }
 
-    /** "3 recordings · 1 file · Last call Dec 20", in the console's language. */
+    /** "3 recordings · 1 file · Last call Today", in the console's language. */
     public static function line(int $count, int $files, ?string $last): string
     {
         $parts = [$count === 0 ? __('No recordings yet') : trans_choice(':count recording|:count recordings', $count, ['count' => Number::format($count)])];
@@ -110,12 +111,25 @@ final class AllProjectsV2
             $parts[] = trans_choice(':count file|:count files', $files, ['count' => Number::format($files)]);
         }
         if ($count > 0 && $last !== null) {
-            $zone = app(SettingsRepository::class)->displayTimezone();
-            // The day as the apps' card (desktop dayMonth) and the panel's rows write it: "24 Dec", "24 دسمبر".
-            $parts[] = __('Last call :date', ['date' => ConsoleDates::format(Carbon::parse($last, 'UTC')->setTimezone($zone), 'j M', 'j F')]);
+            // In the person's own day (their zone, else the site's), as everything else the console dates.
+            $zone = app(SettingsRepository::class)->consoleTimezone();
+            $parts[] = __('Last call :date', ['date' => self::day(Carbon::parse($last, 'UTC')->setTimezone($zone), Carbon::now($zone))]);
         }
 
         return implode(' · ', $parts);
+    }
+
+    /**
+     * A last call's day as the apps' card writes it (desktop whenParts): "Today", "Yesterday", else the day and its short
+     * month, "24 Dec" ("آج", "کل", "24 دسمبر").
+     */
+    public static function day(CarbonInterface $at, CarbonInterface $now): string
+    {
+        return match (true) {
+            $at->isSameDay($now) => __('Today'),
+            $at->isSameDay($now->copy()->subDay()) => __('Yesterday'),
+            default => ConsoleDates::format($at, 'j M', 'j F'),
+        };
     }
 
     /**

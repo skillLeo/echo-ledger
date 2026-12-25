@@ -64,10 +64,16 @@ function allProjectsRead(string $html): string
     return html_entity_decode((string) preg_replace(['/<!--\[if (?:END)?BLOCK\]><!\[endif\]-->/', '/[\x{2066}-\x{2069}]/u'], '', $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 }
 
+/** A card's counts line as the page draws it (BW-91): each part kept whole, a no-break space before each dot. */
+function allProjectsLine(string ...$parts): string
+{
+    return 'data-project-line>'.implode("\u{00A0}· ", array_map(fn (string $part): string => '<span class="v2-ap-tile-part">'.$part.'</span>', $parts)).'</span>';
+}
+
 /** The names on the cards, in order. */
 function allProjectsNames(string $html): array
 {
-    preg_match_all('~<li class="v2-ap-tile".*?<span class="v2-ap-tile-name" dir="auto"><bdi>(.*?)</bdi>~s', $html, $m);
+    preg_match_all('~<li class="v2-ap-tile".*?<span class="v2-ap-tile-name" dir="auto">(.*?)</span>~s', $html, $m);
 
     return array_map(fn (string $n): string => html_entity_decode($n, ENT_QUOTES), $m[1]);
 }
@@ -89,9 +95,9 @@ it('puts pinned first, then the latest activity, with each card\'s counts its fo
     $html = ($this->page)('/app/clients');
 
     expect(allProjectsNames($html))->toBe(['Beta', 'Acme Holdings', 'Quiet'])
-        ->and($html)->toContain('data-project-line>4 recordings · 1 file · Last call 24 Dec</span>')
-        ->toContain('data-project-line>1 recording · Last call 14 Dec</span>')
-        ->toContain('data-project-line>No recordings yet</span>')
+        ->and($html)->toContain(allProjectsLine('4 recordings', '1 file', 'Last call Today'))
+        ->toContain(allProjectsLine('1 recording', 'Last call 14 Dec'))
+        ->toContain(allProjectsLine('No recordings yet'))
         ->toMatch('~data-v2-object="project" data-v2-object-id="'.$this->beta->id.'" data-v2-object-pinned="1"~')
         ->toContain('data-project-pinned')
         ->toContain('aria-label="More for Acme Holdings"');
@@ -130,7 +136,7 @@ it('shows a project\'s line on what it is under its name, and finds a project by
     $html = ($this->page)('/app/clients');
 
     // As the apps' card: under the name, its own words in their own direction; a project with none has no line.
-    expect($html)->toMatch('~data-project-tile="'.$this->acme->id.'".*?<span class="v2-ap-tile-description" dir="auto" data-project-description><bdi>An online shop for spare parts</bdi></span>\s*<span class="v2-ap-tile-meta" data-project-line>~s')
+    expect($html)->toMatch('~data-project-tile="'.$this->acme->id.'".*?<span class="v2-ap-tile-description" dir="auto" data-project-description>An online shop for spare parts</span>\s*<span class="v2-ap-tile-meta" data-project-line>~s')
         ->and(substr_count($html, 'data-project-description'))->toBe(1);
 
     $found = allProjectsRead(Livewire::actingAs($this->owner)->test(ListClients::class)->set('find', 'spare')->html());
@@ -145,9 +151,9 @@ it('lists the projects teammates sent in Shared with me', function () {
     $html = ($this->page)('/app/clients?show=shared');
 
     expect(allProjectsNames($html))->toBe(['Harbour Freight'])
-        ->and($html)->toContain('data-project-line>From Sara Khan</span>')
+        ->and($html)->toContain(allProjectsLine('From Sara Khan'))
         // Its note, where the person's own projects show their line on what they are (the apps' card).
-        ->toContain('data-project-description><bdi>For the audit</bdi></span>')
+        ->toContain('data-project-description>For the audit</span>')
         // Not the person's own: no project menu on it.
         ->not->toContain('data-project-more="shared-')
         ->toMatch('~data-projects-tab="shared">Shared with me<span class="el-tab-count" aria-label=", 1">1</span>~');
@@ -206,9 +212,36 @@ it('says the line, the tabs and Sort in Urdu', function () {
         ->toContain('ترتیب: آخری سرگرمی')->toContain('فائلیں منگوائیں')->toContain('پروجیکٹس میں تلاش کریں');
 });
 
+it('shows a card\'s whole counts line, wrapping between its parts rather than cut (BW-91)', function () {
+    $css = (string) file_get_contents(resource_path('css/v2/console.css'));
+    expect($css)->toMatch('~\.v2-ap-tile-meta\[data-project-line\] \{\s*white-space: normal;\s*\}~')
+        ->toMatch('~\.v2-ap-tile-part \{\s*white-space: nowrap;\s*\}~');
+});
+
 it('makes the counts line from what a card holds', function () {
     expect(AllProjectsV2::line(0, 2, null))->toBe('No recordings yet · 2 files')
-        ->and(AllProjectsV2::line(1, 0, '2026-12-24 14:00:00'))->toBe('1 recording · Last call 24 Dec')
+        ->and(AllProjectsV2::line(1, 0, '2026-12-24 14:00:00'))->toBe('1 recording · Last call Today')
         ->and(AllProjectsV2::matches('acmé', 'ACME Holdings'))->toBeTrue()
         ->and(AllProjectsV2::matches('zeta', 'ACME Holdings'))->toBeFalse();
+});
+
+it('says the last call Today, Yesterday or by its day, as the apps\' card', function () {
+    expect(AllProjectsV2::line(2, 0, '2026-12-24 00:10:00'))->toBe('2 recordings · Last call Today')
+        ->and(AllProjectsV2::line(2, 0, '2026-12-23 23:50:00'))->toBe('2 recordings · Last call Yesterday')
+        ->and(AllProjectsV2::line(2, 0, '2026-12-22 12:00:00'))->toBe('2 recordings · Last call 22 Dec')
+        ->and(AllProjectsV2::line(2, 0, '2025-12-24 12:00:00'))->toBe('2 recordings · Last call 24 Dec');
+
+    app()->setLocale('ur');
+    expect(AllProjectsV2::line(2, 0, '2026-12-24 14:00:00'))->toContain('آج')
+        ->and(AllProjectsV2::line(2, 0, '2026-12-23 14:00:00'))->toContain('کل')
+        ->and(AllProjectsV2::line(2, 0, '2026-12-22 14:00:00'))->toContain('22 دسمبر');
+});
+
+it('counts Today and Yesterday in the person\'s own day, not the site\'s', function () {
+    // 15:00 UTC is 20:00 in Karachi; a call at 21:00 UTC the day before was 02:00 there, so today for them.
+    $this->owner->forceFill(['timezone' => 'Asia/Karachi'])->save();
+    $this->actingAs($this->owner);
+
+    expect(AllProjectsV2::line(1, 0, '2026-12-23 21:00:00'))->toBe('1 recording · Last call Today')
+        ->and(AllProjectsV2::line(1, 0, '2026-12-23 12:00:00'))->toBe('1 recording · Last call Yesterday');
 });

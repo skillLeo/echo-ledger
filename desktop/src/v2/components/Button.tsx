@@ -6,10 +6,10 @@ export type IconType = ComponentType<{ className?: string }>;
 /**
  * An icon from icons.ts at one of the three sizes; `directional` glyphs (chevrons, arrows) mirror right-to-left, and
  * so do the ones that point a way or read as text wherever they are drawn (icons.ts MIRRORED_IN_RTL: sort, sign out,
- * send, Ask, help, D-231).
+ * send, Ask, help, D-231), and a label or project icon the shared list marks directional (labels/labelIcons.ts).
  */
 export function Icon({ icon: Glyph, size = "sm", directional = false }: { icon: IconType; size?: "sm" | "md" | "lg"; directional?: boolean }) {
-  const mirrored = directional || MIRRORED_IN_RTL.has(Glyph);
+  const mirrored = directional || MIRRORED_IN_RTL.has(Glyph) || (Glyph as { directional?: boolean }).directional === true;
   const cls = ["el-icon", size !== "sm" && `el-icon--${size}`, mirrored && "el-icon--directional"].filter(Boolean).join(" ");
   return <span className={cls} aria-hidden="true"><Glyph /></span>;
 }

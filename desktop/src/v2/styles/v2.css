@@ -652,6 +652,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-toast .el-button--quiet { color: inherit; }
 .el-toast .el-button--quiet:hover { background: color-mix(in srgb, var(--el-role-bg-surface) 14%, transparent); }
 .el-toast__action.el-button--quiet { color: var(--el-role-accent-soft); }
+/* Nastaliq has no bold to tell the action from the message: in Urdu it is drawn as the toast's link. */
+:lang(ur) .el-toast__action.el-button--quiet { text-decoration: underline; text-decoration-thickness: var(--el-border-hairline); text-underline-offset: var(--el-space-4); }
 .el-toast :focus-visible { outline-color: var(--el-role-bg-surface); }
 
 /* ---- Dialog and Sheet --------------------------------------------------------------------------------------- */
@@ -2518,6 +2520,18 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-label--teal { --label-fill: var(--el-role-label-teal-fill); --label-text: var(--el-role-label-teal-text); --label-dot: var(--el-role-label-teal-dot); }
 .el-label--blue { --label-fill: var(--el-role-label-blue-fill); --label-text: var(--el-role-label-blue-text); --label-dot: var(--el-role-label-blue-dot); }
 .el-label--pink { --label-fill: var(--el-role-label-pink-fill); --label-text: var(--el-role-label-pink-text); --label-dot: var(--el-role-label-pink-dot); }
+/* The five presets since 2.0.0-ce (labels_v2): data colours people pick, as DESIGN_SYSTEM rule 2 allows. */
+.el-label--yellow { --label-fill: var(--el-role-label-yellow-fill); --label-text: var(--el-role-label-yellow-text); --label-dot: var(--el-role-label-yellow-dot); }
+.el-label--lime { --label-fill: var(--el-role-label-lime-fill); --label-text: var(--el-role-label-lime-text); --label-dot: var(--el-role-label-lime-dot); }
+.el-label--cyan { --label-fill: var(--el-role-label-cyan-fill); --label-text: var(--el-role-label-cyan-text); --label-dot: var(--el-role-label-cyan-dot); }
+.el-label--indigo { --label-fill: var(--el-role-label-indigo-fill); --label-text: var(--el-role-label-indigo-text); --label-dot: var(--el-role-label-indigo-dot); }
+.el-label--purple { --label-fill: var(--el-role-label-purple-fill); --label-text: var(--el-role-label-purple-text); --label-dot: var(--el-role-label-purple-dot); }
+/* labels_v2: a custom colour, its shades worked out for both themes (lib/dataColours customShades), the theme's taken. */
+.el-label--own { --label-fill: var(--label-own-light-fill); --label-text: var(--label-own-light-text); --label-dot: var(--label-own-light-dot); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .el-label--own { --label-fill: var(--label-own-dark-fill); --label-text: var(--label-own-dark-text); --label-dot: var(--label-own-dark-dot); }
+}
+:root[data-theme="dark"] .el-label--own { --label-fill: var(--label-own-dark-fill); --label-text: var(--label-own-dark-text); --label-dot: var(--label-own-dark-dot); }
 .el-label--other { --label-fill: var(--el-role-bg-subtle); --label-text: var(--el-role-text-primary); --label-dot: var(--label-own, var(--el-role-border-strong)); }
 .el-label-dot {
   display: inline-block; flex: none;
@@ -2540,6 +2554,10 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-label-chip .el-label-dot { background: var(--label-text); }
 /* A colour outside the eight can be anything (an older app, the API): a hairline ring keeps its dot visible. */
 .el-label--other.el-label-dot, .el-label--other .el-label-dot { background: var(--label-dot); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
+/* Yellow, bright enough to read as yellow, sits under 3:1 on a light background: its dot has a hairline ring in its text
+   shade, over 3:1 on the dot and the backgrounds (tokens test RINGED_DOTS), and its icon takes the text shade. */
+.el-label--yellow.el-label-dot, .el-label--yellow .el-label-dot { box-shadow: inset 0 0 0 var(--el-border-hairline) var(--label-text); }
+.el-label-icon.el-label--yellow { color: var(--label-text); }
 .el-label-chip__name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 /* labels_v2: a label's icon in its colour's dot shade (3:1 on the backgrounds, as the dot); outside the eight, the text's. */
 .el-label-icon { display: inline-flex; flex: none; color: var(--label-dot); }
@@ -2595,8 +2613,66 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-colour-picker__option:hover .el-colour-picker__dot { outline: var(--el-border-hairline) solid var(--el-role-border-strong); outline-offset: var(--el-space-2); }
 /* The chosen colour: a 2 px ring in the primary text colour and a check, which is over 4:1 on every dot in both themes (3:1 is the bar for a graphic). */
 .el-colour-picker__option[aria-checked="true"] .el-colour-picker__dot { outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: var(--el-space-2); }
+/* The dark theme's yellow dot is bright, so its check takes the yellow's dark fill (over 4:1 on it) in place of the light text. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .el-colour-picker__dot.el-label--yellow { color: var(--label-fill); }
+}
+:root[data-theme="dark"] .el-colour-picker__dot.el-label--yellow { color: var(--label-fill); }
 
 .el-newlist { display: flex; flex-direction: column; gap: var(--el-space-16); }
+/* labels_v2: a chip with its icon in place of the dot, the icon in the chip's text colour (AA on its fill). */
+.el-label-chip .el-label-chip__icon { color: var(--label-text); }
+
+/* The label editor (labels_v2, LABELS.md 3): the chip as rows will show it, the name, the colours, the icons. */
+.el-label-editor { display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-label-editor__preview {
+  display: flex; justify-content: center; align-items: center;
+  min-block-size: var(--el-space-48); padding: var(--el-space-12);
+  border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle);
+}
+.el-label-editor__preview .el-label-chip { max-inline-size: 100%; }
+/* A dialog in the dark theme is the subtle background already: the preview's panel steps down to the surface there. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .el-label-editor__preview { background: var(--el-role-bg-surface); }
+}
+:root[data-theme="dark"] .el-label-editor__preview { background: var(--el-role-bg-surface); }
+/* Twelve colours, grey and your own: two rows of seven. */
+.el-label-editor .el-colour-picker__options { display: grid; grid-template-columns: repeat(7, max-content); }
+.el-label-editor__custom { display: flex; align-items: flex-start; gap: var(--el-space-8); }
+.el-label-editor__custom .el-field { flex: 1; }
+.el-label-editor__well {
+  flex: none; inline-size: var(--el-space-40); block-size: var(--el-space-32); margin-block-start: var(--el-space-20);
+  padding: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm);
+  background: transparent; cursor: pointer;
+}
+.el-colour-picker__dot--custom { color: var(--el-role-text-secondary); }
+.el-colour-picker__dot--custom .el-icon svg { inline-size: var(--el-space-16); block-size: var(--el-space-16); }
+.el-icon-picker { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-icon-picker__grid {
+  display: flex; flex-direction: column; gap: var(--el-space-12);
+  max-block-size: calc(var(--el-space-64) * 4); overflow-y: auto; padding: var(--el-space-2);
+}
+.el-icon-picker__group { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-icon-picker__title { margin: 0; color: var(--el-role-text-secondary); font-weight: var(--el-text-body-strong-weight); }
+.el-icon-picker__icons { display: flex; flex-wrap: wrap; gap: var(--el-space-2); }
+.el-icon-picker__choice {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--el-space-8);
+  inline-size: var(--el-space-40); block-size: var(--el-space-40); padding: 0;
+  border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-primary); cursor: pointer;
+}
+.el-icon-picker__choice:hover { background: var(--el-role-bg-subtle); }
+.el-icon-picker__choice[aria-checked="true"] { background: var(--el-role-bg-subtle); outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: calc(-1 * var(--el-border-strong)); }
+.el-icon-picker__choice--none { inline-size: auto; padding-inline: var(--el-space-12); }
+.el-icon-picker__empty { margin: 0; color: var(--el-role-text-secondary); }
+/* Settings › Labels (labels_v2): each label with its mark, its count and Edit / Delete; New label and the suggested ones. */
+.el-labels-page { display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-labels-page__mark { display: inline-flex; align-items: center; justify-content: center; inline-size: var(--el-space-24); }
+.el-labels-page__mark .el-label-icon .el-icon svg { inline-size: var(--el-space-16); block-size: var(--el-space-16); }
+.el-labels-page__row-actions { display: flex; align-items: center; gap: var(--el-space-4); }
+.el-labels-page__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.el-labels-page__empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-12); padding: var(--el-space-16); }
+.el-labels-page__empty-text { margin: 0; }
+.el-labels-page__note { margin: 0; }
 /* A several-things menu's title ("3 recordings"): not an item. */
 .el-menu__title { list-style: none; padding: var(--el-space-4) var(--el-space-8); color: var(--el-role-text-secondary); }
 .el-menu__separator {
@@ -2951,6 +3027,9 @@ span.el-projects__fold { cursor: default; }
 .el-nav-section:hover .el-nav-section__add, .el-nav-section__head:focus-within .el-nav-section__add { opacity: 1; }
 @media (hover: none) { .el-nav-section__head .el-nav-section__add { opacity: 1; } }
 .el-nav-row--end { display: none; }
+/* labels_v2: no labels yet: one line on what they are, then + New label. */
+.el-nav-empty { display: flex; flex-direction: column; gap: var(--el-space-2); }
+.el-nav-empty__text { margin: 0; padding-inline: var(--el-space-8); color: var(--el-role-text-secondary); }
 body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-space-32); }
 .el-shell__foot-start { display: flex; flex-direction: column; gap: var(--el-border-hairline); padding-block-end: var(--el-space-4); margin-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-library-foot { display: flex; flex-direction: column; gap: var(--el-border-hairline); }
@@ -3865,6 +3944,156 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-panel-status__action[aria-disabled="true"] { color: var(--el-role-text-secondary); cursor: default; text-decoration: none; }
 /* Shared › By me: your links, then your request links, each under its title. */
 .el-shared-by-me { display: flex; flex-direction: column; gap: var(--el-space-24); }
+
+/* PROJECTS_REDESIGN.md (flag projects_v2): a project's mark, its initials on its colour in a rounded square. The 6
+   colours drawn are the labels' of the same name; the contract's other two are drawn as blue and pink
+   (lib/projectColours.ts) until the labels' 12 presets bring theirs (LABELS.md LB6). */
+.el-project-icon {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  inline-size: var(--el-space-20); block-size: var(--el-space-20); border-radius: var(--el-radius-sm);
+  font-size: var(--el-text-small-size); line-height: var(--el-text-small-line); font-weight: var(--el-text-body-strong-weight); letter-spacing: 0;
+  background: var(--el-role-label-grey-fill); color: var(--el-role-label-grey-text);
+}
+.el-project-icon--md { inline-size: var(--el-space-32); block-size: var(--el-space-32); font-size: var(--el-text-caption-size); border-radius: var(--el-radius-md); }
+.el-project-icon--lg { inline-size: var(--el-space-48); block-size: var(--el-space-48); font-size: var(--el-text-title-s-size); border-radius: var(--el-radius-lg); }
+.el-project-icon__letters { overflow: hidden; white-space: nowrap; }
+/* Its icon in place of the initials: 14 on the sidebar's 20 square, the icon sizes on the larger ones. */
+.el-project-icon--sm .el-icon > svg { inline-size: calc(var(--el-space-12) + var(--el-space-2)); block-size: calc(var(--el-space-12) + var(--el-space-2)); }
+.el-project-icon--teal { background: var(--el-role-label-teal-fill); color: var(--el-role-label-teal-text); }
+.el-project-icon--blue { background: var(--el-role-label-blue-fill); color: var(--el-role-label-blue-text); }
+.el-project-icon--pink { background: var(--el-role-label-pink-fill); color: var(--el-role-label-pink-text); }
+.el-project-icon--indigo { background: var(--el-role-label-indigo-fill); color: var(--el-role-label-indigo-text); }
+.el-project-icon--purple { background: var(--el-role-label-purple-fill); color: var(--el-role-label-purple-text); }
+.el-project-icon--red { background: var(--el-role-label-red-fill); color: var(--el-role-label-red-text); }
+.el-project-icon--amber { background: var(--el-role-label-amber-fill); color: var(--el-role-label-amber-text); }
+.el-project-icon--green { background: var(--el-role-label-green-fill); color: var(--el-role-label-green-text); }
+
+/* The redesigned Projects sidebar: 32 px rows, 20 px marks, names in the primary colour; a row's menu chevron shows on
+   hover and keyboard focus in room kept for it, so nothing moves. */
+.el-pv2-side { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-pv2-list, .el-pv2-sub { list-style: none; margin: 0; padding: 0; }
+.el-pv2-all, .el-pv2-row__main, .el-pv2-rec__hit {
+  all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0;
+  min-block-size: var(--el-space-32); cursor: pointer;
+  font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); color: var(--el-role-text-primary);
+}
+.el-pv2-all { padding-inline: calc(var(--el-space-4) + var(--el-space-24) + var(--el-space-2)) var(--el-space-8); border-radius: var(--el-desktop-control-radius); }
+.el-pv2-all:hover, .el-pv2-row:hover, .el-pv2-rec__hit:hover { background: var(--el-role-state-hover); }
+.el-pv2-all[aria-current="page"], .el-pv2-row--current, .el-pv2-rec__hit[aria-current="page"] { background: var(--el-role-state-selected); }
+.el-pv2-all[aria-current="page"] .el-pv2-row__name, .el-pv2-row--current .el-pv2-row__name { font-weight: var(--el-text-body-strong-weight); }
+.el-pv2-all__mark { display: inline-flex; align-items: center; justify-content: center; inline-size: var(--el-space-20); block-size: var(--el-space-20); color: var(--el-role-text-secondary); }
+.el-pv2-all:focus-visible, .el-pv2-row__main:focus-visible, .el-pv2-rec__hit:focus-visible,
+.el-pv2-row__more:focus-visible, .el-pv2-row__fold:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); border-radius: var(--el-desktop-control-radius); }
+.el-pv2-section { display: flex; flex-direction: column; margin-block-start: var(--el-space-8); }
+.el-pv2-section__head { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-4); min-block-size: var(--el-space-24); padding-inline: var(--el-space-8); }
+.el-pv2-section__title { margin: 0; color: var(--el-role-text-secondary); font-weight: var(--el-text-body-strong-weight); }
+.el-pv2-section__fold { all: unset; display: inline-flex; align-items: center; gap: var(--el-space-4); cursor: pointer; color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); font-weight: var(--el-text-body-strong-weight); }
+.el-pv2-row {
+  display: flex; align-items: center; gap: var(--el-space-2); border-radius: var(--el-desktop-control-radius);
+  padding-inline-start: calc(var(--el-space-4) + var(--el-space-16) * var(--el-tree-depth, 0)); padding-inline-end: var(--el-space-4);
+}
+.el-pv2-row__main { flex: 1; }
+.el-pv2-row__name, .el-pv2-rec__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+.el-pv2-row__more, .el-pv2-row__fold {
+  all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  inline-size: var(--el-space-24); block-size: var(--el-space-24); border-radius: var(--el-radius-sm); cursor: pointer; color: var(--el-role-text-secondary);
+}
+.el-pv2-row__more:hover, .el-pv2-row__fold:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
+.el-pv2-row__more { visibility: hidden; }
+.el-pv2-row:hover .el-pv2-row__more, .el-pv2-row:focus-within .el-pv2-row__more { visibility: visible; }
+.el-pv2-row__fold-room { inline-size: var(--el-space-24); flex: none; }
+@media (prefers-reduced-motion: no-preference) { .el-pv2-row__fold .el-icon { transition: transform var(--el-motion-fast); } }
+.el-pv2-row__fold[aria-expanded="true"] .el-icon { transform: rotate(90deg); }
+[dir="rtl"] .el-pv2-row__fold[aria-expanded="true"] .el-icon { transform: rotate(-90deg); }
+.el-pv2-rec__hit {
+  inline-size: 100%; border-radius: var(--el-desktop-control-radius); padding-inline-end: var(--el-space-8);
+  /* Under the project's name: past its chevron and its mark. */
+  padding-inline-start: calc(var(--el-space-8) + var(--el-space-16) * var(--el-tree-depth, 1) + var(--el-space-24) + var(--el-space-2) + var(--el-space-12));
+  color: var(--el-role-text-secondary);
+}
+.el-pv2-rec__hit[aria-current="page"] { color: var(--el-role-text-primary); }
+.el-pv2-rec__title { flex: 1; }
+.el-pv2-rec__when { flex: none; color: var(--el-role-text-secondary); }
+.el-pv2-rec__all { color: var(--el-role-accent-default); }
+.el-pv2-rec .el-source--sm { inline-size: var(--el-space-20); block-size: var(--el-space-20); }
+.el-shell .el-pv2-row.drop-over { background: var(--el-role-accent-soft); outline: var(--el-focus-width) solid var(--el-role-accent-focus); }
+
+/* ---- All projects in the redesigned Projects (flag projects_v2) ---------------------------------------------------- */
+/* Grid: cards of at least 256 px, the mark on top, the name, one line of description, the counts; List: 56 px rows,
+   the mark, name and description, the counts at the end. The chevron (the project menu) shows on hover and focus. */
+.el-pv2-page__line { margin: 0; }
+.el-pv2-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-16); }
+.el-pv2-toolbar__search { flex: 1 1 calc(var(--el-space-64) * 4); max-inline-size: calc(var(--el-space-64) * 6); }
+.el-pv2-tiles { list-style: none; margin: 0; padding: 0; }
+.el-pv2-tiles--grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--el-space-64) * 4), 1fr)); gap: var(--el-space-12); }
+.el-pv2-tiles--list {
+  display: flex; flex-direction: column; background: var(--el-role-bg-surface);
+  border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-md); overflow: hidden;
+}
+.el-pv2-tile { position: relative; min-inline-size: 0; }
+.el-pv2-tile__main {
+  all: unset; box-sizing: border-box; display: flex; inline-size: 100%; min-inline-size: 0; cursor: pointer; color: var(--el-role-text-primary);
+}
+.el-pv2-tile__text { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1; min-inline-size: 0; }
+.el-pv2-tile__head { display: flex; align-items: center; gap: var(--el-space-4); min-inline-size: 0; }
+.el-pv2-tile__name, .el-pv2-tile__context, .el-pv2-tile__description, .el-pv2-tile__line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+.el-pv2-tile__pin { display: inline-flex; flex: none; color: var(--el-role-text-secondary); }
+.el-pv2-tile__more {
+  all: unset; box-sizing: border-box; position: absolute; inset-block-start: var(--el-space-8); inset-inline-end: var(--el-space-8);
+  display: inline-flex; align-items: center; justify-content: center; inline-size: var(--el-space-24); block-size: var(--el-space-24);
+  border-radius: var(--el-desktop-control-radius); color: var(--el-role-text-secondary); cursor: pointer; visibility: hidden;
+}
+.el-pv2-tile:hover .el-pv2-tile__more, .el-pv2-tile:focus-within .el-pv2-tile__more { visibility: visible; }
+.el-pv2-tile__more:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
+.el-pv2-tile__main:focus-visible, .el-pv2-tile__more:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
+.el-pv2-tile--grid .el-pv2-tile__main {
+  flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-16); min-block-size: 100%;
+  background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-md);
+}
+.el-pv2-tile--grid .el-pv2-tile__main:hover { border-color: var(--el-role-border-strong); background: var(--el-role-state-hover); }
+.el-pv2-tile--grid .el-pv2-tile__main:focus-visible { border-radius: var(--el-radius-md); }
+.el-pv2-tile--grid .el-pv2-tile__head { padding-inline-end: var(--el-space-24); }
+.el-pv2-tile--grid .el-pv2-tile__more { inset-block-start: calc(var(--el-space-16) + var(--el-space-4)); inset-inline-end: var(--el-space-12); }
+.el-pv2-tile--list + .el-pv2-tile--list { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-pv2-tile--list .el-pv2-tile__main { align-items: center; gap: var(--el-space-12); min-block-size: calc(var(--el-space-48) + var(--el-space-8)); padding-block: var(--el-space-8); padding-inline: var(--el-space-12) calc(var(--el-space-12) + var(--el-space-24) + var(--el-space-8)); }
+.el-pv2-tile--list .el-pv2-tile__main:hover { background: var(--el-role-state-hover); }
+.el-pv2-tile--list .el-pv2-tile__more { inset-block: 0; margin-block: auto; }
+
+/* ---- A project's page in the redesigned Projects (flag projects_v2) -------------------------------------------------- */
+/* The header: the 48 px mark, the name (a click renames it), its line and counts; Overview's first steps, summary, Ask
+   box and recent recordings; Settings' looks (the mark's preview and the colours). */
+.el-pv2-project__head { align-items: flex-start; }
+.el-pv2-project__head > .el-project-icon { flex: none; }
+.el-pv2-project__name {
+  all: unset; box-sizing: border-box; cursor: text; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-4); margin-inline: calc(-1 * var(--el-space-4));
+  overflow-wrap: anywhere;
+}
+.el-pv2-project__name:hover { background: var(--el-role-state-hover); }
+.el-pv2-project__name:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); }
+.el-pv2-project__line { margin: 0; color: var(--el-role-text-primary); overflow-wrap: anywhere; }
+.el-pv2-overview { display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-pv2-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-pv2-step {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16);
+  background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-md);
+}
+.el-pv2-step__text { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
+.el-pv2-summary { gap: var(--el-space-12); }
+.el-pv2-summary__what { margin: 0; overflow-wrap: anywhere; }
+.el-pv2-summary h3 { margin: 0 0 var(--el-space-4); }
+.el-pv2-overview__items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-pv2-overview__item { display: flex; align-items: baseline; gap: var(--el-space-8); flex-wrap: wrap; }
+.el-pv2-ask { display: flex; align-items: flex-end; gap: var(--el-space-8); }
+.el-pv2-ask > .el-field { flex: 1; min-inline-size: 0; }
+.el-pv2-settings__looks { display: flex; align-items: center; gap: var(--el-space-16); flex-wrap: wrap; }
+.el-pv2-colours { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.el-pv2-colours__item {
+  all: unset; box-sizing: border-box; display: inline-flex; padding: var(--el-space-2); border-radius: var(--el-radius-md); cursor: pointer;
+  border: var(--el-focus-width) solid transparent;
+}
+.el-pv2-colours__item[aria-checked="true"] { border-color: var(--el-role-accent-default); }
+.el-pv2-colours__item:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-width); }
+.el-pv2-new { gap: var(--el-space-16); }
 
 /* Request link submissions (flag request_messages): one card per submission, its message drawn from the server's
    cleaned HTML (lib/messageHtml.tsx), then its voice notes and files. Compact: the rows sit tight under small titles. */
