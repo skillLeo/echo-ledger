@@ -178,6 +178,16 @@ usd_per_call = 0.30
 usd_per_person = 2.0
 usd_per_day = 20.0
 
+# A model translates a line of a captioned call when the app asks for it: the live engine has no translation of it, a wrong
+# one, or one of other words. It also needs the right `translate` in the ticket, and `translation` in what the server says a
+# model may be asked. `first`: who does it. `again`: who does it when the app's own check of the numbers, the names, "not" and
+# "yes" says that the first one is not right. thinking = false: the model answers at once, which Claude Sonnet 5.6 cannot.
+[translate]
+first = { model = "claude-haiku-5-5", effort = "low", thinking = false }
+again = { model = "claude-sonnet-5-6", effort = "low" }
+# The longest wait for the whole answer, at most 3000. The server may name less. Later the live translation stays.
+in_time_ms = 3000
+
 [practice]
 # A practice session: the relay asks this many questions (from the brief and the documents: the job description or
 # the client's brief), one per practice_next, then sends practice_done. Fast model, short questions.
@@ -353,6 +363,17 @@ hold_until_complete = true
 first_token_timeout_ms = 4000
 price = { input = 2.00, cache_write = 2.50, cache_read = 0.10, output = 10.00 }
 options = { effort = "low", thinking = "between_tools" }
+mock = { first_token_ms = 700, token_ms = 18 }
+
+# On no route yet: here for its price. [Extended thinking] It can't turn thinking off at any effort (a 400), so effort
+# alone controls it.
+[models."claude-sonnet-5-6"]
+provider = "anthropic"
+enabled = false
+hold_until_complete = true
+first_token_timeout_ms = 4000
+price = { input = 2.00, cache_write = 2.50, cache_read = 0.10, output = 10.00 }
+options = { effort = "low" }
 mock = { first_token_ms = 700, token_ms = 18 }
 
 # [Effort] Opus 5.5 defaults to medium. [Extended thinking] it can't turn thinking off at any effort (a 400), so it has

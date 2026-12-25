@@ -26,6 +26,8 @@
 //!
 //! What both sides agreed is decided here too, from the lines this relay heard itself ([`agreed`]).
 //!
+//! A line that the live engine did not translate, or translated wrong, a model translates ([`translate`]).
+//!
 //! What all of this cost, how fast it was and how often it was right goes to the server as plain counts ([`numbers`]).
 
 pub mod again;
@@ -47,6 +49,7 @@ pub mod ring;
 pub mod room;
 pub mod row;
 pub mod ticket;
+pub mod translate;
 mod wire;
 
 pub use calls::{Calls, Refused, Until};

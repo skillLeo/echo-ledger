@@ -116,6 +116,19 @@ pub struct Share {
     wait_seconds: u64,
 }
 
+impl Share {
+    /// One of `parts` parts of it, for questions that count in a room of their own. Of what is not nothing, at least one.
+    pub(super) fn part(self, parts: u32) -> Self {
+        let part = |most: Option<u32>| most.map(|most| most.div_ceil(parts));
+        Share {
+            at_once: part(self.at_once),
+            a_minute: part(self.a_minute),
+            a_day: part(self.a_day),
+            ..self
+        }
+    }
+}
+
 /// The room at every company. One for the relay, for all calls together.
 #[derive(Debug, Default)]
 pub struct Rooms(Mutex<HashMap<&'static str, Room>>);

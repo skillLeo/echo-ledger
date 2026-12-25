@@ -84,6 +84,9 @@ pub struct RelayConfig {
     /// How a fact that two engines heard differently is listened to again (src/hearing/again.rs).
     #[serde(default)]
     pub again: crate::hearing::again::AgainConfig,
+    /// Which models translate a line of a captioned call (src/hearing/translate.rs).
+    #[serde(default)]
+    pub translate: crate::hearing::translate::TranslateConfig,
     pub models: BTreeMap<String, ModelSpec>,
     /// The usage kinds the server takes (its catalog's `usage_kinds`); none from a server before 1.9.0-s, which knows
     /// only the kinds before it. Never in the file.
@@ -863,6 +866,7 @@ impl RelayConfig {
         }
         self.ears.check().map_err(ConfigError::Invalid)?;
         self.again.check().map_err(ConfigError::Invalid)?;
+        self.translate.check().map_err(ConfigError::Invalid)?;
         // Real calls come with a ticket of the server. One switch in a file must never open them to an engine for tests.
         if self.ears.sound == madad_engines::Sound::Test && self.calls.keys.is_empty() {
             return invalid("ears.sound = \"test\" is for a relay with test tickets only: name their keys in calls.keys".to_owned());
