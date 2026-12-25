@@ -33,6 +33,7 @@ pub mod compare;
 mod early;
 pub mod ears;
 pub mod keys;
+pub mod file;
 mod limits;
 pub mod lines;
 pub mod money;
