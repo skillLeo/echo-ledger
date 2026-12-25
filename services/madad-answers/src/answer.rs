@@ -184,7 +184,7 @@ fn tell(s: &Subject, wants: Wants, by: Option<By>) -> Option<Told> {
         })
     };
     let last = || {
-        let l: &Last = s.file?.last.as_ref().filter(|l| fits(l.by) && l.at.as_deref().and_then(parts).is_some() && deal_row(&l.value).is_some())?;
+        let l: &Last = s.file?.last.as_ref().filter(|l| fits(l.by) && opens(&l.proof) && l.at.as_deref().and_then(parts).is_some() && deal_row(&l.value).is_some())?;
         Some(match l.by {
             By::Them => told("they.file", From::File, Part::Theirs, &l.value, l.at.clone(), &l.proof),
             By::Me => told("we.file", From::File, Part::Ours, &l.value, l.at.clone(), &l.proof),

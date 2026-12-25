@@ -220,8 +220,15 @@ fn without_a_proof_a_look_or_a_known_thing_nothing_is_told() {
     assert!(matches!(ask(None, &none, &w.today, "en", By::Them, q, &asks()), Answer::NotSure(_)));
     for proof in [json!([]), json!([{"kind": "rule", "rule_id": "r-1", "text": "Not below 4,500"}]), json!([{"kind": "call", "quote": " "}]), json!([{"kind": "made_up", "quote": "Five thousand."}])] {
         let mut p = w.pack.clone();
-        p["topics"][0]["deal"]["proof"] = proof;
+        p["topics"][0]["deal"]["proof"] = proof.clone();
         assert!(matches!(ask(Pack::read(p).as_ref(), &none, &w.today, "en", By::Them, q, &asks()), Answer::NotSure(_)));
+        // The same for what one side only said.
+        let mut p = w.pack.clone();
+        let logo = p["topics"].as_array().unwrap().iter().position(|t| !t["last"].is_null()).unwrap();
+        let said = "What did I say about the logo?";
+        assert!(matches!(ask(Pack::read(p.clone()).as_ref(), &none, &w.today, "en", By::Them, said, &asks()), Answer::Found(From::File, _)));
+        p["topics"][logo]["last"]["proof"] = proof.clone();
+        assert!(matches!(ask(Pack::read(p).as_ref(), &none, &w.today, "en", By::Them, said, &asks()), Answer::NotSure(_)));
     }
 }
 

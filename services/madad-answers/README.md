@@ -49,6 +49,8 @@ own: a price that one side named does not say what is inside it.
   "other" or "after". When two things have the same name, or more than two are asked for, nobody guesses.
 - **The value has to fit the question.** "When" gets a day, "how long" a length, "how much" an amount, a share or a number.
 - **A tax is never told from a deal:** the check refuses "5,000 riyals plus VAT", because nobody can prove what the tax belongs to.
+- **No proof, no answer.** Every value needs a proof that opens, also one that a side only said (`topics[].last.proof`). A rule of the
+  person is no proof.
 - No type prints a word, a name or a value with `{:?}`.
 
 ## The table
