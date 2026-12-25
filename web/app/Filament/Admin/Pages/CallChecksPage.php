@@ -100,6 +100,7 @@ class CallChecksPage extends Page implements HasTable
                     ->action(function (array $record, array $data, Schema $schema): void {
                         ConfirmItsYou::confirm($data, $schema);
                         app(CheckSwitches::class)->switchOff($record['check']);
+                        $this->flushCachedTableRecords(); // the rows were read before the change, and the page is drawn from them
                         Notification::make()->title("\"{$record['name']}\" is off for everybody")->success()->send();
                     }),
                 Action::make('on')->label('On again')->icon(Heroicon::OutlinedPlay)->color('gray')
@@ -111,6 +112,7 @@ class CallChecksPage extends Page implements HasTable
                     ->action(function (array $record, array $data, Schema $schema): void {
                         ConfirmItsYou::confirm($data, $schema);
                         app(CheckSwitches::class)->switchOn($record['check']);
+                        $this->flushCachedTableRecords();
                         Notification::make()->title("\"{$record['name']}\" is on again")->success()->send();
                     }),
             ]);

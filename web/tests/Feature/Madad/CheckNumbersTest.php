@@ -64,7 +64,7 @@ function sendChecks(string $call, int $part, array $lists): TestResponse
 /** @return array<string, int> */
 function checkCounts(int $check, string $language = 'ar-AE'): array
 {
-    return collect(MadadCheckNumber::query()->where(['check' => $check, 'language' => $language])->sole()->getAttributes())->except(['id', 'week', 'language', 'check'])->map(intval(...))->all();
+    return collect(MadadCheckNumber::query()->where(['check' => $check, 'language' => $language])->sole()->getAttributes())->except(['id', 'week', 'language', 'check'])->map(fn (mixed $count): int => (int) $count)->all();
 }
 
 it('counts what people did with the cards, and what held cards back, in the week of the call', function (): void {
@@ -154,6 +154,28 @@ it('remembers who counted as a keyed hash only, until the week is over', functio
     $this->travelTo(Carbon::parse('2027-03-15 00:00:00', 'UTC'));
     $midnight->run(app());
     expect(DB::table('madad_check_marks')->count())->toBe(0)->and(checkCounts(1)['calls_wrong'])->toBe(1);
+});
+
+it('forgets in the call itself what was called wrong, as soon as no part of it can come any more', function (): void {
+    // At 10:10 of the next day the last ticket of the one call ended 25 hours ago, that of the other 23 hours ago.
+    $other = checksCall(Fx::device());
+    MadadCall::acrossPeople()->whereKey($other)->update(['ticket_ends_at' => now()->addMinutes(130)]);
+    foreach ([$this->call, $other] as $call) {
+        sendChecks($call, 1, ['checks' => [checkRow(1, ['shown' => 1, 'wrong' => 1]), checkRow(4, ['shown' => 1])]])->assertOk();
+    }
+    $row = fn (string $call): array => (array) DB::table('madad_calls')->where('capture_session_id', $call)->sole(['checks_came', 'checks_wrong', 'updated_at']);
+    $counts = fn (): array => DB::table('madad_check_numbers')->orderBy('id')->get()->map(fn (stdClass $n): array => (array) $n)->all();
+    [$before, $counted] = [$row($this->call), $counts()];
+    expect($before)->toMatchArray(['checks_came' => 9, 'checks_wrong' => 1])->and($row($other))->toMatchArray(['checks_came' => 9, 'checks_wrong' => 1]);
+
+    $this->travelTo(Carbon::parse('2027-03-11 10:10:00', 'UTC'));
+    collect(app(Schedule::class)->events())->sole(fn ($e): bool => $e->description === 'madad-forget-check-marks')->run(app());
+
+    expect($row($this->call))->toEqual(['checks_came' => 0, 'checks_wrong' => 0, 'updated_at' => $before['updated_at']])
+        ->and($row($other))->toMatchArray(['checks_came' => 9, 'checks_wrong' => 1])->and($counts())->toBe($counted);
+    // Nothing is counted twice for it: a part of the first call is refused by now.
+    sendChecks($this->call, 2, ['checks' => [checkRow(1, ['shown' => 1, 'wrong' => 1])]])->assertNotFound();
+    expect($counts())->toBe($counted);
 });
 
 it('counts at most three "wrong" of a check in one part, over all its rows', function (): void {

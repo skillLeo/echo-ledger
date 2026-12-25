@@ -62,7 +62,7 @@ function quietIn(Device $device): ?array
     callTicketsSetUp();
     $call = Fx::session($device->user, $device, ['status' => SessionStatus::Recording, 'workspace_id' => $device->workspace_id]);
     $ticket = test()->api(Fx::token($device))->postJson("/api/madad/calls/{$call->id}/ticket")->assertOk()->json('token');
-    $call->update(['status' => SessionStatus::Ready]); // over, so the next call has its money
+    $call->update(['status' => SessionStatus::Completed]); // over, so the next call has its money
 
     return callClaims($ticket)['quiet'] ?? null;
 }
@@ -284,11 +284,12 @@ it('switches a check off and on again on the page, after the code only', functio
     expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe([]);
 
     WebProof::remember(); // for the person who is signed in, so the page is opened again as the same one
-    $page = checksPage($admin)->callAction($button('off'))->assertHasNoActionErrors()->assertNotified('"Not sure I heard this" is off for everybody')->assertActionHidden($button('off'));
+    $page = checksPage($admin)->callAction($button('off'))->assertHasNoActionErrors()->assertNotified('"Not sure I heard this" is off for everybody')
+        ->assertActionHidden($button('off'))->assertSee('Off for everybody');
     expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe([7])
         ->and(AuditEvent::query()->where('event', 'settings_changed')->latest('id')->firstOrFail()->only(['user_id', 'summary']))->toBe(['user_id' => $admin->id, 'summary' => 'Check 7, Not sure I heard this, is off for everybody']);
 
-    $page->callAction($button('on'))->assertHasNoActionErrors()->assertNotified('"Not sure I heard this" is on again');
+    $page->callAction($button('on'))->assertHasNoActionErrors()->assertNotified('"Not sure I heard this" is on again')->assertActionHidden($button('on'))->assertDontSee('Off for everybody');
     expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe([]);
 });
 

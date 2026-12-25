@@ -130,8 +130,9 @@ Schedule::call(static fn (): int => Device::pruneExpiredTokens())->daily()->name
 // Checks during calls that were wrong too often go off for new people. At midnight only: at the moment of a "wrong" it would
 // say when that call was.
 Schedule::call(static fn () => app(CheckSwitches::class)->look())->daily()->name('madad-check-switches')->withoutOverlapping(30);
-// That somebody called a check wrong this week is known until the week is over (Monday, midnight UTC), and by a hash only.
-Schedule::call(static fn (): int => CallNumbers::forgetMarks())->daily()->name('madad-forget-check-marks')->withoutOverlapping(30);
+// Who called a check wrong is forgotten each night, as soon as nothing needs it: when the week is over (a hash), and a day after
+// the call's last ticket (its own row).
+Schedule::call(static fn () => CallNumbers::forgetMarks())->daily()->name('madad-forget-check-marks')->withoutOverlapping(30);
 
 // Since v1.5, the connector: Passport's used and expired tokens and codes, and apps that registered but never connected.
 Schedule::command('passport:purge --hours=168')->daily();

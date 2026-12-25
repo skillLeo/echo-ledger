@@ -340,8 +340,10 @@ No address of its own: two more lists in a part of `POST /api/internal/madad/cal
 - `quiet`: how often a rule held a card of this check back. `check` 0: it held a number back before any check looked at it.
   `rule`: only what `config('madad.MM-07a.rules')` lists, with the names of `services/madad-checks`.
 - The server counts the calls itself: a call once for each check that came in it, and once for each that was called wrong. For
-  the second a person counts once a week for a check, however many calls they have. That they did is remembered until the week
-  is over, as a keyed hash of the person, the check and the week (`madad_check_marks`), and nowhere else.
+  the second a person counts once a week for a check, however many calls they have.
+- Who called a check wrong is remembered in two places, only as long as it is needed: as a keyed hash of the person, the check
+  and the week (`madad_check_marks`) until the week is over, and in the call's own row (`madad_calls`, `checks_came` and
+  `checks_wrong`) until 24 hours after its last ticket, when no part is taken any more. A job at midnight UTC clears both.
 
 **The ticket** (MA-04d) names the checks that are off for its person: `"quiet": [4]`. The field is missing when none is. The
 relay makes no card for them.

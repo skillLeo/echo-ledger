@@ -12,8 +12,8 @@ use Illuminate\Support\Facades\Schema;
  * `madad_quiet_numbers`: how often which rule held a card back. As in madad_numbers, nothing leads to a person, a workspace,
  * a device or a call, and no row says at what moment it was written.
  *
- * Which checks came in a call, and which of them somebody called wrong, stands in the call's own row and goes with it: that
- * is how one call counts once, however many parts it has.
+ * Which checks came in a call, and which of them somebody called wrong, stands in the call's own row until a day after its
+ * last ticket, when no part can come any more: that is how one call counts once, however many parts it has.
  *
  * `madad_check_marks`: that somebody called a check wrong this week, so that a person counts once a week for it. Only a keyed
  * hash of the person, the check and the week, and it is deleted when the week is over.

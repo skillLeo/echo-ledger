@@ -20,8 +20,8 @@ use Illuminate\Support\Carbon;
  * @property int $file_version which choice of a file it is, from 1
  * @property int $held_cents US cents held back for it, while it may still spend them
  * @property Carbon|null $ticket_ends_at when its newest ticket runs out
- * @property int $checks_came one bit for each check that came in it (App\Services\Madad\CallNumbers)
- * @property int $checks_wrong one bit for each check that somebody called wrong in it
+ * @property int $checks_came one bit for each check that came in it, 0 again a day after its last ticket (App\Services\Madad\CallNumbers)
+ * @property int $checks_wrong one bit for each check that somebody called wrong in it, 0 again at the same time
  * @property Carbon $created_at
  * @property Carbon $updated_at
  */

@@ -132,9 +132,9 @@ final class CallNumbers
     }
 
     /**
-     * Whether nobody but this call says yet that [$userId] called the check wrong this week, and marks that they did. The mark
-     * is a keyed hash: it leads to nobody, and it goes when the week is over. It is written together with the counts, so a part
-     * that failed leaves none, and a deploy, which empties the cache, takes none away.
+     * Whether this is the first time this week that [$userId] calls the check wrong, and marks that they did. The mark is a
+     * keyed hash: it leads to nobody, and it goes when the week is over. It is written together with the counts, so a part that
+     * failed leaves none, and a deploy, which empties the cache, takes none away.
      */
     private static function firstThisWeek(int $userId, int $check): bool
     {
@@ -145,10 +145,17 @@ final class CallNumbers
         ]) === 1;
     }
 
-    /** Takes away the marks of the weeks that are over. */
-    public static function forgetMarks(): int
+    /**
+     * Forgets who called a check wrong as soon as nothing needs it any more: the marks of the weeks that are over, and what
+     * stands in a call's own row beside its person, once the call is too late for another part (call() refuses it then). The
+     * row's `updated_at` stays as it was.
+     */
+    public static function forgetMarks(): void
     {
-        return DB::table('madad_check_marks')->where('week', '<', self::week(now()))->delete();
+        DB::table('madad_check_marks')->where('week', '<', self::week(now()))->delete();
+        MadadCall::acrossPeople()->where('ticket_ends_at', '<', now()->subHours((int) config('madad.MA-13a.hours_late')))
+            ->where(fn ($q) => $q->where('checks_came', '!=', 0)->orWhere('checks_wrong', '!=', 0))
+            ->toBase()->update(['checks_came' => 0, 'checks_wrong' => 0]);
     }
 
     /**
