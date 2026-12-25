@@ -272,7 +272,15 @@ describe("the workflows run the smoke test", () => {
     const shareCheck = steps.find((step) => step.startsWith("name: Share Check"));
     expect(shareCheck).toContain("continue-on-error: ${{ matrix.allow_failure }}");
     expect(windows.match(/continue-on-error/g)).toHaveLength(1);
-    expect(steps.filter((step) => step.includes("smoke-windows.ps1"))).toHaveLength(2);
+    // Twice as it is, and in between, on the call window's own branches, once more with that window (its Mac step the same).
+    const smokes = steps.filter((step) => step.includes("smoke-windows.ps1"));
+    const callWindow = "name: The call window, opened, closed and its page killed while a call is recorded";
+    expect(smokes.map((step) => step.split("\n")[0])).toEqual(["name: Run the smoke test", callWindow, "name: Run it again as a person would on their own PC, without the runner's folder"]);
+    for (const step of [smokes[1], workflow("desktop-mac.yml").split("\n      - ").find((s) => s.startsWith(callWindow))!]) {
+      expect(step).toContain("\n        if: contains(github.ref_name, 'madad')\n");
+      expect(step).toContain("--call-window");
+    }
+    expect(smokes.filter((step) => step.includes("--call-window"))).toHaveLength(1);
     for (const ref of ["refs/heads/fix-native/some-fix", "refs/heads/v1.1"]) {
       for (const leg of macMatrix(windows, "smoke", { event_name: "push", ref })) {
         expect(leg.allow_failure, `${ref}: ${leg.label}`).toBe(leg.runner === "windows-11-arm");

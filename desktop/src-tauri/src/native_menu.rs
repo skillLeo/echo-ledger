@@ -362,6 +362,8 @@ pub fn share_action(which: crate::privacy::share::Pinned) -> &'static str {
         Pinned::Pill => "live.sharePill",
         Pinned::Captions => "live.shareCaptions",
         Pinned::Card => "live.shareCard",
+        // In no menu: the window has its switch in itself alone.
+        Pinned::Call => "",
     }
 }
 
@@ -1047,7 +1049,7 @@ mod tests {
         assert!(forward.contains("reveal_main(app, true)") && forward.contains("is_minimized()") && forward.contains("is_visible()"));
         // A quiet open keeps the window off while the person hid the windows, and during a whole-screen share.
         use crate::privacy::{Choice, HideReason, Privacy};
-        let choice = Choice { hiding: crate::settings::ShareHiding::All, demo: false, in_call: true, private: true, main_hidden: true, show_pill: true, show_card: false, show_captions: false };
+        let choice = Choice { hiding: crate::settings::ShareHiding::All, demo: false, in_call: true, private: true, main_hidden: true, show_pill: true, show_card: false, show_captions: false, call: None };
         for reason in [HideReason::Person, HideReason::Share] {
             let privacy = Privacy::new();
             privacy.set_hidden(reason, true);
