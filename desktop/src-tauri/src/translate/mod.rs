@@ -1351,7 +1351,8 @@ mod tests {
             grant_id: None,
         };
         // What the window says, each once.
-        let said: Arc<Mutex<Vec<(String, Option<String>)>>> = Arc::default();
+        type Said = Vec<(String, Option<String>)>;
+        let said: Arc<Mutex<Said>> = Arc::default();
         let says = said.clone();
         let emit = move |f: &Feed| {
             let now = (f.status.clone(), f.notice.clone());
