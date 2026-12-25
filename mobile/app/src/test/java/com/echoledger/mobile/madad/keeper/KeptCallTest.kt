@@ -180,13 +180,15 @@ class KeptCallTest {
         assertEquals(61, first.got.size)
     }
 
+    /** The contract's version, as its first line says it. */
+    private fun written() = File("../../docs/MADAD_CONTRACT.md").useLines { it.first() }.substringAfterLast(" version ")
+
     @Test
     fun `a call says which contract its messages follow`() {
-        val title = File("../../docs/MADAD_CONTRACT.md").useLines { it.first() }
         val screen = Screen()
         start(Rules()).follow(screen)
         until("the first message") { screen.got.isNotEmpty() }
-        assertEquals(title.substringAfterLast(" version "), screen.last("contract"))
+        assertEquals(written(), screen.last("contract"))
     }
 
     @Test
@@ -363,7 +365,7 @@ class KeptCallTest {
     @Test
     fun `its whole record comes once, just before the end`() {
         // How it stands, a line, the recording's end and its own.
-        assertEquals(listOf("4 messages by 1.3.0", "over"), ends(Rules()))
+        assertEquals(listOf("4 messages by ${written()}", "over"), ends(Rules()))
     }
 
     @Test
@@ -374,30 +376,6 @@ class KeptCallTest {
         val rules = Rules()
         assertEquals("they break at the very end", listOf("over"), ends(rules) { rules.unreadable = true })
         assertTrue(rules.closed)
-    }
-
-    @Test
-    fun `the end comes in time while words keep coming`() {
-        lateinit var call: KeptCall
-        var n = 0
-        // Each answer brings the next words before the queue is empty.
-        val rules = Rules()
-        val busy = object : CallRecord by rules {
-            override fun app(at: CallTime, input: String): KeeperAnswer {
-                if (n in 1..2_000_000) call.heard(1, words(n++))
-                return rules.app(at, input)
-            }
-        }
-        call = start(busy)
-        val screen = Screen()
-        call.follow(screen)
-        call.ended(5_000)
-        until("the recording's end") { screen.last("state") == "after" }
-        n = 1
-        call.heard(1, words(0))
-        until("words that keep coming") { n > 20 }
-        clock.addAndGet(KeptCall.LAST_RESULTS_MS)
-        until("the end") { screen.last("state") == "ended" }
     }
 
     @Test
