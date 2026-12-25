@@ -196,7 +196,7 @@ function WindowBoard() {
       adjust={(as) => (
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}
           hidden={works ? { on: core.hidden, set: (hidden) => setCore({ ...core, hidden }) } : null} onTop={works ? { on: core.onTop, set: (onTop) => setCore({ ...core, onTop }) } : null}
-          inCall={inCall ? [["me", word("bar.0", lang)], ["them", word("bar.1", lang, { name: other })], ["captions", word("bar.3", lang)]].map(([what, label]) => ({ label, on: !isOff(what), turn: did("turn") })) : []} />
+          inCall={inCall ? [["me", word("bar.0", lang)], ["them", word("bar.1", lang, { name: other })], ["captions", word("adjust.captions", lang)]].map(([what, label]) => ({ label, on: !isOff(what), turn: did("turn") })) : []} />
       )}>
       {inCall || story ? (size) => (story ? <LineStoreProvider value={story.store}><AgainProvider value={params.get("again") === "1" ? AGAIN : null}><StoryMiddle story={story} stacked={size.stacked} choices={choices} onSplit={(split) => change({ split })} /></AgainProvider></LineStoreProvider> : <PlainMiddle choices={choices} onSplit={(split) => change({ split })} />) : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
     </FrameView>

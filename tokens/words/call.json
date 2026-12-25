@@ -2933,6 +2933,12 @@
       "ar": "اضغط مرة أخرى للإنهاء",
       "ur": "ختم کرنے کے لیے دوبارہ دبائیں",
       "note": "After the first tap on Stop. en is the app's words"
+    },
+    "adjust.captions": {
+      "en": "Captions",
+      "ar": "النص المباشر",
+      "ur": "لائیو کیپشنز",
+      "note": "New text, not in the design: the switch in the side view's settings. There it stands beside \"Translation\", which is the bar's word for captions in Arabic and Urdu"
     }
   }
 }
