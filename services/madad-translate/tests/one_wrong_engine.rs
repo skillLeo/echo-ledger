@@ -231,3 +231,104 @@ fn a_sentence_too_many_asks_a_second_engine() {
     assert_eq!(suspicion(line, Some(live), answer, "ar", "en", &NameList::new(&[])), Some("length"));
     at_once(&[("تمام، شكرا", "ar", "en", "Okay. Thank you."), ("Thanks. See you.", "en", "ar", "شكرا، أشوفك على خير")]);
 }
+
+/// To want an agreement is not to have one, and "it works for us" binds as much as "we agree".
+#[test]
+fn an_agreement_that_is_only_wanted_asks_a_second_engine() {
+    asked(&[
+        ("نبي نتفق على السعر", "ar", "en", "We agreed on the price"),
+        ("لازم نتفق على السعر قبل", "ar", "en", "We have agreed on the price"),
+        ("ہم قیمت طے کرنا چاہتے ہیں", "ur", "en", "We have agreed on the price"),
+        ("We want to agree on the price", "en", "ar", "اتفقنا على السعر"),
+        ("We want to agree on the price", "en", "ur", "ہم قیمت پر متفق ہو گئے ہیں"),
+        ("ما هو السعر النهائي؟", "ar", "en", "The final price works for us."),
+        ("The price is still high", "en", "ar", "السعر يناسبنا"),
+        ("السعر عالي شوي", "ar", "en", "We're happy with the price"),
+    ]);
+    at_once(&[
+        ("نبي نتفق على السعر", "ar", "en", "We want to agree on the price"),
+        ("ہم قیمت طے کرنا چاہتے ہیں", "ur", "en", "We want to agree on the price"),
+        ("We want to agree on the price", "en", "ar", "نبي نتفق على السعر"),
+        ("السعر يناسبنا", "ar", "en", "The price works for us"),
+        ("اتفقنا على السعر", "ar", "en", "We agreed on the price"),
+        ("إيه، مجلس الإدارة اعتمده", "ar", "en", "Yes, the board approved it"),
+        ("موافقين على السعر", "ar", "en", "The price works for us"),
+        ("نقدر الاثنين؟", "ar", "en", "Does Monday work for us?"),
+    ]);
+}
+
+/// "ما هي" at the beginning of a question is a "what", also in front of a word that no list knows. Behind the thing it
+/// speaks of it is a "not".
+#[test]
+fn a_question_with_what_is_no_not() {
+    at_once(&[
+        ("ما هي أوقات الدوام؟", "ar", "en", "What are the working hours?"),
+        ("ما هي أوقات الدوام؟", "ar", "ur", "کام کے اوقات کیا ہیں؟"),
+        ("طيب، ما هي متطلبات التسجيل؟", "ar", "en", "Okay, what are the registration requirements?"),
+        ("What are the working hours?", "en", "ar", "ما هي أوقات الدوام؟"),
+        ("طيب ما هي متطلبات التسجيل؟", "ar", "en", "Okay, what are the registration requirements?"),
+        ("ما هي مشكلتكم؟", "ar", "en", "What is your problem?"),
+        ("ما هي أوقات الدوام؟ ما أعرفها", "ar", "en", "What are the working hours? I don't know them"),
+        ("ما هو عند المدير", "ar", "en", "It's not with the manager"),
+        ("العقد ما هو جاهز؟", "ar", "en", "Isn't the contract ready?"),
+        ("ما هو جاهز؟", "ar", "en", "Isn't it ready?"),
+    ]);
+    asked(&[
+        ("ما هي أوقات الدوام؟", "ar", "en", "Those aren't the working hours."),
+        ("العقد ما هو جاهز؟", "ar", "en", "Is the contract ready?"),
+        ("ما هو جاهز؟", "ar", "en", "Is it ready?"),
+        ("ما هي أوقات الدوام؟ ما أعرفها", "ar", "en", "What are the working hours? I know them"),
+        ("ما هو عند المدير", "ar", "en", "It's with the manager"),
+    ]);
+}
+
+/// Urdu says "not" with "نا" in front of the word, too.
+#[test]
+fn unacceptable_is_a_not_in_urdu() {
+    marked(
+        "not",
+        &[
+            ("یہ شرط ناقابل قبول ہے", "ur", "en", "This condition is not acceptable", "This condition is acceptable"),
+            ("کام ابھی نامکمل ہے", "ur", "en", "The work is not complete yet", "The work is complete now"),
+        ],
+    );
+    asked(&[
+        ("یہ رقم ناکافی ہے", "ur", "en", "This amount is enough"),
+        ("yeh shart naqabil e qabool hai", "ur-Latn", "en", "This condition is acceptable"),
+        ("The work is barely finished", "en", "ar", "الشغل خلص"),
+        ("التقرير ناقص", "ar", "en", "The report is complete"),
+    ]);
+    at_once(&[("یہ شرط ناقابل قبول ہے", "ur", "en", "This condition is unacceptable")]);
+}
+
+/// A question that comes back as a promise, "only" that is lost, money that nobody spoke of.
+#[test]
+fn what_costs_more_than_a_second_asks_a_second_engine() {
+    asked(&[
+        ("أقدر أرد عليك بكرة؟", "ar", "en", "I will answer you tomorrow."),
+        ("Can we start on Monday?", "en", "ur", "ہم پیر کو شروع کریں گے۔"),
+        ("بس الدور الأول", "ar", "en", "The first floor"),
+        ("نشوفك يوم الاثنين", "ar", "en", "See you on Monday and we'll pay all of it"),
+        ("See you on Monday", "en", "ar", "نشوفك الاثنين ونوقع العقد"),
+        ("مو مشكلة، نكمل بكرة", "ar", "en", "It's a problem, we'll go on tomorrow"),
+        ("هذا ما يصير هالأسبوع", "ar", "en", "This will happen this week"),
+    ]);
+    at_once(&[
+        ("أقدر أرد عليك بكرة؟", "ar", "en", "Can I answer you tomorrow?"),
+        ("Can we start on Monday?", "en", "ur", "کیا ہم پیر کو شروع کر سکتے ہیں؟"),
+        ("بس الدور الأول", "ar", "en", "Only the first floor"),
+        ("أقدر أرد عليك بكرة؟", "ar", "en", "Can I answer you tomorrow"),
+        ("بس، ما أقدر أجي", "ar", "en", "But I can't come"),
+        ("بس، تعبت", "ar", "en", "Enough, I'm tired"),
+        ("كم سعر المتر؟", "ar", "en", "How much is a metre?"),
+        ("بكم هذا؟", "ar", "en", "What does this cost?"),
+        ("مو مشكلة، نكمل بكرة", "ar", "en", "No problem, we'll go on tomorrow"),
+        ("هذا ما يصير هالأسبوع", "ar", "en", "This won't happen this week"),
+        ("كم أسعاركم؟", "ar", "en", "What do you charge, what are the prices?"),
+        ("هيدفعوا الاثنين", "ar", "en", "They will pay on Monday"),
+        ("It is $500 a month", "en", "ar", "المبلغ 500 دولار في الشهر"),
+        ("بعنا السيارة", "ar", "en", "We sold the car"),
+        ("يستاهل التعب", "ar", "en", "It's worth the effort"),
+        ("اتفقنا", "ar", "en", "We agreed"),
+    ]);
+}

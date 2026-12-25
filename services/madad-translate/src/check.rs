@@ -132,6 +132,21 @@ impl<'a> Pair<'a> {
                 return Some(name);
             }
         }
+        // "We want to agree" is no "we agreed", and "what is the final price?" no "the final price works for us".
+        let agreed = |text: &Text| Found::of(group("agreed"), text);
+        let is_only_wished = WORDS.holds(&WORDS.wish, said, false) && !WORDS.holds(&WORDS.wish, shown, false);
+        let suits = WORDS.holds(&WORDS.suits, shown, true) && !WORDS.holds(&WORDS.suits, said, false);
+        if (is_only_wished && agreed(shown).told == SURE) || (suits && agreed(said).any < MAYBE) {
+            return Some("agreed");
+        }
+        // "Can I answer tomorrow?" is no "I will answer tomorrow".
+        if said.marked.contains(&true) && !shown.asks.contains(&true) {
+            return Some("question");
+        }
+        // "بس الدور الأول" is "only the first floor".
+        if WORDS.holds(&WORDS.just, said, false) && Found::of(group("only"), shown).any.is_none() && !WORDS.holds(&WORDS.or_but, shown, false) {
+            return Some("only");
+        }
         // "Change the price" is no "the price isn't right": the same word in Arabic says "not" and "change".
         let not = |text: &Text, other: &Text| Found::of(group("not"), &without_what(text, other));
         if not(shown, said).told == SURE && not(said, shown).any < Some(Level::Likely) {
@@ -147,6 +162,10 @@ impl<'a> Pair<'a> {
         }
         if self.says_more(live) {
             return Some("length");
+        }
+        // "See you on Monday" is no "see you on Monday and we pay all of it".
+        if let Some(dear) = WORDS.dear(said, shown) {
+            return Some(dear);
         }
         let (words, kept) = self.kept(live)?;
         few(words, kept).then_some("live")
