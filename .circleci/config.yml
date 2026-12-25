@@ -1,0 +1,21 @@
+version: 2.1
+
+# The Linux tests that run on CircleCI beside GitHub. Only a branch named cc/... starts anything here.
+jobs:
+  ready:
+    docker:
+      - image: cimg/base:current
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: The commit that is here
+          command: git log -1 --format='%h %s'
+
+workflows:
+  tests:
+    jobs:
+      - ready:
+          filters:
+            branches:
+              only: /^cc\/.*/
