@@ -40,14 +40,18 @@ Sound of people never goes into this repository: codes instead of names, encrypt
 export MADAD_STARTER=<folder with key_facts.py, score.py, data/, reading/>
 export MADAD_BENCH_WORK=<folder outside the repository for sound, runs and logs>
 python3 build.py                 # sentences + hand facts; checks the reader against every true sentence
-python3 speak.py espeak          # computer voices (also: piper --lang en)
+python3 speak.py espeak          # computer voices, Urdu and English (also: piper --lang en)
 python3 degrade.py               # phone, whatsapp, street, office, loss2, overlap
 python3 hear.py --engine whisper-large-v3-mlx --out runs/<name>
 python3 bench_score.py --json runs/<name>/table.json runs/<name>/rows.jsonl
 python3 compare.py runs/<A>/table.json runs/<B>/table.json    # same command twice: within 1 point
 ./run_layer1.sh                  # all of it; ./install_nightly.sh runs it at 03:30
+python3 -m unittest test_bench   # tests of the bench itself
 ```
 
 Needs ffmpeg, opus-tools (`opusenc`, `opusdec`), espeak-ng, Python 3.12 with numpy and mlx-whisper (Apple silicon).
+A run that was stopped goes on where it stopped. A voice nobody could understand is not used (eSpeak's Arabic drops the short vowels),
+and every voice also has its own row, because a mistake of the voice is not a mistake of the ear.
+
 Every run keeps its date, engine, model revision, settings, tool versions and money in `manifest.json`, so a run next month can be
 compared with this one. Voices and noise: see [LICENCES.md](LICENCES.md).

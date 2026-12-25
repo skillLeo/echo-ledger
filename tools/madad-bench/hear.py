@@ -2,7 +2,7 @@
     python3 hear.py --engine whisper-large-v3-mlx --out runs/<name> [--conditions clean,phone,...] [--lang ar,ur,en] [--limit N]
 Cloud engines join here when their test keys are in el-secret (run as: el-secret --env VAR=<name> -- python3 hear.py ...)."""
 from __future__ import annotations
-import argparse, json, os, platform, subprocess, time
+import argparse, hashlib, json, platform, subprocess, time, wave
 from datetime import datetime, timezone
 from pathlib import Path
 from common import SOUND, WORK
@@ -29,7 +29,10 @@ class WhisperMlx:
 
     def hear(self, wav: Path, lang: str) -> str:
         import mlx_whisper
-        r = mlx_whisper.transcribe(str(wav), path_or_hf_repo=self.path, language=lang, temperature=0.0,
+        import numpy as np
+        with wave.open(str(wav)) as w:
+            sound = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+        r = mlx_whisper.transcribe(sound, path_or_hf_repo=self.path, language=lang, temperature=0.0,
                                    condition_on_previous_text=False, fp16=True, verbose=None)
         return r["text"].strip()
 
@@ -56,25 +59,41 @@ def main() -> None:
                 "conditions": conds, "langs": langs, "money_usd": 0.0, "machine": f"{platform.machine()} {platform.mac_ver()[0]}",
                 "tools": {"ffmpeg": tool_version("ffmpeg", "-version"), "opusenc": tool_version("opusenc", "--version"),
                           "espeak-ng": tool_version("espeak-ng", "--version")},
-                "sentences_sha": __import__("hashlib").sha256((SOUND / "sentences.jsonl").read_bytes()).hexdigest()[:16],
+                "sentences_sha": hashlib.sha256((SOUND / "sentences.jsonl").read_bytes()).hexdigest()[:16],
                 "note": "computer voices: for finding bugs, never a claim"}
-    done = 0
-    with open(out / "rows.jsonl", "w", encoding="utf-8") as f:
+    rows_file = out / "rows.jsonl"
+    have = set()
+    if rows_file.exists():   # a stopped run goes on; a half last line is cut off first
+        lines = rows_file.read_text(encoding="utf-8").splitlines(keepends=True)
+        if lines and not lines[-1].endswith("\n"):
+            lines.pop()
+            rows_file.write_text("".join(lines), encoding="utf-8")
+        for x in lines:
+            r = json.loads(x)
+            have.add((r["condition"], r["family"], r["voice"], r["clip"]))
+        manifest["continued_from_clips"] = len(have)
+    done = len(have)
+    save = lambda: (out / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
+    save()   # also a run that is stopped says what it was
+    with open(rows_file, "a", encoding="utf-8", buffering=1) as f:
         for c in conds:
             for voice_dir in sorted((SOUND / c).glob("*/*")):
-                clips = [p for p in sorted(voice_dir.glob("*.wav")) if truth[p.stem]["lang"] in langs]
+                family, voice = voice_dir.parent.name, voice_dir.name
+                clips = [p for p in sorted(voice_dir.glob("*.wav")) if not p.name.startswith(".") and truth[p.stem]["lang"] in langs]
                 for p in clips[: a.limit or None]:
+                    if (c, family, voice, p.stem) in have:
+                        continue
                     t = truth[p.stem]
                     t0 = time.perf_counter()
                     heard = engine.hear(p, t["lang"])
                     ms = round((time.perf_counter() - t0) * 1000)
                     f.write(json.dumps({"engine": engine.name, "lang": t["lang"], "clip": p.stem, "set": t["set"], "condition": c,
-                                        "family": voice_dir.parent.name, "voice": voice_dir.name, "truth": t["text"],
-                                        "truth_facts": t["facts"], "heard": heard, "marked": [], "proc_ms": ms}, ensure_ascii=False) + "\n")
+                                        "family": family, "voice": voice, "truth": t["text"], "truth_facts": t["facts"], "heard": heard,
+                                        "marked": [], "proc_ms": ms}, ensure_ascii=False) + "\n")
                     done += 1
     manifest["finished"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     manifest["clips"] = done
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
+    save()
     print(f"{engine.name}: {done} clips -> {out}")
 
 

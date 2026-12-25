@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse, hashlib, subprocess, tempfile, wave
 from pathlib import Path
 import numpy as np
-from common import SOUND, WORK
+from common import SOUND, WORK, finished
 
 CONDITIONS = ("phone", "whatsapp", "street", "office", "loss2", "overlap")
 NOISE = {"street": WORK / "noise/STRAFFIC/ch01.wav", "office": WORK / "noise/OOFFICE/ch01.wav"}
@@ -96,11 +96,12 @@ def one(task: tuple) -> int:
     c, p, dst, other = task
     if dst.exists():
         return 0
-    if c == "phone": phone(p, dst)
-    elif c == "whatsapp": whatsapp(p, dst)
-    elif c == "loss2": loss2(p, dst)
-    elif c in NOISE: noisy(c, p, dst, p.stem)
-    elif c == "overlap": overlap(p, dst, other)
+    with finished(dst) as tmp:
+        if c == "phone": phone(p, tmp)
+        elif c == "whatsapp": whatsapp(p, tmp)
+        elif c == "loss2": loss2(p, tmp)
+        elif c in NOISE: noisy(c, p, tmp, p.stem)
+        elif c == "overlap": overlap(p, tmp, other)
     return 1
 
 
@@ -112,7 +113,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=8)
     a = ap.parse_args()
     conds = a.only.split(",")
-    clean = sorted((SOUND / "clean").glob("*/*/*.wav"))
+    clean = sorted(p for p in (SOUND / "clean").glob("*/*/*.wav") if not p.name.startswith("."))
     lang_of = {}
     for line in open(SOUND / "sentences.jsonl", encoding="utf-8"):
         r = json.loads(line); lang_of[r["id"]] = r["lang"]

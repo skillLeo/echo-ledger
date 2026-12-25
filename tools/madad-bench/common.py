@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -53,3 +54,16 @@ def sentences() -> list[dict]:
         sid, lang, text, facts = line.split("\t")
         out.append({"id": sid, "lang": lang, "set": "pairs", "text": text, "facts": json.loads(facts)})
     return out
+
+
+@contextmanager
+def finished(dst: Path):
+    """Gives a temporary path beside dst and renames it only when the work succeeded: a stopped run never leaves half a clip,
+    which the next run would take for a finished one."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.stem}.{os.getpid()}.part{dst.suffix}")
+    try:
+        yield tmp
+        os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
