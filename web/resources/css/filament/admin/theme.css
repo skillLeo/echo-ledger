@@ -5260,6 +5260,10 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
    colours and two sizes as the sender's page shows them (request.css), in the console's type scale. */
 .el-submissions { display: flex; flex-direction: column; gap: var(--space-4); }
 .el-submission-list { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+/* The card a notice opened (#submission-…): clear of the top bar, and ringed like a focused one. */
+.el-submission-list > .el-submission { scroll-margin-top: calc(56px + var(--space-4)); }
+.el-submission-list > .el-submission:is(:target, .is-opened) { box-shadow: 0 0 0 2px var(--accent); }
+.el-submission-list .el-submission-head .el-row-meta { color: var(--text-muted); }
 .el-submission { display: flex; flex-direction: column; gap: var(--space-3); }
 .el-submission-head { display: flex; flex-direction: column; gap: 2px; }
 .el-submission-head .el-row-meta { margin: 0; }
