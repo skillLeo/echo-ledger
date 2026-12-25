@@ -1,0 +1,49 @@
+{
+  "sources": [
+    {
+      "id": "sa-hrsd-leave",
+      "publisher": "Ministry of Human Resources and Social Development, Saudi Arabia",
+      "official": true,
+      "title": "Holidays and leaves",
+      "url": "https://www.hrsd.gov.sa/en/knowledge-centre/articles/322",
+      "read": "2026-12-25",
+      "says": "Eid al-Fitr: 4 days from the day after 29 Ramadan. Eid al-Adha: 4 days from Arafah day. National Day: the first day of Libra. A holiday on a weekly rest day is given back before or after."
+    },
+    {
+      "id": "sa-hrsd-founding",
+      "publisher": "Ministry of Human Resources and Social Development, Saudi Arabia",
+      "official": true,
+      "title": "Ministerial Decree 131235, Article 24",
+      "url": "https://www.hrsd.gov.sa/sites/default/files/2023-02/E131235.pdf",
+      "read": "2026-12-25",
+      "says": "Founding Day is one day off, on 22 February."
+    },
+    {
+      "id": "sa-sama-holidays",
+      "publisher": "Saudi Central Bank",
+      "official": true,
+      "title": "Holiday schedules 2026 to 2029",
+      "url": "https://www.sama.gov.sa/en-US/Supervision/Pages/holidayschedules.aspx",
+      "read": "2026-12-25",
+      "says": "Bank holidays with both calendars' dates up to 2029. National Day is 23 September, Founding Day 22 February; on a Friday it moves to Thursday, on a Saturday to Sunday."
+    },
+    {
+      "id": "sa-fitr-1447",
+      "publisher": "Gulf News",
+      "official": false,
+      "title": "Saudi Arabia announces Eid Al Fitr holidays for private and non-profit sectors",
+      "url": "https://gulfnews.com/world/gulf/saudi/saudi-arabia-announces-eid-al-fitr-holidays-for-private-and-non-profit-sectors-1.500462986",
+      "read": "2026-12-25",
+      "says": "The ministry's announcement: four days after the end of work on Wednesday 18 March 2026, 29 Ramadan 1447."
+    },
+    {
+      "id": "sa-weekend-2013",
+      "publisher": "Arab News",
+      "official": false,
+      "title": "It's a Friday-Saturday weekend",
+      "url": "https://www.arabnews.com/node/455923",
+      "read": "2026-12-25",
+      "says": "Royal decree: Friday and Saturday from 29 June 2013 for ministries, banks and the stock market. By law private firms owe only Friday."
+    }
+  ]
+}
