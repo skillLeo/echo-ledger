@@ -1,6 +1,6 @@
 //! The worker with an app, windows and a relay that these tests play, on a clock they move by hand. All words are invented.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
@@ -21,6 +21,13 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn wall() -> String {
     "2026-12-25T11:00:00.000+03:00".into()
+}
+
+/// A time of day that goes on each time somebody asks for it. For one test only.
+fn later_each_time() -> String {
+    static ASKED: AtomicU64 = AtomicU64::new(0);
+    let asked = ASKED.fetch_add(1, Ordering::Relaxed);
+    format!("2026-12-25T11:{:02}:{:02}.000+03:00", asked / 60, asked % 60)
 }
 
 // ---- the app
@@ -253,6 +260,10 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
+        Self::at(wall)
+    }
+
+    fn at(wall: fn() -> String) -> Self {
         let (app, far) = (Arc::<Mutex<App>>::default(), Arc::<Mutex<Far>>::default());
         let (asks, wire) = (app.clone(), far.clone());
         let look = move || {
@@ -652,6 +663,27 @@ fn a_new_recording_ends_the_call_before_it() {
         ),
     );
     assert_eq!(window.calls(), calls);
+}
+
+/// The last message waits for the last results, up to ten seconds. Its place in the recording is the stop all the same, and
+/// so is its time of day.
+#[test]
+fn the_end_says_the_time_of_day_of_the_stop() {
+    let mut rig = Rig::at(later_each_time);
+    let window = rig.follow(0, "call", None);
+    rig.record(100, "r1");
+    rig.line(2_100, "Until tomorrow");
+    rig.end(9_100);
+    rig.until(30_000);
+
+    let all = window.all();
+    let of = |state: &str| {
+        let is = |message: &&Value| message["data"]["state"] == state;
+        let message = all.iter().find(is).expect(state);
+        (message["at_ms"].clone(), message["data"]["wall"].clone())
+    };
+    assert_eq!((of("after"), of("ended").1.is_string()), (of("ended"), true));
+    assert_ne!(of("live").1, of("after").1);
 }
 
 #[test]

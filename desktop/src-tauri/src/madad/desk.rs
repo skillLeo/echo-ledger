@@ -182,6 +182,8 @@ struct Call {
     record: Option<Apart<Record>>,
     /// What the record was last told about the recording.
     told: CallState,
+    /// The time of day when the recording stopped. Its clock stands there from then on, however late the last message comes.
+    stopped: Option<String>,
     /// The newest `call.state`: also what our user and others changed.
     state: Option<Message>,
     next_ms: Option<u64>,
@@ -209,7 +211,7 @@ impl Call {
 
     /// The state as the app knows it.
     fn state_now(&self, wall: String) -> CallState {
-        let mut state = self.recorded.state(wall);
+        let mut state = self.recorded.state(self.stopped.clone().unwrap_or(wall));
         match self.phase {
             Phase::Runs => {}
             Phase::After(_) => state.state = Moment::After,
@@ -405,6 +407,7 @@ impl Desk {
                 return self.tell(time);
             }
             call.place.stop(at);
+            call.stopped = Some((self.wall)());
             call.phase = Phase::After(time.steady_ms);
             self.tell(time);
         }
@@ -420,6 +423,7 @@ impl Desk {
             id: "".into(),
             place: Place::of(&recorded, at),
             told: recorded.state((self.wall)()),
+            stopped: None,
             recorded,
             phase: Phase::Runs,
             record: None,
@@ -466,9 +470,12 @@ impl Desk {
         let Some(call) = &mut self.call else { return };
         let now = call.state_now((self.wall)());
         let mut change = changed(&call.told, &now);
-        // The time of day belongs to a pause, a resume and the end. In between the record counts it itself.
+        // The time of day belongs to a pause, a resume and the end, also when it is the one of the stop before. In between the
+        // record counts it itself.
         if now.state == call.told.state {
             change.remove("wall");
+        } else {
+            change.insert("wall".into(), now.wall.clone().into());
         }
         call.told = now;
         if !change.is_empty() {
@@ -486,6 +493,7 @@ impl Desk {
             return;
         };
         call.place.stop(time);
+        call.stopped.get_or_insert_with(self.wall);
         call.phase = Phase::Over(time.steady_ms);
         self.tell(time);
         let Some(call) = &mut self.call else { return };
