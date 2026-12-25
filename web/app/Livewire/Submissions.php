@@ -78,13 +78,13 @@ class Submissions extends Component
             'projects' => Client::query()->withoutGlobalScopes()->whereIn('id', $places)->where('user_id', (int) auth()->id())->pluck('name', 'id')->all(),
             'zone' => app(SettingsRepository::class)->consoleTimezone(),
             'time' => Shell::timeFormat(),
-            // Cleaned when it was sent; cleaned again here, so nothing but the allow-list ever reaches the page (without
-            // the size gate of what a page sends: cleaning can make a message larger than it was).
-            'message' => static function (string $html) use ($cleaner): string {
+            // Cleaned when it was sent; cleaned again here, so nothing but the allow-list ever reaches the page. One that
+            // cannot be cleaned again (larger than a stored message may be) shows its plain-text copy, never nothing.
+            'message' => static function (string $html, ?string $text) use ($cleaner): string {
                 try {
                     return $cleaner->shown($html);
                 } catch (Throwable) {
-                    return '';
+                    return nl2br(e((string) $text), false);
                 }
             },
         ]);

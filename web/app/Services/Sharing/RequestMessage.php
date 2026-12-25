@@ -49,6 +49,17 @@ final class RequestMessage implements AttributeSanitizerInterface
      */
     public const MAX_TAGS = 2 * self::MAX_ELEMENTS;
 
+    /**
+     * The most elements a stored message may have, counted as a page's HTML is (storable()). Each view cleans a stored
+     * message again (shown()): at this many the worst case, nested as deep as it goes or side by side, is cleaned again
+     * in under a second. Cleaning makes at most three times the elements a page sent (a table's body and row for each
+     * cell, a paragraph's end tag), so every message a page may send is still within it once cleaned.
+     */
+    public const MAX_STORED_ELEMENTS = 16_000;
+
+    /** The most tags of any kind a stored message may have, as MAX_TAGS for a page's HTML. */
+    public const MAX_STORED_TAGS = 2 * self::MAX_STORED_ELEMENTS;
+
     /** The elements that may carry `dir` (Urdu and Arabic read right to left in their own blocks). */
     private const WITH_DIR = ['p', 'h2', 'h3', 'li', 'blockquote', 'td', 'th'];
 
@@ -94,13 +105,30 @@ final class RequestMessage implements AttributeSanitizerInterface
     }
 
     /**
+     * Whether cleaned HTML may be stored (else `422 message_too_long`): no more bytes than a page may send, so cleaning
+     * it again never cuts it short, and no more elements and tags than MAX_STORED_ELEMENTS and MAX_STORED_TAGS, so
+     * each view of it (shown()) takes a bounded time.
+     */
+    public function storable(string $clean): bool
+    {
+        return strlen($clean) <= self::MAX_HTML_BYTES && substr_count($clean, '<') <= self::MAX_STORED_TAGS
+            && preg_match_all(self::ELEMENT_TAGS, $clean) <= self::MAX_STORED_ELEMENTS;
+    }
+
+    /**
      * A stored message cleaned again as it is shown (the console, a ZIP's message.html), so nothing but the allow-list
-     * ever reaches a page. It passed clean() when it was sent, and cleaning can make HTML larger than a page may send
-     * (end tags, a table's body, formatting opened again), so the gate on a page's HTML is not applied again.
+     * ever reaches a page. Cleaning can make HTML larger than a page may send (end tags, a table's body), so it is held
+     * to what a stored message may be (storable()), as it was when it was sent; anything larger is refused, never cut
+     * short.
      */
     public function shown(string $stored): string
     {
-        return $this->cleaned(self::readable($stored));
+        $readable = self::readable($stored);
+        if (! $this->storable($readable)) {
+            throw new \InvalidArgumentException('The stored message is too large to show.');
+        }
+
+        return $this->cleaned($readable);
     }
 
     private function cleaned(string $readable): string

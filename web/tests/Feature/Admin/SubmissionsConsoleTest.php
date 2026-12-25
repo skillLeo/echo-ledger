@@ -82,6 +82,18 @@ it('shows a stored message larger than a page may send, cleaned as any', functio
     expect(substr_count($html, '<p>a</p>'))->toBe(RequestMessage::MAX_ELEMENTS + 1)->and($html)->not->toContain('<script>alert(1)');
 });
 
+it('shows a stored message too large to clean again as its plain-text copy, escaped, never as nothing', function () {
+    // More elements than a stored message may have, and more bytes than the sanitizer reads.
+    consoleSubmission($this, $this->project, str_repeat('<p>a</p>', intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) + 1))
+        ->forceFill(['message_text' => "Many <b>a</b>\nlines & more"])->save();
+    consoleSubmission($this, $this->project, '<p>'.str_repeat('b', RequestMessage::MAX_HTML_BYTES).'</p>')
+        ->forceFill(['message_text' => "Long <i>b</i>\nwords"])->save();
+
+    expect($this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html())
+        ->toContain("Many &lt;b&gt;a&lt;/b&gt;<br>\nlines &amp; more")->toContain("Long &lt;i&gt;b&lt;/i&gt;<br>\nwords")
+        ->not->toContain('<p>a</p>')->not->toContain('bbbb');
+});
+
 it('lists what came with no project in the Library\'s Submissions, with its row in the Library', function () {
     consoleSubmission($this, null);
     consoleSubmission($this, $this->project);

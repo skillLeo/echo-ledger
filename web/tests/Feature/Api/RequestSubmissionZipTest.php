@@ -148,6 +148,20 @@ it('puts the message in message.html only as the allow-list keeps it, as the con
         ->and($entries['message.txt'])->toBe('Here are the files.');
 });
 
+it('puts the plain-text copy, escaped, in message.html when the stored message is too large to clean again', function () {
+    ownerLink($this, withProject: false);
+    $submission = ownerSend($this, file: false);
+    $text = "Many <b>a</b>\nlines & more";
+    foreach ([str_repeat('<p>a</p>', intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) + 1), '<p>'.str_repeat('b', RequestMessage::MAX_HTML_BYTES).'</p>'] as $stored) {
+        $submission->forceFill(['message_html' => $stored, 'message_text' => $text])->save();
+
+        $entries = submissionZipEntries($this, $submission);
+        expect($entries['message.html'])->toContain('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'">')
+            ->toContain("<body>Many &lt;b&gt;a&lt;/b&gt;<br>\nlines &amp; more</body>")->not->toContain('<p>a</p>')->not->toContain('bbbb')
+            ->and($entries['message.txt'])->toBe($text);
+    }
+});
+
 it('refuses more than 2 GB of parts before sending anything', function () {
     ownerLink($this, withProject: true);
     $submission = ownerSend($this);
@@ -223,6 +237,34 @@ it('makes one ZIP at a time for each person: another meanwhile is 429 rate_limit
     $this->call('HEAD', "/api/request-submissions/{$submission->id}/zip", [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$this->token])->assertOk();
     // Done: free for the next.
     expect(RequestSubmissionZip::lock($this->device->user_id)->get())->toBeTrue();
+});
+
+it('answers a ZIP asked for while the turn is held before any of the work, a HEAD request included', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $running = RequestSubmissionZip::lock($this->device->user_id);
+    expect($running->get())->toBeTrue();
+    // Too large to send: a plan would refuse it with 413, so 429 is answered before any plan.
+    RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->update(['size_bytes' => RequestSubmissionZip::MAX_BYTES]);
+
+    ownerApi($this)->get("/api/request-submissions/{$submission->id}/zip")->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    // A HEAD request sends no ZIP and takes no turn: it is planned (and refused) as ever.
+    app('auth')->forgetGuards();
+    $this->call('HEAD', "/api/request-submissions/{$submission->id}/zip", [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$this->token])->assertStatus(413);
+    $running->release();
+});
+
+it('lets the turn go at once when a ZIP is refused before it is sent', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $part = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $bytes = $part->size_bytes;
+    $part->forceFill(['size_bytes' => RequestSubmissionZip::MAX_BYTES])->save();
+
+    ownerApi($this)->get("/api/request-submissions/{$submission->id}/zip")->assertStatus(413)->assertJsonPath('code', 'too_large');
+    $part->forceFill(['size_bytes' => $bytes])->save();
+
+    expect(submissionZipEntries($this, $submission))->toHaveKey('files/scope.txt');
 });
 
 it('lets the next ZIP go when one fails part way', function () {

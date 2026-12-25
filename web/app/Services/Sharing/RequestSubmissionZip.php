@@ -62,7 +62,7 @@ final class RequestSubmissionZip
             // A page opened from the disk: nothing in it may load or run anything.
             $entries[] = ['name' => 'message.html', 'text' => '<!DOCTYPE html><html><head><meta charset="utf-8">'
                 .'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>Message</title></head><body>'
-                .$this->cleanMessage($submission->message_html)."</body></html>\n"];
+                .$this->cleanMessage((string) $submission->message_html, $submission->message_text)."</body></html>\n"];
             $entries[] = ['name' => 'message.txt', 'text' => $submission->message_text];
         }
         $bytes = 0;
@@ -129,14 +129,15 @@ final class RequestSubmissionZip
 
     /**
      * The message as the console shows it (Livewire Submissions): its stored HTML cleaned again (RequestMessage::shown),
-     * so nothing past the allow-list ever reaches the page; nothing when it cannot be read.
+     * so nothing past the allow-list ever reaches the page, or its plain-text copy, escaped, should it be too large to
+     * clean again.
      */
-    private function cleanMessage(?string $html): string
+    private function cleanMessage(string $html, string $text): string
     {
         try {
-            return $this->message->shown((string) $html);
+            return $this->message->shown($html);
         } catch (Throwable) {
-            return '';
+            return nl2br(e($text), false);
         }
     }
 

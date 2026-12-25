@@ -1,7 +1,8 @@
 {{--
     What people sent through request links (App\Livewire\Submissions): one card per submission, newest first. The
     sender, the link's title, file and project names are a stranger's or the person's words and are printed escaped;
-    the message is its stored HTML cleaned again (RequestMessage::shown), so only the allow-list reaches the page.
+    the message is its stored HTML cleaned again (RequestMessage::shown), so only the allow-list reaches the page, or
+    its plain-text copy, escaped, should it be too large to clean again.
 --}}
 @php
     $tiles = ['message' => ['heroicon-s-document-text', 'el-tile-slate'], 'voice_note' => ['heroicon-s-microphone', 'el-tile-teal'],
@@ -37,7 +38,7 @@
                         </p>
                     </header>
                     @if ($submission['message_html'] !== null)
-                        <div class="el-message" dir="auto">{!! $message($submission['message_html']) !!}</div>
+                        <div class="el-message" dir="auto">{!! $message($submission['message_html'], $submission['message_text']) !!}</div>
                     @else
                         <p class="el-muted">{{ __('No message, only files.') }}</p>
                     @endif

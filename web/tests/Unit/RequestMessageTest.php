@@ -241,12 +241,47 @@ describe('the size it reads at all', function () {
             ->and(microtime(true) - $started)->toBeLessThan(10.0);
     });
 
-    it('shows a stored message again whatever its size once cleaned, as the gate is for what a page sends', function () {
+    it('shows a stored message again larger than a page may send, as cleaning can make it', function () {
         $stored = str_repeat('<p>a</p>', RequestMessage::MAX_ELEMENTS + 1);
 
         expect(fn () => $this->message->clean($stored))->toThrow(InvalidArgumentException::class)
             ->and($this->message->shown($stored))->toBe($stored)
             ->and($this->message->shown('<p>a</p><script>alert(1)</script><div>b</div>'))->toBe('<p>a</p><p>b</p>');
+    });
+
+    it('stores up to 1 MB and the stored ceiling of elements and tags once cleaned', function () {
+        $max = RequestMessage::MAX_STORED_ELEMENTS;
+
+        expect($max)->toBeGreaterThanOrEqual(3 * RequestMessage::MAX_ELEMENTS)
+            ->and($this->message->storable(str_repeat('a', RequestMessage::MAX_HTML_BYTES)))->toBeTrue()
+            ->and($this->message->storable(str_repeat('a', RequestMessage::MAX_HTML_BYTES + 1)))->toBeFalse()
+            ->and($this->message->storable(str_repeat('<b>x</b>', $max)))->toBeTrue()
+            ->and($this->message->storable(str_repeat('<b>x</b>', $max + 1)))->toBeFalse()
+            // A paragraph's end tag counts, as it does in what a page sends.
+            ->and($this->message->storable(str_repeat('<p>x</p>', intdiv($max, 2))))->toBeTrue()
+            ->and($this->message->storable(str_repeat('<p>x</p>', intdiv($max, 2) + 1)))->toBeFalse()
+            ->and($this->message->storable(str_repeat('<!---->', RequestMessage::MAX_STORED_TAGS)))->toBeTrue()
+            ->and($this->message->storable(str_repeat('<!---->', RequestMessage::MAX_STORED_TAGS + 1)))->toBeFalse();
+    });
+
+    it('shows nothing larger than a stored message may be, never a part of it', function (string $stored) {
+        $this->message->shown($stored);
+    })->throws(InvalidArgumentException::class)->with([
+        'more than 1 MB' => fn () => '<p>'.str_repeat('a', RequestMessage::MAX_HTML_BYTES).'</p>',
+        'more elements' => fn () => str_repeat('<b>x</b>', RequestMessage::MAX_STORED_ELEMENTS + 1),
+        'more tags' => fn () => str_repeat('<!---->', RequestMessage::MAX_STORED_TAGS + 1),
+        'elements a direction control hides' => fn () => str_repeat("<\u{202E}b>x", RequestMessage::MAX_STORED_ELEMENTS + 1),
+    ]);
+
+    it('shows the deepest stored message it keeps again in well under the time a request has', function () {
+        $levels = intdiv(RequestMessage::MAX_STORED_ELEMENTS - 1, 2);
+        // Lists nested as deep as they go, and a link, which has the shaped copy read once more.
+        $stored = str_repeat('<ol><li dir="rtl">', $levels).'<a href="https://example.com/a" rel="noopener nofollow" target="_blank">x</a>'.str_repeat('</li></ol>', $levels);
+        $started = microtime(true);
+
+        expect($this->message->storable($stored))->toBeTrue()
+            ->and($this->message->shown($stored))->toBe($stored)
+            ->and(microtime(true) - $started)->toBeLessThan(10.0);
     });
 
     it('keeps a message longer than the sanitizer\'s own default of 20,000 characters whole', function () {
