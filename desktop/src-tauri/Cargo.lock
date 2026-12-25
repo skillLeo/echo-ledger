@@ -1206,6 +1206,7 @@ dependencies = [
  "libc",
  "mac-notification-sys",
  "madad-core",
+ "madad-ear",
  "madad-record",
  "madad-sound",
  "muda",
@@ -2793,6 +2794,16 @@ dependencies = [
  "serde_json",
  "unicode-general-category",
  "unicode-normalization",
+]
+
+[[package]]
+name = "madad-ear"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "madad-record",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

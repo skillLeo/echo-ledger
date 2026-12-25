@@ -5,8 +5,7 @@
 //! to the next one before its grant runs out, unseen (API 2.0.0-by, `handover`).
 
 pub mod captions;
-pub mod cut;
-pub mod echo;
+pub mod ear_clock;
 pub mod handover;
 pub mod heard;
 pub mod kept;
@@ -20,6 +19,9 @@ pub mod shared;
 pub mod sounds;
 pub mod stream;
 pub mod terms;
+
+/// The parts of the first ear that need nothing of this computer.
+pub use madad_ear::{cut, echo};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -290,6 +292,8 @@ struct Granted {
     /// The sign-in the token was asked for in, read with the API client that asked ([`crate::AppState::api_signed_in`]):
     /// the run's every report is its account's, whoever is signed in when it is sent.
     sign_in: crate::owner::SignIn,
+    /// Its streams translate what they hear ([`RunSpec::translated_grants`]).
+    translated: bool,
 }
 
 impl Granted {
@@ -297,7 +301,7 @@ impl Granted {
     fn of(token: crate::net::models::SttTokenResponse, channels: &[Channel], sign_in: crate::owner::SignIn) -> Self {
         let channel = |name: &str| if name == "client" { Channel::System } else { Channel::Mic };
         let grants = token.grants.into_iter().map(|grant| (channel(&grant.channel), grant)).filter(|(channel, _)| channels.contains(channel)).collect();
-        Self { provider: token.provider, grants, grant_id: token.grant_id, sign_in }
+        Self { provider: token.provider, grants, grant_id: token.grant_id, sign_in, translated: false }
     }
 
     /// Whether every one of `channels` has a stream this app can open.
@@ -457,7 +461,7 @@ impl RunSpec {
         };
         match in_time(asked, TRANSLATED_WAIT, late).await? {
             Ok(token) => {
-                let granted = Granted::of(token, &self.channels, sign_in);
+                let granted = Granted { translated: true, ..Granted::of(token, &self.channels, sign_in) };
                 if granted.hears(&self.channels) {
                     return Some(openable(&self.app, &self.token_use_case, Some(session), granted));
                 }
@@ -555,6 +559,7 @@ impl RunSpec {
         let usage = Arc::new(Mutex::new(RunUsage::new(self.token_use_case.clone(), self.token_session.clone(), granted.provider.clone().unwrap_or_default(), granted.grant_id.clone(), granted.sign_in.clone(), 0).with_clocks(clocks)));
         let provider_name = provider.clone().unwrap_or_default();
         let run = if first { handover::Run::first(chain, sockets, provider_name, asked_at) } else { handover::Run::next(chain, sockets, provider_name, asked_at) };
+        run.translates.store(granted.translated, Ordering::SeqCst);
         if !granted.grants.is_empty() {
             spawn_checkpoints(usage.clone(), sink.clone());
         }
@@ -774,6 +779,13 @@ impl handover::Opener for AppOpener {
 
     fn took_over(&self, next: &handover::Run) {
         self.with_live(&next.chain, |live| live.provider = Some(next.provider.clone()).filter(|p| !p.is_empty()));
+    }
+
+    fn until_early(&self, run: &Arc<handover::Run>) -> futures_util::future::BoxFuture<'static, ()> {
+        match &self.spec.heard {
+            Some(heard) if run.translates.load(Ordering::SeqCst) => Box::pin(heard.until_turned_off(run.asked_at)),
+            _ => Box::pin(std::future::pending()),
+        }
     }
 }
 
@@ -1435,7 +1447,7 @@ mod tests {
         assert_eq!(older.grant_id, None, "a server that keeps no grant");
         // A run that ended while its token came: 0 ms on both channels, its grant named (one token, one grant).
         let at = "2026-12-23T04:00:00Z";
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default() };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, at).expect("its report");
         assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 2, Some("01JGRANT00000000000000000A")));
         assert_eq!(serde_json::to_value(&report).unwrap()["grant_id"], "01JGRANT00000000000000000A");
@@ -1530,7 +1542,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let dir = data.path();
         b.save(dir).unwrap();
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a) };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, "2026-12-23T04:00:00Z").unwrap();
         let (owner, switched) = crate::owner::whose(&granted.sign_in, &at(2, &b), None);
         crate::net::uploader::finish_report(dir, report, owner.as_ref(), Some(&b), switched).unwrap();

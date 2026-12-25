@@ -9,7 +9,6 @@ pub mod clock;
 pub mod devices;
 pub mod dsp;
 pub mod health;
-pub mod levels;
 pub mod live_feed;
 pub mod mic_only;
 pub mod mock;
@@ -23,6 +22,8 @@ pub mod sound_route;
 pub mod timeline;
 pub mod types;
 pub mod writer;
+
+pub use madad_ear::levels;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
