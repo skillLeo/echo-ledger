@@ -3423,7 +3423,8 @@ Standard Arabic, as Gulf business email is written, last in `available` (`urdu`,
 `null`), `progress` gains its entry while `making`, and Copy for AI's header says `Language: Arabic`. Views made before
 it was offered keep what they had: `available` then lists `arabic` only once the views are made again (an edit). A line
 whose Arabic is written in Urdu letters (ی ک ہ ۃ ے ٹ ڈ ڑ ں ھ), or has no Arabic letter for three words or more, is asked
-once more and then keeps its original words (`kept`). Export (`view=arabic`), share links (`view: "arabic"`), the meeting
+once more and then keeps its original words (`kept`); its amounts, dates and times are checked like the other views' (`check`).
+Export (`view=arabic`), share links (`view: "arabic"`), the meeting
 pack and `get_recording` take it; Word marks its lines Arabic and right to left, and the HTML export, the share page and
 the meeting pack set them in Naskh (Noto Naskh Arabic), never in the Urdu Nastaliq. Its words are searchable like the
 other views'. While the flag is off nothing changes: no `arabic` in `available`, `null` for `arabic`, and the AI is asked
