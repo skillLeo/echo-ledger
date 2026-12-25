@@ -146,6 +146,14 @@ describe("a press on a word", () => {
     expect(ask).toHaveBeenLastCalledWith("them-1", [6, 9]);
   });
 
+  it("means the whole value where one word of it is pressed", () => {
+    const text = "Then five thousand it is.";
+    const value = { ...fact("clear"), kind: "number", value: 5000, in_heard: [5, 18], in_shown: [5, 18] } as unknown as FinishedLine["facts"][number];
+    show([lineOf(1, { heard: { text }, shown: { text, from: "ear1" }, facts: [value] })]);
+    press("small", text.indexOf("thousand") + 2);
+    expect(ask.mock.calls).toEqual([["them-1", [5, 18]]]);
+  });
+
   it("in the translation only a value has a place in what was said", () => {
     show([lineOf(1)]);
     press("big", 2);
