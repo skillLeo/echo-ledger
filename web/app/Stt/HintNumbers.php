@@ -61,6 +61,19 @@ final class HintNumbers
         return self::places($term) !== [];
     }
 
+    /** Whether [$word] is, or makes, a number in any of the languages, also a small one: "four", "والخمسين", "teen", "شهرين". */
+    public static function isWord(string $word): bool
+    {
+        if (preg_match('/[\x80-\xff]/', $word) === 0) {
+            return isset(self::words()['latin'][strtolower($word)]);
+        }
+        $words = self::words()['arabic'];
+        $word = Text::fold($word);
+
+        // Arabic writes "and", "the" and "for" onto the word.
+        return isset($words[$word]) || array_any(Text::arabicPrefixes($word), fn (array $cut): bool => isset($words[$cut[1]]));
+    }
+
     /** @return list<array{0: int, 1: int}> where the numbers stand, in characters */
     private static function places(string $term): array
     {
@@ -92,18 +105,6 @@ final class HintNumbers
         return ! is_numeric($fact->value) || $fact->value > self::SMALL || ! Text::isWhole($fact->value + 0) || count(Text::tokens($fact->text, $lang)) > 1;
     }
 
-    /** Whether [$word] is, or makes, a number in any of the languages, also a small one: "four", "والخمسين", "teen", "شهرين". */
-    public static function isWord(string $word): bool
-    {
-        if (preg_match('/[\x80-\xff]/', $word) === 0) {
-            return isset(self::words()['latin'][strtolower($word)]);
-        }
-        $words = self::words()['arabic'];
-        $word = Text::fold($word);
-        // Arabic writes "and", "the" and "for" onto the word.
-        return isset($words[$word]) || array_any(Text::arabicPrefixes($word), fn (array $cut): bool => isset($words[$cut[1]]));
-    }
-
     private static function mayHoldOne(string $term): bool
     {
         preg_match_all('/[\p{L}\p{M}]+/u', $term, $found);
@@ -132,7 +133,11 @@ final class HintNumbers
         foreach ($tables as $table) {
             foreach (array_keys($table) as $word) {
                 $word = (string) $word;
-                preg_match('/[\x80-\xff]/', $word) === 0 ? $words['latin'][strtolower($word)] = true : $words['arabic'][Text::fold($word)] = true;
+                if (preg_match('/[\x80-\xff]/', $word) === 0) {
+                    $words['latin'][strtolower($word)] = true;
+                } else {
+                    $words['arabic'][Text::fold($word)] = true;
+                }
             }
         }
 
