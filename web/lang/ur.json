@@ -3795,5 +3795,11 @@
     "What is this project?": "یہ پروجیکٹ کیا ہے؟",
     "One line, if you like.": "چاہیں تو ایک سطر۔",
     "Writing the summary. This updates by itself.": "خلاصہ لکھا جا رہا ہے۔ یہ خود اپ ڈیٹ ہو جائے گا۔",
-    "Change icon": "آئیکن بدلیں"
+    "Change icon": "آئیکن بدلیں",
+    "New message and :count file from :name|New message and :count files from :name": ":name کی طرف سے نیا پیغام اور :count فائل|:name کی طرف سے نیا پیغام اور :count فائلیں",
+    "New message from :name": ":name کی طرف سے نیا پیغام",
+    ":count file from :name|:count files from :name": ":name کی طرف سے :count فائل|:name کی طرف سے :count فائلیں",
+    "someone": "کسی",
+    "Sent to your project **:where**.": "آپ کے پروجیکٹ **:where** میں بھیجا گیا۔",
+    "Sent with your request link **:where**.": "آپ کے درخواست کے لنک **:where** سے بھیجا گیا۔"
 }
