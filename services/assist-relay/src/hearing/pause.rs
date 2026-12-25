@@ -70,7 +70,7 @@ impl Pauses {
             };
         }
         let mut at = start_ms;
-        for frame in samples.chunks_exact(FRAME) {
+        for frame in samples.as_chunks::<FRAME>().0 {
             // The later one counts: a pause that is over before the caller hears of it needs no question.
             turn = self.frame(at, level(frame)).or(turn);
             at += FRAME_MS;
