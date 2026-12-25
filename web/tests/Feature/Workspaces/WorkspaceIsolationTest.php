@@ -120,6 +120,8 @@ it('answers 404 to workspace A on every console route outside Filament that take
         'admin.sessions.pack' => ['GET', route('admin.sessions.pack', [$b['session']->id, 'html']), [], 404],
         // Since 2.1 (AIX-01): For AI, with screens, and a wait for one of B's exports.
         'admin.sessions.ai-export' => ['GET', route('admin.sessions.ai-export', [$b['session']->id, 'zip']), [], 404],
+        // Since 2.0.0-cc: Download ZIP of a request link's submission, with the flag on for A (below).
+        'admin.submissions.zip' => ['GET', route('admin.submissions.zip', $b['requestSubmission']->id), [], 404],
         // Library → Upload: B's audio is not "already in the Library" of A, and B's client cannot be chosen.
         'admin.uploads.store' => ['POST', route('admin.uploads.store'), ['name' => 'x.wav', 'size' => 4096, 'sha256' => $b['recording']->sha256, 'client_id' => $b['client']->id], 422],
         'admin.uploads.show' => ['GET', route('admin.uploads.show', $upload), [], 404],
@@ -138,6 +140,7 @@ it('answers 404 to workspace A on every console route outside Filament that take
         'upgrade.card-checkout' => ['POST', route('upgrade.card-checkout', $b['upgrade']->id), [], 404],
     ];
     app(InterfaceFlags::class)->set(InterfaceFlags::CARD_PAYMENTS, true, 0, [], []);
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, true, 0, [], []);
     $b['alice']->forceFill(['console_preferences' => ['browser_notifications' => ['on' => true]]])->save();
     foreach (['product_id' => '24680', 'public_key' => 'pk_madeup_public_key', 'secret_key' => 'sk_madeup_secret_key'] as $field => $value) {
         app(CredentialVault::class)->put(Freemius::PROVIDER, $field, $value);

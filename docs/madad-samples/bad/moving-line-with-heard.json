@@ -1,0 +1,26 @@
+{
+  "wrong": "data.line.heard: it comes when the line ends",
+  "v": 1,
+  "seq": 1181,
+  "type": "line.words",
+  "call": "c_7f3k",
+  "at_ms": 258700,
+  "data": {
+    "line": {
+      "id": "them-142",
+      "side": "them",
+      "n": 142,
+      "rev": 5,
+      "state": "moving",
+      "start_ms": 256040,
+      "lang": "ar",
+      "ears": 1,
+      "shown": {"text": "إذن سبعة آلاف ريال لكل", "from": "ear1", "stable": 13},
+      "translation": {"lang": "en", "text": "So it's seven thousand riyals", "state": "moving", "stable": 7},
+      "facts": [
+        {"id": "them-142/f1", "kind": "amount", "state": "held", "in_shown": [4, 18], "in_translation": [8, 29]}
+      ],
+      "heard": {"text": "إذن سبعة آلاف ريال لكل"}
+    }
+  }
+}

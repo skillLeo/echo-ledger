@@ -1,0 +1,133 @@
+{
+    "two numbers": {
+        "line": "The price is 70% and 500 riyals.",
+        "at": [
+            [
+                13,
+                16
+            ],
+            [
+                21,
+                31
+            ]
+        ],
+        "html": "The price is <span class=\"el-doubt\">70%</span> and <span class=\"el-doubt\">500 riyals</span>.",
+        "parts": [
+            [
+                "The price is ",
+                false,
+                false
+            ],
+            [
+                "70%",
+                false,
+                true
+            ],
+            [
+                " and ",
+                false,
+                false
+            ],
+            [
+                "500 riyals",
+                false,
+                true
+            ],
+            [
+                ".",
+                false,
+                false
+            ]
+        ]
+    },
+    "two numbers, the later one first in the list": {
+        "line": "The price is 70% and 500 riyals.",
+        "at": [
+            [
+                21,
+                31
+            ],
+            [
+                13,
+                16
+            ]
+        ],
+        "html": "The price is <span class=\"el-doubt\">70%</span> and <span class=\"el-doubt\">500 riyals</span>.",
+        "parts": [
+            [
+                "The price is ",
+                false,
+                false
+            ],
+            [
+                "70%",
+                false,
+                true
+            ],
+            [
+                " and ",
+                false,
+                false
+            ],
+            [
+                "500 riyals",
+                false,
+                true
+            ],
+            [
+                ".",
+                false,
+                false
+            ]
+        ]
+    },
+    "behind an emoji": {
+        "line": "👍 It is 500 riyals",
+        "at": [
+            [
+                9,
+                19
+            ]
+        ],
+        "html": "👍 It is <span class=\"el-doubt\">500 riyals</span>",
+        "parts": [
+            [
+                "👍 It is ",
+                false,
+                false
+            ],
+            [
+                "500 riyals",
+                false,
+                true
+            ]
+        ]
+    },
+    "Urdu": {
+        "line": "فیس پچاس ہزار روپے ہے",
+        "at": [
+            [
+                4,
+                18
+            ]
+        ],
+        "html": "فیس <span class=\"el-doubt\">پچاس ہزار روپے</span> ہے",
+        "parts": [
+            [
+                "فیس ",
+                false,
+                false
+            ],
+            [
+                "پچاس ہزار روپے",
+                false,
+                true
+            ],
+            [
+                " ہے",
+                false,
+                false
+            ]
+        ]
+    }
+}

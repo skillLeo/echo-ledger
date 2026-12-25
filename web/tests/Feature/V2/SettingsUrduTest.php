@@ -76,8 +76,8 @@ dataset('settings pages', [
         '<h3 class="el-plan-name">Personal پلان</h3>', '<h3 class="el-plan-name">Personal plan</h3>',
         '<h3 class="el-set-head">آپ کے پلان میں شامل</h3>', '<h3 class="el-set-head">Included in your plan</h3>',
         '<td>ماہانہ ٹرانسکرپشن منٹ</td>', '<td>Transcription minutes a month</td>',
-        '<p class="el-set-foot">ادائیگی بینک ٹرانسفر سے ہوتی ہے۔ رقم ہمارے اکاؤنٹ میں نظر آنے کے بعد ہم آپ کا پلان آن کر دیتے ہیں۔</p>',
-        '<p class="el-set-foot">Payments are by bank transfer. We switch your plan on after we see the money in our account.</p>',
+        '<p class="el-set-foot">ادائیگی بینک ٹرانسفر یا JazzCash سے ہوتی ہے۔ رقم ہمارے اکاؤنٹ میں نظر آنے کے بعد ہم آپ کا پلان آن کر دیتے ہیں۔</p>',
+        '<p class="el-set-foot">Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.</p>',
         '#plan.promo' => ['پرومو کوڈ', 'Promo code'],
     ]],
     'devices' => ['/app/settings/devices', [
@@ -113,6 +113,8 @@ dataset('settings pages', [
         '#help.article.dark_mode' => ['ڈارک موڈ کیسے آن کروں؟', 'How do I turn on dark mode?'],
         // The paid plans by their launch names: Pro or Business, never the old Ultra.
         '#help.article.pay' => ['Pro یا Business کی ادائیگی کیسے کروں؟', 'How do I pay for Pro or Business?'],
+        // Both ways to pay: the account the Pay screen shows, bank transfer or JazzCash.
+        'رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں', 'send the amount to the account shown (bank transfer or JazzCash)',
         '>تھیم کھولیں</a>', '>Open Theme</a>',
     ]],
     'shortcuts' => ['/app/settings/shortcuts', [

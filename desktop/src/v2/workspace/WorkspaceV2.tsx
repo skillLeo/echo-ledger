@@ -157,6 +157,8 @@ export type WorkspaceV2Props = {
   rules?: boolean;
   /** request_messages (2.0.0-cc): a Submissions tab, what people sent through its request links. */
   submissions?: boolean;
+  /** labels_v2: its rows' labels as the Library's chips (icon and name), not dots. */
+  labelsV2?: boolean;
   /** The plan has call notes, memory writing and Ask (`ai_notes`); without it they wait for an upgrade, as today. */
   aiNotesInPlan?: boolean;
   /** Recordings dragged from here onto a project (or the Inbox) in the sidebar. */
@@ -174,15 +176,22 @@ export type WorkspaceV2Props = {
 };
 
 export function WorkspaceV2({
-  project, projects = [], parent = null, folders = [], menu = [], onShare, onSend, onRequest, startTab = null, rules = false, submissions = false, aiNotesInPlan = true, onMoveRecordings, onProjectChanged,
+  project, projects = [], parent = null, folders = [], menu = [], onShare, onSend, onRequest, startTab = null, rules = false, submissions = false, labelsV2 = false, aiNotesInPlan = true, onMoveRecordings, onProjectChanged,
   notify = () => undefined, onBack, onProjects, onOpenProject, onOpenRecording, onLibrary, v2 = false, onRename, onRecordHere, onDelete, onArchive, archived = false,
 }: WorkspaceV2Props) {
   useLanguage();
   const [tab, setTab] = useState<Tab>(startTab?.tab ?? (v2 ? "overview" : "recordings"));
   // The Overview's Ask box: Ask opens with the question and asks it.
   const [asked, setAsked] = useState<{ question: string; seq: number } | null>(null);
-  // Its submissions' count, from the tab's first page once it has been opened (none before).
+  // Its submissions' count: the tab's first page, asked for as the page opens and again by the tab, so the tab has its
+  // number from the start and the row of tabs doesn't move when it's opened.
   const [sent, setSent] = useState<number | null>(null);
+  useEffect(() => {
+    if (!submissions) return;
+    let live = true;
+    api.requestSubmissions(project.id).then((answer) => { if (live) setSent(answer ? answer.data.length : null); }, () => undefined);
+    return () => { live = false; };
+  }, [project.id, submissions]);
   useEffect(() => {
     if (startTab) setTab(startTab.tab);
   }, [startTab?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -279,8 +288,11 @@ export function WorkspaceV2({
   );
 
   return (
-    <div className="el-page el-page--narrow" data-v2="workspace">
-      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{parent ? parent.name : t("Projects")}</Button>
+    // With projects_v2 the page is as wide as All projects, the list it opens from: its eight tabs (Submissions too) keep
+    // to one row in English at the usual sizes, and going between the two doesn't change the width. Its breadcrumb is the
+    // way back (Projects › its folders), so the back button stays only where there's no breadcrumb.
+    <div className={v2 ? "el-page" : "el-page el-page--narrow"} data-v2="workspace">
+      {!(v2 && onProjects) && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{parent ? parent.name : t("Projects")}</Button>}
       <header className={`el-page__head el-page__head--top${v2 ? " el-pv2-project__head" : ""}`}>
         <PanelToggle />
         {v2 && <ProjectIcon project={project} size="lg" />}
@@ -304,8 +316,9 @@ export function WorkspaceV2({
           {!v2 && <Button title={t("The brief, memory and recent call notes as one text, ready to paste into a chat")} onClick={() => void copyForAi()}>{t("Copy for AI")}</Button>}
           {v2 ? (
             <Menu label={t("Project menu")} button={{ variant: "quiet", icon: Icons.MoreIcon }}
-              items={[{ label: t("Copy for AI"), onPick: () => void copyForAi() }, ...(onArchive ? [{ label: archived ? t("Unarchive") : t("Archive"), onPick: onArchive }] : []), ...menu]} />
-          ) : menu.length > 0 && <Menu label={t("Project menu")} items={menu} button={{ variant: "quiet", icon: Icons.MoreIcon }} />}
+              items={[{ label: t("Copy for AI"), icon: Icons.SparkleIcon, onPick: () => void copyForAi() },
+                ...(onArchive ? [{ label: archived ? t("Unarchive") : t("Archive"), icon: archived ? Icons.UnarchiveIcon : Icons.ArchiveIcon, onPick: onArchive }] : []), ...menu]} />
+          ) : menu.length > 0 && <Menu label={t("Project menu")} items={menu.map(({ icon: _icon, ...item }) => item)} button={{ variant: "quiet", icon: Icons.MoreIcon }} />}
         </div>
       </header>
       <Tabs label={t("Project")} value={tabs.some((item) => item.value === tab) ? tab : tabs[0].value} onChange={setTab} tabs={tabs}>
@@ -313,14 +326,14 @@ export function WorkspaceV2({
           <ProjectOverview projectName={project.name} recent={newest} ws={ws} aiOn={aiNotes && !askLocked && ws?.ai.configured !== false} summaryFor={rowViews.summaryFor}
             onAsk={aiNotesInPlan && !askLocked ? (question) => { setAsked({ question, seq: Date.now() }); setTab("ask"); } : null}
             onOpenRecording={onOpenRecording} onRecordings={() => setTab("recordings")} onRecordHere={onRecordHere} onRequest={onRequest}
-            onRules={rules ? () => setTab("settings") : null} />
+            onRules={rules ? () => setTab("settings") : null} labelsV2={labelsV2} />
         )}
         {tab === "recordings" && !v2 && keepForever}
         {tab === "recordings" && (
           <RecordingsTab project={project} projects={all} items={items} itemsFailed={itemsFailed} folders={folders} onRetry={() => setAttempt((n) => n + 1)}
             summaryFor={rowViews.summaryFor} onTheirWay={<QueueV2 queue={projectQueue} parts="progress" />}
             onOpenRecording={onOpenRecording} onOpenProject={onOpenProject} onMoveRecordings={onMoveRecordings} onLibrary={onLibrary}
-            rules={v2 ? undefined : rulesPart} />
+            rules={v2 ? undefined : rulesPart} labelsV2={labelsV2} />
         )}
         {tab === "settings" && v2 && (
           <ProjectSettings project={project} keepForever={keepForever} rules={rulesPart} onProjectChanged={onProjectChanged} onDelete={onDelete} onArchive={onArchive} archived={archived} say={say} />

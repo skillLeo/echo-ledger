@@ -1,0 +1,57 @@
+{
+  "v": 1,
+  "seq": 488,
+  "type": "line.translation",
+  "call": "c_7f3k",
+  "at_ms": 103900,
+  "data": {
+    "line": {
+      "id": "them-57",
+      "side": "them",
+      "n": 57,
+      "rev": 6,
+      "state": "clear",
+      "start_ms": 99800,
+      "end_ms": 101900,
+      "lang": "ur",
+      "ears": 2,
+      "heard": {"text": "ہم پیر کو نہیں آ سکتے۔"},
+      "shown": {"text": "ہم پیر کو نہیں آ سکتے۔", "from": "ear1"},
+      "translation": {
+        "lang": "en",
+        "text": "Yes, we can come on Monday.",
+        "state": "settled",
+        "doubt": [{"at": [8, 11], "fact_id": "them-57/f2"}, {"at": [0, 3]}]
+      },
+      "facts": [
+        {
+          "id": "them-57/f1",
+          "kind": "weekday",
+          "value": "monday",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [3, 6],
+          "in_shown": [3, 6],
+          "in_translation": [20, 26],
+          "sound": [100200, 100700],
+          "readings": [{"value": "monday", "text": "پیر", "ears": 2}]
+        },
+        {
+          "id": "them-57/f2",
+          "kind": "not",
+          "value": "not",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [10, 14],
+          "in_shown": [10, 14],
+          "in_translation": [8, 11],
+          "missing": ["translation"],
+          "sound": [100900, 101400],
+          "readings": [{"value": "not", "text": "نہیں", "ears": 2}]
+        }
+      ]
+    }
+  }
+}

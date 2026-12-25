@@ -49,14 +49,25 @@ class SettingsHelpSearchTest : ScreenTest() {
     @Test
     fun theFirstSentenceInEnglishAndUrdu() {
         assertEquals(
-            "Tap Upgrade, choose a plan and send the amount to our bank account.",
-            SettingsHelp.firstSentence("Tap Upgrade, choose a plan and send the amount to our bank account. Then add a receipt.")
+            "Tap Upgrade, choose a plan and send the amount to the account shown (bank transfer or JazzCash).",
+            SettingsHelp.firstSentence(
+                "Tap Upgrade, choose a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a receipt."
+            )
         )
         assertEquals(
             "ہم ہر روز رسیدیں دیکھتے ہیں۔",
             SettingsHelp.firstSentence("ہم ہر روز رسیدیں دیکھتے ہیں۔ زیادہ تر چند گھنٹوں میں ہو جاتی ہیں۔")
         )
         assertEquals("No full stop", SettingsHelp.firstSentence("No full stop"))
+    }
+
+    /** Both ways to pay since JazzCash came next to bank transfer: the answer points at the account the Pay screen shows. */
+    @Test
+    fun thePayAnswerNamesBankTransferAndJazzCash() {
+        val pay = SettingsSearch.help(app.resources, "pay").first { it.answer.id == "help.article.pay" }
+        assertEquals("Tap Upgrade, choose a plan and send the amount to the account shown (bank transfer or JazzCash).", pay.line)
+        val urduPay = SettingsSearch.help(urdu, "ادائیگی").first { it.answer.id == "help.article.pay" }
+        assertEquals("اپ گریڈ دبائیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔", urduPay.line)
     }
 
     @Test

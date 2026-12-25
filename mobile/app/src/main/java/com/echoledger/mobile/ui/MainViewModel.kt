@@ -1541,8 +1541,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /** A new project, inside [parentId] when given; the list is reloaded so the counts and paths are the server's. */
-    suspend fun createProject(name: String, parentId: String?): ClientDto? =
-        workspaceCall("The project could not be created.") { it.createProject(name.trim(), parentId) }?.also { reloadClients() }
+    suspend fun createProject(name: String, parentId: String?, look: com.echoledger.mobile.data.ProjectLookEdit? = null): ClientDto? =
+        workspaceCall("The project could not be created.") { it.createProject(name.trim(), parentId, look) }?.also { reloadClients() }
 
     suspend fun renameProject(id: String, name: String): Boolean = (
         workspaceCall("The project could not be renamed.") {
@@ -1660,6 +1660,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?): com.echoledger.mobile.data.RequestLinkDto? =
         workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt) }
+
+    // ---- Request submissions (2.0.0-cc, flag request_messages) ----
+
+    suspend fun submissions(clientId: String?, cursor: String? = null): com.echoledger.mobile.data.SubmissionsPage? =
+        workspaceCall("The submissions could not be loaded.") { it.submissions(clientId, cursor) }
+
+    suspend fun submission(id: String): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("The submission could not be loaded.") { it.submission(id) }
+
+    suspend fun moveSubmission(id: String, clientId: String?, partIds: List<String>? = null): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("The submission could not be moved.") { it.moveSubmission(id, clientId, partIds) }
+
+    suspend fun removeSubmissionPart(id: String, part: String): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("It could not be moved to Trash.") { it.removeSubmissionPart(id, part) }
+
+    suspend fun restoreSubmissionPart(id: String, part: String): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("It could not be brought back.") { it.restoreSubmissionPart(id, part) }
+
+    suspend fun deleteSubmission(id: String): Boolean =
+        workspaceCall("The submission could not be deleted.") { it.deleteSubmission(id) } != null
+
+    /**
+     * The submission as one ZIP in the cache (the message and the originals), to share: the only file in the private
+     * cache's exports folder, streamed there from the server; null when it failed (said).
+     */
+    suspend fun submissionZip(id: String): File? = workspaceCall("The ZIP could not be made.") { api ->
+        api.submissionZip(id, freshExports())
+    }
+
+    /** The private cache's exports folder, emptied: only the newest file shared from there stays. */
+    private fun freshExports(): File = File(getApplication<Application>().cacheDir, "exports").apply {
+        deleteRecursively()
+        mkdirs()
+    }
 
     suspend fun revokeRequestLink(id: String): Boolean =
         workspaceCall("The request link could not be turned off.") { it.revokeRequestLink(id) } != null
