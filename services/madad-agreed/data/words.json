@@ -1858,6 +1858,30 @@
    "ar": ["الإجمالي", "إجمالي", "المجموع", "بالمجموع", "في المجموع", "على بعض", "على بعضه", "على بعضها", "لكل شي", "لكل شيء"],
    "ur": ["کل ملا کے", "کل ملا کر", "ٹوٹل", "کل رقم", "سب کا"],
    "ur-Latn": ["kul mila ke", "kul mila kar", "total", "kul raqam", "sab ka"]
+  },
+  "same_thing": {
+   "en": ["project", "projects", "design", "designs", "designing", "development", "developing", "programming", "coding", "build", "building", "construction", "making", "production", "producing", "printing", "creation", "creating", "tailoring", "sewing", "stitching", "redesign", "rebuild", "renovation", "refit", "refurbishment", "remodel", "remodelling", "remodeling", "machine", "device", "unit", "units", "place", "property", "vehicle", "version", "edition", "model", "figure", "number", "range", "agreement", "contract", "order", "deal", "based", "depends", "regards", "regarding", "looking", "working", "talking", "thinking", "guys", "folks", "sir", "madam", "box of", "boxes of", "pack of", "packs of", "packet of", "packets of", "bag of", "bags of", "crate of", "crates of", "roll of", "rolls of", "bunch of", "bottle of", "bottles of", "jar of", "carton of", "cartons of", "batch of", "load of", "set of", "sets of", "pair of", "pairs of", "sheet of", "sheets of", "tray of", "trays of", "kind of", "type of", "lot", "make", "makes", "crew", "team", "staff", "people", "both", "whole", "entire", "full", "complete"],
+   "ar": ["مشروع", "تصميم", "تطوير", "برمجة", "بناء", "تنفيذ", "عمل", "طباعة", "إنتاج", "تفصيل", "خياطة", "صناعة", "تصنيع", "إنشاء", "إعداد", "تجهيز", "جهاز", "مكان", "نسخة", "موديل", "نوع", "طقم", "كرتون", "علبة", "صندوق", "كيس", "زوج", "رقم", "حد", "بخصوص", "بالنسبة", "مقابل", "لأجل", "كلف", "كلفت", "خذ", "خل", "احسب", "اعتبر", "متفقين", "متفق", "عقد", "اتفاق", "طلب", "عرض", "مجموع", "سيارة", "جماعة", "عموما", "مبدئيا", "حاليا", "طاقم", "فريق", "ناس"],
+   "ur": ["پروجیکٹ", "پراجیکٹ", "ڈیزائن", "ڈیزائننگ", "ڈیویلپمنٹ", "ڈیولپمنٹ", "بنانے", "بنانا", "بنوانے", "بنوانا", "بنوائی", "تیاری", "تعمیر", "پرنٹنگ", "چھپائی", "سلائی", "مشین", "گاڑی", "جگہ", "ورژن", "ماڈل", "قسم", "جوڑا", "جوڑے", "سیٹ", "ڈبہ", "ڈبے", "پیکٹ", "بوتل", "معاہدہ", "معاہدے", "سودا", "سودے", "بات", "حد", "نمبر", "مکمل", "لوگ", "صاحب", "جناب", "دونوں", "عملہ", "ٹیم"],
+   "ur-Latn": ["project", "design", "designing", "development", "banane", "banana", "banwane", "banwana", "banwai", "tayyari", "tameer", "printing", "chhapai", "silai", "machine", "gaari", "jagah", "version", "model", "qism", "jora", "set", "dabba", "dabbe", "packet", "bottle", "muahida", "sauda", "baat", "had", "number", "mukammal", "log", "sahib", "sahab", "janab", "dono", "donon", "amla", "team"]
+  },
+  "own_thing": {
+   "en": ["delivery", "training", "support", "hosting", "setup", "insurance", "cover", "covers", "parts", "spare parts", "paint", "launch", "update", "updates", "transport", "shipping", "postage"],
+   "ar": ["توصيل", "تدريب", "استضافة", "شحن", "دعم", "تغليف", "تحديث", "تحديثات", "نقل", "تأمين"],
+   "ur": ["ڈیلیوری", "ٹریننگ", "تربیت", "سپورٹ", "ہوسٹنگ", "انشورنس", "اپڈیٹ", "اپ ڈیٹ", "ٹرانسپورٹ", "پیکنگ"],
+   "ur-Latn": ["delivery", "training", "tarbiyat", "support", "hosting", "insurance", "update", "updates", "transport", "packing"]
+  },
+  "says_which": {
+   "en": ["of", "for", "to", "on", "in", "from", "with", "at", "by", "behind", "under", "over", "around", "near", "outside", "inside", "between", "into"],
+   "ar": ["على", "في", "من", "مع", "إلى", "الى", "حق", "حقت", "حقات", "مال", "مالت", "تبع", "بتاع", "بتاعة", "بتاعت", "فوق", "تحت", "داخل", "خارج", "عند", "بين"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "work_on": {
+   "en": ["maintenance", "installation", "installing", "fitting", "repair", "repairs", "cleaning", "renewal", "translation", "translating", "repairing", "fixing", "washing", "painting", "alteration", "alterations", "altering", "polishing", "ironing", "servicing", "inspection", "removal", "replacement", "replacing", "editing", "proofreading", "typing", "assembly", "mounting", "wrapping"],
+   "ar": ["تركيب", "صيانة", "تجديد", "ترجمة", "تنظيف", "إصلاح", "تصليح", "غسيل", "دهان", "صبغ", "تعديل", "تلميع", "كوي", "فحص", "إزالة", "تغيير", "تبديل", "فك", "تدقيق"],
+   "ur": ["مینٹیننس", "انسٹالیشن", "فٹنگ", "مرمت", "صفائی", "لگوائی", "تجدید", "رینیول", "ترجمہ", "ترجمے", "دھلائی", "پینٹ", "رنگائی", "درستگی", "استری", "پالش", "تبدیلی", "معائنہ", "ایڈیٹنگ"],
+   "ur-Latn": ["maintenance", "installation", "fitting", "marammat", "safai", "lagwai", "tajdeed", "renewal", "tarjuma", "tarjume", "dhulai", "paint", "rangai", "durusti", "istri", "polish", "tabdeeli", "muaina", "editing"]
   }
  }
 }

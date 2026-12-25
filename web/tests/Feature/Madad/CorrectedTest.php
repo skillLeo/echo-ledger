@@ -47,6 +47,7 @@ it('reads a corrected line as a person would, and never gives a price to a thing
     $two = 'The website is five thousand riyals and the app is three thousand riyals.';
     $behind = 'Five thousand riyals for the website, three thousand riyals for the app.';
     $one = 'The website is five thousand riyals';
+    $same = 'The website is five thousand riyals and the app is five thousand riyals.';
     // Of a sentence this long only the words with the price are kept as the proof.
     $long = str_repeat(', as we said and wrote down here', 11).', it is five thousand riyals.';
     $twoUr = 'ویب سائٹ پانچ ہزار ریال کی ہے اور ایپ تین ہزار ریال کی ہے۔';
@@ -103,5 +104,22 @@ it('reads a corrected line as a person would, and never gives a price to a thing
         'Urdu, two names change places: the first' => ['website', 'ویب سائٹ پانچ ہزار ریال کی ہے', $twoUr, 'ایپ پانچ ہزار ریال کی ہے اور ویب سائٹ تین ہزار ریال کی ہے۔', 'app 5000', 'ur'],
         'Urdu, two names change places: the second' => ['app', 'ایپ تین ہزار ریال کی ہے', $twoUr, 'ایپ پانچ ہزار ریال کی ہے اور ویب سائٹ تین ہزار ریال کی ہے۔', 'website 3000', 'ur'],
         'Urdu, this one is only named' => ['website', 'ویب سائٹ پانچ ہزار ریال کی ہے', 'ویب سائٹ پانچ ہزار ریال کی ہے۔', 'ویب سائٹ تیار ہے اور ایپ پانچ ہزار ریال کی ہے۔', 'app 5000', 'ur'],
+        'the same price for two things, and the second one is another now: the second' => ['app', 'the app is five thousand riyals', $same, 'The website is five thousand riyals and the app is six thousand riyals.', 'app 6000'],
+        'the same price for two things, and the second one is another now: the first' => ['website', $one, $same, 'The website is five thousand riyals and the app is six thousand riyals.', 'website 5000'],
+        'the same price for two things, and the first one is another now: the first' => ['website', $one, $same, 'The website is six thousand riyals and the app is five thousand riyals.', 'website 6000'],
+        'the same price for two things, and the first one is another now: the second' => ['app', 'the app is five thousand riyals', $same, 'The website is six thousand riyals and the app is five thousand riyals.', 'app 5000'],
+        'the same price for two things that stand behind it' => ['app', 'five thousand riyals for the app', 'Five thousand riyals for the website, five thousand riyals for the app.', 'Five thousand riyals for the website, six thousand riyals for the app.', 'app 6000'],
+        'the same price twice, and nobody can tell which of them was meant' => ['website', 'it is five thousand riyals', 'First it is five thousand riyals and later it is five thousand riyals.', 'First it is five thousand riyals and later it is six thousand riyals.', null],
+        'Arabic, the same price for two things' => ['app', 'والتطبيق بخمسة آلاف ريال', 'الموقع بخمسة آلاف ريال والتطبيق بخمسة آلاف ريال', 'الموقع بخمسة آلاف ريال والتطبيق بستة آلاف ريال', 'app 6000', 'ar'],
+        'Urdu, the same price for two things' => ['app', 'ایپ پانچ ہزار ریال کی ہے', 'ویب سائٹ پانچ ہزار ریال کی ہے اور ایپ پانچ ہزار ریال کی ہے۔', 'ویب سائٹ پانچ ہزار ریال کی ہے اور ایپ چھ ہزار ریال کی ہے۔', 'app 6000', 'ur'],
+        'Urdu in Latin letters, the same price for two things' => ['app', 'app paanch hazaar riyal ki hai', 'website paanch hazaar riyal ki hai aur app paanch hazaar riyal ki hai', 'website chhe hazaar riyal ki hai aur app paanch hazaar riyal ki hai', 'app 5000', 'ur-Latn'],
+        'another number, for a thing nobody knows, and this one is only named' => ['website', $one, $one.'.', 'The website is ready and the banner is two thousand riyals.', null],
+        'another number, for a thing nobody knows, behind it' => ['website', $one, $one.'.', 'The website is ready, and it is two thousand riyals for the banner.', null],
+        'another number, and no word says that it is for this one' => ['website', $one, $one.'.', 'The website is ready and we also spoke about two thousand riyals.', null],
+        'the thing was named before, and now a thing nobody knows has another number' => ['website', 'It is five thousand riyals', 'It is five thousand riyals.', 'The banner is six thousand riyals.', null],
+        'the thing was named before, and now a thing nobody knows has the same number' => ['website', 'It is five thousand riyals', 'It is five thousand riyals.', 'The banner is five thousand riyals.', '- 5000'],
+        'Arabic, another number for a thing nobody knows' => ['website', 'الموقع بخمسة آلاف ريال', 'الموقع بخمسة آلاف ريال', 'الموقع جاهز واللافتة بستة آلاف ريال', null, 'ar'],
+        'Urdu, another number for a thing nobody knows' => ['website', 'ویب سائٹ پانچ ہزار ریال کی ہے', 'ویب سائٹ پانچ ہزار ریال کی ہے۔', 'ویب سائٹ تیار ہے اور پوسٹر چھ ہزار ریال کا ہے۔', null, 'ur'],
+        'Urdu in Latin letters, another number for a thing nobody knows' => ['website', 'website paanch hazaar riyal ki hai', 'website paanch hazaar riyal ki hai', 'website tayyar hai aur poster chhe hazaar riyal ka hai', null, 'ur-Latn'],
     ];
 });

@@ -724,10 +724,11 @@ it('finds a call at night that no reader was told about, and only that one', fun
 });
 
 /** A call of three parts: a price of the website in the first, of the app in the second, a promise in the last. */
-function readJobLong(array $w): array
+function readJobLong(array $w, string $answer = 'Good.'): array
 {
     $said = array_fill(0, 2 * CallReader::PART, ['Client', 'Good.']);
     $said[3] = ['Me', 'The website is five thousand riyals.'];
+    $said[4] = ['Client', $answer];
     $said[CallReader::PART + 100] = ['Me', 'The app is three thousand riyals.'];
     $said[2 * CallReader::PART - 1] = ['Me', 'I will send the contract.'];
 
@@ -844,6 +845,54 @@ it('leaves no half of a call behind when a part was lost with its job, whoever f
     readJobRun();
     expect(readJobSource($w)->only(['state', 'reason', 'parts']))->toBe(['state' => 'failed', 'reason' => 'lost', 'parts' => 0])->and(ClientFact::query()->count())->toBe(0)->and($this->model->asked)->toBe(1);
 })->with(['the words are the same' => [false], 'a line was corrected since' => [true]]);
+
+it('keeps a deal of a long call whose last part was refused when a line of it is corrected, before or after that', function (array $words, bool $isEarly, array $says) {
+    $w = readJobLong(readJobFile(), 'Okay, agreed.');
+    readJobNext($w);
+    $deal = ClientFact::query()->sole()->id;
+    expect(readJobDoor($w)->confirm($deal))->toBeTrue();
+    $correct = fn (string ...$words) => app(TranscriptEditor::class)->replace($w['transcript']->refresh(), ...$words);
+    $this->model->during = function (int $question) use ($isEarly, $correct, $words): void {
+        $isEarly && $question === 2 ? $correct(...$words) : null;
+        throw new NotRead('refused');
+    };
+    readJobRun();
+    $isEarly ? null : $correct(...$words);
+    readJobRun();
+    expect(readJobSource($w)->only(['state', 'parts']))->toBe(['state' => 'failed', 'parts' => 0])->and(readJobFacts($w))->toBe($says)->and($this->model->asked)->toBe(2);
+
+    // The line says again what it said: so does the file. And a night changes nothing about it.
+    $correct(...array_reverse($words));
+    readJobRun();
+    $this->travel(1)->days();
+    Cache::flush();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect(readJobSource($w)->state)->toBe('failed')->and(readJobFacts($w))->toBe(['website-price 5000 agreed'])->and(ClientFact::query()->withOpenProof()->sole()->id)->toBe($deal)->and($this->model->asked)->toBe(2);
+})->with([
+    'another line' => [['send the contract', 'post the contract'], false, ['website-price 5000 agreed']],
+    'another line, while the last part was read' => [['send the contract', 'post the contract'], true, ['website-price 5000 agreed']],
+    'its own line: another price, and nobody said yet that it is right' => [['five', 'six'], false, ['website-price 6000 accepted']],
+    'its own line, while the last part was read' => [['five', 'six'], true, ['website-price 6000 accepted']],
+]);
+
+it('looks at night at the words of a call that failed and were corrected while nobody had the page', function () {
+    $w = readJobLong(readJobFile(), 'Okay, agreed.');
+    readJobNext($w);
+    readJobDoor($w)->confirm(ClientFact::query()->sole()->id);
+    $this->model->during = fn () => throw new NotRead('refused');
+    readJobRun();
+    config(['madad.open' => false]);
+    $this->travel(1)->hours();
+    app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'five', 'six');
+    readJobRun();
+    config(['madad.open' => true]);
+    $this->travel(1)->days();
+    Cache::flush();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect(readJobFacts($w))->toBe(['website-price 6000 accepted'])->and(readJobSource($w)->state)->toBe('failed')->and($this->model->asked)->toBe(2);
+});
 
 it('takes the old price away at once also while this person does not have the page', function () {
     $w = readJobCall(readJobFile());

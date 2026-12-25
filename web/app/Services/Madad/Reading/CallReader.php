@@ -74,8 +74,10 @@ final class CallReader
             return null; // Another worker has it.
         }
         $part = $taken['part'];
-        $over = function (string $state, string $why, bool $asked = true) use ($door, $taken, $part): string {
-            $door->wasRead($taken, $state, ['reason' => $why, 'asked' => $asked], $part === 0);
+        $over = function (string $state, string $why, bool $asked = true) use ($door, $taken, $part, $source, $transcript): string {
+            // What the person said yes to in the parts before stays, and its line may have been corrected since.
+            $door->wasRead($taken, $state, ['reason' => $why, 'asked' => $asked], $part === 0) && $state === 'failed'
+                ? $door->wordsChanged($source['capture_session_id'], $source['transcript_id'], self::now($transcript)) : null;
 
             return $why;
         };

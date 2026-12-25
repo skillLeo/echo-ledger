@@ -88,6 +88,25 @@ it('gives a value to the thing it is said for, whatever else its line names', fu
     expect($wrong)->toBe([]);
 });
 
+it('takes work on a thing for the thing only when a new topic has no other price', function (array $texts, array $prices, ?string $id, array $right) {
+    $topic = NamedTopic::known(['id' => $id, 'kind' => 'price', 'names' => ['en' => 'Contract', 'ar' => 'العقد', 'ur' => 'معاہدہ'], 'words' => ['ur' => ['معاہدے']]]);
+    $language = preg_match('/[ٹچپگڑںھے]/u', $texts[0]) === 1 ? 'ur' : (preg_match('/\p{Arabic}/u', $texts[0]) === 1 ? 'ar' : 'en');
+    $claims = array_map(fn (string $words): Claim => new Claim(ref: 'L'.(array_find_key($texts, fn (string $text): bool => str_contains($text, $words)) + 1), quote: $words, kind: 'price', topic: 'it'), $prices);
+
+    expect(array_map(fn (Claim $claim): bool => $claim->topic === 'it', (new Claims($claims, ['it' => $topic]))->where(claimLines($texts, $language))->claims))->toBe($right);
+})->with([
+    'a translator speaks of nothing else' => [['The translation of the contract is 800.'], ['800'], null, [true]],
+    'and says it shorter the next time' => [['The translation of the contract is 800.', 'Good.', 'So the contract is 700.'], ['800', '700'], null, [false, true]],
+    'the thing itself has a price in another line' => [['The contract is 5,000.', 'And the translation of the contract is 800.'], ['5,000', '800'], null, [true, false]],
+    'the price of the thing itself was not claimed' => [['The contract is 5,000.', 'And the translation of the contract is 800.'], ['800'], null, [false]],
+    'the project knows the thing: it may have a price there' => [['The translation of the contract is 800.'], ['800'], '01T', [false]],
+    'something else than work' => [['The stamp on the contract is 80.'], ['80'], null, [false]],
+    'Arabic' => [['ترجمة العقد بثمانمية ريال.'], ['بثمانمية ريال'], null, [true]],
+    'Arabic, and the thing itself' => [['العقد بخمسة آلاف ريال.', 'وترجمة العقد بثمانمية ريال.'], ['بخمسة آلاف ريال', 'بثمانمية ريال'], null, [true, false]],
+    'Urdu' => [['معاہدے کا ترجمہ آٹھ سو روپے میں ہو گا۔'], ['آٹھ سو روپے'], null, [true]],
+    'Urdu, and the thing itself' => [['معاہدہ پانچ ہزار روپے کا ہے۔', 'معاہدے کا ترجمہ آٹھ سو روپے میں ہو گا۔'], ['پانچ ہزار روپے', 'آٹھ سو روپے'], null, [true, false]],
+]);
+
 /** @param  list<array{0: string, 1: string}>  $prices  other prices: the words and the topic, each in the first line that has the words */
 function claimAmong(array $texts, array $topics, string $quote, string $topic, array $prices): ?string
 {
