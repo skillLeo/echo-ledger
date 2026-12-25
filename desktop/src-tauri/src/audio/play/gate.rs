@@ -54,19 +54,20 @@ pub enum Headphones {
 /// Names only a device worn on the ears has. Never "hands-free": a car has that too.
 const WORN_NAMES: [&str; 6] = ["headset", "headphone", "earphone", "earbud", "airpods", "buds"];
 
-/// Whether the name is a speaker's, by the list the headphones hint uses: only such a name stops a Bluetooth device
-/// from passing there.
+/// Whether the name is a speaker's, by the list the headphones hint uses, whatever the device is connected with: only such
+/// a name stops a Bluetooth device from passing there.
 fn says_speaker(name: &str) -> bool {
     !headphones_in_use(Some(&OutputDevice { name: name.to_owned(), bluetooth: true, form: OutputForm::Unknown }))
 }
 
 /// Whether the output is headphones beyond doubt: the system says so, or its own name does. `devices::headphones_in_use`
-/// also takes any Bluetooth device it doesn't know, which is right for a hint and wrong here. Windows calls the call side
-/// of a Bluetooth speaker a headset, so there a speaker's name counts more than the form.
+/// also takes any Bluetooth device it doesn't know, which is right for a hint and wrong here. A speaker's name counts more
+/// than the form: Windows calls the call side of a Bluetooth speaker a headset, and one output for both ("Speakers/
+/// Headphones") plays on into the room when the plug is pulled, without another output to notice.
 pub fn certain(output: &OutputDevice) -> bool {
     match output.form {
         OutputForm::Speakers => false,
-        OutputForm::Headphones => !(output.bluetooth && says_speaker(&output.name)),
+        OutputForm::Headphones => !says_speaker(&output.name),
         OutputForm::Unknown => {
             let name = output.name.to_lowercase();
             WORN_NAMES.iter().any(|word| name.contains(word)) && !says_speaker(&output.name)

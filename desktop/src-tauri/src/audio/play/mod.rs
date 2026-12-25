@@ -120,10 +120,12 @@ impl Player {
             before.thread
         });
         let thread = std::thread::Builder::new().name("el-audio-proof".into()).spawn(move || {
+            // Told whatever happens to this thread: a page waits for it.
+            let telling = TellsAnyway(telling);
             if let Some(before) = before {
                 let _ = before.join();
             }
-            tell(&telling, run(&mut make(), &clip, headphones, &stopping));
+            tell(&telling.0, run(&mut make(), &clip, headphones, &stopping));
         });
         match thread {
             Ok(thread) => *playing = Some(Playing { stop, thread }),
@@ -141,6 +143,15 @@ impl Player {
         if let Some(playing) = self.0.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
             playing.stop.store(true, Ordering::SeqCst);
         }
+    }
+}
+
+/// Says that there was no sound, unless how it ended was already said.
+struct TellsAnyway(Arc<Mutex<Option<Done>>>);
+
+impl Drop for TellsAnyway {
+    fn drop(&mut self) {
+        tell(&self.0, End::TextOnly(Why::NoSound));
     }
 }
 
