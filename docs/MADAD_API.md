@@ -261,6 +261,42 @@ in the answer. No answer, or one that is not exactly this form, changes nothing:
 the end of the ticket stays the last stop. AI that is paused for everybody does not end a running call; the next ticket is
 refused. Engines that were switched off are not named here either: the relay reads those itself.
 
+## MA-14a
+
+Which engines, judges and models may get something of a call. A super admin switches them on Admin › Engines for calls. A row
+can be on only while nothing in it is missing: its price, its time limit, how long the company keeps what it gets, how that is
+deleted, that it does not train on it, its name on our privacy page, and a key of its own.
+
+### `GET /api/internal/madad/engines`
+
+For the relay, which asks every 15 seconds. Never kept by a cache, so a switch counts with the next question:
+
+```json
+{
+  "engines": {
+    "mai-2.5": {"enabled": true, "model": "MAI-Transcribe-2", "region": "southeastasia", "timeout_ms": 4000, "relays": 1},
+    "gemini-3.8-flash": {"enabled": true, "model": "gemini-3.8-flash", "timeout_ms": 5000, "opted_out": true, "relays": 1}
+  },
+  "models": {"claude-haiku-5-5": {"timeout_ms": 5000}},
+  "companies": {
+    "azure_mai": {"at_once": null, "streams": null, "a_minute": 299, "a_day": null, "wait_seconds": 0},
+    "gemini": {"at_once": null, "streams": null, "a_minute": null, "a_day": null, "wait_seconds": 0},
+    "anthropic": {"at_once": null, "streams": null, "a_minute": 1999, "a_day": null, "wait_seconds": 41}
+  }
+}
+```
+
+- What is not named is off, also when its company has a key in `engine-keys`. `engines` holds the engines and the judges by
+  their ids in `services/madad-engines`, with the settings that crate takes; `models` the models that read words of a call.
+- `opted_out` stands only where an engine asks for it: an admin confirmed that training is switched off in our account.
+- `companies` has each company of an open row. The four numbers are the room of ONE relay: under half of what the company
+  allows our account, all relays together, because the customers' transcripts run in the same accounts. `null`: the company
+  names no such limit. `streams` are live connections; a call with translation takes two.
+- `wait_seconds` above 0: the company told the server itself "too many". The relay sends nothing there until the seconds are
+  over, and goes on without it.
+- Nothing open is `{"engines":{},"models":{},"companies":{}}`. No answer, or one that is not exactly this form: the relay keeps
+  what it has for one minute at most, then uses no engine.
+
 ## MA-13a
 
 How well the calls are heard, in weekly counts, and what that costs. No word, name, number that was said, or id of anybody is
