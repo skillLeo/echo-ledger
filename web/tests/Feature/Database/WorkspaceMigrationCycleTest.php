@@ -2521,6 +2521,143 @@ it('names Translated captions in the plans, on for Pro and Business and off for 
         ->and($rest())->toBe($plans);
 });
 
+/** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind. */
+const CYCLE_CLIENT_FACTS = '2027_03_01_000001_create_client_facts_tables';
+
+it('adds the facts with proof of a project, empty for every project, and takes them away again keeping the project and its calls', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    $tables = ['client_topics', 'client_topic_covers', 'client_facts', 'client_fact_sources', 'client_rules', 'client_agreements'];
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_FACTS)]);
+    foreach ($tables as $table) {
+        expect($schema->hasTable($table))->toBeFalse($table);
+    }
+    expect($schema->hasColumn('clients', 'kind'))->toBeFalse();
+
+    // A project from before: a folder in it, one call with its transcript, one file.
+    $now = now();
+    $made = ['created_at' => $now, 'updated_at' => $now];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $folder, $call, $transcript, $file] = array_map(fn (): string => (string) Str::ulid(), range(1, 5));
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Acme Holdings', ...$owner, ...$made]);
+    $db->table('clients')->insert(['id' => $folder, 'name' => 'Website', 'parent_id' => $project, ...$owner, ...$made]);
+    $db->table('capture_sessions')->insert(['id' => $call, 'client_id' => $project, 'client_ref' => (string) Str::uuid(), 'source_app' => 'whatsapp', 'source_device' => 'phone',
+        'started_at' => $now, 'status' => 'completed', ...$owner, ...$made]);
+    $db->table('transcripts')->insert(['id' => $transcript, 'capture_session_id' => $call, 'kind' => 'final', 'provider' => 'assemblyai', 'status' => 'completed', ...$made]);
+    $db->table('client_files')->insert(['id' => $file, 'client_id' => $project, 'name' => 'Offer.pdf', 'mime' => 'application/pdf', 'size_bytes' => 10, ...$owner, ...$made]);
+    $before = $db->table('clients')->orderBy('id')->get(['id', 'name', 'parent_id'])->toArray();
+
+    cycleArtisan('migrate');
+    foreach ($tables as $table) {
+        expect($db->table($table)->count())->toBe(0, $table);
+    }
+    expect($db->table('clients')->whereNotNull('kind')->count())->toBe(0);
+
+    // One row of everything, as the server writes them (words and values are encrypted there: plain here).
+    $inProject = ['client_id' => $project, ...$owner];
+    [$price, $all, $said, $written, $newer, $first, $second] = array_map(fn (): string => (string) Str::ulid(), range(1, 7));
+    foreach ([$price => 'website-price', $all => 'everything'] as $id => $slug) {
+        $db->table('client_topics')->insert(['id' => $id, 'slug' => $slug, 'kind' => 'price', 'names' => '{"en":"Website"}', 'made_by' => 'code', ...$inProject, ...$made]);
+    }
+    $db->table('client_topic_covers')->insert(['topic_id' => $all, 'covered_topic_id' => $price]);
+    $db->table('client_rules')->insert(['id' => $rule = (string) Str::ulid(), 'topic_id' => $price, 'kind' => 'price', 'op' => 'at_least', 'text' => 'x', ...$inProject, ...$made]);
+    [$text, $other] = [str_repeat('1', 64), str_repeat('2', 64)];
+    $agreement = ['capture_session_id' => $call, 'status' => 'agreed', 'text' => 'x', 'text_hash' => $text, 'yes_hash' => $text, 'languages' => 'en,ar', 'agreed_at' => $now, ...$inProject, ...$made];
+    $db->table('client_agreements')->insert(['id' => $first, ...$agreement]);
+    $db->table('client_agreements')->insert(['id' => $second, 'root_id' => $first, 'previous_id' => $first, 'version' => 2, ...$agreement]);
+    $fact = ['topic_id' => $price, 'kind' => 'price', 'said_by' => 'them', 'quote' => 'x', 'made_by' => 'after_call', ...$inProject, ...$made];
+    $ofCall = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $transcript, 'segment_index' => 3, 'status' => 'agreed', 'closed_by' => 'user', 'answer' => 'x', ...$fact];
+    $ofFile = ['source_type' => 'document', 'client_file_id' => $file, 'line_ref' => 'P2:L14', 'page' => 2, 'status' => 'offered', ...$fact];
+    $db->table('client_facts')->insert(['id' => $newer, 'fingerprint' => str_repeat('b', 64), ...$ofCall]);
+    $db->table('client_facts')->insert(['id' => $said, 'fingerprint' => str_repeat('a', 64), 'replaced_at' => $now, 'replaced_by' => $newer, 'agreement_id' => $first, ...$ofCall]);
+    $db->table('client_facts')->insert(['id' => $written, 'fingerprint' => str_repeat('c', 64), ...$ofFile]);
+    $read = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $transcript, 'state' => 'read', 'kept' => 2, 'dropped' => '{"quote":1}', ...$inProject, ...$made];
+    $db->table('client_fact_sources')->insert(['id' => $source = (string) Str::ulid(), ...$read]);
+    expect($db->table('client_facts')->where('id', $said)->value('proof_state'))->toBe('ok')
+        ->and((bool) $db->table('client_rules')->value('private'))->toBeTrue()
+        // The same words of the same source are one fact; a fact needs a project that is there.
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('a', 64), ...$ofCall]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('d', 64), ...$ofCall, 'client_id' => (string) Str::ulid()]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), 'root_id' => $first, 'version' => 2, ...$agreement]))->toThrow(QueryException::class)
+        // A yes stands only with the text it was said to: no other text under it, and no yes that does not name its text.
+        ->and(fn () => $db->table('client_agreements')->where('id', $first)->update(['text' => 'y', 'text_hash' => $other]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_agreements')->where('id', $first)->update(['yes_hash' => $other]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_agreements')->where('id', $first)->update(['agreed_at' => null]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), ...$agreement, 'yes_hash' => null]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), ...$agreement, 'yes_hash' => null, 'agreed_at' => null, 'client_answer' => 'yes']))->toThrow(QueryException::class)
+        ->and($db->table('client_agreements')->where('id', $first)->update(['text' => 'sealed again', 'status' => 'different', 'client_answer' => 'different']))->toBe(1)
+        ->and($db->table('client_agreements')->where('id', $first)->value('text_hash'))->toBe($text)
+        // A call is read once, and a deal needs both sides and somebody who closed it: never a document's word alone,
+        // never a call without the yes or without knowing who spoke, never a yes that nobody read back or confirmed.
+        ->and(fn () => $db->table('client_fact_sources')->insert(['id' => (string) Str::ulid(), ...$read]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('e', 64), ...$ofFile, 'status' => 'agreed', 'closed_by' => 'user', 'answer' => 'x']))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('f', 64), ...$ofCall, 'answer' => null]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('g', 64), ...$ofCall, 'closed_by' => null]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('h', 64), ...$ofCall, 'said_by' => null]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->where('id', $written)->update(['status' => 'agreed', 'closed_by' => 'user']))->toThrow(QueryException::class)
+        ->and($db->table('client_facts')->count())->toBe(3);
+
+    // A call's facts go with its words; what was read, its agreements and the person's rules stay.
+    $db->table('capture_sessions')->where('id', $call)->update(['client_id' => $folder]);
+    $db->table('transcripts')->where('id', $transcript)->delete();
+    expect($db->table('client_facts')->pluck('id')->all())->toBe([$written])
+        ->and($db->table('client_fact_sources')->where('id', $source)->value('transcript_id'))->toBeNull()
+        ->and($db->table('client_fact_sources')->count())->toBe(1);
+    $db->table('client_topics')->where('id', $price)->delete();
+    expect($db->table('client_facts')->count())->toBe(0)
+        ->and($db->table('client_topic_covers')->count())->toBe(0)
+        ->and($db->table('client_rules')->where('id', $rule)->value('topic_id'))->toBeNull()
+        ->and($db->table('client_agreements')->count())->toBe(2);
+    $db->table('capture_sessions')->where('id', $call)->update(['client_id' => $project]);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_FACTS)]);
+    foreach ($tables as $table) {
+        expect($schema->hasTable($table))->toBeFalse($table);
+    }
+    expect($schema->hasColumn('clients', 'kind'))->toBeFalse()
+        ->and($db->table('clients')->orderBy('id')->get(['id', 'name', 'parent_id'])->toArray())->toEqual($before)
+        ->and($db->table('capture_sessions')->where('id', $call)->value('client_id'))->toBe($project)
+        ->and($db->table('client_files')->where('id', $file)->value('name'))->toBe('Offer.pdf');
+
+    cycleArtisan('migrate');
+    foreach ($tables as $table) {
+        expect($db->table($table)->count())->toBe(0, $table);
+    }
+    expect($db->table('clients')->count())->toBe(2)->and($schema->hasColumn('clients', 'kind'))->toBeTrue();
+});
+
+/** When the person last said what is right about a topic of a project. */
+const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
+
+it('adds when the person answered about a topic, empty for every topic there is, and takes it away again keeping the topic', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TOPICS_ANSWERED)]);
+    expect($schema->hasTable('client_topics'))->toBeTrue()->and($schema->hasColumn('client_topics', 'answered_at'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $topic] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Ahmed', ...$owner, ...$made]);
+    $db->table('client_topics')->insert(['id' => $topic, 'client_id' => $project, 'slug' => 'website-price', 'kind' => 'price', 'names' => '{"en":"Website"}', 'made_by' => 'code', ...$owner, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_topics')->pluck('answered_at', 'id')->all())->toBe([$topic => null]);
+    $db->table('client_topics')->update(['answered_at' => '2026-12-25 10:00:00']);
+    expect($db->table('client_topics')->value('answered_at'))->toStartWith('2026-12-25 10:00:00');
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TOPICS_ANSWERED)]);
+    expect($schema->hasColumn('client_topics', 'answered_at'))->toBeFalse()->and($db->table('client_topics')->pluck('slug')->all())->toBe(['website-price']);
+    cycleArtisan('migrate');
+    expect($schema->hasColumn('client_topics', 'answered_at'))->toBeTrue();
+});
+
 /** The calls that got a ticket (Madad). */
 const CYCLE_MADAD_CALLS = '2027_03_02_000001_create_madad_calls';
 

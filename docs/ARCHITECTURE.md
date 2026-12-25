@@ -75,6 +75,46 @@ soft-delete rows act as sync tombstones.
 | `share_links` | A link's SHA-256 token hash, password hash, expiry, revocation, audio flag, view count. | Unique `token_hash`; the token itself is never stored. |
 | `share_link_views` | Every opening: `viewed`, `wrong_password` or `audio`, with a keyed hash of the IP. | Cascades with the link. |
 
+**Facts with proof (People & projects)**
+
+A project (`clients`) can say what it is (`kind`: client, supplier, developer, team, project or interview; empty changes
+nothing on its pages; the checks then do not know for whose good a change is) and holds what was really said and agreed. Every row carries the project, its workspace and its maker
+(`App\Models\Concerns\BelongsToClient` fills them from the project and refuses a link to another project), and goes with any of
+the three. Words, values and the text of an agreement are encrypted.
+
+**One door.** Only `App\Services\Madad\ProjectFacts` reads and writes these tables. It opens with the project, its workspace and
+its person together and throws when one is missing, when they do not belong together or when somebody else is signed in; every
+query names the three again. It gives plain rows, never models. `tests/Feature/Facts/OneDoorTest.php` searches the application for
+any other way in: a job, a page or an API call that needs facts asks this class. A page that anybody with a link can open
+never gets the door: the page of an agreement calls `ProjectFacts::onPage` with the ids of its link's own row and gets the newest
+sent version, its text and one answer to it (`App\Services\Madad\AgreementOnPage`), nothing else.
+
+| Table | Purpose | Key constraints |
+|---|---|---|
+| `client_topics` | What facts are about (the website price, the first payment), named in English, Arabic and Urdu. `client_topic_covers` says which topics another one holds. | Unique `(client_id, slug)`. |
+| `client_facts` | One fact, one row, one proof: the exact quote cut from our own transcript line or page, the value the number reader found in it, who said it, when, and where it stands. | Goes with the transcript or file it quotes. Used only while its proof opens (`withOpenProof`). A keyed fingerprint, unique per project, keeps a source read twice from adding a fact twice. What people say yes to in a call is `accepted`. It is `agreed` (or `cancelled`) once somebody closed it (`closed_by`): both sides in a read back, or the person who taps "Right". The database refuses both from a document, a voice note or a web page, and from a call without the other side's yes or without knowing who spoke. |
+| `client_fact_sources` | Which calls, voice notes and files were read for facts: waiting, reading, read, failed or skipped, with counts of what was kept and thrown away, never words. | One row per recording and per file. |
+| `client_rules` | The person's own rules ("not below 4,500"), private by default. | A table of their own, so no query of facts returns one. |
+| `client_agreements` | A deal both sides said yes to: its exact text in all its languages, the read-back and both yes lines. A change is a new version. | Unique `(root_id, version)`. The text of a version never changes: `text_hash` is its SHA-256, a yes carries the hash it was said to (`yes_hash`), and the database refuses a yes under another text. A text exchanged past the application no longer fits its hash and is not given out. Stays when the call it was agreed in is deleted. |
+
+One closed fact stands for each topic: the `agreed` or `cancelled` one that was said last, whatever order the calls are read in.
+`ProjectFacts` marks the others as replaced when it saves one (`addFact`) and when the person taps "Right" (`confirm`), and
+replaced stays replaced. What was only said, offered or accepted replaces nothing. The deal of a topic (`ProjectFacts::deal`) is the
+one that stands, when it is `agreed`, not marked "Not important", and its proof opens. There is no deal while it is not sure:
+while another value that was said later waits for the person, and while a later call was not read for facts, unless the person tapped
+"Right" after that call (`ProjectFacts::reading`).
+
+What the person answers about a fact goes through the same class. "Right" (`confirm`) makes a yes that waited a deal. "Fix" (`fix`)
+saves what they typed as a fact of their own, of the same moment, in place of the old one, which stays readable. "Not important"
+(`notImportant`) takes a fact out of every list and count, and nothing older comes back. Asked which of two values is right they pick
+one (`choose`), and it stands whichever was said last; it goes with the call or paper its words are from. All of this holds when a
+call is read again, though its old facts go with its old words: `client_topics.answered_at` keeps when the person answered. The same
+value heard once more keeps their answer and is not asked again, another value waits for them, and only a call that is read for the
+first time after their answer brings a newer deal by itself. Everything saved here locks the project's row before it reads, so of two
+presses at the same moment the second sees the first; what decides is read with a lock, because a transaction that began earlier still
+shows a plain read the old rows. The order is the one of all locks: the workspace, the person, the transcript and the recording or
+file of a new fact, then the project.
+
 **Money and housekeeping**
 
 | Table | Purpose | Key constraints |
@@ -86,8 +126,8 @@ soft-delete rows act as sync tombstones.
 | `provider_deletions` | Retry queue for erasing provider-side copies; a row stays until the company confirms. | Unique `(provider, provider_job_id)`. |
 | `storage_deletions` | Retry queue for files a recordings bucket did not delete (`RECORDINGS_DRIVER=s3` only). | Unique `path`. |
 
-Only five root tables carry `workspace_id`: `devices`, `device_pairing_codes`, `clients`, `capture_sessions` and
-`usage_ledger`. The rest are reached through one of them and cascade with it. Per-person data (`users`, `passkeys`,
+Few tables carry `workspace_id`: the root tables `devices`, `device_pairing_codes`, `clients`, `capture_sessions` and
+`usage_ledger`, and the facts of a project above, which name it in every query. The rest are reached through one of them and cascade with it. Per-person data (`users`, `passkeys`,
 `audit_events`, `notifications`) and server-wide data (`settings`, `credentials`, `webhook_events`) have none.
 
 The status enums:
