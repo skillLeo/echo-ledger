@@ -49,7 +49,7 @@ return [
         // only when it is done; every company in MA-04d.engines_not_allowed has one.
         'to_do' => [
             'soniox' => ['Accept its data processing terms in its console.'],
-            'groq' => ['Our privacy page has to say that it can keep what it gets for up to 30 days.'],
+            'groq' => ['Our privacy page has to say that it can keep what it gets for up to 30 days.', 'Take its paid plan and write the limits of our account into config/madad.php: the smallest one hears 10 lines a minute.'],
             'anthropic' => ['Our privacy page has to say that it keeps what it gets for up to 30 days.'],
             'assemblyai' => ['Take a paid plan there: only then can training be switched off.'],
             'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.'],

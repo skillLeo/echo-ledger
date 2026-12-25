@@ -7,6 +7,9 @@
 //!
 //! - Nothing to delete: sound and text are not kept, but for logs of up to 30 days when the vendor looks into a fault or
 //!   abuse. An account can turn that off in its Data Controls. Do that before a real call goes there.
+//! - It trains on nothing: "Groq is not permitted to use Inputs or Outputs for training or fine-tuning any AI Model Services
+//!   or other models" (Services Agreement, 4.2, of 22 June 2026: <https://console.groq.com/docs/legal/services-agreement>).
+//!   Neither page makes a difference between the plans.
 //! - Every call bills at least 10 s.
 //! - The base limits of the Developer plan are 10 calls a minute, 100 calls and 7,200 s of sound a day, for the whole
 //!   organization: a clip takes its place from everything else there. Look at the account's own limits before this engine

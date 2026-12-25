@@ -28,7 +28,7 @@ use hearing::{SECOND, Server};
 use stage::{AGAIN, App, EAR2, Relay, Says, relay, says};
 
 /// The row for English in relay.toml.
-const ROW: [&str; 4] = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"];
+const ROW: [&str; 4] = ["mai-2.5", "groq-whisper", "gpt-transcribe", "scribe-v3"];
 const JUDGES: [&str; 2] = ["gemini-3.8-flash", "gpt-6.3-astra"];
 const PLAIN: &str = "Good morning to all of you.";
 const PAUSED: &str = "Checks are paused. Captions continue.";
@@ -116,7 +116,7 @@ async fn each_engine_is_switched_off_in_a_call_nothing_stops_and_the_app_is_told
 async fn an_engine_that_goes_off_gets_nothing_more_of_a_line_that_is_being_heard() {
     let relay = relay();
     relay.stage.does("mai-2.5", says(5_000, PLAIN));
-    relay.stage.does("gpt-transcribe", says(300, PLAIN));
+    relay.stage.does("groq-whisper", says(300, PLAIN));
     relay.stage.does("scribe-v3", says(300, PLAIN));
     server_says(&relay, rows(&ROW));
     let mut app = App::new(&relay, EAR2).await;
@@ -207,7 +207,7 @@ async fn a_judge_that_goes_off_while_a_fact_is_listened_to_is_not_asked() {
         relay
             .stage
             .does("mai-2.5", says(600, "I can pay fifty percent first."));
-        relay.stage.does("gpt-transcribe", says(700, fifteen));
+        relay.stage.does("groq-whisper", says(700, fifteen));
         relay.stage.judge_says(300, Says::Reading("fifteen"));
         server_says(&relay, rows(&everybody));
         let mut app = App::new(&relay, AGAIN).await;
@@ -236,7 +236,7 @@ async fn after_too_many_for_our_own_transcripts_no_clip_goes_there_until_the_wai
     let mut app = App::new(&relay, EAR2).await;
     app.line(PLAIN, "en", "").await;
     app.pass(3_000).await;
-    assert_eq!(relay.stage.who(), ["gpt-transcribe"], "another company");
+    assert_eq!(relay.stage.who(), ["groq-whisper"], "another company");
     app.pass(60_000).await;
     app.line(PLAIN, "en", "").await;
     app.pass(3_000).await;
