@@ -551,10 +551,10 @@ impl Keeper {
             translating.start_again();
         }
         translating.until = Some(now + limit::TRANSLATED_AGAIN);
-        if let Some((text, by)) = text {
-            if self.offer(i, line, asked, &text, by) {
-                return;
-            }
+        if let Some((text, by)) = text
+            && self.offer(i, line, asked, &text, by)
+        {
+            return;
         }
         let fit = self.compare(&Entry::plain_line(line, asked), &old, &before.lang);
         let is_right = fit.doubts.is_empty() && before.state == TranslationState::Settled;
