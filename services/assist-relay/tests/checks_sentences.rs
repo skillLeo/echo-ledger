@@ -538,7 +538,7 @@ async fn another_day_on_the_card_has_its_own_sentence() {
 #[tokio::test]
 async fn a_yes_without_a_day_has_the_question_for_one() {
     let world = World::simple().await;
-    world.sentences(|_| None);
+    world.sentences(|_| Some(KEEP.into()));
     let ways = [("en", "Inshallah.", "Which day is good for you?"), ("ar", "إن شاء الله.", "أي يوم يناسبك؟"), ("ur", "ان شاء اللہ۔", "آپ کے لیے کون سا دن ٹھیک ہے؟")];
     for (lang, yes, question) in ways {
         let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{lang}")))).await;
@@ -553,6 +553,56 @@ async fn a_yes_without_a_day_has_the_question_for_one() {
         assert_eq!((&card["item"]["check"], &card["item"]["vars"]["clock"]), (&json!(8), &Value::Null), "{lang}: {card}");
         assert_eq!((&say["item"]["text"], &say["item"]["card_id"]), (&json!(question), &card["item"]["id"]), "{lang}");
     }
+    assert!(world.model.wrote_for().is_empty(), "nobody has to write it");
+}
+
+/// Everybody has that question, also who knows the word and has no card about it, once for each topic. While another card is open it
+/// waits, for 20 s of the call.
+#[tokio::test]
+async fn everybody_has_the_question_for_a_day_and_an_open_card_goes_first() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    let question = json!("Which day is good for you?");
+    for (n, yes) in ["Inshallah.", "We will see.", "God willing next week."].into_iter().enumerate() {
+        let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{n}")))).await;
+        app.say("line.settled", json!({"line": plain(1, yes)})).await;
+        let came = until(&mut app, "say", 1).await;
+        let [(_, say)] = &came[..] else { panic!("{yes} {came:?}") };
+        assert_eq!((&say["item"]["text"], say["item"].get("card_id"), &say["item"]["why"]["line_id"]), (&question, None, &json!("them-1")), "{yes}");
+        // The words are put right, and now they have a day.
+        let mut other = plain(1, "We will do it on Tuesday.");
+        other["rev"] = json!(9);
+        app.say("line.settled", json!({"line": other})).await;
+        let came = until(&mut app, "say_gone", 1).await;
+        assert_eq!((of(&came, "say_gone").len(), of(&came, "say").len()), (1, 0), "{yes}: {came:?}");
+    }
+    assert!(world.model.wrote_for().is_empty(), "nobody has to write it");
+
+    for (n, closed_at, count) in [(4, 15_000, 1), (5, 40_000, 0)] {
+        let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{n}")))).await;
+        say_price(&mut app, 1, 5_600).await;
+        let came = until(&mut app, "say", 1).await;
+        app.at_ms = 7_000;
+        app.say("line.settled", json!({"line": plain(3, "We will see.")})).await;
+        assert!(of(&results(&app.stay(A_MOMENT * 2).await), "say").is_empty(), "the price goes first");
+        app.at_ms = closed_at;
+        command(&mut app, "card.close", "k-1", json!({"card_id": of(&came, "card")[0]["item"]["id"]})).await;
+        let more = results(&app.stay(A_MOMENT * 3).await);
+        assert_eq!(of(&more, "say").iter().map(|say| &say["item"]["text"]).collect::<Vec<_>>(), vec![&question; count], "{closed_at}: {more:?}");
+    }
+}
+
+/// At the level "Every line" the question for a day is the reply.
+#[tokio::test]
+async fn a_yes_without_a_day_has_no_small_talk_beside_its_question() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = at_every_line(&world).await;
+    for kind in ["line.final", "line.settled"] {
+        app.say(kind, json!({"line": plain(1, "We will see.")})).await;
+    }
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(of(&came, "say").iter().map(|say| &say["item"]["text"]).collect::<Vec<_>>(), ["Which day is good for you?"], "{came:?}");
 }
 
 #[tokio::test]

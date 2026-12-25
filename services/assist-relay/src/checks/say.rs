@@ -36,7 +36,7 @@ use futures_util::future::BoxFuture;
 use madad_checks::{Out, Said};
 use madad_record::input::{FromChecks, MadeFrom, Reason as Left};
 use madad_record::record::{Agreed, CallState, Card, Line, Proof, Purpose, Say, Side, State as LineState, Text, Why};
-use madad_say::{Allowed, Checked, Day, Lang, Names, Part, Rule, Sentence, Topic, Worth, check, ready, write};
+use madad_say::{Allowed, Checked, Day, Lang, Names, Part, Rule, Sentence, Topic, Worth, check, ready, soft_yes, write};
 use reqwest::header::{CONTENT_TYPE, HeaderValue};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -280,6 +280,7 @@ struct HeardLine {
     id: String,
     side: Side,
     text: String,
+    end_ms: u64,
     is_settled: bool,
     counts: Counts,
 }
@@ -331,6 +332,8 @@ pub struct Facts {
     cards: Vec<OpenCard>,
     /// In the order of their lines, however late one of them was heard again.
     said: VecDeque<Said>,
+    /// Lines of theirs with a kind yes that has no day.
+    no_day: Vec<String>,
     deals: Vec<Known>,
     /// [`Facts::known`], worked out once after each change.
     known: OnceLock<Vec<Known>>,
@@ -383,16 +386,25 @@ impl Facts {
         match self.lines.iter_mut().rev().find(|known| known.id == line.id) {
             Some(known) => {
                 known.text.clone_from(&line.shown.text);
+                known.end_ms = line.end_ms.unwrap_or(line.start_ms);
                 known.is_settled |= is_settled;
                 known.counts = Counts::of(line, known.is_settled);
             }
-            None => self.lines.push_back(HeardLine { id: line.id.clone(), side: line.side, text: line.shown.text.clone(), is_settled, counts: Counts::of(line, is_settled) }),
+            None => self.lines.push_back(HeardLine {
+                id: line.id.clone(),
+                side: line.side,
+                text: line.shown.text.clone(),
+                end_ms: line.end_ms.unwrap_or(line.start_ms),
+                is_settled,
+                counts: Counts::of(line, is_settled),
+            }),
         }
         let mut bytes: usize = self.lines.iter().map(|line| line.text.len()).sum();
         while self.lines.len() > MOST_HEARD || bytes > MOST_HEARD_BYTES {
             let Some(oldest) = self.lines.pop_front() else { break };
             bytes -= oldest.text.len();
             self.said.retain(|said| said.line_id != oldest.id);
+            self.no_day.retain(|id| *id != oldest.id);
         }
     }
 
@@ -400,6 +412,7 @@ impl Facts {
         self.known.take();
         self.lines.retain(|line| line.id != id);
         self.said.retain(|said| said.line_id != id);
+        self.no_day.retain(|line_id| line_id != id);
     }
 
     /// Everything that comes out of the checks.
@@ -432,7 +445,16 @@ impl Facts {
                     self.said.pop_front();
                 }
             }
-            Out::Unsaid(line_id) => self.said.retain(|said| said.line_id != *line_id),
+            Out::Unsaid(line_id) => {
+                self.said.retain(|said| said.line_id != *line_id);
+                self.no_day.retain(|id| id != line_id);
+            }
+            Out::NoDayGone(line_id) => self.no_day.retain(|id| id != line_id),
+            Out::NoDay { line_id, .. } => {
+                if !self.no_day.contains(line_id) {
+                    self.no_day.push(line_id.clone());
+                }
+            }
         }
     }
 
@@ -460,6 +482,22 @@ impl Facts {
     /// Whether this is the line that a reply would be about.
     pub fn is_to_answer(&self, id: &str) -> bool {
         self.newest_of_them().is_some_and(|line| line.id == id)
+    }
+
+    /// Whether this line of theirs is a kind yes without a day.
+    pub fn has_no_day(&self, line_id: &str) -> bool {
+        self.no_day.iter().any(|id| id == line_id)
+    }
+
+    /// Where in the recording the line ended.
+    pub fn end_of(&self, line_id: &str) -> Option<u64> {
+        self.lines.iter().rev().find(|line| line.id == line_id).map(|line| line.end_ms)
+    }
+
+    /// The open card that says what the word in this line means. The question for a day hangs on it.
+    pub fn card_of_the_word(&self, line_id: &str) -> Option<&str> {
+        let is_it = |card: &&OpenCard| card.left.is_none() && is_only_a_word(&card.from.item) && card.from.item.why.as_ref().is_some_and(|why| why.line_id == line_id);
+        self.cards.iter().rev().find(is_it).map(|card| card.from.item.id.as_str())
     }
 
     fn line_text(&self, id: &str) -> Option<&str> {
@@ -530,6 +568,7 @@ impl Facts {
 
     fn about(&self, form: Form, purpose: Purpose, card: Option<&OpenCard>, why: Why, made_from: Vec<MadeFrom>) -> About {
         let (speak, read) = (self.speak.unwrap_or(Lang::En), self.read.unwrap_or(Lang::En));
+        let has_values = card.is_none() && form != Form::NoDay;
         About {
             form,
             purpose,
@@ -538,8 +577,8 @@ impl Facts {
             is_open: card.is_some_and(|card| card.left.is_none()),
             why,
             made_from,
-            known: if card.is_some() { Vec::new() } else { self.known().to_vec() },
-            apart: if card.is_some() { Vec::new() } else { self.pack.iter().flat_map(|pack| pack.apart.clone()).collect() },
+            known: if has_values { self.known().to_vec() } else { Vec::new() },
+            apart: if has_values { self.pack.iter().flat_map(|pack| pack.apart.clone()).collect() } else { Vec::new() },
             today: self.today.clone(),
             speak,
             read,
@@ -554,9 +593,17 @@ impl Facts {
         let card = self.card(id).filter(|card| card.left.is_none())?;
         let (item, made_from) = (&card.from.item, card.from.made_from.clone());
         let is_private = card_of(item).is_none_or(|card| card.is_private());
-        let needs_words = matches!(item.check, 1..=5 | 8);
+        let needs_words = matches!(item.check, 1..=5 | 8) && !is_only_a_word(item);
         let why = item.why.clone().or_else(|| made_from.first().map(|made| Why { line_id: made.line_id.clone(), fact_id: None }))?;
         (needs_words && !is_private).then(|| self.about(Form::Card, purpose, Some(card), why, made_from))
+    }
+
+    /// The question for a day, on the card about the word when that one is open.
+    fn about_no_day(&self, line_id: &str) -> Option<About> {
+        let text = self.has_no_day(line_id).then(|| self.line_text(line_id))??.to_owned();
+        let card = self.card_of_the_word(line_id).and_then(|id| self.card(id));
+        let why = Why { line_id: line_id.to_owned(), fact_id: None };
+        Some(self.about(Form::NoDay, Purpose::Reply, card, why, vec![MadeFrom { line_id: line_id.to_owned(), text }]))
     }
 
     /// Their newest line. When a card is open about it, that is what an answer has to be about.
@@ -587,6 +634,11 @@ fn card_of(card: &Card) -> Option<madad_say::Card> {
     read_as(&serde_json::to_value(card).ok()?)
 }
 
+/// It explains a word and holds no time and no number, so nothing of it is said to anybody.
+fn is_only_a_word(card: &Card) -> bool {
+    card.check == 8 && !["clock", "number"].iter().any(|key| card.vars.as_ref().is_some_and(|vars| vars.get(*key).is_some()))
+}
+
 // ---- what one sentence is about
 
 /// Why a sentence is wanted. Ids only.
@@ -600,6 +652,8 @@ pub enum Reason {
     Ask { command_id: String },
     /// The level "Every line", when there is no card and no question: a short reply to their newest line.
     EveryLine,
+    /// They said a kind yes without a day. The question for one is ready, so nobody is asked.
+    NoDay { line_id: String },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -607,6 +661,7 @@ enum Form {
     Card,
     Answer,
     Short,
+    NoDay,
 }
 
 /// What a sentence is for, and everything it may say. Taken from the [`Facts`] at one moment and compared with them later.
@@ -676,8 +731,12 @@ impl About {
 
     /// Its ready sentences, the best one first. Not checked yet.
     fn ready(&self) -> Vec<Sentence> {
-        let card = self.card.as_ref().and_then(card_of);
-        card.map_or_else(Vec::new, |card| ready(&card, self.speak, self.read, &self.today).into_iter().map(|ready| ready.say).collect())
+        let ready = match self.card.as_ref().and_then(card_of) {
+            _ if self.form == Form::NoDay => soft_yes(self.speak, self.read),
+            Some(card) => ready(&card, self.speak, self.read, &self.today),
+            None => Vec::new(),
+        };
+        ready.into_iter().map(|ready| ready.say).collect()
     }
 
     /// Whether what it is about is still there and still the same. `asks`: the sentence is not written yet, and nobody tapped for it.
@@ -685,6 +744,11 @@ impl About {
         let is_heard = || self.made_from.iter().all(|made| facts.line_text(&made.line_id) == Some(&made.text));
         if self.pick != facts.pick {
             return false;
+        }
+        if self.form == Form::NoDay {
+            // The checks watch its line. The card about the word may leave before it, but for a wrong one.
+            let is_wrong = self.card.as_ref().and_then(|card| facts.card(&card.id)).is_some_and(|card| card.left == Some(Left::Wrong));
+            return facts.has_no_day(&self.why.line_id) && !is_wrong;
         }
         let Some(mine) = &self.card else {
             return self.made_from.iter().all(|made| facts.line_that_counts(&made.line_id) == Some(&made.text));
@@ -700,14 +764,18 @@ impl About {
         })
     }
 
-    /// Whether its line does not count yet: what is written for it goes out later. A card comes only when its line counts.
+    /// Whether its line does not count yet: what is written for it goes out later. A card, and a yes without a day, come only when
+    /// their line counts.
     fn is_early(&self, facts: &Facts) -> bool {
         let is_early = |made: &MadeFrom| facts.lines.iter().rev().any(|line| line.id == made.line_id && line.counts == Counts::NotYet);
-        self.card.is_none() && self.made_from.iter().any(is_early)
+        self.card.is_none() && self.form != Form::NoDay && self.made_from.iter().any(is_early)
     }
 
     /// The same about, with what is known now.
     fn renewed(&self, facts: &Facts) -> About {
+        if self.form == Form::NoDay {
+            return facts.about_no_day(&self.why.line_id).unwrap_or_else(|| self.clone());
+        }
         let card = self.card.as_ref().and_then(|card| facts.card(&card.id));
         let made_from = card.map_or_else(|| self.made_from.clone(), |card| card.from.made_from.clone());
         facts.about(self.form, self.purpose, card, self.why.clone(), made_from)
@@ -740,7 +808,7 @@ impl About {
 
     /// Two sentences with the same one take each other's place.
     fn key(&self) -> &str {
-        self.card.as_ref().map_or(&self.why.line_id, |card| &card.id)
+        self.card.as_ref().filter(|_| self.form != Form::NoDay).map_or(&self.why.line_id, |card| &card.id)
     }
 
     fn who(&self) -> (Kind, &'static str) {
@@ -1271,7 +1339,7 @@ impl Answer {
         self.say.as_ref().map(|(_, source)| *source)
     }
 
-    /// Why it is not a sentence of the model. For counting, never for the person.
+    /// Why it is not a sentence of the model. For counting, never for the person. `None` also when no model was needed.
     pub fn why_not(&self) -> Option<WhyNot> {
         self.why_not
     }
@@ -1323,6 +1391,8 @@ enum State {
     Waited(Sentence),
     /// Nobody was asked.
     Failed(WhyNot),
+    /// Nobody has to be: the ready one is the best there is.
+    Ready,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1428,6 +1498,7 @@ impl Sayings {
             Reason::Another { id, command_id } => (self.about_another(id, facts), Some(command_id.clone())),
             Reason::Ask { command_id } => (facts.about_line(Form::Answer, Purpose::Answer), Some(command_id.clone())),
             Reason::EveryLine => (facts.about_line(Form::Short, Purpose::Reply).filter(|about| about.card.is_none()), None),
+            Reason::NoDay { line_id } => (facts.about_no_day(line_id), None),
         };
         if let (Reason::Card { command_id: None, .. }, Some(about)) = (&reason, &about) {
             let is_same = |question: &&Question| question.stage != Stage::Behind && question.command_id.is_none() && question.about.key() == about.key() && question.about.stands(facts, true);
@@ -1441,13 +1512,18 @@ impl Sayings {
             return id;
         };
         // A newer reason takes the place of an older one: a changed card, and the next line. What somebody tapped for stays.
-        let is_old = |question: &Question| question.command_id.is_none() && question.about.form == about.form && (about.form == Form::Short || question.about.key() == about.key());
+        let is_same = |old: &About| old.form == about.form && (about.form == Form::Short || old.key() == about.key());
+        // Small talk about a line that needs a day.
+        let is_less = |old: &About| about.form == Form::NoDay && old.form == Form::Short && old.key() == about.key();
+        let is_old = |question: &Question| question.command_id.is_none() && (is_same(&question.about) || is_less(&question.about));
         if !matches!(reason, Reason::Another { .. } | Reason::Ask { .. }) {
             self.stop_where(is_old);
+            self.given.retain(|given| !is_less(&given.about));
         }
         let asked = Instant::now();
         let waited = matches!(reason, Reason::Another { .. }).then(|| self.take_kept(&about)).flatten();
         let state = match waited {
+            _ if about.form == Form::NoDay => State::Ready,
             Some(sentence) => State::Waited(sentence),
             None => self.request(&about, facts, asked + GIVES_UP).map_or_else(State::Failed, State::Asking),
         };
@@ -1457,6 +1533,12 @@ impl Sayings {
         let is_early = about.is_early(facts);
         self.questions.push(Question { id: id.clone(), command_id, about, asked, again: 0, is_early, over: Box::pin(sleep_until(asked + time)), stage: Stage::InTime, state });
         id
+    }
+
+    /// Whether the question for a day of this line is on its way, or on the screen.
+    pub fn asks_for_a_day(&self, line_id: &str) -> bool {
+        let is_it = |about: &About| about.form == Form::NoDay && about.why.line_id == line_id;
+        self.questions.iter().any(|question| is_it(&question.about)) || self.given.iter().any(|given| is_it(&given.about))
     }
 
     /// Nobody wants it any more: its question is dropped, or the sentence is off the screen.
@@ -1609,6 +1691,11 @@ impl Sayings {
                 State::Written(sentence) => Ok((sentence.clone(), Source::Model)),
                 State::Waited(sentence) => Ok((sentence.clone(), Source::Waited)),
                 State::Failed(why) => Err(*why),
+                State::Ready => {
+                    let Question { id, command_id, about, .. } = self.questions.remove(at);
+                    let ready = self.ready(&about).map(|(sentence, checked)| (sentence, checked, Source::Ready));
+                    return Poll::Ready(self.answer(id, command_id, about, ready, None));
+                }
                 // The clock first: a sentence that lay here while the call was busy is late as well.
                 State::Asking(_) if over.as_mut().poll(cx).is_ready() => match *stage {
                     Stage::InTime => {
@@ -1769,12 +1856,12 @@ impl Question {
     }
 
     /// What it has to be about now, when it is not good any more and somebody waits for it. `None`: it is over. What a card needs, the
-    /// card asks for itself; only help has another way without it. After the last time that it may be asked anew only other values may
+    /// card asks for itself, and the same goes for a yes without a day; only help has another way without it. After the last time that it may be asked anew only other values may
     /// come: then the check of the sentence decides, and it knows those of now.
     fn about_now(&self, facts: &Facts) -> Option<About> {
         let about = &self.about;
         let is_waited_for = self.command_id.is_some() && self.stage != Stage::Behind && about.pick == facts.pick;
-        let has_a_way = about.card.is_none() || about.purpose == Purpose::Answer;
+        let has_a_way = (about.card.is_none() && about.form != Form::NoDay) || about.purpose == Purpose::Answer;
         let may_go_on = self.again < MOST_AGAIN || about.stands(facts, false);
         if is_waited_for && has_a_way && may_go_on { about.of_now(facts) } else { None }
     }
