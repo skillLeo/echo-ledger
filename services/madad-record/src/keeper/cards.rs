@@ -35,6 +35,8 @@ pub struct Help {
     /// Sentences whose card waits.
     says: Vec<Say>,
     deal: Agreed,
+    /// What our user did by hand with the last read back. The relay may not know it yet.
+    by_hand: Option<ByHand>,
     /// Limits and words of our user's own rules, which no sentence may hold.
     secrets: Vec<Secret>,
 }
@@ -49,6 +51,19 @@ struct WaitingCard {
     until: u64,
     /// It was open already, and a question took its place for a moment.
     is_back: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ByHand {
+    Stopped,
+    TheySaidYes,
+}
+
+impl ByHand {
+    /// Whether a deal in this state was made before. Only our user starts a read back, and then this is forgotten.
+    fn is_after(self, state: AgreedState) -> bool {
+        matches!(state, AgreedState::ReadingBack | AgreedState::WaitingThem | AgreedState::WaitingMe) || (self == ByHand::Stopped && state == AgreedState::Agreed)
+    }
 }
 
 #[derive(PartialEq)]
@@ -68,6 +83,7 @@ impl Default for Help {
             say: None,
             says: Vec::new(),
             deal: Agreed { state: AgreedState::None, agreed_at: None, file_id: None, items: Vec::new() },
+            by_hand: None,
             secrets: Vec::new(),
         }
     }
@@ -154,6 +170,11 @@ fn in_this_call(proof: &Proof) -> Option<Ground<'_>> {
 
 fn grounds_of(card: &Card) -> Vec<Ground<'_>> {
     card.why.iter().map(Ground::from).chain(card.proof.iter().flatten().filter_map(in_this_call)).collect()
+}
+
+/// An answer stands on what it quotes from this call too, not only on the line that asked for it.
+fn grounds_of_words(say: &Say) -> impl Iterator<Item = Ground<'_>> {
+    [Ground::from(&say.why)].into_iter().chain(say.sources.iter().filter_map(in_this_call))
 }
 
 /// What happens to a line: its next record, or nothing when it goes.
@@ -603,6 +624,10 @@ impl Keeper {
         if !self.is_of_this_file(deal.file_id.as_ref()) {
             return;
         }
+        if self.help.by_hand.is_some_and(|by_hand| by_hand.is_after(deal.state)) {
+            self.counts.late += 1;
+            return;
+        }
         self.keep_for_both(&mut deal);
         let proofs = || deal.items.iter().flat_map(|item| item.deal.iter().flat_map(|deal| &deal.proof).chain(item.offer.iter().flat_map(|offer| &offer.proof)));
         let grounds: Vec<Ground> = proofs().filter_map(in_this_call).collect();
@@ -670,6 +695,7 @@ impl Keeper {
         let is_all = deal.items.iter().all(|item| item.offer.is_none());
         (deal.state, deal.agreed_at) = if is_all { (AgreedState::Agreed, Some(at)) } else { (AgreedState::Draft, None) };
         self.set_deal(deal);
+        self.help.by_hand = Some(ByHand::TheySaidYes);
         true
     }
 
@@ -681,7 +707,13 @@ impl Keeper {
         let mut deal = self.help.deal.clone();
         nothing_is_agreed(&mut deal);
         self.set_deal(deal);
+        self.help.by_hand = Some(ByHand::Stopped);
         true
+    }
+
+    /// Our user starts a read back: what comes from now on belongs to it.
+    pub(super) fn start_reading_back(&mut self) {
+        self.help.by_hand = None;
     }
 
     // ---- before something changes
@@ -704,14 +736,14 @@ impl Keeper {
 
     fn take_back_for(&mut self, step: &Step, reason: Reason) {
         self.help.waiting.retain(|waiting| !grounds_of(&waiting.card).into_iter().any(|ground| step.takes(ground)));
-        self.help.says.retain(|say| !step.takes(Ground::from(&say.why)));
+        self.help.says.retain(|say| !grounds_of_words(say).any(|ground| step.takes(ground)));
         if let Some(card) = self.help.card().filter(|card| grounds_of(card).into_iter().any(|ground| step.takes(ground))) {
             // Only a question is answered by the fact it asks about.
             let reason = if reason == Reason::Answered && card.check != 7 { Reason::FactChanged } else { reason };
             let id = card.id.clone();
             self.close_card(&id, reason);
         }
-        if let Some(say) = self.help.sentence().filter(|say| step.takes(Ground::from(&say.why)) || step.takes_points(say)) {
+        if let Some(say) = self.help.sentence().filter(|say| grounds_of_words(say).any(|ground| step.takes(ground)) || step.takes_points(say)) {
             let id = say.id.clone();
             self.close_say(&id, reason);
         }
@@ -1072,6 +1104,30 @@ mod tests {
     }
 
     #[test]
+    fn what_the_relay_made_before_a_stop_or_a_yes_by_hand_comes_too_late() {
+        for by_hand in ["agreed.stop", "agreed.they_said_yes"] {
+            let mut call = call();
+            waiting(&mut call, 6_000, "waiting_them");
+            call.put(6_050, "relay", json!("away"));
+            command(&mut call, 6_100, by_hand, json!({}));
+            let deal = call.newest("agreed.changed").clone();
+            call.put(6_150, "relay", json!("on"));
+            let before = call.sent.len();
+            waiting(&mut call, 6_200, "waiting_them");
+            waiting(&mut call, 6_210, "reading_back");
+            assert!(!call.kinds(before).contains(&"agreed.changed"), "{by_hand}");
+            assert_eq!(call.newest("agreed.changed"), &deal);
+
+            // A new offer is news, and so is another read back.
+            waiting(&mut call, 6_300, "draft");
+            assert_eq!(call.newest("agreed.changed")["state"], "draft");
+            command(&mut call, 6_400, "agreed.read_back", json!({}));
+            waiting(&mut call, 6_500, "reading_back");
+            assert_eq!(call.newest("agreed.changed")["state"], "reading_back");
+        }
+    }
+
+    #[test]
     fn another_day_is_taken_only_when_it_is_on_the_card_and_good_for_both() {
         let mut call = call();
         let days: Vec<Value> = (11..18).map(|day| json!({"date": format!("2027-01-{day}"), "off": day >= 15})).collect();
@@ -1171,5 +1227,38 @@ mod tests {
             call.until(26_500);
             assert_eq!(call.newest("check.card")["card"]["id"], "card-2", "it comes when its time has come");
         }
+    }
+
+    #[test]
+    fn an_answer_goes_when_what_it_quotes_from_this_call_changes() {
+        for (round, is_other) in [(None, false), (Some(2), true)] {
+            let mut call = call();
+            // Our user asked about the first price; the answer stands on the second line too.
+            let more = json!({"purpose": "answer", "text": "It is 4,000 riyals now.", "why": {"line_id": "them-1"}, "sources": [quote(2, 3_000, "Now it is 4,000 riyals.")]});
+            say(&mut call, 6_000, "say-1", more);
+            assert_eq!(call.newest("say.text")["id"], "say-1");
+            let before = call.sent.len();
+            if let Some(n) = round {
+                command(&mut call, 7_000, "line.listen_again", json!({"line_id": format!("them-{n}"), "at": [10, 15]}));
+            }
+            let kinds = call.kinds(before);
+            assert_eq!(kinds.contains(&"say.gone"), is_other, "{kinds:?}");
+            if is_other {
+                assert_eq!(call.newest("say.gone")["reason"], "fact_changed");
+                assert!(kinds.iter().position(|kind| *kind == "say.gone") < kinds.iter().position(|kind| *kind == "fact.checking"), "it goes first: {kinds:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_late_reader_gets_every_line_that_was_missed() {
+        let mut call = call();
+        missed(&mut call, 6_000, "say-1", &[("them-1", "The price was 5,000 riyals."), ("them-2", "The price is 4,000 riyals now.")]);
+        assert_eq!(call.newest("say.text")["points"].as_array().map(Vec::len), Some(2));
+        let parts = call.keeper.catch_up(None, Some(0));
+        let snapshot: Value = serde_json::from_str(&parts[0].json).expect("a message");
+        let mut lines: Vec<&str> = snapshot["data"]["lines"].as_array().expect("lines").iter().filter_map(|line| line["id"].as_str()).collect();
+        lines.sort_unstable();
+        assert_eq!(lines, ["them-1", "them-2"]);
     }
 }
