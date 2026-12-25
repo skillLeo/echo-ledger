@@ -178,7 +178,8 @@ describe("MainApp start-up and pairing gate", () => {
       expect(callsOf("set_window_theme")).toHaveLength(0);
       respond("ui_flags", HEARD_V2);
       await emitEvent("ui:flags", HEARD_V2);
-      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull());
+      // The new look is loaded when first shown (loadV2): under load that took longer than the suite's 3 s wait.
+      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull(), { timeout: 15_000 });
       expect(screen.queryByText("Starting EchoLedger…")).not.toBeInTheDocument();
       expect(classic.ever()).toBe(false);
       await waitFor(() => expect(callsOf("set_window_theme")).toEqual([{ theme: "dark" }]));
@@ -191,7 +192,7 @@ describe("MainApp start-up and pairing gate", () => {
       respond("ui_flags", HEARD_V2);
       const classic = watchClassic();
       render(<MainApp />);
-      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull());
+      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull(), { timeout: 15_000 });
       await flushAsync();
       expect(classic.ever()).toBe(false);
       classic.stop();
