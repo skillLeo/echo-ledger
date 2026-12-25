@@ -31,7 +31,7 @@ fn a_value_against_a_rule_gets_its_private_card_and_nothing_else_does() {
     for row in the_rows() {
         let name = format!("{}, {}", row["lang"].as_str().unwrap_or_default(), row["about"].as_str().unwrap_or_default());
         let rule = rule(row["rule"].as_str().expect("the id of a rule"));
-        let file = file(&[rule.clone()]);
+        let file = file(std::slice::from_ref(&rule));
         match all(&file, None, &row["speaks"]) {
             Err(why) => wrong.push(format!("{name}: {why}")),
             Ok(heard) => {
