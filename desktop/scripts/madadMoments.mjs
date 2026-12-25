@@ -82,7 +82,12 @@ async function watch(browser, engine, theme, [width, height], call, up) {
       await to(ms);
       // Nothing is said between "just before" and "just after" one message, so every place has to be the same. Between other moments the talk goes on.
       say(`${name} ${what}`, is === "message" ? moved(before, await page.evaluate(places)) : []);
-      if (up && what === "just before") await page.evaluate((list) => { document.querySelector(`.mdb-column[data-list=${list}] .mdb-box`).scrollTop -= 160; }, side);
+      // With the wheel: only a person's own scrolling leaves the newest line, never a script's.
+      if (up && what === "just before") {
+        await page.hover(`.mdb-column[data-list=${side}] .mdb-box`);
+        await page.mouse.wheel(0, -160);
+        await page.waitForTimeout(100);
+      }
       if (!up && what.startsWith("2 s after")) await button(page, `${where}-${name}-${what.split(" ").pop()}`, `${name} the button, ${what}`, say, side);
     }
   } finally {

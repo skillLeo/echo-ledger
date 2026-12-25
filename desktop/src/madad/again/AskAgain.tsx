@@ -2,6 +2,7 @@
 // keyboard. It sends a wish and nothing else. Without <AgainProvider> (the web page, which only reads) there is none.
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PaintedLine, Row } from "../CaptionLine";
+import { Drawn } from "../frame/icons";
 import { menuProps } from "../frame/menuText";
 import { useCallState } from "../store/hooks";
 import type { Fact, TextRange } from "../store/events";
@@ -19,6 +20,9 @@ export interface Again {
 }
 const AgainContext = createContext<Again | null>(null);
 export const AgainProvider = AgainContext.Provider;
+
+/** Sound inside an arrow that goes back. */
+const EAR = "M4 12a8 8 0 1 0 2.600-5.900M4 4.500v4h4M9.500 11v2M12 9.500v5M14.500 11v2";
 
 /** When nothing answers a press for so long, it can be pressed again. */
 export const PRESS_AGAIN_MS = 5000;
@@ -126,7 +130,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   return (
     <span className="mdg-place" {...menuProps(uiLang)}>
       <button ref={button} type="button" className="mdg-again" aria-busy={asked || undefined} aria-label={word("again.askFor", uiLang, { words: record.shown.text })} onKeyDown={onKeyDown} onClick={() => ask()}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900M4 4.500v4h4M9.500 11v2M12 9.500v5M14.500 11v2" /></svg>
+        <Drawn d={EAR} name="listen-again" className="mdg-icon" />
         <span>{word("again.ask", uiLang)}</span>
       </button>
     </span>

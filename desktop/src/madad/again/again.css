@@ -11,6 +11,6 @@
 .mdg-again:hover { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .mdg-again:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
 .mdg-again[aria-busy] { cursor: default; }
-.mdg-again svg { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.mdg-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 /* The words that can be pressed: what was said, and the values in its translation. */
 .mdw-line[data-again="big"] > .mdw-big, .mdw-line[data-again="small"] :is(.mdw-small, .mdw-w[data-look]) { cursor: pointer; }
