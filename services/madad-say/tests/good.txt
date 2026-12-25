@@ -7,12 +7,12 @@ en|Is it 5,000 or 4,000 riyals for the website?|ar|هل السعر 5,000 أم 4,
 en|The price we agreed for the website was 5,000 riyals. Is that still okay for you?
 en|In our call on 1 December, the website was 5,000 riyals. Shall we keep it?
 en|The price for the website is 5,000 riyals, as we agreed on 1 December.
+en|The price for the website is 5,000 riyals, as we said on 1 December.
 en|SAR 5,000 is what we agreed for the website. Can we keep it?
 en|We agreed five thousand riyals for the website. Is that still right?|ur|ویب سائٹ کے لیے پانچ ہزار ریال طے ہوئے تھے۔ کیا یہی ٹھیک ہے؟
 en|We talked about 5,000 riyals for the website on 1 December. Do you remember?
 en|I have 5,000 riyals for the website in my notes. What do you have?
 en|Thank you. We agreed 5,000 riyals for the website. Can we keep that price?
-en|Let us look at the price again. We agreed 5,000 riyals for the website.
 en|We agreed on Tuesday 1 December: 5,000 riyals for the website. Is that still good?
 en|I heard 4,000 riyals. We agreed 5,000 riyals for the website.
 en|The difference is 1,000 riyals. Did something change for you?|ar|الفرق 1,000 ريال. هل تغيّر شيء عندكم؟
@@ -306,6 +306,8 @@ en|I have 5,000 riyals for the website in my notes. Is that still right?
 en|Thank you. We agreed 5,000 riyals for the website. Can we keep that?
 en|I understand. We agreed 5,000 riyals for the website. Shall we stay with that?
 en|You said 4,000 riyals. Did something change?
+en|You said 4,000 riyals for the website. Can we keep the 5,000 riyals we agreed?
+en|You said 4,000 riyals. Can we keep to our agreement?
 en|You said 4,000 riyals. We agreed 5,000 riyals for the website. What changed?
 en|Can I ask why it is 4,000 riyals now?
 en|We agreed 5,000 riyals for the website. Is something different now?
@@ -387,3 +389,5 @@ ur|آپ سے مل کر خوشی ہوئی۔
 ur|آپ کون سی زبان پسند کرتے ہیں؟
 ur|آواز کٹ رہی ہے۔ کیا آپ دوبارہ کہیں گے؟
 ur|آپ کے وقت کا شکریہ۔
+@ price
+en|Why is it 4,000 riyals now?

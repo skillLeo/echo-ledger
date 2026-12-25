@@ -1,5 +1,5 @@
 // The page before a call: on your side what works and what you want, on their side what was agreed last, what is still open and
-// three sentences you may need. "You are ready" stands there only while every check is good.
+// up to three sentences you may need. "You are ready" stands there only while every check is good.
 import { useId, useRef, useState, type ReactNode } from "react";
 import { langProps } from "../bidi";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
@@ -57,7 +57,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, goalCo
   const head = useRef<HTMLHeadingElement>(null);
   const [writes, setWrites] = useState(false);
   const name = them?.name ?? "";
-  const sentences = (data.sentences ?? []).filter((s) => !keepsNothing || !s.asksToRecord);
+  const sentences = (data.sentences === "writing" ? [] : data.sentences ?? []).filter((s) => !keepsNothing || !s.asksToRecord);
   const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
   // Every kind has to be looked at: with none of them nothing is known.
   const ready = (Object.keys(ICON) as Check["kind"][]).every((kind) => data.checks.some((c) => c.kind === kind)) && data.checks.every((c) => c.state === "ok");
@@ -119,15 +119,15 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, goalCo
           </div>}
           {data.sentences && <>
           <h3 className="mdp-title">{w("L.lines")}</h3>
-          {sentences.length === 0 && <p className="mdp-quiet">{w("before.sentencesLater", { assistant })}</p>}
-          <ul className="mdp-sentences">
+          {(data.sentences === "writing" || sentences.length === 0) && <p className="mdp-quiet" role="status">{w(data.sentences === "writing" ? "before.sentencesLater" : "before.noSentences", { assistant })}</p>}
+          {sentences.length > 0 && <ul className="mdp-sentences">
             {sentences.map((s) => (
               <li key={s.id} className="mdp-sentence">
                 <span className="mdp-words"><span className="mdp-say" {...langProps(s.text.lang)}><Words lang={s.text.lang}>{s.text.text}</Words></span>{s.meaning && <span className="mdp-meaning" {...langProps(s.meaning.lang)}><Words lang={s.meaning.lang}>{s.meaning.text}</Words></span>}</span>
                 <Act look="tint" icon={hearing === s.id ? "stop" : "play"} label={`${w(hearing === s.id ? "before.stop" : "L.hear")}: ${s.text.text}`} reason={onHear ? null : w("after.notYet")} onPress={() => onHear?.(s.id)}>{w(hearing === s.id ? "before.stop" : "L.hear")}</Act>
               </li>
             ))}
-          </ul>
+          </ul>}
           </>}
         </>
       )}

@@ -195,7 +195,7 @@ describe("a call that is read only", () => {
     await news({ back: false });
 
     await press(w("yes.sign"));
-    expect(text()).toContain("16:20");
+    expect(text()).toMatch(/ 4:20\sPM/);
     await press(w("readOnly.stop"));
     expect(asked()).toEqual(["pause", "go_on", "keep_reading", "end"]);
     // Over: the page before a call at once, also while the last messages of the call are still on their way.

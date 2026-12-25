@@ -251,7 +251,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     let (starts, changed) = (app.clone(), app.clone());
     *listens = Some([
         app.listen_any("recording:state", move |event| {
-            if hear(event.payload()) {
+            if hear(event.payload(), || wanted(&starts)) {
                 crate::privacy::call_window_private_again(&starts);
                 if let (Some(state), Some(call)) = (starts.try_state::<crate::AppState>(), state::recording_id(event.payload())) {
                     goal::goal_now().starts(&crate::net::sync::paths::recordings(&state.data_dir), &call);
@@ -277,14 +277,14 @@ pub fn stands() -> bool {
 }
 
 /// Whether the captions of a call stand in this window, so the captions window has nothing of its own to show. Not where the
-/// page could not be drawn, and not for a call from before the switch went on: this window leaves that one alone.
+/// page could not be drawn or the person does not want the window for this call and has not opened it, and not for a call from before the switch went on: this window leaves that one alone.
 pub fn has_captions() -> bool {
     let inner = inner();
     draws_captions(inner.on, inner.fresh, inner.call.shows)
 }
 
 fn draws_captions(on: bool, fresh: bool, shows: Shows) -> bool {
-    on && !fresh && shows != Shows::Bar(state::Why::Failed)
+    on && !fresh && !matches!(shows, Shows::Bar(state::Why::Failed | state::Why::NotWanted))
 }
 
 /// Where a call's captions stand now, looked at with everything else that changes here: this window may give up, close for
@@ -333,9 +333,17 @@ pub fn sign_in_ends() {
     goal::goal_now().forget();
 }
 
-/// What `recording:state` says. A call that ran before the switch went on is left alone until it ends. True when a call
-/// starts with it.
-fn hear(payload: &str) -> bool {
+/// Whether the person wants the window for the call that starts now ("Open the call window" in Settings).
+fn wanted(app: &AppHandle) -> bool {
+    app.try_state::<crate::AppState>().is_none_or(|state| {
+        let with_file = state.capture.info().is_some_and(|recording| recording.client_id.is_some());
+        state.settings().call_window_opens.stays(with_file)
+    })
+}
+
+/// What `recording:state` says. A call that ran before the switch went on is left alone until it ends. `wanted` is asked only
+/// as a call starts. True when one starts with it.
+fn hear(payload: &str, wanted: impl FnOnce() -> bool) -> bool {
     let Some(heard) = state::heard(payload) else { return false };
     let before = {
         let mut inner = inner();
@@ -345,7 +353,9 @@ fn hear(payload: &str) -> bool {
         inner.fresh = false;
         inner.call.recording
     };
-    note(Event::Recording(heard.0));
+    // Asked outside the lock: it reads the settings and the recording.
+    let quietly = before == Recording::Off && heard.0 != Recording::Off && !wanted();
+    note(if quietly { Event::Quietly(heard.0) } else { Event::Recording(heard.0) });
     before == Recording::Off && inner().call.recording != Recording::Off
 }
 
@@ -1279,19 +1289,19 @@ mod tests {
             serde_json::to_string(&now).unwrap()
         };
         // Off (the start): a recording, "Open again" and the X change nothing.
-        assert!(!hear(&call(0)));
+        assert!(!hear(&call(0), || true));
         note(Event::Open);
         assert_eq!(inner().call, Call::default());
         // On while a call runs: it waits for the next one.
         inner().on = true;
         inner().fresh = true;
-        assert!(!hear(&call(60_000)));
+        assert!(!hear(&call(60_000), || true));
         assert_eq!(inner().call, Call::default());
-        assert!(!hear(r#"{"active":false}"#) && !stands());
-        assert!(hear(&call(200)), "a call starts");
+        assert!(!hear(r#"{"active":false}"#, || true) && !stands());
+        assert!(hear(&call(200), || true), "a call starts");
         assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window, ..Default::default() });
         // Heard once, a long call goes on counting.
-        assert!(!hear(&call(3_600_000)));
+        assert!(!hear(&call(3_600_000), || true));
         assert_eq!(inner().call.shows, Shows::Window);
         // Closed, the small bar still stands for it: a choice to hide it in screen shares holds.
         let nowhere = std::path::Path::new("no such folder");
@@ -1315,21 +1325,24 @@ mod tests {
         note(Event::Open);
         sign_in_ends();
         assert!(*goal::goal_now() == goal::Goal::default() && !stands());
-        assert!(hear(&call(100)), "the next call starts");
+        assert!(hear(&call(100), || true), "the next call starts");
         // Somebody signs in while a call is recorded: its window stays.
         sign_in_ends();
         assert_eq!((inner().call.recording, inner().call.shows), (Recording::On, Shows::Window));
         note(Event::Recording(Recording::Off));
         assert!(!stands(), "and goes as that call ends");
-        assert!(hear(&call(100)), "the next account's own call");
         let madad = include_str!("../../madad/mod.rs");
         let ends = &madad[madad.find("pub fn sign_in_ends() {").unwrap()..];
         assert!(ends[..ends.find("\n}\n").unwrap()].contains("crate::overlay::call::sign_in_ends();"));
+        // "Never" in Settings: the next account's call has the small bar at once. It is asked as a call starts, not every second.
+        assert!(hear(&call(100), || false), "the next account's own call");
+        assert_eq!(inner().call.shows, Shows::Bar(Why::NotWanted));
+        assert!(!hear(&call(1_100), || unreachable!()) && stands());
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
         assert!(!inner().on && !stands());
         assert_eq!(built_for(inner().call, true), (false, false));
-        assert!(!hear(&call(3_601_000)));
+        assert!(!hear(&call(3_601_000), || true));
         assert_eq!(inner().call, Call::default());
         inner().fresh = true;
         // Both places follow it: the app's start and every change of the flags.
@@ -1340,6 +1353,7 @@ mod tests {
         assert!(announce[..announce.find("\n}\n").unwrap()].contains("crate::overlay::call::follow_flag(app, flags.is_on(crate::overlay::call::FLAG));"));
         let code = include_str!("mod.rs");
         let follow = &code[code.find("pub fn follow_flag(").unwrap()..];
+        assert!(follow.contains("if hear(event.payload(), || wanted(&starts)) {"), "the person's choice is asked");
         assert!(follow.find("if on == listens.is_some() {\n        return;").unwrap() < follow.find("listen_any").unwrap(), "off from the start, nothing listens and nothing is built");
     }
 
@@ -1369,7 +1383,9 @@ mod tests {
             assert!(!draws(false, false, shows), "{shows:?}: the switch is off");
             assert!(!draws(true, true, shows), "{shows:?}: a call from before the switch");
         }
-        assert!(!draws(true, false, Shows::Bar(Why::Failed)), "nobody else shows them then");
+        for why in [Why::Failed, Why::NotWanted] {
+            assert!(!draws(true, false, Shows::Bar(why)), "{why:?}: nobody else shows them then");
+        }
     }
 
     /// A call window that gives up, or whose switch goes off, in the middle of a call: the captions run on and are paid for.
@@ -1393,6 +1409,9 @@ mod tests {
         assert_eq!(told(&[(true, true, open), (true, true, closed), (true, true, open)]), [false], "closed by hand: no second window");
         assert_eq!(told(&[(false, true, open), (false, true, failed), (false, false, gone)]), [false; 0], "captions off: nothing comes");
         assert_eq!(told(&[(false, true, open), (true, true, failed)]), [true], "turned on as it gave up");
+        // "Never" in Settings: the captions window as without this one, until the person opens this one.
+        let quiet = Shows::Bar(Why::NotWanted);
+        assert_eq!(told(&[(true, true, quiet), (true, true, quiet), (true, true, open), (true, true, closed)]), [true, false], "quiet, opened, closed");
         // The one task looks at it after each change.
         let code = include_str!("mod.rs");
         let follow = &code[code.find("async fn follow(").unwrap()..];

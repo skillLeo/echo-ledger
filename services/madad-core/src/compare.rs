@@ -224,6 +224,11 @@ pub struct Places {
 }
 
 impl Places {
+    /// Three words or less on both sides: "Khalid." and "Khulood." have no word in common and answer one question.
+    pub(crate) fn few_words(&self) -> bool {
+        self.first.len() <= 3 && self.second.len() <= 3
+    }
+
     /// The words of the second text beside a place of the first one, or the next word when ear 2 heard nothing there.
     pub fn in_second(&self, place: (usize, usize)) -> Option<(usize, usize)> {
         let beside = self.beside.as_ref()?;
@@ -368,6 +373,8 @@ pub struct Compared {
     /// `uid`s of the facts that say the same in both. A fact beside itself: the other ear heard the same words, and they are
     /// no fact there ("one thing", "1 thing").
     pub pairs: Vec<(u64, u64)>,
+    /// `uid`s of a "no" that only one ear has and that says nothing more: لا ما نقدر beside ما نقدر.
+    pub alone: Vec<u64>,
     /// Words that differ and can change the meaning, but are no fact, in the order of the line: one more listen for the first
     /// that touches no doubt, nobody sees it.
     pub checks: Vec<Doubt>,
@@ -458,18 +465,22 @@ impl Side<'_> {
 /// Lines up what two ears heard.
 pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     let lang = language(lang);
-    let (la, lb) = (line(first, lang), line(second, lang));
+    let (mut la, mut lb) = (line(first, lang), line(second, lang));
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
     let (broken, answers) = ([la.broken, lb.broken], [la.answer, lb.answer]);
     if no_line(&la, &lb) {
-        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers };
+        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers };
     }
     let near = share(&la, &lb);
-    let short = la.toks.len() <= 3 && lb.toks.len() <= 3;
+    let short = places.few_words();
     let beside = Beside::new(&la.toks, &lb.toks);
-    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
+    in_one(&mut la, &lb, &|own, other| beside.touch(own, other));
+    in_one(&mut lb, &la, &|own, other| beside.touch(other, own));
+    with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
+    with_coin(&mut lb, &la, lang, &|own, other| beside.touch(other, own));
+    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
     {
         let mut a = Side { line: &la, known: vec![false; la.toks.len()] };
         let mut b = Side { line: &lb, known: vec![false; lb.toks.len()] };
@@ -493,6 +504,49 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     }
     (out.first, out.second, out.places.beside) = (listed(la), listed(lb), Some(beside));
     out
+}
+
+/// One number that an engine wrote in two pieces, "200 and 50 dirhams": the other ear heard 250 there, or two pieces as well.
+fn in_one(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let Line { every, toks, chars, .. } = own;
+    let mut n = 1;
+    while n < every.len() {
+        let there = every[n].pieces.clone().filter(|p| every[n - 1].start == p.at.0).and_then(|p| {
+            let r = span(toks, &every[n - 1]).start..span(toks, &every[n]).end;
+            let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
+            let late = other.every.iter().filter(near).find_map(|g| match &g.pieces {
+                // two prices sound the same, "delivery and fitting are 100 and 50 dirhams": looked at once more, and the words stay
+                Some(q) if q.value == p.value => (p.alone && q.alone).then_some(true),
+                _ => (g.value.num() == Some(p.value)).then_some(false),
+            })?;
+            Some((p, late))
+        });
+        let Some((p, late)) = there else {
+            n += 1;
+            continue;
+        };
+        let f = &mut every[n];
+        (f.value, f.start, f.with_one, f.late) = (Value::Num(p.value), p.at.0, None, f.late || late);
+        f.also.clear();
+        f.text = slice(chars, f.start as usize, f.end as usize);
+        every.remove(n - 1);
+    }
+}
+
+/// "500 reels" are riyals when the other ear heard the coin. Beside a price, or from 1,000 on, they may be.
+fn with_coin(own: &mut Line, other: &Line, lang: &str, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let Line { every, toks, chars, .. } = own;
+    for f in every.iter_mut().filter(|f| f.kind == "number") {
+        let Some(coin) = f.coin.clone() else { continue };
+        let r = span(toks, f);
+        let mut money = Fact { kind: "amount".into(), unit: Some(coin.unit), end: coin.end, ..f.clone() };
+        let heard = other.every.iter().any(|g| g.kind == "amount" && g.coin.is_none() && same(&money, g) && touch(&r, &span(&other.toks, g)));
+        if heard || coin.beside_a_price || f.value.num() >= Some(book(lang).late_money_from()) {
+            money.late |= !heard;
+            money.text = slice(chars, f.start as usize, coin.end as usize);
+            *f = money;
+        }
+    }
 }
 
 /// "this one fifty riyals" with the "one" as a part of its number: 150 riyals.
@@ -635,7 +689,8 @@ fn nots_of_two(a: &mut Side, b: &mut Side, beside: &Beside, lang: &str, out: &mu
             if !idle(f, &ra[i], &la.toks, &ra, &with_a, &|n| beside.of_a[n]) {
                 out.doubts.push(Doubt::new("not", Some((*f).clone()), None));
             } else if f.reply {
-                out.pairs.push((f.uid, f.uid));
+                let there = ra[i].clone().all(|n| beside.blocks[beside.of_a[n]].same);
+                if there { out.pairs.push((f.uid, f.uid)) } else { out.alone.push(f.uid) }
             } else {
                 let around = beside.around(beside.of_a[ra[i].start], ra[i].start, beside.in_b(ra[i].start).start);
                 out.checks.extend(around.map(|(x, y)| words_differ(la, lb, x, y)));
@@ -648,7 +703,8 @@ fn nots_of_two(a: &mut Side, b: &mut Side, beside: &Beside, lang: &str, out: &mu
             if !idle(f, &rb[j], &lb.toks, &rb, &with_b, &|n| beside.of_b[n]) {
                 out.doubts.push(Doubt::new("not", None, Some((*f).clone())));
             } else if f.reply {
-                out.pairs.push((f.uid, f.uid));
+                let there = rb[j].clone().all(|n| beside.blocks[beside.of_b[n]].same);
+                if there { out.pairs.push((f.uid, f.uid)) } else { out.alone.push(f.uid) }
             } else {
                 let around = beside.around(beside.of_b[rb[j].start], beside.in_a(rb[j].start).start, rb[j].start);
                 out.checks.extend(around.map(|(x, y)| words_differ(la, lb, x, y)));

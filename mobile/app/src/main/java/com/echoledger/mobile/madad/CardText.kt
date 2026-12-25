@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad
 
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -116,9 +117,10 @@ internal fun cardText(card: CallCard, words: CallLanguage, name: String?, about:
         CHECK_NOT_SURE -> {
             val fact = about?.facts?.firstOrNull { it.id == card.why?.factId }
             val heard = fact?.run {
-                readings.mapIndexed { place, one ->
+                // An ear that heard nothing is no answer. The others keep their place in the fact: a tap sends that.
+                readings.mapIndexedNotNull { place, one ->
                     val value = CallValue(one.kind ?: kind, one.value, one.unit ?: unit)
-                    CardChoice(place, words.value(value) ?: one.text)
+                    if (one.value == JsonNull) null else CardChoice(place, words.value(value) ?: one.text)
                 }
             }
             CardText(words.word("card.notSure"), choices = heard.orEmpty().distinctBy { it.text }.takeIf { it.size > 1 }.orEmpty())

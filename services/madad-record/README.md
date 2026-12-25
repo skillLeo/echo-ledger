@@ -64,7 +64,8 @@ No `seq`, no `at_ms`, no `rev`, and no `id` for a new fact. Each result says whi
 changed since, it is dropped.
 
 Ear 2 has answered (`made_from` is `heard.text`). In time, 1.5 s after the end of the line, its words and facts are taken as they are.
-Later the words stay, and until 6 s after the end only another value still opens a doubt:
+Later the words stay, and until 6 s after the end only another value still opens a doubt. In a line whose `sound` was `quiet`, `clipped`
+or `gaps`, a fact that both ears heard alike stays `held` until somebody has listened to it once more, or until those 6 s are over:
 
 ```json
 {"in": "settled", "data": {"line_id": "them-2", "made_from": "I can pay fifteen percent first.",
@@ -136,6 +137,20 @@ may, and then it stays so until the call ends, whatever comes after it:
 
 ```json
 {"in": "sentences", "data": {"state": "off", "why": "used_up"}}
+```
+
+Whether a model looks at the lines now. Without one the second ear goes on and only the plainest prices are compared, so `checks` stays
+`on` and `looks` in `call.state` says it:
+
+```json
+{"in": "looks", "data": {"state": "off"}}
+```
+
+What the checks have of the person's file: `none`, `reading` or `ready`. `pack` in `call.state` never says more than this, because a
+window says "Nothing to fix" only beside `ready`. With `file_id` it counts for that file alone:
+
+```json
+{"in": "pack", "data": {"state": "reading", "file_id": "p_james"}}
 ```
 
 ## What the relay gets

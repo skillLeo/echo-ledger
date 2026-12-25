@@ -998,12 +998,12 @@ export default function MainApp() {
     }
   };
   const closeImport = useCallback(() => setImportPaths(null), []);
-  // `ok`: the notice once it worked; a function is read when it ends (the search's Sync the library: none while the
-  // panel's status line shows it).
-  const run = async <T,>(fn: () => Promise<T>, ok?: string | (() => string | undefined), target?: NoticeTarget) => {
+  // `ok`: the notice once it worked; a function is read when it ends, with what came back (the search's Sync the library:
+  // none while the panel's status line shows it; a test notification: sent, or waiting for a share to end).
+  const run = async <T,>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined), target?: NoticeTarget) => {
     try {
       const result = await fn();
-      const words = typeof ok === "function" ? ok() : ok;
+      const words = typeof ok === "function" ? ok(result) : ok;
       if (words) notify(words, false, target);
       refreshStatus();
       return result;
@@ -1282,6 +1282,7 @@ export default function MainApp() {
   const people = {
     lang: language() === "ur" ? "ur" as const : "en" as const, projectId, onProject: openProject, onOpenRecording: openRecording, onChanged: () => void loadProjects(), version: projects,
     tries: !!ui.flags.md_check,
+    texts: !!ui.flags.md_window,
   };
   projectCommands.current = {
     open: (id) => openProject(id),
@@ -1349,7 +1350,7 @@ export default function MainApp() {
     pinned: 0,
   }, tab === "library" ? libraryFolder : null);
   // What Settings offers here (v1.7): the same availability for the window's search (the palette) and Settings' own.
-  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, settingsV2: ui.flags["ui_v2.settings"], screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating, callWindow: hears });
+  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, settingsV2: ui.flags["ui_v2.settings"], screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating, callWindow: hears, mdWindow: ui.flags.md_window && ui.flags["ui_v2.settings"] });
   const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount);
   const upgradeOpen = !!openUpgradeRequest(entitlements);
   // Every page, place, project and Settings page by name, for the window's search (the palette), in the window's

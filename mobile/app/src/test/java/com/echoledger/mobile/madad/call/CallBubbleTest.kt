@@ -21,20 +21,26 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.madad.CallActions
+import com.echoledger.mobile.madad.CallCommand
 import com.echoledger.mobile.madad.CallNow
+import com.echoledger.mobile.madad.CallPerson
 import com.echoledger.mobile.madad.CallState
 import com.echoledger.mobile.madad.CallTheme
 import com.echoledger.mobile.madad.SavedCall
 import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -69,6 +75,23 @@ class CallBubbleTest {
 
     private var look by mutableStateOf(Look("first", SavedCall.TALK, "ur"))
 
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private var people by mutableStateOf<CallPeople?>(null)
+    private var typing = false
+
+    private fun people(unlocked: Boolean = true) = CallPeople(
+        object : PeopleHost {
+            override suspend fun unlocked() = unlocked
+
+            override suspend fun everybody() = listOf(CallPerson("p_1", "Harbor Foods"), CallPerson("p_2", "Mehmood & Sons"))
+
+            override suspend fun maybe() = WhoAnswer()
+
+            override suspend fun add(name: String) = CallPerson("p_new", name)
+        },
+        scope
+    ).also { people = it }
+
     private fun show(first: Look) {
         look = first
         compose.setContent {
@@ -86,8 +109,8 @@ class CallBubbleTest {
         Box(around.testTag("bubble")) {
             CallBubbleBody(
                 look.now,
-                CallBubble(MutableStateFlow(null), { look.language }, { did += it.toString() }, { did += "mark" }),
-                CallActions({ did += "send" }, back = { did += "back" }, stop = { did += "stop" }, pause = { did += "pause" }),
+                CallBubble(MutableStateFlow(null), { look.language }, { did += it.toString() }, { did += "mark" }, people),
+                CallActions(::sent, back = { did += "back" }, stop = { did += "stop" }, pause = { did += "pause" }),
                 BubbleWindow(
                     look.full,
                     captions = 190.dp,
@@ -97,10 +120,15 @@ class CallBubbleTest {
                     look.stopAgain,
                     dragBy = { _, _ -> did += "drag" },
                     size = { did += "full $it" },
-                    close = { did += "close" }
+                    close = { did += "close" },
+                    typing = { typing = it }
                 )
             )
         }
+    }
+
+    private fun sent(command: CallCommand) {
+        did += if (command.name == "file.pick") "${command.data["file_id"]}" else "send"
     }
 
     private fun turns(to: Look) {
@@ -128,7 +156,7 @@ class CallBubbleTest {
 
     @Test
     fun `it says why nothing comes, and one thing at a time`() {
-        val notes = listOf("window.pausedStrip", "window.crashed", "strip.noChecks")
+        val notes = listOf("window.pausedStrip", "window.crashed", "strip.noChecks", "strip.checksUsedUp")
         fun says() = notes.filter { has(word(it)) }
         for (language in listOf("ur", "ar", "en")) {
             val good = Look("talk", SavedCall.TALK, language)
@@ -140,6 +168,8 @@ class CallBubbleTest {
             assertEquals(language, listOf(notes[1]), says())
             turns(Look("no-checks", SavedCall.TALK, language) { it.copy(checks = "paused") })
             assertEquals(language, listOf(notes[2]), says())
+            turns(Look("no-checks-left", SavedCall.TALK, language) { it.copy(checks = "paused", checksWhy = "used_up") })
+            assertEquals(language, listOf(notes[3]), says())
         }
     }
 
@@ -153,6 +183,67 @@ class CallBubbleTest {
             compose.onNode(hasContentDescription(word(name)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         }
         assertEquals(listOf("full true", "close"), did)
+    }
+
+    private fun tap(name: String) {
+        val node = SemanticsMatcher("reads or is called $name") { one ->
+            val texts = one.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+            (texts + one.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).any { name in it }
+        }
+        compose.onNode(node and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `a tap on the name asks who it is, with the whole screen and the keyboard, and a pick gives both back`() {
+        val people = people()
+        show(Look("talk", SavedCall.TALK, "en"))
+        assertFalse(typing)
+        tap(look.now.state!!.sides.them.name!!)
+        assertTrue(people.now.value.open)
+        assertEquals(listOf("full true"), did)
+        assertFalse("not in the small window", typing)
+        turns(Look("talk", SavedCall.TALK, "en", full = true))
+        assertTrue(typing)
+        assertTrue(has(word("L.pickT")) && has("Harbor Foods"))
+        tap("Harbor Foods")
+        assertFalse(people.now.value.open)
+        assertFalse("the keyboard is the call's app's again", typing)
+        assertEquals(listOf("full true", "\"p_1\"", "full false"), did)
+
+        // The record says it, and its name stands in the head from now on, small and large.
+        turns(Look("talk", SavedCall.TALK, "en") { it.copy(fileId = "p_1") })
+        assertTrue(has("Harbor Foods"))
+        turns(Look("talk", SavedCall.TALK, "en", full = true) { it.copy(fileId = "p_1") })
+        assertTrue(has("Harbor Foods"))
+        did.clear()
+        tap("Harbor Foods")
+        tap(word("L.noFile"))
+        assertEquals("it was a whole screen before, and stays one", listOf("null"), did)
+    }
+
+    @Test
+    fun `without the unlock no name stands over the call's app`() {
+        val people = people(unlocked = false)
+        show(Look("talk", SavedCall.TALK, "en"))
+        tap(look.now.state!!.sides.them.name!!)
+        assertFalse(people.now.value.open || typing || has("Harbor Foods"))
+        assertEquals(emptyList<String>(), did)
+    }
+
+    @Test
+    fun `it is asked only while the call runs, and the end of the call closes the question`() {
+        val people = people()
+        show(Look("talk", SavedCall.TALK, "en", full = true) { it.copy(state = "paused") })
+        people.open()
+        compose.waitForIdle()
+        assertTrue(has("Harbor Foods") && typing)
+        for (state in listOf("after", "ended", "before")) {
+            turns(Look(state, SavedCall.TALK, "en", full = true) { it.copy(state = state) })
+            assertFalse(state, has("Harbor Foods") || typing || people.now.value.open)
+            val asks = compose.onAllNodes(hasClickAction() and hasText(look.now.state!!.sides.them.name!!)).fetchSemanticsNodes()
+            assertEquals(state, 0, asks.size)
+        }
     }
 
     @Test

@@ -186,7 +186,7 @@ const LINES = {
   drop: ["Drop a file here, or choose one", "ضع ملفًا هنا أو اختر ملفًا", "فائل یہاں چھوڑیں یا چنیں"],
   dropKinds: ["PDF, Word, Excel, pictures, text and voice notes", "PDF وWord وExcel والصور والنصوص والرسائل الصوتية", "PDF، Word، Excel، تصویریں، متن اور وائس نوٹس"],
 
-  dropKindsApp: ["PDF, Word and text files", "ملفات PDF وWord ونصوص", "PDF، Word اور متن کی فائلیں"],
+  dropKindsApp: ["PDF, Word, Excel, pictures and text", "PDF وWord وExcel والصور والنصوص", "PDF، Word، Excel، تصویریں اور متن"],
   adding: ["Adding", "تتم الإضافة", "شامل ہو رہا ہے"],
 
   // Your rules.
@@ -317,8 +317,9 @@ const LINES = {
   "old.stop": ["Stop", "إيقاف", "روکیں"],
   which: ["Which one is you?", "أي صوت هو صوتك؟", "ان میں سے آپ کون ہیں؟"],
   whichAbout: ["Until you say so, nothing in this call counts as agreed.", "حتى تجيب، لا يُعد أي شيء في هذه المكالمة متفقًا عليه.", "جب تک آپ نہ بتائیں، اس کال کی کوئی بات طے شدہ نہیں مانی جائے گی۔"],
-  whichAgain: ["With your answer it is read once more, for {price}.", "بعد إجابتك تُقرأ مرة أخرى مقابل {price}.", "آپ کے جواب کے ساتھ یہ {price} میں ایک بار پھر پڑھی جائے گی۔"],
   whichMe: ["This is me", "هذا أنا", "یہ میں ہوں"],
+  whichMePaid: ["This is me · read again for {price}", "هذا أنا · اقرأها مرة أخرى مقابل {price}", "یہ میں ہوں · {price} میں دوبارہ پڑھیں"],
+  whichAgain: ["If you choose a voice, it is read once more.", "إذا اخترت صوتًا، فستُقرأ مرة أخرى.", "اگر آپ کوئی آواز چنیں تو یہ ایک بار پھر پڑھی جائے گی۔"],
   whichNot: ["Not sure", "لست متأكدًا", "یقین نہیں"],
   step2: ["Check", "راجع", "چیک کریں"],
   step2About: ["{assistant} found these. Are they right?", "وجد {assistant} هذه المعلومات. هل هي صحيحة؟", "{assistant} کو یہ ملا ہے۔ کیا یہ درست ہے؟"],
@@ -339,8 +340,10 @@ const LINES = {
   couldSay: ["What could {name} say?", "ماذا قد يقول {name}؟", "{name} کیا کہہ سکتے ہیں؟"],
   goodAnswer: ["Good answer", "إجابة جيدة", "اچھا جواب"],
   correctIt: ["Correct it", "صحّحه", "اسے ٹھیک کریں"],
-  correctAbout: ["What should {assistant} say here?", "ماذا يجب أن يقول {assistant} هنا؟", "یہاں {assistant} کو کیا کہنا چاہیے؟"],
-  thanks: ["Thank you. {assistant} keeps this.", "شكرًا. سيحتفظ {assistant} بهذا.", "شکریہ۔ {assistant} یہ یاد رکھے گا۔"],
+  whatIsRight: ["What is right?", "ما الصحيح؟", "درست کیا ہے؟"],
+  correctAbout: ["{assistant} reads it. What it finds then waits under “Check”.", "يقرؤه {assistant}. وما يجده ينتظرك بعدها تحت «راجع».", "{assistant} اسے پڑھے گا۔ جو ملے گا وہ ”چیک کریں“ کے نیچے ہوگا۔"],
+  thanks: ["Thank you.", "شكرًا.", "شکریہ۔"],
+  thanksReads: ["Thank you. {assistant} reads it now.", "شكرًا. {assistant} يقرؤه الآن.", "شکریہ۔ {assistant} اسے ابھی پڑھ رہا ہے۔"],
   "gist.quiet": ["{assistant} stays quiet", "يبقى {assistant} صامتًا", "{assistant} خاموش رہتا ہے"],
   "gist.rule": ["Against your rule", "يخالف تعليماتك", "آپ کی ہدایت کے خلاف"],
   "gist.changed": ["Careful: it changed", "انتبه: تغيّر", "خیال رکھیں: بدل گیا"],
@@ -444,9 +447,9 @@ const COUNTS = {
     { one: "پہلے کی {n} کال پڑھ لی ہے", other: "پہلے کی {n} کالز پڑھ لی ہیں" },
   ],
   "oldFailed.refused": [
-    { one: "{n} call could not be read: the AI did not accept its words.", other: "{n} calls could not be read: the AI did not accept their words." },
-    { one: "تعذّرت قراءة مكالمة واحدة: لم يقبل الذكاء الاصطناعي كلماتها.", two: "تعذّرت قراءة مكالمتين: لم يقبل الذكاء الاصطناعي كلماتهما.", few: "تعذّرت قراءة {n} مكالمات: لم يقبل الذكاء الاصطناعي كلماتها.", other: "تعذّرت قراءة {n} مكالمة: لم يقبل الذكاء الاصطناعي كلماتها." },
-    { one: "{n} کال پڑھی نہیں جا سکی: AI نے اس کے الفاظ قبول نہیں کیے۔", other: "{n} کالز پڑھی نہیں جا سکیں: AI نے ان کے الفاظ قبول نہیں کیے۔" },
+    { one: "{n} call could not be read: its words were not accepted.", other: "{n} calls could not be read: their words were not accepted." },
+    { one: "تعذّرت قراءة مكالمة واحدة: لم تُقبل كلماتها.", two: "تعذّرت قراءة مكالمتين: لم تُقبل كلماتهما.", few: "تعذّرت قراءة {n} مكالمات: لم تُقبل كلماتها.", other: "تعذّرت قراءة {n} مكالمة: لم تُقبل كلماتها." },
+    { one: "{n} کال پڑھی نہیں جا سکی: اس کے الفاظ قبول نہیں ہوئے۔", other: "{n} کالز پڑھی نہیں جا سکیں: ان کے الفاظ قبول نہیں ہوئے۔" },
   ],
   "oldFailed.try_again": [
     { one: "{n} call could not be read. You can try it again.", other: "{n} calls could not be read. You can try them again." },

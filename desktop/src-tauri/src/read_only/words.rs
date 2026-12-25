@@ -2,8 +2,10 @@
 //! side said (`stt::echo`). It holds the last half minute, for that alone; the lines the person reads are the window's, from
 //! `stt::heard`. Nothing of it is written down, copied or sent, and it is empty once the call is over.
 
+use madad_ear::turns::Turns;
+
 use crate::audio::types::Channel;
-use crate::stt::captions::{CaptionBuffer, CaptionEvent, FinalTurn, Heard};
+use crate::stt::captions::{CaptionEvent, FinalTurn, Heard};
 use crate::stt::echo::{PartialShow, heard_span};
 use crate::stt::heard::Became;
 use crate::stt::seam::{Said, Words as Turn};
@@ -15,14 +17,14 @@ pub type Levels<'a> = &'a dyn Fn(u64, u64) -> [Option<f32>; 2];
 pub struct Words {
     /// The start the words are of; none between two calls.
     run: Option<u64>,
-    said: CaptionBuffer,
+    said: Turns,
 }
 
 impl Words {
     /// The words of start `run` come from here on. Nothing of a call before it is left; after a pause its own stay.
     pub fn begin(&mut self, run: u64) {
         if self.run != Some(run) {
-            *self = Self { run: Some(run), said: CaptionBuffer::default() };
+            *self = Self { run: Some(run), said: Turns::default() };
         }
     }
 
@@ -61,7 +63,7 @@ impl Words {
     }
 
     fn keep(&mut self, channel: Channel, turn: &Turn, now_ms: u64, levels: Levels) -> Heard {
-        self.said.forget_before(now_ms.saturating_sub(CaptionBuffer::ECHO_MS));
+        self.said.forget(now_ms);
         let turn = FinalTurn { wall_ms: now_ms, channel, text: turn.text.clone(), start_ms: turn.start_ms, end_ms: turn.end_ms };
         self.said.push_heard("", turn, |line| {
             let (from, to) = heard_span(line);
@@ -121,17 +123,17 @@ mod tests {
         for second in 0..600 {
             said(&mut words, 7, Channel::System, &format!("Sentence number {second} of a long call"), second * 1_000);
         }
-        assert!(words.said.segments().len() <= 31, "{}", words.said.segments().len());
+        assert!(words.said.iter().count() <= 31, "{}", words.said.iter().count());
         words.begin(7);
-        assert!(!words.said.segments().is_empty(), "the same call goes on after a pause");
+        assert_ne!(words.said.iter().count(), 0, "the same call goes on after a pause");
         assert_eq!(words.forget(), Some(7));
-        assert!(words.said.segments().is_empty());
+        assert_eq!(words.said.iter().count(), 0);
         assert_eq!(words.forget(), None);
         // Words that come after the end, or of the call before, are kept by nobody.
         said(&mut words, 7, Channel::System, "One more thing before we go", 700_000);
         words.begin(8);
         said(&mut words, 7, Channel::System, "One more thing before we go", 700_000);
         assert_eq!(words.half(7, Channel::System, &turn("One more thing", 0, 900), NOW, &THEIRS), Heard::Kept);
-        assert!(words.said.segments().is_empty());
+        assert_eq!(words.said.iter().count(), 0);
     }
 }

@@ -1,6 +1,7 @@
 // "Everybody said yes" before a call, as the core tells it (said_yes.rs): what is asked, what was pressed, and nothing about
 // who really agreed. The window draws this and reports presses; whether a call may start is decided in the core alone.
 import { RECORDING_NOTICE, type NoticeLanguage } from "../../v2/madad/noticeText";
+import { timeText } from "../cards/valueText";
 import { word, type WindowLang } from "../words";
 
 /** What is about to begin: a recording with captions, or "Read only", which keeps nothing. */
@@ -15,6 +16,8 @@ export interface YesStepState {
   refused: boolean;
   /** It was heard for a while before the no, and what was kept of it is deleted. */
   stopped?: boolean;
+  /** The start after the last yes is under way: only a no takes it back. */
+  starting?: boolean;
   /** Why the start after the yes did not begin. The answer stays, one more press tries again. */
   why?: string | null;
 }
@@ -25,5 +28,5 @@ export const noticeFor = (kind: YesKind, their: NoticeLanguage): string => (kind
 /** Why Start is grey before a call; null when nothing is asked. */
 export const startWhy = (step: YesStepState | null, lang: WindowLang): string | null => (step ? word("yes.startWhy", lang) : null);
 
-/** "16:20", with the digits the whole window uses. */
-export const pressedAt = (at: Date, lang: WindowLang): string => new Intl.DateTimeFormat(`${lang}-u-nu-latn`, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+/** "4:20 PM", as every other clock of the window. */
+export const pressedAt = (at: Date, lang: WindowLang): string => timeText([at.getHours(), at.getMinutes()].map((part) => String(part).padStart(2, "0")).join(":"), lang)!;

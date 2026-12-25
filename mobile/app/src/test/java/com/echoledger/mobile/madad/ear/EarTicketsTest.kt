@@ -83,6 +83,22 @@ class EarTicketsTest {
     }
 
     @Test
+    fun `a project the server does not have any more costs its names, never the translation`() = runTest {
+        val tickets = tickets()
+        tickets.project = "p_gone"
+        answer = { if ("file_id" in asked.last()) throw ApiException(404, "gone", code = "client_not_found") else ticket("translated") }
+        assertEquals("translated", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+        assertEquals(listOf(true, false), asked.map { "file_id" in it })
+        assertEquals(0, plain)
+
+        // Without a project it is another no, and one question is enough.
+        tickets.project = null
+        answer = { throw ApiException(404, "gone", code = "client_not_found") }
+        assertEquals("plain", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+        assertEquals(3, asked.size)
+    }
+
+    @Test
     fun `turned off in the middle of a call ends what translates, and nobody asks for it again`() = runTest {
         val tickets = tickets()
         tickets.ask(everybody = false, secondEngine = false)

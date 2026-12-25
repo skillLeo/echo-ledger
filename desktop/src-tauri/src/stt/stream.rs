@@ -17,6 +17,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Message, http::Uri};
 use tokio_tungstenite::{Connector, connect_async_tls_with_config};
 
+use super::catch_up::{CatchUp, Next};
 use super::protocol::{
     ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_KEEPALIVE, ASSEMBLYAI_TERMINATE, SONIOX_END_OF_AUDIO, SONIOX_KEEPALIVE, SonioxLines, SttEvent, TurnWords, assemblyai_session_seconds,
     elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs, provider_error_text,
@@ -162,6 +163,9 @@ pub struct SessionOptions {
     pub words: bool,
     /// Soniox: a stream whose connection drops goes on over a new one (`resume`). None: a drop ends the session.
     pub resume: Option<ResumeTiming>,
+    /// It goes on for a stream that broke: its first sound was said before it was opened, and leaves at the pace of
+    /// [`super::catch_up`].
+    pub resumes: bool,
 }
 
 impl PartialEq for SessionOptions {
@@ -183,6 +187,7 @@ impl PartialEq for SessionOptions {
             && self.quiet == other.quiet
             && self.words == other.words
             && self.resume == other.resume
+            && self.resumes == other.resumes
             && same(&self.probe, &other.probe)
             && same(&self.audio, &other.audio)
             && same(&self.clock, &other.clock)
@@ -197,9 +202,9 @@ impl PartialEq for SessionOptions {
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, words: false, resume: None };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, resumes: false, words: false, resume: None };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, words: false, resume: None };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, resumes: false, words: false, resume: None };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
@@ -249,6 +254,17 @@ impl SessionOptions {
     /// The same options for a stream that goes on after its connection drops, or not.
     pub fn with_resume(self, resume: Option<ResumeTiming>) -> Self {
         Self { resume, ..self }
+    }
+
+    /// The same options for a stream that goes on where a broken one stopped: what was said meanwhile
+    /// (`audio::live_feed::KEPT`), and while it opens, is not cut.
+    pub fn resumed(self) -> Self {
+        Self { pre_begin: Duration::from_secs(20), resumes: true, ..self }
+    }
+
+    /// Whether audio may go to the provider now.
+    fn audio_open(&self) -> bool {
+        self.audio.as_ref().is_none_or(|gate| gate.load(std::sync::atomic::Ordering::SeqCst))
     }
 
     /// The options for a token's use case (pure): `dictation` keeps its first words, everything else is live.
@@ -305,11 +321,10 @@ pub async fn run_session_into(
     let mut sounds = Sounds::new(pcm, options.audio.clone(), options.words);
     let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let on_event = {
-        let (started, clock) = (started.clone(), options.words.then(|| sounds.clock()));
+        // The engine times its words by the sound it got; they leave here timed by the sound the run was given.
+        let (started, clock) = (started.clone(), sounds.clock());
         move |mut event: SttEvent| {
-            if let Some(clock) = &clock {
-                sounds::place(clock, &mut event);
-            }
+            sounds::place(&clock, &mut event);
             if matches!(event, SttEvent::Started) {
                 started.store(true, std::sync::atomic::Ordering::SeqCst);
             }
@@ -478,6 +493,9 @@ async fn stream_socket(
     // Before Begin: live sessions keep one second (more, sent at once, leaves a provider throttled to about 1.25x real
     // time catching up for four times as long); dictation keeps ten, its first words being the result.
     let max_buffer = pre_begin_bytes(frame_bytes, options.pre_begin);
+    // A stream that goes on for a broken one: its pace, and when the next of its waiting sound may leave.
+    let mut catch_up = options.resumes.then(|| CatchUp::new(tokio::time::Instant::now()));
+    let mut goes_on: Option<tokio::time::Instant> = None;
     // A provider that holds its turn open is made to end it (CAPTION_WAIT, backing off when that brings nothing back).
     let mut waits = CaptionWait::default();
     let mut terminating = false;
@@ -526,6 +544,9 @@ async fn stream_socket(
                     // What was said while the connection was gone is still on its way here.
                     if tx.goes_on() {
                         pending.extend(sounds.waiting().await.into_iter().flatten());
+                    }
+                    if catch_up.is_some() && !options.audio_open() {
+                        pending.clear(); // nobody listens any more
                     }
                     if started {
                         let _ = flush_remainder(&mut tx, protocol, &mut pending, frame_bytes).await;
@@ -630,13 +651,7 @@ async fn stream_socket(
                                     }
                                     // Whole frames only: AssemblyAI ends the session (3007) on a chunk shorter than
                                     // 50 ms, so a remainder waits in `pending` for the next audio (A6.DR1).
-                                    let whole = pending.len() - pending.len() % frame_bytes;
-                                    for frame in pending[..whole].chunks(frame_bytes) {
-                                        send_audio(&mut tx, protocol, frame).await?;
-                                        waits.sent(frame);
-                                        probe_sent(&options, frame);
-                                    }
-                                    pending.drain(..whole);
+                                    goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent).await?;
                                     last_sent = tokio::time::Instant::now();
                                 }
                                 SttEvent::Terminated => { on_event(event); let _ = tx.send(Message::Close(None)).await; return Ok(()); }
@@ -664,17 +679,11 @@ async fn stream_socket(
                     Some(bytes) => {
                         pending.extend_from_slice(&bytes);
                         if started {
-                            while pending.len() >= frame_bytes {
-                                let frame: Vec<u8> = pending.drain(..frame_bytes).collect();
-                                send_audio(&mut tx, protocol, &frame).await?;
-                                waits.sent(&frame);
-                                probe_sent(&options, &frame);
-                                last_sent = tokio::time::Instant::now();
-                            }
+                            goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent).await?;
                         } else if pending.len() > max_buffer {
                             let excess = pending.len() - max_buffer;
+                            sounds.skip(pending.len(), excess);
                             pending.drain(..excess);
-                            sounds.skip(excess);
                         }
                     }
                     None => {
@@ -692,6 +701,10 @@ async fn stream_socket(
                         terminate_deadline = Some(tokio::time::Instant::now() + TERMINATE_WAIT);
                     }
                 }
+            }
+            // Sound from before the stream opened: the next of it may leave now.
+            _ = tokio::time::sleep_until(goes_on.unwrap_or_else(tokio::time::Instant::now)), if started && !terminating && goes_on.is_some() => {
+                goes_on = send_waiting(&mut tx, protocol, &mut pending, frame_bytes, sounds, &mut waits, &options, &mut catch_up, &mut last_sent).await?;
             }
             // Soniox said nothing for SONIOX_GRACE after its configuration, and neither refused it nor closed: started.
             _ = tokio::time::sleep_until(soniox_grace.unwrap_or_else(tokio::time::Instant::now)), if soniox_grace.is_some() && !terminating => {
@@ -747,6 +760,7 @@ async fn stream_socket(
                 // ElevenLabs closes after 15 s without frames; keep the session alive with silence.
                 if pending.is_empty() {
                     send_audio(&mut tx, protocol, &vec![0u8; frame_bytes]).await?;
+                    sounds.added(frame_bytes);
                 }
             }
         }
@@ -950,12 +964,17 @@ impl CaptionWait {
 
 /// A 16-bit PCM frame loud enough to be someone speaking (pure): room tone and the silence of a quiet app are not.
 pub fn voiced(frame: &[u8]) -> bool {
+    loudness(frame) >= VOICE_RMS
+}
+
+/// The level of a 16-bit PCM frame (the RMS of its samples; pure).
+pub fn loudness(frame: &[u8]) -> f64 {
     let samples = frame.len() / 2;
     if samples == 0 {
-        return false;
+        return 0.0;
     }
     let energy: f64 = frame.as_chunks::<2>().0.iter().map(|b| f64::from(i16::from_le_bytes(*b)).powi(2)).sum();
-    (energy / samples as f64).sqrt() >= VOICE_RMS
+    (energy / samples as f64).sqrt()
 }
 
 /// The level (RMS of 16-bit samples, about -36 dBFS) above which a frame counts as speech for [`CAPTION_WAIT`] (and for
@@ -971,6 +990,48 @@ async fn end_turn(tx: &mut Out, protocol: Protocol) -> Result<(), String> {
         Protocol::SonioxRt => return Ok(()),
     };
     tx.send(msg).await
+}
+
+/// Sends the whole frames of `pending`. A stream that goes on for a broken one has sound from before it opened: that
+/// leaves at its pace (`catch_up`), its long silences go to nobody, and what is returned is when to go on.
+#[allow(clippy::too_many_arguments)]
+async fn send_waiting(
+    tx: &mut Out,
+    protocol: Protocol,
+    pending: &mut Vec<u8>,
+    frame_bytes: usize,
+    sounds: &Sounds,
+    waits: &mut CaptionWait,
+    options: &SessionOptions,
+    catch_up: &mut Option<CatchUp>,
+    last_sent: &mut tokio::time::Instant,
+) -> Result<Option<tokio::time::Instant>, String> {
+    if catch_up.is_some() && !options.audio_open() {
+        // Nobody listens any more: what still waits stays on this computer too.
+        sounds.skip(pending.len(), pending.len());
+        pending.clear();
+    }
+    while pending.len() >= frame_bytes {
+        if tx.lost {
+            // First the stream's next connection: what waits goes there.
+            return Ok(Some(tokio::time::Instant::now()));
+        }
+        match catch_up.as_mut().map_or(Next::Send, |pace| pace.next(pending, frame_bytes, tokio::time::Instant::now())) {
+            Next::Wait(until) => return Ok(Some(until)),
+            Next::LeaveOut => {
+                sounds.skip(pending.len(), frame_bytes);
+                pending.drain(..frame_bytes);
+            }
+            Next::Send => {
+                let frame: Vec<u8> = pending.drain(..frame_bytes).collect();
+                send_audio(tx, protocol, &frame).await?;
+                waits.sent(&frame);
+                probe_sent(options, &frame);
+                *last_sent = tokio::time::Instant::now();
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// At the end of a session: sends what is left in `pending` padded with silence to a whole frame, so the last

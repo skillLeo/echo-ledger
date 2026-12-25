@@ -63,6 +63,17 @@ class PeopleDataTest {
     }
 
     @Test
+    fun `a name is the same in the letters of another keyboard`() {
+        // The same names typed on an Arabic, an Urdu and a Persian keyboard, with and without a stretched letter.
+        val same = listOf("علي" to "علی", "كريم" to "کریم", "فاطمة" to "فاطمہ", "أحمد" to "احمد", "محمـد" to "محمد")
+        for ((one, other) in same + (" James  Lee " to "james lee")) {
+            assertTrue("$one, $other", PeopleRules.same(one, other))
+            assertTrue("$one, $other", PeopleRules.matches(one, other))
+        }
+        for ((one, other) in listOf("James" to "James Lee", "علی" to "عالی", "" to "James")) assertFalse(PeopleRules.same(one, other))
+    }
+
+    @Test
     fun `nothing private stands in the text of these objects`() {
         val list = PeopleSample.list()
         val person = PeopleSample.person()

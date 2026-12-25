@@ -29,8 +29,8 @@ enum By {
     Table,
     /// The table of this crate, unchanged.
     Here,
-    /// The same, for the points of the deal one after the other.
-    ReadBack,
+    /// The same, for the points of the deal one after the other. `free`: a value in it is said in words that nobody here chose.
+    ReadBack { free: bool },
 }
 
 impl Sentence {
@@ -49,7 +49,7 @@ impl Sentence {
 
     pub fn with_meaning(mut self, lang: Lang, text: impl Into<String>) -> Sentence {
         self.meaning = Some((lang, text.into()));
-        if matches!(self.by, By::Here | By::ReadBack) {
+        if matches!(self.by, By::Here | By::ReadBack { .. }) {
             self.by = By::Anybody;
         }
         self
@@ -68,16 +68,16 @@ impl Sentence {
     }
 
     /// The points of the deal, as this crate wrote them.
-    pub(crate) fn read_back(lang: Lang, text: String, meaning: Option<(Lang, String)>) -> Sentence {
-        Sentence { lang, text, meaning, by: By::ReadBack }
+    pub(crate) fn read_back(lang: Lang, text: String, meaning: Option<(Lang, String)>, free: bool) -> Sentence {
+        Sentence { lang, text, meaning, by: By::ReadBack { free } }
     }
 
     pub(crate) fn is_from_table(&self) -> bool {
-        self.by != By::Anybody
+        !matches!(self.by, By::Anybody | By::ReadBack { free: true })
     }
 
     pub(crate) fn is_read_back(&self) -> bool {
-        self.by == By::ReadBack
+        matches!(self.by, By::ReadBack { .. })
     }
 }
 
@@ -165,11 +165,11 @@ fn fill(form: &str, slots: &Slots, lang: Lang) -> Option<String> {
     whole(form, slots, lang, MAX_WORDS)
 }
 
-/// A whole sentence. None when it is too long, or when an Arabic or Urdu line would start with a number or a Latin word: a screen that
-/// takes the direction from the first letter would turn it around.
+/// A whole sentence. None when it is too long, or when the first letter of an Arabic or Urdu line would be a Latin one: a screen takes the
+/// direction from it and would turn the line around. A number is no letter: "14 جنوری" stays from right to left.
 pub(crate) fn whole(form: &str, slots: &Slots, lang: Lang, most: usize) -> Option<String> {
     let text = put_in(form, slots)?;
-    let turned = lang != Lang::En && text.starts_with(|c: char| c.is_numeric() || c.is_ascii_alphabetic());
+    let turned = lang != Lang::En && text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| c.is_ascii_alphabetic());
     if turned || text.split(' ').count() > most {
         return None;
     }

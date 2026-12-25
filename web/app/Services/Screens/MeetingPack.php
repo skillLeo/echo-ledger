@@ -58,7 +58,7 @@ final class MeetingPack
     /** The fonts a pack carries inside itself, by name: Arabic, and Urdu. */
     private const NASKH = 'Noto Naskh Arabic';
 
-    private const NASTALIQ = 'Noto Nastaliq Urdu';
+    private const NASTALIQ = 'EL Nastaliq';
 
     private const FONT_FILES = [self::NASKH => 'fonts/noto-naskh-arabic-arabic.woff2', self::NASTALIQ => 'fonts/noto-nastaliq-urdu-arabic.woff2'];
 

@@ -23,7 +23,7 @@ mod own;
 mod save;
 #[cfg(test)]
 mod tests;
-mod words;
+pub(super) mod words;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};

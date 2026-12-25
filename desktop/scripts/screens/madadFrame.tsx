@@ -2,7 +2,7 @@
 //   madadFrame.html?board=window|small|signs|looks&lang=en|ar|ur&theme=dark|light&platform=macos|windows
 //     window: (window.madadTo(ms) lets the saved call go on) &moment=before|live|paused|after&privacy=<kind>&layout=split|column|focus&full=1 (strip and panel filled)
 //             &letters=22…44 &core=1 (the core's three choices work) &panel=0 (put away)
-//             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm (before) or agreed|reading|said|nothing|kept-nothing (after): the pages of MC-08; &asks=1: a question comes before the call
+//             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm|writing|no-sentences (before) or agreed|reading|said|nothing|kept-nothing (after): the pages of MC-08; &asks=1: a question comes before the call
 //             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
 //             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
 //             &missed=1 (the button "What did I miss?") or said (its answer) &again=1 (the button that asks for a line again)
@@ -32,7 +32,7 @@ import { AgainProvider } from "../../src/madad/again";
 import { CaptionBox } from "../../src/madad/captions/CaptionBox";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, type Cannot, type ProofPanelProps } from "../../src/madad/side";
 import * as side from "./madadSideData";
-import type { CallEvent, Proof, Say } from "../../src/madad/store/events";
+import type { CallEvent, CallState, Proof, Say } from "../../src/madad/store/events";
 import missedSample from "../../../docs/madad-samples/say.text-missed.json";
 import { LineStoreProvider, useTalking } from "../../src/madad/store/hooks";
 import { readStory, type Story } from "./madadStory";
@@ -70,7 +70,7 @@ const hand: Window & { madadTo?: (ms: number) => void; madadAsked?: unknown[]; m
 /** window.madadDid: what was pressed, in its order, for the way through a call with the keyboard alone. */
 const did = (what: string) => (...given: unknown[]) => void (hand.madadDid ??= []).push([what, ...given]);
 const MOMENTS = { before: "before", live: "live", paused: "paused", after: "after", ended: "after" } as const;
-const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: did("onNotImportant"), onPick: did("onPick"), onDay: did("onDay"), onHearAgain: did("onHearAgain"), onHear: did("onHear"), onOpen: did("onOpen"), onAnother: did("onAnother"), onCopy: did("onCopy"), onAsk: did("onAsk"), onMissed: did("onMissed") };
+const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: did("onNotImportant"), onWrong: did("onWrong"), onPick: did("onPick"), onDay: did("onDay"), onHearAgain: did("onHearAgain"), onHear: did("onHear"), onOpen: did("onOpen"), onAnother: did("onAnother"), onCopy: did("onCopy"), onAsk: did("onAsk"), onMissed: did("onMissed") };
 /** The other side as the call names it. */
 const other = firstStory?.state.sides.them.name ?? FILE[lang].them;
 
@@ -173,15 +173,27 @@ function WindowBoard() {
   const privacy = pick("privacy", KINDS);
   const opened = useOpenProof(privacy, story?.state.file_id, { first: openedAtFirst });
   const [ask, setAsk] = useState("");
-  // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it.
-  const used = params.get("used") === "1" ? { sentences: "off", sentences_why: "used_up" } as const : {};
-  const call = story && { ...story.call, ...("sentences" in used && params.get("say") !== "1" && { say: undefined }), ...(params.get("missed") === "said" && { say: missed(story) }), state: { ...story.state, level, ...used } };
+  // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it. Or its checks are, or both.
+  const usedUp = params.get("used");
+  const used = {
+    ...((usedUp === "1" || usedUp === "both") && { sentences: "off", sentences_why: "used_up" } as const),
+    ...((usedUp === "checks" || usedUp === "both") && { checks: "paused", checks_why: "used_up" } as const),
+  };
+  // What the checks do not have now, with no card open: the strip says it where "Nothing to fix" would stand.
+  const missing = params.has("missing") ? { nobody: { file_id: undefined, pack: undefined }, reading: { pack: { state: "reading" } }, looks: { looks: "off" } }[pick("missing", ["nobody", "reading", "looks"] as const)] as Partial<CallState> : null;
+  const call = story && {
+    ...story.call,
+    ...("sentences" in used && params.get("say") !== "1" && { say: undefined }),
+    ...(params.get("missed") === "said" && { say: missed(story) }),
+    ...(missing && { card: undefined }),
+    state: { ...story.state, level, ...used, ...missing },
+  };
   const [goal, setGoal] = useState(sample.goal(lang));
   const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing", "kept-nothing"] as const)));
   const [person, setPerson] = useState<string | null>("p0");
   const answer = (id: string, a: LearnedAnswer) => setData({ ...data, learned: data.learned.map((l) => (l.id === id ? { ...l, answer: a.answer === "fix" ? "fixed" : a.answer, text: a.answer === "fix" ? a.text : l.text } : l)) });
   const pageOf = (strip: string) => moment === "before"
-    ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound", "where", "where-none", "which", "confirm"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} onWhich={() => {}} onConfirm={() => {}} onWhere={() => {}} findPlaces={(typed) => sample.places(lang).filter((place) => place.name.toLowerCase().includes(typed.toLowerCase()))} />
+    ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound", "where", "where-none", "which", "confirm", "writing", "no-sentences"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} onWhich={() => {}} onConfirm={() => {}} onWhere={() => {}} findPlaces={(typed) => sample.places(lang).filter((place) => place.name.toLowerCase().includes(typed.toLowerCase()))} />
     : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={did("onRemind")} onWhatsApp={did("onWhatsApp")} onCopy={did("onCopy")} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
   return (
     <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={story ? { name: other } : moment === "before" && params.get("file") === "none" ? null : FILE[lang]} them={other}

@@ -3,8 +3,8 @@
 //! - `shown`, `came_from`: the words the window shows now.
 //! - `doubts`: facts and names that differ: a red line at once.
 //! - `word`: one word that differs: an ordinary one that ear 1 was not sure of, one that can change the meaning and is no
-//!   fact ("before" and "after"), or one that nobody writes like this ("3hirtwo"); nobody sees anything until the loop has
-//!   failed. The whole line without a second reading when ear 2 listened and heard nothing: an engine can invent a sentence.
+//!   fact ("before" and "after"), one that nobody writes like this ("3hirtwo"), or a name of the list that the other ear wrote
+//!   nearly (Junaid and "junate"); nobody sees anything until the loop has failed. The whole line without a second reading when ear 2 listened and heard nothing: an engine can invent a sentence.
 //! - `quiet`: facts both ears agree on, but ear 1 was not sure, only one ear heard the unit or "a month", or they are written
 //!   as nobody says them ("6-6,000 dollars"): one more listen, nobody sees it. One may lie inside `word`: then one listen is enough for both. A fact that only one ear has
 //!   is never clear.
@@ -15,15 +15,16 @@
 //! A "not" that an engine wrote into a name (موكراتشي) is written apart in `shown`, and read as a "not"; what may be one
 //! (مديفيد) is a doubt. All other places are those of the texts that came in.
 //!
-//! Which ear's words are shown is a setting for each language, decided by the test bench; Arabic starts with ear 2.
+//! Which ear's words are shown is a setting, decided by the test bench: ear 1's for every language. With the real live
+//! engine they were right more often than those of a strong ear 2, and a line keeps its words when it settles.
 //! No language model is used here, and none may be: it would "improve" words that nobody said.
 //!
 //! With one ear only, every fact that sounds like another one waits, and every "not", date and time. When ear 2 answers
 //! after the line has settled, call [`settle`] again with `show_from` "ear1": the words stay, a fact that differs still
 //! opens a doubt.
 //!
-//! Exactly like Python, with one safe difference: a language without its own settings shows ear 1 (Python raises) and
-//! has no small words, so every differing word it was unsure of gets the extra listen.
+//! Exactly like Python, with two differences: Python shows ear 2 for Arabic, and it raises for a language without its own
+//! settings. Here such a language has no small words, so every differing word it was unsure of gets the extra listen.
 
 use std::collections::{HashMap, HashSet};
 
@@ -32,17 +33,18 @@ use crate::data::number_words;
 use crate::difflib::SequenceMatcher;
 use crate::glued::{Parted, part};
 use crate::key_facts::{Fact, answer_at, book, language, line, read, wrong_script};
-use crate::names::{Change, NameList, Written};
+use crate::names::{self, Change, NameList, Written};
 use crate::text::{Token, fold, slice, tokens, tokens_of, usual_word};
 use crate::value::Value;
 
-/// Start values; the bench decides.
-pub fn show_from_default(lang: &str) -> &'static str {
-    if language(lang) == "ar" { "ear2" } else { "ear1" }
-}
-
 /// Start value for ear 1's confidence. Every engine and language needs its own number.
 pub const NOT_SURE: f64 = 0.80;
+
+/// Whose words the screen shows when both ears agree and nobody says it. The bench has decided it for every language, with the
+/// real engine: ear 1.
+pub fn show_from_default(_lang: &str) -> &'static str {
+    "ear1"
+}
 
 /// Words that never change the meaning enough for a red line. The list may grow.
 fn small_words(lang: &str) -> &'static str {
@@ -204,14 +206,15 @@ impl Table<'_> {
 
 /// Words that an engine wrote in its own way stand on the screen as everybody writes them: 76,000 ڈیرہمز is 76,000 درہم, and
 /// "750 reals" is "750 riyals". Only what the rules have read as such a word, never a number; a coin only where it is a price
-/// (رائلز are also the Royals), and an ordinary word ("1,200 reels") only when the `other` ear heard the coin.
+/// (رائلز are also the Royals), and an ordinary word ("1,200 reels") only when the `other` ear heard the coin. And one number
+/// that an engine wrote in two pieces stands there as one: "200 and 50 dirhams" is "250 dirhams".
 fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other: &[Fact]) -> Written {
     let (coins, book, toks) = (&number_words()["units"]["coin_on_screen"], book(lang), tokens(text, lang));
     let price = |t: &Token| facts.iter().find(|f| f.kind == "amount" && f.start <= t.start as i64 && f.end >= t.end as i64);
     let coin = |t: &Token| {
         let f = price(t)?;
         let sure = || other.iter().any(|g| g.kind == "amount" && g.unit == f.unit && !g.late);
-        let heard = coins["heard"].as_array().into_iter().flatten().any(|x| x == &t.word) || (book.is_late_money(&t.word) && sure());
+        let heard = coins["heard"].as_array().into_iter().flatten().any(|x| x == &t.word) || (book.is_late_money(&t.word) && (!f.late || sure()));
         let written = &coins["written"][if t.latin { "en" } else { lang }][f.unit.as_deref()?];
         written[usize::from(f.value != Value::Num(1.0))].as_str().filter(|_| heard)
     };
@@ -221,6 +224,15 @@ fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other
         let usual = usual_word(&folded, lang).filter(|(letter, usual)| usual.shown && whole(letter)).filter(|_| !book.is_coin_at(&toks, i) || price(t).is_some());
         if let Some(word) = usual.map(|(_, usual)| usual.word.as_str()).or_else(|| coin(t)) {
             shown.put((t.start, t.end), word);
+        } else if let Some((at, name)) = names::usual(&t.text, lang).filter(|_| !t.latin) {
+            shown.put((t.start + at, t.end), name); // ادنان is عدنان, also when the call has no list
+        }
+    }
+    for f in facts {
+        let sure = || !f.late || other.iter().any(|g| g.kind == f.kind && g.value == f.value && !g.late);
+        let one = f.pieces.as_ref().filter(|p| p.at.0 == f.start && sure()).and_then(|p| Some((p.at, p.written.as_ref()?)));
+        if let Some(((start, end), one)) = one {
+            shown.put((start as usize, end as usize), one);
         }
     }
     shown
@@ -290,6 +302,10 @@ pub fn word_doubt(ear1: &str, ear2: &str, lang: &str, low: &HashSet<String>, tak
 
 /// Ear 2 heard nothing at all and ear 1 this many words or more: ear 1 may have invented them. A short "yes" is often missed.
 const INVENTED: usize = 3;
+
+/// From here on two lines with other words have the same letters, and how many letters are looked at.
+const SAME_LETTERS: f64 = 0.7;
+const LETTERS: usize = 160;
 
 /// The words at a place as something to hear again.
 fn words_at(text: &str, lang: &str, (start, end): (usize, usize)) -> Fact {
@@ -409,13 +425,21 @@ fn settle_parted(
     }
     let lined = two_ears(ear1, ear2, lang);
     let (a, b, near, mut doubts) = (lined.first, lined.second, lined.alike, lined.doubts);
-    let named = names.filter(|_| near >= TOO_DIFFERENT).map(|n| (n.search(ear1, lang), n.search(ear2, lang)));
-    if let Some((one, two)) = &named {
-        doubts.extend(one.compare(two));
+    // names are compared without a list too: two that everybody knows are two people
+    let one_sentence = near >= TOO_DIFFERENT || lined.places.few_words() || same_letters(ear1, ear2, lang);
+    let list = names.unwrap_or(NameList::none());
+    let named = one_sentence.then(|| (list.search(ear1, lang), list.search(ear2, lang)));
+    let mut near_name = None;
+    for (doubt, quiet) in named.iter().flat_map(|(one, two)| one.differences(two)) {
+        near_name = near_name.or(doubt.first.as_ref().filter(|_| quiet).map(|f| f.uid));
+        doubts.push(doubt);
     }
     if let Some(two) = two.filter(|two| !one.maybe.is_empty() || !two.maybe.is_empty()) {
         doubts_of_maybe(&mut doubts, one, two, &lined.places);
     }
+    // one name that the other ear wrote nearly is the quiet check of the line, and no red line
+    let near_name = near_name.and_then(|uid| doubts.iter().position(|d| d.first.as_ref().is_some_and(|f| f.uid == uid)));
+    let mut near_name = near_name.map(|at| doubts.remove(at));
     // a yes against a no. When a "not" of the sentence is lost ("yes we can", "yes we can't"), that is the doubt
     let (said1, said2) = (yes_or_no(ear1, lined.answers[0]), yes_or_no(ear2, lined.answers[1]));
     let turned = said1.as_ref().zip(said2.as_ref()).filter(|(x, y)| x.value != y.value);
@@ -442,7 +466,11 @@ fn settle_parted(
     // "سبع إلا" lies partly in a time that has its red line already: then the mark is free for another word
     let touches = |one: (i64, i64), two: (i64, i64)| one.0 < two.1 && two.0 < one.1;
     let marked = |place: (i64, i64)| doubts.iter().filter_map(|x| x.place).any(|x| touches(x, place));
-    let word = mend.or_else(|| lined.checks.iter().find(|d| !d.place.is_some_and(marked)).cloned()).or_else(ordinary);
+    let check = mend.or_else(|| lined.checks.iter().find(|d| !d.place.is_some_and(marked)).cloned());
+    if check.is_some() {
+        doubts.extend(near_name.take()); // a line has one quiet check
+    }
+    let word = check.or(near_name).or_else(ordinary);
     let mut source = if ear2_first { "ear2" } else { "ear1" };
     if !doubts.is_empty() || word.is_some() {
         source = "ear1"; // keep ear 1's words on the screen until the loop has decided
@@ -460,7 +488,7 @@ fn settle_parted(
         let ear1 = if source == "ear1" { Some(f) } else { g };
         // "this one fifty" in both: only a text with "this one 50" says that no 150 is meant. And "reels" in both: no coin
         let guess = g.is_some_and(|g| f.with_one.is_some() && g.with_one.is_some() || f.late && g.late);
-        ear1.is_some_and(unsure) || unread(f) || f.odd || guess || g.is_none_or(|g| g.odd || g.unit.is_some() != f.unit.is_some())
+        ear1.is_some_and(unsure) || unread(f) || f.odd || guess || g.map_or(!lined.alone.contains(&f.uid), |g| g.odd || g.unit.is_some() != f.unit.is_some())
     };
     let shown = match &named {
         Some((one, two)) => if source == "ear2" { two } else { one }.write(),
@@ -491,6 +519,13 @@ fn settle_parted(
     let clear: Vec<Fact> = fine.iter().filter(|f| !quiet.contains(f)).cloned().collect();
     let (shown, facts) = table.done();
     Settled { shown: shown.text, changes: shown.changes, came_from: source, doubts, word, quiet, clear, note: if near < TOO_DIFFERENT { "ear 2 heard something else" } else { "" }, alike: near, facts }
+}
+
+/// Two lines that an engine only cut into other words (دزت كايت and دزتكايت): their letters are nearly the same.
+fn same_letters(ear1: &str, ear2: &str, lang: &str) -> bool {
+    let letters = |text: &str| fold(text, lang).chars().filter(|c| c.is_alphanumeric()).collect::<Vec<_>>();
+    let (one, two) = (letters(ear1), letters(ear2));
+    one.len().max(two.len()) <= LETTERS && SequenceMatcher::new(&one, &two).ratio() >= SAME_LETTERS
 }
 
 /// A number that was heard but that nobody can read ("سیوون تھاؤزنڈ"): never clear.

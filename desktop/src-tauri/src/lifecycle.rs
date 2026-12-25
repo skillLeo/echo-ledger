@@ -1,6 +1,7 @@
 //! On-demand windows (C9): an idle app runs one web view at most. The main window is built when it is opened and
 //! destroyed when it is closed; each overlay is built the first time it is needed and destroyed once it has been
-//! hidden for `HIDE_GRACE`, except the dictation box, which stays built while its shortcut is bound (`WARM`).
+//! hidden for `HIDE_GRACE` (on Windows the "Record?" prompt's for `PROMPT_GRACE`), except the dictation box, which stays
+//! built while its shortcut is bound (`WARM`).
 //! Recording, detection, shortcuts and uploads live in the core and need no window.
 //!
 //! Idle budget (what still runs with no window): on a Mac with several displays, spaces.rs watches which display the
@@ -33,6 +34,17 @@ pub const LABELS: [&str; 7] = [MAIN, OVERLAY, DICTATION, PILL, REVIEW, overlay::
 
 /// How long an overlay stays built after it was hidden (a call often brings the pill or captions back soon).
 pub const HIDE_GRACE: Duration = Duration::from_secs(30);
+
+/// The same for the "Record?" prompt's window on Windows. A Mac takes that window off the screen with nothing in it
+/// (`overlay::regions_drawn`); on Windows it stood there empty for [`HIDE_GRACE`] after every prompt, clear and in front
+/// of the other windows, where a list of windows to share can still name it. Closed, not hidden: a window is kept off the
+/// taskbar once, as it is built. A prompt that comes later than this builds it again, as the first one does.
+pub const PROMPT_GRACE: Duration = Duration::from_secs(1);
+
+/// How long `label` stays built once nothing needs it (pure).
+pub fn grace(label: &str, windows: bool) -> Duration {
+    if windows && label == overlay::MIC_PROMPT { PROMPT_GRACE } else { HIDE_GRACE }
+}
 
 /// A freshly built main window is shown when its page has drawn, or after this long at the latest.
 const MAIN_SHOW_FALLBACK: Duration = Duration::from_millis(1500);
@@ -279,7 +291,7 @@ pub fn main_phase_now(app: &AppHandle) -> Option<Phase> {
     Some(slots.phase(MAIN))
 }
 
-/// `reason` no longer needs `label`; an overlay nothing needs is destroyed after `HIDE_GRACE`.
+/// `reason` no longer needs `label`; an overlay nothing needs is destroyed after its [`grace`].
 pub fn hide(app: &AppHandle, label: &'static str, reason: &'static str) {
     let generation = slots(app).hide(label, reason);
     if let Some(generation) = generation {
@@ -480,7 +492,7 @@ fn schedule_expiry(app: &AppHandle, label: &'static str, generation: u64) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(HIDE_GRACE).await;
+        tokio::time::sleep(grace(label, cfg!(windows))).await;
         if !slots(&app).expire(label, generation) {
             return;
         }
@@ -946,6 +958,27 @@ mod tests {
         }
         assert!(LABELS.contains(&MAIN));
         assert!(HIDE_GRACE >= Duration::from_secs(30));
+    }
+
+    #[test]
+    fn the_prompt_s_empty_window_goes_at_once_on_windows() {
+        // A Mac orders the empty window out as its page empties; Windows only let clicks through it for the whole grace.
+        assert!(grace(overlay::MIC_PROMPT, true) <= Duration::from_secs(2), "a moment for a prompt that comes right after, not a stay");
+        assert_eq!(grace(overlay::MIC_PROMPT, false), HIDE_GRACE, "off the screen already on a Mac: kept built for the next one");
+        for label in LABELS.into_iter().filter(|l| *l != overlay::MIC_PROMPT) {
+            assert_eq!(grace(label, true), HIDE_GRACE, "{label}: as before");
+        }
+        let code = include_str!("lifecycle.rs");
+        let expiry = &code[code.find("fn schedule_expiry(").unwrap()..];
+        assert!(expiry[..expiry.find("\n}\n").unwrap()].contains("tokio::time::sleep(grace(label, cfg!(windows))).await;"));
+        // A prompt that comes within it keeps the window: only the last hide's timer closes it, and only while unused.
+        let mut s = Slots::default();
+        let now = t0();
+        s.show(overlay::MIC_PROMPT, "ask", now);
+        s.ready(overlay::MIC_PROMPT, now);
+        let over = s.hide(overlay::MIC_PROMPT, "ask").expect("nothing needs it");
+        assert!(!s.show(overlay::MIC_PROMPT, "ask", now), "still built");
+        assert!(!s.expire(overlay::MIC_PROMPT, over), "the next prompt has it");
     }
 
     #[test]

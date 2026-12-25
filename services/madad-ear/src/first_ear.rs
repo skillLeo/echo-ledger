@@ -9,11 +9,16 @@
 //! 3. [`FirstEar::heard`]: a message of the engine, as it came, with the place in the recording where the sound of its
 //!    stream began: an engine counts its times from there.
 //! 4. [`FirstEar::moved`]: from here on the sound of a side goes to its next stream. The old one still says its last words.
-//! 5. [`FirstEar::ended`]: a stream is over. `lost`: nothing hears this side until the next start.
+//! 5. [`FirstEar::heard_again`], right before the end of a stream that broke, when the app has kept its sound: the next stream
+//!    hears it from [`FirstEar::finished_to`] on.
+//! 6. [`FirstEar::ended`]: a stream is over. `lost`: nothing hears this side until the next start.
 //!
 //! [`FirstEar::level`] says how loud each side is. Without it an echo is judged by its words and times alone, and what is
 //! heard on both sides counts as said by the other people. So it does while the call is on the device's loudspeaker
 //! ([`FirstEar::loudspeaker`]): the microphone lies right beside it and can hear it louder than the call itself is.
+//!
+//! [`FirstEar::sound`] takes the sound itself on its way to the engine, and keeps only how it was: without it no line says
+//! that it was hard to hear.
 //!
 //! [`FirstEar::tick`] at [`FirstEar::due`]: something waits that nobody follows any more.
 
@@ -116,6 +121,12 @@ impl FirstEar {
         self.levels.push(channel, now.steady_ms, rms);
     }
 
+    /// The next sound of `channel` as its stream gets it (16 kHz), also while no stream is open. The first of `samples` stands
+    /// `at` samples into the recording. It comes before the engine can answer, or its line ends without it.
+    pub fn sound(&self, channel: Channel, at: u64, samples: &[i16]) {
+        self.now.sounds().push(channel, at, samples.iter().copied());
+    }
+
     /// The call is on the device's loudspeaker from now on, or no more. A device that never says so is judged by the levels.
     pub fn loudspeaker(&mut self, on: bool, now: Now) {
         if on {
@@ -162,6 +173,24 @@ impl FirstEar {
         }
         if let Some(mut seam) = self.seams[channel.index()].replace(Seam::moved(from, to, now.steady_ms)) {
             self.keep(channel, seam.settle(), now);
+        }
+        self.told()
+    }
+
+    /// Where the last finished line of the turn that `run` is in ends in the recording: what comes before is never heard again.
+    /// None: nothing of this turn is finished.
+    pub fn finished_to(&self, channel: Channel, run: u64) -> Option<u64> {
+        self.streams[self.stream(channel, run)?].ear.finished_to(&self.ears)
+    }
+
+    /// The stream `run` of `channel` broke, and the next one hears the sound of what it had not finished once more: the line
+    /// it was in the middle of stays until its words come again. Said right before [`Self::ended`].
+    pub fn heard_again(&mut self, channel: Channel, run: u64, now: Now) -> Vec<Input> {
+        self.wake(now);
+        if let Some(at) = self.stream(channel, run)
+            && let Some(half) = self.streams[at].ear.heard_again(&mut self.ears)
+        {
+            self.keep(channel, vec![half], now);
         }
         self.told()
     }
@@ -238,7 +267,7 @@ impl FirstEar {
         }
         let Some(caption) = Caption::of(&event, base_ms, now.rec_ms.saturating_sub(base_ms)) else { return };
         let part = stream.ear.part(&caption, now.rec_ms);
-        let said = Said::of(&caption).with(part.as_ref());
+        let Some(said) = Said::of(&caption).map(|said| said.with(part.as_ref())) else { return };
         let seam = self.seams[channel.index()].as_mut().and_then(|seam| Some((seam.side(run)?, seam)));
         let (before, treat) = match seam {
             Some((side, seam)) => seam.said(side, &said, now.steady_ms),

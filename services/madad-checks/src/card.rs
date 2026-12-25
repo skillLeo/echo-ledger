@@ -139,6 +139,11 @@ impl What {
         }
     }
 
+    /// Another value than before for the same thing: in the file, or earlier in this call.
+    pub fn is_a_value_before(&self) -> bool {
+        matches!(self, What::Deal { .. } | What::SameCall { .. })
+    }
+
     fn title_key(&self) -> &'static str {
         match self {
             What::Deal { agreed, .. } if agreed.kind == "amount" => "check.price_changed",
@@ -207,6 +212,11 @@ impl What {
 }
 
 impl Finding {
+    /// Only our user sees it, on his own screen.
+    pub fn is_private(&self) -> bool {
+        matches!(self.what, What::YourRule { .. })
+    }
+
     /// The facts of this call it stands on.
     pub fn facts(&self) -> Vec<String> {
         let of_proof = |proof: &Proof| if let Proof::ThisCall { fact_id, .. } = proof { fact_id.clone() } else { None };
@@ -252,11 +262,28 @@ impl Finding {
                 topic: self.topic.clone(),
                 vars: Some(self.what.vars()),
                 proof: self.what.proof(),
-                private: matches!(self.what, What::YourRule { .. }),
+                private: self.is_private(),
                 file_id: known.file_id().map(str::to_string),
                 why: Some(Why { line_id: seen.line.id.clone(), fact_id: self.fact_id.clone() }),
                 since_ms: None,
             },
         })
     }
+}
+
+/// The card of the rule and the card of the same number that is another one than before, as one card. It is the private one of the
+/// rule. Its second line is the earlier value: everything that check 1 or 2 says, and their proof behind the rule.
+pub(crate) fn together(rule: FromChecks<Card>, price: FromChecks<Card>) -> FromChecks<Card> {
+    let mut one = rule;
+    let vars = one.item.vars.get_or_insert_default();
+    for (name, value) in price.item.vars.into_iter().flatten() {
+        vars.entry(name).or_insert(value);
+    }
+    one.item.proof.get_or_insert_default().extend(price.item.proof.into_iter().flatten());
+    for from in price.made_from {
+        if one.made_from.iter().all(|known| known.line_id != from.line_id) {
+            one.made_from.push(from);
+        }
+    }
+    one
 }

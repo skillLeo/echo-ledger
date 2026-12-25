@@ -118,6 +118,8 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["page-before-which-1024", "moment=before&page=which", 1024, 700],
   ["page-before-which-side", "moment=before&page=which", 418, 860],
   ["page-before-confirm", "moment=before&page=confirm", 1440, 900],
+  ["page-before-writing", "moment=before&page=writing", 1440, 900],
+  ["page-before-no-sentences", "moment=before&page=no-sentences", 1440, 900],
   ["page-before-confirm-fix", "moment=before&page=confirm", 1440, 900, 1, ".mdp-learned .mdp-act--outlined"],
   ["page-before-confirm-1024", "moment=before&page=confirm", 1024, 700],
   ["page-before-1024", "moment=before&page=ready", 1024, 700],
@@ -182,6 +184,11 @@ function measure() {
     const own = strip.getBoundingClientRect();
     if ([...strip.querySelectorAll("*")].some((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
     for (const el of strip.querySelectorAll("button")) if (seen(el)) { const r = el.getBoundingClientRect(); if (r.top < own.top - 0.5 || r.bottom > own.bottom + 0.5) problems.push(`"${el.textContent.trim().slice(0, 40)}" stands out of the strip`); }
+  }
+  // Nor is anything in the side view wider than its place: it scrolls only up and down.
+  for (const place of document.querySelectorAll(".mdf[data-side] .mds-place")) for (const part of place.children) {
+    const over = part.getBoundingClientRect().width - place.getBoundingClientRect().width;
+    if (over > 1) problems.push(`"${part.textContent.trim().slice(0, 40)}" is wider than the side view by ${Math.round(over)}`);
   }
   // The one line of a low window: nothing higher than it.
   for (const row of document.querySelectorAll(".mds-row")) {

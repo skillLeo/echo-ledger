@@ -149,6 +149,12 @@ class TheWay(unittest.TestCase):
         self.assertEqual(end(m)["state"], "ask")
         self.assertEqual([(v.verdict, v.red) for v in judge(r).facts if v.said], [("marked", True)], r["heard"])
 
+    def test_an_ear_that_hears_no_name_there_is_an_answer_too(self):
+        """Three ears hear three names, and the fourth none at all: the question stays, and the call goes on."""
+        m, r, reds = self.play("I spoke with Hamad today.", "I spoke with Khaled today.", [Pretend("c", {1: "I spoke with Tariq today."})], "I spoke today.")
+        self.assertEqual(end(m)["state"], "ask")
+        self.assertEqual([(v.verdict, v.red) for v in judge(r).facts if v.said], [("marked", True)], r["heard"])
+
 
 if __name__ == "__main__":
     unittest.main()

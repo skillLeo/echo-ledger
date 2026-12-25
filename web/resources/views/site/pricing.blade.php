@@ -72,6 +72,8 @@
         .pr-faq-item p { max-width: 680px; margin: 0 0 18px; color: var(--muted); }
         .pr-more { margin: 20px 0 0; color: var(--muted); }
         html[lang='ur'] .pr-amount { letter-spacing: 0; }
+        /* Nastaliq needs a higher line than 1.45, or two lines of a card touch. */
+        html[lang='ur'] :is(.pr-note, .pr-desc, .pr-lines, .pr-limits) { line-height: 1.95; }
     </style>
 @endpush
 

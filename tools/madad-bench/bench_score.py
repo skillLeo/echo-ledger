@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 from collections import Counter, defaultdict
 from functools import lru_cache
@@ -86,14 +87,28 @@ def text(value) -> str:
 
 
 # ---------------------------------------------------------------- one line
+GLUED = re.compile("[وف]?(?:[بلك]|ال|لل)?")       # what Arabic writes onto the word behind it
+
+
+def place_of(words: str, truth: str, at: int) -> int:
+    """Where these words themselves stand, alone or with glued letters in front ("وما", "بخمسة"), never inside another word: "ما" is not in "تمام"."""
+    for m in re.finditer(re.escape(words), truth[at:]):
+        if GLUED.fullmatch(re.search(r"\w*$", truth[:at + m.start()])[0]) and not re.match(r"\w", truth[at + m.end():]):
+            return at + m.start()
+    return truth.index(words, at)
+
+
 def said_facts(r: dict) -> list:
     """The facts of the truth as somebody wrote them down, each with its place: "words" says where, or the reader finds it."""
     truth, lang, out, at = r["truth"], r["lang"], [], 0
     if r.get("words") is not None:
         for (kind, value, unit), w in zip(r["truth_facts"], r["words"]):
-            at = truth.index(w, at)
+            at = place_of(w, truth, at)
             out.append(key_facts.Fact(kind, value, unit, w, at, at + len(w)))
             at += len(w)
+        for f in out:                       # "we leave in the morning and arrive at ten": the reader calls the ten "am", so on the screen that is no mistake
+            if f.kind == "time" and not f.unit:
+                f.also = [("time", x.value, x.unit) for x in key_facts.read(truth, lang) if x.kind == "time" and x.unit and x.start < f.end and f.start < x.end]
         return out
     found = key_facts.read(truth, lang)
     for kind, value, unit in r["truth_facts"]:
@@ -103,10 +118,16 @@ def said_facts(r: dict) -> list:
     return out
 
 
+JUDGED: dict[str, object] = {}              # a table asks for the same row again and again
+
+
 def judge(r: dict):
     """The verdicts of one row. A grey "Not checked" is no warning: what is wrong under it stays unwarned."""
     lang = r["lang"]
-    return count(r["truth"], r["heard"], [f for f in said_facts(r) if not f.soft], mark_places(r["heard"], r.get("marked", []), lang)[0], lang, r.get("names", False))
+    row = json.dumps([lang, r["truth"], r["heard"], r["truth_facts"], r.get("words"), r.get("marked", []), r.get("names", False)], ensure_ascii=False)
+    if row not in JUDGED:
+        JUDGED[row] = count(r["truth"], r["heard"], [f for f in said_facts(r) if not f.soft], mark_places(r["heard"], r.get("marked", []), lang)[0], lang, r.get("names", False))
+    return JUDGED[row]
 
 
 def alone(r: dict, ear: str = "ear1") -> dict:

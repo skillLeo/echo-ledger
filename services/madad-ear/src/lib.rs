@@ -10,23 +10,25 @@
 //! | A turn that a hand-over from one stream to the next cut in two is one turn | [`seam`] |
 //! | A sentence that both microphone and loudspeaker gave is kept once, on the side it was said | [`echo`], [`turns`], [`levels`] |
 //! | A long line is cut where a person would stop, never inside a price, a date or a name | [`cut`] |
+//! | How a line sounded: good, too quiet, clipped, or with a piece missing | [`line_sound`] |
 //! | Which words are which line, the late translation, a line that is taken back | [`heard`] |
 //! | All of it for one call | [`FirstEar`] |
 //!
 //! No clock, no thread, no network, no logging: the app says what time it is and what came. What people said never has a
 //! `Debug` that prints it where a log or a panic message could take it by accident ([`protocol::HeardLine`]).
 //!
-//! The parts were copied from `desktop/src-tauri/src/stt/{protocol,seam,echo,captions,cut,heard}.rs` and
-//! `audio/levels.rs`. Until the computer uses this crate itself, a change to one of them belongs into both.
+//! The phone feeds [`FirstEar`]. The computer uses the parts on the way of its own captions (`desktop/src-tauri/src/stt`):
+//! what has a clock, a timer, a window or a setting stands there.
 
 pub mod cut;
 pub mod echo;
 pub mod first_ear;
 pub mod heard;
 pub mod levels;
+pub mod line_sound;
 pub mod protocol;
 pub mod seam;
 pub mod turns;
 
 pub use first_ear::{Engine, FirstEar};
-pub use turns::Channel;
+pub use turns::{AsCaption, Channel};

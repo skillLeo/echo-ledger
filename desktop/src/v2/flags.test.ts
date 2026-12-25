@@ -528,6 +528,44 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
       await act(flushAsync);
       expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
     });
+
+    it.each([
+      ["in a window opened while a call is recorded", true],
+      ["as a recording starts before its next try", false],
+    ])("%s is tried again all the same, and its answer shown then: never the classic look until the call ends", async (_when, recording) => {
+      vi.useFakeTimers();
+      let calls = 0;
+      respondWith("ui_flags", () => (++calls === 1 ? Promise.reject("the core is busy") : V2));
+      const { result, rerender } = renderHook((p) => useUiFlags(true, "library", p.recording), { initialProps: { recording } });
+      await act(flushAsync);
+      expect(callsOf("ui_flags")).toHaveLength(1);
+      expect(result.current[0]).toEqual(ALL_OFF);
+      rerender({ recording: true });
+      await act(async () => void vi.advanceTimersByTime(READ_RETRY_MS[0]));
+      await act(flushAsync);
+      expect(callsOf("ui_flags")).toHaveLength(2);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+    });
+
+    it("tried as often as it may in a call: what the window has then stays until the call ends", async () => {
+      vi.useFakeTimers();
+      fail("ui_flags", "the core is busy");
+      const { result, rerender } = renderHook((p) => useUiFlags(true, "library", p.recording), { initialProps: { recording: true } });
+      await act(flushAsync);
+      for (const wait of READ_RETRY_MS) {
+        await act(async () => void vi.advanceTimersByTime(wait));
+        await act(flushAsync);
+      }
+      expect(callsOf("ui_flags")).toHaveLength(1 + READ_RETRY_MS.length);
+      expect(result.current[2]).toBe("library");
+      respond("ui_flags", V2);
+      await emitEvent("ui:flags", V2);
+      await act(flushAsync);
+      expect(result.current[0]).toEqual(ALL_OFF);
+      rerender({ recording: false });
+      await act(flushAsync);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+    });
   });
 
   it("the pill and the after-call card (atOnce: false) are never kept waiting by a failed read: they draw classic at once", async () => {

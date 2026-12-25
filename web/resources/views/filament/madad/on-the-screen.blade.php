@@ -34,7 +34,7 @@
         .el-beside .el-b-text { line-height: 1.7; overflow-wrap: anywhere; text-align: start; }
         .el-beside .el-b-small { margin-top: var(--space-1); font-size: .8125rem; color: var(--text-muted); }
         .el-beside :is(.el-b-text, .el-b-small):lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); }
-        .el-beside :is(.el-b-text, .el-b-small):lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); line-height: 2.2; }
+        .el-beside :is(.el-b-text, .el-b-small):lang(ur) { font-family: "EL Nastaliq", var(--font-sans-stack); line-height: 2.2; }
         .el-beside .el-b-text:lang(ar) { font-size: var(--el-text-arabic-transcript-size); }
         .el-beside .el-b-small:lang(ar) { font-size: .875rem; line-height: 1.7; }
         .el-beside mark { color: inherit; background: color-mix(in srgb, var(--warning-fill) 28%, transparent); text-decoration: underline 2px var(--warning); text-underline-offset: .25em; text-decoration-skip-ink: none; border-radius: 3px; padding: 0 .125rem; }
@@ -55,7 +55,7 @@
         .el-beside .el-b-choice b { font-size: 1.25rem; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; text-align: left; }
         [dir="rtl"] .el-beside .el-b-choice b { text-align: right; }
         .el-beside .el-b-choice b:lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); }
-        .el-beside .el-b-choice b:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); line-height: 2.2; }
+        .el-beside .el-b-choice b:lang(ur) { font-family: "EL Nastaliq", var(--font-sans-stack); line-height: 2.2; }
         .el-beside .el-b-choice[disabled] { opacity: .6; cursor: default; }
         .el-beside .el-b-done { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 5rem; font-size: .875rem; color: var(--text-muted); }
         .el-beside .el-b-done button { min-height: 1.75rem; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-weight: 500; cursor: pointer; }

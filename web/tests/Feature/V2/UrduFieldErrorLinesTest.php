@@ -29,7 +29,7 @@ it('gives a field error and Filament\'s other wrapping texts the Urdu caption li
     preg_match("~html\[lang='ur'\] :is\(([^)]*)\) \{ line-height: 28px; \}~", urduFieldLinesCss('css/filament/admin/theme.css'), $rule);
 
     // A confirm window's second line touched its first (BW-139), as the field error's did (BW-71).
-    expect(array_diff([...urduWrappingTexts(), '.el-row-meta-wraps', '.el-empty'], explode(', ', $rule[1] ?? '')))->toBe([]);
+    expect(array_diff([...urduWrappingTexts(), '.el-row-meta-wraps', '.el-empty', '.el-notice-text'], explode(', ', $rule[1] ?? '')))->toBe([]);
 });
 
 it('gives them the Urdu body line in the v2 console, as its other 14 px text', function () {

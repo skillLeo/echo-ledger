@@ -9,7 +9,9 @@ use madad_engines::{EngineError, registry};
 use madad_sound::Side;
 use serde_json::{Value, json};
 
-use stage::{AGAIN, App, CALL, EAR2, RECORD, Relay, Says, fails, relay, relay_with, says, voice};
+use stage::{
+    AGAIN, App, CALL, EAR2, RECORD, Relay, Says, fails, relay, relay_with, says, voice, voice_of,
+};
 
 /// The live engine heard this in every test, unless it says something else.
 const FOUR: &str = "We can deliver 4000 pieces in March.";
@@ -55,7 +57,7 @@ fn two_heard(relay: &Relay, again: &'static str, other: &'static str) {
     relay
         .stage
         .does_first("mai-2.5", &[says(600, SIX), says(700, again)]);
-    relay.stage.does("gpt-transcribe", says(900, other));
+    relay.stage.does("groq-whisper", says(900, other));
 }
 
 // ---- What comes of it ----
@@ -81,7 +83,7 @@ async fn when_the_others_hear_what_ear_1_wrote_the_red_line_goes_and_the_words_s
         [
             ("mai-2.5", false),
             ("mai-2.5", true),
-            ("gpt-transcribe", false)
+            ("groq-whisper", false)
         ],
         "ear 2 hears it with more around it, the other one as it was"
     );
@@ -116,7 +118,7 @@ async fn when_nobody_agrees_or_answers_both_readings_are_there_within_six_second
     ] {
         let relay = relay();
         relay.stage.does_first("mai-2.5", &[says(600, SIX), again]);
-        for engine in ["gpt-transcribe", "scribe-v3", "groq-whisper"] {
+        for engine in ["groq-whisper", "scribe-v3", "gpt-transcribe"] {
             relay.stage.does(engine, others);
         }
         let mut app = App::new(&relay, AGAIN).await;
@@ -153,7 +155,7 @@ async fn two_readings_that_sound_alike_need_a_lead_of_two() {
         relay
             .stage
             .does_first("mai-2.5", &[says(600, FIFTY), says(700, FIFTY)]);
-        relay.stage.does("gpt-transcribe", says(900, FIFTEEN));
+        relay.stage.does("groq-whisper", says(900, FIFTEEN));
         relay.stage.judge_says(500, judge);
         let mut app = App::new(&relay, AGAIN).await;
         app.line(FIFTEEN, "en", "").await;
@@ -184,7 +186,7 @@ async fn a_number_that_sounds_like_some_other_one_needs_a_lead_of_two_too() {
         relay
             .stage
             .does_first("mai-2.5", &[says(600, eight), says(700, eight)]);
-        relay.stage.does("gpt-transcribe", says(900, eight));
+        relay.stage.does("groq-whisper", says(900, eight));
         relay.stage.judge_says(500, judge);
         let mut app = App::new(&relay, AGAIN).await;
         app.line(FOUR, "en", "").await;
@@ -200,7 +202,7 @@ async fn a_check_that_nobody_sees_ends_clear_or_brings_the_red_line() {
     for (third, wanted, seen) in [(FOUR, "clear", false), (SIX, "ask", true)] {
         let relay = relay();
         relay.stage.does("mai-2.5", says(600, FOUR));
-        relay.stage.does("gpt-transcribe", says(700, third));
+        relay.stage.does("groq-whisper", says(700, third));
         let mut app = App::new(&relay, AGAIN).await;
         // Ear 1 was not sure of the number, and ear 2 heard the same.
         app.line(FOUR, "en", "4000").await;
@@ -210,40 +212,40 @@ async fn a_check_that_nobody_sees_ends_clear_or_brings_the_red_line() {
         assert_eq!(states.contains(&"checking".to_owned()), seen, "{states:?}");
         assert_eq!(
             relay.stage.who()[..2],
-            ["mai-2.5", "gpt-transcribe"],
+            ["mai-2.5", "groq-whisper"],
             "a third one listens"
         );
     }
 }
 
-/// "8-1000 riyals": eight thousand, or 8 to 1,000? The rules cannot tell, so no engine that writes the same once more can.
+/// "8-1000 riyals": eight thousand, or 8 to 1,000? Both ears wrote the same, and still nobody has heard a value. To hear the
+/// same words once more settles nothing, so nobody is asked, and the window says that it was not checked.
 #[tokio::test(start_paused = true)]
 async fn the_relay_never_calls_a_number_clear_that_is_written_as_nobody_says_it() {
-    for (line, lang, third) in [
-        ("It is 8-1000 riyals.", "en", "gpt-transcribe"),
-        ("It costs 6-6,000 dollars.", "en", "gpt-transcribe"),
-        (
-            "The rent is 3hirtwo thousand riyals.",
-            "en",
-            "gpt-transcribe",
-        ),
-        ("السعر 8-1000 ريال.", "ar", "sada"),
-        ("قیمت 8-1000 ریال ہے۔", "ur", "gpt-transcribe"),
+    for (line, lang) in [
+        ("It is 8-1000 riyals.", "en"),
+        ("It costs 6-6,000 dollars.", "en"),
+        ("The rent is 3hirtwo thousand riyals.", "en"),
+        ("السعر 8-1000 ريال.", "ar"),
+        ("قیمت 8-1000 ریال ہے۔", "ur"),
     ] {
         let relay = relay();
-        relay.stage.does("mai-2.5", says(600, line));
-        relay.stage.does(third, says(700, line));
+        for engine in ["mai-2.5", "groq-whisper", "sada"] {
+            relay.stage.does(engine, says(600, line));
+        }
         let mut app = App::new(&relay, AGAIN).await;
         app.line(line, lang, "").await;
         app.pass(10_000).await;
         let who = relay.stage.who();
-        assert!(who.contains(&third), "{line}: a third one listens");
-        // Nothing is said of two ends of a range that wait for each other: the record ends them when their time is over.
-        let said: Vec<&Value> = app.facts.iter().map(|fact| &fact["state"]).collect();
-        assert!(
-            said.iter().all(|state| **state == "not_checked"),
-            "{line}: {said:?}"
-        );
+        assert_eq!(who.len(), 1, "{line}: only the second ear, {who:?}");
+        let states = names(&app);
+        assert!(!states.contains(&"clear".to_owned()), "{line}: {states:?}");
+        let shown = app.now_shown();
+        let facts = shown["facts"].as_array().unwrap();
+        assert!(!facts.is_empty(), "{line}: a number stands there");
+        for fact in facts {
+            assert_eq!(fact["state"], "not_checked", "{line}: {fact}");
+        }
     }
 }
 
@@ -259,7 +261,7 @@ async fn an_ordinary_word_gets_no_red_line_while_it_is_heard_again() {
         relay
             .stage
             .does_first("mai-2.5", &[says(600, payment), says(500, again)]);
-        relay.stage.does("gpt-transcribe", says(500, other));
+        relay.stage.does("groq-whisper", says(500, other));
         let mut app = App::new(&relay, AGAIN).await;
         app.line(permit, "en", "permit").await;
         app.pass(10_000).await;
@@ -273,6 +275,42 @@ async fn an_ordinary_word_gets_no_red_line_while_it_is_heard_again() {
     }
 }
 
+/// Too quiet, or with its loudest parts cut off: two ears can then write the same wrong number, so a third one listens. Our user
+/// sees it only when that one heard another number.
+#[tokio::test(start_paused = true)]
+async fn a_fact_in_a_line_that_is_hard_to_hear_is_never_clear_by_two_ears() {
+    for (loud, third, wanted) in [
+        (9_000.0, None, "clear"),
+        (60.0, Some(FOUR), "clear"),
+        (60.0, Some(SIX), "ask"),
+        (60_000.0, Some(FOUR), "clear"),
+        (60_000.0, Some(SIX), "ask"),
+    ] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(600, FOUR));
+        relay
+            .stage
+            .does("gpt-transcribe", says(700, third.unwrap_or(FOUR)));
+        let mut app = App::new(&relay, AGAIN).await;
+        app.voice = voice_of(loud);
+        app.line(FOUR, "en", "").await;
+        app.pass(10_000).await;
+        let states = names(&app);
+        assert_eq!(states.last().unwrap(), wanted, "{loud}: {states:?}");
+        let who = relay.stage.who();
+        assert_eq!(
+            who.contains(&"gpt-transcribe"),
+            third.is_some(),
+            "{loud}: {who:?}"
+        );
+        assert_eq!(
+            states.contains(&"checking".to_owned()),
+            wanted == "ask",
+            "{loud}: {states:?}"
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn arabic_and_urdu_go_the_same_way() {
     for (lang, one, two, value, third) in [
@@ -281,14 +319,14 @@ async fn arabic_and_urdu_go_the_same_way() {
             "نقدر نسلم خمسة وعشرين ألف قطعة",
             "نقدر نسلم خمسة وثلاثين ألف قطعة",
             25_000,
-            "sada",
+            "groq-whisper",
         ),
         (
             "ur",
             "ہم چار ہزار پیس دے سکتے ہیں",
             "ہم بارہ ہزار پیس دے سکتے ہیں",
             4_000,
-            "gpt-transcribe",
+            "groq-whisper",
         ),
     ] {
         let relay = relay();
@@ -352,7 +390,7 @@ async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
             relay
                 .stage
                 .does_first("mai-2.5", &[says(600, two), says(700, right)]);
-            relay.stage.does("gpt-transcribe", says(900, right));
+            relay.stage.does("groq-whisper", says(900, right));
             relay
                 .stage
                 .judge_says(400, Says::Reading(if right == two { word } else { "?" }));
@@ -393,7 +431,7 @@ async fn our_user_can_have_it_heard_again() {
     relay.stage.who();
 
     relay.stage.does("mai-2.5", says(700, SIX));
-    relay.stage.does("gpt-transcribe", says(700, SIX));
+    relay.stage.does("groq-whisper", says(700, SIX));
     let (line, at) = (
         app.now_shown()["id"].clone(),
         app.now_shown()["facts"][0]["in_shown"].clone(),
@@ -404,7 +442,7 @@ async fn our_user_can_have_it_heard_again() {
     assert_eq!(app.jobs, ["listen_again"]);
     assert_eq!(names(&app).last().unwrap(), "clear", "{:?}", app.states());
     assert_eq!(shown(&app), NOW_SIX);
-    assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "groq-whisper"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -413,7 +451,7 @@ async fn what_our_user_chose_stops_the_listens_and_no_late_answer_changes_it() {
     relay
         .stage
         .does_first("mai-2.5", &[says(600, SIX), says(2_000, SIX)]);
-    relay.stage.does("gpt-transcribe", says(2_000, SIX));
+    relay.stage.does("groq-whisper", says(2_000, SIX));
     relay.stage.judge_says(100, Says::Reading("6000"));
     let mut app = App::new(&relay, AGAIN).await;
     app.line(FOUR, "en", "").await;
@@ -464,7 +502,7 @@ async fn a_right_that_goes_and_a_line_that_is_taken_back_end_the_listens() {
             .does_first("mai-2.5", &[says(600, SIX), says(2_000, SIX)]);
         relay
             .stage
-            .does("gpt-transcribe", fails(2_500, EngineError::Network));
+            .does("groq-whisper", fails(2_500, EngineError::Network));
         relay.stage.judge_says(100, Says::Reading("4000"));
         let mut app = App::new(&relay, AGAIN).await;
         app.line(FOUR, "en", "").await;
@@ -503,7 +541,7 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
         &[says(500, "Vostok pays ninety for it."), says(600, SIX)],
     );
     relay.stage.does(
-        "gpt-transcribe",
+        "groq-whisper",
         says(700, "We can deliver 80 pieces in March."),
     );
     relay.stage.judge_says(300, Says::CannotTell);
@@ -592,7 +630,7 @@ async fn our_own_side_is_heard_again_like_the_other_one() {
     .await;
     app.pass(10_000).await;
     assert_eq!(names(&app).last().unwrap(), "clear");
-    assert_eq!(relay.stage.who(), ["mai-2.5", "mai-2.5", "gpt-transcribe"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "mai-2.5", "groq-whisper"]);
 }
 
 // ---- Money ----
@@ -618,7 +656,7 @@ fn spent(relay: &Relay) -> u64 {
 fn never_agrees(relay: &Relay) {
     relay.stage.does("mai-2.5", says(300, SIX));
     relay.stage.does(
-        "gpt-transcribe",
+        "groq-whisper",
         says(300, "We can deliver 80 pieces in March."),
     );
     relay.stage.judge_says(200, Says::CannotTell);

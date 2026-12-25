@@ -31,6 +31,7 @@ export function stripActions(state: CallState | undefined, send: Send | null, sa
     ...NO_ACTIONS,
     onCopy: copy,
     onNotImportant: ({ id }) => void send("card.not_important", { card_id: id }),
+    onWrong: ({ id }) => void send("card.wrong", { card_id: id }),
     onPick: ({ line_id, fact_id }, reading) => void (fact_id !== undefined && send("fact.pick", { line_id, fact_id, reading })),
   };
   if (state.state === "after" || state.checks !== "on") return own;

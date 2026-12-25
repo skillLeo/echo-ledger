@@ -14,7 +14,7 @@
         .el-engines .el-text { white-space: pre-wrap; max-height: 28rem; overflow: auto; line-height: 1.6; unicode-bidi: plaintext; }
         /* The faces come with the page's transcript (filament.infolists.transcript-player). */
         .el-engines .el-text:lang(ar) { font-family: "Noto Naskh Arabic", system-ui, sans-serif; font-size: 1rem; line-height: 1.8; }
-        .el-engines .el-text:lang(ur) { font-family: "Noto Nastaliq Urdu", system-ui, sans-serif; line-height: 2.1; }
+        .el-engines .el-text:lang(ur) { font-family: "EL Nastaliq", system-ui, sans-serif; line-height: 2.1; }
         .el-engines .el-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
         .el-engines button { border: 1px solid rgba(15,23,42,.18); border-radius: .5rem; padding: .3rem .65rem; font-weight: 600; }
         .dark .el-engines button { border-color: rgba(255,255,255,.2); }

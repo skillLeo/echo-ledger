@@ -88,8 +88,10 @@ max_awaiting_auth = 100
 enabled = false
 # The server signs the tickets, and names its public keys to the relay (at the start, then every 10 minutes). Keys named
 # here are used instead, for a test without a server: keys = [{ kid = "…", alg = "EdDSA", public = "…" }]
-# Calls at once for everybody, apart from max_connections above, and for one person.
-max_calls = 1000
+# Calls at once for everybody, apart from max_connections above, and for one person. 200 have room for the sound and the
+# lines of each of them in the 2 GB of the unit; the next one has its captions, and its app asks again for a place. A
+# bigger server: raise this and all_calls_bytes together.
+max_calls = 200
 calls_per_user = 3
 # One side of a call sends about 6 KB a second (Opus, 48 kbit/s). At once: the 5 s an app keeps while it reconnects.
 side_bytes_per_second = 25000
@@ -99,9 +101,13 @@ read_bytes_per_second = 75000
 read_burst_bytes = 300000
 # Sound held in memory (nothing goes to a disk): 90 s of both sides are about 1.1 MB, a clip of 4 s 0.15 MB.
 call_bytes = 4000000
-# For all calls together: about 400 calls with their 90 s full. With 1000 live sessions at their most (1 MiB) and 1000
-# calls open this stays under 80 % of the unit's MemoryMax of 2 GB. A bigger server: raise both together.
-all_calls_bytes = 440000000
+# The lines of a call that its checks look back at, 2600 bytes and more for each: about five hours of talk. Above it the
+# oldest go.
+call_lines_bytes = 15000000
+# Sound and lines of all calls together. With 1000 live sessions at their most (1 MiB) and every call open this stays
+# under 80 % of the unit's MemoryMax of 2 GB. When less than a tenth is free, a call with more than 1 MB of lines
+# forgets its oldest ones; only when nothing is free does a call lose its sound for pause_secs.
+all_calls_bytes = 530000000
 # A call over a limit gets its checks back after this long.
 pause_secs = 10
 # A call without a connection is kept this long (at most 120); its sound goes with it.
@@ -126,11 +132,13 @@ early = true
 # when it takes no ticket of the server: it does not start without keys of its own in [calls].
 sound = "customers"
 [ears.row]
-ar = ["mai-2.5", "sada", "munsit", "scribe-v3"]
+# Whisper at Groq is the second one while Microsoft has no key: it was measured with Arabic, Urdu and English (25 December 2026).
+# A line that nobody here can hear again is "not checked", never red.
+ar = ["mai-2.5", "groq-whisper", "sada", "munsit", "scribe-v3"]
 # Arabic with English words in it.
-"ar+en" = ["mai-2.5", "munsit-en-ar", "scribe-v3", "sada"]
-ur = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"]
-en = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"]
+"ar+en" = ["mai-2.5", "groq-whisper", "munsit-en-ar", "scribe-v3", "sada"]
+ur = ["mai-2.5", "groq-whisper", "gpt-transcribe", "scribe-v3"]
+en = ["mai-2.5", "groq-whisper", "gpt-transcribe", "scribe-v3"]
 other = ["mai-2.5", "gpt-transcribe", "scribe-v3"]
 
 # The time in which an engine answers 95 of 100 clips, at most 900: a line is settled 1.5 s after its end, and the next
@@ -152,6 +160,8 @@ patience_ms = 900
 # in our account: with a server the console says so, and this line counts only without one.
 opted_out = false
 [ears.engines.groq-whisper]
+# Not large-v3-turbo: only large-v3 was measured with Arabic and Urdu.
+model = "whisper-large-v3"
 patience_ms = 900
 
 # A judge: an AI that hears the clip and says which of two readings was spoken. Google learns from what it gets until billing
@@ -385,6 +395,8 @@ provider = "anthropic"
 hold_until_complete = true
 first_token_timeout_ms = 6000
 price = { input = 4.00, cache_write = 5.00, cache_read = 0.20, output = 20.00 }
+# Asked with speed "fast": only the sentences of a call do that.
+fast = { input = 8.00, cache_write = 10.00, cache_read = 0.40, output = 40.00 }
 options = { effort = "low" }
 mock = { first_token_ms = 1100, token_ms = 25 }
 

@@ -5,8 +5,8 @@
 //! to the next one before its grant runs out, unseen (API 2.0.0-by, `handover`).
 
 pub mod captions;
-pub mod cut;
-pub mod echo;
+pub mod catch_up;
+pub mod ear_clock;
 pub mod handover;
 pub mod heard;
 pub mod kept;
@@ -20,6 +20,9 @@ pub mod shared;
 pub mod sounds;
 pub mod stream;
 pub mod terms;
+
+/// The parts of the first ear that need nothing of this computer.
+pub use madad_ear::{cut, echo};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -103,10 +106,10 @@ pub fn usage_report(report_id: &str, use_case: &str, provider: &str, session_id:
     })
 }
 
-/// The 0 ms report of a grant no socket will use (pure apart from its new `report_id`): on its channels, naming its
-/// grant (API 2.0.0-bx), so the server closes it at nothing.
+/// The 0 ms report of a grant no socket will use (pure apart from its new `report_id`): on its channels (one, when none
+/// of them was asked for), naming its grant (API 2.0.0-bx), so the server closes it at nothing.
 fn unopened_report(use_case: &str, session_id: Option<String>, granted: &Granted, ended_at: &str) -> Option<UsageReport> {
-    let sockets = vec![SessionUsage::default(); granted.grants.len()];
+    let sockets = vec![SessionUsage::default(); granted.grants.len().max(1)];
     let provider = granted.provider.clone().unwrap_or_default();
     usage_report(&uuid::Uuid::new_v4().to_string(), use_case, &provider, session_id, granted.grant_id.clone(), &sockets, ended_at)
 }
@@ -290,14 +293,14 @@ struct Granted {
     /// The sign-in the token was asked for in, read with the API client that asked ([`crate::AppState::api_signed_in`]):
     /// the run's every report is its account's, whoever is signed in when it is sent.
     sign_in: crate::owner::SignIn,
+    /// Its streams translate what they hear ([`RunSpec::translated_grants`]).
+    translated: bool,
 }
 
 impl Granted {
     /// The grants of `channels` in `token`, asked for in sign-in `sign_in`.
     fn of(token: crate::net::models::SttTokenResponse, channels: &[Channel], sign_in: crate::owner::SignIn) -> Self {
-        let channel = |name: &str| if name == "client" { Channel::System } else { Channel::Mic };
-        let grants = token.grants.into_iter().map(|grant| (channel(&grant.channel), grant)).filter(|(channel, _)| channels.contains(channel)).collect();
-        Self { provider: token.provider, grants, grant_id: token.grant_id, sign_in }
+        Self { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in, translated: false }
     }
 
     /// Whether every one of `channels` has a stream this app can open.
@@ -457,7 +460,7 @@ impl RunSpec {
         };
         match in_time(asked, TRANSLATED_WAIT, late).await? {
             Ok(token) => {
-                let granted = Granted::of(token, &self.channels, sign_in);
+                let granted = Granted { translated: true, ..Granted::of(token, &self.channels, sign_in) };
                 if granted.hears(&self.channels) {
                     return Some(openable(&self.app, &self.token_use_case, Some(session), granted));
                 }
@@ -527,6 +530,10 @@ impl RunSpec {
         let mut options = stream::SessionOptions::for_use_case(&self.use_case);
         if let Some(hooks) = &self.hooks {
             options = options.with_audio_gate(hooks.audio.clone());
+            // It goes on for a run that broke: what was said meanwhile comes first.
+            if first && app.state::<crate::AppState>().stream.resumes() {
+                options = options.resumed();
+            }
         }
         // A recording's captions hear a Call Assistant session's names (V23-32); dictation and practice never do
         // (`names`: taken before their token was asked for).
@@ -555,6 +562,7 @@ impl RunSpec {
         let usage = Arc::new(Mutex::new(RunUsage::new(self.token_use_case.clone(), self.token_session.clone(), granted.provider.clone().unwrap_or_default(), granted.grant_id.clone(), granted.sign_in.clone(), 0).with_clocks(clocks)));
         let provider_name = provider.clone().unwrap_or_default();
         let run = if first { handover::Run::first(chain, sockets, provider_name, asked_at) } else { handover::Run::next(chain, sockets, provider_name, asked_at) };
+        run.translates.store(granted.translated, Ordering::SeqCst);
         if !granted.grants.is_empty() {
             spawn_checkpoints(usage.clone(), sink.clone());
         }
@@ -610,6 +618,11 @@ impl RunSpec {
                     // Around a hand-over, a turn the switch cut is kept as one (`seam`); the windows show each caption
                     // as it comes.
                     let caption = caption_event(channel, socket.timeline.get(), &event);
+                    if let (Some(CaptionEvent::Final { text, end_ms, .. }), Some(recording), Some(_)) = (&caption, &spec.record_turns, &spec.hooks)
+                        && !text.is_empty()
+                    {
+                        app.state::<crate::AppState>().stream.heard(recording, channel, *end_ms);
+                    }
                     let part = ear.as_ref().and_then(|ear| {
                         let (base_ms, since) = socket.timeline.get();
                         ear.part(caption.as_ref(), base_ms + since.elapsed().as_millis() as u64)
@@ -774,6 +787,13 @@ impl handover::Opener for AppOpener {
 
     fn took_over(&self, next: &handover::Run) {
         self.with_live(&next.chain, |live| live.provider = Some(next.provider.clone()).filter(|p| !p.is_empty()));
+    }
+
+    fn until_early(&self, run: &Arc<handover::Run>) -> futures_util::future::BoxFuture<'static, ()> {
+        match &self.spec.heard {
+            Some(heard) if run.translates.load(Ordering::SeqCst) => Box::pin(heard.until_turned_off(run.asked_at)),
+            _ => Box::pin(std::future::pending()),
+        }
     }
 }
 
@@ -967,12 +987,12 @@ impl LiveCaptions {
     /// the capture has for it: those of its stream before, or new ones from `at_ms` on.
     fn kept_call(&self, app: &AppHandle, spec: &mut RunSpec, recording: &str, at_ms: u64) -> Option<[UnboundedSender<Vec<u8>>; 2]> {
         let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
-        if !sound_waits(spec.heard.is_some(), recording) {
+        let Some(heard) = spec.heard.as_ref().filter(|_| sound_waits(recording)) else {
             *call = None;
             return None;
-        }
+        };
         if call.as_ref().is_none_or(|call| call.kept.recording() != recording) {
-            let kept = Arc::new(kept::Kept::new(recording, at_ms));
+            let kept = Arc::new(kept::Kept::new(recording, at_ms).measured_by(heard.sounds().clone()));
             let inputs = [Channel::Mic, Channel::System].map(|channel| {
                 let app = app.clone();
                 kept.feed(channel, move || app.state::<crate::AppState>().stream.call_wants())
@@ -1104,14 +1124,31 @@ fn openable(app: &AppHandle, use_case: &str, session_id: Option<String>, granted
         unopened(app, use_case, session_id, &granted);
         return Err(AppError::msg(ACCOUNT_CHANGED));
     }
-    if granted.grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none()) {
+    if let Some(why) = unusable(&granted) {
         // No socket will use it: a grant the server keeps is settled at nothing (API 2.0.0-bx).
         if granted.grant_id.is_some() {
             unopened(app, use_case, session_id, &granted);
         }
-        return Err(AppError::msg("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions."));
+        return Err(AppError::msg(why));
     }
     Ok(granted)
+}
+
+/// A token's grants on the sides asked for (pure): one for another side would hear nothing.
+fn grants_on(grants: Vec<crate::net::models::Grant>, channels: &[Channel]) -> Vec<(Channel, crate::net::models::Grant)> {
+    let side = |grant: &crate::net::models::Grant| if grant.channel == "client" { Channel::System } else { Channel::Mic };
+    grants.into_iter().map(|grant| (side(&grant), grant)).filter(|(channel, _)| channels.contains(channel)).collect()
+}
+
+/// Why no socket can open on `granted` (pure): none of its grants is for a side asked for (the admin's "Client only" and
+/// a note on the microphone), or an engine this app does not speak. Final, both: a new token would be the same, and each
+/// one is a grant.
+fn unusable(granted: &Granted) -> Option<&'static str> {
+    if granted.grants.is_empty() {
+        return Some(CAPTIONS_OFF_IN_ADMIN);
+    }
+    let unknown = granted.grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none());
+    unknown.then_some("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions.")
 }
 
 /// Whether a run of `use_case` listens for a Call Assistant session's names (pure): a recording's live captions only.
@@ -1371,10 +1408,10 @@ pub fn shown_events(caption: CaptionEvent, heard: &Heard, partial: Option<&echo:
     }
 }
 
-/// Whether what is said while `recording`'s stream is away waits for the next one: only when its words are `heard` for the
-/// call's record, and never in a call that keeps nothing (`read_only`), whose sound goes to a stream or to nobody.
-fn sound_waits(heard: bool, recording: &str) -> bool {
-    heard && shared::read_only_run(recording).is_none()
+/// Whether what is said while `recording`'s stream is away may wait for the next one: never in a call that keeps nothing
+/// (`read_only`), whose sound goes to a stream or to nobody.
+fn sound_waits(recording: &str) -> bool {
+    shared::read_only_run(recording).is_none()
 }
 
 /// Whether a turn heard in `recording` shows in the caption windows (pure): one of no recording (dictation's), or of
@@ -1394,13 +1431,12 @@ mod tests {
 
     #[test]
     fn a_call_that_keeps_nothing_keeps_no_sound_between_two_streams() {
-        assert!(sound_waits(true, "rec-1"), "a call with Madad: what is said in a break comes late, but it comes");
-        assert!(!sound_waits(true, &shared::read_only_name(3)));
-        assert!(!sound_waits(false, "rec-1"), "live captions alone keep theirs in the capture");
+        assert!(sound_waits("rec-1"), "a call with Madad: what is said in a break comes late, but it comes");
+        assert!(!sound_waits(&shared::read_only_name(3)));
         // Asked before any sound is kept.
         let code = include_str!("mod.rs");
         let call = &code[code.find("fn kept_call(").unwrap()..];
-        assert!(call.find("if !sound_waits(spec.heard.is_some(), recording) {").unwrap() < call.find("kept::Kept::new(").unwrap());
+        assert!(call.find("spec.heard.as_ref().filter(|_| sound_waits(recording)) else {").unwrap() < call.find("kept::Kept::new(").unwrap());
     }
 
     #[test]
@@ -1461,7 +1497,7 @@ mod tests {
         assert_eq!(older.grant_id, None, "a server that keeps no grant");
         // A run that ended while its token came: 0 ms on both channels, its grant named (one token, one grant).
         let at = "2026-12-23T04:00:00Z";
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default() };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, at).expect("its report");
         assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 2, Some("01JGRANT00000000000000000A")));
         assert_eq!(serde_json::to_value(&report).unwrap()["grant_id"], "01JGRANT00000000000000000A");
@@ -1470,6 +1506,30 @@ mod tests {
         let sent = serde_json::to_value(unopened_report("live_captions", Some("s1".into()), &older, at).unwrap()).unwrap();
         assert!(sent.get("grant_id").is_none(), "{sent}");
         assert_eq!(sent["streamed_ms"], 0);
+    }
+
+    #[test]
+    fn a_token_for_the_other_side_alone_is_settled_once_and_never_asked_for_again() {
+        // The admin's "Client only" and a note on the microphone: a server that answers with the client's side only.
+        let token: crate::net::models::SttTokenResponse = serde_json::from_value(serde_json::json!({
+            "provider": "assemblyai", "mode": "cloud", "expires_at": null, "grant_id": "G-CLIENT",
+            "grants": [{"channel": "client", "transport": "websocket", "protocol": "assemblyai_v3", "ws_url": "wss://example.test/ws"}]
+        }))
+        .unwrap();
+        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false };
+        let call = on(&[Channel::Mic, Channel::System]);
+        assert_eq!((call.grants.len(), call.grants[0].0, unusable(&call)), (1, Channel::System, None), "a call hears the client");
+
+        let note = on(&[Channel::Mic]);
+        assert_eq!(unusable(&note), Some(CAPTIONS_OFF_IN_ADMIN));
+        let report = unopened_report("live_captions", Some("s1".into()), &note, "2026-12-25T17:00:00Z").expect("its 0 ms report");
+        assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 1, Some("G-CLIENT")));
+        assert_eq!(shared::open_failure(&AppError::msg(CAPTIONS_OFF_IN_ADMIN)), shared::OpenFailure::Note(Some(CAPTIONS_OFF_IN_ADMIN.into())), "the plan gives up: no second token");
+        let src = include_str!("mod.rs");
+        let asks = &src[src.find("async fn grants_for(").unwrap()..src.find("fn grants_on(").unwrap()];
+        let refused = &asks[asks.find("if let Some(why) = unusable(&granted) {").expect("asked before a run opens")..];
+        assert!(refused.find("unopened(app, use_case, session_id, &granted);") < refused.find("return Err(AppError::msg(why));"), "{refused}");
+        assert!(refused.find("return Err(AppError::msg(why));") < refused.find("Ok(granted)"), "{refused}");
     }
 
     #[test]
@@ -1556,7 +1616,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let dir = data.path();
         b.save(dir).unwrap();
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a) };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, "2026-12-23T04:00:00Z").unwrap();
         let (owner, switched) = crate::owner::whose(&granted.sign_in, &at(2, &b), None);
         crate::net::uploader::finish_report(dir, report, owner.as_ref(), Some(&b), switched).unwrap();

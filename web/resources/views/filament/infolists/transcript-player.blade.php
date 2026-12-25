@@ -3,6 +3,8 @@
     $audioTrash = $entry->audioTrash();
     // The new Library's own parts of the player (v2.0); the classic page's stays as it was, byte for byte.
     $offers = \App\Filament\Support\ConsoleV2::library();
+    // Madad (md_people): "Remember this for Khalid?" in place of today's words.
+    $remembers = \App\Support\PlaceNames::isNew();
     // Since Madad, the Arabic view: while it is on for nobody, nothing of it is on the page.
     $arabic = \App\Services\Views\TranscriptViews::arabicForAnyone();
     // Not a directive in its place: Livewire marks those in the page, also when they show nothing.
@@ -318,9 +320,9 @@
         }">
         <style>
             /* Urdu in Nastaliq, Arabic in Naskh (Noto, OFL: public/fonts); only Arabic-script letters use them. */
-            @font-face { font-family: "Noto Nastaliq Urdu"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+            @font-face { font-family: "EL Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
             @font-face { font-family: "Noto Naskh Arabic"; src: url("{{ asset('fonts/noto-naskh-arabic-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); font-size: 19px; line-height: 38px; }
+            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "EL Nastaliq", var(--font-sans-stack); font-size: 19px; line-height: 38px; }
             .el-player .el-list[lang="ar"] .el-line, .el-player .el-list[lang="ar"] .el-edit { font-family: "Noto Naskh Arabic", var(--font-sans-stack); font-size: 18px; line-height: 30px; }
             /* Light theme first; .dark (set by Filament on <html>) swaps the palette. The values are the phone's tokens
                (resources/css/filament/admin/theme.css), the accent the brand's teal since launch (2.3), me in it and the
@@ -407,7 +409,7 @@
             .el-player .el-views { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--el-btn-bg); }
             .el-player .el-views button { min-height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--el-muted); }
             .el-player .el-views button[aria-pressed=true] { background: var(--el-bg); color: var(--el-text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-            .el-player .el-views button:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); font-size: 14px; }@if ($arabic)
+            .el-player .el-views button:lang(ur) { font-family: "EL Nastaliq", var(--font-sans-stack); font-size: 14px; }@if ($arabic)
 
             .el-player .el-views button:lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); font-size: 14px; }@endif
 
@@ -511,12 +513,14 @@
 
         {{-- After an edit of a recording in a project: teach the project the words that were wrong. --}}
         <template x-for="(r, ri) in learn" :key="'learn' + ri">
-            <div class="el-learn" role="status">
-                <span>{!! __('Always write :from as :to for :project?', ['from' => '“<strong x-text="r.from"></strong>”', 'to' => '“<strong x-text="r.to"></strong>”', 'project' => '<span x-text="r.client_name"></span>']) !!}</span>
+            <div class="el-learn" {!! $remembers ? 'role="group" aria-label="'.e(__('Remember this')).'"' : 'role="status"' !!}>
+                <span>{!! $remembers
+                    ? __('Remember this for :project? From now on “:from” is written “:to”.', ['from' => '<bdi><strong x-text="r.from"></strong></bdi>', 'to' => '<bdi><strong x-text="r.to"></strong></bdi>', 'project' => '<bdi x-text="r.client_name"></bdi>'])
+                    : __('Always write :from as :to for :project?', ['from' => '“<strong x-text="r.from"></strong>”', 'to' => '“<strong x-text="r.to"></strong>”', 'project' => '<span x-text="r.client_name"></span>']) !!}</span>
                 <button type="button" class="el-btn" x-on:click="teach(ri, true)">{{ __('Yes') }}</button>
                 <button type="button" class="el-btn el-btn-text" x-on:click="teach(ri, false)">{{ __('No') }}</button>
             </div>
-        </template>{!! $offers ? view('filament.v2.vocabulary-offer')->render() : '' !!}
+        </template>{!! $offers ? view($remembers ? 'filament.v2.remember-offer' : 'filament.v2.vocabulary-offer')->render() : '' !!}
 
         <p class="el-error" role="alert" x-show="error" x-text="error"></p>
 

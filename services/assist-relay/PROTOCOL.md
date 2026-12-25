@@ -1091,7 +1091,7 @@ The ticket is checked before the upgrade. There is no first-message sign-in here
 | 400 | `websocket_required` | Not a WebSocket request |
 | 429 | `too_many_calls` | This person has `calls_per_user` (3) calls, each with an app connected. When one of them waits for its app, it makes room instead |
 | 429 | `too_many_connections` | This call opened a connection less than a second ago |
-| 503 | `relay_busy` | `max_calls` calls run here |
+| 503 | `relay_busy` | `max_calls` calls run here (200 on a server of 2 GB, a setting). The call has its captions, the app shows its red line and asks again after 0.25 to 30 s for as long as the call runs: the checks begin when there is room |
 | 503 | `calls_unavailable` | The relay knows no key to check tickets with |
 | 404 | `not_found` | Switched off |
 
@@ -1112,6 +1112,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
 | `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. A missing list, a missing name and an unknown name are each a no |
 | `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
+| `pack_v` | when the server last learned something new for that file, on the clock of the pack's `version`. A relay with an older pack asks for a new one. Missing: nobody knows |
 
 All of them are needed; a ticket with a `role` is of another kind and is refused here. Claims this relay does not know are
 ignored. Without `ear2` and `again` the relay takes no sound.
@@ -1188,7 +1189,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
 | `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again. For a line older than 90 seconds also `start_ms`, `end_ms`, `heard`, `ear1` and `piece` ("An older line", below) | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
-| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
+| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, `say.ask` with an empty `text`, and `say.missed`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` and `say.ask` a sentence, when there is one. For `say.missed` the points of the last minute, when there are any. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
 | `translate` | `line_id`, `text`, `from`, `to`, `keep`; and `again: true` for the second try | A `result` of `translation`, or `not_here`, at most 3.0 s later ("Translating a line", below) |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
@@ -1263,7 +1264,13 @@ computer. It does so only when `ready` said `piece: true`, and only for a line t
 what a number is for (docs/MADAD_CHECKS.md); it has 1.2 seconds and is asked only while the server names `first_look` in
 `asks`, there is room at its company, and the call has money. Without its answer the code decides alone, and stays quiet more
 often. When another file is opened, everything of the old one goes at once: its cards, its pack, and every question that is
-on its way. The checks pause with `call.state` `checks`; what is said meanwhile is remembered.
+on its way. The checks pause with `call.state` `checks`; what is said meanwhile is remembered. While they are `off` no card and no sentence
+is said again to a new connection; that comes when they are on again.
+
+**The sentence to say** is for a line that counts: its `line.settled` has come, no `not` and no `yesno` in it is open, and it is no
+echo (contract, rule 5). It may be asked for at `line.final`; then it stays here until the line counts, 8 seconds at most, and
+when the words changed meanwhile it is asked for anew. A line whose `not` stays in doubt is never answered: "Help me" is then
+about their line before it.
 
 **Agreed in the call.** It needs the right `agreed`, and `checks` too, which say what a price is for. The rules are those of the
 contract (section 6.3, services/madad-agreed); a call without a file can collect points, and only one with a file is read back.
@@ -1308,7 +1315,8 @@ the call: the names of languages, engines and jobs are the relay's own, and a la
   no other with it. A row that is refused alone goes once more as nothing but its money, with the language `other`. After
   that it is given up, and so is every part of a call the server does not know any more (`404`). The log then says how much
   money is in nobody's month (`lost_micro_usd`), never what was in the part.
-- **Money:** a question that brought no bill counts at its highest price, the same one that the call's money lost. When the
+- **Money:** a question that brought no bill counts at its highest price, the same one that the call's money lost. Of a
+  sentence that was stopped more is known: what the company said that it read, and what had come of the answer. When the
   server has booked a part, a ticket it gives out more than 30 seconds later has that taken off already: its `cents` are for
   what comes after. The whole call never costs more than the highest `cents` one of its tickets gave.
 - **Right and wrong** come only from a fact that was listened to again and became clear: the live engine was right when its
@@ -1320,13 +1328,28 @@ the call: the names of languages, engines and jobs are the relay's own, and a la
 Each has the `call` of its record, once the app has named one, and none has `seq`, `at_ms` or `rev`: the app numbers what
 it passes on.
 
-- `ready` `{"resumed", "rights", "sound", "piece"?, "sentences"?}`: `rights` are the ones that count, `sound` whether sound is wanted at
-  all. `piece: true`: this relay takes the sound of an older line with its job ("An older line", above). Without it the app
-  sends none. `sentences: "off"`: nobody can write a sentence now; missing means on, so each `ready` begins it anew.
+- `ready` `{"resumed", "rights", "sound", "piece"?, "sentences"?, "looks"?, "pack"?, "file_id"?}`: `rights` are the ones that count, `sound` whether sound is
+  wanted at all. `piece: true`: this relay takes the sound of an older line with its job ("An older line", above). Without it the
+  app sends none. `sentences: "off"`: nobody can write a sentence now; missing means on, so each `ready` begins it anew.
 - `sentences` `{"state": "off" | "on"}`: the same when it changes after `ready`, once each way. `off` while the ticket has no
   right `sentences`, the server gives no key for the models or has every kind that writes switched off (`sentence`,
   `short_reply`, `answer` in `asks`), or their money or that of the call or of the month is used up. A company that is busy for
   a moment does not count. The app puts it into `call.state.sentences`, so no window sends a question that nobody can answer.
+- `looks` `{"state": "off" | "on"}`: whether a model looks at the lines, told like `sentences`: `looks: "off"` in `ready`, and once
+  each way when it changes. `off` while the ticket has no right `checks`, the server gives no key for the models or has
+  `first_look` switched off, its money or that of the call is used up, or five questions in a row had no answer that can be
+  used, until one has. The captions go on, and only the plainest prices are still compared, by code. So without a card nobody
+  knows whether a line fits, and no window says "Nothing to fix" (contract, section 6.4).
+  The app puts it into `call.state.looks`; `checks` stays `on` there, because the second ear goes on.
+- `pack` `{"state": "none" | "reading" | "ready", "file_id"?}`: what the checks have of the file of this call, whenever it changes.
+  `file_id` says which file it is about; our user may have picked another one meanwhile, and then the app drops it. Another file
+  is told also when the word stays the same. A connection that comes back has both in `ready`; missing there means `none`, and so
+  it is with the first one of a call, for a file is open only when `call.state` names the one of the ticket. `reading`: the server
+  was asked for it. `ready`: every price is compared
+  with it. `none`: no file is open here, or the server gives this one no more; also while the server cannot be reached or nobody
+  can read what it gives, and then the relay asks again,
+  after 1 second and then after twice as long each time, 30 seconds at most. An old pack counts while a newer one is on its way.
+  The app says in `call.state.pack` never more than this: without `ready` no window says "Nothing to fix" (contract, section 6.4).
 - `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
   else by now, the app drops the result.
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
@@ -1350,6 +1373,17 @@ it passes on.
     ids of points that were agreed before this relay was there: the app keeps what it has of them.
   - `of: "card_gone"`, without `line_id` and `text`: `{"id", "reason"}`, with a reason of the contract (section 6): `answered`,
     `fact_changed`, `line_gone`, `file_changed`, or `expired` when the ticket allows no checks any more.
+  - `of: "say"`, without `line_id` and `text`: a sentence our user can say, whole and checked, in the same form as a card:
+    `item` is what stands in `say.text` (section 6.2), with the `command_id` of the tap that it answers. It comes after its
+    card. Asked for by the card itself, by `say.another`, by `say.ask` with an empty `text`, by `card.day`, and at the level
+    `every_line` by a line of the other side. A kind yes without a day ("inshallah", "we will see") brings the question for one at
+    every level that has suggestions, once for each topic: at once, without a model and without a cost. It hangs on the card about
+    the word when there is one; while another card is open it waits, until 20 s after its line. A new connection is told every
+    sentence that can still be on the screen once more; the app knows its `id` and takes it only once. With the purpose `missed` it has the points for the newest `say.missed`. The
+    app itself takes those back when one of their lines changes.
+  - `of: "say_gone"`, without `line_id` and `text`: `{"id", "reason"}`: the sentence is not right any more (`fact_changed`,
+    `line_gone`, `file_changed`, `wrong`, `replaced` for another day on the card), or `expired` when the ticket allows no
+    checks any more. It comes before whatever takes its place.
 - `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do now, or cannot read, or that came to
   nothing (`translate`).
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
@@ -1434,7 +1468,8 @@ the number for lost. A message without a number, as a job, never goes to a page.
 | One side | 25 KB a second, 50 KB at once | the checks pause 10 s, the call's sound goes |
 | One connection | 75 KB a second, 300 KB at once | it is read slower |
 | Sound held for one call | 4 MB | the checks pause |
-| Sound held for all calls | 440 MB | the checks of the call that comes last pause, until there is room again |
+| Lines the checks look back at, for one call | 15 MB, 2,600 bytes and more for each: about five hours of talk | the oldest go, with their cards (`line_gone`) |
+| Sound and lines held for all calls | 530 MB, enough for every call that has a place | with less than a tenth free, a call that has more than 1 MB of lines forgets its oldest. With nothing free, the checks of the call that comes last pause, until there is room again |
 | Sound kept | 90 s of each side | the older goes |
 | Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |

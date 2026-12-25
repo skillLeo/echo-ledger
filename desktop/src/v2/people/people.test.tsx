@@ -541,7 +541,7 @@ describe("Teach Madad", () => {
     expect(screen.queryByText("Madad is ready for James")).toBeNull();
   });
 
-  it("answers a sentence, and keeps a correction with its words", async () => {
+  it("answers a sentence, and reads what is right instead", async () => {
     const { source } = open({ start: teach });
     const rate = vi.spyOn(source, "rateTry");
     const field = await screen.findByRole("textbox", { name: "What could James say?" }) as HTMLInputElement;
@@ -552,10 +552,30 @@ describe("Teach Madad", () => {
     expect(screen.getByText("Your rules · number 2")).toBeTruthy();
     press("Correct it");
     const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "After the first half, yes." } });
+    expect(within(dialog).getByText("Madad reads it. What it finds then waits under “Check”.")).toBeTruthy();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "What is right?" }), { target: { value: "After the first half, yes." } });
     press("Save", dialog);
-    expect(await screen.findByText("Thank you. Madad keeps this.")).toBeTruthy();
-    expect(rate).toHaveBeenCalledWith("james", "Can you start before I pay?", { good: false, text: "After the first half, yes." });
+    expect(await screen.findByText("Thank you. Madad reads it now.")).toBeTruthy();
+    expect(rate).toHaveBeenCalledWith("james", expect.objectContaining({ kind: "rule" }), { good: false, text: "After the first half, yes." });
+    expect(within(screen.getByRole("list", { name: "Add" })).getByText("After the first half, yes.")).toBeTruthy();
+    // Another sentence can be rated again, and "Good answer" says no more than it does.
+    fireEvent.change(field, { target: { value: "Okay." } });
+    fireEvent.submit(field.closest("form")!);
+    fireEvent.click(await screen.findByRole("button", { name: "Good answer" }));
+    expect(await screen.findByText("Thank you.")).toBeTruthy();
+    expect(rate).toHaveBeenLastCalledWith("james", expect.objectContaining({ kind: "quiet" }), { good: true });
+  });
+
+  it("does not say thank you for a correction that was not saved", async () => {
+    const { source } = open({ start: teach });
+    fireEvent.click(await screen.findByRole("button", { name: "Correct it" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Yes, after half." } });
+    source.fail = "failed";
+    press("Save", dialog);
+    expect(await screen.findByText("This was not saved. Try again.")).toBeTruthy();
+    expect(screen.queryByText(/^Thank you/)).toBeNull();
+    expect((within(dialog).getByRole("textbox") as HTMLTextAreaElement).value).toBe("Yes, after half.");
   });
 });
 
@@ -702,8 +722,8 @@ describe("the three languages", () => {
 
   it("uses no em dash and no word that promises a perfect result", () => {
     for (const text of [...Object.values(ALL_LINES).flat(), ...Object.values(ALL_COUNTS).flatMap((c) => c.flatMap((f) => Object.values(f)))]) {
-      // "AI notes" is the name of a switch of the app, and a sentence about it calls it so.
-      expect(text.replaceAll("AI notes", "")).not.toMatch(/—|100%|99%|\bAI\b/);
+      // "AI notes" and "AI credits" are names of the app itself (a switch, what a plan holds): a sentence about them calls them so.
+      expect(text.replace(/AI (notes|credits|کریڈٹس)/g, "")).not.toMatch(/—|100%|99%|\bAI\b/);
     }
   });
 });

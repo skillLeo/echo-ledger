@@ -2,8 +2,8 @@
 //! their door for Kotlin (`relay/RelayTalk.kt`), which holds a lock around it: the record of the call puts in, the
 //! connection takes out.
 //!
-//! What the record has to be told comes back as text: `is on`, `is away`, `is new`, or `r` and a result as it is; empty for
-//! nothing.
+//! What the record has to be told comes back as text, one thing in each line: `is on`, `is away`, `is new`, `is used_up`, or `r`
+//! and a result as it is; empty for nothing.
 //!
 //! When the rules break, the talk of this call is over: the relay counts as away and gets no more sound, and the call goes
 //! on without it.
@@ -61,14 +61,21 @@ impl Talk {
         })
     }
 
-    /// 0: nothing, 1: a text, 2: a text, after the sound from before it.
+    /// 0: nothing, 1: a text, 2: a text, after the sound from before it, 3: another part of the whole call, after everything else.
     pub fn next(&mut self, steady_ms: u64) -> i32 {
         self.with(0, |way| match way.next(steady_ms) {
             Next::Nothing => 0,
-            // The phone has no whole call for a web page yet, so no part of one ever waits here.
-            Next::Text | Next::FirstPart | Next::Part => 1,
+            // The first part takes its turn as a text does; the others wait until the line is empty.
+            Next::Text | Next::FirstPart => 1,
             Next::AfterSound => 2,
+            Next::Part => 3,
         })
+    }
+
+    /// The whole call as it is now, which `heard` asked for: the record's messages, one in each line of `parts`.
+    pub fn whole(&mut self, parts: &str) {
+        let parts = parts.lines().map(|json| Message { seq: 0, kind: "part", json: json.into() }).collect();
+        self.with((), |way| way.whole(parts));
     }
 
     pub fn take(&mut self) -> Option<String> {
@@ -125,15 +132,17 @@ fn away() -> String {
     told(Some(Says::Is(Relay::Away)))
 }
 
-fn told(says: Option<Says>) -> String {
-    match says {
-        Some(Says::Is(Relay::On)) => "is on".to_string(),
-        Some(Says::Is(Relay::Away)) => "is away".to_string(),
-        Some(Says::Is(Relay::New)) => "is new".to_string(),
-        Some(Says::Result(json)) => format!("r{json}"),
-        // A web page asks for the whole call. The phone cannot give it yet: the page has the lines from now on.
-        Some(Says::Whole) | None => String::new(),
-    }
+/// A result is JSON as the rules write it, so there is no line break in it.
+fn told(says: impl IntoIterator<Item = Says>) -> String {
+    let line = |says| match says {
+        Says::Is(Relay::On) => Some("is on".to_string()),
+        Says::Is(Relay::Away) => Some("is away".to_string()),
+        Says::Is(Relay::New) => Some("is new".to_string()),
+        Says::Is(Relay::UsedUp) => Some("is used_up".to_string()),
+        Says::Result(json) => Some(format!("r{json}")),
+        Says::Whole => Some("whole".to_string()),
+    };
+    says.into_iter().map(line).collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]
@@ -156,6 +165,28 @@ mod tests {
         assert_eq!(talk.ready(now(100).steady_ms, READY), "is new");
         assert!(talk.message(now(110), 2, "call.state", LIVE));
         assert_eq!((talk.next(now(120).steady_ms), talk.take().as_deref()), (1, Some(LIVE)));
+    }
+
+    /// Somebody follows the call on a web page: the relay asks for all of it. Its first part keeps its turn, the others go last.
+    #[test]
+    fn the_whole_call_goes_to_who_asks_for_it_and_holds_up_nothing() {
+        let mut talk = talk();
+        open(&mut talk);
+        talk.whole("{\"part\":1}");
+        assert_eq!(talk.next(now(200).steady_ms), 0, "nobody asked");
+        assert_eq!(talk.heard(r#"{"type":"viewers","call":"c_1","count":1,"whole":true}"#), "whole");
+        talk.whole("{\"part\":1}\n{\"part\":2}");
+        talk.message(now(210), 3, "line.final", r#"{"type":"line.final"}"#);
+        let mut went = Vec::new();
+        loop {
+            match talk.next(now(220).steady_ms) {
+                0 => break,
+                kind => went.push((kind, talk.take().expect("a text"))),
+            }
+        }
+        let texts: Vec<_> = went.iter().map(|(kind, text)| (*kind, text.as_str())).collect();
+        assert_eq!(texts, [(1, r#"{"part":1}"#), (1, r#"{"type":"line.final"}"#), (3, r#"{"part":2}"#)]);
+        assert_eq!(talk.heard(r#"{"type":"viewers","call":"c_1","count":0}"#), "", "they left");
     }
 
     #[test]
@@ -198,11 +229,14 @@ mod tests {
         let mut talk = talk();
         open(&mut talk);
         assert_eq!(talk.heard(r#"{"type":"checks","state":"paused"}"#), "is away");
+        assert_eq!(talk.heard(r#"{"type":"checks","state":"paused","code":"no_money"}"#), "is used_up");
         assert_eq!(talk.heard(r#"{"type":"checks","state":"on"}"#), "is on");
         assert_eq!(talk.heard(r#"{"type":"something new"}"#), "");
         let unheard = r#"{"type":"not_here","call":"c_1","do":"second_ear","line_id":"them-2"}"#;
         assert_eq!(talk.heard(unheard), r#"r{"in":"not_heard_again","data":{"line_id":"them-2","why":"not_here"}}"#);
         assert_eq!(talk.heard(&unheard.replace("c_1", "c_2")), "", "of another record");
+        let both = [Says::Is(Relay::On), Says::Result(r#"{"in":"pack","data":{"state":"none"}}"#.into())];
+        assert_eq!(told(both), "is on\nr{\"in\":\"pack\",\"data\":{\"state\":\"none\"}}", "one thing in each line");
         assert_eq!(talk.lost(), "is away");
         assert!(!talk.message(now(900), 9, "line.final", "{}"));
     }

@@ -16,7 +16,7 @@
 //! reads the record counts places in its text. A translation is never touched.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use madad_core::names::NameList;
 use madad_record::input::{Break, End, Gone, GoneReason, HeardWord as KeptWord, Input, Live, OwnTranslation, Words as LineSoFar};
@@ -24,6 +24,7 @@ use madad_record::record::Side;
 
 use crate::cut::{self, translation_share};
 use crate::echo::{self, PartialShow};
+use crate::line_sound::LineSounds;
 use crate::protocol::{HeardLine, HeardTranslation, HeardWord, SttEvent, TRANSLATION_WAIT};
 use crate::seam::{self, Treat};
 use crate::turns::{Caption, Channel, FinalTurn, Heard};
@@ -97,6 +98,7 @@ struct Turn {
     recording: Arc<str>,
     channel: Channel,
     side: Side,
+    sounds: Arc<LineSounds>,
     /// The half a hand-over cut, closed in its stream, waiting for the rest; of a finished turn all of it.
     closed: Vec<Part>,
     now: Option<Part>,
@@ -116,8 +118,8 @@ struct Turn {
 
 impl Turn {
     fn new(of: &Recording, channel: Channel, at: u64) -> Self {
-        let (recording, side) = (of.name.clone(), of.side(channel));
-        Self { recording, channel, side, closed: vec![], now: None, skip: 0, skip_ours: None, over: String::new(), lines: vec![], ear_line: None, text: String::new(), at }
+        let (recording, side, sounds) = (of.name.clone(), of.side(channel), of.sounds.clone());
+        Self { recording, channel, side, sounds, closed: vec![], now: None, skip: 0, skip_ours: None, over: String::new(), lines: vec![], ear_line: None, text: String::new(), at }
     }
 
     fn parts(&self) -> impl Iterator<Item = &Part> {
@@ -326,7 +328,7 @@ impl Turn {
             dialect: None,
             speaker: speaker(line.iter().copied()),
             echo: echo && line.len() < 3,
-            sound: None,
+            sound: self.sounds.of(self.channel, start_ms, end_ms),
             translation: Some(translation).filter(|text| whole && !text.is_empty()),
         };
         if let Some(line) = self.lines.last_mut() {
@@ -388,6 +390,13 @@ fn next(numbers: &mut u64) -> u64 {
     *numbers
 }
 
+/// The line `ear_line` of a stream that broke in the middle of it.
+struct Again {
+    start: u64,
+    recording: Arc<str>,
+    ear_line: u64,
+}
+
 /// The ears of an app: every recording's lines. Whoever feeds them reads [`Self::told`] after each step.
 #[derive(Default)]
 pub struct Ears {
@@ -401,6 +410,12 @@ pub struct Ears {
     names: Option<NameList>,
     open: HashMap<(u64, Channel), Turn>,
     ended: VecDeque<Turn>,
+    /// The line a side was in the middle of when its stream broke, until its words come again.
+    again: HashMap<Channel, Again>,
+    /// How the recording sounded lately, for as long as somebody uses it.
+    sounds: Weak<LineSounds>,
+    /// The recording that was left last ([`Self::leave`]): its last words may still come.
+    left: Option<Arc<str>>,
 }
 
 /// One start of a recording's streams.
@@ -409,15 +424,42 @@ pub struct Recording {
     start: u64,
     name: Arc<str>,
     everybody: bool,
+    sounds: Arc<LineSounds>,
 }
 
 impl Recording {
+    /// Where the sound of the recording is measured, for its lines.
+    pub fn sounds(&self) -> &Arc<LineSounds> {
+        &self.sounds
+    }
+
     fn side(&self, channel: Channel) -> Side {
         match channel {
             _ if self.everybody => Side::Both,
             Channel::Mic => Side::Me,
             Channel::System => Side::Them,
         }
+    }
+
+    /// From when to when `words` were said, when their end asks for [`OtherSide`]: a turn of one or two words. A device that has to wait
+    /// for its levels asks them before it holds the ears, and only then.
+    pub fn asks_for(&self, words: &seam::Words) -> Option<(u64, u64)> {
+        self.asks(&words.parts, words.start_ms, words.end_ms)
+    }
+
+    /// The same of the turn that ends with `part`, as [`Ear::became`] ends it.
+    pub fn asks_for_end(&self, part: &Part, treat: &Treat) -> Option<(u64, u64)> {
+        match treat {
+            _ if !part.line.closed => None,
+            Treat::ShownOnly => None,
+            Treat::Joined { kept, .. } => self.asks_for(kept),
+            _ => self.asks(std::slice::from_ref(part), part.start_ms, part.end_ms),
+        }
+    }
+
+    fn asks(&self, parts: &[Part], start_ms: u64, end_ms: u64) -> Option<(u64, u64)> {
+        let words = parts.iter().map(|part| part.line.words.len()).sum::<usize>();
+        (!self.everybody && !parts.is_empty() && words < 3).then_some((start_ms, end_ms))
     }
 }
 
@@ -446,13 +488,29 @@ impl Ears {
         self.names = Some(names);
     }
 
+    /// Every word of `recording` goes now, and those that still come are nobody's: a call that keeps nothing is over.
+    pub fn leave(&mut self, recording: &str) {
+        self.open.retain(|_, turn| *turn.recording != *recording);
+        self.ended.retain(|turn| *turn.recording != *recording);
+        self.again.retain(|_, line| *line.recording != *recording);
+        self.told.retain(|told| *told.recording != *recording);
+        self.left = Some(recording.into());
+    }
+
+    fn has_left(&self, of: &Recording) -> bool {
+        self.left.as_ref() == Some(&of.name)
+    }
+
     /// The streams of `recording` start (or start again after a break). `everybody`: its one microphone hears everybody.
     pub fn start(&mut self, recording: &str, everybody: bool) -> Recording {
         self.starts += 1;
         // What the streams before left unfinished stays so; its finished lines may still get their translation.
         let left: Vec<Turn> = self.open.drain().map(|(_, turn)| turn).filter(|turn| !turn.lines.is_empty()).collect();
         self.ended.extend(left);
-        Recording { start: self.starts, name: recording.into(), everybody }
+        // Streams that start again in the same recording go on with what was measured before.
+        let sounds = self.sounds.upgrade().filter(|sounds| sounds.recording() == recording).unwrap_or_else(|| Arc::new(LineSounds::new(recording)));
+        self.sounds = Arc::downgrade(&sounds);
+        Recording { start: self.starts, name: recording.into(), everybody, sounds }
     }
 
     /// The ear on the stream of `channel` in run `run` of `of`.
@@ -565,8 +623,32 @@ impl Ear {
         }
     }
 
+    /// Where the last finished line of the turn being spoken ends on the recording's clock: a long turn is cut while it is
+    /// still being said. None: nothing of it is finished.
+    pub fn finished_to(&self, ears: &Ears) -> Option<u64> {
+        let turn = ears.open.get(&(self.of.start, self.channel))?;
+        let to = turn.lines.last()?.to;
+        Some(turn.times(turn.lines.len().checked_sub(2).map_or(turn.skip, |before| turn.lines[before].to), to).1)
+    }
+
+    /// The stream broke, and the sound of what it had not finished is heard again: the line it was in the middle of stays as
+    /// it is until its words come again, and is taken back then. Told before [`Self::ended`]. Returns the finished lines of
+    /// the turn it was in, as the turn they are now: the rest of it comes as another.
+    pub fn heard_again(&self, ears: &mut Ears) -> Option<seam::Words> {
+        let Ears { open, again, .. } = ears;
+        let turn = open.get_mut(&(self.of.start, self.channel))?;
+        if let Some(ear_line) = turn.ear_line {
+            again.insert(self.channel, Again { start: self.of.start, recording: self.of.name.clone(), ear_line });
+        }
+        let to = turn.lines.last()?.to;
+        let text = turn.words().skip(turn.skip).take(to - turn.skip).map(|word| word.text.as_str()).collect::<Vec<_>>().join(" ");
+        let (start_ms, end_ms) = turn.times(turn.skip, to);
+        turn.text.clone_from(&text);
+        Some(seam::Words { text, start_ms, end_ms, parts: vec![] })
+    }
+
     /// The stream ended. `lost`: its run was the one that hears, and nothing hears this side until the next start.
-    pub fn ended(self, ears: &mut Ears, lost: bool) {
+    pub fn ended(&self, ears: &mut Ears, lost: bool) {
         let of = &self.of;
         let unfinished = ears.open.get(&(of.start, self.channel)).and_then(|open| open.now.as_ref()).is_some_and(|part| part.key.run == self.run);
         if lost || unfinished {
@@ -659,8 +741,20 @@ impl Ears {
         self.tell(&recording, told);
     }
 
+    /// The words of a line its stream broke in come again with the next stream: the old ones go.
+    fn comes_again(&mut self, of: &Recording, channel: Channel) {
+        if let Some(line) = self.again.remove(&channel).filter(|line| line.recording == of.name) {
+            if line.start == of.start {
+                self.again.insert(channel, line);
+                return;
+            }
+            self.tell(&of.name, [Input::Gone(Gone { side: of.side(channel), ear_line: line.ear_line, reason: GoneReason::Empty })]);
+        }
+    }
+
     /// The turn `part` is in now: the one it was in, the one the cut half before it began (`joins`), or a new one.
     fn hears(&mut self, of: &Recording, channel: Channel, part: Part, joins: bool, now: u64) {
+        self.comes_again(of, channel);
         let at = (of.start, channel);
         if !self.open.get(&at).is_some_and(|turn| turn.has(part.key) || (joins && !turn.closed.is_empty())) {
             let left = self.open.insert(at, Turn::new(of, channel, now));
@@ -676,6 +770,9 @@ impl Ears {
     /// More of the turn being spoken. One held back as an echo is told nothing of; one that was told of before goes.
     #[allow(clippy::too_many_arguments)]
     fn so_far(&mut self, of: &Recording, channel: Channel, part: Part, joins: bool, shown: Option<&PartialShow>, now: u64) {
+        if self.has_left(of) {
+            return;
+        }
         match shown {
             Some(PartialShow::Nothing) => {}
             Some(PartialShow::Clear) => self.taken_back(channel, part.key, GoneReason::Echo),
@@ -698,6 +795,9 @@ impl Ears {
 
     /// A half a hand-over cut: its turn goes on in the next run.
     fn half(&mut self, of: &Recording, channel: Channel, part: Part, now: u64) {
+        if self.has_left(of) {
+            return;
+        }
         self.hears(of, channel, part, false, now);
         if let Some(turn) = self.open.get_mut(&(of.start, channel)) {
             let half = turn.now.take();
@@ -731,12 +831,15 @@ impl Ears {
 
     /// The turn `words` is finished. An echo is taken back; the echo it takes the place of goes first.
     fn end(&mut self, of: &Recording, channel: Channel, words: &seam::Words, heard: &Heard, other_side: OtherSide, now: u64) {
+        if self.has_left(of) {
+            return;
+        }
         if words.parts.is_empty() {
             return;
         }
+        self.comes_again(of, channel);
         // Few words, and the other side was the loud one.
-        let few = words.parts.iter().map(|part| part.line.words.len()).sum::<usize>() < 3;
-        let echo = few && !of.everybody && other_side(channel, words.start_ms, words.end_ms);
+        let echo = of.asks_for(words).is_some_and(|(from, to)| other_side(channel, from, to));
         let at = (of.start, channel);
         let is_open = self.open.get(&at).is_some_and(|turn| words.parts.iter().any(|part| turn.has(part.key)));
         let mut turn = if is_open { self.open.remove(&at) } else { None }.unwrap_or_else(|| Turn::new(of, channel, now));

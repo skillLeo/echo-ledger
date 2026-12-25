@@ -37,7 +37,7 @@ pub mod share_card;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use madad_record::output::Message;
 use madad_record::record::Captions;
@@ -283,11 +283,7 @@ fn captions(shown: Shown) -> Captions {
 }
 
 fn time() -> Time {
-    let read = SystemClock.read();
-    Time {
-        steady_ms: read.awake_ns.saturating_add(read.asleep_ns) / 1_000_000,
-        at: Instant::now(),
-    }
+    Time::of(SystemClock.read())
 }
 
 fn wall() -> String {
@@ -406,6 +402,9 @@ pub fn madad_voice(window: WebviewWindow, voice: Option<Voice>, off: bool) -> Ap
         if !turned {
             return Err(AppError::msg("No recording is running."));
         }
+        if side == Side::System {
+            *theirs_off() = recording_now(window.app_handle()).filter(|_| off);
+        }
     }
     let off = voices_off(window.app_handle());
     Ok(VoicesOff { me: off[Side::Mic.index()], them: off[Side::System.index()] })
@@ -419,9 +418,31 @@ fn voices_off(app: &AppHandle) -> [bool; 2] {
         .unwrap_or_default()
 }
 
-/// "Their voice" is off in the call that runs. Whatever else hears them on this computer asks here first.
+/// The recording in which "Their voice" is off. It stands beside [`RUNS`]: with the window's switch gone in the middle of a
+/// call nobody turned the voice on again.
+static THEIRS_OFF: Mutex<Option<String>> = Mutex::new(None);
+
+fn theirs_off() -> MutexGuard<'static, Option<String>> {
+    THEIRS_OFF.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn recording_now(app: &AppHandle) -> Option<String> {
+    app.try_state::<crate::AppState>()?.capture.info().map(|info| info.client_ref)
+}
+
+/// Whether "Their voice" is off in the recording that runs, from the press on until it is on again or the recording is over.
+/// Whatever else hears them on this computer asks here before anything leaves.
 pub fn their_voice_off(app: &AppHandle) -> bool {
-    voices_off(app)[Side::System.index()]
+    if let Some(off) = crate::read_only::app::muted(app) {
+        return off[Side::System.index()];
+    }
+    let off = theirs_off().clone();
+    is_off(off, || recording_now(app))
+}
+
+/// Off in one recording is not off in the next (pure).
+fn is_off(off: Option<String>, now: impl FnOnce() -> Option<String>) -> bool {
+    off.is_some_and(|off| now() == Some(off))
 }
 
 /// "Captions" in the bottom bar. The recording goes on either way, and captions that gave up connect again.

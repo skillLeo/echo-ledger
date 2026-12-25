@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::checks::{Checks, Step};
 use crate::look::Look;
 use crate::pack::Pack;
-use crate::{days, promises, words};
+use crate::{days, promises, rules, soft_yes, words};
 
 /// A price, a promise, a day and a time of prayer in each way of writing, so that every list has its turn. All of it is invented,
 /// and nobody ever sees it.
@@ -29,6 +29,8 @@ pub fn ready() {
         words::ready();
         days::ready();
         promises::ready();
+        rules::ready();
+        soft_yes::ready();
         // The crates below have lists of their own. A call that needs all of them reads them.
         made_up_call();
     });

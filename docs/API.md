@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cv (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cx (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cx (proposed 2026-12-25, accepted when merged; built on 2.0.0-cv, cw belongs to another branch; see "`POST /api/clients/{id}/files`"): a project takes Excel files (.xlsx) and photos of papers (JPEG, PNG, WebP) too. An Excel file is read by the server's own code, sheet by sheet, and costs nothing; the words on a photo are read once, like a PDF's. What cannot be read is refused with what to do: an old .xls, a file with a password, a picture with too many pixels, a sound (import it as a recording). Additions only: no field, no code and no status is new. **Clients:** offer the new types in the file picker, and send a dropped voice note to the import with the project chosen.
 2.0.0-cv (proposed 2026-12-25, accepted when merged; built on 2.0.0-cu; see "Caller names", "Filing rules (since v1.5)" and "`POST /api/call-rules`"): a phone number is compared by its number inside its country, no longer by its last 10 digits. "050 123 4567" and "+966 50 123 4567" are one number now, also with the 8 and 9 digits of the Gulf; "+92 300 1234567" and "+1 300 123 4567" are two. A local number that contacts of two countries can have files nothing by itself. No request and no answer changes.
 2.0.0-cu (proposed 2026-12-25, accepted when merged; BW-157, built on 2.0.0-cq; cr to ct belong to other branches; see "Caption time (since 2.0.0-cu)"): the server compares what an app reports for a recording's live captions with the lines of its live transcript, and counts what is clearly missing itself. No request and no answer changes; an app that reports what it streamed notices nothing.
 2.0.0-ct (proposed 2026-12-25, accepted when merged; built on 2.0.0-cq; see "`POST /api/stt/token`"): live captions, dictation and a practice's speech never stream from ElevenLabs any more: it keeps live sessions and has no call to delete them. ElevenLabs stays an engine for recordings. Where AssemblyAI has no key or does not hear the language, live captions of an app that speaks Soniox's stream, on a plan with Soniox, get a Soniox grant. The `503 provider_not_configured` of `live_captions` says "Live captions are not available right now. Your transcript comes after the recording." No field changes; apps keep reading `elevenlabs_realtime` for older servers.
@@ -930,7 +931,8 @@ permission, and erased 90 days after the request is decided or cancelled (the re
 (bank, branch, account title, account number, IBAN, a note) are set in Admin → Plans → Payment details.
 
 ### Public pages and app downloads (since v1.5)
-No sign-in, throttled (60/min/IP). The apps open these pages in the browser.
+No sign-in, throttled (300 a minute for one network, IPv6 by its /64; an app's file 60 a minute, counted apart). The apps
+open these pages in the browser.
 - `GET /terms`, `GET /privacy` (the processors that handle recordings are listed there), `GET /account/delete` (see
   "Your account"), `GET /downloads` (the latest phone, Windows and Mac builds with version, size and SHA-256, and the
   older versions).
@@ -3362,7 +3364,9 @@ for. A picked language becomes the recording's language, as with Re-transcribe a
 started, or `200 {"job": {…}}` with the job already waiting or running for this recording (one at a time; the body
 of the second request is ignored). Errors as `POST /api/sessions/{id}/retranscribe` (`409 cannot_retranscribe`; an
 `audio_only` recording starts its first transcript with Transcribe's checks and errors); `409 busy` when another
-request for the same recording is being answered. `422` for a `speakers` other than those. Throttled like Transcribe.
+request for the same recording is being answered; `409 improved_often` when 3 were started for it in the last 24 hours
+(those that failed not counted; a recording without a finished transcript is never refused so). `422` for a `speakers`
+other than those. Throttled like Transcribe.
 
 ### `GET /api/sessions/{id}/improve` — `library:read` (since 2.0.0-ab)
 `200 {"job": {…} | null, "estimate_minutes": 6 | null, "speakers_supported": false}`. `job`: the job waiting or running
@@ -3622,10 +3626,21 @@ queue. `202 {"data": <brief with "status": "working">}`; `403 ai_budget_reached`
 `204`; `404 memory_not_found`.
 
 ### `POST /api/clients/{id}/files` — `sessions:write` (since v1.4)
-Multipart `file` (PDF, Word .docx, text or Markdown, ≤ 20 MB; `422` otherwise), or JSON `{"text": "…", "name":
-"Rules"}` for pasted instructions (≤ 100 000 characters). Files are stored encrypted like recordings; their text is
-read on the queue (PDFs through Claude Haiku, page by page) and the brief is refreshed unless edited.
-`201 {"data": <file>}` with `status` `extracting` (a file) or `ready` (instructions).
+Multipart `file` (PDF, Word .docx, text or Markdown, and since 2.0.0-cx Excel .xlsx and photos as JPEG, PNG or WebP,
+≤ 20 MB; `422` otherwise), or JSON `{"text": "…", "name": "Rules"}` for pasted instructions (≤ 100 000 characters). Files
+are stored encrypted like recordings; their text is read on the queue (PDFs and photos through Claude Haiku) and the
+brief is refreshed unless edited. `201 {"data": <file>}` with `status` `extracting` (a file) or `ready` (instructions).
+
+Since 2.0.0-cx:
+- A file is kept as what its first bytes are, never only as what its name or the sender says.
+- An Excel file is read by the server's own code: every sheet, row by row, each cell with its place ("B2: 5,000
+  riyals"). Hidden sheets, rows, columns and cells are not in it. Nothing is paid for it.
+- A photo is turned upright, made smaller and read once; it books usage `client_file`, like a PDF. A word or digit that
+  cannot be read for certain is `[?]`, never a guess. A photo without words is `ready` and stays out of the brief. The
+  place where it was taken is removed before it is stored. A picture that came through a request link is not read.
+- `422 validation_failed` (`errors.file`) says what to do for an old .xls, an Excel file with a password, a picture of
+  more than 25 megapixels, and a sound or video ("This is a recording. Import it as a recording and pick this project
+  …"). A file that turns out to be broken or too long to read is `status` `failed` with its reason in `error`.
 
 ### `DELETE /api/clients/{id}/files/{file}` — `sessions:write` (since v1.4)
 Deletes the file and its encrypted original. `204`; `404 file_not_found`. A file that came with a request message goes
@@ -4202,7 +4217,7 @@ One rule: `{"kind": "contact", "number": "+92 300 1234567", "name": "Ahmed Khan"
 `{"kind": "group", "group": "unknown_numbers", "action": "ask"}` or `{"kind": "source", "source_app": "zoom",
 "action": "always_transcribe"}` → `201` with the rule. There is one rule per contact, group or Source: a second one
 for the same replaces its action (and name) and answers `200`.
-- `number` is stored as the phone sends it, normalised: a leading `00` becomes `+`, a trunk `(0)` right after the
+- `number` is stored as the phone sends it, normalised: a leading `00` (`0011` from Australia) becomes `+`, a trunk `(0)` right after the
   country code is dropped ("+44 (0)20 7946 0958" is `+442079460958`), then spaces, dashes, dots and brackets are
   removed. Matching takes the exact number first; else the one rule with the same number inside its country when one
   side has no country code (since 2.0.0-cv; the last 10 digits before, which the 8 and 9 digits of the Gulf never had
@@ -4474,7 +4489,9 @@ the usage ledger:
   plan's monthly minutes do not stop it. Improve makes a transcript of its own, with its minutes. A failed run is free and
   writes nothing, unless the provider had answered a part of it (one side of a stereo recording on Azure
   MAI-Transcribe-2, some pieces of a long one on Gemini): that part is written with its cost and no billed minutes,
-  so the monthly limit's US dollars count it and nobody's minutes do. Audio duration = the provider's reported duration
+  so the monthly limit's US dollars count it and nobody's minutes do. So is a
+  transcript whose recording was erased while the provider worked on it, and an Improve that was stopped after a provider
+  that answers later had taken it; one stopped while a provider answers in the same call counts its minutes. Audio duration = the provider's reported duration
   (AssemblyAI `audio_duration`), otherwise the primary recording's `duration_ms`. Billed channels: AssemblyAI the
   reported `audio_channels` (else the recording's channels); ElevenLabs the recording's channels (each channel is
   billed at full duration); Azure MAI-Transcribe-2 two when per-channel files were sent, else one; Azure standard

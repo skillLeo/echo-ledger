@@ -41,6 +41,9 @@ sealed interface LineNote {
 
     /** The translation says something else. [value] is what was said, when it is one short thing. */
     data class Translation(val value: String?) : LineNote
+
+    /** [value] stayed a guess and has no place in the big row, which would look certain without this. */
+    data class NotHeard(val value: String) : LineNote
     data object NotChecked : LineNote
 
     /** [value]: the new words, when they are other ones than before. */
@@ -118,6 +121,10 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
         if (doubts.isNotEmpty()) {
             val about = doubts.firstNotNullOfOrNull { doubt -> facts.firstOrNull { it.id == doubt.factId }?.inShown.place() }
             return LineNote.Translation(about?.let(shown.text::words) ?: shown.text.takeIf { it.length <= SHORT })
+        }
+        if (!readsSpoken && translation?.state == "settled") {
+            val guess = facts.firstOrNull { it.look == FactState.UNSURE && it.inTranslation.place() == null }
+            guess?.inShown.place()?.let { return LineNote.NotHeard(shown.text.words(it)) }
         }
         if (has(FactState.NOT_CHECKED) && !quiet) return LineNote.NotChecked
         val cleared = stored.moments.filterIsInstance<Moment.Cleared>().lastOrNull() ?: return null

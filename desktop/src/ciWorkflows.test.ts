@@ -76,11 +76,17 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
   it("each workflow that installs Rust names the same version, the chip's own build of it on Windows", () => {
     const pinned = workflows.flatMap((name) => steps(read(`workflows/${name}`)).filter((step) => step.name.startsWith("dtolnay/rust-toolchain@"))
       .map((step) => ({ name, toolchain: step.text.match(/\n\s+toolchain: ([^\n]+)/)?.[1].trim() ?? "" })));
-    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-tests.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "madad-crates.yml", "madad-night.yml", "relay.yml"]);
+    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-tests.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "madad-crates.yml", "madad-night.yml", "madad-whole-call.yml", "madad-whole-call.yml", "relay.yml"]);
     const versions = pinned.map((step) => step.toolchain.replace(/-\$\{\{ matrix\.target \}\}$/, ""));
     for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(new Set(versions).size, "one version in all of them").toBe(1);
     expect(pinned.find((step) => step.name === "desktop-windows.yml")?.toolchain).toMatch(/-\$\{\{ matrix\.target \}\}$/);
+  });
+
+  it("the Linux run is as strict in the core's form as the Mac and Windows builds, which stop on it only after all their tests", () => {
+    for (const name of ["desktop-mac.yml", "desktop-windows.yml", "desktop-tests.yml"]) {
+      expect(read(`workflows/${name}`), name).toMatch(/cargo clippy [^\n]*--all-targets[^\n]* -- -D warnings/);
+    }
   });
 });
 
@@ -636,6 +642,147 @@ describe("the long random runs go once a night, never on a push (CI-NIGHT)", () 
   });
 });
 
+describe("a push tests only the Madad crates it changes, several on one machine (CI-CRATES)", () => {
+  const made = { "madad-core": [], "madad-days": ["madad-core"], "madad-engines": ["madad-core"], "madad-file": [], "madad-late": ["madad-days"], "madad-sound": [] } as Record<string, string[]>;
+  const world = () => {
+    const repo = scratch("ci-crates-");
+    const git = (...args: string[]) => {
+      const done = spawnSync("git", ["-c", "user.name=ci", "-c", "user.email=ci@example.test", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" });
+      expect(done.status, `git ${args.join(" ")}: ${done.stderr}`).toBe(0);
+    };
+    const commit = (file: string, text = `${file}\n`) => {
+      mkdirSync(join(repo, file, ".."), { recursive: true });
+      writeFileSync(join(repo, file), text);
+      git("add", "-A");
+      git("commit", "-q", "-m", file);
+    };
+    /** The crates of each machine for the commit checked out. */
+    const groups = (all = "") => {
+      const done = spawnSync("bash", [join(github, "scripts/madad-crates.sh")], { cwd: repo, encoding: "utf8", env: { ...process.env, ALL: all } });
+      expect(done.status, `${done.stdout}${done.stderr}`).toBe(0);
+      return (JSON.parse(done.stdout) as { name: string; crates: string }[]).map((group) => {
+        expect(group.name).toBe(group.crates.split(" ").join(", "));
+        return group.crates.split(" ");
+      });
+    };
+    git("init", "-q", "-b", "madad/main");
+    for (const [name, needs] of Object.entries(made)) {
+      mkdirSync(join(repo, "services", name), { recursive: true });
+      writeFileSync(join(repo, "services", name, "Cargo.toml"), `[package]\nname = "${name}"\n[dependencies]\nserde = "1"\n${needs.map((need) => `${need} = { path = "../${need}" }\n`).join("")}`);
+    }
+    commit("README.md");
+    git("update-ref", "refs/remotes/origin/madad/main", "HEAD");
+    return { repo, git, commit, groups };
+  };
+  const every = Object.keys(made);
+
+  it.runIf(process.platform !== "win32")("a card's push: its own crates and those built with them, not what it took in from the joined branch", () => {
+    const { git, commit, groups } = world();
+    git("checkout", "-q", "-b", "ci/madad-1");
+    commit("services/madad-core/src/lib.rs");
+    git("update-ref", "refs/remotes/origin/ci/madad-1", "HEAD");
+    git("checkout", "-q", "-b", "madad/card");
+    commit("docs/card.md");
+    expect(groups(), "nothing of a crate").toEqual([]);
+    commit("services/madad-sound/src/lib.rs");
+    expect(groups()).toEqual([["madad-sound"]]);
+    commit("services/madad-days/src/lib.rs");
+    expect(groups().flat().sort(), "madad-late is built with madad-days").toEqual(["madad-days", "madad-late", "madad-sound"]);
+    commit("services/madad-core/src/again.rs");
+    expect(groups().flat().sort(), "through madad-days too").toEqual(every.filter((name) => name !== "madad-file"));
+    // Joined already: the joined branch says nothing about it, so it is compared with madad/main.
+    git("update-ref", "refs/remotes/origin/ci/madad-1", "HEAD");
+    expect(groups().flat().sort()).toEqual(every.filter((name) => name !== "madad-file"));
+  });
+
+  it.runIf(process.platform !== "win32")("every crate when asked, without a branch to compare with, and when a file that crates read or this list itself changed", () => {
+    const { git, commit, groups } = world();
+    git("checkout", "-q", "-b", "madad/card");
+    commit("services/madad-file/src/lib.rs");
+    expect(groups()).toEqual([["madad-file"]]);
+    expect(groups("true").flat().sort()).toEqual(every);
+    // The slowest crate and the two shortest fill one machine; the others share.
+    expect(groups("true").length).toBeLessThan(every.length);
+    for (const file of ["tools/madad-pretend-call/calls/story.jsonl", ".github/scripts/madad-crates.sh", ".github/workflows/madad-crates.yml"]) {
+      git("checkout", "-q", "-B", "madad/other", "madad/main");
+      commit(file);
+      expect(groups().flat().sort(), file).toEqual(every);
+    }
+    git("checkout", "-q", "madad/card");
+    git("update-ref", "-d", "refs/remotes/origin/madad/main");
+    expect(groups().flat().sort(), "nothing to compare with").toEqual(every);
+  });
+
+  it.runIf(process.platform !== "win32")("a command goes on after a crate where it fails, names that crate and is red", () => {
+    const { repo } = world();
+    const each = (...args: string[]) => spawnSync("bash", [join(github, "scripts/each-crate.sh"), ...args], { cwd: repo, encoding: "utf8", env: { ...process.env, CRATES: "madad-core services/madad-days madad-file" } });
+    const all = each("grep", "-q", "serde", "Cargo.toml");
+    expect(all.status, all.stdout + all.stderr).toBe(0);
+    const some = each("sh", "-c", "pwd; grep -q madad-core Cargo.toml");
+    expect(some.status).toBe(1);
+    expect(some.stdout.match(/\/services\/madad-\w+/g)?.slice(0, 3)).toEqual(["/services/madad-core", "/services/madad-days", "/services/madad-file"]);
+    expect(some.stdout.match(/::error title=[^:]+::/g)).toEqual(["::error title=madad-file::"]);
+    expect(each("--with", "tests/speed.rs", "false").status, "no crate has that file").toBe(0);
+    expect(each().status, "no command").toBe(2);
+  });
+
+  it("the outside files that a crate's code and tests read are in the list", () => {
+    const script = read("scripts/madad-crates.sh");
+    const outside = new Set<string>();
+    for (const crate of readdirSync(join(root, "services")).filter((name) => name.startsWith("madad-"))) {
+      const from = join(root, "services", crate);
+      for (const file of readdirSync(from, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".rs") && !name.startsWith("target"))) {
+        for (const [, path] of readFileSync(join(from, file), "utf8").matchAll(/"[^"\n]*?(?:\.\.\/)+((?:docs|tools|web|desktop)\/[\w./-]+)/g)) outside.add(path);
+      }
+    }
+    expect(outside.size, "still found").toBeGreaterThan(2);
+    const listed = [...script.matchAll(/ ((?:docs|tools|web|desktop)\/[\w./-]+)/g)].map((found) => found[1]);
+    for (const path of outside) expect(listed.some((one) => path === one || path.startsWith(`${one}/`)), path).toBe(true);
+    // And a push that changes nothing else starts the workflow.
+    const starts = [...read("workflows/madad-crates.yml").matchAll(/\n {6}- '([^']+)'/g)].map((found) => found[1]);
+    for (const path of listed) expect(starts.includes(path) || starts.includes(`${path}/**`), `${path} starts it`).toBe(true);
+  });
+
+  it("the workflow asks that script, and all of them run on madad/main, a joined branch and by hand", () => {
+    const crates = read("workflows/madad-crates.yml");
+    expect(crates).toContain("groups=$(bash .github/scripts/madad-crates.sh)");
+    expect(crates).toContain("ALL: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' || startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/madad/ci-') }}");
+    expect(crates).toContain("group: ${{ fromJSON(needs.find.outputs.groups) }}");
+    const cargo = steps(crates).filter((step) => /\bcargo (test|clippy) /.test(step.text) && step.name !== "Ten thousand random runs");
+    expect(cargo).toHaveLength(4);
+    for (const step of cargo) expect(step.text, step.name).toContain("run: bash .github/scripts/each-crate.sh ");
+  });
+});
+
+describe("a test that never ends gives its machine back after minutes and is named (CI-HANG)", () => {
+  // One test of the core waited for ever on 25 Dec 2026: every run held a machine for the job's 45 minutes, and the builds
+  // for Mac and Windows had no limit but GitHub's six hours.
+  const minutes = (text: string) => Number(text.match(/^\s*timeout-minutes: (\d+)$/m)?.[1] ?? Infinity);
+  const step = (workflow: string, name: string) => steps(read(`workflows/${workflow}`)).find((one) => one.name.startsWith(name))!;
+
+  it("the core's tests have a limit of their own, without the compiling, and so have the two builds", () => {
+    const names = steps(read("workflows/desktop-tests.yml")).map((one) => one.name);
+    expect(names.indexOf("Compile its tests")).toBe(names.findIndex((name) => name.startsWith("Its tests")) - 1);
+    expect(minutes(step("desktop-tests.yml", "Its tests").text)).toBeLessThanOrEqual(15);
+    for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
+      expect(minutes(step(name, "Rust tests and clippy").text), name).toBeLessThanOrEqual(45);
+      const build = read(`workflows/${name}`).split("\n  build:\n")[1].split("\n    steps:\n")[0];
+      expect(minutes(build), name).toBeLessThanOrEqual(150);
+    }
+  });
+
+  it.runIf(process.platform !== "win32")("a test without a result is named with the failed ones", () => {
+    const { text } = step("desktop-tests.yml", "Name its failing tests");
+    const script = text.slice(text.indexOf("        run: |\n") + "        run: |\n".length).split("\n\n")[0].replace(/^ {10}/gm, "");
+    const dir = scratch("ci-hang-");
+    const log = ["test quick::one ... ok", "test slow::one has been running for over 60 seconds", "test hangs::one has been running for over 60 seconds", "test slow::one ... ok", "test red::one ... FAILED"];
+    writeFileSync(join(dir, "core.log"), `${log.join("\n")}\n`);
+    const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout.trim().split("\n")).toEqual(["RUST red::one", "RUST hangs::one"]);
+  });
+});
+
 describe("the heavy builds run only for v1.1, main, v* tags, pull requests into v1.1 and runs by hand (CI-HEAVY)", () => {
   // A push to every working branch queued for GitHub's scarce macOS runners and mailed the owner each failed run.
   const on = (workflow: string) => workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:"));
@@ -706,7 +853,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     for (const line of ["for try in 1 2 3; do", "sudo timeout 150 "]) expect(script).toContain(line);
     for (const name of workflows) {
       for (const step of steps(read(`workflows/${name}`)).filter((s) => /apt-(get|install)/.test(s.text))) {
-        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w .-]+(\n|$)/);
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w .+-]+(\n|$)/);
         expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}timeout-minutes: 10\n/);
       }
     }

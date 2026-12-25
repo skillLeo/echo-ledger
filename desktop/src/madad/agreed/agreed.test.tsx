@@ -27,6 +27,12 @@ const item = (more: Partial<AgreedItem>, topic = "Website"): AgreedItem => ({ id
 const old: Proof = { kind: "call", recording_id: "r", start_ms: 1, end_ms: 2, said_by: "them", quote: "Five thousand is fine.", quote_lang: "en", at: "2026-12-01T15:12:00+03:00", playable: true };
 
 describe("the deal so far", () => {
+  it("shortens what was said before a value, never inside of it", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "agreed.css"), "utf8");
+    const shortened = [...css.matchAll(/^(\.mdg-[\w-]+) \{[^}]*text-overflow: ellipsis/gm)].map(([, name]) => name);
+    expect(shortened).toContain(".mdg-proof");
+    expect(shortened.filter((name) => !css.includes(`${name} .mdc-whole { display: inline-block; }`))).toEqual([]);
+  });
   it("shows the older deal and the new offer, and calls neither green", () => {
     render(<Deal agreed={sample("agreed.changed")} lang="en" name="James" />);
     const [website, app] = screen.getAllByRole("listitem");

@@ -17,6 +17,7 @@ mod translate;
 /// How important a card is: the lowest number goes first. For whoever shows one card without a call.
 pub use cards::rank as rank_of_card;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use madad_core::names::{NameIn, NameList};
@@ -26,7 +27,7 @@ use crate::facts;
 use crate::input::{Input, Relay};
 use crate::json;
 use crate::output::{Job, Message, Out};
-use crate::record::{CallState, Checks, Fact, Line, Moment, Side, State};
+use crate::record::{CallState, Checks, Fact, Line, Moment, Pack, PackState, Side, State};
 
 /// The two clocks at this moment.
 #[derive(Clone, Copy, Debug)]
@@ -85,8 +86,14 @@ pub struct Keeper {
     /// What the app wants of the checks. The readers see `paused` while the relay is away.
     checks: Checks,
     relay: Relay,
+    /// The relay said last that the checks of this call are used up.
+    checks_used_up: bool,
+    /// What the app itself said of the person's file, and what the checks of the relay have of it. `None`: nobody said anything.
+    pack: Option<Pack>,
+    relay_pack: Option<PackState>,
     /// `facts::certain` for the first answer of a model, `facts::believable` for the last one.
     trusts: [translate::Trusts; 2],
+    compared: RefCell<translate::Compared>,
     commands: HashSet<String>,
 
     lines: Vec<Entry>,
@@ -222,9 +229,13 @@ impl Keeper {
             at_ms: now.rec_ms,
             checks: state.checks,
             wall_at: now.steady_ms,
+            pack: state.pack.clone(),
+            relay_pack: None,
             state,
             relay: Relay::On,
+            checks_used_up: false,
             trusts: [facts::certain, facts::believable],
+            compared: RefCell::default(),
             commands: HashSet::new(),
             lines: Vec::new(),
             by_id: HashMap::new(),
@@ -266,6 +277,7 @@ impl Keeper {
             Input::Names(names) => {
                 let names: Vec<NameIn> = names.into_iter().map(|name| NameIn { id: name.id, kind: name.kind, forms: name.forms }).collect();
                 self.names = NameList::new(&names);
+                self.compared.take();
             }
             Input::Relay(relay) => self.change_relay(relay),
             Input::Words(words) => self.words(words),
@@ -283,6 +295,8 @@ impl Keeper {
             Input::Say(say) => self.say(say),
             Input::SayGone(away) => self.say_gone(&away),
             Input::Sentences(said) => self.sentences(said),
+            Input::Looks(said) => self.looks(said),
+            Input::Pack(has) => self.has_pack(&has),
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }
@@ -307,6 +321,8 @@ impl Keeper {
                 | Input::Say(_)
                 | Input::SayGone(_)
                 | Input::Sentences(_)
+                | Input::Looks(_)
+                | Input::Pack(_)
                 | Input::Agreed(_)),
             ) => self.take(now, input),
             _ => {
@@ -336,6 +352,7 @@ impl Keeper {
     #[doc(hidden)]
     pub fn trust_with(&mut self, certain: translate::Trusts, believable: translate::Trusts) {
         self.trusts = [certain, believable];
+        self.compared.take();
     }
 
     /// Counts for the log and the measurements: never a word, a name or a value.

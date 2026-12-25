@@ -3,11 +3,14 @@
 
 use std::collections::VecDeque;
 
+use serde::{Deserialize, Serialize};
+
 use crate::echo::PartialGate;
 use crate::protocol::SttEvent;
 
 /// Whose sound a stream gets. One track with everybody on it is [`Channel::Mic`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Channel {
     /// Our user's microphone.
     Mic,
@@ -20,6 +23,22 @@ impl Channel {
         match self {
             Channel::Mic => 0,
             Channel::System => 1,
+        }
+    }
+
+    /// Who speaks there, as a transcript names them.
+    pub fn speaker(self) -> &'static str {
+        match self {
+            Channel::Mic => "Me",
+            Channel::System => "Client",
+        }
+    }
+
+    /// Its name in the server's token for a stream (`grants[].channel`).
+    pub fn grant_name(self) -> &'static str {
+        match self {
+            Channel::Mic => "me",
+            Channel::System => "client",
         }
     }
 }
@@ -43,6 +62,17 @@ impl Caption {
             }
             _ => None,
         }
+    }
+}
+
+/// What an app shows of a stream, in a kind of its own: its caption, when it is one.
+pub trait AsCaption {
+    fn as_caption(&self) -> Option<Caption>;
+}
+
+impl AsCaption for Caption {
+    fn as_caption(&self) -> Option<Caption> {
+        Some(self.clone())
     }
 }
 
@@ -90,14 +120,32 @@ pub struct Turns {
 }
 
 impl Turns {
-    /// How far back an echo is looked for, in ms. No turn stays longer.
+    /// How far back an echo is looked for, in ms.
     const KEPT: u64 = 30_000;
+    /// The most that stay, whoever forgets them.
+    const MOST: usize = 5_000;
 
     /// At `now`: what is too old to be compared goes.
     pub fn forget(&mut self, now: u64) {
         while self.turns.front().is_some_and(|(_, turn)| turn.wall_ms + Self::KEPT < now) {
             self.turns.pop_front();
         }
+    }
+
+    /// The turns, the oldest first, each with its recording.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &FinalTurn)> {
+        self.turns.iter().map(|(recording, turn)| (recording.as_str(), turn))
+    }
+
+    /// Only the turns of the recordings that `stays` says yes to stay.
+    pub fn retain(&mut self, stays: impl Fn(&str) -> bool) {
+        self.turns.retain(|(recording, _)| stays(recording));
+    }
+
+    /// Another recording begins: turns without times are placed from its own start, and no line is shown yet.
+    pub fn begin(&mut self) {
+        self.last_untimed_start = None;
+        self.gate.clear();
     }
 
     /// A turn heard in the recording `recording`.
@@ -113,6 +161,9 @@ impl Turns {
                 turn.end_ms = turn.start_ms;
             }
             self.last_untimed_start = Some(turn.start_ms);
+        }
+        if self.turns.len() >= Self::MOST {
+            self.turns.pop_front();
         }
         self.turns.push_back((recording.to_string(), turn));
     }

@@ -142,7 +142,7 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
                 got.all.push(None);
                 got.raw += 1;
                 if message.format() == Format::Plain {
-                    let samples = message.packets().flat_map(|p| p.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>()).collect();
+                    let samples = message.packets().flat_map(|p| p.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect::<Vec<_>>()).collect();
                     got.messages.push((message.side(), message.start_ms(), samples));
                 }
                 taken += 1;
@@ -673,7 +673,11 @@ async fn a_no_to_something_else_leaves_the_ticket_that_is_still_good() {
     // The next pick is a new question.
     sender.wants_another();
     until("the newest", || talk.all() == ["t3"]).await;
-    assert_eq!((relay.got.lock().unwrap().closed, relay.got.lock().unwrap().tickets.len()), (None, 1));
+    let connection = {
+        let got = relay.got.lock().unwrap();
+        (got.closed, got.tickets.len())
+    };
+    assert_eq!(connection, (None, 1));
     assert!(events.lock().unwrap().is_empty());
 }
 
@@ -766,8 +770,12 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
         }
     };
     give(0, 100, 0.2);
+    // The last packet given may still be in work: who hears it is asked then. Without this wait the mute begins a packet
+    // early or ends one early, on a machine that is busy enough.
+    recording.is_done();
     recording.listen(Channel::Mic, None);
     give(100, 200, SECRET);
+    recording.is_done();
     recording.listen(Channel::Mic, Some(&sender));
     give(200, 300, 0.2);
     // Paused: the recorder drops both sides itself, so nothing can reach the checks either.

@@ -1,12 +1,12 @@
 {
  "version": 1,
- "about": "Translations of a line that is nothing but one of these, so that it never waits for a model. `said`: the whole line, without its punctuation. `write`: the translation. Words that can mean two things are left out on purpose, for example 'خلاص' (done, enough, all right), 'اچھا' (okay, I see) and a 'جی' alone. 'God willing' is never a yes.",
+ "about": "Translations of a line that is nothing but one of these, so that it never waits for a model. `said`: the whole line, without its punctuation. `write`: the translation. Words that can mean two things are left out on purpose, for example 'خلاص' (done, enough, all right), 'اچھا' (okay, I see), a 'جی' alone, 'إيه' alone ('yes' in the Gulf, 'what?' in Egypt), 'go ahead' (speak, or do it), 'morning' and 'I hear you' (I understand). 'God willing' is never a yes.",
  "needs_native_check": ["ar", "ur", "ur-Latn"],
  "lines": [
   {"id": "yes",
    "write": {"en": "Yes", "ar": "نعم", "ur": "جی ہاں"},
    "said": {"en": ["yes", "yeah", "yep", "yes yes", "yes yes yes", "yes sir"],
-    "ar": ["نعم", "ايه", "إيه", "أيوه", "أيوا", "ايوه", "ايوا", "اي نعم", "أي نعم", "نعم نعم", "ايه نعم", "ايه ايه"],
+    "ar": ["نعم", "أيوه", "أيوا", "ايوه", "ايوا", "اي نعم", "أي نعم", "نعم نعم", "ايه نعم"],
     "ur": ["ہاں", "جی ہاں", "ہاں جی", "ہاں ہاں", "جی جی"],
     "ur-Latn": ["haan", "han", "ji haan", "jee haan", "haan ji", "haanji", "haan haan", "yes", "ji ji"]}},
   {"id": "no",
@@ -47,7 +47,7 @@
     "ur-Latn": ["walaikum assalam", "wa alaikum assalam", "walaikum salam", "walekum salam"]}},
   {"id": "good morning",
    "write": {"en": "Good morning", "ar": "صباح الخير", "ur": "صبح بخیر"},
-   "said": {"en": ["good morning", "morning"],
+   "said": {"en": ["good morning"],
     "ar": ["صباح الخير", "صباح النور"],
     "ur": ["صبح بخیر", "گڈ مارننگ"],
     "ur-Latn": ["subah bakhair", "good morning"]}},
@@ -89,7 +89,7 @@
     "ur-Latn": ["kya aap mujhe sun sakte hain", "meri awaz aa rahi hai", "kya meri awaz aa rahi hai"]}},
   {"id": "i can hear you",
    "write": {"en": "I can hear you", "ar": "أسمعك", "ur": "مجھے آپ کی آواز آ رہی ہے"},
-   "said": {"en": ["i can hear you", "i hear you"],
+   "said": {"en": ["i can hear you"],
     "ar": ["أسمعك", "أنا أسمعك", "أسمعكم"],
     "ur": ["آپ کی آواز آ رہی ہے", "مجھے آپ کی آواز آ رہی ہے"],
     "ur-Latn": ["aap ki awaz aa rahi hai", "mujhe aap ki awaz aa rahi hai"]}},
@@ -110,12 +110,6 @@
    "said": {"en": ["please"],
     "ar": ["من فضلك", "لو سمحت", "لو سمحتم"],
     "ur": ["براہ کرم", "براہ مہربانی", "پلیز"],
-    "ur-Latn": ["please", "barah karam"]}},
-  {"id": "go ahead",
-   "write": {"en": "Go ahead", "ar": "تفضل", "ur": "جی بولیں"},
-   "said": {"en": ["go ahead", "please go ahead", "go on"],
-    "ar": ["تفضل", "تفضلي", "تفضلوا"],
-    "ur": ["جی بولیں", "بولیے", "جی فرمائیے", "فرمائیے"],
-    "ur-Latn": ["ji bolein", "boliye", "ji farmaiye", "farmaiye"]}}
+    "ur-Latn": ["please", "barah karam"]}}
  ]
 }

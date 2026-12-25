@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Reading;
+
+use App\Services\Documents\PageText;
+use App\Services\Documents\PopplerTool;
+use App\Services\Documents\SheetText;
+use App\Services\Madad\Facts\Line;
+
+/**
+ * What it costs to read a paper for facts, known before anything is asked. Its pages are counted by code: a file that says
+ * something else about itself, or tells a model to, changes nothing.
+ */
+final class PaperPrice
+{
+    /** A new paper with at most so many pages is read by itself; of a longer one the person sees the price first. */
+    public const BY_ITSELF = 10;
+
+    /** More letters than this, about 300 full pages, is no paper of a project, and no person reads so many on one page. */
+    public const MOST_LETTERS = 1_000_000;
+
+    private const MOST_ON_A_PAGE = 20_000;
+
+    /** A full page of a PDF, in small print; one with more counts as several. */
+    private const FULL_PAGE = 6000;
+
+    /** USD for a page: its picture and its part of the question. Estimated, not measured yet. */
+    private const USD_A_PAGE = 0.03;
+
+    /** Word, Excel and a text have no pages: so many letters count as one. */
+    private const LETTERS = 3000;
+
+    public function __construct(private readonly PageText $pages) {}
+
+    /**
+     * A PDF before anything of it is asked: the pages with something on them, the only ones that may be asked about, and as
+     * how many they count. In any other state than `ok` nothing of it may be asked: nobody knows what it would cost.
+     *
+     * @return array{state: string, pages: list<int>, count: int}
+     */
+    public function ofPdf(string $pdf): array
+    {
+        ['state' => $state, 'pages' => $pages] = $this->pages->filled($pdf);
+        if ($pages !== [] && (max($pages) > self::MOST_ON_A_PAGE || array_sum($pages) > self::MOST_LETTERS)) {
+            $state = SheetText::TOO_LARGE;
+        }
+
+        return $state !== PopplerTool::OK ? ['state' => $state, 'pages' => [], 'count' => 0]
+            : ['state' => $state, 'pages' => array_keys($pages), 'count' => (int) array_sum(array_map(static fn (int $letters): int => max(1, (int) ceil($letters / self::FULL_PAGE)), $pages))];
+    }
+
+    /**
+     * How many pages the lines of a file without pages make, as they are asked about: in a sheet the head of the column and the
+     * first cell of the row go with each cell.
+     *
+     * @param  list<Line>  $lines
+     */
+    public static function pagesFor(array $lines): int
+    {
+        return max(1, (int) ceil(array_sum(array_map(static fn (Line $line): int => mb_strlen($line->text), $lines)) / self::LETTERS));
+    }
+
+    /** What the person sees, in USD, rounded up to a cent. */
+    public static function usd(int $pages): float
+    {
+        return ceil(round($pages * self::USD_A_PAGE * 100, 6)) / 100;
+    }
+}

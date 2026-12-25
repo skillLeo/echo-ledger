@@ -23,6 +23,8 @@ pub struct LookId {
     pub words: u64,
     /// The number of the file choice, `Checks::pick`.
     pub pick: u32,
+    /// Asked once more, because the pack of the file came after the line: the first time the model knew no topic of the file.
+    pub again: bool,
 }
 
 /// The hash comes from what somebody said, so it is not printed.
@@ -152,8 +154,7 @@ pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
         names: Some(topic.names_as_written.clone()),
         value: known.value_now(topic, at).cloned(),
     });
-    let words_of = |place: &std::ops::Range<usize>| seen.words[place.clone()].iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" ");
-    let facts = seen.pointable().map(|(i, fact)| AskedFact { f: Seen::short_id(fact).into(), kind: fact.kind.clone(), text: words_of(&seen.places[i]) });
+    let facts = seen.pointable().map(|(i, fact)| AskedFact { f: Seen::short_id(fact).into(), kind: fact.kind.clone(), text: seen.written(&seen.places[i]) });
     let before = known.lines[..at].iter().rev().filter(|line| line.may_be_asked()).take(LINES_BEFORE);
     let mut lines: Vec<AskedLine> = before.map(|line| AskedLine { side: line.line.side, text: line.line.shown.text.clone() }).collect();
     lines.reverse();
@@ -308,6 +309,18 @@ fn is_a_name(name: &str, seen: &Seen) -> bool {
     let mut named = Phrases::default();
     named.put(name, seen.lang, true, ());
     named.find(&seen.words).iter().any(|(at, ())| seen.is_sure(at)) && words::find(List::Orders, &words, seen.lang).is_empty()
+}
+
+impl Answer {
+    /// Some topics go by another id now.
+    pub fn rename(&mut self, ids: &BTreeMap<String, String>) {
+        let in_facts = self.facts.iter_mut().flat_map(|pointed| pointed.topic.iter_mut().chain(&mut pointed.covers));
+        for id in in_facts.chain(&mut self.includes) {
+            if let Some(new) = ids.get(id) {
+                id.clone_from(new);
+            }
+        }
+    }
 }
 
 impl Fitting {

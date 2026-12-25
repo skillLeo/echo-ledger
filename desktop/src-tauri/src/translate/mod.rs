@@ -606,6 +606,7 @@ where
         // Every key gets its one usage report (API 2.0.0-bx), one that comes after Stop too.
         let usage = crate::actions::usage_sink(&app);
         let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), sign_in.clone());
+        let asks = app.clone();
         let emit = move |f: &Feed| {
             let _ = app.emit(FEED_EVENT, f);
         };
@@ -615,6 +616,7 @@ where
             stop_flag,
             wake,
             feed,
+            move || crate::madad::their_voice_off(&asks),
             mode,
             speed,
             fetch_token,
@@ -627,7 +629,8 @@ where
 
 /// The session: frames to Soniox while someone speaks, its replies to the window (`emit`). Ends at once on `stop`, even
 /// mid-connect or in a back-off, and drops the capture's queue as it goes. Each key fetched gets one report to `usage`
-/// ([`KeyUsage`]), checkpointed while its stream is open, as `sign_in`'s (the sign-in its keys are asked for in).
+/// ([`KeyUsage`]), checkpointed while its stream is open, as `sign_in`'s (the sign-in its keys are asked for in). While
+/// `voice_off`, silence leaves in place of what is heard.
 #[allow(clippy::too_many_arguments)]
 async fn run_session<F, Fut>(
     emit: impl Fn(&Feed) + Send + Sync,
@@ -635,6 +638,7 @@ async fn run_session<F, Fut>(
     stop: Arc<AtomicBool>,
     wake: Arc<Notify>,
     feed: Arc<Mutex<Feed>>,
+    voice_off: impl Fn() -> bool + Send + Sync,
     mode: Mode,
     speed: Speed,
     fetch_token: F,
@@ -681,8 +685,9 @@ async fn run_session<F, Fut>(
         let mut key = KeyUsage::new(mode, token.grant_id.clone(), sign_in.clone(), usage.clone());
         // A key that ran out before its stream opened (a slow network) is asked for again once, before anything is said.
         let mut asked_again = false;
-        // Soniox refused the stream, or closed it before its first reply.
+        // Soniox refused the stream, or closed it before its first reply; once because its credit is used up.
         let mut refused = false;
+        let mut no_credit = false;
         'key: loop {
             // The key goes with the connection, never in a message (MA-01). An address that can't be opened fails as a
             // connect does.
@@ -755,7 +760,7 @@ async fn run_session<F, Fut>(
                 if stop.load(Ordering::SeqCst) {
                     break 'outer;
                 }
-                let _ = sink.send(Message::Binary(pcm_bytes(frame).into())).await;
+                let _ = sink.send(Message::Binary(to_send(frame, voice_off()).into())).await;
             }
             // Soniox has answered this key's stream (its first reply that is no error).
             let mut answered = false;
@@ -776,7 +781,7 @@ async fn run_session<F, Fut>(
                         for f in out.frames {
                             if stop.load(Ordering::SeqCst) { break 'outer; }
                             last_audio = Instant::now();
-                            if sink.send(Message::Binary(pcm_bytes(&f).into())).await.is_err() { break; }
+                            if sink.send(Message::Binary(to_send(&f, voice_off()).into())).await.is_err() { break; }
                         }
                         if gate.quiet_frames >= REST_AFTER_FRAMES {
                             let _ = sink.send(Message::Text(protocol::END_OF_AUDIO.into())).await;
@@ -814,11 +819,7 @@ async fn run_session<F, Fut>(
                                     Some(Err(_)) => {}
                                 }
                             }
-                            if let Some(mut f) = feed_while_live(&feed, &stop) {
-                                f.notice = Some(if code == 402 { "Soniox has no credit left. Add credit to the Soniox account.".into() } else { "Reconnecting…".into() });
-                                f.status = "reconnecting".into();
-                                emit(&f);
-                            }
+                            no_credit = code == 402;
                             refused = true;
                             break 'key;
                         }
@@ -841,8 +842,13 @@ async fn run_session<F, Fut>(
         }
         if refused {
             // A new key at once would be refused like this one: each wait is longer until a reply comes. The key's own
-            // report goes before the wait.
+            // report goes before the wait, and the window says that nothing is translated during it.
             drop(key);
+            if let Some(mut f) = feed_while_live(&feed, &stop) {
+                f.notice = Some(if no_credit { "Soniox has no credit left. Add credit to the Soniox account.".into() } else { "Reconnecting…".into() });
+                f.status = "reconnecting".into();
+                emit(&f);
+            }
             attempt += 1;
             if unless_stopped(&stop, &wake, tokio::time::sleep(refusal_wait(attempt))).await.is_none() {
                 break 'outer;
@@ -867,6 +873,12 @@ fn refusal_wait(attempt: u32) -> Duration {
 /// 30 s, so that a network that is back is found soon.
 fn back_off(attempt: u32) -> Duration {
     Duration::from_millis((1_000u64 << attempt.min(5)).min(30_000))
+}
+
+/// What leaves for `frame`: its sound, or silence of the same length while their voice is off. Asked as it is sent: what was
+/// heard before the press may still have waited for its connection.
+fn to_send(frame: &[i16], voice_off: bool) -> Vec<u8> {
+    if voice_off { vec![0; frame.len() * 2] } else { pcm_bytes(frame) }
 }
 
 fn pcm_bytes(frame: &[i16]) -> Vec<u8> {
@@ -1169,6 +1181,13 @@ mod tests {
         .unwrap();
         let spoken: Vec<bool> = std::iter::from_fn(|| rx.try_recv().ok()).map(|frame| frame.len() == FRAME_SAMPLES && frame.iter().any(|s| *s != 0)).collect();
         assert_eq!(spoken, [true, false, false, true], "from the press to the press, silence");
+        // What was heard before the press and still waited leaves as silence too, as long as it was.
+        let frame = [1i16, -2, 300];
+        assert_eq!(to_send(&frame, true), [0; 6]);
+        assert_eq!(to_send(&frame, false), pcm_bytes(&frame));
+        let source = include_str!("mod.rs");
+        let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
+        assert_eq!(session.matches("Message::Binary(").count(), session.matches("Message::Binary(to_send(").count(), "no sound leaves without the question");
         // The window says why, and takes back only its own words.
         let feed = Mutex::new(Feed::default());
         let told = |over: bool, off: bool| {
@@ -1206,7 +1225,7 @@ mod tests {
         });
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let (usage, kept) = kept_usage(Duration::from_secs(30));
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed.clone(), Mode::Game, Speed::default(), || async {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed.clone(), || false, Mode::Game, Speed::default(), || async {
             Err::<LiveTranslateToken, String>("No server".into())
         }, usage, crate::owner::SignIn::default()));
         // The token fails: the session backs off (2 s) and reads nothing, so the capture's queue fills.
@@ -1342,7 +1361,7 @@ mod tests {
         let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
         tx.try_send(speech()).unwrap();
         let (usage, _kept) = kept_usage(Duration::from_secs(60));
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             let token = token.clone();
             async move { Ok(token) }
         }, usage, crate::owner::SignIn::default()));
@@ -1374,7 +1393,8 @@ mod tests {
         let server = runtime.spawn(async move {
             const REFUSED: &str = r#"{"error_code":401,"error_message":"unauthenticated"}"#;
             const REPLY: &str = r#"{"tokens":[{"text":"Hello","is_final":true,"translation_status":"translation"}]}"#;
-            for replies in [vec![REFUSED], vec![REFUSED], vec![REPLY, REFUSED], vec![]] {
+            // The second one is closed without a word: refused as well.
+            for (replies, closed) in [(vec![REFUSED], false), (vec![], true), (vec![REPLY, REFUSED], false), (vec![], false)] {
                 let (socket, _) = listener.accept().await.unwrap();
                 let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
                 let _ = opened_tx.send(Instant::now());
@@ -1385,6 +1405,9 @@ mod tests {
                 }
                 for reply in replies {
                     let _ = ws.send(Message::Text(reply.into())).await;
+                }
+                if closed {
+                    let _ = ws.close(None).await;
                 }
                 while let Some(Ok(_)) = ws.next().await {}
             }
@@ -1398,6 +1421,17 @@ mod tests {
             language_hints: Vec::new(),
             grant_id: None,
         };
+        // What the window says, each once.
+        type Said = Vec<(String, Option<String>)>;
+        let said: Arc<Mutex<Said>> = Arc::default();
+        let says = said.clone();
+        let emit = move |f: &Feed| {
+            let now = (f.status.clone(), f.notice.clone());
+            let mut said = says.lock().unwrap();
+            if said.last() != Some(&now) {
+                said.push(now);
+            }
+        };
         let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
         let (talking, talk) = (stop.clone(), tx.clone());
         let speaker = std::thread::spawn(move || {
@@ -1409,7 +1443,7 @@ mod tests {
         let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count = asked.clone();
         let (usage, _kept) = kept_usage(Duration::from_secs(60));
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(emit, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             count.fetch_add(1, Ordering::SeqCst);
             let token = token.clone();
             async move { Ok(token) }
@@ -1426,7 +1460,11 @@ mod tests {
         *running().lock().unwrap() = None;
         let waits: Vec<Duration> = at.windows(2).map(|two| two[1] - two[0]).collect();
         assert!(waits[0] >= refusal_wait(1) && waits[1] >= refusal_wait(2), "each refusal waits longer: {waits:?}");
-        assert!(waits[2] >= refusal_wait(1) && waits[2] < refusal_wait(2), "a reply came in between: the waits start again: {waits:?}");
+        assert!(waits[2] >= refusal_wait(1) && waits[2] < refusal_wait(3), "a reply came in between: the waits start again: {waits:?}");
+        let (live, wait) = (("live".to_string(), None), ("reconnecting".to_string(), Some("Reconnecting…".to_string())));
+        let said = said.lock().unwrap();
+        // The fourth stream is stopped as it opens: whether it still says live is chance.
+        assert_eq!(said[..6], [live.clone(), wait.clone(), live.clone(), wait.clone(), live, wait], "it never says live while it waits");
         assert_eq!(asked.load(Ordering::SeqCst), 4, "one key for each stream");
     }
 
@@ -1477,7 +1515,7 @@ mod tests {
         // One frame of speech: the session's first; the live loop then has nothing to read.
         tx.try_send(speech()).unwrap();
         let (usage, kept) = kept_usage(every);
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             let token = token.clone();
             async move { Ok(token) }
         }, usage, crate::owner::SignIn::default()));
@@ -1545,7 +1583,7 @@ mod tests {
         let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
         tx.try_send(speech()).unwrap();
         let (usage, kept) = kept_usage(Duration::from_secs(30));
-        let session = runtime.spawn(run_session(move |f: &Feed| seen.lock().unwrap().push(f.status.clone()), rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), fetch, usage, crate::owner::SignIn::default()));
+        let session = runtime.spawn(run_session(move |f: &Feed| seen.lock().unwrap().push(f.status.clone()), rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), fetch, usage, crate::owner::SignIn::default()));
         if ran_out && !next_ran_out {
             // The new key's stream: its config, then the first words, sent again.
             for what in ["the config", "the speech"] {
@@ -1645,7 +1683,7 @@ mod tests {
         let (usage, kept) = kept_usage(Duration::from_secs(30));
         let fetched = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let asked = fetched.clone();
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
             let token = key_for(&url, &format!("G{n}"));
             async move { Ok(token) }
@@ -1693,7 +1731,7 @@ mod tests {
         let (usage, kept) = kept_usage(Duration::from_secs(30));
         let fetched = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let asked = fetched.clone();
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
             let token = key_for(&url, &format!("G{n}"));
             async move { Ok(token) }

@@ -56,8 +56,9 @@ class OpusOggEncoder(
             framesQueued += n / bytesPerFrame
             offset += n
             drain(endOfStream = false)
+            // Counted piece by piece: a long sound that breaks off in the middle is in the file as far as it got.
+            framesWritten = framesQueued
         }
-        framesWritten = framesQueued
     }
 
     @Synchronized

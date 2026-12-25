@@ -62,7 +62,7 @@ object MissedRecordings {
     private const val DAY_MS = 24 * 60 * 60 * 1000L
 
     /** The oldest call start that is judged at [nowMs]. */
-    fun judgeFrom(book: CallJournal.Book, nowMs: Long): Long = maxOf(book.since, nowMs - JUDGE_DAYS * DAY_MS)
+    fun judgeFrom(book: CallJournal.Book, nowMs: Long): Long = maxOf(book.since, book.quietUntil, nowMs - JUDGE_DAYS * DAY_MS)
 
     /**
      * Each call the phone saw that should have been recorded but was not, oldest first, and not already in [known] (the

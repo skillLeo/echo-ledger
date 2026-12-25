@@ -1,0 +1,44 @@
+{
+  "title": "Every end of a doubt: they speak English, our user reads Arabic",
+  "sides": {
+    "me": {
+      "speaks": "en",
+      "reads": "ar"
+    },
+    "them": {
+      "speaks": "en",
+      "reads": "en",
+      "name": "James"
+    }
+  },
+  "project": "Harbour Works website",
+  "names": [
+    {
+      "id": "n-harbour",
+      "kind": "company",
+      "forms": [
+        "Harbour Works"
+      ]
+    }
+  ],
+  "ears": [
+    "groq-whisper",
+    "gpt-transcribe"
+  ],
+  "ears_away_from": 9,
+  "starts_ms": 1500,
+  "pause_ms": 1600,
+  "ends_ms": 9000,
+  "lines": [
+    {"side": "them", "ms": 2400, "text": "Good morning, can we go through the offer?", "translated": "صباح الخير، هل نراجع العرض؟"},
+    {"side": "me", "ms": 2100, "text": "Yes, I have twenty minutes."},
+    {"side": "them", "ms": 2200, "text": "The website is four thousand riyals.", "translated": "الموقع بـ 4,000 ريال.", "hears": {"gpt-transcribe": "The website is six thousand riyals.", "groq-whisper": "The website is six thousand riyals."}, "needs_two": true, "ends": {"as": "changed", "value": 6000, "not": "4,000"}},
+    {"side": "me", "ms": 2700, "text": "Good, I will write that down for my partner."},
+    {"side": "them", "ms": 2300, "text": "The app is thirteen thousand riyals.", "translated": "التطبيق بـ 13,000 ريال.", "hears": {"groq-whisper": ["The app is thirty thousand riyals.", "The app is thirteen thousand riyals."], "gpt-transcribe": "The app is thirteen thousand riyals."}, "needs_two": true, "ends": {"as": "clear", "value": 13000}},
+    {"side": "me", "ms": 2600, "text": "Fine, and what about the first payment?"},
+    {"side": "them", "ms": 2000, "text": "I can pay fifteen percent first.", "translated": "أستطيع دفع 15% أولًا.", "hears": {"gpt-transcribe": "I can pay fifty percent first.", "groq-whisper": "I can pay fifty percent first."}, "needs_two": true, "ends": {"as": "ask", "readings": [15, 50]}},
+    {"side": "me", "ms": 2500, "text": "I will come back to that in a moment."},
+    {"side": "them", "ms": 1900, "text": "We deliver in seventeen days.", "translated": "نسلّم خلال 17 يومًا.", "needs_two": true, "ends": {"as": "not_checked", "value": 17}},
+    {"side": "me", "ms": 1800, "text": "All right, thank you."}
+  ]
+}

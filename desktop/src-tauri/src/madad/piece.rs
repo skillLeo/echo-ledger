@@ -31,6 +31,8 @@ use tokio::sync::Notify;
 use zeroize::Zeroizing;
 
 use super::hear::sound_begins;
+use crate::audio::recorder::IN_THE_ROOM;
+use crate::audio::sleep::Reading;
 
 /// The sound that goes with a line, before it and behind it: what the relay itself takes for every listen.
 pub const AROUND_MS: u64 = 1_800;
@@ -39,7 +41,7 @@ pub const MOST_MS: u64 = 20_000;
 /// A line that began this long ago is still in the relay, which keeps 90 seconds. The window counts the same (`again/rule.ts`).
 pub const STILL_THERE_MS: u64 = 80_000;
 /// When the recording stands still this long, the relay lets go of what it holds: it waits 8 seconds, and its clock is not ours.
-const RESTS_MS: u64 = 5_000;
+const RESTS: Duration = Duration::from_secs(5);
 /// One message holds this much, always.
 const FRAME_MS: u64 = PACKETS as u64 * PACKET_MS;
 /// Silence behind the sound: Opus keeps the end of a packet for the next one.
@@ -47,6 +49,8 @@ const BEHIND_MS: u64 = PACKET_MS;
 /// The margin keeps this far away from a time in which nobody was to hear: a press and the record's word of it are not the
 /// same moment.
 const AWAY_MS: u64 = 100;
+/// So long after the other side spoke their voice may still be in the microphone's file.
+const ROOM_MS: u64 = IN_THE_ROOM / SAMPLES_PER_MS as u64;
 /// So many messages go at once, and then a pause: 48 KB a second beside the 12 of the call. A connection may carry 75.
 const AT_ONCE: usize = 8;
 const PAUSE: Duration = Duration::from_millis(100);
@@ -75,7 +79,8 @@ enum May {
     Yes,
     /// The checks stood still, or nobody knows: a line of this time can be asked for, what was said around it cannot.
     NotAround,
-    /// Our user had switched it off: nothing of this time leaves.
+    /// Our user had switched it off, or the other side, whom the microphone hears through loudspeakers: nothing of this time
+    /// leaves.
     No,
 }
 
@@ -86,12 +91,14 @@ pub struct Times {
     sides: [Vec<(u64, May)>; 2],
     call: May,
     muted: [bool; 2],
+    /// Until when the microphone may still hear what was said while their voice was off.
+    room_until_ms: u64,
 }
 
 impl Default for Times {
     fn default() -> Self {
         // What was before this record began, nobody can say.
-        Self { sides: [vec![(0, May::NotAround)], vec![(0, May::NotAround)]], call: May::NotAround, muted: [false; 2] }
+        Self { sides: [vec![(0, May::NotAround)], vec![(0, May::NotAround)]], call: May::NotAround, muted: [false; 2], room_until_ms: 0 }
     }
 }
 
@@ -108,13 +115,19 @@ impl Times {
 
     /// From `at_ms` on this side is muted, or not any more.
     pub fn mute(&mut self, at_ms: u64, side: Side, muted: bool) {
-        self.muted[side as usize] = muted;
+        let was = std::mem::replace(&mut self.muted[side as usize], muted);
+        if side == Side::Them && was && !muted {
+            self.room_until_ms = at_ms.saturating_add(ROOM_MS);
+        }
         self.note(at_ms);
     }
 
     fn note(&mut self, at_ms: u64) {
-        for (times, muted) in self.sides.iter_mut().zip(self.muted) {
-            let may = if muted { May::No } else { self.call };
+        // The file has what the microphone heard, their voice too, and nobody can take it out again.
+        let [me, them] = self.muted;
+        let from = [(at_ms.max(self.room_until_ms), me || them), (at_ms, them)];
+        for (times, (at_ms, stays)) in self.sides.iter_mut().zip(from) {
+            let may = if stays { May::No } else { self.call };
             // The clock of the recording never goes back; what was said about a time stays.
             let last = times.last().map_or((0, May::NotAround), |last| *last);
             if last.1 != may {
@@ -123,8 +136,10 @@ impl Times {
         }
     }
 
+    /// Whether a line of this side may be asked for now. What was said while both voices were on may go also while the other
+    /// one is off.
     fn may_now(&self, side: Side) -> bool {
-        self.sides[side as usize].last().is_some_and(|(_, may)| *may == May::Yes)
+        self.call == May::Yes && !self.muted[side as usize]
     }
 
     /// The stretches of `side` that are not open, with what they are.
@@ -162,7 +177,6 @@ impl Times {
 struct Reader {
     file: File,
     side: Side,
-    format: Format,
     encoder: Encoder,
     span: Span,
     /// The sound that is not read yet, in samples.
@@ -189,7 +203,7 @@ impl Reader {
         let span = Span { end_ms: span.end_ms.min(written), ..span };
         file.seek(SeekFrom::Start(begins + span.start_ms * SAMPLES_PER_MS as u64 * 2)).map_err(error)?;
         let encoder = Encoder::new(format).map_err(|e| e.to_string())?;
-        Ok(Self { file, side, format, encoder, span, left: (span.end_ms - span.start_ms) * SAMPLES_PER_MS as u64, made: 0 })
+        Ok(Self { file, side, encoder, span, left: (span.end_ms - span.start_ms) * SAMPLES_PER_MS as u64, made: 0 })
     }
 
     /// The next message; none after the last one.
@@ -258,7 +272,7 @@ struct Run {
 struct State {
     times: Times,
     lines: HashMap<String, Line>,
-    /// Where the recording was, when, and whether it runs.
+    /// Where the recording was, when (on the clock that stands still in a sleep), and whether it runs.
     at: (u64, u64, bool),
     /// The relay said that it takes older lines, and that this call may have a line heard again.
     takes: bool,
@@ -268,7 +282,7 @@ struct State {
     /// The relay has nothing of this call from before this time.
     since_ms: u64,
     /// Since when the recording stands still, by the clock that never does.
-    rests: Option<u64>,
+    rests: Option<Reading>,
     run: Option<Run>,
     /// Counts them: what was read for one that was stopped is for nobody.
     nr: u64,
@@ -330,8 +344,8 @@ impl Older {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Reads what the record says: how the call is, and its finished lines.
-    pub fn message(&self, now: Now, message: &Message) {
+    /// Reads what the record says: how the call is, and its finished lines. `read`: both clocks of the computer now.
+    pub fn message(&self, now: Now, read: Reading, message: &Message) {
         #[derive(Deserialize)]
         struct Whole<T> {
             data: T,
@@ -358,10 +372,10 @@ impl Older {
                 let rested = match (state.at.2, state.rests) {
                     (true, then) => {
                         state.rests = None;
-                        then.is_some_and(|then| now.steady_ms.saturating_sub(then) >= RESTS_MS)
+                        then.is_some_and(|then| read.since(then) >= RESTS)
                     }
                     (false, then) => {
-                        state.rests = then.or(Some(now.steady_ms));
+                        state.rests = then.or(Some(read));
                         false
                     }
                 };
