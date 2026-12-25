@@ -787,8 +787,7 @@ fn goal_of(window: &WebviewWindow, call: Option<&str>) -> crate::error::AppResul
     if window.label() != CALL {
         return Err(crate::error::AppError::msg("Only the call window can do that."));
     }
-    let info = window.state::<crate::AppState>().capture.info();
-    let runs = info.filter(|info| info.mode == crate::audio::RecordingMode::Call).map(|info| info.client_ref);
+    let runs = crate::madad::hear::recorded_now(window.app_handle());
     let of = call.map(|call| crate::madad::hear::recording_of(call).ok_or_else(|| crate::error::AppError::msg("This call is over.")));
     Ok((of.transpose()?, runs))
 }
