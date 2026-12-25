@@ -51,9 +51,10 @@ A card changes only its own files and its own lines, so two cards never meet:
 
 1. `web/routes/madad/<card>.api.php` (or `.web.php`, `.relay.php`, `.public.php`): paths and names without the prefix, as the
    door adds it. One method for each address. Every app address names its right: `abilities:library:read` for one that only
-   reads. One that is no GET needs a right to write and `EnsureCanRecord`, as today's addresses do, because a viewer of a
-   workspace opens things there and changes nothing: `abilities:sessions:write` with `EnsureCanRecord::class.':ownContent'`
-   for what belongs to a project, `abilities:stt:token` with `EnsureCanRecord::class` for a live ticket.
+   reads. One that is no GET needs a right to write, and answers a viewer of the workspace with 403, because they open
+   things there and change nothing: `abilities:sessions:write` with `EnsureCanRecord::class.':ownContent'` for what belongs
+   to a project, `abilities:stt:token` with `EnsureCanRecord::class` for a live ticket. An address whose other answers come
+   first asks `Workspaces::assertMay()` itself.
 2. The card's flag. An app's address and a page add `EnsureMadadOpen::class.':md_window'`, which answers 404 while the flag
    is off for the person asking (`:gt_captions,md_window` opens for any one of them). The relay's and the public addresses
    have nobody signed in, so the card asks `InterfaceFlags::active()` for the person whose call or link it is, and answers

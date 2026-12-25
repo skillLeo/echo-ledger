@@ -47,7 +47,7 @@ final readonly class CallPack
     private function make(Client $file): array
     {
         $topics = $this->topics();
-        $rules = array_reverse($this->known->door->privateRules());
+        $rules = array_values(array_filter(array_reverse($this->known->door->privateRules()), self::canWatch(...)));
         $promises = $this->promises();
         $names = PackNames::of($file, array_values(array_filter($topics, static fn (array $topic): bool => $topic['kind'] === 'person')));
 
@@ -163,6 +163,21 @@ final readonly class CallPack
             'id' => $promise['id'], 'topic' => $promise['topic']['slug'], 'by' => $promise['by'], 'what' => $promise['topic']['names'],
             'due' => $promise['due'], 'times' => $promise['times'], 'proof' => $promise['proof'],
         ], static fn (mixed $part): bool => $part !== null), $this->known->promises());
+    }
+
+    /**
+     * Whether anything said in a call can ever break this rule. "Not below" and "not above" need the number. "Never" needs
+     * what it forbids (a kind, with its unit or value when it has one: "in instalments"), or else its topic. Any other rule
+     * would stay silent for ever and only look like a guard: it is in no pack, and the person is told so where they write it.
+     *
+     * @param  array{op: string, topic_id?: string|null, value?: array<string, mixed>|null, ...}  $rule
+     */
+    public static function canWatch(array $rule): bool
+    {
+        $value = $rule['value'] ?? [];
+
+        return $rule['op'] === 'never' ? isset($value['kind']) || isset($rule['topic_id'])
+            : isset($value['value']) && in_array($value['kind'] ?? null, self::LASTING, true);
     }
 
     /**

@@ -103,7 +103,7 @@ class ClientAgreement extends Model
                 $agreement->text_hash = hash('sha256', $agreement->text);
             }
             if (! $agreement->saysWhatHappened()) {
-                throw new LogicException("An agreement is not {$agreement->status} without the time, or the client's answer, that makes it so.");
+                throw new LogicException("An agreement is not {$agreement->status} without the time, or the other side's answer, that makes it so.");
             }
             // Only for the first yes: a fingerprint that is there and was emptied is refused below, not put back in silence.
             if ($agreement->yes_hash === null && $agreement->getRawOriginal('yes_hash') === null && ($agreement->agreed_at !== null || $agreement->client_answer === 'yes')) {

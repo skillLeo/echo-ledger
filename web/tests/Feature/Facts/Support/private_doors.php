@@ -152,6 +152,7 @@ function privateDoorsWorld(): array
             'sections' => [...ClientBrief::emptySections(), 'goal' => "{$plant} a new website"]]);
         ClientMemoryItem::query()->create([...$ids, 'kind' => 'decision', 'text' => "{$plant} the website first", 'happened_on' => now()->toDateString(),
             'source_type' => 'call', 'source_id' => $b['session']->id, 'at_ms' => 0]);
+        $b['requestSubmission']->update(['message_html' => "<p>{$plant} here is the logo</p>", 'message_text' => "{$plant} here is the logo"]);
         $b['assistPrep']->update(['title' => "{$plant} call", 'meeting_type' => 'existing_client', 'client_id' => $b['client']->id, 'use_project' => true]);
         // What Bob sent to the people who run the server: staff read it, so it holds the planted word for their pages.
         AppFeedback::query()->create(['user_id' => $b['bob']->id, 'workspace_id' => $b['client']->workspace_id, 'device_id' => $b['device']->id,
