@@ -136,9 +136,10 @@ describe('never the wrong one', function () {
         // The number is given out again, as MariaDB does after a restore.
         $this->travel(1)->minutes();
         $new = Fx::user();
-        DB::table('users')->where('id', $new->id)->update(['id' => $gone->id + 1000]);
-        DB::statement('PRAGMA defer_foreign_keys = ON');
-        DB::table('users')->where('id', $gone->id + 1000)->update(['id' => $gone->id]);
+        SiteBackup::inAnyOrder(function () use ($new, $gone): void {
+            DB::table('users')->where('id', $new->id)->update(['id' => $gone->id + 1000]);
+            DB::table('users')->where('id', $gone->id + 1000)->update(['id' => $gone->id]);
+        });
         $backup = SiteBackup::make();
         $this->travel(1)->hours();
         $backup->restore();
@@ -240,8 +241,9 @@ describe('it stops', function () {
 
     it('on a copy without a mark from a database server with another time zone', function () {
         $person = deletedAccountIsBack();
+        $later = DB::raw(SiteBackup::onSqlite() ? "datetime(created_at, '+5 hours')" : 'date_add(created_at, interval 5 hour)');
         foreach (['users', 'workspaces', 'workspace_user', 'client_contacts', 'client_keyterms'] as $table) {
-            DB::table($table)->update(['created_at' => DB::raw("datetime(created_at, '+5 hours')")]);
+            DB::table($table)->update(['created_at' => $later]);
         }
         SiteBackup::down();
         RestoredCopy::clear();
