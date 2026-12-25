@@ -227,7 +227,7 @@ async fn follow(app: AppHandle) {
         // Builds and frame reads wait for the main thread: never on the runtime's own threads.
         let _ = tauri::async_runtime::spawn_blocking(move || {
             look_at_page(&app);
-            settle(&app);
+            carry_out(&app);
             keep_place(&app);
             if look {
                 keep_on_a_display(&app);
@@ -238,7 +238,7 @@ async fn follow(app: AppHandle) {
 }
 
 /// Makes the windows what [`Call`] says: built or gone, on the screen or not, the bar with its words.
-fn settle<R: Runtime>(app: &AppHandle<R>) {
+fn carry_out<R: Runtime>(app: &AppHandle<R>) {
     let call = inner().call;
     let (window, bar) = built_for(call);
     for (label, wanted) in [(CALL, window), (BAR, bar)] {
