@@ -76,7 +76,7 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
   it("each workflow that installs Rust names the same version, the chip's own build of it on Windows", () => {
     const pinned = workflows.flatMap((name) => steps(read(`workflows/${name}`)).filter((step) => step.name.startsWith("dtolnay/rust-toolchain@"))
       .map((step) => ({ name, toolchain: step.text.match(/\n\s+toolchain: ([^\n]+)/)?.[1].trim() ?? "" })));
-    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "relay.yml"]);
+    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "madad-crates.yml", "relay.yml"]);
     const versions = pinned.map((step) => step.toolchain.replace(/-\$\{\{ matrix\.target \}\}$/, ""));
     for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(new Set(versions).size, "one version in all of them").toBe(1);
@@ -448,6 +448,64 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
       expect(verdict(), `${name}: no v1.1`).toBe("true");
     }
   });
+
+  it.runIf(process.platform !== "win32")("web.yml: a madad/ branch is compared with madad/main and tested once; madad/main, a run by hand and every other branch in both modes", () => {
+    const [changes, tests] = jobs(read("workflows/web.yml"));
+    expect(changes.text).toContain("modes: ${{ steps.diff.outputs.modes }}");
+    expect(changes.text).toContain("BRANCH: ${{ github.ref_name }}");
+    expect(tests.text).toContain("include: ${{ fromJSON(needs.changes.outputs.modes) }}");
+    const script = changes.text.slice(changes.text.indexOf("        run: |\n") + "        run: |\n".length).split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n");
+    const repo = scratch("ci-modes-");
+    const git = (...args: string[]) => {
+      const done = spawnSync("git", ["-c", "user.name=ci", "-c", "user.email=ci@example.test", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" });
+      expect(done.status, `git ${args.join(" ")}: ${done.stderr}`).toBe(0);
+    };
+    const commit = (file: string, text = `${file}\n`) => {
+      mkdirSync(join(repo, file, ".."), { recursive: true });
+      writeFileSync(join(repo, file), text);
+      git("add", "-A");
+      git("commit", "-q", "-m", file);
+    };
+    /** What a push of the commit checked out would run, as `branch`: nothing, or its modes. */
+    const pushed = (branch: string, always = "false") => {
+      const output = join(repo, "..", `${repo.split("/").pop()}.out`);
+      writeFileSync(output, "");
+      const done = spawnSync("bash", ["-e", "-c", script], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, ALWAYS: always, BRANCH: branch, WORKFLOW_FILE: ".github/workflows/web.yml", GITHUB_OUTPUT: output },
+      });
+      expect(done.status, `${done.stdout}${done.stderr}`).toBe(0);
+      const said = readFileSync(output, "utf8");
+      rmSync(output);
+      const modes = JSON.parse(said.match(/^modes=(.+)$/m)![1]) as { label: string; flags_on: string }[];
+      return /^run=true$/m.test(said) ? modes : [];
+    };
+    const ships = { label: "as it ships", flags_on: "" };
+    const both = [ships, { label: "every Call Assistant flag on", flags_on: "ca_" }];
+    git("init", "-q", "-b", "v1.1");
+    commit(".github/workflows/web.yml", read("workflows/web.yml"));
+    git("update-ref", "refs/remotes/origin/v1.1", "HEAD");
+    git("checkout", "-q", "-b", "fix-web/one");
+    commit("web/app/Fix.php");
+    expect(pushed("fix-web/one"), "a launch branch, as before").toEqual(both);
+    // madad/main has web changes v1.1 lacks: tested when they came in, so they start nothing for the branches after it.
+    git("checkout", "-q", "-b", "madad/main", "v1.1");
+    commit("web/app/Madad.php");
+    git("update-ref", "refs/remotes/origin/madad/main", "HEAD");
+    expect(pushed("madad/main")).toEqual(both);
+    git("checkout", "-q", "-b", "madad/page");
+    commit("docs/page.md");
+    expect(pushed("madad/page"), "nothing of the web changed on it").toEqual([]);
+    git("checkout", "-q", "-b", "madad/card", "madad/main");
+    commit("web/app/Card.php");
+    for (const branch of ["madad/card", "ci/madad-web-1"]) expect(pushed(branch), branch).toEqual([ships]);
+    expect(pushed("madad/card", "true"), "a run by hand").toEqual(both);
+    // Without madad/main to compare with, it runs.
+    git("update-ref", "-d", "refs/remotes/origin/madad/main");
+    git("checkout", "-q", "madad/page");
+    expect(pushed("madad/page"), "no madad/main").toEqual([ships]);
+  });
 });
 
 describe("the heavy builds run only for v1.1, main, v* tags, pull requests into v1.1 and runs by hand (CI-HEAVY)", () => {
@@ -483,7 +541,14 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
   });
 
   it("the fast checks still run on every branch's push", () => {
-    for (const name of ["web.yml", "relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
+    for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
+  });
+
+  it("the web's whole suites run on v1.1, a main branch, a ci/ branch and by hand, not on a working branch's push", () => {
+    // Both suites on every branch's every push filled the machines: finished branches are tested joined, on one ci/ branch.
+    const trigger = on(read("workflows/web.yml"));
+    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*'\]\n {4}paths:\n/);
+    expect(trigger).toContain("\n  workflow_dispatch:");
   });
 
   it("one alert for a broken v1.1 or release build, never for a working branch, with access to issues and re-runs only", () => {

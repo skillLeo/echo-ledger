@@ -17,13 +17,13 @@
         "holiday": {"en": "Founding Day", "ar": "يوم التأسيس", "ur": "یومِ تاسیس"},
         "better": "2027-02-23",
         "days": [
-          {"date": "2027-02-21", "off": false},
           {"date": "2027-02-22", "off": true},
           {"date": "2027-02-23", "off": false},
           {"date": "2027-02-24", "off": false},
           {"date": "2027-02-25", "off": false},
           {"date": "2027-02-26", "off": true},
-          {"date": "2027-02-27", "off": true}
+          {"date": "2027-02-27", "off": true},
+          {"date": "2027-02-28", "off": true}
         ]
       },
       "proof": [

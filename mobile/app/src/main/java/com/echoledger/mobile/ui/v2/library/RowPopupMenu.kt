@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -170,13 +169,15 @@ internal fun RowPopupMenu(
 @Composable
 internal fun RowMenuPopup(press: IntOffset, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val margin = with(LocalDensity.current) { EchoTokens.Space.s8.roundToPx() }
-    val tallest = (LocalConfiguration.current.screenHeightDp.dp - EchoTokens.Space.s8 * 2).coerceAtLeast(EchoTokens.Layout.controlTouchMin)
+    val screen = LocalConfiguration.current.screenHeightDp
+    val tall = with(LocalDensity.current) { (screen * density).toDp() }
+    val tallest = (tall - EchoTokens.Space.s8 * 2).coerceAtLeast(EchoTokens.Layout.controlTouchMin)
     Popup(remember(press, margin) { RowMenuPosition(press, margin) }, onDismiss, PopupProperties(focusable = true)) {
         Surface(
             shape = RoundedCornerShape(EchoTokens.Radius.md),
             color = EchoV2.colors.bgSurface,
             shadowElevation = EchoTokens.Elevation.floating,
-            border = BorderStroke(1.dp, EchoV2.colors.borderDefault),
+            border = BorderStroke(EchoTokens.Border.hairline, EchoV2.colors.borderDefault),
             modifier = Modifier.widthIn(min = MENU_MIN, max = MENU_MAX).heightIn(max = tallest)
         ) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = EchoTokens.Space.s4), content = content)
@@ -268,5 +269,6 @@ private fun SubHeader(words: Int, onBack: () -> Unit) {
     }
 }
 
-private val MENU_MIN = 220.dp
-private val MENU_MAX = 260.dp
+/** The menu is 220 to 260 dp wide. */
+private val MENU_MIN = EchoTokens.Space.s20 * 11
+private val MENU_MAX = EchoTokens.Space.s20 * 13

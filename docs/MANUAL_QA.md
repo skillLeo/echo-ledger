@@ -840,7 +840,7 @@ pressing **Sync** in the Library.
 | S-11 | Mac: share the whole screen in Zoom or Teams (not confirmed yet); then hide Chrome's sharing bar in a Meet share; end the meeting. | The floating windows leave within about 0.3 s; with the bar hidden they stay off; about 3 s after the meeting ends they are back. |
 | S-12 | During that share, open EchoLedger from the menu bar or the Dock. | The main window opens with the line that it may be in the screen share; the floating windows stay off. |
 | S-13 | Windows: minimise the main window, press Hide EchoLedger windows, then Show EchoLedger windows. | Every window goes and comes back; the main window stays minimised. |
-| S-14 | Windows (PARITY 34): share the whole screen in Zoom, Teams, Meet (Chrome or Edge), a Slack huddle and WhatsApp desktop; during each, make EchoLedger send a notification (an upload finishing); then end the meeting. | Within about a second the privacy page's status names the share; the notification waits and shows once the share is over; screen help leaves the shared screen out. About 3 s after the meeting ends the status is clear. A tab share (Meet) is named as a tab and holds nothing. |
+| S-14 | Windows (PARITY 34), with `ca_privacy_v2` on for the account and `ui_compact_floating` off (while it is on, notifications wait for the end of every call, and this check proves nothing): share the whole screen in Zoom, Teams, Meet (Chrome or Edge), a Slack huddle and WhatsApp desktop; during each, let a transcript become ready (its notification, with the recording's title, is due within about a minute); then end the meeting. | The others never see the notification: it waits, and shows a few seconds after the meeting ends. Its waiting is the sign that EchoLedger saw the share: no page names the share yet. Screen help leaves the shared screen out. A tab share (Meet) holds nothing. |
 | S-15 | Windows: hide Zoom's share toolbar (it hides itself when the mouse is away) during a whole-screen share. | The share stays seen until the meeting ends. Note in docs/SCREEN_SHARE_MATRIX.md any app whose bar was not seen (Windows can only tell a bar by its app and title). |
 
 ## Appendix C — Release day
@@ -895,10 +895,14 @@ The settings are the Mac's "Show EchoLedger in the menu bar" and "Show timer in 
 With "Ask about unknown apps" on. Note first: claude.ai, chatgpt.com and gemini.google.com are on the built-in
 never-record list (Settings › Calls & meetings › Websites), so voice in them is silently never recorded and the prompt
 never shows for them while those switches are on. To see the prompt for an AI site, switch its rule off there.
+Meet, Zoom and Teams in a browser are on that page too, under "Record calls on": EchoLedger records them by itself, on a
+new link too, and asks nothing. For a check that needs the prompt for one of them, switch its website off there first,
+and on again after. The app's own switch, under Record automatically, is not the same: with that off, the call is
+ignored.
 
 | # | Check | Expected |
 |---|---|---|
-| MIC-1 | Meet in Chrome, a meeting app not set to record by itself (its switch off) or a new Meet link. | Its own small window at the top right, 16 px from the edges: "**Google Meet** is using your microphone", "in Google Chrome · Record this call?". Never "com.google.Chrome". Not in a screen share. |
+| MIC-1 | Meet in Chrome, with meet.google.com switched off under "Record calls on". Then a new call with that on again and Google Meet off under Record automatically. | First its own small window at the top right, 16 px from the edges: "**Google Meet** is using your microphone", "in Google Chrome · Record this call?". Never "com.google.Chrome". Not in a screen share. The second time no prompt and no recording: "Why a call wasn't recorded" in Settings › Calls & meetings says "Not recorded: auto-record is off for this app". |
 | MIC-2 | Zoom web in Edge (Windows). | "**Zoom** is using your microphone", "in Microsoft Edge · …": read from the address bar. |
 | MIC-3 | Teams web in Safari (Mac). | "**Microsoft Teams** …", "in Safari · …", or recorded by itself by the built-in Teams rule. |
 | MIC-4 | claude.ai voice with its never-record switch off. | "**claude.ai** …" with **Never for claude.ai** first. |
