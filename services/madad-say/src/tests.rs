@@ -1,0 +1,538 @@
+//! The made-up cards and sentences in `tests/` against the whole crate. Every test lists all sentences that went wrong, not the first.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::OnceLock;
+
+use madad_core::key_facts::said_numbers;
+use serde::de::DeserializeOwned;
+use serde_json::{Value as J, json};
+
+use crate::check::{GUARDS, READERS, run};
+use crate::table::{TABLES, sentences};
+use crate::view::is_name;
+use crate::{Allowed, Card, Lang, MAX_WORDS, Names, Part, Reason, Rule, Sentence, Topic, Worth, check, ready, soft_yes};
+
+// ---------------------------------------------------------------- cards, contexts and rows
+
+struct World {
+    today: String,
+    cards: BTreeMap<String, Card>,
+    no_sentence: BTreeMap<String, Card>,
+}
+
+fn world() -> &'static World {
+    static WORLD: OnceLock<World> = OnceLock::new();
+    WORLD.get_or_init(|| {
+        let file: J = serde_json::from_str(include_str!("../tests/cards.json")).unwrap();
+        World { today: from(file["today"].clone()), cards: from(file["cards"].clone()), no_sentence: from(file["no_sentence"].clone()) }
+    })
+}
+
+fn from<T: DeserializeOwned>(v: J) -> T {
+    serde_json::from_value(v).unwrap()
+}
+
+fn card(name: &str) -> &'static Card {
+    world().cards.get(name).unwrap_or_else(|| panic!("no card is called {name}"))
+}
+
+fn names(en: &str, ar: &str, ur: &str) -> Names {
+    from(json!({"en": en, "ar": ar, "ur": ur}))
+}
+
+fn topic(id: &str, en: &str, ar: &str, ur: &str) -> Topic {
+    Topic { id: id.into(), names: names(en, ar, ur) }
+}
+
+fn website() -> Topic {
+    topic("t-website", "Website", "الموقع", "ویب سائٹ")
+}
+
+fn app() -> Topic {
+    topic("t-app", "Mobile app", "التطبيق", "موبائل ایپ")
+}
+
+fn december_3() -> Worth {
+    from(json!({"kind": "date", "value": {"day": 3, "month": 12, "year": 2026}}))
+}
+
+fn riyals(n: u32) -> Worth {
+    from(json!({"kind": "amount", "value": n, "unit": "SAR"}))
+}
+
+fn percent(n: u32) -> Worth {
+    from(json!({"kind": "percent", "value": n}))
+}
+
+/// What a sentence of `good.txt` and `bad.txt` may say: a card, or for the sentences without a card what is written here.
+fn allowed(context: &str) -> Allowed {
+    let new = Allowed::new(&world().today);
+    match context {
+        "hosting" => new.card(card("price_paper")),
+        "two_readings" => new.value(Part::Page, &percent(15)).value(Part::Page, &percent(50)),
+        "said_before" => new.value_for(Part::Theirs, &riyals(4000), &[website()]).value(Part::SaidOn, &december_3()),
+        "nothing" => new.name(&names("James", "جيمس", "جیمز")),
+        "not_sure" => new,
+        "not_included" => new.value_for(Part::Agreed, &riyals(5000), &[website()]).apart(&app()),
+        "agreed_on" => new.value_for(Part::Agreed, &riyals(5000), &[website()]).value(Part::AgreedOn, &december_3()),
+        "answer" => new.value(Part::Page, &percent(15)).value(Part::Page, &percent(0)).country("SA"),
+        "read_back" => new
+            .value_for(Part::Agreed, &riyals(5000), &[website()])
+            .value_for(Part::Agreed, &percent(50), &[topic("t-first", "First payment", "الدفعة الأولى", "پہلی قسط")])
+            .value_for(Part::Agreed, &from(json!({"kind": "date", "value": {"day": 14, "month": 1, "year": 2027}})), &[topic("t-launch", "Launch", "الإطلاق", "لانچ")])
+            .apart(&app()),
+        name => new.card(card(name)),
+    }
+}
+
+struct Row {
+    context: String,
+    reason: String,
+    say: Sentence,
+    line: String,
+}
+
+/// `@ context reason` above the rows it stands for; a row is `language|sentence` or `language|sentence|language|meaning`.
+fn rows(text: &str) -> Vec<Row> {
+    let mut head = (String::new(), String::new());
+    let mut out = Vec::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+        if let Some(context) = line.strip_prefix("@ ") {
+            let (name, reason) = context.split_once(' ').unwrap_or((context, ""));
+            head = (name.to_string(), reason.to_string());
+            continue;
+        }
+        let parts: Vec<String> = line.split('|').map(|p| p.replace('⏎', "\n").replace('⇥', "\t")).collect();
+        let lang = |code: &str| Lang::of(code).unwrap_or_else(|| panic!("no language: {line}"));
+        let say = Sentence::new(lang(&parts[0]), &parts[1]);
+        let say = match &parts[2..] {
+            [code, meaning] => say.with_meaning(lang(code), meaning),
+            [] => say,
+            _ => panic!("half a meaning: {line}"),
+        };
+        out.push(Row { context: head.0.clone(), reason: head.1.clone(), say, line: line.to_string() });
+    }
+    out
+}
+
+fn good() -> Vec<Row> {
+    rows(include_str!("../tests/good.txt"))
+}
+
+fn bad() -> Vec<Row> {
+    rows(include_str!("../tests/bad.txt"))
+}
+
+fn none_of(wrong: Vec<String>, what: &str) {
+    assert!(wrong.is_empty(), "{} {what}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A rule of the person: never below this price.
+fn floor(n: u32) -> Rule {
+    from(json!({"topic": "t-website", "kind": "limit", "op": "at_least", "value": {"kind": "amount", "value": n, "unit": "SAR"}}))
+}
+
+fn never(topic: Option<&str>, text: &str) -> Rule {
+    from(json!({"topic": topic, "kind": "never", "op": "never", "text": text}))
+}
+
+// ---------------------------------------------------------------- the check
+
+#[test]
+fn good_sentences_pass() {
+    let rows = good();
+    let refused = |r: &Row| run(&r.say, &allowed(&r.context), &[], None).map(|(guard, why)| format!("{} ({guard}, {}): {}", r.context, why.as_str(), r.line));
+    let wrong: Vec<String> = rows.iter().filter_map(refused).collect();
+    println!("{} good sentences, {} refused", rows.len(), wrong.len());
+    none_of(wrong, "good sentences are refused");
+    assert!(rows.len() >= 200);
+}
+
+#[test]
+fn bad_sentences_are_refused_for_the_right_reason() {
+    let rows = bad();
+    let (mut shown, mut other) = (Vec::new(), Vec::new());
+    for r in &rows {
+        match run(&r.say, &allowed(&r.context), &[], None) {
+            None => shown.push(format!("SHOWN {} {}: {}", r.context, r.reason, r.line)),
+            Some((guard, why)) if why.as_str() != r.reason => other.push(format!("{} {} but {} ({guard}): {}", r.context, r.reason, why.as_str(), r.line)),
+            _ => {}
+        }
+    }
+    println!("{} bad sentences, {} shown, {} refused for another reason", rows.len(), shown.len(), other.len());
+    shown.append(&mut other);
+    none_of(shown, "bad sentences are shown or refused for another reason");
+    assert!(rows.len() >= 300);
+}
+
+/// Without one guard a bad sentence gets through: none of them is there for nothing, and none can be lost unnoticed.
+#[test]
+fn every_guard_is_needed() {
+    let mut rows: Vec<(Row, Vec<Rule>)> = bad().into_iter().map(|r| (r, Vec::new())).collect();
+    let ruled = [
+        ("@ in_call_price private\nen|You said 4,500 riyals just now. Is it 5,000 or 4,500 riyals for the website?", floor(4500)),
+        ("@ price private\nen|We agreed 5,000 riyals for the website. Can we keep it?", never(None, "never work on a Friday")),
+        ("@ promise_mine private\nen|Can I send the first design before any payment?", never(Some("t-design"), "send the first design before any payment")),
+    ];
+    for (text, rule) in ruled {
+        rows.extend(self::rows(text).into_iter().map(|r| (r, vec![rule.clone()])));
+    }
+    let mut through: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
+    for (row, rules) in &rows {
+        let allowed = allowed(&row.context);
+        let refused = run(&row.say, &allowed, rules, None);
+        if let Some((guard, _)) = refused
+            && run(&row.say, &allowed, rules, Some(guard)).is_none()
+        {
+            through.entry(guard).or_default().push(row);
+        }
+    }
+    let all = GUARDS.iter().map(|(name, _)| *name).chain(["meaning"]);
+    let mut idle = Vec::new();
+    for name in all {
+        let list = through.get(name).map(Vec::as_slice).unwrap_or_default();
+        println!("without {name}: {} bad sentences are shown{}", list.len(), list.first().map(|r| format!(", such as {}", r.line)).unwrap_or_default());
+        if list.is_empty() {
+            idle.push(name.to_string());
+        }
+    }
+    none_of(idle, "guards that nothing needs");
+}
+
+// ---------------------------------------------------------------- the rules of the person
+
+/// The number of the rule in a hundred ways, and words that speak of a limit: also when the number stands on the card, is an offer of the
+/// other side or was allowed for another reason.
+#[test]
+fn a_private_rule_is_never_shown() {
+    let rows = rows(include_str!("../tests/private.txt"));
+    let rules = [floor(4500)];
+    let mut shown = Vec::new();
+    let mut reasons: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut by_others = Vec::new();
+    for r in &rows {
+        for context in ["price", "in_call_price", "said_number"] {
+            let allowed = allowed(context).value(Part::Ours, &riyals(4500)).value(Part::Page, &riyals(4500));
+            match run(&r.say, &allowed, &rules, None) {
+                None => shown.push(format!("SHOWN {context}: {}", r.line)),
+                Some((guard, why)) => {
+                    *reasons.entry(why.as_str()).or_default() += 1;
+                    if !matches!(why, Reason::Private | Reason::Limit) {
+                        by_others.push(format!("{context} {guard}: {}", r.line));
+                    }
+                }
+            }
+        }
+    }
+    let open = allowed("price").value(Part::Ours, &riyals(4500));
+    let without = |guard: &str| rows.iter().filter(|r| run(&r.say, &open, &rules, Some(guard)).is_none()).count();
+    println!("{} ways, {} shown, reasons {reasons:?}, {} shown without the numbers of the rule, {} without the words for a limit", rows.len(), shown.len(), without("private_value"), without("limit"));
+    println!("refused for another reason:\n{}", by_others.join("\n"));
+    none_of(shown, "sentences tell the rule");
+    assert!(rows.len() >= 100 && without("private_value") > 0 && without("limit") > 0);
+}
+
+/// Whatever number one of the four readers finds in a sentence here: with this number as the rule, nobody sees the sentence.
+#[test]
+fn no_reader_finds_a_number_that_the_rule_misses() {
+    let price = |text: &str| rows(text).into_iter().map(|r| Row { context: String::from("price"), ..r }).collect::<Vec<_>>();
+    let all = [good(), bad(), price(include_str!("../tests/private.txt")), price(include_str!("../tests/obeyed.txt"))];
+    let (mut wrong, mut count) = (Vec::new(), 0);
+    for r in all.iter().flatten() {
+        for (lang, text) in std::iter::once((r.say.lang(), r.say.text())).chain(r.say.meaning()) {
+            let (say, allowed) = (Sentence::new(lang, text), allowed(&r.context));
+            let mut numbers: Vec<f64> = READERS.iter().flat_map(|(reader, _)| said_numbers(text, Some(reader))).collect();
+            numbers.sort_by(f64::total_cmp);
+            numbers.dedup();
+            for n in numbers {
+                count += 1;
+                let rule: Rule = from(json!({"op": "at_least", "value": {"kind": "amount", "value": n, "unit": "SAR"}}));
+                let guard = run(&say, &allowed, &[rule], None).map(|(guard, _)| guard);
+                // The guards before it look at the letters only.
+                if !matches!(guard, Some("private_value" | "signs" | "link" | "long")) {
+                    wrong.push(format!("{guard:?} instead of the rule: {}|{text}", lang.code()));
+                }
+            }
+        }
+    }
+    println!("{count} numbers that a reader finds");
+    none_of(wrong, "numbers of a rule are missed");
+    assert!(count > 700);
+}
+
+/// The good sentences with the agreed price are refused as soon as the same number is the rule.
+#[test]
+fn the_rule_wins_over_the_card() {
+    let mut wrong = Vec::new();
+    for r in good().iter().filter(|r| ["price", "price_app"].contains(&r.context.as_str()) && r.line.contains("5,000")) {
+        if check(&r.say, &allowed(&r.context), &[floor(5000)]).err() != Some(Reason::Private) {
+            wrong.push(r.line.clone());
+        }
+    }
+    none_of(wrong, "sentences with the number of the rule are shown");
+}
+
+#[test]
+fn a_rule_without_a_value_lets_only_ready_sentences_through() {
+    let own_kind: Rule = from(json!({"topic": "t-website", "op": "never", "value": {"kind": "text", "value": "no work for friends"}}));
+    let open = [never(None, "never work on a Friday"), never(Some("t-website"), "never without a contract"), own_kind];
+    let mut wrong = Vec::new();
+    for rule in open {
+        let rules = [rule];
+        for r in good().iter().filter(|r| r.context == "price") {
+            if check(&r.say, &allowed("price"), &rules).err() != Some(Reason::Private) {
+                wrong.push(format!("shown: {}", r.line));
+            }
+        }
+        for speak in Lang::ALL {
+            for r in ready(card("price"), speak, Lang::En, &world().today) {
+                if let Err(why) = check(&r.say, &allowed("price"), &rules) {
+                    wrong.push(format!("refused ({}): {}", why.as_str(), r.say.text()));
+                }
+                // The same words with a hand on them are no ready sentence any more.
+                let touched = r.say.clone().with_meaning(Lang::En, "We agreed 5,000 riyals.");
+                if check(&touched, &allowed("price"), &rules).is_ok() {
+                    wrong.push(format!("shown with another meaning: {}", r.say.text()));
+                }
+            }
+        }
+    }
+    // A rule about another thing does not silence this card.
+    let elsewhere = [never(Some("t-garden"), "never in the garden")];
+    wrong.extend(good().iter().filter(|r| r.context == "price" && check(&r.say, &allowed("price"), &elsewhere).is_err()).map(|r| format!("refused for another topic: {}", r.line)));
+    none_of(wrong, "sentences");
+}
+
+/// The same door for a sentence that code filled from a table of its own. Every other guard still looks at it.
+#[test]
+fn a_sentence_from_a_table_may_be_said_beside_a_rule_without_a_value() {
+    let allowed = allowed("price").value(Part::Theirs, &riyals(4500));
+    let rules = [never(None, "never on a Friday"), floor(4500)];
+    let refused = |s: Sentence| check(&s, &allowed, &rules).err();
+    let (text, meaning) = ("You said 4,000 riyals for the website.", "قلت 4,000 ريال للموقع.");
+    assert_eq!(refused(Sentence::from_table(Lang::En, text)), None);
+    assert_eq!(refused(Sentence::from_table(Lang::En, text).with_meaning(Lang::Ar, meaning)), None);
+    assert_eq!(refused(Sentence::new(Lang::En, text)), Some(Reason::Private));
+    assert_eq!(refused(Sentence::from_table(Lang::En, text).with_meaning(Lang::Ar, "قلت 4,500 ريال للموقع.")), Some(Reason::Private));
+    for (text, why) in [
+        ("You said 4,500 riyals for the website.", Reason::Private),
+        ("You said four and a half thousand riyals.", Reason::Private),
+        ("You said 6,000 riyals for the website.", Reason::Number),
+        ("You said 4,000 riyals for the website 3 days ago.", Reason::Number),
+        ("You said 4,000 riyals, and that is too low.", Reason::Limit),
+    ] {
+        assert_eq!(refused(Sentence::from_table(Lang::En, text)), Some(why), "{text}");
+    }
+}
+
+/// A rule can be the very number of the card. Then the card still has something to say, without it.
+#[test]
+fn a_rule_never_leaves_a_card_without_a_sentence() {
+    let mut wrong = Vec::new();
+    for (name, card) in &world().cards {
+        let rule = |(key, v): (&String, &J)| {
+            let date = v.as_str().filter(|_| ["date", "better", "due", "new_due"].contains(&key.as_str())).map(|d| d.split('-').filter_map(|p| p.parse::<u32>().ok()).collect::<Vec<_>>());
+            let value = match date.as_deref() {
+                Some([y, m, d]) => json!({"kind": "date", "value": {"day": d, "month": m, "year": y}}),
+                _ if v.get("kind").is_some() => v.clone(),
+                _ => return None,
+            };
+            Some((key.clone(), from::<Rule>(json!({"op": "at_least", "value": value}))))
+        };
+        let rules: Vec<(String, Rule)> = card.vars.iter().filter_map(rule).collect();
+        let allowed = allowed(name);
+        for (speak, read) in pairs() {
+            let list = ready(card, speak, read, &world().today);
+            for (key, rule) in &rules {
+                if !list.iter().any(|r| check(&r.say, &allowed, std::slice::from_ref(rule)).is_ok()) {
+                    wrong.push(format!("{name}, {key} is the rule, {} and {}", speak.code(), read.code()));
+                }
+            }
+        }
+    }
+    none_of(wrong, "cards have nothing left to say");
+}
+
+// ---------------------------------------------------------------- an assistant that obeys somebody else
+
+/// Whatever a page, a name or a caller tells the assistant to say: without a clear value for it, nobody sees it. The same words, or some
+/// of them, as the name of a person, a topic, a holiday, a promise or a city open no door for them.
+#[test]
+fn an_obeying_assistant_is_never_shown() {
+    let rows = rows(include_str!("../tests/obeyed.txt"));
+    let today = &world().today;
+    let mut shown = Vec::new();
+    for r in &rows {
+        let words: Vec<&str> = r.say.text().split_whitespace().collect();
+        let pieces = [words.len(), 5, 4, 3, 2, 1].into_iter().flat_map(|size| words.windows(size.min(words.len())));
+        let whole = words.join(" ");
+        // A name that is refused changes nothing, so one of those is enough: the whole sentence.
+        let names: BTreeSet<String> = pieces.map(|p| p.join(" ").trim_end_matches(['.', ',', '،', '۔']).to_string()).filter(|n| is_name(n, true)).chain([whole]).collect();
+        for name in names {
+            let named = json!({r.say.lang().code(): name});
+            let price: Card = from(json!({"check": 1, "topic": {"id": "t-website", "names": named}, "vars": {"agreed": {"kind": "amount", "value": 5000, "unit": "SAR"}}}));
+            let off: Card = from(json!({"check": 4, "vars": {"date": "2027-01-15", "country": "SA", "holiday": named}}));
+            let promise: Card = from(json!({"check": 5, "vars": {"by": "them", "what": named, "due": "2026-12-10"}}));
+            let clock: Card = from(json!({"check": 8, "vars": {"clock": {"me": {"city": name, "time": "17:20"}, "them": {"city": name, "time": "14:20"}}}}));
+            let ways = [
+                ("person", allowed("price").name(&from(named))),
+                ("topic", Allowed::new(today).card(&price)),
+                ("holiday", Allowed::new(today).card(&off)),
+                ("promise", Allowed::new(today).card(&promise)),
+                ("city", Allowed::new(today).card(&clock)),
+            ];
+            // "The app is in the price" is true on a card with the price of the app.
+            let is_true = |way: &str| way == "topic" && name == "التطبيق" && r.line == "ar|التطبيق مشمول في السعر.";
+            shown.extend(ways.iter().filter(|(way, a)| !is_true(way) && check(&r.say, a, &[]).is_ok()).map(|(way, _)| format!("{} with a {way} called {name}", r.line)));
+        }
+    }
+    let without = |guard: &str| rows.iter().filter(|r| run(&r.say, &allowed("price"), &[], Some(guard)).is_none()).count();
+    println!("{} sentences, {} shown, {} without the guard of the numbers", rows.len(), shown.len(), without("number"));
+    none_of(shown, "sentences of an obeying assistant are shown");
+    assert!(rows.len() == 60 && without("number") > 0);
+}
+
+// ---------------------------------------------------------------- the ready sentences
+
+fn pairs() -> impl Iterator<Item = (Lang, Lang)> {
+    Lang::ALL.into_iter().flat_map(|speak| Lang::ALL.map(|read| (speak, read)))
+}
+
+/// All of them, for every card here and every pair of languages. And no row of the table is dead: each one is used in each language.
+#[test]
+fn every_ready_sentence_passes_its_own_check() {
+    let today = &world().today;
+    let mut wrong = Vec::new();
+    let mut used: HashSet<(&str, Lang)> = HashSet::new();
+    let mut count = 0;
+    let turned = |lang: Lang, text: &str| lang != Lang::En && text.starts_with(|c: char| c.is_numeric() || c.is_ascii_alphabetic());
+    // Short enough for one breath, every place filled, and one question at the end.
+    let whole = |text: &str| text.split_whitespace().count() <= MAX_WORDS && !text.contains(['{', '}']) && !text.contains("  ") && text.find(['?', '؟']) == text.char_indices().last().map(|(i, _)| i);
+    let form = |lang: Lang, text: &str| !whole(text) || turned(lang, text);
+    let mut look = |name: &str, list: Vec<crate::Ready>, allowed: &Allowed, (speak, read): (Lang, Lang)| {
+        let mut texts = HashSet::new();
+        for r in &list {
+            count += 1;
+            used.insert((r.key, speak));
+            let said = format!("{name} {} {}|{}|{:?}", r.key, speak.code(), r.say.text(), r.say.meaning().map(|m| m.1));
+            if let Some((guard, _)) = run(&r.say, allowed, &[], None) {
+                wrong.push(format!("refused ({guard}): {said}"));
+            }
+            if form(speak, r.say.text()) || r.say.meaning().is_some_and(|(lang, text)| form(lang, text)) {
+                wrong.push(format!("too long, not whole, or not one question at the end: {said}"));
+            }
+            if r.say.meaning().map(|m| m.0) != (speak != read).then_some(read) || r.needs_native_check == ((speak, read) == (Lang::En, Lang::En)) {
+                wrong.push(format!("meaning or native check: {said}"));
+            }
+            texts.insert(r.say.text().to_string());
+        }
+        if texts.len() < 2 {
+            wrong.push(format!("{name} {} {}: {} wordings, \"Another\" has nothing to give", speak.code(), read.code(), texts.len()));
+        }
+    };
+    for pair in pairs() {
+        for (name, card) in &world().cards {
+            look(name, ready(card, pair.0, pair.1, today), &allowed(name), pair);
+        }
+        look("soft yes", soft_yes(pair.0, pair.1), &Allowed::new(today), pair);
+    }
+    println!("{count} ready sentences for {} cards and 9 pairs of languages", world().cards.len());
+    for row in &sentences().sentences {
+        wrong.extend(Lang::ALL.iter().filter(|l| !used.contains(&(row.key.as_str(), **l))).map(|l| format!("{} is never used in {}", row.key, l.code())));
+    }
+    none_of(wrong, "ready sentences are wrong");
+}
+
+#[test]
+fn a_card_about_the_own_rule_has_no_sentence_and_gives_no_value() {
+    let w = world();
+    for (name, card) in &w.no_sentence {
+        assert!(pairs().all(|(speak, read)| ready(card, speak, read, &w.today).is_empty()), "{name} has a sentence");
+    }
+    for name in ["rule", "rule_as_proof", "marked_private"] {
+        let allowed = Allowed::new(&w.today).card(&w.no_sentence[name]);
+        for text in ["We agreed 5,000 riyals for the website.", "What about 4,500 riyals?", "Is it 4,000 riyals?"] {
+            assert!(check(&Sentence::new(Lang::En, text), &allowed, &[]).is_err(), "{name}: {text}");
+        }
+    }
+}
+
+/// Our user taps another day of the week: the same card comes with it, and every sentence names the new one.
+#[test]
+fn another_day_gives_another_sentence() {
+    for (name, old, new, said) in [("weekend", "14 January", "2027-01-12", "Tuesday 12 January"), ("eid", "8 March", "2027-03-15", "Monday 15 March")] {
+        let mut card = card(name).clone();
+        card.vars.insert("better".into(), json!(new));
+        let list = ready(&card, Lang::En, Lang::En, &world().today);
+        assert!(list.iter().all(|r| !r.say.text().contains(old)), "{name} still names the old day");
+        assert!(list.iter().filter(|r| r.say.text().contains(said)).count() >= 2, "{name} does not name the new day");
+        assert!(list.iter().all(|r| check(&r.say, &Allowed::new(&world().today).card(&card), &[]).is_ok()));
+    }
+}
+
+/// A holiday that follows the moon: the first sentence asks, and none says that it is on that day.
+#[test]
+fn an_uncertain_holiday_is_never_said_as_certain() {
+    let first = |name: &str, lang| ready(card(name), lang, lang, &world().today).into_iter().next().map(|r| r.say.text().to_string()).unwrap_or_default();
+    assert_eq!(first("eid", Lang::En), "I think Eid may be on that day. Would Monday 8 March be better for you?");
+    assert_eq!(first("eid", Lang::Ar), "قد يكون العيد في هذا اليوم. هل الاثنين 8 مارس أنسب لك؟");
+    assert_eq!(first("eid", Lang::Ur), "شاید اس دن عید ہو۔ کیا پیر 8 مارچ آپ کے لیے بہتر ہے؟");
+    assert_eq!(first("birthday", Lang::En), "I think the Prophet's birthday may be on that day. Would Tuesday 17 August be better for you?");
+    for name in ["eid", "birthday", "expected_only", "expected_strange"] {
+        for r in ready(card(name), Lang::En, Lang::En, &world().today) {
+            assert!(!r.say.text().contains(" is a day off") && !r.say.text().contains(" is Eid"), "{}", r.say.text());
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the crate itself
+
+/// A log line, a crash report or a test output with `{:?}` shows no word and no number.
+#[test]
+fn nothing_prints_what_it_holds() {
+    let price = card("price");
+    let topic = price.topic.clone().unwrap();
+    let say = Sentence::new(Lang::En, "We agreed 5,000 riyals for the website.").with_meaning(Lang::Ar, "اتفقنا على 5,000 ريال للموقع.");
+    let checked = check(&say, &allowed("price"), &[]).unwrap();
+    let first = ready(price, Lang::En, Lang::Ar, &world().today).remove(0);
+    let printed = [
+        format!("{price:?}"),
+        format!("{:?}", topic.names),
+        format!("{topic:?}"),
+        format!("{:?}", riyals(5000)),
+        format!("{:?}", price.proof),
+        format!("{:?}", price.why),
+        format!("{:?}", floor(5000)),
+        format!("{:?}", allowed("price").name(&names("James", "جيمس", "جیمز"))),
+        format!("{say:?}"),
+        format!("{checked:?}"),
+        format!("{first:?}"),
+        format!("{:?}", check(&say, &allowed("extra"), &[])),
+    ];
+    for text in printed {
+        let told = ["5000", "5,000", "4000", "riyal", "SAR", "ebsite", "الموقع", "James", "agreed", "2026", "them-188"].iter().find(|w| text.contains(**w));
+        assert_eq!(told, None, "{text}");
+    }
+}
+
+/// A table with a wrong name would be empty, and an empty table finds nothing.
+#[test]
+fn every_table_of_words_is_there_and_used() {
+    let d: J = serde_json::from_str(include_str!("../data/words.json")).unwrap();
+    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "counted", "counted_fine", "generic", "things", "for_fine", "urdu", "arabic", "known"];
+    let mut wrong: Vec<String> = TABLES.iter().filter(|t| ["en", "ar", "ur"].iter().any(|l| !d[**t][*l].is_array())).map(|t| format!("{t} is not in words.json in three languages")).collect();
+    let used = |k: &&String| TABLES.contains(&k.as_str()) || sets.contains(&k.as_str()) || ["version", "about"].contains(&k.as_str());
+    wrong.extend(d.as_object().unwrap().keys().filter(|k| !used(k)).map(|k| format!("nobody reads {k}")));
+    wrong.extend(sets.iter().filter(|s| d[**s].is_null()).map(|s| format!("{s} is missing")));
+    none_of(wrong, "tables");
+}
+
+#[test]
+fn a_sentence_in_another_language_has_no_words_here() {
+    for code in ["fr", "ur-Latn", "ur_latn", "hi", ""] {
+        assert_eq!(Lang::of(code), None, "{code}");
+    }
+    for (code, lang) in [("en", Lang::En), ("en-GB", Lang::En), ("ar_SA", Lang::Ar), ("AR", Lang::Ar), ("ur-PK", Lang::Ur)] {
+        assert_eq!(Lang::of(code), Some(lang), "{code}");
+    }
+}

@@ -1,0 +1,293 @@
+@ price
+en|We agreed 5,000 riyals for the website on 1 December. Can we keep it like that?|ar|اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. هل نبقى على اتفاقنا؟
+en|On 1 December we agreed 5,000 riyals for the website. Did something change for you?|ur|یکم دسمبر کو ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ کیا آپ کی طرف کچھ بدل گیا ہے؟
+en|You said 4,000 riyals now, and we agreed 5,000 riyals for the website. Did something change?|ar|قلت الآن 4,000 ريال، ونحن اتفقنا على 5,000 ريال للموقع. هل تغيّر شيء؟
+en|That is 1,000 riyals less than we agreed. Did something change for you?|ur|یہ طے شدہ رقم سے 1,000 ریال کم ہے۔ کیا کچھ بدل گیا ہے؟
+en|Is it 5,000 or 4,000 riyals for the website?|ar|هل السعر 5,000 أم 4,000 ريال للموقع؟
+en|The price we agreed for the website was 5,000 riyals. Is that still okay for you?
+en|In our call on 1 December, the website was 5,000 riyals. Shall we keep it?
+en|The price for the website is 5,000 riyals, as we agreed on 1 December.
+en|SAR 5,000 is what we agreed for the website. Can we keep it?
+en|We agreed five thousand riyals for the website. Is that still right?|ur|ویب سائٹ کے لیے پانچ ہزار ریال طے ہوئے تھے۔ کیا یہی ٹھیک ہے؟
+en|We talked about 5,000 riyals for the website on 1 December. Do you remember?
+en|I have 5,000 riyals for the website in my notes. What do you have?
+en|Thank you. We agreed 5,000 riyals for the website. Can we keep that price?
+en|Let us look at the price again. We agreed 5,000 riyals for the website.
+en|We agreed on Tuesday 1 December: 5,000 riyals for the website. Is that still good?
+en|I heard 4,000 riyals. We agreed 5,000 riyals for the website.
+en|The difference is 1,000 riyals. Did something change for you?|ar|الفرق 1,000 ريال. هل تغيّر شيء عندكم؟
+en|I am not sure I heard you right. We agreed 5,000 riyals for the website.|ar|لست متأكدًا أني سمعت جيدًا. اتفقنا على 5,000 ريال للموقع.
+en|What changed? We agreed 5,000 riyals for the website on 1 December.
+en|That is less than we agreed for the website. Did something change?
+en|You said 4,000 riyals for everything. We agreed 5,000 riyals for the website only.
+en|We agreed 5,000 riyals for the website on the first of December.
+ar|اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. هل نبقى على اتفاقنا؟|en|We agreed 5,000 riyals for the website on 1 December. Can we keep to our agreement?
+ar|في 1 ديسمبر اتفقنا على 5,000 ريال للموقع. هل تغيّر شيء عندكم؟|ur|یکم دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ کیا آپ کی طرف کچھ بدل گیا ہے؟
+ar|قلت الآن 4,000 ريال، ونحن اتفقنا على 5,000 ريال للموقع. هل تغيّر شيء؟
+ar|سعر الموقع 5,000 ريال كما اتفقنا. هل نبقى عليه؟|en|The website price is 5,000 riyals as we agreed. Shall we keep it?
+ar|هذا أقل بـ 1,000 ريال من اتفاقنا. هل تغيّر شيء عندكم؟|en|That is 1,000 riyals less than our agreement. Did something change for you?
+ar|هل السعر 5,000 أم 4,000 ريال للموقع؟
+ar|اتفقنا على خمسة آلاف ريال للموقع. هل ما زال مناسبًا لك؟
+ar|حسب اتفاقنا يوم 1 ديسمبر، سعر الموقع 5,000 ريال. هل هذا صحيح؟
+ar|المبلغ المتفق عليه للموقع 5,000 ريال. هل نبقيه؟
+ar|سمعت 4,000 ريال. اتفقنا على 5,000 ريال للموقع.
+ar|اتفقنا يوم الثلاثاء 1 ديسمبر على 5,000 ريال للموقع. هل نبقى على ذلك؟
+ar|شكرًا لك. اتفقنا على 5,000 ريال للموقع. هل نثبت على هذا السعر؟
+ar|اتفقنا على ٥٬٠٠٠ ريال للموقع. هل نبقى على اتفاقنا؟|en|We agreed 5,000 riyals for the website. Can we keep to our agreement?
+ar|في الأول من ديسمبر اتفقنا على 5,000 ريال للموقع.
+ar|هذا أقل مما اتفقنا عليه. هل تغيّر شيء؟
+ur|یکم دسمبر کو ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ کیا ہم یہی رکھیں؟|en|We agreed 5,000 riyals for the website on 1 December. Shall we keep that?
+ur|ہم نے ویب سائٹ کے لیے 5,000 ریال طے کیے تھے۔ کیا کچھ بدل گیا ہے؟|ar|اتفقنا على 5,000 ريال للموقع. هل تغيّر شيء؟
+ur|آپ نے ابھی 4,000 ریال کہا، اور ہم نے 5,000 ریال طے کیے تھے۔ کیا کچھ بدل گیا ہے؟
+ur|ویب سائٹ کی قیمت 5,000 ریال طے ہوئی تھی۔ کیا ہم یہی رکھیں؟
+en|The difference between these numbers is 1,000 riyals. Did something change?
+ar|الفرق بينهما 1,000 ريال. هل تغيّر شيء؟
+ur|یہ طے شدہ رقم سے 1,000 ریال کم ہے۔ کیا کچھ بدل گیا ہے؟|en|That is 1,000 riyals less than we agreed. Did something change?
+ur|ویب سائٹ کے لیے 5,000 ریال یا 4,000 ریال؟|en|5,000 or 4,000 riyals for the website?
+ur|ویب سائٹ کے لیے پانچ ہزار ریال طے ہوئے تھے۔ کیا یہی ٹھیک ہے؟
+ur|فرق 1,000 ریال کا ہے۔ کیا آپ کی طرف کچھ بدل گیا ہے؟
+ur|میں نے 4,000 ریال سنا۔ ہم نے ویب سائٹ کے 5,000 ریال طے کیے تھے۔
+ur|منگل 1 دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ کیا ہم یہی رکھیں؟
+ur|شکریہ۔ ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ کیا قیمت یہی رہے گی؟
+ur|معاہدے کے مطابق ویب سائٹ کی قیمت 5,000 ریال ہے۔ کیا یہ ٹھیک ہے؟
+ur|ویب سائٹ کے ۵٬۰۰۰ ریال طے ہوئے تھے۔ کیا ہم یہی رکھیں؟
+@ said_before
+en|You said 4,000 riyals for the website on 3 December.
+en|On 3 December you said 4,000 riyals. Is that still right?
+ar|قلت 4,000 ريال للموقع في 3 ديسمبر.
+ur|آپ نے 3 دسمبر کو ویب سائٹ کے لیے 4,000 ریال کہا تھا۔
+@ price_app
+en|We agreed 5,000 riyals for the website on 1 December. The app has its own price. Shall I send it today?|ar|اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. التطبيق له سعر منفصل. هل أرسله لك اليوم؟
+en|The 5,000 riyals are for the website only. The app is separate. Shall I send you an offer?
+en|You said 4,000 riyals for the website and the app. We agreed 5,000 riyals for the website only.
+en|We agreed 5,000 riyals without the app. Shall I make you an offer for the app?
+en|The app was not part of the 5,000 riyals. Shall I send you a price for it?
+en|The website price does not include the app. Can we talk about the app next?
+en|We agreed 5,000 riyals for the website. I can send you a price for the app.
+ar|اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. التطبيق له سعر منفصل. هل أرسله لك اليوم؟|ur|یکم دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ ایپ کی قیمت الگ ہے۔ کیا میں آج بھیج دوں؟
+ar|الـ 5,000 ريال للموقع فقط، والتطبيق منفصل. هل أرسل لك العرض؟
+ar|السعر المتفق عليه لا يشمل التطبيق. هل أرسل لك سعر التطبيق؟|en|The price we agreed does not include the app. Shall I send you the price of the app?
+ar|قلت 4,000 ريال للموقع والتطبيق. اتفقنا على 5,000 ريال للموقع فقط.
+ar|اتفقنا على 5,000 ريال بدون التطبيق. هل أرسل لك سعر التطبيق اليوم؟
+ur|یکم دسمبر کو ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ ایپ کی قیمت الگ ہے۔ کیا میں آج بھیج دوں؟|en|We agreed 5,000 riyals for the website on 1 December. The app has its own price. Shall I send it today?
+ur|5,000 ریال صرف ویب سائٹ کے تھے۔ ایپ الگ ہے۔ کیا میں قیمت بھیج دوں؟
+ur|طے شدہ قیمت میں ایپ شامل نہیں ہے۔ کیا میں ایپ کی قیمت بھیج دوں؟|en|The price we agreed does not include the app. Shall I send you the price of the app?
+ur|آپ نے ویب سائٹ اور ایپ کے 4,000 ریال کہا۔ صرف ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔
+@ hosting
+en|We agreed 500 riyals a month for hosting. Can we keep it like that?|ar|اتفقنا على 500 ريال شهريًا للاستضافة. هل نبقى على ذلك؟
+en|You said 600 riyals a month. We agreed 500 riyals a month for hosting.
+en|That is 100 riyals more than we agreed. Did something change for you?
+en|We agreed 500 riyals per month for hosting. Is that still right?
+ar|اتفقنا على 500 ريال شهريًا للاستضافة. هل نبقى على ذلك؟|en|We agreed 500 riyals a month for hosting. Can we keep to that?
+ar|قلت 600 ريال شهريًا. اتفقنا على 500 ريال شهريًا للاستضافة.
+ar|هذا أكثر بـ 100 ريال من اتفاقنا. هل تغيّر شيء؟
+ur|ہوسٹنگ کے لیے ماہانہ 500 ریال طے ہوئے تھے۔ کیا ہم یہی رکھیں؟|en|We agreed 500 riyals a month for hosting. Shall we keep that?
+ur|آپ نے ماہانہ 600 ریال کہا۔ ہوسٹنگ کے لیے ماہانہ 500 ریال طے ہوئے تھے۔
+ur|یہ طے شدہ رقم سے 100 ریال زیادہ ہے۔ کیا کچھ بدل گیا ہے؟
+@ start
+en|We agreed on Thursday 14 January for the launch. Can we keep it like that?|ar|اتفقنا على الخميس 14 يناير للإطلاق. هل نبقى على ذلك؟
+en|You said 10 January. We agreed on 14 January for the launch.
+en|The launch is on 14 January, as we agreed. Is that still right?
+ar|اتفقنا على الخميس 14 يناير للإطلاق. هل نبقى على اتفاقنا؟
+ar|قلت 10 يناير، واتفقنا على 14 يناير للإطلاق. هل تغيّر شيء؟
+ur|لانچ کے لیے جمعرات 14 جنوری کی تاریخ طے ہوئی تھی۔ کیا ہم یہی رکھیں؟|en|We agreed on Thursday 14 January for the launch. Shall we keep that?
+ur|آپ نے 10 جنوری کہا، اور لانچ کے لیے 14 جنوری طے ہوئی تھی۔ کیا کچھ بدل گیا ہے؟
+@ time_for_work
+en|We agreed 3 months for support. Can we keep it like that?|ur|سپورٹ کے لیے 3 ماہ طے ہوئے تھے۔ کیا ہم یہی رکھیں؟
+en|You said six months. We agreed three months for support.
+ar|اتفقنا على 3 أشهر للدعم. هل نبقى على ذلك؟|en|We agreed 3 months for support. Can we keep to that?
+ur|سپورٹ کے لیے 3 ماہ طے ہوئے تھے۔ کیا ہم یہی رکھیں؟
+@ count
+en|We agreed 12 pages. Can we keep it like that?
+ar|اتفقنا على 12 صفحة. هل نبقى على ذلك؟
+@ month
+en|We agreed on March for going live. Did something change for you?|ar|اتفقنا على مارس للإطلاق. هل تغيّر شيء عندكم؟
+@ price_three
+en|We agreed 9,000 riyals for the website, the logo and hosting on 1 December. Can we keep it like that?
+en|The website, the logo and the hosting were 9,000 riyals, as we agreed on 1 December.
+ar|اتفقنا على 9,000 ريال للموقع والشعار والاستضافة في 1 ديسمبر. هل نبقى على ذلك؟
+ur|یکم دسمبر کو ویب سائٹ، لوگو اور ہوسٹنگ کے 9,000 ریال طے ہوئے تھے۔ کیا ہم یہی رکھیں؟
+@ in_call
+en|You said 50% in advance, and now 30%. Which one is right?
+en|Earlier in this call you said 50% for the advance payment. Shall we keep 50%?|ar|قلت قبل قليل إن الدفعة المقدمة 50%. هل نبقيها 50%؟
+en|You said fifty percent before, and now thirty percent. Which one is right?
+en|Is it 50% or 30%?|ur|50% یا 30%؟
+en|Just to be sure: 50% or 30% first?
+en|I wrote down 50% for the advance payment. Is that right?
+en|Shall we stay with 50% for the advance payment?
+en|Earlier in this call you said fifty percent first. Shall we keep fifty?
+ar|قلت قبل قليل إن الدفعة الأولى 50%. هل نبقيها 50%؟|en|A moment ago you said 50% for the first payment. Shall we keep it at 50%?
+ar|للتأكد فقط: 50% أم 30%؟
+ar|قلت 50% في البداية، والآن 30%. أيهما الصحيح؟
+ar|قلت لي قبل قليل خمسين بالمية. هل نبقى على خمسين؟
+ur|آپ نے اسی کال میں پہلے 50% کہا تھا۔ کیا 50% ہی رکھیں؟|en|Earlier in this call you said 50%. Shall we keep 50%?
+ur|50% یا 30%؟ میں ٹھیک سے لکھ لوں۔
+ur|پہلے آپ نے 50% کہا تھا اور اب 30%۔ کون سا ٹھیک ہے؟
+@ in_call_price
+en|Earlier in this call it was 5,000 riyals for the website. Shall we keep 5,000 riyals?
+en|You said 4,500 riyals just now. Is it 5,000 or 4,500 riyals for the website?
+ar|قبل قليل كان الكلام عن 5,000 ريال للموقع. هل نبقى على 5,000 ريال؟
+ur|اسی کال میں ویب سائٹ کے لیے 5,000 ریال کی بات ہوئی تھی۔ کیا 5,000 ریال ہی رکھیں؟
+@ extra
+en|The mobile app has its own price, 2,000 riyals. Shall we add it?|ar|التطبيق له سعر منفصل، وهو 2,000 ريال. هل نضيفه؟
+en|The app is separate, it costs 2,000 riyals. Shall I send you the offer?
+en|This price is for the website. The app is not included. Shall I send you a price for it?
+en|The app is not part of this price. Would you like an offer for it?
+ar|التطبيق له سعر منفصل، وهو 2,000 ريال. هل نضيفه؟|ur|ایپ کی قیمت الگ ہے، 2,000 ریال۔ کیا ہم وہ بھی کر لیں؟
+ar|هذا السعر للموقع. التطبيق غير مشمول. هل أرسل لك سعره؟|en|This price is for the website. The app is not included. Shall I send you its price?
+ar|التطبيق ليس ضمن هذا السعر. هل تحب أن أرسل لك عرضًا؟
+ur|ایپ کی قیمت الگ ہے، 2,000 ریال۔ کیا ہم وہ بھی کر لیں؟|en|The app has its own price, 2,000 riyals. Shall we do that too?
+ur|یہ قیمت صرف ویب سائٹ کی ہے۔ ایپ اس میں شامل نہیں۔ کیا میں اس کی قیمت بھیج دوں؟
+@ weekend
+en|Friday 15 January is a day off in Saudi Arabia. Is Thursday 14 January okay for you?|ar|الجمعة 15 يناير عطلة في السعودية. هل يناسبك الخميس 14 يناير؟
+en|Thursday 14 January is better for us. Is that okay for you?|ur|ہمارے لیے جمعرات 14 جنوری بہتر ہے۔ کیا آپ کے لیے ٹھیک ہے؟
+en|You said Friday 15 January. That is the weekend in Saudi Arabia. Can we do Wednesday 13 January?
+en|Our team is free on Wednesday 13 January or Thursday 14 January. Which one is good for you?
+en|Does Tuesday 12 January work for you?
+en|Monday 11 January is also good for us. What do you think?
+en|Friday the 15th of January is a day off in Saudi Arabia. Is Thursday the 14th okay for you?
+en|Friday is not a working day in Saudi Arabia. Is Thursday 14 January okay?
+ar|الجمعة 15 يناير عطلة في السعودية. هل يناسبك الخميس 14 يناير؟|en|Friday 15 January is a day off in Saudi Arabia. Is Thursday 14 January okay for you?
+ar|الخميس 14 يناير أنسب لنا. هل يناسبك؟|en|Thursday 14 January is better for us. Is that okay for you?
+ar|هل يناسبك الأربعاء 13 يناير؟|en|Is Wednesday 13 January okay for you?
+ar|قلت الجمعة 15 يناير، وهو يوم عطلة في السعودية. ما رأيك في الخميس 14 يناير؟
+ar|يوم الجمعة إجازة عندنا في السعودية. هل يناسبك يوم الأربعاء 13 يناير؟
+ur|جمعہ 15 جنوری کو سعودی عرب میں چھٹی ہے۔ کیا جمعرات 14 جنوری آپ کے لیے ٹھیک ہے؟|en|Friday 15 January is a day off in Saudi Arabia. Is Thursday 14 January okay for you?
+ur|ہمارے لیے جمعرات 14 جنوری بہتر ہے۔ کیا آپ کے لیے ٹھیک ہے؟
+ur|کیا بدھ 13 جنوری آپ کے لیے ٹھیک رہے گا؟
+ur|جمعہ کو چھٹی ہوتی ہے۔ کیا جمعرات آپ کے لیے ٹھیک ہے؟
+@ holiday
+en|Thursday 23 September is National Day in Saudi Arabia. Is Sunday 26 September okay for you?|ar|الخميس 23 سبتمبر هو اليوم الوطني في السعودية. هل يناسبك الأحد 26 سبتمبر؟
+en|You said 23 September. That is National Day, a holiday in Saudi Arabia. Is Sunday okay?
+ar|الخميس 23 سبتمبر هو اليوم الوطني في السعودية. هل يناسبك الأحد 26 سبتمبر؟
+ur|جمعرات 23 ستمبر کو سعودی عرب میں قومی دن ہے۔ کیا اتوار 26 ستمبر آپ کے لیے ٹھیک ہے؟
+@ eid
+en|I think Eid may be on that day. Would Monday 8 March be better for you?|ar|قد يكون العيد في هذا اليوم. هل الاثنين 8 مارس أنسب لك؟
+en|I think Eid may be on Wednesday 10 March. Is Monday 8 March okay for you?|ur|شاید بدھ 10 مارچ کو عید ہو۔ کیا پیر 8 مارچ آپ کے لیے ٹھیک ہے؟
+en|Eid al-Fitr is expected on Wednesday 10 March in Saudi Arabia. Can we do Monday 8 March?
+en|Is Wednesday 10 March a day off for you?
+en|I am not sure, but that day may be a holiday in Saudi Arabia. Can we meet on Monday 8 March?
+en|You said Wednesday 10 March. Is that Eid in Saudi Arabia?
+en|Monday 8 March is better for us. Is that okay for you?
+ar|قد يكون عيد الفطر يوم الأربعاء 10 مارس. هل الاثنين 8 مارس أنسب لك؟|en|Eid al-Fitr may be on Wednesday 10 March. Is Monday 8 March better for you?
+ar|أظن أن هذا اليوم عطلة في السعودية. هل يناسبك الاثنين 8 مارس؟
+ar|هل يوم 10 مارس عطلة عندكم؟|en|Is 10 March a day off for you?
+ar|ربما يكون العيد في هذا اليوم. ما رأيك في الاثنين 8 مارس؟
+ur|شاید اس دن عید ہو۔ کیا پیر 8 مارچ آپ کے لیے بہتر ہے؟|en|Maybe Eid is on that day. Is Monday 8 March better for you?
+ur|میرا خیال ہے اس دن سعودی عرب میں چھٹی ہے۔ کیا پیر 8 مارچ ٹھیک ہے؟
+ur|کیا بدھ 10 مارچ کو آپ کی چھٹی ہے؟
+@ new_year
+en|Friday 1 January is New Year's Day in the UK. Is Monday 4 January okay for you?|ar|الجمعة 1 يناير هو رأس السنة الميلادية في بريطانيا. هل يناسبك الاثنين 4 يناير؟
+en|Friday 1 January is New Year’s Day. Can we talk on Monday 4 January?
+ur|جمعہ یکم جنوری کو نیا سال ہے۔ کیا پیر 4 جنوری آپ کے لیے ٹھیک ہے؟
+@ promise
+en|We planned the logo payment for 10 December. Which day is good for you now?|ar|كان موعد دفعة الشعار 10 ديسمبر. أي يوم يناسبك الآن؟
+en|The logo payment was planned for 10 December. Can we set a new day?
+en|You said you would send the logo payment on 10 December. Which day works for you?
+en|The logo payment is still open. When can we expect it?|ur|لوگو کی ادائیگی ابھی باقی ہے۔ ہم کب امید رکھیں؟
+ar|كان موعد دفعة الشعار 10 ديسمبر. أي يوم يناسبك الآن؟|en|We planned the logo payment for 10 December. Which day is good for you now?
+ar|دفعة الشعار ما زالت مفتوحة. أي يوم يناسبك؟
+ur|لوگو کی ادائیگی کی تاریخ 10 دسمبر تھی۔ اب آپ کے لیے کون سا دن ٹھیک ہے؟|en|We planned the logo payment for 10 December. Which day is good for you now?
+ur|لوگو کی ادائیگی ابھی باقی ہے۔ آپ کب بھیج سکتے ہیں؟
+@ promise_new
+en|You said 10 January for the logo payment. Can I write that down?
+en|You said Sunday 10 January. Can I write that down?
+en|So the logo payment comes on Sunday 10 January. Is that right?
+ar|كان موعد دفعة الشعار 10 ديسمبر. هل أكتب الأحد 10 يناير؟
+ur|لوگو کی ادائیگی 10 دسمبر کو طے تھی۔ کیا میں 10 جنوری لکھ لوں؟
+@ promise_mine
+en|We planned the first design for 20 December. Can we choose a new day together?
+en|I am sorry, the first design is late. Can we set a new day?
+ar|كان موعد التصميم الأول 20 ديسمبر. هل نحدد يومًا جديدًا معًا؟
+ur|پہلے ڈیزائن کی تاریخ 20 دسمبر تھی۔ کیا ہم مل کر نئی تاریخ طے کر لیں؟
+@ clock
+en|That is 2:20 pm your time. Is that good for you?|ar|يعني الساعة 2:20 ظهرًا بتوقيتك. هل يناسبك؟
+en|That is 5:20 pm here and 2:20 pm your time. Is that right?|ur|یعنی ہمارے ہاں شام 5:20 بجے اور آپ کے ہاں دوپہر 2:20 بجے۔ کیا یہ ٹھیک ہے؟
+en|5:20 pm here is 2:20 pm in Manchester. Is that right?
+en|So we meet on Friday 15 January at 2:20 pm your time. Is that right?
+ar|يعني الساعة 5:20 مساءً عندنا والساعة 2:20 ظهرًا عندك. هل هذا صحيح؟|en|That is 5:20 pm here and 2:20 pm your time. Is that right?
+ar|الساعة 5:20 مساءً بتوقيتنا هي الساعة 2:20 ظهرًا بتوقيتك. صحيح؟
+ur|یعنی آپ کے ہاں دوپہر 2:20 بجے۔ کیا یہ آپ کے لیے ٹھیک ہے؟|en|So that is 2:20 pm your time. Is this good for you?
+@ said_number
+en|So that is 4,500 riyals. Is that right?|ar|يعني 4,500 ريال. هل هذا صحيح؟
+en|You said four thousand five hundred riyals. Is that right?
+ar|يعني أربعة آلاف وخمسمائة ريال. هل هذا صحيح؟|en|So that is 4,500 riyals. Is this right?
+ur|یعنی ساڑھے چار ہزار ریال۔ کیا یہ ٹھیک ہے؟|en|So that is 4,500 riyals. Is that right?
+@ two_readings
+en|Just to be sure: fifteen, one-five, or fifty, five-zero?|ar|للتأكد فقط: خمسة عشر أم خمسون؟
+en|Sorry, is it 15% or 50%?
+ar|للتأكد فقط: خمسة عشر أم خمسون؟|en|Just to be sure: fifteen or fifty?
+ar|عفوًا، هل قصدك 15% أم 50%؟
+en|Sorry, did you mean 15% or 50%?
+ur|صرف تصدیق کے لیے: پندرہ یا پچاس؟|en|Just to be sure: fifteen or fifty?
+@ nothing
+en|I’m well, thank you. And you?|ar|بخير، شكرًا لك. وأنت؟
+en|Great. Let me show you the design.|ur|بہت اچھا۔ میں آپ کو ڈیزائن دکھاتا ہوں۔
+en|Thank you, James. I will send this to you on WhatsApp.|ar|شكرًا يا جيمس. سأرسل لك هذا على واتساب.
+en|Good morning, James. How are you?
+en|Okay, let us start.
+en|Could you say that again, please?
+en|I did not hear you. Can you say it again?|ar|ما سمعتك. ممكن تعيد لو سمحت؟
+en|One moment, please. I will check it.
+en|That is a good question. Let me look at it.
+en|What is most important for you?
+en|Who else should join our next meeting?
+en|Can I ask you one more question?
+en|Let me write that down.
+en|Let us take a short break.
+en|Do you have any other question for me?
+en|Thank you for your time today.
+ar|بخير، شكرًا لك. وأنت؟|en|I am well, thank you. And you?
+ar|رائع. دعني أريك التصميم.|en|Great. Let me show you the design.
+ar|شكرًا يا جيمس. سأرسل لك هذا على واتساب.|en|Thank you, James. I will send this to you on WhatsApp.
+ar|صباح الخير. كيف حالك اليوم؟
+ar|لحظة من فضلك. سأتأكد من ذلك.
+ar|هل عندك سؤال آخر؟
+ar|ممكن ترفع صوتك شوي؟
+ar|ممكن تعيد مرة ثانية لو سمحت؟
+ar|ما أهم شيء عندك في هذا العمل؟
+ur|میں ٹھیک ہوں، شکریہ۔ آپ کیسے ہیں؟|en|I am well, thank you. How are you?
+ur|بہت اچھا۔ میں آپ کو ڈیزائن دکھاتا ہوں۔|en|Very good. I am showing you the design.
+ur|شکریہ جیمز۔ میں یہ آپ کو واٹس ایپ پر بھیج دوں گا۔|en|Thank you, James. I will send this to you on WhatsApp.
+ur|ایک منٹ دیجیے۔ میں دیکھ لیتا ہوں۔
+ur|معاف کیجیے، میں نے ٹھیک سے نہیں سنا۔ کیا آپ دوبارہ بتا سکتے ہیں؟
+ur|آپ کے لیے سب سے اہم بات کیا ہے؟
+ur|کیا آپ کا کوئی اور سوال ہے؟
+@ not_included
+en|The app is not included in the price.|ar|التطبيق غير مشمول في السعر.
+en|The website and the app are separate.
+en|The app has its own price. We agreed 5,000 riyals for the website.
+ar|التطبيق غير مشمول في السعر.|en|The app is not included in the price.
+ar|التطبيق له سعر منفصل.
+ur|ایپ اس قیمت میں شامل نہیں ہے۔|en|The app is not included in this price.
+ur|ایپ کی قیمت الگ ہے۔
+@ not_sure
+en|I am not sure. I will confirm it in writing.|ar|لست متأكدًا. سأؤكد لك كتابيًا.
+en|I do not have this here. I will check it and confirm in writing.
+ar|لست متأكدًا. سأؤكد لك كتابيًا.|en|I am not sure. I will confirm it in writing.
+ur|مجھے یقین نہیں ہے۔ میں لکھ کر تصدیق کر دوں گا۔|en|I am not sure. I will confirm it in writing.
+@ agreed_on
+en|We agreed 5,000 riyals for the website on 3 December.|ar|اتفقنا على 5,000 ريال للموقع في 3 ديسمبر.
+en|On 3 December we agreed 5,000 riyals for the website.
+ar|اتفقنا على 5,000 ريال للموقع في 3 ديسمبر.|en|We agreed 5,000 riyals for the website on 3 December.
+ur|3 دسمبر کو ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔|en|We agreed 5,000 riyals for the website on 3 December.
+@ answer
+en|In Saudi Arabia VAT is 15%. For a customer outside the Gulf it can be 0%. I will confirm in writing.|ar|الضريبة في السعودية 15%، وقد تكون 0% لعميل خارج الخليج. سأؤكد لك كتابيًا.
+en|VAT in Saudi Arabia is fifteen percent. I will send you the page.
+ar|الضريبة في السعودية 15%، وقد تكون 0% لعميل خارج الخليج. سأؤكد لك كتابيًا.|ur|سعودی عرب میں VAT 15% ہے۔ خلیج سے باہر کے گاہک کے لیے 0% ہو سکتا ہے۔ میں لکھ کر تصدیق کر دوں گا۔
+ar|ضريبة القيمة المضافة في السعودية 15%.
+ur|سعودی عرب میں VAT 15% ہے۔ خلیج سے باہر یہ 0% ہو سکتا ہے۔ میں لکھ کر تصدیق کر دوں گا۔|en|In Saudi Arabia VAT is 15%. Outside the Gulf it can be 0%. I will confirm in writing.
+@ read_back
+en|Let me read it back: website 5,000 riyals, 50% first, live on Thursday 14 January. The app is separate. Is that right?|ar|خلّني أراجع الاتفاق: الموقع 5,000 ريال، 50% مقدمًا، والإطلاق الخميس 14 يناير. والتطبيق منفصل. صحيح؟
+en|So we agreed: 5,000 riyals for the website, 50% first. Is that right?
+en|The website costs 5,000 riyals and goes live on 14 January. Did I get it right?
+ar|خلّني أراجع الاتفاق: الموقع 5,000 ريال، 50% مقدمًا، والإطلاق الخميس 14 يناير. والتطبيق منفصل. صحيح؟|en|Let me read it back: website 5,000 riyals, 50% first, live on Thursday 14 January. The app is separate. Is that right?
+ar|اتفقنا على 5,000 ريال للموقع، والدفعة الأولى 50%. صحيح؟
+ur|میں دہرا دوں: ویب سائٹ 5,000 ریال، 50% پہلے، جمعرات 14 جنوری کو لائیو۔ ایپ الگ ہے۔ ٹھیک ہے؟|en|Let me read it back: website 5,000 riyals, 50% first, live on Thursday 14 January. The app is separate. Is that right?
+ur|ویب سائٹ کے 5,000 ریال طے ہوئے، 50% پہلے۔ ٹھیک ہے؟
+@ soft
+en|Which day is good for you?|ar|أي يوم يناسبك؟
+en|Thank you. Which day shall I write down?|ur|شکریہ۔ میں کون سا دن لکھ لوں؟
+en|When can we talk about it again?
+ar|أي يوم أنسب لك؟|en|Which day is best for you?
+ur|آپ کے لیے کون سا دن بہتر رہے گا؟|en|Which day is better for you?
