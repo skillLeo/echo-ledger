@@ -16,8 +16,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { now, sleep } from "./smoke.mjs";
-import { call as judge } from "./verdict.mjs";
+import { answer, now, sleep } from "./smoke.mjs";
+import { call as judge, heldStill } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -34,7 +34,7 @@ const IDENTIFIER = "com.echoledger.desktop.test";
 const run = (file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const computer = (...args) => run("pwsh", ["-NoProfile", "-File", join(here, "computer-windows.ps1"), ...args.map(String)]);
 const list = (pattern) => run("sh", ["-c", `pgrep -f "$1" || true`, "sh", pattern]).split("\n").filter(Boolean).map(Number);
-const windows = (pid) => JSON.parse(mac ? run("osascript", ["-l", "JavaScript", join(here, "windows-mac.js"), String(pid)]) : computer("-Windows", pid));
+const windows = (pid) => answer(mac ? run("osascript", ["-l", "JavaScript", join(here, "windows-mac.js"), String(pid)]) : computer("-Windows", pid));
 
 const headset = join(out, "headset");
 if (mac) run("swiftc", [join(here, "headset.swift"), "-o", headset]);
@@ -67,8 +67,7 @@ const tests = {
       [70, "held", ({ app }) => still(app, true, true)],
       [130, "let go", ({ app }) => still(app, false, true)]
     ],
-    // Nothing is recorded in that minute, and the recording may or may not count it.
-    expected: /^(mic|system)\.wav grew|was silent in minute|it recorded for /
+    expected: heldStill
   },
   server: {
     minutes: 5,

@@ -4,6 +4,8 @@
 ObjC.import("Foundation");
 
 function run([times, stop]) {
+  const given = (name) => ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey(name));
+  if (given("GITHUB_ACTIONS") !== "true" || given("RUNNER_ENVIRONMENT") !== "github-hosted") throw new Error("This types into whatever is in front: it runs on a machine of GitHub's only.");
   const keys = Application("System Events");
   const files = $.NSFileManager.defaultManager;
   const at = [];

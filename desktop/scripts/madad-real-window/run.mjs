@@ -19,8 +19,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { availableParallelism, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { now, sleep, smoke } from "./smoke.mjs";
-import { app as appHeld, busy, clock, killed, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
+import { answer, endAll, now, sleep, smoke, stands } from "./smoke.mjs";
+import { app as appHeld, busy, clock, killed, OPEN, shared, smaller, typing } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -109,23 +109,12 @@ function clockIsOurs(ours) {
   } catch { /* It is read back below, and that decides. */ }
 }
 
-/** One of the two programs that see and change the screen. It answers in JSON. */
+/** One of the two programs that see and change the screen. */
 let screenTool = null;
 function screen(what, ...values) {
-  if (!mac) return JSON.parse(powershell("-File", join(here, "screen-windows.ps1"), `-${what[0].toUpperCase()}${what.slice(1)}`, ...(what === "set" ? [values.join("x")] : values.map(String))));
+  if (!mac) return answer(powershell("-File", join(here, "screen-windows.ps1"), `-${what[0].toUpperCase()}${what.slice(1)}`, ...(what === "set" ? [values.join("x")] : values.map(String))));
   if (!screenTool) run("swiftc", ["-O", "-o", (screenTool = join(out, "screen-mac")), join(here, "screen-mac.swift")]);
-  return JSON.parse(run(screenTool, [what, ...values.map(String)]));
-}
-
-/** Waits until the window was seen standing `times` times with a line in it. False when the app ended before. */
-async function stands(call, times) {
-  let over = false;
-  call.ended.then(() => (over = true));
-  while (!over) {
-    if (standing(call.lines).filter((one) => one.page?.lines).length >= times) return true;
-    await sleep(100);
-  }
-  return false;
+  return answer(run(screenTool, [what, ...values.map(String)]));
 }
 
 /** The window goes to the far corner of the screen. Its own program sees that as somebody dragging it. */
@@ -139,16 +128,23 @@ function toCorner(pid) {
   end tell`]);
 }
 
+/** Ends the processes that draw the app's pages, and says when that was. */
+function killPages(pid) {
+  if (mac) {
+    const at = now();
+    // This machine is ours alone, so every page's process of the system is the app's or nobody's.
+    run("sh", ["-c", "pkill -9 -f 'com[.]apple[.]WebKit[.]WebContent' || true"]);
+    return at;
+  }
+  // PowerShell needs seconds to start and to find them: it says itself when it ended them, by the computer's clock.
+  const { at } = answer(powershell("-File", join(here, "computer-windows.ps1"), "-KillPages", String(pid)));
+  return at + now() - Date.now();
+}
+
 const tests = {
   async killed() {
     const call = smoke(program, ["--stands", "20"]);
-    let at = 0;
-    if (await stands(call, 3)) {
-      at = now();
-      // This machine is ours alone, so every page's process of the system is the app's or nobody's.
-      if (mac) run("sh", ["-c", "pkill -9 -f 'com[.]apple[.]WebKit[.]WebContent' || true"]);
-      else powershell("-File", join(here, "computer-windows.ps1"), "-KillPages", String(call.pid));
-    }
+    const at = (await stands(call, 3)) ? killPages(call.pid) : 0;
     return killed(await call.ended, at);
   },
 
@@ -242,6 +238,7 @@ for (const name of options.only.split(",")) {
     result = await tests[name]();
   } catch (error) {
     result = { result: "not measured", words: `the test itself broke: ${error.message}` };
+    await endAll();
   }
   console.log("::endgroup::");
   results.push({ name, ...result });

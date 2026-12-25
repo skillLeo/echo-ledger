@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { arrived, busy, call, callWindow, clock, FIRST, killed, moments, shared, smaller, standing, typing } from "./verdict.mjs";
+import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
+import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, moments, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -92,8 +95,27 @@ test("call: a window that goes away, or never comes, is a failure", () => {
 
 test("call: what the recording's own script found counts, but for what had to happen", () => {
   const summary = { failures: ["mic.wav grew 3.1 s in minute 2.", "The app panicked: x"] };
-  assert.match(call({ ...recorded, summary }, { words: "so", expected: /^mic\.wav grew/ }).words, /^The app panicked: x$/);
-  assert.equal(call({ ...recorded, summary: { failures: summary.failures.slice(0, 1) } }, { words: "so", expected: /^mic\.wav grew/ }).result, "passed");
+  assert.match(call({ ...recorded, summary }, { words: "so", expected: (words) => /^mic\.wav grew/.test(words) }).words, /^The app panicked: x$/);
+  assert.equal(call({ ...recorded, summary: { failures: summary.failures.slice(0, 1) } }, { words: "so", expected: (words) => /^mic\.wav grew/.test(words) }).result, "passed");
+});
+
+/** What soak-*.mjs and .ps1 say of a recording of four minutes, from how much each side grew in each minute and how long it is. */
+function said({ grew, silent = [], long }) {
+  const failures = grew.flatMap((seconds, i) => (seconds < 50 ? ["mic", "system"].map((side) => `${side}.wav grew ${seconds} s in minute ${i + 1}.`) : []));
+  failures.push(...silent.map((minute) => `The microphone side was silent in minute ${minute} (-91 dB over the last 10 s).`));
+  if (Math.abs(long - 240.2) > 2) failures.push(`The recording says it is ${long} s long; it recorded for 240.2 s.`, `The Ogg file plays ${long} s; it recorded for 240.2 s.`);
+  return call({ ...recorded, summary: { failures } }, { words: "so", expected: heldStill });
+}
+
+test("held: the minute that stood still may be missing, and nothing else", () => {
+  assert.equal(said({ grew: [60, 10.1, 49.8, 60], long: 180.3 }).result, "passed");
+  assert.equal(said({ grew: [60, 10.1, 49.8, 60], silent: [2, 3], long: 240 }).result, "passed", "the minute is counted, as silence");
+  assert.match(said({ grew: [60, 10, 0, 0], long: 70 }).words, /^mic\.wav grew 0 s in minute 4\. · system\.wav grew 0 s in minute 4\. · The recording says it is 70 s long/, "it never came back");
+  assert.match(said({ grew: [60, 10, 50, 60], silent: [4], long: 180 }).words, /silent in minute 4/, "it came back without a voice");
+  assert.equal(said({ grew: [60, 10, 50, 60], long: 160 }).result, "FAILED", "more is missing than that minute");
+  assert.equal(said({ grew: [60, 10, 50, 60], long: 250 }).result, "FAILED", "it is longer than it recorded");
+  assert.equal(said({ grew: [40, 10, 50, 60], long: 180 }).result, "FAILED", "the first minute was no part of it");
+  assert.equal(heldStill("The app stopped during minute 3."), false);
 });
 
 test("call: what was not done or not looked at is not a pass", () => {
@@ -171,6 +193,63 @@ test("the app without --stands runs its own test, and that is no pass for these"
   for (const run of [killed(good, 5_000), smaller(good, 5_000)]) assert.match(run.words, /does not keep its window open/);
 });
 
+/** A program that says what the app would, one line every 50 ms. `forever`: it does not end by itself. */
+function pretend(lines, { forever = false } = {}) {
+  const folder = mkdtempSync(join(tmpdir(), "madad-pretend-"));
+  const program = join(folder, "app");
+  writeFileSync(program, `#!/usr/bin/env node
+const lines = ${JSON.stringify(lines)};
+const next = () => { if (lines.length) { console.log(lines.shift()); setTimeout(next, 50); } else if (${forever}) setInterval(() => {}, 1000); };
+next();
+`, { mode: 0o755 });
+  return { program, gone: () => rmSync(folder, { recursive: true }) };
+}
+const line = (pages, lines) => `[echoledger] smoke test: stands ${JSON.stringify({ shows: "window", pages, visible: true, page: { lines } })}`;
+// These machines start a program by its first line. Windows does not, and the rules are the same there.
+const here = { skip: process.platform === "win32" };
+
+test("from the app's lines to the verdict: the window stands, its page is ended, its lines are back", here, async () => {
+  const { program, gone } = pretend([line(1, 1), line(1, 2), line(1, 3), ...Array(8).fill(line(1, 3)), line(2, 3), "[echoledger] smoke test: ok"]);
+  try {
+    const app = smoke(program, ["--stands", "20"]);
+    assert.equal(await stoodTimes(app, 2), true);
+    const at = now();
+    const verdict = killed(await app.ended, at);
+    assert.equal(verdict.result, "passed", verdict.words);
+    const short = smoke(program, []);
+    assert.equal(await stoodTimes(short, 99), false, "the app ended before");
+  } finally { gone(); }
+});
+
+test("a test that breaks leaves no app behind", here, async () => {
+  const { program, gone } = pretend([line(1, 1)], { forever: true });
+  try {
+    const app = smoke(program, []);
+    assert.equal(await stoodTimes(app, 1), true);
+    await endAll();
+    assert.equal((await app.ended).code, null);
+    assert.throws(() => process.kill(app.pid, 0), { code: "ESRCH" });
+    await endAll();
+  } finally { gone(); }
+});
+
+test("every answer of the Windows tools is one that can be read", () => {
+  // The answers are texts put together in C#, in words that JavaScript reads the same way.
+  const text = readFileSync(new URL("screen-windows.ps1", import.meta.url), "utf8");
+  const answers = [...text.matchAll(/public static string (\w+)\(.*?\n    \}/gs)].flatMap(([body, name]) => [...body.matchAll(/return (.+?);(?=\s|$)/gm)].map(([, made]) => [name, made]));
+  assert.deepEqual([...new Set(answers.map(([name]) => name))], ["List", "Resize", "ToCorner", "Count"]);
+  const csharp = {
+    Join: (between, all) => all.join(between),
+    Format: (_, form, ...values) => form.replaceAll(/\{\{|\}\}|\{(\d)[^}]*\}/g, (found, i) => (i === undefined ? found[0] : String(values[i])))
+  };
+  const read = ([, made]) => answer(new Function("string", "mode", "all", "there", "seen", "around", "CultureInfo", `return ${made}`)(csharp, { Width: 1024, Height: 768 }, ["[1024,768]", "[800,600]"], [0.5, 0.25], [1], [0.99], {}));
+  assert.deepEqual(answers.map(read), [[[1024, 768], [800, 600]], [1024, 768], "ok", [{ way: "BitBlt", paper: 0.5, one: 0.25, control: 1, around: 0.99 }]]);
+  // Its answer is made in PowerShell: "" is a quotation mark there.
+  const ended = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/^ {2}"(\{""pages.*\})"\s*$/m)[1];
+  assert.deepEqual(answer(ended.replaceAll('""', '"').replace("$($pages.Count)", "2").replace("$at", "1766671200000")), { pages: 2, at: 1766671200000 });
+  assert.throws(() => answer("ok"), /that is no answer: ok/);
+});
+
 test("nothing of this starts on anybody's own computer", () => {
   const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, ...own } = process.env;
   for (const script of ["run.mjs", "call.mjs"]) {
@@ -180,11 +259,13 @@ test("nothing of this starts on anybody's own computer", () => {
       assert.match(ran.stderr, /on a machine of GitHub's only/);
     }
   }
-  // The two that read the screen ask for themselves, before anything else they do.
-  for (const [script, first] of [["screen-mac.swift", "CGMainDisplayID"], ["screen-windows.ps1", "Add-Type"]]) {
+  // Those that do something to a computer ask for themselves as well, before anything else they do.
+  const tools = [["screen-mac.swift", "CGMainDisplayID"], ["screen-windows.ps1", "Add-Type"], ["computer-windows.ps1", "Add-Type"], ["typist-windows.ps1", "Add-Type"], ["typist-mac.js", "Application("], ["headset.swift", "switch "]];
+  for (const [script, first] of tools) {
     const text = readFileSync(new URL(script, import.meta.url), "utf8");
     const asks = text.indexOf("github-hosted");
     assert.ok(asks > 0 && asks < text.indexOf(first), script);
+    if (!script.startsWith("screen-")) continue;
     assert.match(text.replaceAll(/\n(#|\/\/) /g, " "), /The screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
   }
 });

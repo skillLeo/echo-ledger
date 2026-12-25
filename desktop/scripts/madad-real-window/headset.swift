@@ -19,6 +19,9 @@ func device(_ uid: String) -> AudioObjectID {
 
 func stop(_ words: String) -> Never { FileHandle.standardError.write((words + "\n").data(using: .utf8)!); exit(1) }
 
+let given = ProcessInfo.processInfo.environment
+guard given["GITHUB_ACTIONS"] == "true", given["RUNNER_ENVIRONMENT"] == "github-hosted" else { stop("This changes the computer's microphone: it runs on a machine of GitHub's only.") }
+
 switch CommandLine.arguments.last {
 case "in":
     var id = AudioObjectID(0)

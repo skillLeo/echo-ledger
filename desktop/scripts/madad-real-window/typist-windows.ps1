@@ -4,6 +4,7 @@
 #   powershell -File typist-windows.ps1 -Out typed.json -Ready ready -Stop stop
 param([Parameter(Mandatory = $true)][string]$Out, [Parameter(Mandatory = $true)][string]$Ready, [Parameter(Mandatory = $true)][string]$Stop)
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw "This types into whatever is in front: it runs on a machine of GitHub's only." }
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Windows.Forms;
 public class Typist : Form {

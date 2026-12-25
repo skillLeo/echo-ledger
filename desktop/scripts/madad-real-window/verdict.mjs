@@ -152,15 +152,26 @@ export function shared(run, pictures) {
 export const callWindow = (windows) => windows.find((w) => w.onTop && w.width >= 800 && w.height >= 500) ?? null;
 
 /**
+ * What a recording's own script has to say when everything stood still from second 70 to 130: nothing was recorded in that
+ * minute. It touches the second minute and the third, and no other: the fourth has to be there again, both sides, with sound.
+ * The recording may leave that minute out or count it; more than that minute may not be missing.
+ */
+export function heldStill(words) {
+  if (/^(mic|system)\.wav grew .* in minute [23]\.$/.test(words) || /side was silent in minute [23] \(/.test(words)) return true;
+  const [, says, took] = words.match(/^(?:The recording says it is|The Ogg file plays) ([\d.]+) s\b.*; it recorded for ([\d.]+) s\.$/) ?? [];
+  return took - says > 0 && took - says <= 70;
+}
+
+/**
  * A real recording, with something done to the computer in the middle (call.mjs). `summary` is what the hour-long run's own
  * script found (soak-*.mjs, .ps1), `seen` the app's windows every few seconds, `done` what was done and when it was over.
- * `expected`: what that script must say because of it, so it is no failure here.
+ * `expected`: whether that script had to say so because of it, so it is no failure here.
  */
 export function call({ summary, seen, done, startedAt, endedAt }, { words, expected = null, needs = [] }) {
   if (!summary) return unmeasured("the recording's own script ended without a summary");
   const missing = needs.filter((what) => !done.some((one) => one.what === what));
   if (missing.length) return unmeasured(`it was not done: ${missing.join(", ")}`);
-  const wrong = summary.failures.filter((words) => !expected?.test(words));
+  const wrong = summary.failures.filter((words) => !expected?.(words));
   if (wrong.length) return failed(wrong.join(" · "));
   // The window may take its time to come. From then on it has to stand until the recording ends.
   const during = seen.filter(({ at }) => at >= startedAt + 20_000 && at <= endedAt - 5_000);
