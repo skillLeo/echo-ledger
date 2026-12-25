@@ -64,6 +64,9 @@ fn the_table_is_complete() {
             assert!(!text(&subject["names"][lang]).is_empty());
         }
     }
+    // "Open until 5": a word that is fine in opening hours stops nothing there only when it stands in one of the two lists.
+    let quote = |key: &str| table["quote"][key].as_array().unwrap().clone();
+    assert!(quote("another_case_not_for_time").iter().all(|word| !quote("another_case").contains(word)));
     for country in list("countries") {
         let sites = country["sites"].as_array().unwrap();
         assert!(!sites.is_empty() && sites.len() <= 20, "{}", country["code"]);

@@ -128,6 +128,8 @@ pub(crate) struct Table {
     pub offices: Vec<String>,
     pub book: Book<What>,
     pub signs: Book<Sign>,
+    /// What many sites call a page of theirs. As a whole part of a title it is a name and no order: "Contact us | FBR".
+    pub page_names: Vec<String>,
     /// Names of countries in capitals that are other words in small letters: US.
     pub exact: Vec<(String, usize)>,
     pub links: Vec<String>,
@@ -271,6 +273,7 @@ impl Table {
             offices,
             book,
             signs,
+            page_names: strings(quote, "page_names")?,
             exact,
             links: folded(question, "links")?,
             calls: folded(question, "calls")?,
