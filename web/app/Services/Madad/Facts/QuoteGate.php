@@ -54,13 +54,19 @@ final class QuoteGate
             if ($j < $length) {
                 continue;
             }
-            if ($at !== null) {
+            // "5,000 riyals, yes, 5,000 riyals": said again, not said about something else.
+            if ($at !== null && ! self::isAgain(mb_substr($line->text, $have[$at + $length - 1]->end, $have[$i]->start - $have[$at + $length - 1]->end, 'UTF-8'), $lang)) {
                 return Refusal::Twice;
             }
             $at = $i;
         }
 
         return $at === null ? Refusal::Quote : new Span($line, $have[$at]->start, $have[$at + $length - 1]->end);
+    }
+
+    private static function isAgain(string $between, string $lang): bool
+    {
+        return Nearby::isOnly(['filler'], $between, $lang, Answers::yes($between, $lang));
     }
 
     /**

@@ -323,7 +323,7 @@ trait ManagesSecurityPages
             app(AccountProof::class)->check($this->account(), [$kind => $kind === 'password' ? $value : trim($value)]);
         } catch (ApiError $e) {
             $field = $schema->getComponent('proof');
-            throw ValidationException::withMessages([($field instanceof TextInput ? $field->getStatePath() : 'proof') => __($e->getMessage())]);
+            throw ValidationException::withMessages([($field instanceof TextInput ? $field->getStatePath() : 'proof') => $e->said()]);
         }
     }
 

@@ -109,6 +109,13 @@ final class ReconcileTranscripts extends Command
             ->limit($limit)->get()
             ->each(fn (Transcript $t) => $store->failWith($t, TranscriptErrorCode::Interrupted));
 
+        // 5. Callbacks that came before our start was answered: once another engine has the recording, the copy goes.
+        try {
+            $copies->settleEarlyCallbacks($limit);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
         // Last: plaintext audio and upload parts left behind by crashed requests or workers.
         try {
             app(TempFileSweeper::class)->sweep();

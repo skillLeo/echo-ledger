@@ -26,6 +26,9 @@ final class ProviderText
      */
     private const NAMES = '/\b(?:Claude|ChatGPT|OpenAI|Anthropic|Gemini|ElevenLabs|Groq|AssemblyAI|Soniox|Azure|Whisper|Parakeet|Haiku|Sonnet)\b|\bclaude-[a-z]|"type"\s*:\s*"[a-z_]+_error"|\{\s*"status"\s*:/i';
 
+    /** PHP's own words for an answer that was cut on the way ("Syntax error"), kept as the reason with older notes. */
+    private const UNREADABLE_JSON = '/^(?:Syntax error|Unexpected control character found|Control character error|State mismatch|Malformed UTF-8 characters)\b/i';
+
     public static function names(string $text): bool
     {
         return preg_match(self::NAMES, $text) === 1 || self::credential($text);
@@ -46,8 +49,22 @@ final class ProviderText
         return match (true) {
             $text === null => null,
             self::credential($text) => ClientWorkspace::NOT_SET_UP,
-            self::names($text) => $fallback,
+            self::names($text), preg_match(self::UNREADABLE_JSON, $text) === 1 => $fallback,
             default => $text,
         };
+    }
+
+    /**
+     * forPeople() in the page's language. The reason is kept in English, with an amount in place ("$5.00"); its
+     * translation is found by the sentence without it.
+     */
+    public static function said(?string $text, string $fallback = ClaudeClientAi::UNAVAILABLE): ?string
+    {
+        $text = self::forPeople($text, $fallback);
+        if ($text === null) {
+            return null;
+        }
+
+        return preg_match('/\$\d+\.\d\d/', $text, $m) === 1 ? __(str_replace($m[0], ':amount', $text), ['amount' => $m[0]]) : __($text);
     }
 }

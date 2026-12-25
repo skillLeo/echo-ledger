@@ -30,7 +30,7 @@ ALL = [
     ("a yes to one of several points is none", A, "named == 0 || named == self.points.len()", "true"),
     ("the ears have finished with the answer", A, "[[is_open(line)]] { return Verdict::Wait; }", "false"),
     ("two ears heard the yes", A, "fact.ears.is_some_and(|ears| ears >= 2)", "true"),
-    ("the line of the yes is clear", A, "[[line.state != State::Clear]] || answers", "false"),
+    ("the line of the yes is clear", A, "[[line.state != State::Clear]] || (answers", "false"),
     ("a yes fact is there", A, "answers.peek().is_none()", "false"),
     ("the second ear agrees", A, "!ear.agrees || ear.text.is_some()", "false"),
     # what comes right behind it
@@ -65,7 +65,7 @@ ALL = [
     ("our reading still says the values", D, "self.asked(&closed.round).reading(line).is_some()", "true"),
     # lines and facts
     ("an older record changes nothing", L, "known.rev > line.rev", "false"),
-    ("a line that went never comes back", L, "self.gone.contains(&line.id)", "false"),
+    ("a line that went never comes back", L, "self.gone.iter().any(|gone| gone == id)", "false"),
     ("an echo is nobody's word", L, "line.echo", "false"),
     ("one microphone for everybody is nobody's word", L, "line.side == Side::Both", "false"),
     ("a value in a line that still moves is none", L, "line.state == State::Moving", "false"),
@@ -98,7 +98,25 @@ ALL = [
     ("what was said before the agreement is history", D, "after.is_none_or(|after| *at_ms > after)", "true"),
     ("the green card leaves with the agreement", D, "[[self.state != State::Agreed]] { self.take_card", "false"),
     ("the agreed value is no offer", D, "deal.is_none_or(|deal| !same(deal, &offered.value))", "true"),
-    ("the same deal is not sent twice", D, "item == self.sent", "false"),
+    ("the same deal is not sent twice", D, "whole == self.sent", "false"),
+    # a relay that begins in the middle of a call
+    ("a version never goes down", D, "point.version += 1;", "point.version = if crate::out(N) { 1 } else { point.version + 1 };"),
+    ("only a number of ours names a point", D, "(1..=HIGHEST).contains(n)", "true"),
+    ("a version that nobody can reach is none", D, "known.version <= HIGHEST", "true"),
+    ("its own word that comes back changes nothing", D, "if [[is_ours]] {", "false"),
+    ("the same word twice changes nothing", D, "return is_later;", "return is_later || crate::out(N);"),
+    ("no more points than that", D, "self.known.len() >= MOST_KNOWN", "false"),
+    ("no longer ids than that", D, "id.chars().count() > LONGEST_ID", "false"),
+    ("no longer names than that", D, "names.iter().any(|name| name.chars().count() > LONGEST_NAME)", "false"),
+    ("without a file there is nothing to go on from", D, "if [[self.file_id.is_none()]] { return out; } let mut is_new", "false"),
+    ("a topic of the call is known by its name", D, "[[is_same_topic(&point.topic, &known.topic)]]", "point.topic.id == known.topic.id"),
+    ("what was said before is history", D, ".max(point.known_ms)", ".max(point.known_ms.filter(|_| !crate::out(N)))"),
+    ("a yes that was given without the relay ends its read back", D, ".is_some_and(|round| [[round.frozen.iter().any(is_known)]])", "false"),
+    ("a point that is not known here is not shown", D, "[[offer.is_none() && self.is_known(k)]] { continue; }", "false"),
+    ("a new yes makes the point one of ours", D, "self.known.retain(|known| known.id != point.id)", "if !crate::out(N) { self.known.retain(|known| known.id != point.id) }"),
+    ("the server does not keep an older value than the app has", D, "&& !self.outdated.contains(&known.id)", ""),
+    ("what was agreed here is out of date once the app has a newer one", D, "if [[!std::mem::take(&mut point.made).is_empty()]] { self.outdated", "!std::mem::take(&mut point.made).is_empty() && !crate::out(N)"),
+    ("a new yes counts more than what the app had", D, "[[!point.made.is_empty()]] { point.version += 1; self.known.remove(j);", "false"),
     ("only an agreement has a date", D, ".filter(|_| self.state == State::Agreed); Agreed", ".filter(|_| self.state == State::Agreed || crate::out(N)); Agreed"),
 ]
 
@@ -157,7 +175,7 @@ def main():
         sys.exit(built.stderr)
     tests = re.findall(r"\((\S+/deps/\S+)\)", built.stderr)
     # The short tests first: most protections fall there.
-    order = ["cases", "answers", "calls", "story", "madad_agreed", "mixed"]
+    order = ["cases", "answers", "calls", "goes_on", "story", "madad_agreed", "mixed"]
     tests.sort(key=lambda path: next(k for k, name in enumerate(order) if name in os.path.basename(path)))
     stays = []
     for n in range(0, len(ALL) + 1):

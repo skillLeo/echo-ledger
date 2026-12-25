@@ -7,6 +7,7 @@ namespace App\Livewire\Labels;
 use App\Exceptions\ApiError;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Support\Notice;
+use App\Filament\Support\Refusal;
 use App\Livewire\Shell\Sidebar;
 use App\Services\LibraryOrganiser;
 use App\Services\Lists\LabelLists;
@@ -211,7 +212,7 @@ class LabelWindows extends Component
             $until = $this->labels()->delete($key);
         } catch (ApiError $e) {
             $this->dispatch('close-modal', id: self::DELETE);
-            Notice::make()->title($e->getMessage())->warning()->send();
+            Notice::make()->title(Refusal::words($e))->warning()->send();
 
             return;
         }
@@ -276,7 +277,11 @@ class LabelWindows extends Component
         $this->code = $name === null ? strtoupper($stored) : '';
     }
 
-    /** Empty, too long (a new name), a fixed chip's name, or another label's in any letter case; null when fine. */
+    /**
+     * Empty, too long (a new name), a fixed chip's name, or another label's in any letter case; null when fine.
+     *
+     * @param  array<string, mixed>|null  $own
+     */
     private function nameProblem(string $name, ?array $own): ?string
     {
         if ($name === '') {
@@ -324,11 +329,11 @@ class LabelWindows extends Component
         }
         $errors = $extra['errors'] ?? [];
         if (is_array($errors) && isset($errors['name'][0])) {
-            $this->addError('name', __((string) $errors['name'][0]));
+            $this->addError('name', Refusal::words($e));
 
             return;
         }
-        $this->refused = __($e->getMessage());
+        $this->refused = Refusal::words($e);
     }
 
     /** The recordings of a row's Labels › New label… go in the label just made. */
@@ -339,7 +344,7 @@ class LabelWindows extends Component
         try {
             app(LibraryOrganiser::class)->bulk((int) CurrentWorkspace::id(), $ids, 'label', null, $name, auth()->user());
         } catch (ApiError $e) {
-            Notice::make()->title($e->getMessage())->warning()->send();
+            Notice::make()->title(Refusal::words($e))->warning()->send();
         }
     }
 

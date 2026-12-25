@@ -186,4 +186,6 @@ After a break the keeper gives the jobs for every line that is still open again.
   taken back. Everything of another `file_id` is dropped.
 - The deal only goes forward: one in which a point has a lower `version` than in the last `agreed.changed` is dropped, because whoever made it does
   not know the last yes. So a relay that comes back as `new` has to be given the last `agreed.changed` first.
+- Such a relay knows only the names of what was agreed before it. It lists them in `keeps`, beside `item`: each of these points stays as it stands
+  here, a new offer comes beside it, and a deal that the relay sends for one is not taken. Without its name in `keeps` a point that is not sent goes.
 - A late reader gets the last 2 minutes as they were, or a snapshot in parts of at most 64 KiB.

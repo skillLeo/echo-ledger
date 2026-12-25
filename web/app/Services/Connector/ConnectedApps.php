@@ -155,13 +155,16 @@ final class ConnectedApps
         $this->audit->record('connector_token_reused', $userId, null, "{$name} disconnected: a sign-in token it had already used came back, so someone else may hold a copy", ['client' => $name, 'client_id' => $clientId, 'kind' => $kind]);
     }
 
-    /** Revokes the person's access and refresh tokens and unused codes, of one app or (null) of every app. */
+    /**
+     * Revokes the person's access and refresh tokens and unused codes, of one app or (null) of every app. The codes first:
+     * one being exchanged at this moment is waited for, and its new tokens are found below.
+     */
     private static function revoke(int $userId, ?string $clientId): void
     {
         $scope = fn (Builder $query): Builder => $query->where('user_id', $userId)->when($clientId !== null, fn (Builder $q) => $q->where('client_id', $clientId));
+        $scope(Passport::authCode()->newQuery())->update(['revoked' => true]);
         $tokens = $scope(Passport::token()->newQuery());
         Passport::refreshToken()->newQuery()->whereIn('access_token_id', (clone $tokens)->select('id'))->update(['revoked' => true]);
         $tokens->update(['revoked' => true]);
-        $scope(Passport::authCode()->newQuery())->update(['revoked' => true]);
     }
 }

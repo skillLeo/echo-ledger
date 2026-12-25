@@ -37,6 +37,8 @@ export const serverEnv: Record<string, string> = {
     QUEUE_CONNECTION: 'database',
     MAIL_MAILER: 'log',
     LOG_CHANNEL: 'single',
+    // The log mailer writes at this level. A .env made from .env.example says warning, and then no emailed code is found.
+    LOG_LEVEL: 'debug',
     BCRYPT_ROUNDS: '4',
     ADMIN_EMAIL: 'owner@echoledger.local',
     ADMIN_PASSWORD: 'e2e-owner-pass-123',

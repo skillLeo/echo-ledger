@@ -9,11 +9,14 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ProcessSttWebhookJob;
 use App\Models\Transcript;
 use App\Models\WebhookEvent;
+use App\Services\ProviderCopyEraser;
+use App\Stt\Data\WebhookJob;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\SttManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -22,10 +25,10 @@ use Throwable;
  */
 final class SttWebhookController extends Controller
 {
-    public function __invoke(Request $request, string $provider, SttManager $stt): JsonResponse
+    public function __invoke(Request $request, string $provider, SttManager $stt, ProviderCopyEraser $copies): JsonResponse
     {
         $key = SttProviderKey::tryFrom($provider);
-        if (! in_array($key, [SttProviderKey::AssemblyAi, SttProviderKey::ElevenLabs, SttProviderKey::Soniox], true)) {
+        if (! in_array($key, WebhookJob::COMPANIES, true)) {
             return response()->json(['message' => 'Not found.', 'code' => 'not_found'], 404);
         }
 
@@ -41,14 +44,22 @@ final class SttWebhookController extends Controller
         $transcript = $envelope->transcriptRef
             ? Transcript::query()->whereHas('captureSession', fn ($q) => $q->whereNull('deleted_at'))->find($envelope->transcriptRef)
             : null;
-        if ($transcript === null || $transcript->provider !== $key->value) {
-            return response()->json(['received' => true, 'ignored' => 'unknown transcript']); // 2xx: never retry
-        }
-        if ($envelope->jobId !== null && $transcript->provider_job_id !== null && $transcript->provider_job_id !== $envelope->jobId) {
-            return response()->json(['message' => 'Job id mismatch.', 'code' => 'conflict'], 409);
-        }
+        $unknown = $transcript === null || $transcript->provider !== $key->value;
+        $mismatch = ! $unknown && $envelope->jobId !== null && ($transcript->provider_job_id ?? '') !== '' && $transcript->provider_job_id !== $envelope->jobId;
 
         try {
+            // A job nobody waits for: another engine has the recording, or it is gone. The company took it all the same
+            // (its answer to our start may have been lost) and keeps a copy, which is queued for deletion. An id that is
+            // not one of ours means a job that another system started at ElevenLabs with the same webhook.
+            if (($unknown || $mismatch) && Str::isUlid((string) $envelope->transcriptRef)) {
+                $copies->eraseStray($key, WebhookJob::named($key, $envelope->payload));
+            }
+            if ($unknown) {
+                return response()->json(['received' => true, 'ignored' => 'unknown transcript']); // 2xx: never retry
+            }
+            if ($mismatch) {
+                return response()->json(['message' => 'Job id mismatch.', 'code' => 'conflict'], 409);
+            }
             $event = WebhookEvent::query()->createOrFirst(
                 ['provider' => $key->value, 'idempotency_key' => $envelope->idempotencyKey],
                 ['transcript_id' => $transcript->id, 'payload' => $envelope->payload, 'status' => 'received'],
