@@ -23,12 +23,16 @@ class ReadOnlyNote(private val file: File) {
      * has ended it, while the people may talk on. False when it could not be kept: then the mode must not begin.
      */
     fun keepQuiet(on: Boolean): Boolean = synchronized(LOCK) {
-        runCatching { if (on) quiet.createNewFile() else quiet.delete() }
+        // An older one that nobody took away is of this moment again.
+        runCatching { if (on) quiet.createNewFile() || quiet.setLastModified(System.currentTimeMillis()) else quiet.delete() }
         quiet.exists() == on
     }
 
     /** What [ReadOnly.started] begins with. */
     fun wasQuiet(): Boolean = quiet.exists()
+
+    /** Whether that call can still go on, on a phone that was started [upMs] ago. */
+    fun isRecent(nowMs: Long, upMs: Long): Boolean = nowMs - quiet.lastModified() < minOf(upMs, ReadOnlyTraces.MOST_MS)
 
     @Serializable
     private data class Open(val call: String, val account: UsageAccount? = null)
@@ -50,6 +54,8 @@ class ReadOnlyNote(private val file: File) {
         if (current == null) emptyList() else read().filter { it.account == null || it.account.same(current) }.map { it.call }
     }
 
+    fun isEmpty(): Boolean = synchronized(LOCK) { read().isEmpty() }
+
     private fun read(): List<Open> =
         runCatching { ApiJson.decodeFromString(ListSerializer(Open.serializer()), file.readText()) }.getOrDefault(emptyList())
 
@@ -64,6 +70,9 @@ class ReadOnlyNote(private val file: File) {
 
     companion object {
         private val LOCK = Any()
+
+        /** The call that is read right now: it is noted too, and [ReadOnlyEndWorker] leaves it alone. */
+        @Volatile var open: String? = null
 
         fun of(context: Context) = ReadOnlyNote(File(context.noBackupFilesDir, "read-only.json"))
     }

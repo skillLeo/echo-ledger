@@ -48,6 +48,8 @@ import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.UnreadAnswer
 import com.echoledger.mobile.data.UploadState
 import com.echoledger.mobile.data.UsageReport
+import com.echoledger.mobile.readonly.OpenReadOnlyRequest
+import com.echoledger.mobile.readonly.ReadOnlyOpened
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -648,6 +650,12 @@ class ApiClient(
     suspend fun openSession(req: OpenSessionRequest): CreateSessionResponse {
         val body = ApiJson.encodeToString(OpenSessionRequest.serializer(), req).toRequestBody(jsonType)
         return call(request("sessions").post(body).build(), CreateSessionResponse.serializer())!!
+    }
+
+    /** Opens a call that keeps nothing ("Read only"); [clientRef] is of this one start. */
+    suspend fun openReadOnly(clientRef: String): ReadOnlyOpened {
+        val body = ApiJson.encodeToString(OpenReadOnlyRequest.serializer(), OpenReadOnlyRequest(clientRef)).toRequestBody(jsonType)
+        return call(request("sessions").post(body).build(), ReadOnlyOpened.serializer())!!
     }
 
     /** Finishes an open session with its artifacts and returns the upload slots (idempotent; since v1.1). */
