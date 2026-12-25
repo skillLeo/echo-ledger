@@ -6,7 +6,7 @@ mod checks;
 mod common;
 mod hearing;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -283,10 +283,7 @@ async fn the_app_is_told_once_each_way_whether_somebody_can_write_a_sentence() {
 /// reason is, and once when it is over.
 #[tokio::test]
 async fn the_app_is_told_once_each_way_whether_the_lines_are_looked_at() {
-    let is_broken = Arc::new(AtomicBool::new(false));
-    let breaks = is_broken.clone();
-    let world = World::with(move |_| if breaks.load(Ordering::SeqCst) { json!({"act": 7}) } else { total_of("t-website") }).await;
-    world.files.has(&pack("p_james", 5_000));
+    let world = World::simple().await;
     let mut app = world.relay.open(&james()).await.expect("a place");
     assert_eq!(app.next().await["looks"], Value::Null, "missing means on");
     assert_eq!(told_of(&mut app, "looks").await, Vec::<Value>::new());
@@ -302,17 +299,20 @@ async fn the_app_is_told_once_each_way_whether_the_lines_are_looked_at() {
     world.kit.take_key(Some(Secret::new(KEY)));
     assert_eq!(told_of(&mut app, "looks").await, on);
 
-    // The company answers, and nobody can use it. One such answer is nothing yet; so many in a row, and the call asks no more.
+    // The company is late with every answer. A few are nothing yet; so many in a row, and the call asks no more for a while.
     app.say("call.state", state(Some("p_james"))).await;
     app.stay(A_MOMENT).await;
-    is_broken.store(true, Ordering::SeqCst);
-    let mut heard = Vec::new();
-    for n in 1..=FAULTS_IN_A_ROW {
-        assert_eq!(heard, Vec::<Value>::new(), "after {} of them", n - 1);
-        say_price(&mut app, n, 7_000 + n).await;
-        heard = app.stay(A_MOMENT).await.into_iter().filter(|message| message["type"] == "looks").map(|message| message["state"].clone()).collect();
+    world.model.takes_ms.store(9_000, Ordering::SeqCst);
+    for (lines, hears) in [(1..FAULTS_IN_A_ROW, &[][..]), (FAULTS_IN_A_ROW..FAULTS_IN_A_ROW + 1, &off[..])] {
+        for n in lines {
+            say_price(&mut app, n, 7_000 + n).await;
+        }
+        // One question waits 1.2 seconds for its answer.
+        let came = app.stay(Duration::from_millis(1_700)).await;
+        let heard: Vec<Value> = came.into_iter().filter(|message| message["type"] == "looks").map(|message| message["state"].clone()).collect();
+        assert_eq!(heard, hears);
     }
-    assert_eq!((heard, world.model.times()), (off.to_vec(), FAULTS_IN_A_ROW as usize));
+    assert_eq!(world.model.times(), FAULTS_IN_A_ROW as usize);
     // Who connects meanwhile hears it in the first message.
     drop(app);
     sleep(Duration::from_millis(1_100)).await;
