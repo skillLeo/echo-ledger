@@ -39,7 +39,7 @@ async function source(lang) {
   if (!served.has(lang)) served.set(lang, (async () => {
     const { serve } = await import(join(calls, "play.mjs"));
     const { answer, readCall } = await import(join(calls, "state.mjs"));
-    const all = readCall(await readFile(join(calls, `calls/story-${lang}.jsonl`))).messages;
+    const all = readCall(await readFile(join(calls, `calls/story-${lang}.jsonl`)));
     return serve({ messagesFor: (asked) => answer(all, { now: MOMENT_32, ...asked }), speed: 1 });
   })());
   return { query: `source=${encodeURIComponent(`http://127.0.0.1:${(await served.get(lang)).address().port}/`)}` };
