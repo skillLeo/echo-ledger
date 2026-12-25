@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, manyCalls, moments, narrow, shared, smaller, standing, typing } from "./verdict.mjs";
+import { arrived, busy, call, callWindow, clock, FIRST, heldStill, killed, manyCalls, minutes, moments, narrow, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -391,4 +391,49 @@ test("nothing of this starts on anybody's own computer", () => {
   const keep = windows.match(/public static string Keep\(.*?\n    \}/s)[0];
   assert.equal(windows.split(".Save(").length, 2, "one picture is saved");
   assert.ok(keep.includes("CopyFromScreen(call.Location, Point.Empty, call.Size,") && keep.includes(".Save("));
+});
+
+/** The recording's bar stands on top in both apps, whatever else does. */
+const bar = { ...big, width: 420, height: 84 };
+const captionsOfToday = { ...big, width: 460, height: 146 };
+const showing = (...windows) => looks().map((one) => ({ ...one, windows: [{ ...big, onTop: false }, bar, ...windows] }));
+/** One measured run: `took` is the app's own share and its page's, minute by minute; the first minute is the start. */
+const measured = (app, took, more = {}) => ({
+  app, summary: { failures: [] }, startedAt: 0, endedAt: 95_000, seen: showing(app === "today" ? captionsOfToday : big),
+  minutes: [[90, 90], ...took].map(([own, page], i) => ({ minute: String(i + 1), phase: "recording", app_cpu_pct: String(own), webview_cpu_pct: String(page) })), ...more
+});
+const steady = (own, page) => Array.from({ length: 4 }, () => [own, page]);
+const four = (today, now, last = now) => [measured("today", today), measured("new", now), measured("today", today), measured("new", last)];
+
+test("processor: at most a tenth more than today's app, the app and its page together", () => {
+  const same = processor(four(steady(12, 8), steady(13, 8.4)));
+  assert.equal(same.result, "passed", same.words);
+  assert.match(same.words, /today's app 20\.0 and 20\.0 %, the new one 21\.4 and 21\.4 % \(\+7 %/);
+  assert.match(processor(four(steady(12, 8), steady(14, 9))).words, /\(\+15 %/);
+  assert.equal(processor(four(steady(12, 8), steady(14, 9))).result, "FAILED");
+  assert.equal(processor(four(steady(12, 8), steady(9, 8))).result, "passed", "less is good");
+  assert.equal(processor(four(steady(2, 1), steady(2.5, 1.2))).result, "passed", "less than one point of a core");
+  assert.equal(processor(four([[12, 8], [12, 8], [70, 60], [12, 8]], steady(12, 8))).result, "passed", "one wild minute decides nothing");
+});
+
+test("processor: what was not measured is not passed", () => {
+  const good = steady(12, 8);
+  assert.equal(processor(four(good, steady(13, 8), steady(20, 12))).result, "not measured", "the new app's two runs are too far apart");
+  assert.equal(processor(four(good, good).slice(0, 3)).result, "not measured", "the new app ran once");
+  assert.match(processor([measured("today", good, { seen: showing() }), ...four(good, good).slice(1)]).words, /^run 1 \(today app\): its captions window was not there 1\d of/, "only the bar");
+  assert.equal(processor([measured("today", good), measured("new", steady(8, 6), { seen: showing() }), ...four(good, steady(8, 6)).slice(2)]).result, "not measured", "the new app shows only its bar, and takes less");
+  assert.equal(processor([measured("today", good), measured("new", good, { seen: showing(captionsOfToday) }), ...four(good, good).slice(2)]).result, "not measured", "the new app shows the window of today");
+  assert.equal(processor([measured("today", steady(12, 8)), measured("new", steady(20, 12)), measured("today", steady(25, 15)), measured("new", steady(20, 13))]).result, "not measured", "a restless machine does not pass either");
+  assert.equal(processor([measured("today", good, { summary: null }), ...four(good, good).slice(1)]).result, "not measured");
+  assert.equal(processor([measured("today", [[12, 8]]), ...four(good, good).slice(1)]).result, "not measured", "one minute only");
+  assert.equal(processor([measured("today", steady(0, 0)), ...four(good, good).slice(1)]).result, "not measured", "nothing was read");
+  const stopped = { summary: { failures: ["The app stopped."] } };
+  assert.deepEqual(processor([measured("today", good, stopped), ...four(good, good).slice(1)]), { result: "not measured", words: "run 1 (today app): The app stopped." });
+  assert.deepEqual(processor([measured("today", good), measured("new", good, stopped), ...four(good, good).slice(2)]), { result: "FAILED", words: "run 2 (new app): The app stopped." });
+});
+
+test("the rows of a measurement are read by their names, from both systems", () => {
+  const row = { minute: "2", phase: "recording", app_cpu_pct: "12.5", webview_cpu_pct: "" };
+  assert.deepEqual(minutes("minute,phase,app_cpu_pct,webview_cpu_pct\n2,recording,12.5,\n"), [row]);
+  assert.deepEqual(minutes('"minute","phase","app_cpu_pct","webview_cpu_pct"\r\n"2","recording","12.5",""\r\n'), [row]);
 });
