@@ -67,13 +67,13 @@ it('offers only the plans above yours, the next one chosen, or the lowest with t
     expect($page->html())->not->toContain('data-plan-card="pro"')->toContain('data-plan-card="business"');
 });
 
-it('promises bank details on the next screen only when some are saved', function () {
+it('promises payment details on the next screen only when some are saved', function () {
     // With none saved, Pay shows the general instructions ("We will email you how to pay…"), so the promise would be false.
-    expect(Livewire::test(ChoosePlan::class)->assertSee('Request Pro')->html())->not->toContain('bank details on the next screen');
+    expect(Livewire::test(ChoosePlan::class)->assertSee('Request Pro')->html())->not->toContain('payment details on the next screen');
 
     flowBankDetails();
     SettingsContext::forget();
-    expect(Livewire::test(ChoosePlan::class)->html())->toContain(htmlspecialchars("You'll see our bank details on the next screen.", ENT_NOQUOTES));
+    expect(Livewire::test(ChoosePlan::class)->html())->toContain(htmlspecialchars("You'll see our payment details on the next screen.", ENT_NOQUOTES));
 });
 
 it('moves to the request while one is open, and never offers Upgrade then', function () {
@@ -99,7 +99,7 @@ it('shows JazzCash under the bank once its number is set, each with Copy, and al
     app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'payment.jazzcash_number' => '03001234567']);
     SettingsContext::forget();
     expect(Livewire::test(ChoosePlan::class)->html())->toContain(htmlspecialchars("You'll see our JazzCash details on the next screen.", ENT_NOQUOTES))
-        ->not->toContain('bank details on the next screen');
+        ->not->toContain('payment details on the next screen');
     $request = flowRequest($this->person);
     $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
     expect($html)->toContain('0300 1234567')->toContain('JazzCash number')->toContain('aria-label="Copy JazzCash number"')

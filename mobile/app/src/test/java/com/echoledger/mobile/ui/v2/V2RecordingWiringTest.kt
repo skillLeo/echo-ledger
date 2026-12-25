@@ -118,8 +118,9 @@ class V2RecordingWiringTest : ScreenTest() {
         compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Search recordings")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasContentDescription("Search recordings")).performClick()
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("invoice")
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("the invoice for June").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("the invoice for June").performClick()
+        // The line found reads with its speaker, as on the computer.
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Client: the invoice for June").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Client: the invoice for June").performClick()
         // The page's player stands at 1:05, where it plays from once the audio is ready.
         await("1:05")
     }

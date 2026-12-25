@@ -12,7 +12,7 @@
     <string name="v2_set_desc_setup">Call recording setup and checks</string>
     <string name="v2_set_desc_about">Help, phone check and version</string>
     <string name="v2_set_usage_title">This month</string>
-    <string name="v2_set_usage_of">%1$d of %2$d minutes used</string>
+    <string name="v2_set_usage_left">%1$d of %2$d minutes left</string>
     <string name="v2_set_usage_unlimited">%1$d minutes used, no limit</string>
     <string name="v2_set_wallpaper_help">Changes the classic screens only: they take your wallpaper\'s colours. The new design keeps EchoLedger\'s own colours.</string>
     <string name="v2_set_item_appearance_textsize">Text size</string>
