@@ -1,0 +1,84 @@
+// The real page of the call window (src/main.tsx with the label "call"), with a core that plays a saved call. The call itself
+// lives outside of the page, on the script's own address, as the core does: the page can die and come back.
+//   madadLive.html?core=<address of a pretend call | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
+//     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
+//   window.madadLive: show(on) as the core opens and closes the window · follow(address) the next call on the same channel ·
+//     state() what the page knows · painted: how often something on it changed, by the second
+import type { Channel } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import type { CallMessage } from "../../src/lib/ipc";
+import { KEPT_LANGUAGE_KEY } from "../../src/i18n/language";
+
+const params = new URLSearchParams(location.search);
+const core = params.get("core") ?? "silent";
+const lang = params.get("lang") === "ur" ? "ur" : "en";
+const platform = params.get("platform") ?? "macos";
+document.documentElement.dataset.platform = platform;
+localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: lang === "ur", account: lang }));
+
+/** Commands nobody answers here. The script says when there is one. */
+const asked: string[] = [];
+let channel: Channel<CallMessage> | undefined;
+let line: EventSource | undefined;
+
+/** The core gives every reader what it has, then the call as it goes on. */
+function play(address: string, from?: number, lines?: number) {
+  line?.close();
+  const url = new URL(address);
+  if (from !== undefined) url.searchParams.set("from", String(from));
+  if (lines !== undefined) url.searchParams.set("lines", String(lines));
+  const mine = (line = new EventSource(url));
+  mine.onmessage = ({ data }) => channel?.onmessage(JSON.parse(data as string) as CallMessage);
+  // The call is over, or its line is cut: a browser would ask again by itself, a core does not.
+  mine.onerror = () => mine.close();
+}
+
+const nobody = new Promise<never>(() => undefined);
+const facts = { side: false, onTop: false, shown: false, line: "private" };
+const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  call_window: ({ does }) => {
+    if (does === "ready" && params.get("shown") !== "0") void emit("call:show", true);
+  },
+  call_facts: () => facts,
+  privacy_concealed: () => false,
+  window_appearance: () => ({ platform, material: "none" }),
+  ui_flags: () => ({ ui_flags: {} }),
+  madad_follow: ({ from, lines, channel: given }) => {
+    if (core === "silent") return nobody;
+    if (core === "off") throw new Error("The call window is off.");
+    channel = given as Channel<CallMessage>;
+    play(core, from as number | undefined, lines as number | undefined);
+  },
+};
+mockWindows("call");
+mockIPC((cmd, args) => {
+  if (!(cmd in commands)) asked.push(cmd);
+  return commands[cmd]?.((args ?? {}) as Record<string, unknown>) ?? null;
+}, { shouldMockEvents: true });
+
+const painted: number[] = [];
+let changed = false;
+new MutationObserver(() => (changed = true)).observe(document.getElementById("root")!, { subtree: true, childList: true, characterData: true, attributes: true });
+const look = () => {
+  if (changed) painted[Math.floor(performance.now() / 1000)] = (painted[Math.floor(performance.now() / 1000)] ?? 0) + 1;
+  changed = false;
+  requestAnimationFrame(look);
+};
+requestAnimationFrame(look);
+
+await import("../../src/main");
+const { theCall } = await import("../../src/madad/live/LiveCall");
+const hands = {
+  show: (on: boolean) => emit("call:show", on),
+  follow: (address: string) => play(address),
+  asked,
+  painted,
+  state() {
+    const store = theCall().store();
+    const { state, agreed, card, say } = store.call();
+    return { seq: store.last(), whole: store.askFrom() !== undefined, call: state ?? null, agreed, card: card ?? null, say: say ?? null, lines: store.lists.all.ids().map((id) => store.line(id)!.record) };
+  },
+};
+export type LiveHands = typeof hands;
+(window as Window & { madadLive?: LiveHands }).madadLive = hands;

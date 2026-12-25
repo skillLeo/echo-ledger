@@ -12,6 +12,7 @@ import { watchTitleDoubleClick } from "./lib/titleClick";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WindowErrorBoundary } from "./components/WindowErrorBoundary";
 import { installErrorReports } from "./lib/errorReports";
+import { quietRoot, quietWindow } from "./lib/callErrors";
 import { preloadArabicScriptFonts } from "./lib/fonts";
 
 // One index.html for every window; the view is chosen from the window label.
@@ -23,6 +24,9 @@ const ReviewApp = lazy(() => import("./views/review/ReviewApp"));
 const MicPromptApp = lazy(() => import("./views/micprompt/MicPromptApp"));
 const TranslateOverlayApp = lazy(() => import("./views/translate/TranslateOverlayApp"));
 const ShareCheckWindow = lazy(() => import("./views/sharecheck/ShareCheckWindow"));
+// The call window and the small bar that stands in for it once it is closed (the core opens them: overlay/call/).
+const CallApp = lazy(() => import("./views/call/CallApp"));
+const CallBar = lazy(() => import("./views/call/CallBar"));
 // Live Assist's card (v1.9 L4), a window the core opens for a session; it draws nothing unless its flags are on.
 const AssistApp = lazy(() => import("./v2/assist/AssistApp"));
 // A recording in a window of its own (the row menu's Open in new window): `recording-<id>`, one per recording.
@@ -45,6 +49,8 @@ const WINDOW_VIEWS = new Map<string, React.ComponentType>([
   ["share-check-control", ShareCheckControl],
   ["share-check-card", ShareCheckCard],
   ["assist", AssistApp],
+  ["call", CallApp],
+  ["call-bar", CallBar],
 ]);
 
 function currentLabel(): string {
@@ -60,6 +66,8 @@ const recordingWindow = /^recording-[A-Za-z0-9_-]{1,64}$/.test(label);
 document.documentElement.dataset.window = recordingWindow ? "recording" : label;
 // Every window's uncaught errors become error reports while Send error reports is on (lib/errorReports.ts).
 installErrorReports();
+// The call window's errors are printed without their text: it can hold words of the call (lib/callErrors.ts).
+quietWindow(label);
 // The card's Urdu and Arabic faces before its first answer (lib/fonts.ts).
 if (label === "assist") void preloadArabicScriptFonts();
 applyTheme(getThemeChoice());
@@ -68,8 +76,8 @@ watchSystemTheme();
 applyPreferences(loadPreferences());
 // UX-07: the main window's kept zoom, before it first shows (it is hidden until its page is ready), so it doesn't jump;
 // only when the core's cached flags say v21_zoom is on, so with it off the window never opens zoomed. A recording's own
-// window shows the same page at the same zoom.
-if ((label === "main" || recordingWindow) && loadZoom() !== ZOOM_DEFAULT) {
+// window shows the same page at the same zoom, and the call window is read as much; its small bar has one size.
+if ((label === "main" || label === "call" || recordingWindow) && loadZoom() !== ZOOM_DEFAULT) {
   api.uiFlags().then((a) => { if (a.ui_flags?.v21_zoom) setZoom(loadZoom(), false); }, () => undefined);
 }
 
@@ -115,7 +123,7 @@ const root = document.getElementById("root") as HTMLElement;
 if (import.meta.env.DEV && new URLSearchParams(location.search).has("v2gallery")) {
   void import("./v2/gallery/mount").then((m) => m.mountGallery(root));
 } else {
-  ReactDOM.createRoot(root).render(
+  ReactDOM.createRoot(root, quietRoot(label)).render(
     <React.StrictMode>
       <WindowErrorBoundary label={label}>
         {/* While the window's code loads, index.html's "Starting EchoLedger…" stays (the main window), never nothing. */}

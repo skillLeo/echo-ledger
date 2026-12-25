@@ -168,6 +168,8 @@ fn called() -> BTreeMap<String, BTreeSet<String>> {
         ("window-share-check", "views/sharecheck/ShareCheckWindow.tsx"),
         ("window-assist", "v2/assist/AssistApp.tsx"),
         ("window-recording", "views/recording/RecordingWindowApp.tsx"),
+        ("window-call", "views/call/CallApp.tsx"),
+        ("window-call-bar", "views/call/CallBar.tsx"),
     ];
     let main_text = read(&main);
     for (_, view) in &views {

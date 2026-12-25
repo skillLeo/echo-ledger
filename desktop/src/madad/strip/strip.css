@@ -1,0 +1,128 @@
+/* The strip during a call: its two places, what stands in them while nothing came, and its buttons. The cards themselves have their own
+   styles (cards/). Every colour, size and time is a token (frame.test.ts reads this file too). */
+.mds-place { display: flex; min-inline-size: 0; min-block-size: 0; }
+.mds-place:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); border-radius: var(--el-radius-sheet); }
+/* As in the design: the check has a little more room than the sentence. */
+.mds-place--check { flex: 4; }
+.mds-place--say { flex: 3; }
+.mds-place > *, .mds-over > * { flex: 1; min-inline-size: 0; min-block-size: 0; }
+.mds-in { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+/* A new card comes from just below its place, without fading. Only the card moves, and nothing outside it. */
+@media (prefers-reduced-motion: no-preference) {
+  .mds-in { animation: mds-in var(--el-call-motion-card-in) var(--el-motion-ease-out); }
+  @keyframes mds-in { from { transform: translateY(var(--el-call-motion-card-rise)); } }
+}
+:where(.mds-place, .mds-over) :where(h2, p, ul) { margin: 0; padding: 0; font: inherit; list-style: none; }
+
+.mds-good, .mds-ask { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); overflow: hidden; }
+.mds-ask { background: var(--el-role-bg-surface); }
+:is(.mds-good, .mds-ask-head) > h2 { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-24); font-family: inherit; font-weight: 600; }
+.mds-good > h2, .mds-line[data-good] > .mdf-icon { color: var(--el-role-success-default); }
+.mds-ask-head > h2 { color: var(--el-role-accent-text); }
+.mds-ask-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
+.mds-news { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
+.mds-news:empty { position: absolute; }
+.mds-quiet { display: flex; justify-content: space-between; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+.mds-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--el-space-8); }
+.mds-tile { display: flex; flex-direction: column; min-inline-size: 0; padding: var(--el-space-8) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+.mds-tile > *, .mds-tile-state > bdi { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
+.mds-tile-about, .mds-tile-state { color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
+.mds-tile-value { align-self: flex-start; max-inline-size: 100%; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
+.mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
+.mds-tile[data-tone="care"] > .mds-tile-state { color: var(--el-role-warning-default); }
+
+.mds-ask-row { display: flex; gap: var(--el-space-8); margin-block-start: auto; }
+.mds-ask-row > input { appearance: none; flex: 1; min-inline-size: 0; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
+.mds-ask-row > input::placeholder { color: var(--el-role-text-secondary); opacity: 1; }
+.mds-ask-row > input:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
+.mds-ask-row .mdp-act { white-space: nowrap; }
+:is(.mds-in, .mds-over) [aria-busy="true"] { background: var(--el-role-state-selected); color: var(--el-role-text-secondary); }
+
+/* In the strip a card has one height for every text. Lines of about the same length read quicker than one with a single word under it. */
+.mds-in :is(.mdc-say, .mdc-sentence) { text-wrap: balance; }
+/* The button of a source is a chip inside its row; the whole height of the row takes the press. */
+.mds-in .mdc-proof .mdp-act { position: relative; min-block-size: var(--el-space-32); padding: 0 var(--el-space-12); border-radius: var(--el-radius-md); }
+.mds-in .mdc-proof .mdp-act::after { content: ""; position: absolute; inset-block: calc((var(--el-space-32) - var(--mdf-press)) / 2); inset-inline: 0; }
+.mds-in .mdc-meaning { font-size: var(--el-desktop-text-body-size); line-height: 1.5; }
+.mds-in .mdc-meaning[data-face="ur"] { line-height: 1.95; }
+/* The words of "Not important" end where the card's own words end. */
+:is(.mds-in .mdc-end, .mds-ask-head) > .mdf-holder > .mdp-act--quiet { margin-inline-end: calc(-1 * var(--el-space-8)); padding-inline: var(--el-space-8); }
+/* Many words: smaller letters, and a source in one line. */
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc { --mdc-sentence-size: var(--el-desktop-text-row-title-size); --mdc-sentence-line: 1.35; --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.35; }
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc .mdc-say[data-face="ur"] { font-size: var(--el-desktop-text-row-title-size); line-height: 1.8; }
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-meaning { font-size: var(--el-desktop-text-secondary-size); line-height: 1.4; }
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-meaning[data-face="ur"] { line-height: 1.8; }
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc--say .mdc-proof { min-block-size: var(--el-space-32); }
+/* In one line as in the design: whose words, then the rest as far as it fits. */
+:is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text { flex-direction: row; align-items: baseline; gap: var(--el-space-8); }
+:is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > * { min-inline-size: 0; }
+:is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > .mdc-small:not(:only-child) { flex: 1 1 0; }
+/* The minute never leaves the row, so the quote ends in "…" before it. */
+:is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > .mdc-source:not(:only-child) { min-inline-size: calc(var(--el-space-64) + var(--el-space-32)); }
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-points { gap: var(--el-space-2); }
+.mds-in[data-fit="scroll"] .mdc { overflow: hidden auto; }
+.mds-in[data-fit="scroll"] :is(.mdc-body, .mdc-main, .mdc-proofs, .mdc-points) { flex: none; min-block-size: auto; }
+
+/* The reasons and names of the buttons stay inside the card: it ends at its own edge. */
+:is(.mds-in, .mds-ask) .mdf-holder > .mdf-tip { inset-inline: auto 0; translate: none; }
+.mds-answers { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.mds-in .mds-answers > .mdf-holder > .mdf-tip { inset-inline: 0 auto; }
+
+/* The side view: under each other, as high as they need, and so compact that a check and a sentence stand there together: two values in one
+   line and the newest source. All of it stands in the whole window. */
+.mdf[data-strip="stack"] .mds-in, .mds-over .mds-in { container: mdc-place / inline-size; }
+.mdf[data-strip="stack"] .mds-place { flex: none; }
+.mdf[data-strip="stack"] .mds-in .mdc { --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
+.mdf[data-strip="stack"] .mds-in .mdc-body { gap: var(--el-space-4); }
+.mdf[data-strip="stack"] .mds-in .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.4; }
+.mdf[data-strip="stack"] .mds-in .mdc-say[data-face="ur"] { font-size: var(--el-desktop-text-row-title-size); line-height: 1.9; }
+.mdf[data-strip="stack"] .mds-in .mdc-meaning { font-size: var(--el-desktop-text-secondary-size); line-height: 1.4; }
+.mdf[data-strip="stack"] .mds-in .mdc-meaning[data-face="ur"] { line-height: 1.8; }
+.mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) { align-items: baseline; gap: var(--el-space-8); }
+.mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) > .mdc-side { display: flex; align-items: baseline; gap: var(--el-space-8); }
+.mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) > .mdc-side + .mdc-side { flex: 1; }
+.mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) > .mdc-side + .mdc-side::before { content: ""; flex: 1; border-block-end: var(--el-border-hairline) dashed var(--mdc-edge); }
+.mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) .mdc-value { font-size: var(--el-desktop-text-page-title-size); }
+.mdf[data-strip="stack"] .mds-in :is(.mdc-pair:not(:has([data-words])) dd:has(> .mdc-under), .mdc-pair:not(:has([data-words])) + .mdc-main > .mdc-sentence, .mdc-proof:nth-child(n + 2), .mdc:not(.mdc--say) .mdc-quote:not(:only-child)) { display: none; }
+.mdf[data-strip="stack"] :is(.mds-good, .mds-ask) { padding-block: var(--el-space-8); gap: var(--el-space-4); }
+/* The deal as a short list, and only its heading while there is something to say. */
+.mdf[data-strip="stack"] .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
+.mdf[data-strip="stack"] .mds-good .mds-tile { display: contents; }
+.mdf[data-strip="stack"] .mds-good .mds-tile > * { align-self: center; }
+.mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet { display: none; }
+/* The heading of the green card says it for every tile that agrees. */
+.mdf[data-strip="stack"] .mds-in .mdc[data-tone="green"] .mds-tile[data-tone="good"] > .mds-tile-state { display: none; }
+.mdf[data-strip="stack"] .mds-in .mds-tiles, .mdf[data-stacked] .mds-over .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mdf[data-strip="stack"] .mds-ask-row, .mdf[data-stacked] .mds-ask-row { flex-wrap: wrap; }
+/* The field keeps the room its hint needs; the button goes under it where both do not fit. */
+.mdf[data-strip="stack"] .mds-ask-row > input, .mdf[data-stacked] .mds-ask-row > input { flex-basis: calc(4 * var(--el-space-64)); min-inline-size: min(100%, calc(4 * var(--el-space-64))); }
+.mdf[data-strip="stack"] .mds-ask-row > .mdf-holder, .mdf[data-stacked] .mds-ask-row > .mdf-holder { flex: 1 0 auto; }
+.mdf[data-strip="stack"] .mds-ask-row .mdp-act, .mdf[data-stacked] .mds-ask-row .mdp-act { inline-size: 100%; }
+
+/* Low windows: one line, and the whole of it over the captions after a press. */
+.mds-row { display: flex; flex: 0 1 auto; min-inline-size: 0; }
+.mds-row[data-full] { flex: 1 1 0; }
+.mds-row > button { display: flex; flex: 1; align-items: center; min-inline-size: 0; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-md); background: var(--el-role-bg-surface); }
+.mds-row > button:hover { background: var(--el-role-state-hover); }
+/* A card is its own button: its colour goes to the edge. */
+.mds-row > button:has(> .mdc) { padding: 0; border: 0; }
+.mds-row > button > .mdc { flex: 1; block-size: auto; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--mdc-edge); border-radius: var(--el-radius-md); }
+/* Nastaliq stands higher than one line: a step smaller, and never cut at the edge of the card. */
+.mds-row > button > .mdc { overflow: visible; }
+.mds-row .mdc-line[data-face="ur"] { font-size: var(--el-desktop-text-secondary-size); }
+.mds-row > button:hover > .mdc { border-color: var(--mdc-tone); }
+/* A shortened title never ends inside of a number either, as the sentence beside it: "5…" would be another price than 5,000. */
+.mds-row .mdc-title .mdc-whole { display: inline-block; }
+.mds-row .mdc-title { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
+.mds-line { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; white-space: nowrap; }
+/* Narrow as well: what the check is called and what to say, and no word beside a picture that says the same. A screen reader hears them all. */
+.mdf[data-strip="row"][data-stacked] .mds-row :is(.mdc--say .mdc-title, .mdc:not(.mdc--say) .mdc-line),
+.mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):has(~ .mds-row[data-full]) .mds-line > span,
+.mdf[data-strip="row"][data-stacked]:has(.mds-row[data-full]) .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+.mds-over { display: flex; inset-inline: var(--el-space-16); inset-block-end: calc(var(--el-call-window-bottom-bar) + var(--el-call-window-strip-head)); max-block-size: 60%; padding: var(--el-space-12); overflow: hidden auto; }
+
+/* Heard, not seen. */
+.mds-told { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
