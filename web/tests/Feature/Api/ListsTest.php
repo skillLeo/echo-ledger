@@ -237,9 +237,10 @@ describe('PATCH /api/lists/{key}, at scale and under contention', function () {
         $few = collect(range(1, 3))->map(fn () => labelled($this->me, ['Few']));
         $many = collect(range(1, 60))->map(fn () => labelled($this->me, ['Many']));
         // One of each carries the label twice in other capitals (written before labels were compared that way): it
-        // keeps one.
-        $fewTwin = labelled($this->me, ['Few', 'FEW']);
-        $manyTwin = labelled($this->me, ['many', 'MANY']);
+        // keeps one. MariaDB's index takes the two for one label, so there the recording has it once.
+        $twice = onSqlite();
+        $fewTwin = labelled($this->me, $twice ? ['Few', 'FEW'] : ['Few']);
+        $manyTwin = labelled($this->me, $twice ? ['many', 'MANY'] : ['many']);
         listsOf($this, $this->token);
         // A first change, so what a request reads once (the person's role; since 2.0.0-ce whether labels_v2 is on for them,
         // read for a name) is read before counting. The name it already has changes nothing.
@@ -277,12 +278,15 @@ describe('PATCH /api/lists/{key}, at scale and under contention', function () {
     });
 
     it('answers 409, not 500, when the database counts the new name as a label the recording has ("Résumé", "Resume")', function () {
-        // MySQL's utf8mb4_unicode_ci, which session_labels is under in production, ignores accents: so does this index.
-        $fold = fn (string $s): string => mb_strtolower((string) preg_replace('/\p{Mn}+/u', '', (string) Normalizer::normalize($s, Normalizer::FORM_D)));
-        $pdo = DB::connection()->getPdo();
-        $compare = fn (string $a, string $b): int => strcmp($fold($a), $fold($b));
-        $pdo instanceof Sqlite ? $pdo->createCollation('accent_ci', $compare) : $pdo->sqliteCreateCollation('accent_ci', $compare);
-        DB::statement('CREATE UNIQUE INDEX session_labels_accent_ci ON session_labels (capture_session_id, label COLLATE accent_ci)');
+        // MariaDB's utf8mb4_unicode_ci, which session_labels is under in production, ignores accents: so does this index,
+        // made on SQLite only.
+        if (onSqlite()) {
+            $fold = fn (string $s): string => mb_strtolower((string) preg_replace('/\p{Mn}+/u', '', (string) Normalizer::normalize($s, Normalizer::FORM_D)));
+            $pdo = DB::connection()->getPdo();
+            $compare = fn (string $a, string $b): int => strcmp($fold($a), $fold($b));
+            $pdo instanceof Sqlite ? $pdo->createCollation('accent_ci', $compare) : $pdo->sqliteCreateCollation('accent_ci', $compare);
+            DB::statement('CREATE UNIQUE INDEX session_labels_accent_ci ON session_labels (capture_session_id, label COLLATE accent_ci)');
+        }
         try {
             $session = labelled($this->me, ['Notes', 'Résumé']);
             listsOf($this, $this->token);
@@ -290,7 +294,9 @@ describe('PATCH /api/lists/{key}, at scale and under contention', function () {
             $this->api($this->token)->patchJson('/api/lists/notes', ['name' => 'Resume'])->assertStatus(409)
                 ->assertJson(['code' => 'list_exists', 'name' => 'Résumé']);
         } finally {
-            DB::statement('DROP INDEX IF EXISTS session_labels_accent_ci');
+            if (onSqlite()) {
+                DB::statement('DROP INDEX IF EXISTS session_labels_accent_ci');
+            }
         }
 
         expect(labelsOf($session->id))->toBe(['Notes', 'Résumé'])
@@ -427,9 +433,11 @@ describe('the row\'s places', function () {
     it('reads the end of the row inside a transaction, with the person\'s lists locked', function () {
         LabelList::query()->create(['workspace_id' => $this->workspace->id, 'user_id' => $this->me->id, 'label_key' => 'home', 'name' => 'Home', 'position' => 0]);
         $locked = false;
-        // SQLite has no FOR UPDATE: what is checked is that the read of the row's places is made inside a transaction.
+        // SQLite has no FOR UPDATE: there it is checked that the read of the row's places is made inside a transaction.
         DB::listen(function ($q) use (&$locked): void {
-            $locked = $locked || (str_contains($q->sql, 'select "label_key", "position" from "label_lists"') && DB::transactionLevel() > 0);
+            $sql = plainSql($q->sql);
+            $locked = $locked || (str_contains($sql, 'select label_key, position from label_lists') && DB::transactionLevel() > 0
+                && (onSqlite() || str_contains($sql, 'for update')));
         });
 
         app(LabelLists::class)->ensure($this->workspace->id, $this->me->id, ['Work', 'home']);

@@ -426,6 +426,7 @@ it('lets a worker busy with a long job go without a beat for as long as its queu
 
 it('says a check could not be run when the database or the cache does not answer, and logs only the error\'s kind', function () {
     Log::spy();
+    $default = config('database.default');
     // A database that refuses: its error names the host and the database, which must stay out of the output and the log.
     config(['database.connections.preflight_down' => ['driver' => 'mysql', 'host' => '127.0.0.1', 'port' => 1, 'database' => 'el_prod_db',
         'username' => 'el_app', 'password' => 'x', 'options' => [PDO::ATTR_TIMEOUT => 1]], 'database.default' => 'preflight_down']);
@@ -438,7 +439,7 @@ it('says a check could not be run when the database or the cache does not answer
     Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $message === 'Deploy preflight: a check could not run'
         && $context['check'] === 'Soniox key (the captions fallback)' && in_array($context['error'], [QueryException::class, PDOException::class], true)
         && count($context) === 2);
-    config(['database.default' => 'sqlite']);
+    config(['database.default' => $default]);
 
     Cache::shouldReceive('get')->andThrow(new RuntimeException('Connection refused [tcp://cache-3.internal:6379]'));
     $checks = preflightChecks();

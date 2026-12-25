@@ -68,4 +68,4 @@ it('renders the classic tables exactly as saved (fitted to the page by W-201) wh
     }
     expect(file_exists($file))->toBeTrue("no saved copy of {$name}: run with UPDATE_GOLDEN=1 once")
         ->and($html)->toBe(file_get_contents($file), "the classic {$name} table changed");
-})->with('classic tables');
+})->with('classic tables')->skip(fn (): bool => ! onSqlite(), SAVED_PAGES_ON_SQLITE);

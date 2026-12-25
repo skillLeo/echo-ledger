@@ -326,29 +326,31 @@ it('sends a send\'s files only while they still fit the link\'s number, since se
 
 it('locks the link before any plain read of the send, so the link\'s counts see every submission made before', function () {
     $ids = [submitUpload($this, 'Order one', 'one.txt')];
-    // SQLite drops FOR UPDATE: this grammar marks locking reads, to check the order MariaDB (REPEATABLE READ) needs.
+    // SQLite drops FOR UPDATE: there this grammar marks locking reads, to check the order MariaDB (REPEATABLE READ) needs.
     $connection = DB::connection();
-    $connection->setQueryGrammar(new class($connection) extends SQLiteGrammar
-    {
-        protected function compileLock(Builder $query, $value)
+    if (onSqlite()) {
+        $connection->setQueryGrammar(new class($connection) extends SQLiteGrammar
         {
-            return $value === true ? '/* for update */' : '';
-        }
-    });
+            protected function compileLock(Builder $query, $value)
+            {
+                return $value === true ? '/* for update */' : '';
+            }
+        });
+    }
     $log = [];
     Event::listen(TransactionBeginning::class, function () use (&$log): void {
         $log[] = 'BEGIN';
     });
     DB::listen(function ($query) use (&$log): void {
-        $log[] = $query->sql;
+        $log[] = plainSql($query->sql);
     });
 
     submitPost($this, ['upload_ids' => $ids])->assertCreated();
 
     $inTransaction = array_slice($log, (int) array_search('BEGIN', $log, true) + 1);
-    $locked = fn (string $sql): bool => str_contains($sql, '/* for update */');
+    $locked = fn (string $sql): bool => str_contains($sql, 'for update');
     $first = fn (callable $match): ?int => array_keys(array_filter($inTransaction, $match))[0] ?? null;
-    $linkLock = $first(fn (string $sql): bool => str_contains($sql, 'from "request_links"') && $locked($sql));
+    $linkLock = $first(fn (string $sql): bool => str_contains($sql, 'from request_links') && $locked($sql));
     $plainRead = $first(fn (string $sql): bool => str_starts_with($sql, 'select') && ! $locked($sql));
     expect($linkLock)->not->toBeNull()->and($plainRead)->not->toBeNull()
         ->and($linkLock < $plainRead)->toBeTrue('a plain read came before the link\'s lock: '.($inTransaction[$plainRead] ?? ''));

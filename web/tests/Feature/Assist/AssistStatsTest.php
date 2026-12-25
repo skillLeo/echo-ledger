@@ -330,7 +330,7 @@ describe('speed and cost per route (V23-31)', function () {
         foreach ($plans as $plan) {
             expect($plan)->toContain('assist_suggestions_model_kind_shown_at_index');
         }
-    });
+    })->skip(fn (): bool => ! onSqlite(), 'reads SQLite\'s own query plan');
 
     it('gives cost per route per plan, and per budget: live, practice and prep', function () {
         statsSession('pro', 'fast', false, 600, [['route' => 'answer', 'cost_usd' => 0.10], ['route' => 'go_deeper', 'kind' => 'deeper', 'cost_usd' => 0.40]]);

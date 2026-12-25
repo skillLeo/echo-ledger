@@ -1,0 +1,339 @@
+# The web server's whole Pest suite on the database the live site runs on, MariaDB 12.3 (web.yml runs it on SQLite in
+# memory). The two differ where it matters: how a save that meets another one is locked or refused, how text is compared,
+# what a column takes, which SQL is understood. Both runs of web.yml are here: as it ships, and with every Call
+# Assistant flag on (TEST_FLAGS_ON=ca_), each in three parts side by side.
+#
+# What a green run does NOT show: two saves at the same moment. A test works on one connection inside one open
+# transaction, so nobody else saves in between; error 1020 ("Record has changed since last read", REPEATABLE READ only)
+# cannot come up either. Only tests that open two connections show it: LocksReadTheNewestRowTest, SavesThatMeetTest and
+# LibrarySavesThatMeetTest (web/tests/Feature/Database), in the branches that have them.
+#
+# The server (.github/scripts/mariadb-server.sh) is the official image, pinned by its digest. It works with READ COMMITTED,
+# as the live site's does, and once a week with REPEATABLE READ, the default of MariaDB and stricter: there a plain read
+# goes on showing what was there at the transaction's first read. The rest are its own defaults; a job stops when it is not
+# 12.3, works with another isolation, or innodb_snapshot_isolation is off. Pest runs in four processes, each with a
+# database of its own.
+#
+# It is six jobs at once, from the runner pool every branch shares, so it starts when asked and in the night to Sunday (on
+# the default branch), never on a push to a working branch, v1.1 or main, or on a pull request:
+#   git push origin <commit>:refs/heads/ci/maria-<name>    (any commit that has this file; delete the branch afterwards)
+#   gh workflow run web-mariadb.yml -R skillLeo/echo-ledger --ref <branch> [-f isolation=REPEATABLE-READ]
+#
+# The test files are dealt out in turn from their sorted list, so a new file finds its part by itself. The summary checks
+# it: each file ran in exactly one part of each mode, or it is named and the run fails. A part that fails keeps its report
+# (JUnit) for 5 days. The summary also lists the skipped tests with their reason: a page saved from SQLite, say, is not
+# checked here. The log of the job that failed, and the end of the Summary job's log for the whole run, name each
+# failing test in one line, for scripts:
+#   FAILED <mode> <file> > <test name> | <the first line of its error>          <mode> is as-it-ships or ca-flags-on
+# The keys and passwords are the tests' own (web/phpunit.xml): no secrets.
+name: MariaDB tests
+
+on:
+  # When asked (header): a push to a branch made for it, or by hand.
+  push:
+    branches: ['ci/maria-**']
+  workflow_dispatch:
+    inputs:
+      isolation:
+        description: How the server isolates transactions (the live site - READ-COMMITTED)
+        type: choice
+        options: [READ-COMMITTED, REPEATABLE-READ]
+        default: READ-COMMITTED
+  # Once a week with REPEATABLE READ: Saturday 22:17 UTC.
+  schedule:
+    - cron: '17 22 * * 6'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mariadb-tests-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}
+  # A newer run on the same branch takes the older one's place; the weekly one stands by itself.
+  cancel-in-progress: true
+
+env:
+  # How many parts each mode is split into; the tests job's matrix lists the same number of them.
+  PARTS: 3
+  DB_DATABASE: echoledger_test
+  ISOLATION: ${{ inputs.isolation || (github.event_name == 'schedule' && 'REPEATABLE-READ') || 'READ-COMMITTED' }}
+
+jobs:
+  tests:
+    name: ${{ matrix.label }}, part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [as-it-ships, ca-flags-on]
+        part: [1, 2, 3]
+        include:
+          - mode: as-it-ships
+            label: As it ships
+            flags_on: ''
+          - mode: ca-flags-on
+            label: Every Call Assistant flag on
+            flags_on: ca_
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: The database server
+        working-directory: .
+        run: bash .github/scripts/mariadb-server.sh "$DB_DATABASE" "$ISOLATION"
+
+      # As in web.yml.
+      - name: Tools the tests use
+        timeout-minutes: 10
+        working-directory: .
+        run: bash .github/scripts/apt-install.sh ffmpeg qpdf
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, exif, fileinfo, gd, intl, mbstring, pdo_mysql, pdo_sqlite, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+
+      - name: Composer packages
+        timeout-minutes: 15
+        run: bash ../.github/scripts/composer-install.sh
+
+      - name: Environment
+        run: cp .env.example .env && php artisan key:generate
+
+      # phpunit.xml with only this part's files in place of its two suites. These DB_ values win over the ones there.
+      - name: Tests
+        id: tests
+        timeout-minutes: 30
+        env:
+          PART: ${{ matrix.part }}
+          TEST_FLAGS_ON: ${{ matrix.flags_on }}
+          DB_CONNECTION: mariadb
+          DB_HOST: 127.0.0.1
+          DB_PORT: '3306'
+          DB_USERNAME: root
+          DB_PASSWORD: ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          python3 - <<'EOF'
+          import glob, json, os, re
+
+          every_file = sorted(glob.glob("tests/Unit/**/*Test.php", recursive=True)
+                              + glob.glob("tests/Feature/**/*Test.php", recursive=True))
+          mine = every_file[int(os.environ["PART"]) - 1::int(os.environ["PARTS"])]
+          # The longest file by far starts first: one process has it to itself while the others do the rest.
+          mine.sort(key=lambda name: not name.endswith("/WorkspaceMigrationCycleTest.php"))
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "report", "files.json"), "w") as out:
+              json.dump(every_file, out)
+          suite = "".join(f"<file>{name}</file>" for name in mine)
+          with open("phpunit.xml") as f:
+              text, found = re.subn(r"<testsuites>.*?</testsuites>",
+                                    f'<testsuites><testsuite name="This part">{suite}</testsuite></testsuites>'
+                                    r'<extensions><bootstrap class="Tests\\Support\\SkipReasons"/></extensions>',
+                                    f.read(), flags=re.S)
+          assert found == 1, "phpunit.xml has no <testsuites>"
+          with open("phpunit.part.xml", "w") as out:
+              out.write(text)
+          print(f"{len(mine)} of {len(every_file)} test files")
+          EOF
+          # The app may choose the isolation of its own connections (web/config/database.php), whatever the server's is: it
+          # gets this run's too, and is asked, so that no run tests another one than it says.
+          export DB_ISOLATION="${ISOLATION//-/ }"
+          used=$(php artisan tinker --execute='echo DB::selectOne("select @@session.transaction_isolation as used")->used;')
+          echo "The app's connection works with $used."
+          if [ "$used" != "$ISOLATION" ]; then
+            echo "::error::The app's connection does not work with $ISOLATION."
+            exit 1
+          fi
+          start=$SECONDS
+          status=0
+          SKIP_REASONS_FILE="$RUNNER_TEMP/report/skipped.jsonl" php vendor/bin/pest --configuration=phpunit.part.xml --parallel --processes=4 \
+            --log-junit="$RUNNER_TEMP/report/junit.xml" || status=$?
+          echo "seconds=$((SECONDS - start))" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      # From Pest's JUnit report, whatever happened above: none when the run stopped before its end.
+      - name: Count this part's results
+        if: always()
+        env:
+          MODE: ${{ matrix.mode }}
+          LABEL: ${{ matrix.label }}
+          PART: ${{ matrix.part }}
+          OUTCOME: ${{ steps.tests.outcome }}
+          TOOK: ${{ steps.tests.outputs.seconds }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/counts"
+          python3 - <<'EOF'
+          import json, os
+          import xml.etree.ElementTree as ET
+
+          env = os.environ
+          report = os.path.join(env["RUNNER_TEMP"], "report")
+          try:
+              cases = list(ET.parse(os.path.join(report, "junit.xml")).iter("testcase"))
+          except (OSError, ET.ParseError):
+              cases = None
+          try:
+              with open(os.path.join(report, "files.json")) as f:
+                  every_file = json.load(f)
+          except (OSError, ValueError):
+              every_file = []
+          reasons = {}
+          try:
+              with open(os.path.join(report, "skipped.jsonl")) as f:
+                  for skip in map(json.loads, f):
+                      why = " ".join(skip["why"].split()) or "no reason given"
+                      told = reasons.setdefault(skip["file"], {})
+                      told[why] = told.get(why, 0) + 1
+          except (OSError, ValueError):
+              pass
+
+          files, failures = {}, []
+          for case in cases or []:
+              file, name = case.get("file").split("::")[0], case.get("name")
+              fault = next((case.find(kind) for kind in ("error", "failure") if case.find(kind) is not None), None)
+              kind = "failed" if fault is not None else "skipped" if case.find("skipped") is not None else "passed"
+              count = files.setdefault(file, {"passed": 0, "failed": 0, "skipped": 0, "seconds": 0})
+              count[kind] += 1
+              count["seconds"] += float(case.get("time") or 0)
+              if fault is not None:
+                  # The report's text starts with the test's own name; the error follows it.
+                  why = (fault.text or "").removeprefix(name).strip().splitlines() or ["its log says why"]
+                  failures.append(" ".join(f"{file} > {name} | {why[0][:400]}".split()))
+          total = {kind: sum(f[kind] for f in files.values()) for kind in ("passed", "failed", "skipped")}
+          with open(os.path.join(env["RUNNER_TEMP"], "counts", f"{env['MODE']}-{env['PART']}.json"), "w") as out:
+              json.dump({
+                  "mode": env["MODE"], "label": env["LABEL"], "part": int(env["PART"]), "outcome": env["OUTCOME"],
+                  "seconds": int(env["TOOK"] or 0), "reported": cases is not None, "files": files,
+                  "failures": sorted(failures), **total, "every_file": every_file, "reasons": reasons,
+              }, out)
+          print(f"{env['LABEL']}, part {env['PART']}: {total['passed']} passed, {total['failed']} failed, "
+                f"{total['skipped']} skipped, in {len(files)} files")
+          print("The slowest files, in seconds:")
+          for name in sorted(files, key=lambda name: -files[name]["seconds"])[:10]:
+              print(f"  {files[name]['seconds']:.0f}  {name}")
+          for failure in sorted(failures):
+              print(f"FAILED {env['MODE']} {failure}")
+          if not total["passed"] + total["failed"]:
+              print("::error::This part ran no tests at all.")
+              raise SystemExit(1)
+          EOF
+
+      - name: Keep the counts for the summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mariadb-tests-counts-${{ matrix.mode }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/counts/
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Keep the report of a failed part (5 days)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mariadb-tests-report-${{ matrix.mode }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: ignore
+          retention-days: 5
+
+  summary:
+    name: Summary
+    needs: tests
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part's counts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: mariadb-tests-counts-*
+          path: counts
+          merge-multiple: true
+
+      # One table for the run. The step fails when a part did not pass or never reported, or a test file ran in no part
+      # or in two.
+      - name: Passed and failed tests of both modes and every part
+        env:
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          python3 - <<'EOF'
+          import collections, glob, json, os
+
+          said = {"success": "passed", "failure": "failed", "cancelled": "cancelled", "skipped": "did not run"}
+          modes = {"as-it-ships": "As it ships", "ca-flags-on": "Every Call Assistant flag on"}
+          parts = {}
+          for path in glob.glob("counts/*.json"):
+              with open(path) as f:
+                  part = json.load(f)
+              parts[part["mode"], part["part"]] = part
+
+          lines = [f"## Web tests on MariaDB 12.3, {os.environ['ISOLATION']}", ""]
+          lines += ["| Mode | Part | Result | Passed | Failed | Skipped | Files | Time |",
+                    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+          failing, not_run, twice, skipped = [], [], [], collections.defaultdict(list)
+          broken = os.environ["TESTS"] != "success"
+          for mode, label in modes.items():
+              total, ran, every_file, silent = collections.Counter(), collections.Counter(), set(), []
+              for number in range(1, int(os.environ["PARTS"]) + 1):
+                  part = parts.get((mode, number))
+                  if not part or not part["reported"]:
+                      silent.append(number)
+                      lines.append(f"| {label} | {number} | no result: it stopped before its tests ended | | | | | |")
+                  if not part:
+                      continue
+                  every_file.update(part["every_file"])
+                  if not part["reported"]:
+                      continue
+                  ran.update(part["files"].keys())
+                  result = said.get(part["outcome"], part["outcome"])
+                  if part["outcome"] == "failure" and not part["failures"]:
+                      result = "failed outside the tests (its log says where)"
+                  lines.append(f"| {label} | {number} | {result} | {part['passed']} | {part['failed']} | {part['skipped']} | "
+                               f"{len(part['files'])} | {part['seconds'] // 60}m {part['seconds'] % 60:02d}s |")
+                  total.update({kind: part[kind] for kind in ("passed", "failed", "skipped")})
+                  failing += [(mode, f"{label}, part {number}", failure) for failure in part["failures"]]
+                  for name, count in part["files"].items():
+                      if count["skipped"]:
+                          every = " (every test in it)" if not count["passed"] + count["failed"] else ""
+                          told = part["reasons"].get(name, {})
+                          why = "; ".join(f"{reason} ({times})" if len(told) > 1 else reason for reason, times in told.items())
+                          skipped[f"`{name}`: {count['skipped']}{every}: {why or 'its reason was not written down'}"].append(label)
+              lines.append(f"| **{label}** | **all** | | **{total['passed']}** | **{total['failed']}** | "
+                           f"**{total['skipped']}** | **{len(ran)}** | |")
+              for name in sorted(every_file - ran.keys()):
+                  why = f"part {' and '.join(map(str, silent))} gave no result" if silent else "**no part ran it**"
+                  not_run.append(f"{label}: `{name}`: {why}")
+              twice += [f"{label}: `{name}`, in {times} parts" for name, times in ran.items() if times > 1]
+              broken = broken or bool(silent)
+          broken = broken or bool(not_run or twice)
+
+          def listed(title, rows, limit=100):
+              if rows:
+                  lines.extend(["", f"### {title} ({len(rows)})", "", *[f"- {row}" for row in rows[:limit]]])
+              if len(rows) > limit:
+                  lines.append(f"- and {len(rows) - limit} more")
+
+          listed("Failing tests", [f"{where}: `{name.replace('`', chr(39))}`" for _, where, name in failing])
+          listed("Test files that did not run", not_run)
+          listed("Test files that ran more than once", twice)
+          listed("Tests that did NOT run here: skipped, with their own reason",
+                 [f"{row}, in {len(where)} of {len(modes)} modes" for row, where in sorted(skipped.items())])
+          text = "\n".join(lines) + "\n"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(text)
+          print(text)
+          # The last lines of this log, for scripts (header).
+          for mode, _, name in failing:
+              print(f"FAILED {mode} {name}")
+          raise SystemExit(1 if broken else 0)
+          EOF
