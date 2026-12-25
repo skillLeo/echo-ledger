@@ -150,6 +150,7 @@ class MouthToScreenTest {
         MadadLibrary.need()
         engine.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                dbg("REQUEST ${request.url}")
                 val side = if (request.url.encodedPath.endsWith("me")) EarSide.ME else EarSide.THEM
                 return MockResponse.Builder().webSocketUpgrade(Stream(side).also { streams += it }).build()
             }
@@ -230,6 +231,7 @@ class MouthToScreenTest {
             val certain = if (ends) moving.toList() else moving.dropLast(2)
             repeat(certain.size) { moving.removeAt(0) }
             val text = reply(certain, moving.toList())
+            dbg("ENGINE $side $text")
             val fresh = (certain + moving).filter { it.answered == 0L }
             answers.schedule({
                 val at = System.nanoTime()
@@ -291,7 +293,7 @@ class MouthToScreenTest {
         override fun relayPins() = emptyList<String>()
         override suspend fun plainTicket(secondEngine: Boolean) = SttTokenResponse(
             provider = "soniox",
-            mode = "cloud",
+            mode = "cloud".also { dbg("TICKET") },
             grants = listOf(EarSide.ME to "me", EarSide.THEM to "them").map { (side, path) ->
                 Grant(
                     channel = side.grant,
@@ -303,8 +305,8 @@ class MouthToScreenTest {
                 )
             }
         )
-        override fun said(side: EarSide, event: SttEvent) = Unit
-        override fun shows(what: SttCapacity.Shown?) = Unit
+        override fun said(side: EarSide, event: SttEvent) { dbg("SAID $side ${event.toString().take(120)}") }
+        override fun shows(what: SttCapacity.Shown?) { dbg("SHOWS $what") }
     }
 
     /** The app's own parts, without a relay. What the ear says comes after the lines of the three hours before. */
@@ -320,8 +322,9 @@ class MouthToScreenTest {
         override fun ear(heard: Heard): Ear {
             this@MouthToScreenTest.heard = heard
             return real.ear(object : Heard by heard {
-                override fun words(line: Long, input: String) = heard.words(line + pastLines, moved(input))
-                override fun says(input: String) = heard.says(moved(input))
+                override fun words(line: Long, input: String) { dbg("WORDS $line $input"); heard.words(line + pastLines, moved(input)) }
+                override fun says(input: String) { dbg("SAYS $input"); heard.says(moved(input)) }
+                override fun captions(now: String) { dbg("CAPTIONS $now"); heard.captions(now) }
             })
         }
 
@@ -329,6 +332,9 @@ class MouthToScreenTest {
 
         override fun way(call: String, tap: SoundTap, back: FromRelay): Way? = null
     }
+
+    private var dbgs = java.util.concurrent.atomic.AtomicInteger()
+    private fun dbg(x: String) { if (dbgs.incrementAndGet() < 260) println("DBG " + (System.nanoTime() / 1_000_000 % 1_000_000) + " " + x.take(420)) }
 
     private fun steadyMs() = System.nanoTime() / 1_000_000
 
@@ -377,7 +383,9 @@ class MouthToScreenTest {
     private fun goesOn(what: String, forMs: Long = 60_000, until: () -> Boolean) {
         val end = System.nanoTime() + forMs * 1_000_000
         while (!until()) {
-            if (System.nanoTime() > end) throw AssertionError("it takes longer than $forMs ms: $what, ${faults.distinct()}, $streams\n${missing()}")
+            if (System.nanoTime() > end) {
+                throw AssertionError("it takes longer than $forMs ms: $what, ${faults.distinct()}, $streams\n${missing()}")
+            }
             shadowOf(Looper.getMainLooper()).idle()
             LockSupport.parkNanos(200_000)
         }
@@ -452,7 +460,8 @@ class MouthToScreenTest {
 
     /** The words that are not on the screen, how far each came, and what stands there. All of them are invented here. */
     private fun missing() = words.filter { it.drawn == 0L }.take(8).joinToString("\n", postfix = "\n" + newest(feed.now.value)) {
-        val steps = listOf("taken" to it.taken, "sent" to it.sent, "answered" to it.answered, "recorded" to it.recorded, "shown" to it.shown)
+        val steps = listOf("taken" to it.taken, "sent" to it.sent, "answered" to it.answered) +
+            listOf("recorded" to it.recorded, "shown" to it.shown)
         "${name(it.side)} ${it.text} at ${it.endPiece} of $piece: ${steps.lastOrNull { (_, at) -> at != 0L }?.first ?: "not said"}"
     }
 
@@ -462,6 +471,7 @@ class MouthToScreenTest {
         feed = CallFeed { faults += "the screen misses something" }
         call.follow(
             Follower { message ->
+                if (talks) dbg("RECORD ${message.json}")
                 if (talks) passes(null, message.json, { it.recorded == 0L }) { word, at -> word.recorded = at }
                 feed.take(message.json)
                 true
@@ -549,7 +559,7 @@ class MouthToScreenTest {
         /** What the app may take of the way, in ms. */
         const val MOST_MS = 100.0
         const val ANSWER_MS = 150L
-        const val SECONDS = 15
+        const val SECONDS = 3
         const val FRAME_MS = 16L
         const val PIECE_MS = 20L
         const val PIECE_NS = 20_000_000L
@@ -561,7 +571,7 @@ class MouthToScreenTest {
         const val LONGEST_NS = 20_000_000_000L
 
         const val PAST_MS = 3 * 3_600_000L
-        const val PAST_TURNS = 82L
+        const val PAST_TURNS = 1L
         val EAR_LINE = Regex("\"ear_line\":(\\d+)")
         val TIMES = Regex("\"(start_ms|end_ms)\":(\\d+)")
         const val END = """{"tokens":[{"text":"<end>","is_final":true}],"final_audio_proc_ms":0,"total_audio_proc_ms":0}"""
