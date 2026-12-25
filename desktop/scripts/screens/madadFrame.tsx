@@ -1,0 +1,147 @@
+// The frame of the call window (flag md_window), for the pictures of MC-03.
+//   madadFrame.html?board=window|small|signs|looks&lang=en|ar|ur&theme=dark|light&platform=macos|windows
+//     window: &moment=before|live|paused|after&privacy=<kind>&layout=split|column|focus&full=1 (strip and panel filled)
+//             &letters=22…44 &core=1 (the core's three choices work) &panel=0 (put away)
+//             &page=ready|reading|nobody|no-sound (before) or agreed|reading|said|nothing (after): the pages of MC-08
+//             &story=1: the lines of a saved pretend call at one moment, given by the picture script (--story)
+//     small:  the small bar in its three states
+//     signs:  the privacy sign in its seven states
+//     looks:  the seven signs in one amber, beside the choice with a grey and a red one
+// The middle is a plain box with the newest line of each side until the caption box is there. The sample words are the
+// design's, not from any call.
+import React, { useState } from "react";
+import ReactDOM from "react-dom/client";
+import "../../src/styles.css";
+import type { ShareLineKind } from "../../src/lib/ipc";
+import { CaptionLine, type PaintedLine } from "../../src/madad/CaptionLine";
+import { AdjustPanel, DragLine, NORMAL, StripChoices, type CallChoices, type Level } from "../../src/madad/adjust";
+import { asChoices, changed, splitWithin } from "../../src/madad/adjust/choices";
+import { FrameView, SideHead, SmallBarView, type Layout, type Moment } from "../../src/madad/frame";
+import { After, AfterStrip, AfterStripHead, Before, BeforeStrip, FilePicker, type AfterData, type LearnedAnswer } from "../../src/madad/pages";
+import { FrameIcon } from "../../src/madad/frame/icons";
+import { menuProps } from "../../src/madad/frame/menuText";
+import { PRIVACY } from "../../src/madad/frame/privacy";
+import { word, type WindowLang } from "../../src/madad/words";
+import * as sample from "./madadPagesData";
+import { storyLines, type Story } from "./madadStory";
+import "./madadFrame.css";
+
+const params = new URLSearchParams(location.search);
+const pick = <T extends string>(name: string, all: readonly T[]): T => all.find((v) => v === params.get(name)) ?? all[0];
+const lang = pick<WindowLang>("lang", ["en", "ar", "ur"]);
+const theme = pick("theme", ["dark", "light"] as const);
+const platform = pick("platform", ["windows", "macos"] as const);
+const KINDS: readonly ShareLineKind[] = ["private", "not_checked", "may_show", "black_box", "remote_desktop", "could_not_hide", "visible"];
+document.documentElement.dataset.theme = theme;
+document.documentElement.style.colorScheme = theme;
+document.documentElement.dataset.platform = platform;
+
+const FILE = {
+  en: { name: "James · Harbor Foods", about: "Client · 3 calls · website and app", them: "James", line: { lang: "ar", segments: [{ text: "أستطيع دفع 50% أولًا، والباقي عند التسليم." }] } },
+  ar: { name: "جيمس · Harbor Foods", about: "عميل · 3 مكالمات · الموقع والتطبيق", them: "جيمس", line: { lang: "ar", segments: [{ text: "أستطيع دفع 50% أولًا، والباقي عند التسليم." }] } },
+  ur: { name: "جیمز · Harbor Foods", about: "کلائنٹ · 3 کالیں · ویب سائٹ اور ایپ", them: "جیمز", line: { lang: "ur", segments: [{ text: "میں پہلے 50% دے سکتا ہوں، باقی کام ملنے پر۔" }] } },
+} satisfies Record<WindowLang, { name: string; about: string; them: string; line: PaintedLine["big"] }>;
+
+const MINE = {
+  en: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ar: { lang: "ar", segments: [{ text: "خمسون بالمئة أولًا مناسب." }] }, ur: { lang: "ur", segments: [{ text: "پہلے پچاس فیصد ٹھیک ہے۔" }] },
+} satisfies Record<WindowLang, PaintedLine["big"]>;
+
+const story = params.has("story") ? (window as unknown as { __story: Story }).__story : null;
+const told = story && storyLines(story, lang);
+
+const theirs: PaintedLine = { side: "them", uiLang: lang, small: { lang: "en", segments: [{ text: "I can pay 50% first, the rest on delivery." }] }, big: FILE[lang].line };
+const mine: PaintedLine = { side: "me", uiLang: lang, big: MINE[lang], small: { lang: "en", segments: [{ text: "Fifty percent first is fine." }] } };
+
+/** The caption box's place, with the newest line where it will stand, so its room can be measured. The two sides and the
+ *  line between them stand here as the caption box will place them. */
+function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; onSplit: (split: number) => void; onSplitKept: (split: number) => void }) {
+  const box = React.useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  React.useLayoutEffect(() => {
+    const read = () => setWidth(box.current?.getBoundingClientRect().width ?? 0);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(box.current!);
+    return () => watch.disconnect();
+  }, []);
+  const talks = new URLSearchParams(location.search).get("moment") !== "paused";
+  const two = choices.layout === "split" && width >= 560;
+  const sideHead = (side: "me" | "them") => side === "me"
+    ? <SideHead lang={lang} side="me" name={story?.me ?? sample.before(lang, "ready").me.initial} speaks={story?.state.sides.me.lang ?? MINE[lang].lang} talking={false} />
+    : <SideHead lang={lang} side="them" name={story?.state.sides.them.name ?? FILE[lang].them} speaks={story?.state.sides.them.lang ?? "en"} talking={talks} />;
+  const lines = (side: "me" | "them") => {
+    const all = told ?? [mine, theirs];
+    const here = all.filter((l) => (two || !told ? l.side === side : true));
+    return <div className="plain-lines"><div className={`mdw-lines${side === "me" ? " mdw-lines--me" : ""}`}>{here.map((line, n) => <CaptionLine key={n} line={line} />)}</div></div>;
+  };
+  const size = choices.letters === null ? undefined : { "--mdw-size": `${choices.letters}px` } as React.CSSProperties;
+  return (
+    <div ref={box} className="plain-middle" data-testid="middle" data-two={two || undefined} style={size}>
+      {two && <div className="plain-side" style={{ flex: `0 0 ${splitWithin(choices.split, width) * 100}%` }}>{sideHead("me")}{lines("me")}</div>}
+      <div className="plain-side">
+        {two && <DragLine label={word("adjust.line", lang)} split={choices.split} onMove={onSplit} onLetGo={onSplitKept} />}
+        {two && sideHead("them")}{lines("them")}
+      </div>
+    </div>
+  );
+}
+
+function WindowBoard() {
+  const moment = pick<Moment>("moment", ["live", "before", "paused", "after"]);
+  const [choices, setChoices] = useState(() => asChoices({ ...NORMAL, layout: pick<Layout>("layout", ["split", "column", "focus"]), letters: Number(params.get("letters")) || null, panel: params.get("panel") !== "0" }));
+  const [level, setLevel] = useState<Level>("needed");
+  const [core, setCore] = useState({ hidden: true, onTop: false });
+  const change = (next: Partial<CallChoices>) => setChoices((now) => changed(now, next));
+  const full = params.get("full") === "1";
+  const works = params.get("core") === "1";
+  const inCall = moment === "live" || moment === "paused";
+  const pages = params.has("page") && !inCall;
+  const [goal, setGoal] = useState(sample.goal(lang));
+  const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing"] as const)));
+  const [person, setPerson] = useState<string | null>("p0");
+  const answer = (id: string, a: LearnedAnswer) => setData({ ...data, learned: data.learned.map((l) => (l.id === id ? { ...l, answer: a.answer === "fix" ? "fixed" : a.answer, text: a.answer === "fix" ? a.text : l.text } : l)) });
+  const pageOf = (strip: string) => moment === "before"
+    ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} />
+    : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={() => {}} onWhatsApp={() => {}} onCopy={() => {}} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
+  return (
+    <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={story ? { name: story.state.sides.them.name } : moment === "before" && params.get("file") === "none" ? null : FILE[lang]} them={story?.state.sides.them.name ?? FILE[lang].them}
+      app={story?.state.app ?? "Google Meet"} privacy={pick("privacy", KINDS)} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => {}} captionsOn talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
+      picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
+      stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
+      strip={pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
+      panel={() => full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
+      adjust={(as) => (
+        <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}
+          hidden={works ? { on: core.hidden, set: (hidden) => setCore({ ...core, hidden }) } : null} onTop={works ? { on: core.onTop, set: (onTop) => setCore({ ...core, onTop }) } : null} />
+      )}>
+      {inCall ? <PlainMiddle choices={choices} onSplit={(split) => change({ split })} onSplitKept={(split) => change({ split })} /> : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
+    </FrameView>
+  );
+}
+
+const SmallBoard = () => (
+  <div className="bars">
+    {(["recording", "paused", "crashed"] as const).map((state) => <div key={state} className="bar-window"><SmallBarView lang={lang} state={state} privacy="private" onOpen={() => {}} /></div>)}
+  </div>
+);
+
+/** `split`: the colours that were the other choice, a grey sign for "not checked" and a red one for "could not hide". */
+function Sign({ kind, split = false }: { kind: ShareLineKind; split?: boolean }) {
+  const { tone, sign } = PRIVACY[kind];
+  const other = split && kind === "not_checked" ? "grey" : split && kind === "could_not_hide" ? "red" : undefined;
+  return <span className="mdf-sign" data-tone={tone} data-other={other}><FrameIcon name={tone === "private" ? "lock" : "eye"} /><span>{word(sign, lang)}</span></span>;
+}
+
+const SignsBoard = ({ looks }: { looks: boolean }) => (
+  <div className="mdw mdf-small board" {...menuProps(lang)}>
+    {looks && <div className="signs signs--two board-note" lang="en" dir="ltr"><b>One amber (chosen)</b><b>Grey and red as well</b></div>}
+    {KINDS.map((kind) => looks
+      ? <div key={kind} className="signs signs--two"><Sign kind={kind} /><Sign kind={kind} split /></div>
+      : <div key={kind} className="signs"><Sign kind={kind} /><span className="sign-about">{word(PRIVACY[kind].about, lang)}</span></div>)}
+  </div>
+);
+
+const board = pick("board", ["window", "small", "signs", "looks"] as const);
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>{board === "window" ? <WindowBoard /> : board === "small" ? <SmallBoard /> : <SignsBoard looks={board === "looks"} />}</React.StrictMode>,
+);

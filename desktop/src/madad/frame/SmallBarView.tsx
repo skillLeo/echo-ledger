@@ -1,0 +1,32 @@
+// What stays when the call window is closed during a recording: a small bar that says the recording goes on (or is paused),
+// and one button that opens the window again in the same place. Before and after a call the window just closes.
+import type { ReactNode } from "react";
+import type { ShareLineKind } from "../../lib/ipc";
+import { word, type WindowLang, type WordKey } from "../words";
+import { menuProps } from "./menuText";
+import { PRIVACY } from "./privacy";
+
+export interface SmallBarViewProps {
+  lang: WindowLang;
+  /** "crashed": the big window stopped three times in a minute; the recording goes on. */
+  state: "recording" | "paused" | "crashed";
+  privacy: ShareLineKind;
+  onOpen: () => void;
+  /** The last line and the open card (MC-04, MC-06), under the bar. */
+  children?: ReactNode;
+}
+
+const SAYS: Record<SmallBarViewProps["state"], WordKey> = { recording: "L.closedT", paused: "window.closedPaused", crashed: "window.crashedOften" };
+
+export function SmallBarView({ lang, state, privacy, onOpen, children }: SmallBarViewProps) {
+  return (
+    <main className="mdw mdf-small" {...menuProps(lang)} data-moment={state === "paused" ? "paused" : "live"} data-edge={PRIVACY[privacy].tone}>
+      <div className="mdf-small-bar">
+        <span className="mdf-dot" aria-hidden="true" />
+        <span className="mdf-small-words" role="status">{word(SAYS[state], lang)}</span>
+        <button type="button" className="mdf-small-open" onClick={onOpen}>{word("L.openAgain", lang)}</button>
+      </div>
+      {children}
+    </main>
+  );
+}

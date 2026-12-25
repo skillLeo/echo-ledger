@@ -1,0 +1,227 @@
+{
+  "call": {
+    "$description": "The call window (flag md_window): caption sizes, the marks under words, the window's fixed heights and its motion. Desktop and web; the phone keeps its own sizes.",
+    "caption": {
+      "big": {
+        "$type": "dimension",
+        "$value": "30px",
+        "$description": "The newest line in your language (Arabic and English); the user picks 22 to 44"
+      },
+      "big-urdu": {
+        "$type": "dimension",
+        "$value": "26px",
+        "$description": "The newest line in Urdu: Nastaliq needs the height"
+      },
+      "min": {
+        "$type": "dimension",
+        "$value": "22px"
+      },
+      "max": {
+        "$type": "dimension",
+        "$value": "44px"
+      },
+      "big-line": {
+        "$type": "number",
+        "$value": 1.42
+      },
+      "urdu-line": {
+        "$type": "number",
+        "$value": 2.15,
+        "$description": "Every Urdu caption: nothing cut at the top or the bottom"
+      },
+      "urdu-rise": {
+        "$type": "number",
+        "$value": 0.91,
+        "$description": "How far the tallest Nastaliq words rise above their row, in the row's own size; measured with the app's font"
+      },
+      "original": {
+        "$type": "dimension",
+        "$value": "15px",
+        "$description": "The newest line's original words, small and grey above"
+      },
+      "original-line": {
+        "$type": "dimension",
+        "$value": "22px"
+      },
+      "older": {
+        "$type": "dimension",
+        "$value": "18px"
+      },
+      "older-line": {
+        "$type": "number",
+        "$value": 1.6
+      },
+      "older-strength": {
+        "$type": "number",
+        "$value": 0.78,
+        "$description": "Older lines in your language at 78%"
+      },
+      "older-original": {
+        "$type": "dimension",
+        "$value": "13px"
+      },
+      "older-original-line": {
+        "$type": "dimension",
+        "$value": "19px"
+      },
+      "mine": {
+        "$type": "number",
+        "$value": 0.72,
+        "$description": "Your own newest line: 72% of the big size"
+      },
+      "older-mine": {
+        "$type": "dimension",
+        "$value": "17px",
+        "$description": "Your own older lines"
+      },
+      "rows-them": {
+        "$type": "dimension",
+        "$value": "7px",
+        "$description": "Between the small and the big row of their line"
+      },
+      "rows-me": {
+        "$type": "dimension",
+        "$value": "5px",
+        "$description": "Between the two rows of your line"
+      },
+      "gap-them": {
+        "$type": "dimension",
+        "$value": "20px"
+      },
+      "gap-me": {
+        "$type": "dimension",
+        "$value": "18px"
+      },
+      "note": {
+        "$type": "dimension",
+        "$value": "14px",
+        "$description": "The small words under the newest line: Listening again, Clear, Ask"
+      },
+      "note-line": {
+        "$type": "dimension",
+        "$value": "20px"
+      },
+      "note-line-urdu": {
+        "$type": "dimension",
+        "$value": "28px"
+      },
+      "note-gap": {
+        "$type": "dimension",
+        "$value": "6px",
+        "$description": "Between the newest line and its small words"
+      },
+      "note-room": {
+        "$type": "dimension",
+        "$value": "34px",
+        "$description": "Always free under the newest line, so its small words come and go without moving a caption"
+      }
+    },
+    "mark": {
+      "wave": {
+        "$type": "dimension",
+        "$value": "2px",
+        "$description": "The red wavy line under a word not heard clearly"
+      },
+      "wave-offset": {
+        "$type": "dimension",
+        "$value": "9px",
+        "$description": "Under big words"
+      },
+      "wave-offset-small": {
+        "$type": "dimension",
+        "$value": "5px",
+        "$description": "Under small words"
+      },
+      "line": {
+        "$type": "dimension",
+        "$value": "3px",
+        "$description": "The amber straight line under a word different from the deal, in big words"
+      },
+      "line-small": {
+        "$type": "dimension",
+        "$value": "2px"
+      }
+    },
+    "window": {
+      "top-bar": {
+        "$type": "dimension",
+        "$value": "56px"
+      },
+      "strip-head": {
+        "$type": "dimension",
+        "$value": "46px"
+      },
+      "strip": {
+        "$type": "dimension",
+        "$value": "232px",
+        "$description": "The Madad strip keeps this height also when empty, so the captions never move"
+      },
+      "strip-urdu": {
+        "$type": "dimension",
+        "$value": "250px"
+      },
+      "strip-before": {
+        "$type": "dimension",
+        "$value": "150px"
+      },
+      "strip-after": {
+        "$type": "dimension",
+        "$value": "192px"
+      },
+      "side-panel": {
+        "$type": "dimension",
+        "$value": "324px"
+      },
+      "bottom-bar": {
+        "$type": "dimension",
+        "$value": "78px"
+      },
+      "split": {
+        "$type": "number",
+        "$value": 0.36,
+        "$description": "Your side's share of the width; the drag line moves it"
+      },
+      "side-panel-from": {
+        "$type": "dimension",
+        "$value": "1180px",
+        "$description": "Narrower: the side panel is behind a button"
+      },
+      "stack-below": {
+        "$type": "dimension",
+        "$value": "860px",
+        "$description": "Narrower: everything one under the other"
+      }
+    },
+    "motion": {
+      "card-in": {
+        "$type": "duration",
+        "$value": "260ms",
+        "$description": "A card comes from 8 px below, without fading"
+      },
+      "card-rise": {
+        "$type": "dimension",
+        "$value": "8px"
+      },
+      "settle": {
+        "$type": "duration",
+        "$value": "150ms",
+        "$description": "Words that differ after the second ear change once, in one soft step"
+      },
+      "corrected": {
+        "$type": "duration",
+        "$value": "1200ms",
+        "$description": "How long a word corrected after Listen again keeps its soft background"
+      },
+      "clear-note": {
+        "$type": "duration",
+        "$value": "1500ms",
+        "$description": "How long the small word Clear stays"
+      },
+      "paint": {
+        "$type": "duration",
+        "$value": "83ms",
+        "$description": "At most 12 paints a second"
+      }
+    }
+  }
+}
