@@ -88,13 +88,15 @@ test("call: a good recording with the window standing", () => {
   assert.equal(call({ ...recorded, seen: looks([1, 2]) }, { words: "so" }).result, "passed", "it may take its time to come");
 });
 
-/** Fifty calls of 20 s, 5 s apart; the window comes 3 s after each start, and the app's windows are listed every second. */
-const fifty = Array.from({ length: 50 }, (_, i) => ({ startedAt: i * 25_000, endedAt: i * 25_000 + 20_000 }));
-const watched = (without = [], twice = []) => Array.from({ length: 50 * 25 }, (_, second) => {
-  const [n, into] = [Math.floor(second / 25) + 1, second % 25];
-  const stands = into >= 3 && into < 21 && !without.includes(n);
-  return { at: second * 1000, windows: stands ? Array(twice.includes(n) ? 2 : 1).fill(big) : [{ ...big, onTop: false }] };
+/** Fifty calls, 5 s apart: 49 of 20 s and the last of 3 minutes. The window comes 3 s after each start, and the app's windows are listed every second. */
+const fifty = Array.from({ length: 50 }, (_, i) => ({ startedAt: i * 25_000, endedAt: i * 25_000 + (i < 49 ? 20_000 : 180_000) }));
+/** `stands(n, into)`: does the window stand in call n, so many seconds after its start? */
+const listed = (stands, twice = []) => Array.from({ length: 49 * 25 + 185 }, (_, second) => {
+  const n = Math.min(49, Math.floor(second / 25)) + 1;
+  return { at: second * 1000, windows: stands(n, second - (n - 1) * 25) ? Array(twice.includes(n) ? 2 : 1).fill(big) : [{ ...big, onTop: false }] };
 });
+const over = (n) => (n < 50 ? 20 : 180);
+const watched = (without = [], twice = []) => listed((n, into) => into >= 3 && into <= over(n) && !without.includes(n), twice);
 const summary50 = { calls: 50, failures: [] };
 
 test("many calls: the window comes in each of them, never two at once, and goes again", () => {
@@ -103,6 +105,16 @@ test("many calls: the window comes in each of them, never two at once, and goes 
   assert.match(good.words, /^50 calls in one run of the app: .* in every one .*, never two at once; .* after 49 of 49/);
   assert.match(manyCalls({ summary: summary50, calls: fifty, seen: watched([7, 31]) }, 50).words, /never came in 2 of 50 calls: 7, 31$/);
   assert.match(manyCalls({ summary: summary50, calls: fifty, seen: watched([], [12]) }, 50).words, /two call windows at once in call 12$/);
+});
+
+test("many calls: a window that is hardly there, comes late or goes early is a failure", () => {
+  const say = (stands) => manyCalls({ summary: summary50, calls: fifty, seen: listed(stands) }, 50);
+  assert.match(say((n, into) => into >= 3 && into <= over(n)).words, /every one of them within 3 s \(10 are allowed\) and stood until its end/);
+  assert.match(say((n, into) => into === 3).words, /^the call window went away before the end of 50 of 50 calls: 1 \(after 4 s\), 2 /);
+  assert.match(say((n, into) => into >= 3 && into <= (n === 50 ? 8 : 20)).words, /^the call window went away before the end of 1 of 50 calls: 50 \(after 9 s\)$/);
+  assert.match(say((n, into) => into >= (n >= 30 ? 18 : 3) && into <= over(n)).words, /^the call window came later than 10 s in 21 of 50 calls: 30 \(18 s\), 31 /);
+  assert.match(say((n, into) => into >= 3 && into <= over(n) && !(n === 12 && into === 9)).words, /^the call window went away before the end of 1 of 50 calls: 12 \(after 9 s\)$/, "it blinks once");
+  assert.equal(say((n, into) => into >= 10 && into <= over(n) - 4).result, "passed", "the last moment it may come, and the first it may go");
 });
 
 test("many calls: a window that stays between two calls is told, and is no failure by itself", () => {
