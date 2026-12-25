@@ -330,9 +330,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 deviceId = response.device.id,
                 deviceName = response.device.name,
                 serverApiVersion = response.config.apiVersion,
-                // The last account's language and colour go: this one's are read below (no flash of the old one).
+                // The last account's language, colour and private-calls switch go: this one's are read below (no flash of
+                // the old one), and a switch the last account didn't send yet is never sent for this one.
                 accountLanguage = null,
                 avatarColor = null,
+                accountPrivateCalls = null,
+                privateCallsPending = null,
+                privateCallsMigrated = false,
+                privateCallsNotice = false,
                 markerTags = response.config.markers?.tags.orEmpty(),
                 unsureStyle = response.config.unsure?.style ?: "brackets",
                 unsureThreshold = response.config.unsure?.threshold ?: 0.5,
@@ -847,7 +852,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         // V23-12: the account's "During calls, keep EchoLedger windows private" (ca_privacy_v2).
                         graph.api()?.let { api ->
-                            runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config) }
+                            runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config, readFor.second) }
                         }
                     }
                 } catch (e: ApiException) {
@@ -1159,11 +1164,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else -> ListProblem.Other.also { _message.value = com.echoledger.mobile.core.Problems.text(e, "The list could not be saved.") }
     }
 
-    /** `POST /api/lists`: the new list, or what was wrong with its name. */
-    suspend fun createList(name: String, color: String?): Result<com.echoledger.mobile.data.ListDto> {
+    /** `POST /api/lists`: the new list (with [icon] since 2.0.0-ce), or what was wrong with its name. */
+    suspend fun createList(name: String, color: String?, icon: String? = null): Result<com.echoledger.mobile.data.ListDto> {
         val epoch = graph.accountEpoch.get()
         return withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.createList(name, color) ?: error("Not signed in") }
+            runCatching { graph.api()?.createList(name, color, icon) ?: error("Not signed in") }
         }.onSuccess { made ->
             sameAccount(epoch) { _lists.value = (_lists.value.filterNot { it.key == made.key } + made).sortedBy { it.position } }
         }
@@ -1171,10 +1176,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun problemOf(e: Throwable): ListProblem = listProblem(e)
 
-    /** `PATCH /api/lists/{key}`: a new name or colour; the library follows (every recording's label changed). */
-    suspend fun updateList(key: String, name: String? = null, color: String? = null): Result<com.echoledger.mobile.data.ListDto> {
+    /** `PATCH /api/lists/{key}`: a new name, colour or icon; the library follows (every recording's label changed). */
+    suspend fun updateList(
+        key: String,
+        name: String? = null,
+        color: String? = null,
+        icon: com.echoledger.mobile.data.ListIcon? = null
+    ): Result<com.echoledger.mobile.data.ListDto> {
         val epoch = graph.accountEpoch.get()
-        return withContext(Dispatchers.IO) { runCatching { graph.api()?.updateList(key, name, color) ?: error("Not signed in") } }
+        return withContext(Dispatchers.IO) { runCatching { graph.api()?.updateList(key, name, color, icon) ?: error("Not signed in") } }
             .onSuccess { changed ->
                 sameAccount(epoch) {
                     _lists.value = _lists.value.map { if (it.key == key) changed else it }
@@ -1201,6 +1211,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 loadLists()
             }
         }
+    }
+
+    /**
+     * `POST /api/lists/defaults` (labels_v2): Add suggested labels and Restore default labels; the row as it is now, and
+     * the keys of the defaults added (none when the person had them all).
+     */
+    suspend fun addDefaultLabels(): List<String>? {
+        val epoch = graph.accountEpoch.get()
+        val answer = withContext(Dispatchers.IO) {
+            runCatching { graph.api()?.addDefaultLists() ?: error("Not signed in") }
+                .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The default labels could not be added.") }
+                .getOrNull()
+        } ?: return null
+        sameAccount(epoch) { _lists.value = answer.data }
+        return answer.added
+    }
+
+    /**
+     * `POST /api/lists/{key}/restore` (2.0.0-ce): Undo after Delete, within its minute: the list back in its place and its
+     * label on the recordings that lost it.
+     */
+    suspend fun restoreList(key: String): Boolean {
+        val epoch = graph.accountEpoch.get()
+        val ok = withContext(Dispatchers.IO) {
+            runCatching { graph.api()?.restoreList(key) ?: error("Not signed in") }
+                .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The label could not be brought back.") }
+                .isSuccess
+        }
+        if (stillAccount(epoch)) {
+            // Its place moved the lists after it: read the row again, and the recordings that got the label back.
+            loadLists()
+            if (ok) refreshQuietly()
+        }
+        return ok
     }
 
     /** `PUT /api/lists/order`: [key] one place earlier ([delta] −1) or later (+1). */
@@ -1497,13 +1541,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /** A new project, inside [parentId] when given; the list is reloaded so the counts and paths are the server's. */
-    suspend fun createProject(name: String, parentId: String?): ClientDto? =
-        workspaceCall("The project could not be created.") { it.createProject(name.trim(), parentId) }?.also { reloadClients() }
+    suspend fun createProject(name: String, parentId: String?, look: com.echoledger.mobile.data.ProjectLookEdit? = null): ClientDto? =
+        workspaceCall("The project could not be created.") { it.createProject(name.trim(), parentId, look) }?.also { reloadClients() }
 
     suspend fun renameProject(id: String, name: String): Boolean = (
         workspaceCall("The project could not be renamed.") {
             it.updateProject(id, name = name.trim())
         } != null
+        ).also { if (it) reloadClients() }
+
+    /** Sets a project's icon, colour and description (2.0.0-cd, flag projects_v2); false when it failed (said). */
+    suspend fun setProjectLook(id: String, edit: com.echoledger.mobile.data.ProjectLookEdit): Boolean = (
+        workspaceCall("The project could not be updated.") { it.setProjectLook(id, edit) } != null
         ).also { if (it) reloadClients() }
 
     /** Names a recording's speaker ([key]: "Me", "Client", "Speaker 2"); its speakers' names now, null when it failed. */

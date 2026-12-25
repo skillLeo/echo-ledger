@@ -418,6 +418,8 @@ export const LucideSmartphoneIcon = (p: IconProps) => (
 export const LucidePencilIcon = L(["M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z", "m15 5 4 4"]);
 export const LucideTagIcon = L(["M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"], () => dot(7.5, 7.5));
 export const LucidePinIcon = L(["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"]);
+export const LucideLayoutGridIcon = L(["M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z",
+  "M15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", "M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"]);
 export const LucideFolderInputIcon = L(["M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1", "M2 13h10", "m9 16 3-3-3-3"]);
 /** ⋯ › Versions (RTX-01): a transcript's versions, stacked (Lucide layers); History keeps the clock. */
 /** Open the recording in the preview pane as its full page (UX-17; Lucide maximize-2). */
@@ -455,6 +457,12 @@ export const LucideRotateCwIcon = L(["M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.
 /** Sort and group (Lucide arrow-up-down). */
 export const LucideArrowUpDownIcon = L(["m21 16-4 4-4-4", "M17 20V4", "m3 8 4-4 4 4", "M7 4v16"]);
 export const LucideArrowUpIcon = L(["m5 12 7-7 7 7", "M12 19V5"]);
+/** Move down (the sidebar's Customize mode and Settings › Appearance › Sidebar): Lucide arrow-down. */
+export const LucideArrowDownIcon = L(["M12 5v14", "m19 12-7 7-7-7"]);
+/** A handle to drag a row by (the sidebar's items): Lucide grip-vertical, six dots. */
+export const LucideGripVerticalIcon = (p: IconProps) => (
+  <Svg {...p}>{[5, 12, 19].flatMap((y) => [9, 15].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r={1} />))}</Svg>
+);
 export const LucideLaptopIcon = L(["M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"]);
 export const LucideSearchIcon = (p: IconProps) => (
   <Svg {...p}><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></Svg>

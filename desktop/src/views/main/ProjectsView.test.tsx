@@ -139,6 +139,20 @@ describe("the Projects page", () => {
     expect(props.onReload).toHaveBeenCalled();
   });
 
+  it("the redesigned New project is told whether the server keeps a project's colour and line (2.0.0-cd sends color_token)", async () => {
+    respond("library_list", RECORDINGS);
+    const cd = PROJECTS.map((p) => ({ ...p, color_token: "teal" }));
+    for (const [list, looks] of [[PROJECTS, false], [cd, true], [[], false]] as const) {
+      const renderNewProject = vi.fn(() => null);
+      const { unmount } = render(<ProjectsView {...props} projects={[...list]} onChanged={vi.fn()} projectId={null} onOpenProject={vi.fn()} expanded={new Set()}
+        onToggle={vi.fn()} renderNewProject={renderNewProject} />);
+      await flushAsync();
+      fireEvent.click(screen.getAllByRole("button", { name: /^(New project|Create your first project)$/ })[0]);
+      expect(renderNewProject).toHaveBeenLastCalledWith(expect.objectContaining({ looks }));
+      unmount();
+    }
+  });
+
   it("says so when the projects cannot be loaded, and retries", async () => {
     respond("library_list", []);
     render(<ProjectsView {...props} projects={null} error="Network error" onChanged={vi.fn()} projectId={null} onOpenProject={vi.fn()} expanded={new Set()} onToggle={vi.fn()} />);

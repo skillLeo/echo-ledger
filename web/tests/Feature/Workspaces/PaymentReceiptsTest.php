@@ -107,13 +107,49 @@ describe('the request object', function () {
             'payment.account_number' => '0123456789', 'payment.iban' => 'PK36SCBL0000001123456702']);
         $body = $this->api($this->token)->getJson('/api/upgrade-requests/latest')->json();
         $code = $body['reference_code'];
-        expect($body['payment']['accounts'])->toBe([['bank' => 'Example Bank', 'branch' => 'Main Branch (0001)', 'title' => 'EXAMPLE PRIVATE LIMITED',
+        expect($body['payment']['accounts'])->toBe([['method' => 'bank', 'bank' => 'Example Bank', 'branch' => 'Main Branch (0001)', 'title' => 'EXAMPLE PRIVATE LIMITED',
             'account_number' => '0123456789', 'iban' => 'PK36SCBL0000001123456702']])
             ->and($body['payment']['note'])->toBe("Put {$code} in the transfer's note.")
             ->and($body['payment_instructions'])->toBe("Bank: Example Bank\nBranch: Main Branch (0001)\nAccount title: EXAMPLE PRIVATE LIMITED\nAccount number: 0123456789\nIBAN: PK36SCBL0000001123456702\nPut {$code} in the transfer's note.");
 
         $settings->set('payment.note', 'Write {reference} as the purpose.');
         expect($this->api($this->token)->getJson('/api/upgrade-requests/latest')->json('payment.note'))->toBe("Write {$code} as the purpose.");
+    });
+
+    it('lists JazzCash after the bank once its number is set, alone without a bank, and in the text for older apps', function () {
+        $settings = app(SettingsRepository::class);
+        // A name with no number is not enough: customers would have nowhere to pay.
+        $settings->set('payment.jazzcash_title', 'EXAMPLE PRIVATE LIMITED');
+        expect($this->api($this->token)->getJson('/api/upgrade-requests/latest')->json('payment.accounts'))->toBe([]);
+
+        $settings->set('payment.jazzcash_number', '03001234567');
+        $body = $this->api($this->token)->getJson('/api/upgrade-requests/latest')->json();
+        $code = $body['reference_code'];
+        $jazz = ['method' => 'jazzcash', 'bank' => 'JazzCash', 'branch' => null, 'title' => 'EXAMPLE PRIVATE LIMITED', 'account_number' => '03001234567', 'iban' => null];
+        expect($body['payment']['accounts'])->toBe([$jazz])
+            ->and($body['payment']['note'])->toBe("Put {$code} in the transfer's note.")
+            ->and($body['payment_instructions'])->toBe("JazzCash number: 03001234567\nAccount name: EXAMPLE PRIVATE LIMITED\nPut {$code} in the transfer's note.");
+
+        $settings->setMany(['payment.bank' => 'Example Bank', 'payment.account_title' => 'EXAMPLE PRIVATE LIMITED', 'payment.iban' => 'PK36SCBL0000001123456702']);
+        $body = $this->api($this->token)->getJson('/api/upgrade-requests/latest')->json();
+        expect(array_column($body['payment']['accounts'], 'method'))->toBe(['bank', 'jazzcash'])
+            ->and($body['payment']['accounts'][1])->toBe($jazz)
+            ->and($body['payment_instructions'])->toBe("Bank: Example Bank\nAccount title: EXAMPLE PRIVATE LIMITED\nIBAN: PK36SCBL0000001123456702\nJazzCash number: 03001234567\nAccount name: EXAMPLE PRIVATE LIMITED\nPut {$code} in the transfer's note.");
+
+        // Emptied in Admin: gone from the Pay screens again.
+        $settings->set('payment.jazzcash_number', null);
+        expect(array_column($this->api($this->token)->getJson('/api/upgrade-requests/latest')->json('payment.accounts'), 'method'))->toBe(['bank']);
+    });
+
+    it('reads a JazzCash number as staff type it, and refuses what is not one', function () {
+        expect(PaymentDetails::normalizeJazzCash('0300 1234567'))->toBe('03001234567')
+            ->and(PaymentDetails::normalizeJazzCash('+92 300-1234567'))->toBe('03001234567')
+            ->and(PaymentDetails::normalizeJazzCash('0092 (300) 1234567'))->toBe('03001234567')
+            ->and(PaymentDetails::normalizeJazzCash('923001234567'))->toBe('03001234567')
+            ->and(PaymentDetails::normalizeJazzCash('0300123456'))->toBeNull()
+            ->and(PaymentDetails::normalizeJazzCash('04001234567'))->toBeNull()
+            ->and(PaymentDetails::normalizeJazzCash('PK36SCBL0000001123456702'))->toBeNull()
+            ->and(PaymentDetails::groupJazzCash('03001234567'))->toBe('0300 1234567');
     });
 
     it('checks IBANs: PK, 24 characters and the mod-97 check', function () {

@@ -40,6 +40,10 @@
     <string name="v2_cap_notice_budget">اس مہینے کی حد پوری ہو گئی۔ اسے ترتیبات میں بڑھائیں</string>
     <string name="v2_cap_notice_ended">لائیو کیپشنز رک گئے۔ ریکارڈنگ جاری ہے۔</string>
     <string name="v2_cap_notice_off">لائیو کیپشنز ترتیبات، کیپشنز میں بند ہیں۔ ریکارڈنگ جاری ہے۔</string>
+    <!-- Refused for the plan (API 2.0.0-ch): %1$s is the plan that has live captions ("Pro"); See plans opens it. -->
+    <string name="v2_cap_notice_plan">لائیو کیپشنز %1$s پلان میں شامل ہیں۔</string>
+    <string name="v2_cap_notice_not_in_plan">لائیو کیپشنز آپ کے پلان میں شامل نہیں ہیں۔</string>
+    <string name="v2_cap_see_plans">پلان دیکھیں</string>
     <!-- The captions panel floating over the call (overlay/ControlPill.kt's CaptionPanel). -->
     <string name="v2_cap_panel_title">کیپشنز</string>
     <string name="v2_cap_panel_language">زبان بدلیں</string>

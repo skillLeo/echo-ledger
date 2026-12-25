@@ -39,6 +39,13 @@ export const NAMED_KEYED_PLACES: readonly Place[] = ["library", "projects", "coa
 export const railPlaces = (): readonly Place[] => (newNames() ? NAMED_RAIL_PLACES : RAIL_PLACES);
 /** The places ⌘1…⌘6 reach now. */
 export const keyedPlaces = (): readonly Place[] => (newNames() ? NAMED_KEYED_PLACES : KEYED_PLACES);
+/**
+ * An item of the rail a person can move or hide (contract 2.0.0-cg): a place, or Help. Record, Settings and the account
+ * are locked and drawn as before.
+ */
+export type RailEntry = Place | "help";
+/** An item's name in the window's language: a place's, or Help. */
+export const entryName = (entry: RailEntry): string => (entry === "help" ? t("Help") : placeName(entry));
 /** A place's name in the window's language (the rail, its tooltips, More's menu, the panel's head). */
 export function placeName(place: Place): string {
   switch (place) {
@@ -73,7 +80,7 @@ export const placeSpokenName = (place: Place): string | undefined => (place === 
  * badge (Activity's, the only one) or a dot (Live's red while recording, Settings' when setup needs something). Its
  * tooltip, after 500 ms or on keyboard focus, gives the name and the shortcut ("Library ⌘1").
  */
-export function RailItem({ icon, label, name: spoken, current, onClick, count, countTone, dot, dotLabel, dotKind, shortcut, keys, expanded, place }: {
+export function RailItem({ icon, label, name: spoken, current, onClick, count, countTone, dot, dotLabel, dotKind, shortcut, keys, expanded, place, fresh = false, locked }: {
   icon: IconType; label: string;
   /** What assistive tools hear in place of the short name (Coach: "Live Assist, interview and meeting coach"). */
   name?: string; current: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; count?: number; dot?: boolean; dotLabel?: string;
@@ -84,14 +91,21 @@ export function RailItem({ icon, label, name: spoken, current, onClick, count, c
   dotKind?: "live" | "attention";
   /** Its flyout is open (a narrow window); left out where there is none. */
   expanded?: boolean;
-  place?: Place;
+  place?: RailEntry;
   /** For the tooltip and assistive tools: "⌘1" and "Meta+1 Control+1". */
   shortcut?: string; keys?: string;
+  /** New in the sidebar since the person last looked (2.0.0-cg `new`): the accent's dot, "new" in its name, once. */
+  fresh?: boolean;
+  /** Customize mode (2.0.0-cg): it can't be moved or hidden, said in these words ("always at the bottom"), a lock drawn. */
+  locked?: string;
 }) {
   // Red says something failed: so do the name and the tooltip (UX-08), as colour alone can't.
   const failed = !!count && countTone === "danger";
   const called = spoken ?? label;
-  const name = count ? spokenParts([called, String(count), failed && failedWords()]) : dot && dotLabel ? spokenParts([called, dotLabel]) : called;
+  // The New dot only where no other dot or number is (Live's red, Settings' amber, Activity's count say more).
+  const isNew = fresh && !count && !dot;
+  const name = count ? spokenParts([called, String(count), failed && failedWords()]) : dot && dotLabel ? spokenParts([called, dotLabel])
+    : isNew ? spokenParts([called, t("new")]) : locked ? spokenParts([called, locked]) : called;
   const [tipProps, tip] = useTip(spokenParts([shortcut ? `${label} ${keysIn(shortcut)}` : label, failed && failedWords()]));
   return (
     <>
@@ -100,7 +114,9 @@ export function RailItem({ icon, label, name: spoken, current, onClick, count, c
         <span className="el-rail__icon">
           <Icon icon={icon} size="md" />
           {count ? <span className={`el-rail__count el-num${countTone === "danger" ? " el-rail__count--danger" : ""}`} data-count={railBadgeLabel(count) ?? undefined} aria-hidden="true" />
-            : dot ? <span className={`el-rail__dot${dotKind ? ` el-rail__dot--${dotKind}` : ""}`} aria-hidden="true" /> : null}
+            : dot ? <span className={`el-rail__dot${dotKind ? ` el-rail__dot--${dotKind}` : ""}`} aria-hidden="true" />
+              : isNew ? <span className="el-rail__dot el-rail__dot--new" data-testid="rail-new" aria-hidden="true" /> : null}
+          {locked && <span className="el-rail__lock" aria-hidden="true"><Icon icon={Icons.LockIcon} size="sm" /></span>}
         </span>
         <span className="el-rail__label" aria-hidden="true">{label}</span>
       </button>
@@ -127,25 +143,26 @@ export function railFit(total: number, room: number, each: number): { keep: numb
 }
 
 /** The places' names as one phrase ("Library, Projects and Activity"), in the window's language. */
-export function placeList(places: readonly Place[]): string {
-  const names = places.map(placeName);
+export function placeList(places: readonly RailEntry[]): string {
+  const names = places.map(entryName);
   return names.length < 2 ? names.join("") : t(":list and :last", { list: names.slice(0, -1).join(t("shell_context.separator")), last: names[names.length - 1] });
 }
 
 /** The avatar's tooltip: the account, and the places it holds when not even More fits (UX-07). */
-export function accountTip(held: readonly Place[], failed = false): string {
+export function accountTip(held: readonly RailEntry[], failed = false): string {
   const tip = held.length ? t(":places; account, theme and settings", { places: placeList(held) }) : t("Account, theme and settings");
   return failed ? spokenParts([tip, failedWords()]) : tip;
 }
 
 /** The places as menu items (More's, or the avatar's when not even More fits), each with its icon, ⌘ key and Activity's
- * count; the page among them is ticked (no tick column otherwise). */
-export function placeMenuItems(places: readonly Place[], current: Place | null, icons: Record<Place, IconType>, activityCount: number | undefined,
-  onPick: (place: Place) => void): MenuItem[] {
-  const here = !!current && places.includes(current);
-  return places.map((p) => ({
-    label: placeName(p), icon: icons[p], shortcut: placeKey(p), count: p === "activity" ? activityCount || undefined : undefined,
-    ...(here ? { checked: current === p, radio: true } : {}), onPick: () => onPick(p),
+ * count; the page among them is ticked (no tick column otherwise). From `hiddenFrom` on they are the items the person
+ * hid (2.0.0-cg), set apart by a hairline. */
+export function placeMenuItems<E extends RailEntry>(places: readonly E[], current: Place | null, icons: Record<E, IconType>, activityCount: number | undefined,
+  onPick: (place: E) => void, hiddenFrom = -1): MenuItem[] {
+  const here = !!current && (places as readonly RailEntry[]).includes(current);
+  return places.map((p, i) => ({
+    label: entryName(p), icon: icons[p], shortcut: p === "help" ? undefined : placeKey(p), count: p === "activity" ? activityCount || undefined : undefined,
+    ...(here ? { checked: current === p, radio: true } : {}), ...(i === hiddenFrom && i > 0 ? { separator: true } : {}), onPick: () => onPick(p),
   }));
 }
 
@@ -154,20 +171,23 @@ export function placeMenuItems(places: readonly Place[], current: Place | null, 
  * shortcut and Activity's count. It carries Activity's badge and Live's dot when they are in it, and is the selected
  * item (its menu ticking the page) while the page is one of its places.
  */
-export function RailMore({ places, current, icons, activityCount, activityTone, liveDot, liveDotWords, onPick }: {
-  places: readonly Place[]; current: Place | null; icons: Record<Place, IconType>; activityCount?: number;
+export function RailMore<E extends RailEntry>({ places, current, icons, activityCount, activityTone, liveDot, liveDotWords, onPick, hiddenFrom = -1 }: {
+  places: readonly E[]; current: Place | null; icons: Record<E, IconType>; activityCount?: number;
   /** Activity's badge colour (UX-08): red, with "something failed" in its words, when something failed. */
   activityTone?: "accent" | "danger";
-  liveDot?: boolean; liveDotWords?: string; onPick: (place: Place) => void;
+  liveDot?: boolean; liveDotWords?: string; onPick: (place: E) => void;
+  /** Where the items the person hid start (2.0.0-cg; after the ones that don't fit), set apart by a hairline. */
+  hiddenFrom?: number;
 }) {
-  const count = places.includes("activity") && activityCount ? activityCount : undefined;
+  const has = (p: RailEntry) => (places as readonly RailEntry[]).includes(p);
+  const count = has("activity") && activityCount ? activityCount : undefined;
   const failed = !!count && activityTone === "danger";
-  const dot = !count && places.includes("live") && !!liveDot;
-  const here = !!current && places.includes(current);
+  const dot = !count && has("live") && !!liveDot;
+  const here = !!current && has(current);
   const [tipProps, tip] = useTip(failed ? spokenParts([t("More"), failedWords()]) : t("More"));
   const spoken = spokenParts([t("More"), count ? `${placeName("activity")} ${count}` : null, failed ? failedWords() : null,
-    places.includes("live") && liveDot && liveDotWords ? `${placeName("live")} ${liveDotWords}` : null]);
-  const items = placeMenuItems(places, current, icons, activityCount, onPick);
+    has("live") && liveDot && liveDotWords ? `${placeName("live")} ${liveDotWords}` : null]);
+  const items = placeMenuItems(places, current, icons, activityCount, onPick, hiddenFrom);
   return (
     <div className="el-rail__more" data-testid="rail-more">
       <Menu label={t("More places")} items={items} align="start" beside
@@ -230,8 +250,10 @@ export function PanelToggle() {
   );
 }
 
-export function PlacePanel({ place, menu, onHide, flyout, onClose, children, foot, pin, width = null, resize }: {
+export function PlacePanel({ place, menu, actions, onHide, flyout, onClose, children, foot, pin, width = null, resize }: {
   place: Place; menu?: MenuItem[]; onHide: () => void; flyout: boolean; onClose: (why: FlyoutClose) => void; children: ReactNode; foot?: ReactNode;
+  /** Buttons of the place's own in the head, after its name (the redesigned Projects' search and New project). */
+  actions?: ReactNode;
   /** A small window (UX-02): the pin that docks the panel there, or takes it back to a flyout. */
   pin?: { pinned: boolean; onPin: () => void };
   /** UX-03: the width kept for this place (the CSS's usual width when null). */
@@ -242,8 +264,10 @@ export function PlacePanel({ place, menu, onHide, flyout, onClose, children, foo
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!flyout) return;
+    // A press in a menu (the rail's own: More, the avatar's, Customize sidebar…) is not outside: closing here first
+    // would take focus back to the rail and the menu with it, before its item is chosen.
     const away = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest?.(".el-rail")) onClose("outside");
+      if (!box.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest?.('.el-rail, [role="menu"]')) onClose("outside");
     };
     // Esc closes the flyout and nothing else: the page's own Esc (an open recording, filters, a selection) listens on
     // the document and must not hear it. From inside the flyout the panel takes it (onKeyDown below, after its own
@@ -285,6 +309,7 @@ export function PlacePanel({ place, menu, onHide, flyout, onClose, children, foo
       {/* The panel's top cell of the title row: its empty part and its name move the window (UX-20). */}
       <div className="el-panel__head" data-tauri-drag-region="deep">
         <h2 className="el-panel__title">{placeName(place)}</h2>
+        {actions}
         {menu && menu.length > 0 && <Menu label={t("More for :name", { name: placeName(place) })} items={menu} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />}
         {pin && <Button size="sm" variant="quiet" icon={pin.pinned ? Icons.PinOffIcon : Icons.PinIcon} aria-label={pin.pinned ? t("Unpin the panel") : t("Pin the panel")}
           title={pin.pinned ? t("Unpin: the panel opens over the page in a small window") : t("Pin: keep the panel beside the page in a small window")} onClick={pin.onPin} />}

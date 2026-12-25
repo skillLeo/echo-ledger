@@ -47,6 +47,10 @@ export interface SettingRequires {
   phoneView?: boolean;
   /** Only with ui_compact_floating (RD-1: the captions and the card small by default, and their size keys). */
   compactFloating?: boolean;
+  /** Only with labels_v2 (contract 2.0.0-ce: Settings › Labels, the label editor and the suggested labels). */
+  labelsV2?: boolean;
+  /** Only while the person's own sidebar is on (sidebar_custom, contract 2.0.0-cg). */
+  sidebar?: boolean;
 }
 
 export interface SettingEntry {
@@ -343,6 +347,19 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "appearance.compact_rail", title: "Compact rail (icons only)", page: "appearance", kind: "switch", requires: { rail: true }, resettable: true,
     description: "The rail shows its icons without their names. Point at an icon to see its name.",
     keywords: ["rail", "icons only", "hide names", "hide labels", "labels", "compact", "smaller"], ru: ["sirf icons", "naam chhupao"], ur: ["صرف آئیکن"] },
+  // The person's own sidebar (sidebar_custom, contract 2.0.0-cg): its items, names, Customize mode and Reset, the same on
+  // every device. With it, Show names under icons takes the compact rail's place.
+  { id: "appearance.sidebar_items", title: "Sidebar items", page: "appearance", section: "Sidebar", kind: "list", requires: { rail: true, sidebar: true },
+    description: "Hide, show and reorder the sidebar's items.",
+    keywords: ["sidebar", "rail", "reorder", "order", "move", "hide", "show", "customize", "customise", "menu", "items", "left bar"], ru: ["sidebar", "tarteeb", "chhupao", "dikhao"], ur: ["سائیڈ بار", "ترتیب"] },
+  { id: "appearance.sidebar_names", title: "Show names under icons", page: "appearance", section: "Sidebar", kind: "switch", requires: { rail: true, sidebar: true },
+    description: "Off: the sidebar shows its icons only. Point at an icon to see its name.",
+    keywords: ["sidebar", "rail", "icons only", "names", "labels", "compact", "hide names"], ru: ["sirf icons", "naam"], ur: ["صرف آئیکن", "نام"] },
+  { id: "appearance.sidebar_customize", title: "Customize on the sidebar", page: "appearance", section: "Sidebar", kind: "action", requires: { rail: true, sidebar: true },
+    description: "Drag and hide items right on the sidebar, or right-click the sidebar.",
+    keywords: ["customize sidebar", "edit sidebar", "drag", "rearrange"], ru: ["sidebar badlo"], ur: ["سائیڈ بار"] },
+  { id: "appearance.sidebar_reset", title: "Reset the sidebar", page: "appearance", section: "Sidebar", kind: "action", requires: { rail: true, sidebar: true },
+    description: "The original order, with every item shown.", keywords: ["reset sidebar", "default sidebar", "original order", "show all"], ru: ["wapas"], ur: ["ری سیٹ"] },
   { id: "appearance.language", title: "Language", page: "appearance", kind: "segmented", requires: { urdu: true, account: true },
     description: "The same on the web and the phone.", options: opts(["en", "English", true], ["ur", "اردو"]).map((o) => ({ ...o, lang: o.value })),
     keywords: ["language", "urdu", "english", "translate", "right to left"], ru: ["zaban", "urdu", "angrezi"], ur: ["زبان", "اردو", "انگریزی"] },
@@ -355,6 +372,8 @@ export const SETTINGS: readonly SettingEntry[] = [
     description: "Classic, or the new design: try it and come back whenever you like.",
     keywords: ["new design", "new look", "classic", "old look", "v2", "switch back", "try the new design", "redesign"], ru: ["naya design", "purana design"], ur: ["نیا ڈیزائن"] },
 
+  { id: "labels", title: "Labels", page: null, root: "App", kind: "page", requires: { labelsV2: true }, description: "Your labels' names, colours and icons, and the suggested ones.",
+    keywords: ["label", "tags", "tag", "lists", "colours", "icons", "suggested labels", "default labels", "restore default labels"], ru: ["label", "labels"], ur: ["لیبل", "لیبلز"] },
   { id: "notifications", title: "Notifications", page: null, root: "App", kind: "page", keywords: ["alerts", "push", "notification"], ru: ["ittila", "ittilaat", "alert", "ghanti"], ur: ["اطلاع", "اطلاعات"] },
   { id: "notifications.enabled", title: "Show notifications", page: "notifications", kind: "switch", resettable: true, keywords: ["turn off notifications", "mute", "silence"], ru: ["band karo"] },
   { id: "notifications.sounds", title: "Play sounds", page: "notifications", kind: "switch", resettable: true, keywords: ["sound", "silent", "chime"], ru: ["awaz"], ur: ["آواز"] },
@@ -441,7 +460,8 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "plan.promo", title: "Promo code", page: "plan", section: "Payments", kind: "action", requires: { plans: true }, keywords: ["discount", "coupon", "voucher", "offer"], ru: ["discount", "riayat", "code"], ur: ["رعایت", "کوڈ"] },
   { id: "plan.request", title: "Upgrade request", page: "plan", kind: "info", requires: { plans: true }, flow: true, keywords: ["request", "pending", "status", "approval", "waiting"], ru: ["darkhwast", "intezar"], ur: ["درخواست"] },
   { id: "plan.payment_details", title: "Payment details", page: "plan", kind: "action", requires: { plans: true }, flow: true,
-    keywords: ["bank", "iban", "account number", "raast", "jazzcash", "easypaisa", "nayapay", "sadapay", "transfer", "pay"], ru: ["bank", "adaigi", "paisay bhejo"], ur: ["بینک", "ادائیگی"] },
+    keywords: ["bank", "iban", "account number", "raast", "jazzcash", "jazz cash", "jazzcash number", "mobile wallet", "easypaisa", "nayapay", "sadapay", "transfer", "pay"],
+    ru: ["bank", "adaigi", "paisay bhejo"], ur: ["بینک", "ادائیگی", "جاز کیش"] },
   { id: "plan.receipt", title: "Payment receipt", page: "plan", kind: "action", requires: { plans: true }, flow: true,
     keywords: ["screenshot", "proof", "receipt", "transaction id", "tid", "slip"], ru: ["raseed", "rasid", "saboot", "screenshot"], ur: ["رسید", "ثبوت"] },
   { id: "plan.history", title: "Payments", page: "plan", section: "Payments", kind: "list", requires: { plans: true }, flow: true, keywords: ["history", "past payments", "invoice"] },

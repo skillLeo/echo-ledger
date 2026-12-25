@@ -21,8 +21,11 @@ class CaptionTokens(
     private val terms: AssistTerms? = null,
     private val spread: () -> Long = { kotlin.random.Random.nextLong(SttCapacity.QUEUE_SPREAD_MS + 1) }
 ) {
-    /** Why captions are missing: the caption bubble says it in the screen's language (strings_v2_captions.xml). */
-    enum class Why { BUDGET, SESSION_ENDED, UNAVAILABLE }
+    /**
+     * Why captions are missing: the caption bubble says it in the screen's language (strings_v2_captions.xml).
+     * [NOT_IN_PLAN]: the plan has no live captions outside the person's own Call Assistant session (API 2.0.0-ch).
+     */
+    enum class Why { BUDGET, SESSION_ENDED, UNAVAILABLE, NOT_IN_PLAN }
 
     sealed interface Outcome {
         /** The server session of the recording (when one was opened), to finish on Keep or delete on Discard. */
@@ -30,7 +33,8 @@ class CaptionTokens(
 
         data class Token(val token: SttTokenResponse, override val sessionId: String?, val names: AssistTerms.Listener? = null) : Outcome
 
-        data class Refused(val why: Why, override val sessionId: String?) : Outcome
+        /** [lowestPlan]: refused for the plan, the key of the plan that has live captions, when the server names one. */
+        data class Refused(val why: Why, override val sessionId: String?, val lowestPlan: String? = null) : Outcome
 
         /** The recording stopped, was discarded or its call ended while the server queued it: nothing more was asked. */
         data class Abandoned(override val sessionId: String?) : Outcome
@@ -76,6 +80,8 @@ class CaptionTokens(
 
                     e.code == "session_not_recording" -> return Outcome.Refused(Why.SESSION_ENDED, sessionId)
 
+                    e.code == "feature_not_in_plan" -> return Outcome.Refused(Why.NOT_IN_PLAN, sessionId, lowestPlanOf(e))
+
                     // The server's queue of new live sessions: nothing was started, so wait as it says and ask again, for
                     // as long as the recording runs (CA-A9: never a failure).
                     e.code == "streaming_busy" -> {
@@ -112,7 +118,18 @@ class CaptionTokens(
             Why.BUDGET -> R.string.v2_cap_notice_budget
             Why.SESSION_ENDED -> R.string.v2_cap_notice_ended
             Why.UNAVAILABLE -> R.string.v2_cap_notice_unavailable
+            Why.NOT_IN_PLAN -> R.string.v2_cap_notice_not_in_plan
         }
+
+        /** The plan a refusal for the plan names (`lowest_plan`, a plan's key such as `pro`); null when it names none. */
+        fun lowestPlanOf(e: ApiException): String? = planKey(
+            (e.body?.get("lowest_plan") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        )
+
+        /** [key] when it reads as a plan's key (`pro`, `business`: 1–32 letters, digits, `_` or `-`); else null. */
+        fun planKey(key: String?): String? = key?.trim()?.takeIf { PLAN_KEY.matches(it) }
+
+        private val PLAN_KEY = Regex("[A-Za-z0-9_-]{1,32}")
 
         /** The caption bubble's words while no stream is live (CA-A9, the desktop's), in the app's language. */
         fun words(shown: SttCapacity.Shown): Int = when (shown) {

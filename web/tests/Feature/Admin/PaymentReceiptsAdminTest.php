@@ -152,6 +152,29 @@ it('saves the payment details, checking the IBAN, for staff who change server se
     Livewire::test(Plans::class)->assertTableActionHidden('paymentDetails');
 });
 
+it('saves a JazzCash account next to the bank, checking its number and asking for its name', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+    Filament::setCurrentPanel('admin');
+    $settings = app(SettingsRepository::class);
+
+    Livewire::test(Plans::class)->callTableAction('paymentDetails', null, ['jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'jazzcash_number' => '0300 12345'])
+        ->assertHasTableActionErrors(['jazzcash_number']);
+    Livewire::test(Plans::class)->callTableAction('paymentDetails', null, ['jazzcash_title' => '', 'jazzcash_number' => '0300 1234567'])
+        ->assertHasTableActionErrors(['jazzcash_title']);
+    $settings->flush();
+    expect($settings->get('payment.jazzcash_number'))->toBeNull();
+
+    Livewire::test(Plans::class)->callTableAction('paymentDetails', null, ['jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'jazzcash_number' => '+92 300-1234567'])
+        ->assertHasNoTableActionErrors();
+    $settings->flush();
+    expect($settings->get('payment.jazzcash_number'))->toBe('03001234567')->and($settings->get('payment.jazzcash_title'))->toBe('EXAMPLE PRIVATE LIMITED')
+        ->and($settings->get('payment.bank'))->toBeNull();
+    $event = AuditEvent::query()->where('event', 'payment_details_changed')->sole();
+    expect($event->meta['jazzcash_after'])->toBe('••••4567')->and(json_encode($event->meta))->not->toContain('3001234567');
+    expect(app(UpgradeRequests::class)->payload($this->request->fresh())['payment']['accounts'])
+        ->toBe([['method' => 'jazzcash', 'bank' => 'JazzCash', 'branch' => null, 'title' => 'EXAMPLE PRIVATE LIMITED', 'account_number' => '03001234567', 'iban' => null]]);
+});
+
 it('keeps the price by bank transfer on each plan', function () {
     $this->actingAs(Fx::superAdmin(), 'web');
     Filament::setCurrentPanel('admin');

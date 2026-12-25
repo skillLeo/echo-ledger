@@ -436,7 +436,11 @@ class AppServiceProvider extends ServiceProvider
         // hour from every address together: PublicShareController). The link's token is kept hashed in the counter's name.
         RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.IpNetwork::of((string) $request->ip()).'|'.hash('sha256', (string) $request->route('token'))));
         // Request links (v1.5): no account, so every upload call is counted per address (chunks of a few MB each).
-        RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip()));
+        // Their answer has a code like the API's (since 2.0.0-cc): the page tells it from the link's other refusals.
+        $requestTooMany = fn (Request $request, array $headers) => response()->json(['message' => 'Too Many Attempts.', 'code' => 'rate_limited'], 429, $headers);
+        RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip())->response($requestTooMany));
+        // Since 2.0.0-cc: the sends of request links' message pages, as many an hour per address as the submissions.
+        RateLimiter::for('request-send', fn (Request $request) => Limit::perHour(10)->by('request-send:'.$request->ip())->response($requestTooMany));
         RateLimiter::for('pairing', fn (Request $request) => Limit::perMinute(5)->by('pair:'.$request->ip()));
         RateLimiter::for('passkey', fn (Request $request) => Limit::perMinute(20)->by('passkey:'.$request->ip()));
         // Signing in with an account (since v1.5, docs/API.md): the password route answers its own code when throttled,
@@ -513,6 +517,8 @@ class AppServiceProvider extends ServiceProvider
             : ($u instanceof User ? 'u'.$u->id : $request->ip()))));
         // Since 2.0.0-w (B5): changes to a person's call rules, from all their devices together.
         RateLimiter::for('call-rules', fn (Request $request) => Limit::perMinute(60)->by('call-rules:'.$person($request)));
+        // Since 2.0.0-cg: changes to a person's sidebar, from all their devices together.
+        RateLimiter::for('sidebar', fn (Request $request) => Limit::perMinute(60)->by('sidebar:'.$person($request)));
         // Sign in with Google (since v1.5): the redirect, Google's answer and the "confirm it is you" step.
         RateLimiter::for('google', fn (Request $request) => Limit::perMinute(20)->by('google:'.$request->ip()));
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(300)->by('hook:'.$request->ip()));

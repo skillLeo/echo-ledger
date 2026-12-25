@@ -138,7 +138,7 @@ try {
     // A voice note being transcribed: its steps and Notify me when ready.
     await openRecording(page, /^وائس نوٹ/);
     await page.locator('[data-testid="recording-steps"]').waitFor();
-    await shot("transcribing-steps", "تیار ہونے پر اطلاع دیں");
+    await shot("transcribing-steps", "تیار ہونے پر مجھے بتائیں");
 
     // The failed call: why, in the app's words, and Try again; then its ⋮'s Transcribe… with the minutes.
     await openRecording(page, /^\+92 300 1234567/);

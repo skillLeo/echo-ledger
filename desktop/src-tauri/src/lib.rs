@@ -47,6 +47,7 @@ pub mod plan;
 pub mod privacy;
 pub mod projects;
 pub mod readiness;
+pub mod recording_window;
 pub mod recovered;
 pub mod receipts;
 pub mod recovery;
@@ -55,6 +56,7 @@ pub mod screens;
 pub mod secret_copy;
 pub mod sentence;
 pub mod settings;
+pub mod sidebar;
 pub mod share_sheet;
 pub mod sharing;
 pub mod shortcuts;
@@ -213,6 +215,9 @@ pub struct AppState {
     pub updates: updates::Updates,
     /// What the system does not let the running recording use, and what it holds without it (Phase 1B).
     pub recording_missing: Mutex<Vec<permissions::Missing>>,
+    /// Record here (a project's page, projects_v2): the project the next recording to start goes into, in place of the
+    /// default one, once; [`actions::recording_project`] takes it.
+    pub record_into: Mutex<Option<String>>,
     /// Which permissions were granted last time, and what the person has not been told is gone yet (Phase 1B).
     pub permission_memory: Mutex<permissions::Memory>,
     /// Whether the running call recording records the other side (`actions::check_system_side`).
@@ -327,6 +332,7 @@ impl AppState {
             sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
             recording_missing: Mutex::new(Vec::new()),
+            record_into: Mutex::new(None),
             permission_memory: Mutex::new(permission_memory),
             system_watch: Mutex::new(audio::health::SystemWatch::default()),
             system_playing: std::sync::atomic::AtomicBool::new(false),
@@ -925,6 +931,7 @@ pub fn run() {
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,
+            recording_window::recording_window_open,
             dock::dock_activity_set,
             wintitle::window_titlebar,
             app_menu::app_menu_set,
@@ -997,12 +1004,15 @@ pub fn run() {
             commands::toggle_voice_note,
             commands::toggle_mic_note,
             commands::record_now,
+            commands::record_into,
+            commands::client_archive,
             commands::notification_test,
             commands::notification_send,
             commands::notify_when_ready,
             commands::hide_captions,
             commands::dictation_cancel,
             commands::retry_captions,
+            commands::see_plans,
             commands::mic_users,
             commands::mic_last_not_recorded,
             commands::quit_and_reopen,
@@ -1183,6 +1193,8 @@ pub fn run() {
             commands::list_create,
             commands::list_update,
             commands::list_delete,
+            commands::list_restore,
+            commands::lists_defaults,
             commands::lists_order,
             commands::views_get,
             commands::view_create,
@@ -1209,6 +1221,14 @@ pub fn run() {
             commands::request_link_create,
             commands::request_links,
             commands::request_link_revoke,
+            commands::request_link_update,
+            commands::request_submissions,
+            commands::request_submission_move,
+            commands::request_submission_part_remove,
+            commands::request_submission_part_restore,
+            commands::request_submission_delete,
+            commands::request_submission_zip,
+            commands::message_link_open,
             commands::links_resolve,
             commands::link_open,
             commands::screens_status,
@@ -1373,7 +1393,11 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::CloseRequested { .. } if window.label() == lifecycle::MAIN => lifecycle::main_closing(window.app_handle()),
         // A window attached to the pill (or the pill) got another scale, its size with it: put in order again (PILL-06).
         WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
+        // A recording's window in front, or not: while one is, the menu bar's commands on the main window's chosen
+        // recordings wait (native_menu::picked).
+        WindowEvent::Focused(on) => recording_window::focused(window.label(), *on),
         WindowEvent::Destroyed => {
+            recording_window::focused(window.label(), false);
             privacy::destroyed(window.app_handle(), window.label());
             lifecycle::on_destroyed(window.app_handle(), window.label());
             // Get ready's voice note and Check my setup belong to the main window's page: they stop with that window (the

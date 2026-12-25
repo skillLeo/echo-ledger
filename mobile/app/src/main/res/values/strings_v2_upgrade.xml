@@ -37,10 +37,17 @@
     <string name="v2_up_iban">IBAN</string>
     <string name="v2_up_account_number">Account number</string>
     <string name="v2_up_bank">Bank</string>
+    <!-- JazzCash next to bank transfer (API 2.0.0-bw): the sections' headings with both, a JazzCash account's rows. -->
+    <string name="v2_up_pay_by_bank">Pay by bank transfer</string>
+    <string name="v2_up_pay_by_jazzcash">Pay by JazzCash</string>
+    <string name="v2_up_account_name">Account name</string>
+    <string name="v2_up_jazzcash_number">JazzCash number</string>
     <string name="v2_up_reference">Reference</string>
-    <string name="v2_up_reference_help">If your bank app has a note or remarks box, write this. If you forget, that\'s fine. Your receipt is enough.</string>
+    <string name="v2_up_reference_help">If your payment app has a note or remarks box, write this. If you forget, that\'s fine. Your receipt is enough.</string>
     <string name="v2_up_any_bank">Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.</string>
     <string name="v2_up_title_check">Your bank app shows the account title before you confirm. It should say %1$s. If it doesn\'t, stop and contact us.</string>
+    <string name="v2_up_any_jazzcash">Send to this JazzCash number from JazzCash or any app that sends to JazzCash.</string>
+    <string name="v2_up_name_check">Your app shows the account name before you confirm. It should say %1$s. If it doesn\'t, stop and contact us.</string>
     <string name="v2_up_share_details">Share details</string>
     <string name="v2_up_share_head">Pay for EchoLedger %1$s</string>
     <string name="v2_up_paid_add">Paid? Add a screenshot of the receipt so we can check it.</string>

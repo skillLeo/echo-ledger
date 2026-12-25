@@ -12,7 +12,7 @@
     $whens = \App\Filament\Auth\EditProfile::CALL_ASK_WHEN;
     $actions = \App\Filament\Auth\EditProfile::CALL_ACTIONS;
 @endphp
-<x-el.section :title="__('After each call')" setting="calls.after" :footer="__('This is your account\'s setting, the same on every device.')">
+<x-el.section :title="__('After each call')" setting="calls.after" :footer="__('This is your account\'s setting, the same on your computers and the website. The phone keeps its own After each call setting.')">
     <div role="radiogroup" aria-label="{{ __('After each call') }}" data-radio-keys data-call-after>
         @foreach ($choices as $value => [$label, $hint])
             <button type="button" class="el-set-row el-call-choice" role="radio" aria-checked="{{ $after === $value ? 'true' : 'false' }}" tabindex="{{ $after === $value ? '0' : '-1' }}"
@@ -38,7 +38,7 @@
     </x-el.section>
 @endif
 
-<x-el.section :footer="__('Automatically recorded calls shorter than :seconds seconds, and missed calls, aren\'t kept. This is your account\'s setting, the same on every device.', ['seconds' => $seconds])">
+<x-el.section :footer="__('Automatically recorded calls shorter than :seconds seconds, and missed calls, aren\'t kept. This is your account\'s setting, the same on your computers and the website. The phone keeps its own setting for short calls.', ['seconds' => $seconds])">
     <button type="button" class="el-set-row" id="setting-calls.short_calls" data-setting="calls.short_calls" role="switch" aria-checked="{{ $dontKeepShort ? 'true' : 'false' }}"
         wire:click="setShortCalls({{ $dontKeepShort ? 'false' : 'true' }})">
         <span class="el-set-text"><span class="el-set-title">{{ __('Don\'t keep short calls') }}</span></span>
@@ -47,7 +47,7 @@
 </x-el.section>
 
 <x-el.section :title="__('Call rules')" setting="calls.rules"
-    :footer="[__('For a contact or an app, on every device of your account.'), ...($notes !== [] ? $notes : [__('A rule for a contact comes first, then one for the app, then After each call.')])]">
+    :footer="[__('For a contact or an app, on your computers and the website. The phone keeps its own After each call setting.'), ...($notes !== [] ? $notes : [__('A rule for a contact comes first, then one for the app, then After each call.')])]">
     @forelse ($rules as $rule)
         <div class="el-set-row has-icon el-call-rule" data-call-rule="{{ $rule['id'] }}" wire:key="call-rule-{{ $rule['id'] }}-{{ $rule['action'] }}">
             @if ($frame && $rule['app'] !== null)

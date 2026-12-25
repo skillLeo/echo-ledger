@@ -4,7 +4,7 @@
 // the words; the newest is at the bottom. Hover only shows the tab, a double-click switches S and M, a corner gives a
 // free size; the core sizes and places the window (overlay/floating.rs), the page draws the body at (24, 32) in it.
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type ResizeEdge, type WindowShareView } from "../../lib/ipc";
+import { api, type CaptionPlanOffer, type ResizeEdge, type WindowShareView } from "../../lib/ipc";
 import { timestamp } from "../../lib/format";
 import { ShareLine } from "../../components/ShareVisibility";
 import { CompactFrame } from "../../v2/floating/CompactFrame";
@@ -28,7 +28,7 @@ const ARABIC = /[\u0600-\u06FF]/;
 /** How many of the newest captions S and M draw (the body clips what doesn't fit at its top edge). */
 const NEWEST: Readonly<Record<Exclude<FloatSize, "L">, number>> = { S: 3, M: 4 };
 
-export function CompactCaptions({ captions, notes, warning = null, stream, retry, onRetry, whoSays, shown, share, onShare, keys, platform, onDrag, onResize }: {
+export function CompactCaptions({ captions, notes, warning = null, stream, retry, onRetry, offer = null, whoSays, shown, share, onShare, keys, platform, onDrag, onResize }: {
   captions: ShownCaption[];
   /** Short lines about the recording (what it misses, a language or Live Assist that failed), above the captions. */
   notes: string[];
@@ -38,6 +38,8 @@ export function CompactCaptions({ captions, notes, warning = null, stream, retry
   stream: string | null;
   retry: boolean;
   onRetry: () => void;
+  /** Refused for the plan: the plan that has live captions, said in place of the stream's line, with See plans. */
+  offer?: CaptionPlanOffer | null;
   whoSays: (channel: number) => string;
   /** The captions are on screen (not hidden, idle or concealed). */
   shown: boolean;
@@ -55,7 +57,7 @@ export function CompactCaptions({ captions, notes, warning = null, stream, retry
     <CompactFrame name={t("Captions")} className="el-fcap" shown={shown} share={share} onShare={onShare} keys={keys} platform={platform}
       onDrag={onDrag} onResize={onResize} urdu={urdu} wake={newest} dragsAt={["S", "M"]}>
       {(size, { unconfirmed }) => (
-        <CaptionLines size={size} captions={captions} notes={notes} stream={stream} retry={retry} onRetry={onRetry} whoSays={whoSays} shown={shown}
+        <CaptionLines size={size} captions={captions} notes={notes} stream={stream} retry={retry} onRetry={onRetry} offer={offer} whoSays={whoSays} shown={shown}
           warn={unconfirmed && share || warning ? (
             <div className="el-fcap__warn" data-testid="compact-share-warning">
               {unconfirmed && share && <ShareLine view={share} className="el-fcap__share" hideChange />}
@@ -69,13 +71,15 @@ export function CompactCaptions({ captions, notes, warning = null, stream, retry
 
 /** The lines at a size: S and M the newest, L (and a dragged size) all of them with their time, following the live end
  *  unless the person scrolled back. */
-function CaptionLines({ size, captions, notes, stream, retry, onRetry, whoSays, shown, warn }: {
+function CaptionLines({ size, captions, notes, stream, retry, onRetry, offer = null, whoSays, shown, warn }: {
   size: FloatSize | null;
   captions: ShownCaption[];
   notes: string[];
   stream: string | null;
   retry: boolean;
   onRetry: () => void;
+  /** Refused for the plan: the plan that has live captions, said in place of the stream's line, with See plans. */
+  offer?: CaptionPlanOffer | null;
   whoSays: (channel: number) => string;
   shown: boolean;
   /** Meant to be private but not confirmed, or the toggle failed: kept in sight above the lines, which give it a row. */
@@ -135,8 +139,10 @@ function CaptionLines({ size, captions, notes, stream, retry, onRetry, whoSays, 
           })}
           {stream && (
             <p className="el-fcap__note el-fcap__note--stream" data-testid="caption-stream" dir="auto">
-              {t(stream)}
-              {retry && <button type="button" className="el-fcap__retry" data-hit={shown || undefined} onClick={onRetry}>{t("Try again")}</button>}
+              {offer ? planLine(t, offer) : t(stream)}
+              {offer
+                ? <button type="button" className="el-fcap__retry" data-hit={shown || undefined} onClick={() => seePlans(offer)}>{t("See plans")}</button>
+                : retry && <button type="button" className="el-fcap__retry" data-hit={shown || undefined} onClick={onRetry}>{t("Try again")}</button>}
             </p>
           )}
         </div>
@@ -150,3 +156,10 @@ function CaptionLines({ size, captions, notes, stream, retry, onRetry, whoSays, 
 
 /** Retry for a stream that dropped, as the full window's. */
 export const retryCaptions = () => void api.retryCaptions().catch(() => undefined);
+
+/** Live captions refused for the plan (API 2.0.0-ch), named by the plan that has them. */
+export const planLine = (t: (text: string, values?: Record<string, string>) => string, offer: CaptionPlanOffer) =>
+  t("Live captions are in the :plan plan.", { plan: offer.name });
+
+/** See plans: the main window's upgrade sheet at the plan that has live captions. */
+export const seePlans = (offer: CaptionPlanOffer) => void api.seePlans(offer.plan).catch(() => undefined);

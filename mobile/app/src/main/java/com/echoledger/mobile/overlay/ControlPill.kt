@@ -90,8 +90,16 @@ data class CaptionFeed(
     val lines: List<CaptionLine> = emptyList(),
     val partial: CaptionLine? = null,
     val notice: String? = null,
-    val calm: Boolean = false
-)
+    val calm: Boolean = false,
+    /** With [notice]: live captions refused for the plan (API 2.0.0-ch), so the panel offers See plans. */
+    val seePlans: SeePlans? = null
+) {
+    /** [notice] in place of the one shown; See plans only with the refusal for the plan it comes with. */
+    fun noticed(notice: String?, calm: Boolean, seePlans: SeePlans? = null) = copy(notice = notice, calm = calm, seePlans = seePlans)
+}
+
+/** See plans beside live captions refused for the plan: [plan] is the key of the plan that has them (null: none named). */
+data class SeePlans(val plan: String?)
 
 private val GLASS = Color(0xFF1E1F23)
 
@@ -663,7 +671,9 @@ class CaptionPanel(
                 ::dragBy,
                 onNextLanguage,
                 onClose,
-                share = share
+                share = share,
+                // Only when the person taps it: Plan, with the upgrade at the plan that has live captions.
+                onSeePlans = { plan -> com.echoledger.mobile.ui.v2.assist.openUpgrade(context, plan) }
             )
         }
     }
@@ -686,7 +696,9 @@ internal fun CaptionPanelBody(
     dragBy: (Float, Float) -> Unit,
     onNextLanguage: () -> Unit,
     onClose: () -> Unit,
-    share: ShareCapture? = null
+    share: ShareCapture? = null,
+    /** See plans beside live captions refused for the plan ([CaptionFeed.seePlans]): the plan's key, or null. */
+    onSeePlans: (String?) -> Unit = {}
 ) {
     val list = rememberLazyListState()
     val atEnd by remember { derivedStateOf { !list.canScrollForward } }
@@ -765,6 +777,21 @@ internal fun CaptionPanelBody(
                 f.notice?.let { notice ->
                     // A calm notice ("Connecting…", unavailable for now) is muted; one the person must act on, a warning.
                     item { Text(notice, color = if (f.calm) DarkColors.textMuted else DarkColors.warning, fontSize = 13.sp) }
+                    f.seePlans?.let { ask ->
+                        item {
+                            Text(
+                                androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_see_plans),
+                                color = DarkColors.text,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .padding(top = 8.dp)
+                                    .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
+                                    .clickable(role = Role.Button) { onSeePlans(ask.plan) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
                 if (f.lines.isEmpty() && f.partial == null && f.notice == null) {
                     item { Text(waitingWords, color = DarkColors.textMuted, fontSize = 13.sp) }

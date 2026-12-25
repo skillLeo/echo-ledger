@@ -29,6 +29,8 @@ export const UI_FLAG_NAMES = [
   "v21_urdu",
   // Call rules (contract 2.0.0-w and -x): the account's After each call, its rules and its remembered choices.
   "call_rules",
+  // PROJECTS_REDESIGN.md (contract 2.0.0-cd): the Projects sidebar, All projects, a project's page and New project.
+  "projects_v2",
   // UX-12: the small after-call card next to the pill, a notification when it can't show. The core decides what shows
   // (after_call_card.rs) and says so in the after-call state (`compact`), not this list.
   "v21_aftercall_card",
@@ -54,6 +56,17 @@ export const UI_FLAG_NAMES = [
   // RD-1: the captions and the Call Assistant card small by default, in sizes S, M and L. The core sizes and places them
   // (overlay/floating.rs); the pages draw the frame (v2/floating).
   "ui_compact_floating",
+  // ROW_MENU.md: rows like a chat app's: no hover buttons or box, one chevron under the time, one menu of ours for the
+  // chevron, a right-click and Shift+F10 (kept inside the window), the row's state drawn on it, selection mode.
+  "row_menu_v2",
+  // Labels v2 (contract 2.0.0-ce): a label's icon, the row menu's searchable Labels list with Create label, L on a row,
+  // labels on many in selection mode, and a row's labels as chips (icon and name), dots when the list is narrow.
+  "labels_v2",
+  // R3 (contract 2.0.0-cc): a request link's message page. Request files shows the link's message settings, and the
+  // project (or Library's Submissions) the messages people sent.
+  "request_messages",
+  // Contract 2.0.0-cg: the person's own sidebar, hidden, shown and reordered (lib/sidebar.ts, shell/sidebarStore.ts).
+  "sidebar_custom",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

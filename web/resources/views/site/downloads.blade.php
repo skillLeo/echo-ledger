@@ -11,9 +11,14 @@
 
 @section('content')
     <h1>{{ __('Get the apps') }}</h1>
-    <p class="muted" style="max-width: 640px;">
-        {{ __('Download a build, then check it: the SHA-256 of the file you got must match the one below.') }}
-        <span dir="ltr">(Windows: <code>certutil -hashfile &lt;file&gt; SHA256</code>; Mac: <code>shasum -a 256 &lt;file&gt;</code>)</span>
+    {{-- How to check a file only once there is one to check; before the first build, what the page is for. --}}
+    <p class="muted" style="max-width: 640px;" data-downloads-lead>
+        @if ($latest->isEmpty())
+            {{ __('Get :name for Android, Windows and Mac.', ['name' => \App\Support\Brand::name()]) }}
+        @else
+            {{ __('Download a build, then check it: the SHA-256 of the file you got must match the one below.') }}
+            <span dir="ltr">(Windows: <code>certutil -hashfile &lt;file&gt; SHA256</code>; Mac: <code>shasum -a 256 &lt;file&gt;</code>)</span>
+        @endif
     </p>
 
     {{-- Since v1.5 (Phase 1C): how to get started, in three steps. --}}
