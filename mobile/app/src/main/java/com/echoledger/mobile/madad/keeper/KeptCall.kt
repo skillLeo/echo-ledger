@@ -227,12 +227,20 @@ internal class KeptCall(
         }
     }
 
-    /** The next thing, or null when something is due. */
+    /** How many orders still go before what is due: those that were here when its time came. -1 while nothing is due. */
+    private var ahead = -1
+
+    /** The next thing, or null when something is due. That waits for what was already here, never for what keeps coming. */
     private fun next(): Order? {
         val due = listOfNotNull(dueMs, phaseEndsMs()).minOrNull() ?: return orders.take()
         // A wait stands still while the phone sleeps, the steady clock does not: near its time it is looked at often.
-        val left = (due - steadyMs()).coerceAtLeast(0)
-        return orders.poll(if (left <= SOON_MS) minOf(left, NAP_MS) else left - SOON_MS, TimeUnit.MILLISECONDS)
+        val left = due - steadyMs()
+        if (left > 0) {
+            ahead = -1
+            return orders.poll(if (left <= SOON_MS) minOf(left, NAP_MS) else left - SOON_MS, TimeUnit.MILLISECONDS)
+        }
+        if (ahead < 0) ahead = orders.size
+        return if (ahead-- > 0) orders.poll() else null
     }
 
     private fun phaseEndsMs(): Long? = when (phase) {

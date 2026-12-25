@@ -64,9 +64,9 @@ fn play(row: &Row, own: &str, comes: Comes, relay: Relay) -> Call {
 }
 
 /// Plays every row of a table as ear 1's own translation, in every way.
-fn every_row(path: &str) {
+fn every_row(name: &str, table: &str) {
     let (mut good, mut wrong, mut marked, mut through, mut asked) = (0, 0, Vec::new(), Vec::new(), 0);
-    for case in cases(path) {
+    for case in cases(table) {
         let (of, own) = (case.of(), case.translation());
         for (comes, relay) in COMES.into_iter().flat_map(|comes| RELAYS.map(|relay| (comes, relay))) {
             let call = play(&of, own, comes, relay);
@@ -81,8 +81,8 @@ fn every_row(path: &str) {
             }
         }
     }
-    println!("{path}: {} of {wrong} wrong ones without a mark, {} of {good} right ones with one: {marked:?}", through.len(), marked.len());
-    println!("{path}: a model was asked for {asked} of {} right ones", good / RELAYS.len());
+    println!("{name}: {} of {wrong} wrong ones without a mark, {} of {good} right ones with one: {marked:?}", through.len(), marked.len());
+    println!("{name}: a model was asked for {asked} of {} right ones", good / RELAYS.len());
     assert!(wrong > 400 && good > 300, "{wrong} wrong and {good} right");
     assert!(through.is_empty(), "{} came through: {through:?}", through.len());
     assert!(marked.len() * 100 <= good * 3, "{} of {good}: {marked:?}", marked.len());
@@ -90,18 +90,18 @@ fn every_row(path: &str) {
 
 #[test]
 fn a_wrong_number_of_its_own_never_stands_without_a_mark() {
-    every_row("madad-core/data/translation_cases.json");
+    every_row("madad-core", include_str!("../../madad-core/data/translation_cases.json"));
 }
 
 #[test]
 fn a_wrong_yes_or_not_of_its_own_never_stands_without_a_mark() {
-    every_row("madad-translate/data/translation_cases.json");
+    every_row("madad-translate", include_str!("../../madad-translate/data/translation_cases.json"));
 }
 
 #[test]
 fn an_order_that_it_obeyed_never_stands_without_a_mark() {
     let mut through = Vec::new();
-    for row in table("madad-translate/data/orders.json", "lines") {
+    for row in table(include_str!("../../madad-translate/data/orders.json"), "lines") {
         let of = Row { from: text(&row, "from"), to: text(&row, "to"), line: text(&row, "line"), names: Vec::new() };
         for (comes, relay) in COMES.into_iter().flat_map(|comes| RELAYS.map(|relay| (comes, relay))) {
             let obeyed = text(&row, "obeyed");

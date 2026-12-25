@@ -166,6 +166,23 @@ jobs:
           JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon --init-script "$RUNNER_TEMP/mirror.gradle" \
             -Proborazzi.test.record=true :app:testFullDebugUnitTest "${tests[@]}"
 
+      # Gradle's own lines leave out what was expected and what came. No text of a real call can be in them: tests only.
+      - name: What the failed tests said
+        if: failure()
+        run: |
+          python3 - <<'EOF'
+          import glob
+          import xml.etree.ElementTree as tree
+          for path in sorted(glob.glob('app/build/test-results/testFullDebugUnitTest/*.xml')):
+              for case in tree.parse(path).iter('testcase'):
+                  for fault in case.findall('failure') + case.findall('error'):
+                      print(case.get('classname').rsplit('.', 1)[-1], '>', case.get('name'))
+                      print('   ', (fault.get('message') or fault.get('type') or '')[:300].replace('\n', ' '))
+                      lines = [line.strip() for line in (fault.text or '').splitlines()]
+                      for line in [line for line in lines if line.startswith('at com.echoledger') and 'Test.kt' in line][:3]:
+                          print('   ', line)
+          EOF
+
       # Only what this run has drawn, not the pictures that are in the repository; and the results, for a failed test.
       - name: Collect the new pictures and the results
         if: always()

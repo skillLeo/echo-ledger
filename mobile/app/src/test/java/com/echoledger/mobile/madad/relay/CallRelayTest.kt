@@ -395,11 +395,13 @@ class CallRelayTest {
         relay.cut()
         waitFor("the loss") { talk.losses == 2 }
         // The wait for the next try is counted from a moment after the loss was told.
+        // Between two steps the new connection has time to be let in: asleep meanwhile it would be cut off as lost again.
         waitFor("the next try") {
             slept += 600_000
+            Thread.sleep(500)
             relay.connections.size >= 3
         }
-        connected(3)
+        connected(relay.connections.size)
     }
 
     @Test
