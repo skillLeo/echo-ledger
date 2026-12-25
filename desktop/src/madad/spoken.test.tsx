@@ -1,6 +1,8 @@
 // What people who listen to the screen hear during a whole call: the saved ten minutes run through the window as it is, message by message.
 // Each finished line once, each card and each sentence when it comes, and never a word that still moves.
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL } from "./adjust";
@@ -14,8 +16,9 @@ import { CallStrip, NO_ACTIONS } from "./strip";
 import { answersOf, toldOf } from "./strip/shown";
 import type { WindowLang } from "./words";
 
+const SAVED = join(dirname(fileURLToPath(import.meta.url)), "../../../tools/madad-pretend-call/calls");
 const CALLS = ["story-en", "story-ar", "story-ur"] as const;
-const read = (name: string) => readFileSync(new URL(`../../../tools/madad-pretend-call/calls/${name}.jsonl`, import.meta.url), "utf8").split("\n").filter(Boolean).slice(1).map((row) => JSON.parse(row) as CallEvent);
+const read = (name: string) => readFileSync(join(SAVED, `${name}.jsonl`), "utf8").split("\n").filter(Boolean).slice(1).map((row) => JSON.parse(row) as CallEvent);
 const momentOf = (state: CallState | undefined): Moment => (state?.state === "before" || state?.state === "paused" || state?.state === "after" ? state.state : state ? "live" : "before");
 
 function CallWindow({ store, lang, layout }: { store: LineStore; lang: WindowLang; layout: Layout }) {
