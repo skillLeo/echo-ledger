@@ -266,6 +266,6 @@ test("nothing of this starts on anybody's own computer", () => {
     const asks = text.indexOf("github-hosted");
     assert.ok(asks > 0 && asks < text.indexOf(first), script);
     if (!script.startsWith("screen-")) continue;
-    assert.match(text.replaceAll(/\n(#|\/\/) /g, " "), /The screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
+    assert.match(text.replaceAll(/\r?\n(#|\/\/) /g, " "), /The screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
   }
 });
