@@ -58,8 +58,6 @@ struct State {
     reader: Option<UnboundedSender<Told>>,
     /// A timer sends the translations that are due.
     watched: bool,
-    /// The recording that was forgotten last ([`Ears::forget`]): its last words may still come.
-    over: Option<Arc<str>>,
 }
 
 /// The ears of this computer: every recording's lines, one reader.
@@ -109,15 +107,6 @@ impl Ears {
     pub fn start(self: &Arc<Self>, recording: &str, everybody: bool) -> Recording {
         let of = self.lock().ears.start(recording, everybody);
         Recording { ears: self.clone(), of, everybody, other_side: None }
-    }
-
-    /// Every word of `recording` goes now, and those that still come are nobody's ("Read only": the call is over).
-    pub fn forget(&self, recording: &str) {
-        let mut state = self.lock();
-        state.open.retain(|_, turn| *turn.recording != *recording);
-        state.ended.retain(|turn| *turn.recording != *recording);
-        state.again.retain(|_, line| *line.recording != *recording);
-        state.over = Some(recording.into());
     }
 
     /// From here on the streams of a call translate what is said (`None`: they don't, as today). The streams that are
