@@ -358,7 +358,7 @@ describe("a v* tag's build starts from no cache; main and v1.1 keep theirs (SN-0
 });
 
 describe("a branch runs the heavy jobs only when it changed what they check since it left v1.1 (CI-QUEUE)", () => {
-  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests"] };
+  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests"], "relay.yml": ["relay"] };
   const ALWAYS = "ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}";
   /** The workflow's jobs, each name with its own lines. */
   const jobs = (workflow: string) =>
@@ -428,7 +428,7 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
       const left = git("rev-parse", "HEAD");
       // v1.1 moves on with changes every workflow checks; a branch that left it before only changes a runbook.
       git("checkout", "-q", "v1.1");
-      commit("desktop/src/later.ts", "web/app/Later.php");
+      commit("desktop/src/later.ts", "web/app/Later.php", "services/assist-relay/src/later.rs");
       git("update-ref", "refs/remotes/origin/v1.1", "HEAD");
       git("checkout", "-q", "-b", "runbook", left);
       commit("docs/runbook.md", "desktop-notes.md");
@@ -540,14 +540,19 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(mac).not.toContain("inputs.intel) || github.ref == 'refs/heads/main'");
   });
 
+  it("the desktop's tests on Linux start from a push to a ci/desk- branch or by hand, never from a working branch, v1.1 or a pull request", () => {
+    const trigger = on(read("workflows/desktop-tests.yml")).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
+    expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/desk-**']", "  workflow_dispatch:"]);
+  });
+
   it("the fast checks still run on every branch's push", () => {
     for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });
 
-  it("the web's whole suites run on v1.1, a main branch, a ci/ branch and by hand, not on a working branch's push", () => {
+  it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk- one, and by hand, not on a working branch's push", () => {
     // Both suites on every branch's every push filled the machines: finished branches are tested joined, on one ci/ branch.
     const trigger = on(read("workflows/web.yml"));
-    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*'\]\n {4}paths:\n/);
+    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*', '!ci\/desk-\*\*'\]\n {4}paths:\n/);
     expect(trigger).toContain("\n  workflow_dispatch:");
   });
 
