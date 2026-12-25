@@ -5,6 +5,7 @@ mod cards;
 mod doubts;
 mod late;
 mod line;
+mod pace;
 mod places;
 mod row;
 mod secrets;
@@ -90,6 +91,8 @@ pub struct Keeper {
     /// The last line number of each side.
     newest: [u32; 3],
     speaking: [Option<speaking::Speaking>; 3],
+    /// The `line.words` of each side.
+    paces: [pace::Pace; 3],
     /// The last line of each side that ended here and not by ear 1.
     over: [Option<speaking::Over>; 3],
     /// The finished lines in which something is still open.
@@ -224,6 +227,7 @@ impl Keeper {
             by_id: HashMap::new(),
             newest: [0; 3],
             speaking: [None, None, None],
+            paces: Default::default(),
             over: [None, None, None],
             open: Vec::new(),
             help: cards::Help::default(),
@@ -318,7 +322,7 @@ impl Keeper {
         if self.state.state == Moment::Ended {
             return None;
         }
-        let speaking = self.speaking.iter().flatten().filter_map(speaking::Speaking::due);
+        let speaking = self.speaking.iter().zip(&self.paces).filter_map(|(open, pace)| open.as_ref()?.due(pace.next_at()));
         let open = self.open.iter().filter_map(|i| self.lines[*i].due());
         speaking.chain(open).chain(self.help.due(self.now.steady_ms)).min()
     }
