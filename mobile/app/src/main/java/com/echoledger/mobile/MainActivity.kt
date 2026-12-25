@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,6 +79,7 @@ import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.ActivityScreen
 import com.echoledger.mobile.ui.AppLockMachine
 import com.echoledger.mobile.ui.Brand
+import com.echoledger.mobile.ui.DroppedTapNotice
 import com.echoledger.mobile.ui.EchoLedgerTheme
 import com.echoledger.mobile.ui.LibraryScreen
 import com.echoledger.mobile.ui.LocalUnlockPrompter
@@ -164,6 +166,11 @@ class MainActivity : FragmentActivity() {
                 Content()
             }
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        DroppedTapNotice.onTouch(this, ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onStart() {

@@ -146,6 +146,11 @@ fun V2AskScreen(
     var answerIn by rememberSaveable { mutableStateOf(AskLanguage.from(appLanguage)) }
     val scope = rememberCoroutineScope()
     val res = LocalResources.current
+    // Whether the server has AI set up (one answer for every project), read from a project's workspace and said before
+    // anything is asked, as on the desktop; unknown (no project, or it could not be read) asks as before.
+    val probe = selected.takeIf { it != EVERYWHERE } ?: projects.firstOrNull()?.id
+    var aiReady by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(probe) { aiReady = probe?.let { vm.aiConfigured(it) } }
     V2AskContent(
         projects = projects,
         selectedId = selected,
@@ -177,7 +182,8 @@ fun V2AskScreen(
         inProject = fixedProject != null,
         onFeedback = { answer, verdict -> vm.sendAiFeedback(askReport(answer, verdict)) },
         onClear = { state = AskState.Idle },
-        onOpenFile = onOpenFile
+        onOpenFile = onOpenFile,
+        aiReady = aiReady
     )
 }
 
@@ -204,7 +210,9 @@ fun V2AskContent(
     /** Clear the answer: back to the empty page, the question kept. */
     onClear: () -> Unit = {},
     /** A file source opens the project asked about; across all recordings no one project is known, so it doesn't. */
-    onOpenFile: ((projectId: String) -> Unit)? = null
+    onOpenFile: ((projectId: String) -> Unit)? = null,
+    /** False: the server has no AI set up, so Ask waits and says why; null: not known, Ask as usual. */
+    aiReady: Boolean? = null
 ) {
     val c = EchoV2.colors
     val fileProject = selectedId?.takeIf { it != EVERYWHERE }
@@ -265,10 +273,11 @@ fun V2AskContent(
                     stringResource(R.string.v2_ask_ask_button),
                     { onAsk(chosen.id) },
                     Modifier.fillMaxWidth(),
-                    enabled = question.isNotBlank(),
+                    enabled = question.isNotBlank() && aiReady != false,
                     loading = state == AskState.Asking,
                     loadingText = stringResource(R.string.v2_ask_asking)
                 )
+                if (aiReady == false) EchoBanner(stringResource(R.string.v2_ask_no_ai), EchoBannerKind.Warning)
             }
             when (state) {
                 AskState.Idle -> EchoEmptyState(
