@@ -4,6 +4,8 @@
 // Files, or kept with the submission when it has no project). A project shows its own; the Library's Submissions
 // (Shared › Submissions) those with no project. Each card's ⋮: Move to project…, Copy message, Download all (a ZIP,
 // saved where the person chooses), Delete; each part's: Move to project…, Remove (Trash, 7 days) or Restore.
+// A very long message comes cut in the list (`message_cut`, 2.0.0-cn): its card shows the first words and Show more,
+// which reads the submission by itself; Copy message reads it the same way, so it never copies only the first words.
 import { useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage, type ClientFolder, type RequestSubmission, type SubmissionPart } from "../../lib/ipc";
 import { messageNodes } from "../../lib/messageHtml";
@@ -23,6 +25,13 @@ const PART_ICON: Record<string, IconType> = {
 /** Who sent it: their name, else their email, else "Someone". */
 export function senderName(s: Pick<RequestSubmission, "sender">, someone: string): string {
   return s.sender.name?.trim() || s.sender.email?.trim() || someone;
+}
+
+/** The submission as the server now has it, its message as its card shows it: one opened with Show more is not cut again
+ * by a list, and one still cut does not open by itself with a change's answer (that always has it whole). */
+function keepMessage(had: RequestSubmission | undefined, next: RequestSubmission): RequestSubmission {
+  if (!had?.message_text || !next.message_text || !!had.message_cut === !!next.message_cut) return next;
+  return { ...next, message_html: had.message_html, message_text: had.message_text, message_cut: had.message_cut };
 }
 
 export function SubmissionsPanel({ clientId, projects, notify, onOpenRecording, onCount }: {
@@ -46,7 +55,11 @@ export function SubmissionsPanel({ clientId, projects, notify, onOpenRecording, 
     setError(null);
     api.requestSubmissions(clientId).then((answer) => {
       if (mine !== seq.current) return;
-      setPage(answer ? { list: answer.data, next: answer.next_cursor } : "none");
+      setPage((p) => {
+        if (!answer) return "none";
+        const had = p === null || p === "none" ? [] : p.list;
+        return { list: answer.data.map((s) => keepMessage(had.find((h) => h.id === s.id), s)), next: answer.next_cursor };
+      });
       onCount?.(answer ? answer.data.length : null);
     }, (e) => {
       if (mine !== seq.current) return;
@@ -58,10 +71,14 @@ export function SubmissionsPanel({ clientId, projects, notify, onOpenRecording, 
 
   const loadMore = async () => {
     if (page === null || page === "none" || !page.next) return;
+    const mine = seq.current;
     setMore(true);
     try {
       const answer = await api.requestSubmissions(clientId, page.next);
-      if (answer) setPage({ list: [...page.list, ...answer.data.filter((s) => !page.list.some((had) => had.id === s.id))], next: answer.next_cursor });
+      // Added to the list as it is by then: a message opened meanwhile stays open. A list loaded anew leaves it out.
+      if (answer && mine === seq.current) {
+        setPage((p) => (p === null || p === "none" ? p : { list: [...p.list, ...answer.data.filter((s) => !p.list.some((had) => had.id === s.id))], next: answer.next_cursor }));
+      }
     } catch (e) {
       notify(errorMessage(e), true);
     } finally {
@@ -72,7 +89,7 @@ export function SubmissionsPanel({ clientId, projects, notify, onOpenRecording, 
   const replace = (next: RequestSubmission) => setPage((p) => {
     if (p === null || p === "none") return p;
     const stays = clientId === "none" ? next.client_id === null : next.client_id === clientId;
-    return { ...p, list: stays ? p.list.map((s) => (s.id === next.id ? next : s)) : p.list.filter((s) => s.id !== next.id) };
+    return { ...p, list: stays ? p.list.map((s) => (s.id === next.id ? keepMessage(s, next) : s)) : p.list.filter((s) => s.id !== next.id) };
   });
   const drop = (id: string) => setPage((p) => (p === null || p === "none" ? p : { ...p, list: p.list.filter((s) => s.id !== id) }));
 
@@ -84,9 +101,27 @@ export function SubmissionsPanel({ clientId, projects, notify, onOpenRecording, 
       notify(errorMessage(e), true);
     }
   };
-  const copyMessage = async (s: RequestSubmission) => {
+  /** Show more on a cut message: the whole of it, in its card. */
+  const openMessage = async (id: string) => {
     try {
-      await navigator.clipboard.writeText(s.message_text ?? "");
+      const { message_html, message_text } = (await api.requestSubmission(id)).data;
+      setPage((p) => (p === null || p === "none" ? p : { ...p, list: p.list.map((s) => (s.id === id ? { ...s, message_html, message_text, message_cut: false } : s)) }));
+    } catch (e) {
+      notify(errorMessage(e), true);
+    }
+  };
+  const copyMessage = async (s: RequestSubmission) => {
+    let text = s.message_text;
+    if (s.message_cut) {
+      // The list has only its first words: without the rest nothing is copied.
+      text = await api.requestSubmission(s.id).then((answer) => answer.data.message_text, () => null);
+      if (!text) {
+        notify(t("Couldn't copy."), true);
+        return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text ?? "");
       notify(t("Message copied"), false, NO_TARGET);
     } catch {
       notify(t("Could not access the clipboard"), true);
@@ -130,7 +165,7 @@ export function SubmissionsPanel({ clientId, projects, notify, onOpenRecording, 
             : t("What people send through this project's request links comes here: their message, voice notes, screenshots and files.")} />
       )}
       {page.list.map((s) => (
-        <SubmissionCard key={s.id} submission={s} projects={projects} onOpenRecording={onOpenRecording}
+        <SubmissionCard key={s.id} submission={s} projects={projects} onOpenRecording={onOpenRecording} onOpenMessage={() => openMessage(s.id)}
           menu={[
             { label: t("Move to project…"), icon: Icons.MoveIcon, onPick: () => setMoving({ submission: s, part: null }) },
             ...(s.message_text ? [{ label: t("Copy message"), icon: Icons.CopyIcon, onPick: () => void copyMessage(s) }] : []),
@@ -164,15 +199,23 @@ export function SubmissionsPanel({ clientId, projects, notify, onOpenRecording, 
   );
 }
 
-function SubmissionCard({ submission: s, projects, onOpenRecording, menu, partMenu }: {
+function SubmissionCard({ submission: s, projects, onOpenRecording, onOpenMessage, menu, partMenu }: {
   submission: RequestSubmission;
   projects: readonly ClientFolder[];
   onOpenRecording: (id: string) => void;
+  /** Shows a cut message whole; done once it is there, or could not be had. */
+  onOpenMessage: () => Promise<void>;
   menu: MenuItem[];
   partMenu: (part: SubmissionPart) => MenuItem[];
 }) {
   const { t } = useT();
   const heading = useId();
+  const [opening, setOpening] = useState(false);
+  const open = async () => {
+    setOpening(true);
+    await onOpenMessage();
+    setOpening(false);
+  };
   const who = senderName(s, t("Someone"));
   const body = messageNodes(s.message_html, s.message_text, (url) => void api.openMessageLink(url).catch(() => undefined), (url) => t("Opens :link outside the app", { link: url }));
   const recordings = s.parts.filter((p) => p.kind === "voice_note" || p.kind === "recording");
@@ -210,6 +253,11 @@ function SubmissionCard({ submission: s, projects, onOpenRecording, menu, partMe
         <Menu label={t("Actions for :name", { name: who })} items={() => menu} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />
       </header>
       {body.length > 0 ? <div className="el-message" aria-labelledby={heading}>{body}</div> : <p className="el-secondary el-caption">{t("No message, only files.")}</p>}
+      {s.message_cut && (
+        <div className="el-submission__whole">
+          <Button variant="quiet" size="sm" loading={opening} loadingLabel={t("Loading…")} onClick={() => void open()}>{t("Show more")}</Button>
+        </div>
+      )}
       {recordings.length > 0 && (
         <section className="el-submission__group" aria-label={t("Voice notes and recordings")}>
           <h4 className="el-caption el-secondary">{t("Voice notes and recordings")} <Badge tone="neutral">{recordings.length}</Badge></h4>

@@ -119,7 +119,9 @@ function element(node: Node, walk: Walk, depth: number): ReactNode {
  */
 export function messageNodes(html: string | null | undefined, plain: string | null | undefined, onLink: (url: string) => void, linkTitle: (url: string) => string = (url) => url): ReactNode[] {
   const text = (plain ?? "").trim();
-  const asText = () => (text ? text.split(/\n{2,}/).map((part, i) => createElement("p", { key: i, dir: "auto" }, part)) : []);
+  // Its paragraphs, each with its own line breaks: a list is a line for each item in the plain copy.
+  const lines = (part: string) => part.split("\n").flatMap((line, i) => (i ? [createElement("br", { key: i }), line] : [line]));
+  const asText = () => (text ? text.split(/\n{2,}/).map((part, i) => createElement("p", { key: i, dir: "auto" }, ...lines(part))) : []);
   if (!html || html.length > MAX_MESSAGE_HTML || typeof DOMParser === "undefined") return asText();
   const doc = new DOMParser().parseFromString(html, "text/html");
   const nodes = children(doc.body, { key: 0, onLink, linkTitle }, 0);

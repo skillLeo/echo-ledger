@@ -105,6 +105,11 @@ describe("messageNodes", () => {
     expect(show(null, null).textContent).toBe("");
   });
 
+  it("keeps the plain text's line breaks: a list is a line for each item", () => {
+    const paragraphs = show(null, "What I need:\n- the size\n- the colour\n\nThank you").querySelectorAll("p");
+    expect([...paragraphs].map((p) => p.innerHTML)).toEqual(["What I need:<br>- the size<br>- the colour", "Thank you"]);
+  });
+
   it("stops walking very deep nesting and keeps its words", () => {
     const deep = "<blockquote>".repeat(200) + "bottom" + "</blockquote>".repeat(200);
     const box = show(deep);
