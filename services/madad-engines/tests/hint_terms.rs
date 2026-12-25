@@ -17,10 +17,8 @@ fn a_term_passes_exactly_when_the_server_sends_it_as_it_is() {
             wrong.push(format!("{}: {term}", row["lang"]));
         }
         // What the server sends must never be stopped here.
-        if let Some(send) = row["send"].as_str() {
-            if holds_a_number(send) {
-                wrong.push(format!("{}: {send}, as the server sends it", row["lang"]));
-            }
+        if let Some(send) = row["send"].as_str().filter(|send| holds_a_number(send)) {
+            wrong.push(format!("{}: {send}, as the server sends it", row["lang"]));
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
