@@ -20,6 +20,7 @@ import com.echoledger.mobile.ui.v2.activity.ActivityActions
 import com.echoledger.mobile.ui.v2.activity.V2ActivityContent
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.requests.V2SubmissionsPage
+import com.echoledger.mobile.ui.v2.requests.plainSender
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -228,5 +229,15 @@ class SubmissionsListTest : ScreenTest() {
         tap("New message and 2 files from Ahmed")
         assertEquals(listOf("sub1"), submissions)
         assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun aSendersNameLosesTheMarksThatWouldTurnItRound() {
+        // A stranger types the name: an override would show "Ahmedexe.png" for "Ahmed\u202Egnp.exe".
+        assertEquals("Ahmedgnp.exe", plainSender("Ahmed\u202Egnp.exe"))
+        assertEquals("Sara", plainSender("\u2067Sara\u2069"))
+        assertEquals("", plainSender("\u202E\u2066 "))
+        assertEquals("ali@example.com", plainSender(" ali@example.com\u0007"))
+        assertEquals("", plainSender(null))
     }
 }

@@ -121,9 +121,17 @@ fun V2SubmissionsPage(vm: MainViewModel, clientId: String?, onBack: () -> Unit, 
     }
 }
 
-/** The sender's name, else their email, else "Someone": a stranger's words, shown as plain text. */
+/** The sender's name, else their email, else "Someone": a stranger's words, shown as plain text ([plainSender]). */
 internal fun senderOf(res: Resources, sub: SubmissionDto): String =
-    sub.sender.name?.takeIf { it.isNotBlank() } ?: sub.sender.email?.takeIf { it.isNotBlank() } ?: res.getString(R.string.v2_sub_someone)
+    plainSender(sub.sender.name).ifEmpty { plainSender(sub.sender.email) }.ifEmpty { res.getString(R.string.v2_sub_someone) }
+
+/**
+ * A stranger's typed name or email without the marks that would turn it round or hide part of it: the bidi embeddings,
+ * overrides and isolates (U+202A–U+202E, U+2066–U+2069) and control characters, so "Ahmed\u202Egnp.exe" can't pass
+ * for "Ahmedexe.png". The server keeps the name as typed.
+ */
+internal fun plainSender(text: String?): String =
+    text.orEmpty().filterNot { it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' || it.isISOControl() }.trim()
 
 /** What came, by kind ("1 voice note, 2 files"); the message alone says Message. */
 internal fun partsSummary(res: Resources, counts: SubmissionCounts): String = listOfNotNull(
