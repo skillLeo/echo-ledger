@@ -446,7 +446,7 @@ const COUNTS = {
   "oldFailed.refused": [
     { one: "{n} call could not be read: its words were not accepted.", other: "{n} calls could not be read: their words were not accepted." },
     { one: "تعذّرت قراءة مكالمة واحدة: لم تُقبل كلماتها.", two: "تعذّرت قراءة مكالمتين: لم تُقبل كلماتهما.", few: "تعذّرت قراءة {n} مكالمات: لم تُقبل كلماتها.", other: "تعذّرت قراءة {n} مكالمة: لم تُقبل كلماتها." },
-    { one: "{n} کال پڑھی نہیں جا سکی: اس کے الفاظ قبول نہیں کیے گئے۔", other: "{n} کالز پڑھی نہیں جا سکیں: ان کے الفاظ قبول نہیں کیے گئے۔" },
+    { one: "{n} کال پڑھی نہیں جا سکی: اس کے الفاظ قبول نہیں ہوئے۔", other: "{n} کالز پڑھی نہیں جا سکیں: ان کے الفاظ قبول نہیں ہوئے۔" },
   ],
   "oldFailed.try_again": [
     { one: "{n} call could not be read. You can try it again.", other: "{n} calls could not be read. You can try them again." },

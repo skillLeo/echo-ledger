@@ -770,8 +770,12 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
         }
     };
     give(0, 100, 0.2);
+    // The last packet given may still be in work: who hears it is asked then. Without this wait the mute begins a packet
+    // early or ends one early, on a machine that is busy enough.
+    recording.is_done();
     recording.listen(Channel::Mic, None);
     give(100, 200, SECRET);
+    recording.is_done();
     recording.listen(Channel::Mic, Some(&sender));
     give(200, 300, 0.2);
     // Paused: the recorder drops both sides itself, so nothing can reach the checks either.
