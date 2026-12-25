@@ -48,7 +48,7 @@ const PLAIN_CODES: [&str; 13] = [
 /// that know more (which project has the rule, which address has no account) say that instead.
 const CODE_TEXT: [(&str, &str); 43] = [
     ("invalid_parent", "A project can't go inside itself or one of its own folders. Pick another folder."),
-    ("too_deep", "Projects can be nested 4 levels deep at most. Pick a folder higher up."),
+    ("too_deep", "A project can be nested 4 levels deep at most. Pick a folder higher up."),
     ("rule_exists", "Another project already has this rule. Remove it there first, or file these recordings by something else."),
     ("rule_not_found", "That filing rule is no longer there."),
     ("recipient_not_found", "One of these emails has no account on this server, so nothing was sent. Check the addresses."),
@@ -501,7 +501,7 @@ mod server_text_tests {
     #[test]
     fn project_and_sharing_errors_read_as_the_app_s_own_plain_words() {
         assert_eq!(server(422, "The parent is invalid.", Some("invalid_parent")).to_string(), "A project can't go inside itself or one of its own folders. Pick another folder.");
-        assert_eq!(server(422, "", Some("too_deep")).to_string(), "Projects can be nested 4 levels deep at most. Pick a folder higher up.");
+        assert_eq!(server(422, "", Some("too_deep")).to_string(), "A project can be nested 4 levels deep at most. Pick a folder higher up.");
         assert!(server(409, "Duplicate.", Some("rule_exists")).to_string().starts_with("Another project already has this rule."));
         assert_eq!(server(404, "No query results", Some("rule_not_found")).to_string(), "That filing rule is no longer there.");
         assert!(server(404, "Recipient missing", Some("recipient_not_found")).to_string().contains("nothing was sent"));

@@ -170,7 +170,8 @@ function checkFact(fact, { start_ms, end_ms, heard, shown, facts }, refuse) {
     if (now && now.value !== null) refuse('covers', `${id} was never said, and its words still stand at in_shown ${written(fact.in_shown)}`);
   } else if (kind === 'name' && shown.names) {
     // Written the way the user's list does: nothing here to compare it with.
-  } else if (now ? state === 'clear' && !same(now, mine ?? fact) : shown.from === 'ear1' || saysAnother(fact, covered) || tooWide(shown.text, fact.in_shown, readings)) {
+  } else if (now ? (state === 'clear' || !missing.includes('shown')) && !same(now, mine ?? fact) : shown.from === 'ear1' || saysAnother(fact, covered) || tooWide(shown.text, fact.in_shown, readings)) {
+    // Also while a fact is in doubt its value is the one that stands in the text, except where `missing` says that it does not.
     // Ear 2 may write a value in its own way (9,000 for nine thousand), so there only another number is wrong.
     refuse('covers', `${id}: in_shown ${written(fact.in_shown)} does not cover the words of its reading`);
   }

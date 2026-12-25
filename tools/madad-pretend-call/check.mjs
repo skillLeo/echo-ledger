@@ -64,13 +64,14 @@ export const RULES = {
   // cards, sentences and the deal
   'one-card': 'one card at a time: check.gone comes before the next check.card (6.1)',
   say: 'a sentence never changes; another one has another id (6.2)',
+  missed: '"What did I miss?" has points from lines that ended in the last 60 s, the oldest first, and why names the newest (6.2)',
   used: 'only a settled line and a clear fact is used, and nothing of a line with an open not or yes (2)',
   proof: 'a proof from this call says what the line says (6.1)',
   card: 'what a card says fits the fact it comes from, the deal of its topic and the day that was said (6.1)',
   withdrawn: 'a card, a sentence and an agreed point go before the fact or line they stand on changes (6)',
   private: 'nothing from a rule of our user stands in a sentence; a saved call has the whole private card (6.1)',
   file: 'cards, sentences and the deal belong to the file of the last call.state (6.1, 6.4)',
-  agreed: 'a yes counts only inside a read back, for exactly the values that were read (6.3)',
+  agreed: 'a yes counts only inside a read back, for exactly the values that were read; theirs needs two ears, or our user while ear 2 is off (6.3)',
 };
 
 const LIMIT = { settled: 1500, held: 6000, checking: 6000, translation: 3000, ends: 2000, doubt: 6000, wall: 1000 };
@@ -123,6 +124,7 @@ class Check {
   /** For the notes: how long things took, in ms. */
   took = { settled: [], translation: [], checking: [], card: [], sentence: [], green: [] };
   since = new Map();
+  said = new Map();
 
   constructor(strict) {
     this.strict = strict;
@@ -256,6 +258,7 @@ class Check {
     }
     [this.wall, this.wallAt] = [Date.parse(data.wall), this.now];
     this.cards.sides = data.sides;
+    this.cards.checks = data.checks;
     this.cards.changeFile(data.file_id);
     this.state = data;
     if (data.captions !== 'on' || ['paused', 'after'].includes(data.state)) {
@@ -380,9 +383,12 @@ class Check {
   }
 
   takeSentence(sentence) {
-    const start = this.since.get(sentence.why.fact_id);
-    if (sentence.purpose === 'reply' && start !== undefined) this.took.sentence.push(this.now - Math.max(start, this.goneAt ?? 0));
-    this.cards.say(sentence);
+    const { purpose, why: { fact_id } } = sentence;
+    const start = this.since.get(fact_id);
+    // Only the first sentence for a fact is late or in time. Another one comes when our user wants it.
+    if (purpose === 'reply' && start !== undefined && this.said.get(fact_id) !== start) this.took.sentence.push(this.now - Math.max(start, this.goneAt ?? 0));
+    this.said.set(fact_id, start);
+    this.cards.say(sentence, this.at_ms);
   }
 
   /** call.state ended: nothing is open any more. */
