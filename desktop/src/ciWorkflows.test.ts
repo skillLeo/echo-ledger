@@ -487,23 +487,29 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/desk-**']", "  workflow_dispatch:"]);
   });
 
-  it("the web's suite on MariaDB starts from a push to a ci/maria- branch or by hand, and is not named like the Web runs", () => {
+  it("the web's suite on MariaDB starts from a push to a ci/maria- branch, by hand or once a week, and is not named like the Web runs", () => {
     const workflow = read("workflows/web-mariadb.yml");
     const trigger = on(workflow).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
-    expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/maria-**']", "  workflow_dispatch:"]);
+    expect(trigger.filter((line) => /^( {2})?\S/.test(line))).toEqual(["on:", "  push:", "  workflow_dispatch:", "  schedule:"]);
+    expect(trigger.slice(1, 3)).toEqual(["  push:", "    branches: ['ci/maria-**']"]);
+    expect(trigger.slice(-2), "one night a week").toEqual(["  schedule:", "    - cron: '17 22 * * 6'"]);
+    // As the live site, but for the weekly run; that one never stops a run asked for on v1.1.
+    expect(workflow).toContain("\n  ISOLATION: ${{ inputs.isolation || (github.event_name == 'schedule' && 'REPEATABLE-READ') || 'READ-COMMITTED' }}\n");
+    expect(workflow).toContain("\n  group: mariadb-tests-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}\n");
     // A green run named "Web" stands for the whole suite; this one must never be taken for it.
     expect(workflow).toMatch(/\nname: MariaDB tests\n/);
   });
 
-  it("the web's tests on MariaDB use one server: 11.8 by its digest, stopped when innodb_snapshot_isolation is off", () => {
+  it("the web's tests on MariaDB use one server: 12.3 by its digest with READ COMMITTED, stopped when it is anything else", () => {
     const server = read("scripts/mariadb-server.sh");
-    expect(server).toMatch(/\nIMAGE=mariadb:11\.8@sha256:[0-9a-f]{64}\n/);
+    expect(server).toMatch(/\nIMAGE=mariadb:12\.3@sha256:[0-9a-f]{64}\nISOLATION=\$\{2:-READ-COMMITTED\}\n/);
+    expect(server).toContain('if [ "$(ask @@global.transaction_isolation)" != "$ISOLATION" ]; then');
     expect(server).toContain('if [ "$(ask @@global.innodb_snapshot_isolation)" != 1 ]; then');
     for (const name of ["web.yml", "web-mariadb.yml"]) {
       expect(steps(read(`workflows/${name}`)).filter((step) => step.text.includes("run: bash .github/scripts/mariadb-server.sh ")), name).toHaveLength(1);
     }
     // The joined runs count the jobs named "Tests (…)": the short job on MariaDB is not one of them.
-    expect(read("workflows/web.yml")).toMatch(/\n {2}money:\n {4}name: Money and locks \(MariaDB 11\.8\)\n/);
+    expect(read("workflows/web.yml")).toMatch(/\n {2}money:\n {4}name: Money and locks \(MariaDB 12\.3\)\n/);
   });
 
   it("a packages' mirror that hangs cannot hold a machine: packages come from one script, three tries, and its step has a limit", () => {

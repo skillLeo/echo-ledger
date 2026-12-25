@@ -15,14 +15,16 @@ use PHPUnit\TextUI\Configuration\Configuration;
 /**
  * Writes down why each skipped test was skipped, one JSON line a test, into the file SKIP_REASONS_FILE names: Pest's
  * JUnit report only says that it was. The MariaDB tests' summary lists the reasons (.github/workflows/web-mariadb.yml,
- * which adds this extension to its copy of phpunit.xml).
+ * which adds this extension to its copy of phpunit.xml). In parallel runs only.
  */
 final class SkipReasons implements Extension
 {
     public function bootstrap(Configuration $configuration, Facade $facade, ParameterCollection $parameters): void
     {
         $file = (string) getenv('SKIP_REASONS_FILE');
-        if ($file === '') {
+        // The process that only deals a parallel run's files out takes no more listeners when it comes here: PHPUnit would
+        // note a warning, and the run would end with an error though every test passed. The tests run in its workers.
+        if ($file === '' || getenv('PARATEST') === false) {
             return;
         }
         $facade->registerSubscriber(new class($file) implements SkippedSubscriber

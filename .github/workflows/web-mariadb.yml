@@ -1,21 +1,23 @@
-# The web server's whole Pest suite on the database the live site runs on, MariaDB 11.8 (web.yml runs it on SQLite in
+# The web server's whole Pest suite on the database the live site runs on, MariaDB 12.3 (web.yml runs it on SQLite in
 # memory). The two differ where it matters: how a save that meets another one is locked or refused, how text is compared,
 # what a column takes, which SQL is understood. Both runs of web.yml are here: as it ships, and with every Call
 # Assistant flag on (TEST_FLAGS_ON=ca_), each in three parts side by side.
 #
 # What a green run does NOT show: two saves at the same moment. A test works on one connection inside one open
-# transaction, so nobody else saves in between and error 1020 ("Record has changed since last read") cannot come up. Only
-# tests that open two connections show it: LocksReadTheNewestRowTest and SavesThatMeetTest (web/tests/Feature/Database),
-# in the branches that have them.
+# transaction, so nobody else saves in between; error 1020 ("Record has changed since last read", REPEATABLE READ only)
+# cannot come up either. Only tests that open two connections show it: LocksReadTheNewestRowTest, SavesThatMeetTest and
+# LibrarySavesThatMeetTest (web/tests/Feature/Database), in the branches that have them.
 #
-# The server (.github/scripts/mariadb-server.sh) is the official image, pinned by its digest, with its own defaults; a job
-# stops when it is not 11.8 or innodb_snapshot_isolation is off. Pest runs in four processes, each with a database of its
-# own.
+# The server (.github/scripts/mariadb-server.sh) is the official image, pinned by its digest. It works with READ COMMITTED,
+# as the live site's does, and once a week with REPEATABLE READ, the default of MariaDB and stricter: there a plain read
+# goes on showing what was there at the transaction's first read. The rest are its own defaults; a job stops when it is not
+# 12.3, works with another isolation, or innodb_snapshot_isolation is off. Pest runs in four processes, each with a
+# database of its own.
 #
-# It is six jobs at once, from the runner pool every branch shares, so it starts only when asked, never on a push to a
-# working branch, v1.1 or main, or on a pull request:
+# It is six jobs at once, from the runner pool every branch shares, so it starts when asked and in the night to Sunday (on
+# the default branch), never on a push to a working branch, v1.1 or main, or on a pull request:
 #   git push origin <commit>:refs/heads/ci/maria-<name>    (any commit that has this file; delete the branch afterwards)
-#   gh workflow run web-mariadb.yml -R skillLeo/echo-ledger --ref <branch>
+#   gh workflow run web-mariadb.yml -R skillLeo/echo-ledger --ref <branch> [-f isolation=REPEATABLE-READ]
 #
 # The test files are dealt out in turn from their sorted list, so a new file finds its part by itself. The summary checks
 # it: each file ran in exactly one part of each mode, or it is named and the run fails. A part that fails keeps its report
@@ -27,23 +29,33 @@
 name: MariaDB tests
 
 on:
-  # Only when asked (header): a push to a branch made for it, or by hand.
+  # When asked (header): a push to a branch made for it, or by hand.
   push:
     branches: ['ci/maria-**']
   workflow_dispatch:
+    inputs:
+      isolation:
+        description: How the server isolates transactions (the live site - READ-COMMITTED)
+        type: choice
+        options: [READ-COMMITTED, REPEATABLE-READ]
+        default: READ-COMMITTED
+  # Once a week with REPEATABLE READ: Saturday 22:17 UTC.
+  schedule:
+    - cron: '17 22 * * 6'
 
 permissions:
   contents: read
 
 concurrency:
-  group: mariadb-tests-${{ github.ref }}
-  # A newer run on the same branch takes the older one's place.
+  group: mariadb-tests-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}
+  # A newer run on the same branch takes the older one's place; the weekly one stands by itself.
   cancel-in-progress: true
 
 env:
   # How many parts each mode is split into; the tests job's matrix lists the same number of them.
   PARTS: 3
   DB_DATABASE: echoledger_test
+  ISOLATION: ${{ inputs.isolation || (github.event_name == 'schedule' && 'REPEATABLE-READ') || 'READ-COMMITTED' }}
 
 jobs:
   tests:
@@ -72,7 +84,7 @@ jobs:
 
       - name: The database server
         working-directory: .
-        run: bash .github/scripts/mariadb-server.sh "$DB_DATABASE"
+        run: bash .github/scripts/mariadb-server.sh "$DB_DATABASE" "$ISOLATION"
 
       # As in web.yml.
       - name: Tools the tests use
@@ -256,7 +268,7 @@ jobs:
                   part = json.load(f)
               parts[part["mode"], part["part"]] = part
 
-          lines = ["## Web tests on MariaDB 11.8", ""]
+          lines = [f"## Web tests on MariaDB 12.3, {os.environ['ISOLATION']}", ""]
           lines += ["| Mode | Part | Result | Passed | Failed | Skipped | Files | Time |",
                     "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
           failing, not_run, twice, skipped = [], [], [], collections.defaultdict(list)

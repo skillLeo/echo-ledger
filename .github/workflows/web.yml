@@ -4,7 +4,7 @@
 # shows here before it merges. Tests that check the flags' own defaults skip in the second run (flagsOnRun() in
 # tests/Pest.php); words that carry the assistant's name follow the flag (oldNameNow()). Both runs use SQLite in memory
 # and the test keys in phpunit.xml: no secrets. The tests of money and of saves that meet run a third time, on the live
-# site's database, MariaDB 11.8 (web-mariadb.yml runs the whole suite on it, when asked).
+# site's database, MariaDB 12.3 (web-mariadb.yml runs the whole suite on it, when asked).
 name: Web
 
 on:
@@ -141,7 +141,7 @@ jobs:
 
   # As it ships, once, whatever the two runs above are. A path that is gone stops the job, so the list never shrinks unseen.
   money:
-    name: Money and locks (MariaDB 11.8)
+    name: Money and locks (MariaDB 12.3)
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
@@ -184,8 +184,9 @@ jobs:
             Security/PromoCodeCapTest.php Security/PromoCodeGuessTest.php
             Api/UsageBudgetTest.php SttCapacityTest.php Assist/AssistBudgetAlertTest.php Assist/AssistBudgetKindsTest.php
             Api/ListsTest.php Api/RequestSubmissionsTest.php
-          # Two connections meet in these: only they show error 1020. Not every branch has them yet.
-          MEETING: Database/LocksReadTheNewestRowTest.php Database/SavesThatMeetTest.php
+          # Two connections meet in these: only they show what two saves at the same moment do. Not every branch has them.
+          MEETING: >-
+            Database/LocksReadTheNewestRowTest.php Database/SavesThatMeetTest.php Database/LibrarySavesThatMeetTest.php
           DB_CONNECTION: mariadb
           DB_HOST: 127.0.0.1
           DB_PORT: '3306'

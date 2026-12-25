@@ -27,7 +27,7 @@ Why move:
 |---|---|---|
 | PHP-FPM | 8.4 | Extensions: `sodium`, `pdo_mysql`, `mbstring`, `intl`, `fileinfo`, `zip`, `curl`, `openssl`, `gd` (with WebP), `redis`, `pcntl` |
 | Nginx | current | HTTPS with Let's Encrypt (`--reuse-key`, see the pins below) |
-| MariaDB | 10.11 or 11.x | `max_allowed_packet=64M`. From 11.6 on a save can be refused with error 1020 when another one came in between; the usual test runs cannot show that, only tests with two connections do (`web/tests/Feature/Database`) |
+| MariaDB | 10.11 or newer | `max_allowed_packet=64M`. From 11.6 on, with REPEATABLE READ (the default), a save can be refused with error 1020 when another one came in between; the usual test runs cannot show that, only tests with two connections do (`web/tests/Feature/Database`) |
 | Redis | 7 | Bound to localhost, with a password |
 | Supervisor | current | Keeps the queue workers running |
 | ffmpeg | current | Audio preparation for the speech engines |
