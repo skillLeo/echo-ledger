@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use futures_util::future::{AbortHandle, Abortable};
 use futures_util::stream::{FuturesUnordered, StreamExt};
-use madad_core::compare::Doubt;
+use madad_core::compare::{Doubt, same};
 use madad_core::key_facts::{self, Fact as Core, guess_lang};
 use madad_core::names::NameList;
 use madad_core::text::tokens;
@@ -698,7 +698,9 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
         }
         left.stays_open()
     };
-    if news.state != engines_again::State::Clear {
+    let nobody_can_read = |clear: &Core| is_unreadable(clear, place);
+    if news.state != engines_again::State::Clear || news.fact.as_ref().is_some_and(nobody_can_read)
+    {
         return left(fact);
     }
     // The clear value is the one most of them heard; ear 1's own when the words stay.
@@ -808,6 +810,20 @@ fn as_read(open: &Open, place: &Place, heard: &Core, names: &NameList) -> Option
     }
     reading.kind = Some(new_kind).filter(|new| *new != open.fact.kind);
     Some(reading)
+}
+
+/// Whether the clear value is written as nobody says it, "8-1000 riyals": eight thousand, or 8 to 1,000? To hear the same once
+/// more does not say which, however many engines write it. Another value, which can be read, may still be the right one.
+fn is_unreadable(clear: &Core, place: &Place) -> bool {
+    let ears = std::iter::once(&place.ear1).chain(&place.ear2);
+    let own: Vec<&Core> = ears
+        .filter_map(|ear| ear.fact.as_ref())
+        .filter(|own| same(own, clear))
+        .collect();
+    match own.is_empty() {
+        true => clear.odd,
+        false => own.iter().any(|own| own.odd),
+    }
 }
 
 /// The fact with the value of its reading `k`, clear, and the words that go in its place when the keeper cannot take those of the

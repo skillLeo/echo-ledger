@@ -352,6 +352,8 @@ pub struct App {
     pub seen: Vec<(u64, Value)>,
     /// What came from the relay for a line that nobody can hear.
     pub no_clip: Vec<String>,
+    /// Each fact the relay has listened to again, as the relay itself says it. The keeper may end it in another way.
+    pub facts: Vec<Value>,
     /// What the relay said about the checks of this call: the code, and the words for the user.
     pub told: Vec<(String, String)>,
     /// The jobs the keeper gave beside those for a second ear.
@@ -435,6 +437,7 @@ impl App {
             started,
             seen: Vec::new(),
             no_clip: Vec::new(),
+            facts: Vec::new(),
             told: Vec::new(),
             jobs: Vec::new(),
             line_ended: started,
@@ -547,6 +550,9 @@ impl App {
         if let Some(why) = data.get("no_clip") {
             self.no_clip.push(why.as_str().unwrap().to_owned());
             return;
+        }
+        if name == "fact" {
+            self.facts.push(data["fact"].clone());
         }
         if name == "settled" {
             data["line_id"] = result["line_id"].clone();
