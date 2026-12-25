@@ -1,0 +1,50 @@
+{
+  "productName": "EchoLedger Test",
+  "identifier": "com.echoledger.desktop.test",
+  "mainBinaryName": "echoledger-test",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "EchoLedger Test",
+        "width": 1100,
+        "height": 740,
+        "minWidth": 720,
+        "minHeight": 560,
+        "center": true,
+        "visible": false,
+        "focus": true,
+        "transparent": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 9,
+          "y": 24
+        }
+      }
+    ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "echoledger-test"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "shortDescription": "A test build of EchoLedger, beside the installed one",
+    "fileAssociations": null,
+    "createUpdaterArtifacts": false,
+    "macOS": {
+      "infoPlist": "./Info.test.plist"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": null
+      }
+    }
+  }
+}
