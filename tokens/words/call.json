@@ -3050,8 +3050,8 @@
     },
     "look.meeting": {
       "en": "{app}, the meeting window",
-      "ar": "{app}، نافذة الاجتماع",
-      "ur": "{app}، میٹنگ کی ونڈو",
+      "ar": "نافذة الاجتماع: {app}",
+      "ur": "میٹنگ کی ونڈو: {app}",
       "note": "New text, not in the design: Look at screen"
     },
     "look.unnamed": {
