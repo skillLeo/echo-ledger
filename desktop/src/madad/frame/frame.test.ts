@@ -17,7 +17,7 @@ describe("the frame's styles", () => {
   });
 
   it("name only tokens that exist", () => {
-    const known = readFileSync(join(here, "../../tokens.css"), "utf8") + readFileSync(join(here, "../captions.css"), "utf8") + css;
+    const known = readFileSync(join(here, "../../tokens.css"), "utf8") + readFileSync(join(here, "../captions.css"), "utf8") + readFileSync(join(here, "../cards/cards.css"), "utf8") + css;
     const used = new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
     expect(used.size).toBeGreaterThan(40);
     expect([...used].filter((name) => !new RegExp(`${name}\\s*:`).test(known))).toEqual([]);

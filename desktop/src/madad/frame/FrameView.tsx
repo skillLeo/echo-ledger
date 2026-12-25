@@ -213,13 +213,13 @@ export function EmptyStrip({ lang, as }: { lang: WindowLang; as: FrameSize["stri
     { icon: "warn", title: "switch.check", about: "strip.emptyCheck" },
     { icon: "say", title: "switch.say", about: "strip.emptySay" },
   ];
-  return (as === "row" ? holds.slice(0, 1) : holds).map((h) => <Hold key={h.title} icon={h.icon} title={word(h.title, lang)} about={word(h.about, lang)} />);
+  return (as === "row" ? holds.slice(0, 1) : holds).map((h) => <Hold key={h.title} icon={h.icon} name={word(h.title, lang)} about={word(h.about, lang)} />);
 }
 
 /** A place that waits, and what will stand in it. */
-export const Hold = ({ icon, title, about }: { icon: FrameIconName; title: string; about: string }) => (
+export const Hold = ({ icon, name, about }: { icon: FrameIconName; name: string; about: string }) => (
   <div className="mdf-hold">
-    <span className="mdf-hold-title"><FrameIcon name={icon} />{title}</span>
+    <span className="mdf-hold-title"><FrameIcon name={icon} />{name}</span>
     <span className="mdf-hold-about">{about}</span>
   </div>
 );
