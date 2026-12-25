@@ -298,7 +298,17 @@ describe("the captions go on with the talk", () => {
       it.frames(REST);
       expect(rounded(it.seen())).toEqual(at);
       expect(it.end()).toBeCloseTo(it.box.clientHeight, 0);
+      expect(it.look()).toEqual({});
     }
+  });
+
+  it("a long call that is opened late has room for all its lines at once: one drag, and its first line is there", async () => {
+    const it = column();
+    await it.say(Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [`l${i + 1}`, 80])));
+    expect([it.box.scrollHeight > 1400 * (80 * OLDER + GAP), it.end(), it.look()]).toEqual([true, 500, {}]);
+    await it.scroll(0);
+    await it.scroll(it.box.scrollTop);
+    expect([it.ids()[0], it.seen().has("l1")]).toEqual(["l1", true]);
   });
 
   it("tells the list how high each line is, with its share of the space between lines", async () => {
@@ -311,11 +321,16 @@ describe("the captions go on with the talk", () => {
 });
 
 describe("the reader has scrolled up", () => {
-  /** 200 lines were said, and the reader looks at some that are not the newest. */
-  async function reading() {
+  /** 200 lines were said. */
+  async function long() {
     const it = column();
     for (let i = 1; i <= 200; i++) await it.say({ [`l${i}`]: 80 });
     it.frames(REST);
+    return it;
+  }
+  /** The reader looks at some that are not the newest. */
+  async function reading() {
+    const it = await long();
     await it.scroll(it.box.scrollTop - 900);
     return it;
   }
@@ -359,6 +374,35 @@ describe("the reader has scrolled up", () => {
     }
     expect(it.ids()[0]).toBe("l1");
     expect(it.seen().get("l1")).toBeCloseTo(0, 0);
+  });
+
+  // The browser tells of a scroll only with the next frame.
+  it.each([
+    ["up from the end", long, -300], ["up from the end by a few pixels", long, -10],
+    ["further up", reading, -150], ["down, but not to the end", reading, 150],
+  ])("%s: a word that comes before the browser tells of the scroll does not undo it", async (_, start, way) => {
+    const it = await start();
+    const before = it.seen();
+    const gone = () => [...new Set([...it.seen()].filter(([id]) => before.has(id)).map(([id, top]) => Math.round(top - before.get(id)!)))];
+    it.box.scrollTop += way;
+    await it.say({ l201: 80 });
+    expect(gone()).toEqual([-way]);
+    it.stay.scrolled();
+    await Promise.resolve();
+    it.frames(REST);
+    expect(gone()).toEqual([-way]);
+    await it.say({ l201: 120, l202: 80 });
+    expect(gone()).toEqual([-way]);
+  });
+
+  it("goes on with the talk when a word comes before the browser tells that the reader is back at the end", async () => {
+    const it = await reading();
+    it.box.scrollTop = 1e9;
+    await it.say({ l200: 80 });
+    expect([it.look(), it.end()]).toEqual([{}, 500]);
+    await it.say({ l201: 80 });
+    it.frames(REST);
+    expect(it.end()).toBe(500);
   });
 
   it("goes on with the talk when the reader is back at the end, and when they press the button", async () => {

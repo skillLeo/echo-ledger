@@ -30,7 +30,7 @@
 .mdc[data-row] { justify-content: center; padding-block: 0; border: 0; border-radius: var(--el-radius-lg); }
 .mdc-line { flex: 1; min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-primary); text-overflow: ellipsis; white-space: nowrap; }
 /* The "…" stands before a number that has no room, never inside of it. */
-.mdc-line .mdc-whole { display: inline-block; }
+:is(.mdc-line, .mdc-source-from) .mdc-whole { display: inline-block; }
 
 .mdc-body { display: flex; flex: 1; gap: var(--el-space-16); min-block-size: 0; }
 .mdc-main { display: flex; flex: 1; flex-direction: column; gap: var(--mdc-gap); min-inline-size: 0; min-block-size: 0; }
@@ -91,8 +91,20 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
 /* A sentence to say stands on the card's side, whatever way it runs. */
 .mdc--say[dir="rtl"] :is(.mdc-say, .mdc-note) { text-align: right; }
 .mdc--say[dir="ltr"] :is(.mdc-say, .mdc-note) { text-align: left; }
-/* The sources stand at the bottom, away from the words to read. */
+/* The sources stand at the bottom, away from the words to read. Two of them take one line each, or the second would leave the card. */
 .mdc--say .mdc-proofs { margin-block-start: auto; }
+.mdc--say .mdc-proofs:has(> :nth-child(2)) > .mdc-proof { min-block-size: var(--el-space-32); }
+.mdc--say .mdc-proofs:has(> :nth-child(2)) .mdc-proof-text { flex-direction: row; align-items: baseline; gap: var(--el-space-8); }
+.mdc--say .mdc-proofs:has(> :nth-child(2)) .mdc-proof-text > * { min-inline-size: 0; }
+.mdc--say .mdc-proofs:has(> :nth-child(2)) .mdc-proof-text > .mdc-small:not(:only-child) { flex: 1 1 0; }
+.mdc--say .mdc-proofs:has(> :nth-child(2)) .mdc-proof-text > .mdc-source:not(:only-child) { min-inline-size: calc(var(--el-space-64) + var(--el-space-32)); }
+
+/* Less wide than in the whole window the sentence about a holiday takes two lines: the week and its source move together. */
+@container mdc-place (inline-size < 600px) {
+  .mdc[data-check="4"] { --mdc-gap: var(--el-space-4); }
+  .mdc[data-check="4"] .mdc-day { padding-block: var(--el-space-4); }
+  .mdc[data-check="4"] .mdc-proof { min-block-size: var(--el-space-32); }
+}
 
 /* One column (the side view, a phone): the values stand beside each other above the sentence, and the card grows. */
 @container mdc-place (inline-size < 440px) {

@@ -119,6 +119,15 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   }
 
   const toEnd = () => void (box!.scrollTop = box!.scrollHeight);
+  const toGo = () => box!.scrollHeight - box!.clientHeight - box!.scrollTop;
+
+  /** How far the reader has scrolled since we last knew: the browser tells it only with the next frame, and words may come
+   *  before that. A page that got shorter ends higher up, and other sizes change everything: that was not the reader. */
+  function unknownWay(): number {
+    const way = box!.scrollTop - scrollTop;
+    const isReader = !otherSizes && !sudden && (way < -1 ? toGo() > 1 : way > 1 && !!at);
+    return isReader ? way : 0;
+  }
 
   /** Each of these lies this much lower than its place and goes up to it. */
   function goUp(ways: [HTMLElement, number][]) {
@@ -195,6 +204,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   function settle() {
     waiting = false;
     if (!box || !page) return;
+    const way = unknownWay();
     if (otherSizes) {
       list.forgetHeights();
       lines.forEach(({ el }, id) => {
@@ -213,12 +223,20 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     }
     fresh.clear();
     for (const [row, height] of rows) keep(row, height);
-    if (at) stay();
+    if (way) {
+      // Their way counts, not the talk's: every line goes as far as they have scrolled, and not one more.
+      places = places.map(({ id, top }) => ({ id, top: top - way }));
+      stay();
+      scrollTop -= way;
+      scrolled();
+    } else if (at) stay();
     else {
       goOn();
       scrollTop = box.scrollTop;
     }
     otherSizes = sudden = false;
+    // A long call was opened, and its first page was drawn before any height was known: the lines above it get their room.
+    if (!at && shown.start && !shown.above && rows.some(([, height]) => height > 0)) look({});
   }
 
   /** Once for everything that was drawn in this moment. */
@@ -237,7 +255,32 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   function toNow() {
     at = undefined;
     places = [];
+    // Whatever they scrolled before does not count any more.
+    scrollTop = 0;
     look({});
+  }
+
+  /** Somebody has scrolled: the reader, or this code. */
+  function scrolled() {
+    if (!box || !page) return;
+    const way = box.scrollTop - scrollTop;
+    scrollTop = box.scrollTop;
+    if (!at && (way >= 0 || toGo() <= 1)) return;
+    if (at && toGo() <= (way > 0 ? NEAR : 1)) return toNow();
+    const all = list.ids();
+    const now: Look = at ?? { big: all[all.length - 1] };
+    if (!at) stop();
+    places = seen();
+    const first = places.length ? shown.ids.indexOf(places[places.length - 1].id) : -1;
+    let { start } = shown;
+    // Dragged so far that no line of the page is seen: the share of the way says which ones are.
+    if (first < 0) start = Math.round((scrollTop / Math.max(1, scrollTop + toGo())) * all.length) - READY;
+    else if (first < READY) start -= STEP;
+    else if (shown.ids.length - first - places.length < READY) start += STEP;
+    const id = all[Math.min(all.length - 1, Math.max(0, start))];
+    if (at && now.start === id) return;
+    at = { ...now, start: id };
+    look(at);
   }
 
   return {
@@ -284,29 +327,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       }
       later();
     },
-    /** Somebody has scrolled: the reader, or this code. */
-    scrolled() {
-      if (!box || !page) return;
-      const isUp = box.scrollTop < scrollTop;
-      scrollTop = box.scrollTop;
-      const end = box.scrollHeight - box.clientHeight;
-      if (!at && (!isUp || end - scrollTop <= 1)) return;
-      if (at && end - scrollTop <= (isUp ? 1 : NEAR)) return toNow();
-      const all = list.ids();
-      const now: Look = at ?? { big: all[all.length - 1] };
-      if (!at) stop();
-      places = seen();
-      const first = places.length ? shown.ids.indexOf(places[places.length - 1].id) : -1;
-      let { start } = shown;
-      // Dragged so far that no line of the page is seen: the share of the way says which ones are.
-      if (first < 0) start = Math.round((scrollTop / Math.max(1, end)) * all.length) - READY;
-      else if (first < READY) start -= STEP;
-      else if (shown.ids.length - first - places.length < READY) start += STEP;
-      const id = all[Math.min(all.length - 1, Math.max(0, start))];
-      if (at && now.start === id) return;
-      at = { ...now, start: id };
-      look(at);
-    },
+    scrolled,
     resized,
     toNow,
   };
