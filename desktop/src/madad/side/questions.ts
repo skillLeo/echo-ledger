@@ -65,7 +65,7 @@ export function useQuestions({ of, whole, say, gone, file_id, onAsk }: Questions
     if (!first) return;
     const end = setTimeout(() => change((old) => old.map((one) => (one.id === looking ? { ...one, state: "unsure" } : one))), Math.min(ANSWER_MS, Math.max(0, (first.at ?? 0) + ANSWER_MS - Date.now())));
     return () => clearTimeout(end);
-  }, [looking]);
+  }, [looking, whole]);
   const add = onAsk && ((text: string) => {
     const id = onAsk(text);
     change((old) => [...old, { id, text, at: Date.now(), state: "looking" }]);

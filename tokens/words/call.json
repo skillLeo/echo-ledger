@@ -2556,6 +2556,168 @@
       "ar": "قائمة عامة بأيام العطلة الأسبوعية",
       "ur": "ہفتہ وار چھٹیوں کی عام فہرست",
       "note": "New text, not in the design: before the name of the list, which stays as it is (Unicode CLDR)"
+    },
+    "pick.typeName": {
+      "en": "Type the name first.",
+      "ar": "اكتب الاسم أولًا.",
+      "ur": "پہلے نام لکھیں۔",
+      "note": "New text, not in the design"
+    },
+    "pick.taken": {
+      "en": "You already have “{name}”.",
+      "ar": "لديك «{name}» بالفعل.",
+      "ur": "”{name}“ آپ کے پاس پہلے سے ہے۔",
+      "note": "New text, not in the design"
+    },
+    "pick.why.number": {
+      "en": "Same number as in this call",
+      "ar": "الرقم نفسه في هذه المكالمة",
+      "ur": "اس کال والا ہی نمبر",
+      "note": "New text, not in the design: why somebody may be on the call: a question, never an answer"
+    },
+    "pick.why.email": {
+      "en": "Same address as in this call",
+      "ar": "العنوان نفسه في هذه المكالمة",
+      "ur": "اس کال والا ہی ای میل پتہ",
+      "note": "New text, not in the design: why somebody may be on the call"
+    },
+    "pick.why.name": {
+      "en": "Same name as in this call. Is it them?",
+      "ar": "الاسم نفسه في هذه المكالمة. هل هو؟",
+      "ur": "اس کال والا ہی نام۔ کیا یہ وہی ہیں؟",
+      "note": "New text, not in the design: why somebody may be on the call: anybody can take any name"
+    },
+    "pick.why.title": {
+      "en": "Named in the title of the meeting",
+      "ar": "مذكور في عنوان الاجتماع",
+      "ur": "میٹنگ کے عنوان میں نام ہے",
+      "note": "New text, not in the design: why somebody may be on the call"
+    },
+    "pick.why.last": {
+      "en": "Your last call was with them",
+      "ar": "كانت مكالمتك الأخيرة معه",
+      "ur": "آپ کی پچھلی کال انہی کے ساتھ تھی",
+      "note": "New text, not in the design: why somebody may be on the call"
+    },
+    "pick.loading": {
+      "en": "The list is coming",
+      "ar": "القائمة في الطريق",
+      "ur": "فہرست آ رہی ہے",
+      "note": "New text, not in the design"
+    },
+    "pick.failed": {
+      "en": "The list did not come.",
+      "ar": "لم تصل القائمة.",
+      "ur": "فہرست نہیں آئی۔",
+      "note": "New text, not in the design"
+    },
+    "pick.again": {
+      "en": "Try again",
+      "ar": "حاول مرة أخرى",
+      "ur": "دوبارہ کوشش کریں",
+      "note": "New text, not in the design"
+    },
+    "after.keepAsk": {
+      "en": "Keep this call in {name}’s file?",
+      "ar": "هل تُحفظ هذه المكالمة في ملف {name}؟",
+      "ur": "کیا یہ کال {name} کی فائل میں رکھیں؟",
+      "note": "New text, not in the design: other people can see that file, so the call is not in it yet"
+    },
+    "after.keepSeenOne": {
+      "en": "1 other person can see it.",
+      "ar": "يمكن لشخص آخر رؤيته.",
+      "ur": "ایک اور شخص اسے دیکھ سکتا ہے۔",
+      "note": "New text, not in the design: after.keepAsk"
+    },
+    "after.keepSeen": {
+      "en": "{n} other people can see it.",
+      "ar": "عدد الآخرين الذين يمكنهم رؤيته: {n}.",
+      "ur": "{n} اور لوگ اسے دیکھ سکتے ہیں۔",
+      "note": "New text, not in the design: after.keepAsk"
+    },
+    "after.keepSeenLink": {
+      "en": "Anyone with its link can see it.",
+      "ar": "يمكن لكل من لديه الرابط رؤيته.",
+      "ur": "جس کے پاس اس کا لنک ہو، وہ اسے دیکھ سکتا ہے۔",
+      "note": "New text, not in the design: after.keepAsk"
+    },
+    "after.keepSeenSome": {
+      "en": "Other people may see it.",
+      "ar": "قد يراه آخرون.",
+      "ur": "ہو سکتا ہے دوسرے لوگ بھی اسے دیکھ سکیں۔",
+      "note": "New text, not in the design: after.keepAsk: nobody can say how many"
+    },
+    "after.keep": {
+      "en": "Keep it there",
+      "ar": "احفظها فيه",
+      "ur": "وہیں رکھیں",
+      "note": "New text, not in the design"
+    },
+    "after.keepChanged": {
+      "en": "Who can see it has changed. Please look again.",
+      "ar": "تغيّر من يمكنه رؤيته. يُرجى المراجعة مرة أخرى.",
+      "ur": "اسے کون دیکھ سکتا ہے، یہ بدل گیا ہے۔ دوبارہ دیکھ لیں۔",
+      "note": "New text, not in the design"
+    },
+    "after.keepGoing": {
+      "en": "Being saved",
+      "ar": "جارٍ الحفظ",
+      "ur": "محفوظ ہو رہی ہے",
+      "note": "New text, not in the design"
+    },
+    "after.noCard": {
+      "en": "The deal was not read back in this call, so there is no card.",
+      "ar": "لم تُقرأ شروط الاتفاق في هذه المكالمة، لذلك لا توجد بطاقة.",
+      "ur": "اس کال میں بات دوبارہ پڑھ کر پکی نہیں کی گئی، اس لیے کارڈ نہیں ہے۔",
+      "note": "New text, not in the design: points were learned, and nobody read the deal back"
+    },
+    "after.needsIncluded": {
+      "en": "Please say whether it is included or not.",
+      "ar": "اكتب هل هو مشمول أم لا.",
+      "ur": "لکھیں کہ یہ شامل ہے یا نہیں۔",
+      "note": "New text, not in the design"
+    },
+    "side.headsetWhy": {
+      "en": "It plays only in a headset, so the other side does not hear it.",
+      "ar": "يُشغَّل الصوت في سماعة الرأس فقط، حتى لا يسمعه الطرف الآخر.",
+      "ur": "آواز صرف ہیڈسیٹ میں چلتی ہے، تاکہ دوسری طرف والے اسے نہ سنیں۔",
+      "note": "New text, not in the design: under side.isHeadset, why it asks"
+    },
+    "agreed.close": {
+      "en": "Close this page",
+      "ar": "أغلق هذه الصفحة",
+      "ur": "یہ صفحہ بند کریں",
+      "note": "New text, not in the design"
+    },
+    "agreed.savedFirst": {
+      "en": "You can send it as soon as it is saved.",
+      "ar": "يمكنك إرسالها فور حفظها.",
+      "ur": "محفوظ ہوتے ہی آپ اسے بھیج سکتے ہیں۔",
+      "note": "New text, not in the design. Why Send on WhatsApp waits"
+    },
+    "agreed.wentOpen": {
+      "en": "Pick the chat in the window that opened and press send there.",
+      "ar": "اختر المحادثة في النافذة التي فُتحت واضغط إرسال هناك.",
+      "ur": "جو ونڈو کھلی ہے اس میں چیٹ چنیں اور وہاں بھیجنے کا بٹن دبائیں۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.wentPaste": {
+      "en": "WhatsApp is open with the text. Press {keys} there to add the picture, then send it.",
+      "ar": "فُتح واتساب ومعه النص. اضغط {keys} هناك لإضافة الصورة ثم أرسلها.",
+      "ur": "واٹس ایپ تحریر کے ساتھ کھل گیا ہے۔ وہاں {keys} دبا کر تصویر شامل کریں، پھر بھیجیں۔",
+      "note": "New text, not in the design. {keys}: the keys that paste on this computer"
+    },
+    "agreed.wentText": {
+      "en": "WhatsApp is open with the text. Pick the chat and press send there.",
+      "ar": "فُتح واتساب ومعه النص. اختر المحادثة واضغط إرسال هناك.",
+      "ur": "واٹس ایپ تحریر کے ساتھ کھل گیا ہے۔ چیٹ چنیں اور وہاں بھیجنے کا بٹن دبائیں۔",
+      "note": "New text, not in the design"
+    },
+    "agreed.failed": {
+      "en": "That did not work. Please try again.",
+      "ar": "لم ينجح ذلك. حاول مرة أخرى.",
+      "ur": "یہ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+      "note": "New text, not in the design"
     }
   }
 }

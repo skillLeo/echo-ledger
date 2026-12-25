@@ -1,15 +1,20 @@
-// The page before a call in the real window, from what the core has said so far: the languages, and the deal of the last calls with what is
-// still open in it. Nobody has listened to the two voices yet, so nothing here is called ready, and what is missing is not called nothing.
+// The page before a call in the real window: what the server knows about the person our user picked (docs/MADAD_API.md, MM-05), and what the
+// core has said so far, the languages and the deal of the last calls. Nobody has listened to the two voices yet, so nothing here is called ready, and what is missing is not called nothing.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../lib/ipc";
+import type { PrivacyKind } from "../frame/privacy";
 import { initial, languageName } from "../frame/SideHead";
 import type { AgreedItem, Proof } from "../store/events";
 import { useCall, useLineStore } from "../store/hooks";
+import { callFor } from "../strip/shown";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Before } from "./Before";
-import type { BeforeData, Check, Known } from "./data";
+import { beforeFrom, findPlaces, whereAnswer, type BeforeAnswer, type Choices } from "./beforeAnswer";
+import type { BeforeData, Check, Known, Place } from "./data";
 import { calledName, entriesIn, type OpenEntry } from "./entries";
+import type { FileNow } from "./pickLive";
+import { useAnswers, useLooks } from "./useAfter";
 import { useGoal, type GoalCore } from "./useGoal";
 import "../styles";
 import "./pages.css";
@@ -58,7 +63,22 @@ export function beforeLive({ state, agreed }: Pick<CallView, "state" | "agreed">
   };
 }
 
-export function LiveBefore({ lang, assistant, oneColumn, first }: { lang: WindowLang; assistant: string; oneColumn?: boolean; first?: ReactNode }) {
+export interface LiveBeforeProps {
+  lang: WindowLang;
+  assistant: string;
+  oneColumn?: boolean;
+  /** Who our user picked for the call that comes. */
+  file?: FileNow["file"];
+  onPick?: () => void;
+  /** That file is not there any more. */
+  onGone?: () => void;
+  /** What a text goes by that is only for the user. */
+  privacy?: PrivacyKind;
+  /** What stands before all others: whether everybody in the call said yes. */
+  first?: ReactNode;
+}
+
+export function LiveBefore(props: LiveBeforeProps) {
   const call = useCall();
   const { state } = call;
   const [none, setNone] = useState(false);
@@ -67,14 +87,52 @@ export function LiveBefore({ lang, assistant, oneColumn, first }: { lang: Window
     const end = setTimeout(() => setNone(true), NO_CALL_MS);
     return () => clearTimeout(end);
   }, [state]);
-  return state || none || first ? <BeforeNow lang={lang} assistant={assistant} oneColumn={oneColumn} first={first} call={call} /> : null;
+  return state || none || props.first ? <BeforeNow {...props} call={call} /> : null;
+}
+
+const isRead = ({ read }: BeforeAnswer) => read.done < read.of;
+
+/** What the server knows about the picked file, and the answers to its questions. */
+function useFile(id: string | null, lang: WindowLang) {
+  const { data: answer, gone, again } = useLooks(id, () => api.madadBefore(id!) as Promise<BeforeAnswer>, isRead);
+  const { answered, onAnswer } = useAnswers(id, (fact, given) => api.madadAnswer(fact, given), again);
+  const [places, setPlaces] = useState<{ of: string; choices: Choices } | null>(null);
+  /** The answer that was given to "Is James in London?": the question goes at once, and comes back only when it was not kept. */
+  const [told, setTold] = useState<BeforeAnswer | null>(null);
+  const asks = answer !== null && answer.where === null && answer.where_ask;
+  useEffect(() => {
+    if (id === null || !asks) return;
+    let here = true;
+    (api.madadWhere(id) as Promise<{ choices: Choices }>).then(({ choices }) => { if (here) setPlaces({ of: id, choices }); }, () => undefined);
+    return () => { here = false; };
+  }, [id, asks]);
+  const find = useMemo(() => (places && places.of === id ? findPlaces(places.choices, lang) : null), [places, id, lang]);
+  const onWhere = (given: { place: Place["id"] } | "skip") => {
+    const { country, city } = whereAnswer(given);
+    setTold(answer);
+    void api.madadWhereSet(id!, country, city ?? null).catch(() => setTold(null)).then(again);
+  };
+  const known = answer && beforeFrom(answer, lang);
+  return {
+    gone, find, onWhere, onAnswer,
+    // Nobody prepares sentences yet, so none is announced.
+    known: known && { ...known, sentences: null, where: told === answer ? undefined : known.where, confirm: known.confirm && answered(known.confirm) },
+  };
 }
 
 /** Its goal is written when it goes, so with the first word of the call at the latest. */
-function BeforeNow({ call, ...page }: { call: CallView } & Parameters<typeof LiveBefore>[0]) {
+function BeforeNow({ call, file = null, onPick, onGone, privacy = "not_checked", ...page }: { call: CallView } & LiveBeforeProps) {
   const store = useLineStore();
   // Without a state there is no call yet, whatever call this window showed before.
   const of = (call.state && store.callId()) ?? null;
   const { goal, onGoal, keep } = useGoal(of, useMemo(() => goalOf(of), [of]));
-  return <Before {...page} data={beforeLive(call, page.lang)} goal={goal} onGoal={onGoal} onGoalLeft={() => void keep()} onCheck={null} onPick={null} onHear={null} />;
+  const { known, gone, find, onWhere, onAnswer } = useFile(call.state ? null : file?.id ?? null, page.lang);
+  useEffect(() => { if (gone) onGone?.(); }, [gone]);
+  const said = beforeLive(callFor(call, privacy), page.lang);
+  const name = file?.called;
+  const data = known ? { ...said, ...known } : name && !call.state ? { ...said, them: { id: file!.id, name, initial: initial(name) } } : said;
+  return (
+    <Before {...page} data={data} goal={goal} onGoal={onGoal} onGoalLeft={() => void keep()} goalCovered={privacy !== "private"} onCheck={null} onPick={onPick ?? null} onHear={null}
+      onWhere={onWhere} findPlaces={find} onConfirm={(id, answer) => void onAnswer(id, answer)} />
+  );
 }

@@ -2492,6 +2492,7 @@ pub async fn pending_assign_client(app: &AppHandle, id: &str, client_id: Option<
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         DecisionFiles::in_dir(&state.data_dir).assign_client(id, client_id, client_name)?
     };
+    crate::madad::filing::by_hand(updated.dir());
     emit_pending(app);
     refresh_after_call(app);
     Ok(updated.item_with_screens(&crate::screens::store::ScreenStore::in_dir(&state.data_dir)))
@@ -3581,13 +3582,18 @@ async fn run_upload_cycle(app: &AppHandle) {
             store_item(app, &item);
             emit_uploads(app);
         }
-        let client_before = item.client_id.clone();
         // Every stored step also reaches the Library, so an upload's progress shows as it goes.
         let persist = |p: &PendingUpload| {
             store_item(app, p);
             emit_uploads(app);
         };
-        let result = crate::net::uploader::upload_with(&api, &config, &mut item, UploadTiming::default(), &persist).await;
+        // A call goes to the file our user picked for it.
+        let filed = crate::madad::filing::file(&api, &mut item, &persist).await;
+        let client_before = item.client_id.clone();
+        let result = match filed {
+            Ok(()) => crate::net::uploader::upload_with(&api, &config, &mut item, UploadTiming::default(), &persist).await,
+            Err(e) => Err(e),
+        };
         // Refused for full storage: what the refusal said of the storage, and the plan's days for this recording.
         let refusal = match &result {
             Err(e) if e.is_storage_full() => {

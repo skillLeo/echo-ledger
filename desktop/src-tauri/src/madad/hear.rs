@@ -350,6 +350,11 @@ impl Newest {
         (newest == call).then_some(recording)
     }
 
+    pub fn call(&self, recording: &str) -> Option<&str> {
+        let (call, newest) = self.0.as_ref()?;
+        (newest == recording).then_some(call)
+    }
+
     pub fn forget(&mut self) {
         self.0 = None;
     }
@@ -445,6 +450,11 @@ pub fn named(app: &AppHandle, call: &str) {
 /// The recording of the newest call, by the name its record gave it. None: another call, or it had no recording.
 pub fn recording_of(call: &str) -> Option<String> {
     lock(&NEWEST).recording(call).map(str::to_owned)
+}
+
+/// The name of the newest call, by its recording. None: its record has not opened yet, or it is another recording.
+pub fn call_of(recording: &str) -> Option<String> {
+    lock(&NEWEST).call(recording).map(str::to_owned)
 }
 
 /// A sign-in ends: nothing of it is heard any more.

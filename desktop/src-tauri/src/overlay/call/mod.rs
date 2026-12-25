@@ -214,6 +214,7 @@ fn note(event: Event) {
     if gone {
         goal::goal_now().window_closed();
         crate::said_yes::gate::window_closed();
+        crate::madad::after::forget();
     }
     if changed {
         NEWS.notify_one();
