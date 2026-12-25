@@ -28,7 +28,7 @@ final class InvitationController extends Controller
     {
         $invitation = $this->invitations->find($token);
         if (! $invitation instanceof WorkspaceInvitation) {
-            return $this->message(410, 'This invitation is no longer valid', 'It was used already, it ended after 7 days, or a newer one replaced it. Ask for a new one.');
+            return $this->message(410, __('This invitation is no longer valid'), __('It was used already, it ended after 7 days, or a newer one replaced it. Ask for a new one.'));
         }
         $user = Auth::guard('web')->user();
         if (! $user instanceof User) {
@@ -39,7 +39,7 @@ final class InvitationController extends Controller
             return redirect()->to($this->invitations->signUpUrl($token));
         }
         if (! $this->invitations->matches($invitation, $user->email)) {
-            return $this->message(403, 'This invitation is for another address', "Sign in as {$invitation->email} to accept it.", url('/app'), 'Open the console');
+            return $this->message(403, __('This invitation is for another address'), __('Sign in as :email to accept it.', ['email' => $invitation->email]), url('/app'), __('Open the console'));
         }
 
         return response()->view('auth.invitation', [
@@ -55,14 +55,14 @@ final class InvitationController extends Controller
         /** @var User $user */
         $user = $request->user('web');
         if (! $invitation instanceof WorkspaceInvitation || ! $this->invitations->matches($invitation, $user->email)) {
-            return $this->message(410, 'This invitation is no longer valid', 'It was used already, it ended after 7 days, or it is for another address.');
+            return $this->message(410, __('This invitation is no longer valid'), __('It was used already, it ended after 7 days, or it is for another address.'));
         }
         try {
             $this->invitations->accept($invitation, $user);
         } catch (ApiError $e) {
             return $e->apiCode() === 'invitation_closed'
-                ? $this->message(410, 'This invitation is no longer valid', $e->getMessage())
-                : $this->message(403, 'This workspace is full', $e->getMessage(), url('/app'), 'Open the console');
+                ? $this->message(410, __('This invitation is no longer valid'), $e->said())
+                : $this->message(403, __('This workspace is full'), $e->said(), url('/app'), __('Open the console'));
         }
 
         // Since v1.8 P6.3: then the apps, as after a sign-up.

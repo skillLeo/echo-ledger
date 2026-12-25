@@ -159,9 +159,10 @@ Route::get('/admin-export/sessions/{session}/ai/{format}', AdminAiExportControll
     ->name('admin.sessions.ai-export');
 
 // Download all on a request link's submission (since 2.0.0-cc): its message and originals, for the link's maker while
-// request_messages is on; one ZIP at a time for each person (AdminSubmissionZipController).
+// request_messages is on; one ZIP at a time for each person (AdminSubmissionZipController). Why there is none is said in the
+// account's language.
 Route::get('/admin-export/submissions/{submission}/zip', AdminSubmissionZipController::class)
-    ->whereUlid('submission')->middleware([...$console, 'throttle:console-export'])
+    ->whereUlid('submission')->middleware([...$console, AccountLanguage::class, 'throttle:console-export'])
     ->name('admin.submissions.zip');
 
 // Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session). Its
@@ -207,7 +208,7 @@ Route::middleware('throttle:request-upload')->prefix('/r/{token}/files')->name('
 // Sign in with Google (v1.5): Socialite's redirect and callback, then "confirm it is you" when Google's address matches
 // an account not linked yet, or the account has two-step sign-in. Throttled per IP. A session the password change has
 // ended links nothing and confirms nothing here.
-Route::middleware([AuthenticateSession::class, 'throttle:google'])->prefix('/auth/google')->name('auth.google.')->group(function (): void {
+Route::middleware([AuthenticateSession::class, VisitorLanguage::class, AccountLanguage::class, 'throttle:google'])->prefix('/auth/google')->name('auth.google.')->group(function (): void {
     Route::get('/redirect', [GoogleController::class, 'redirect'])->name('redirect');
     Route::get('/callback', [GoogleController::class, 'callback'])->name('callback');
     Route::get('/confirm', [GoogleController::class, 'confirmForm'])->name('confirm');
@@ -216,14 +217,14 @@ Route::middleware([AuthenticateSession::class, 'throttle:google'])->prefix('/aut
 
 // Your account (v1.5): /account/delete without the app (Google Play links to it), and the "Export my data" link.
 // Workspace invitations (v1.5): a signed link for one address, 7 days, once.
-Route::middleware([AuthenticateSession::class, 'signed', 'throttle:account', NoReferrerOnInvites::class])->group(function (): void {
+Route::middleware([AuthenticateSession::class, VisitorLanguage::class, AccountLanguage::class, 'signed', 'throttle:account', NoReferrerOnInvites::class])->group(function (): void {
     Route::get('/invitations/{token}', [InvitationController::class, 'show'])->name('invitations.show');
     // Since the pre-launch audit through AccountGate: a suspended account, or one being deleted, joins nothing.
     Route::post('/invitations/{token}', [InvitationController::class, 'accept'])->middleware(['auth:web', AccountGate::class])->name('invitations.accept');
 });
 
 // Invite links (v1.8 P6.3): "Join Acme on EchoLedger"; the token is the secret, so no signature.
-Route::middleware([AuthenticateSession::class, 'throttle:account', NoReferrerOnInvites::class])->group(function (): void {
+Route::middleware([AuthenticateSession::class, VisitorLanguage::class, AccountLanguage::class, 'throttle:account', NoReferrerOnInvites::class])->group(function (): void {
     Route::get('/join/{token}', [JoinController::class, 'show'])->name('join.show');
     // From here on the link is in the session, encrypted (App\Services\Accounts\JoinSession): no token in an address.
     Route::get('/join', [JoinController::class, 'resume'])->name('join.resume');
@@ -247,8 +248,8 @@ Route::post('/admin-workspaces/{workspace}/switch', WorkspaceSwitchController::c
     ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, 'throttle:account'])->name('admin.workspaces.switch');
 
 Route::middleware([AuthenticateSession::class, 'throttle:account'])->group(function (): void {
-    Route::get('/account/delete', [AccountPageController::class, 'deletePage'])->name('account.delete');
-    Route::post('/account/delete', [AccountPageController::class, 'delete'])->middleware(['auth:web', AccountGate::class])->name('account.delete.store');
+    Route::get('/account/delete', [AccountPageController::class, 'deletePage'])->middleware([VisitorLanguage::class, AccountLanguage::class])->name('account.delete');
+    Route::post('/account/delete', [AccountPageController::class, 'delete'])->middleware(['auth:web', AccountGate::class, AccountLanguage::class])->name('account.delete.store');
 });
 // Since the security review of 2.0.0-l: the old address's "Put my address back" after an email change; signed, 7 days,
 // no sign-in (whoever changed the address may hold the account). The link shows a page; its button does it.

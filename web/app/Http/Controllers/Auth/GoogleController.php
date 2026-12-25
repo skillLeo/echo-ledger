@@ -88,18 +88,18 @@ final class GoogleController extends Controller
         $signedIn = Auth::guard('web')->user();
         $confirming = $intent === 'confirm' && $signedIn instanceof User;
         if ($request->query('error') !== null) {
-            return $confirming ? $this->backToDelete('Google did not confirm it. Nothing changed.')
-                : $this->message('Google sign-in was cancelled', 'Nothing changed. You can sign in with your password or try Google again.');
+            return $confirming ? $this->backToDelete(__('Google did not confirm it. Nothing changed.'))
+                : $this->message(__('Google sign-in was cancelled'), __('Nothing changed. You can sign in with your password or try Google again.'));
         }
         try {
             $profile = $this->google->profile($this->google->provider()->user());
         } catch (Throwable) {
-            return $confirming ? $this->backToDelete('Google did not confirm it. Try again.')
-                : $this->message('Google sign-in did not finish', 'Google did not confirm the sign-in. Try again from the sign-in page.');
+            return $confirming ? $this->backToDelete(__('Google did not confirm it. Try again.'))
+                : $this->message(__('Google sign-in did not finish'), __('Google did not confirm the sign-in. Try again from the sign-in page.'));
         }
         if ($profile['id'] === '') {
-            return $confirming ? $this->backToDelete('Google did not say which account it was. Try again.')
-                : $this->message('Google sign-in did not finish', 'Google did not say which account signed in. Try again.');
+            return $confirming ? $this->backToDelete(__('Google did not say which account it was. Try again.'))
+                : $this->message(__('Google sign-in did not finish'), __('Google did not say which account signed in. Try again.'));
         }
 
         if ($intent === 'link' && $signedIn instanceof User) {
@@ -124,14 +124,14 @@ final class GoogleController extends Controller
             };
         }
         if (! $profile['verified'] || $profile['email'] === '') {
-            return $this->message('That Google address is not verified', 'Google has not confirmed this address, so it cannot sign in here. Sign in with your password instead.');
+            return $this->message(__('That Google address is not verified'), __('Google has not confirmed this address, so it cannot sign in here. Sign in with your password instead.'));
         }
         $existing = User::byEmail($profile['email']);
         if ($existing instanceof User) {
             return $existing->isSuspended() ? $this->suspended() : $this->pending($request, $existing, $profile, link: true);
         }
         if (User::lookAlikeTaken($profile['email'])) {
-            return $this->message('This address cannot be used', 'This email address cannot be used to sign up. Use your usual email address.');
+            return $this->message(__('This address cannot be used'), __('This email address cannot be used to sign up. Use your usual email address.'));
         }
         $signUp = app(SignUp::class);
         // The invite link the visitor opened lets the sign-up through while it is by invitation and joins its team, as
@@ -139,7 +139,7 @@ final class GoogleController extends Controller
         $link = app(InviteLinks::class)->find(JoinSession::token());
         SignUp::withLink($link);
         if (! $signUp->allows($profile['email'])) {
-            return $this->message('No account uses this address', 'Sign-up is by invitation only. Ask a workspace owner to invite you.');
+            return $this->message(__('No account uses this address'), __('Sign-up is by invitation only. Ask a workspace owner to invite you.'));
         }
         // Since the follow-up review, every other gate of the email sign-up, with its words: the allowed domains, no
         // throwaway or reserved address, and one of the network's new accounts for today (taken first, given back
@@ -181,7 +181,7 @@ final class GoogleController extends Controller
         $data = $request->validate(['password' => ['nullable', 'string', 'max:4096'], 'code' => ['nullable', 'string', 'max:64']]);
         // Counted before it is checked (SignInGuard::claim), so tries sent at once cannot all pass.
         if (! $this->guard->tryClaim($user->email)) {
-            return $this->confirmAgain($user, $state, 'Too many tries. Wait a few minutes, then try again.');
+            return $this->confirmAgain($user, $state, __('Too many tries. Wait a few minutes, then try again.'));
         }
         // With two-step sign-in the code is the proof (Google already stood in for the password); without it, the password.
         $ok = $user->hasTwoFactor()
@@ -191,13 +191,13 @@ final class GoogleController extends Controller
             $this->guard->claimedFailed($user->email, $user->id);
             $this->audit->record('login_failed', $user->id, null, 'Google sign-in not confirmed for '.Str::limit($user->email, 120, ''));
 
-            return $this->confirmAgain($user, $state, $user->hasTwoFactor() ? 'That code is wrong or was used already.' : 'That password is wrong.');
+            return $this->confirmAgain($user, $state, $user->hasTwoFactor() ? __('That code is wrong or was used already.') : __('That password is wrong.'));
         }
         $this->guard->clear($user->email);
         $request->session()->forget('google.pending');
         if ($state['link']) {
             if (User::query()->where('google_id', $state['google_id'])->whereKeyNot($user->id)->exists()) {
-                return $this->message('That Google account is linked elsewhere', 'It already signs in to another '.Brand::name().' account.');
+                return $this->message(__('That Google account is linked elsewhere'), __('It already signs in to another :brand account.', ['brand' => Brand::name()]));
             }
             // Google verified the address and its owner proved the account is theirs: the address is confirmed too.
             $user->forceFill(['google_id' => $state['google_id'], 'email_verified_at' => $user->email_verified_at ?? now()])->save();
@@ -236,14 +236,14 @@ final class GoogleController extends Controller
 
     private function notLinked(): Response
     {
-        return $this->message('Confirm your email first', 'A Google account can be linked once the email of this account is confirmed. Nothing changed.');
+        return $this->message(__('Confirm your email first'), __('A Google account can be linked once the email of this account is confirmed. Nothing changed.'));
     }
 
     private function linkSignedIn(User $user, string $googleId): RedirectResponse
     {
         $profile = EditProfile::settingsUrl('security');
         if (User::query()->where('google_id', $googleId)->whereKeyNot($user->id)->exists()) {
-            session()->flash('google.status', 'That Google account already signs in to another '.Brand::name().' account.');
+            session()->flash('google.status', __('That Google account already signs in to another :brand account.', ['brand' => Brand::name()]));
 
             return redirect()->to($profile);
         }
@@ -251,7 +251,7 @@ final class GoogleController extends Controller
         app(Trials::class)->linkGoogle($user);
         $this->audit->record('google_linked', $user->id, $user);
         self::tellLinked($user);
-        session()->flash('google.status', 'Google account linked. You can now sign in with Google.');
+        session()->flash('google.status', __('Google account linked. You can now sign in with Google.'));
 
         return redirect()->to($profile);
     }
@@ -262,7 +262,7 @@ final class GoogleController extends Controller
         if ($user->google_id === null || ! hash_equals($user->google_id, $googleId)) {
             $this->audit->record('login_failed', $user->id, null, 'Confirm with Google: another Google account was chosen');
 
-            return $this->backToDelete('That is not the Google account linked to this account. Choose the linked one, or use your password.');
+            return $this->backToDelete(__('That is not the Google account linked to this account. Choose the linked one, or use your password.'));
         }
         GoogleSignIn::markConfirmed($request->session(), $user);
         $this->audit->record('google_confirmed', $user->id, $user, 'Confirmed with Google to delete the account');
@@ -310,7 +310,7 @@ final class GoogleController extends Controller
             return $this->suspended();
         }
         if (! $user->canAccessPanel(Filament::getPanel('app'))) {
-            return $this->message('This account cannot open the console', 'It belongs to no workspace. Ask a workspace owner to add you.');
+            return $this->message(__('This account cannot open the console'), __('It belongs to no workspace. Ask a workspace owner to add you.'));
         }
         $request->session()->put('audit.google_login', true);
         Auth::guard('web')->login($user);
@@ -329,12 +329,12 @@ final class GoogleController extends Controller
     private static function refusal(ApiError $e): array
     {
         return match ($e->apiCode()) {
-            'sign_up_limit' => [__('Too many new accounts today'), __($e->getMessage())],
-            'email_not_allowed' => [__('This address cannot sign up here'), __($e->getMessage())],
-            'sign_up_closed' => ['No account uses this address', 'Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.'],
-            'link_closed' => ['This invite link is no longer open', $e->getMessage()],
-            'invitation_closed' => ['This invitation is no longer valid', $e->getMessage()],
-            default => ['This team is full', $e->getMessage()],
+            'sign_up_limit' => [__('Too many new accounts today'), $e->said()],
+            'email_not_allowed' => [__('This address cannot sign up here'), $e->said()],
+            'sign_up_closed' => [__('No account uses this address'), __('Sign-up is by invitation only. Ask a workspace owner to invite you.')],
+            'link_closed' => [__('This invite link is no longer open'), $e->said()],
+            'invitation_closed' => [__('This invitation is no longer valid'), $e->said()],
+            default => [__('This team is full'), $e->said()],
         };
     }
 
