@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useStickyHeight } from "../../lib/stickyHeight";
 import { api, errorMessage, type ExportFormat, type LearnOffer, type MeetingPackFormat, type Segment, type ShareLink, type TranscriptRevision, type TranscriptSuggestion } from "../../lib/ipc";
 import { formatWhen, timestamp } from "../../lib/format";
-import { SPEEDS, timelinePercent, waveformBars, PLAYER_HINT, PLAYER_KEYS } from "../../lib/player";
+import { changedSpeakerNames, SPEEDS, timelinePercent, waveformBars, PLAYER_HINT, PLAYER_KEYS } from "../../lib/player";
 import type { Bookmark } from "../../lib/library";
 import { ChevronRightIcon, CloseIcon, SearchIcon, SkipIcon } from "../../components/Icons";
 import { ChevronLeftIcon, PauseIcon, PlayIcon } from "../../components/ControlIcons";
@@ -194,32 +194,41 @@ export function ReplaceBar({ onReplace, onClose }: {
 }
 
 /** Rename the speakers of this recording, optionally for every recording of its client. */
-export function SpeakersPanel({ labels, names, hasClient, onSave, onClose }: {
+export function SpeakersPanel({ labels, names, failed, onReload, hasClient, onSave, onClose }: {
   labels: string[];
-  names: Record<string, string>;
+  /** null until they are read ([failed]: they could not be): no fields and no Save before that. */
+  names: Record<string, string> | null;
+  failed: boolean;
+  onReload: () => void;
   hasClient: boolean;
-  onSave: (names: Record<string, string | null>, remember: boolean) => Promise<boolean>;
+  /** Only the names changed here; "" for one that was cleared. */
+  onSave: (names: Record<string, string>, remember: boolean) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(labels.map((l) => [l, names[l] ?? ""])));
+  // Only what was typed here: every other field shows the name as it is now.
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const [remember, setRemember] = useState(false);
   const save = async () => {
-    const ok = await onSave(Object.fromEntries(labels.map((l) => [l, draft[l]?.trim() ? draft[l].trim() : null])), remember);
-    if (ok) onClose();
+    if (!names) return;
+    const changed = changedSpeakerNames(labels, names, typed, remember);
+    if (!Object.keys(changed).length || (await onSave(changed, remember))) onClose();
   };
   return (
     <form className="tool-panel column" aria-label="Rename speakers" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <b>Speaker names</b>
-      {labels.map((label) => (
+      {!names && (failed
+        ? <div className="row small" role="alert">Couldn’t load the names. <button type="button" className="btn ghost" onClick={onReload}>Try again</button></div>
+        : <p className="small muted" role="status">Loading the names…</p>)}
+      {names && labels.map((label) => (
         <label key={label} className="row small">
           <span className="speaker-label">{label}</span>
-          <input className="input" value={draft[label] ?? ""} placeholder={label} maxLength={60} aria-label={`Name for ${label}`}
-            onChange={(e) => setDraft({ ...draft, [label]: e.target.value })} />
+          <input className="input" value={typed[label] ?? names[label] ?? ""} placeholder={label} maxLength={60} aria-label={`Name for ${label}`}
+            onChange={(e) => setTyped({ ...typed, [label]: e.target.value })} />
         </label>
       ))}
-      {hasClient && <label className="check small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Use these names for this project’s next recordings</label>}
+      {names && hasClient && <label className="check small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Use these names for this project’s next recordings</label>}
       <div className="row">
-        <button type="submit" className="btn">Save names</button>
+        <button type="submit" className="btn" disabled={!names}>Save names</button>
         <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
       </div>
     </form>
