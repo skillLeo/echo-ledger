@@ -23,6 +23,8 @@ internal data class CallCommand(val name: String, val data: JsonObject = JsonObj
     companion object {
         val READ_BACK = CallCommand("agreed.read_back")
         val I_SAID_IT = CallCommand("agreed.i_said_it")
+        val THEY_SAID_YES = CallCommand("agreed.they_said_yes")
+        val STOP_READING = CallCommand("agreed.stop")
         val SEND_CARD = CallCommand("agreed.send_card")
 
         fun closeCard(id: String) = about("card.close", id, key = "card_id")

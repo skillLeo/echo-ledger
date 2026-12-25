@@ -3,6 +3,7 @@ package com.echoledger.mobile.madad
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
@@ -61,7 +62,7 @@ internal fun cardText(card: CallCard, words: CallLanguage, name: String?, about:
         }
 
         CHECK_SAME_CALL -> {
-            val both = pair(words.word("phone.before"), value("before"), value("now"), card.topic?.names?.of(words.code))
+            val both = pair(words.word("card.before"), value("before"), value("now"), card.topic?.names?.of(words.code))
             CardText(words.word("card.changedInCall"), both)
         }
 
@@ -74,9 +75,21 @@ internal fun cardText(card: CallCard, words: CallLanguage, name: String?, about:
 
         CHECK_DAY_OFF -> {
             val holiday = vars.read<Names>("holiday")?.of(words.code)
-            val off = day("date")?.let { CardBox(words.word("phone.dayOff"), it, holiday, marked = true) }
-            val better = day("better")?.let { CardBox(words.word("phone.betterDay"), it) }
-            CardText(words.word("card.dayOff"), listOfNotNull(off, better.takeIf { off != null }))
+            // Eid follows the moon: until the evening before it is only expected, and never written as a fact.
+            val expected = (vars["expected"] as? JsonPrimitive)?.booleanOrNull == true
+            val off = day("date")?.let {
+                if (expected) {
+                    CardBox(
+                        holiday.orEmpty(),
+                        it,
+                        marked = true
+                    )
+                } else {
+                    CardBox(words.word("card.isOff"), it, holiday, marked = true)
+                }
+            }
+            val better = day("better")?.let { CardBox(words.word("card.isGood"), it) }
+            CardText(words.word(if (expected) "card.dayOffExpected" else "card.dayOff"), listOfNotNull(off, better.takeIf { off != null }))
         }
 
         CHECK_PROMISE -> {
@@ -87,7 +100,7 @@ internal fun cardText(card: CallCard, words: CallLanguage, name: String?, about:
 
         CHECK_RULE -> when {
             // "This is against your rule" tells whoever reads it that there is a rule, and that this breaks it.
-            !hidden -> CardText(words.word("phone.checkRule"))
+            !hidden -> CardText(words.word("card.checkRule"))
 
             else -> {
                 val limit = when (vars.text("op")) {
@@ -96,7 +109,7 @@ internal fun cardText(card: CallCard, words: CallLanguage, name: String?, about:
                     "never" -> words.word("phone.never")
                     else -> null
                 }
-                val both = pair(words.word("phone.yourRule"), limit, value("now"), card.topic?.names?.of(words.code))
+                val both = pair(words.word("proof.rule"), limit, value("now"), card.topic?.names?.of(words.code))
                 CardText(words.word("card.yourRule"), both)
             }
         }
@@ -113,7 +126,7 @@ internal fun cardText(card: CallCard, words: CallLanguage, name: String?, about:
         }
 
         CHECK_OTHER_WORDS -> CardText(
-            name?.let { words.word("card.madeClear", "name" to own(it)) } ?: words.word("phone.madeClear"),
+            name?.let { words.word("card.madeClear", "name" to own(it)) } ?: words.word("card.madeClearThem"),
             vars.meaning(card.why?.lineId.orEmpty(), about?.lang, name, words)
         )
 
@@ -127,7 +140,7 @@ private fun JsonObject.meaning(line: String, language: String?, name: String?, w
     val who = when {
         line.startsWith("me-") -> words.word("W.youS")
         line.startsWith("them-") && name != null -> words.word("W.he", "name" to own(name))
-        else -> words.word("phone.said")
+        else -> words.word("card.said")
     }
     val clocks = (this["clock"] as? JsonObject)?.let { both ->
         listOf("me", "them").mapNotNull { side ->

@@ -98,7 +98,7 @@ private fun ValueBox(box: CardBox, tone: Tone, modifier: Modifier) {
 internal fun ProofRow(proof: Proof, actions: CallActions, quote: Boolean = false) {
     val words = CallLook.words
     val app = CallLook.colors.app
-    val from = words.texts.values.proof(proof, words.code) ?: return
+    val from = proofWords(proof, words) ?: return
     val hear = actions.hear?.takeIf { proof.playable }
     val shape = RoundedCornerShape(EchoTokens.Phone.rowRadius)
     val tap = if (hear == null) Modifier.semantics(mergeDescendants = true) { } else Modifier.clickable(role = Role.Button) { hear(proof) }
@@ -127,6 +127,17 @@ internal fun ProofRow(proof: Proof, actions: CallActions, quote: Boolean = false
     }
 }
 
+/** Where it stands. What our user said by hand is told in the screen's words: its text is English, for older readers. */
+internal fun proofWords(proof: Proof, words: CallLanguage): String? {
+    if (proof.kind != "user") return words.texts.values.proof(proof, words.code)
+    val who = when (proof.saidBy) {
+        "me" -> "phone.youReadIt"
+        "them" -> "agreed.heardByYou"
+        else -> "proof.you"
+    }
+    return listOfNotNull(words.word(who), proof.at?.let { words.texts.values.timeOf(it, words.code) }).joinToString(" · ")
+}
+
 private fun Proof.sign(): ImageVector = when (kind) {
     "document" -> EchoIcons.SettingsTranscription
     "web" -> EchoIcons.Language
@@ -135,16 +146,21 @@ private fun Proof.sign(): ImageVector = when (kind) {
     else -> EchoIcons.PhoneCall
 }
 
-/** One sentence to say, whole and already checked, with its meaning. Or only a short hint for our user. */
+/** What was missed, each point with who said it and when. One whose line is gone is not told. */
+internal fun Say.missed(lines: List<StoredLine>): List<Pair<CallLine, String>> =
+    points.mapNotNull { point -> lines.firstOrNull { it.line.id == point.lineId && !it.gone }?.let { it.line to point.text } }
+
+/** One sentence to say, whole and already checked, with its meaning. Or a short hint for our user, or what was missed. */
 @Composable
-internal fun SayPart(say: Say, agreed: Agreed, actions: CallActions, modifier: Modifier = Modifier) {
+internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Modifier = Modifier) {
     val words = CallLook.words
     val app = CallLook.colors.app
     val sentence = say.text
-    if (sentence == null && say.note == null) return
+    val missed = say.missed(now.lines)
     val readsBack = say.purpose == "read_back"
     val title = when {
         readsBack -> "card.readBack"
+        missed.isNotEmpty() -> "phone.missed"
         sentence == null -> "L.whatT"
         else -> "L.sayT"
     }
@@ -153,6 +169,13 @@ internal fun SayPart(say: Say, agreed: Agreed, actions: CallActions, modifier: M
             Cross { actions.send(CallCommand.closeSay(say.id)) }
         }
         say.note?.let { Said(it.text, it.lang, EchoTokens.Phone.callBody, app.textPrimary) }
+        for ((line, text) in missed) {
+            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
+                val who = if (line.side == "me") words.word("L.you") else now.state?.sides?.them?.name ?: words.word("before.they")
+                Word("${own(who)} · ${minute(line.startMs)}", EchoTokens.Phone.callStatus, app.textSecondary)
+                Said(text, say.lang ?: words.code, EchoTokens.Phone.callBody, app.textPrimary)
+            }
+        }
         if (sentence != null) {
             Said(sentence, say.lang ?: guess(sentence), EchoTokens.Phone.callSay, app.textPrimary, Modifier.fillMaxWidth())
             say.meaning?.let { Said(it.text, it.lang, EchoTokens.Phone.callMeaning, app.textSecondary, Modifier.fillMaxWidth()) }
@@ -160,10 +183,11 @@ internal fun SayPart(say: Say, agreed: Agreed, actions: CallActions, modifier: M
         say.sources.take(PROOFS).forEach { ProofRow(it, actions) }
         when {
             // Reading it aloud is our user's own yes; the line can be missed, so a tap says it too.
-            readsBack && agreed.state == "reading_back" -> {
+            readsBack && now.agreed.state == "reading_back" -> {
                 CallButton(words.word("bar.13"), EchoIcons.Check, ButtonLook.MAIN, Modifier.fillMaxWidth()) {
                     actions.send(CallCommand.I_SAID_IT)
                 }
+                StopReading(actions)
             }
 
             sentence != null && !readsBack -> {
@@ -172,6 +196,37 @@ internal fun SayPart(say: Say, agreed: Agreed, actions: CallActions, modifier: M
                 }
             }
         }
+    }
+}
+
+/** Ends the read back; nothing is agreed. */
+@Composable
+private fun StopReading(actions: CallActions) = CallButton(
+    CallLook.words.word("agreed.stop"),
+    EchoIcons.Close,
+    ButtonLook.LINED,
+    Modifier.fillMaxWidth()
+) { actions.send(CallCommand.STOP_READING) }
+
+/**
+ * Between our user's yes and theirs. Nobody but the second listener may hear a yes; only while it is off, our user can say
+ * that it was said.
+ */
+@Composable
+internal fun WaitingPart(state: CallState?, assistant: String, actions: CallActions) {
+    val words = CallLook.words
+    val app = CallLook.colors.app
+    val name = state?.sides?.them?.name
+    Part(plainTone()) {
+        PartTitle(BothYes, name?.let { words.word("agreed.waiting", "name" to own(it)) } ?: words.word("W.wait"), app.accentText)
+        if (state != null && state.checks != "on") {
+            val other = own(name ?: words.word("before.they"))
+            Word(words.word("agreed.cannotHear", "assistant" to assistant, "name" to other), EchoTokens.Phone.callBody, app.textSecondary)
+            CallButton(words.word("agreed.iHeardYes"), EchoIcons.Check, ButtonLook.MAIN, Modifier.fillMaxWidth()) {
+                actions.send(CallCommand.THEY_SAID_YES)
+            }
+        }
+        StopReading(actions)
     }
 }
 

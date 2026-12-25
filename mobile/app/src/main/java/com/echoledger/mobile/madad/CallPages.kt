@@ -34,7 +34,7 @@ internal fun Before(now: CallNow, around: CallAround, modifier: Modifier = Modif
     val words = CallLook.words
     val app = CallLook.colors.app
     val sides = now.state?.sides
-    val name = own(sides?.them?.name ?: words.word("phone.they"))
+    val name = own(sides?.them?.name ?: words.word("before.they"))
     Column(
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(EchoTokens.Space.s16),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16)
@@ -75,7 +75,7 @@ private fun LastAgreed(agreed: Agreed) {
     if (known.isEmpty()) return
     val tone = toneOf("green")
     Part(tone) {
-        PartTitle(BothYes, words.word("phone.lastAgreed"), tone.ink)
+        PartTitle(BothYes, words.word("before.lastAgreed"), tone.ink)
         for ((topic, value, proof) in known) {
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
                 val point = "${own(topic.names.of(words.code))}: ${own(value)}"
@@ -150,11 +150,10 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
                 Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(tone.line))
                 SideBySide(listOfNotNull(words.code, theirs)) { language, place -> Point(item.topic, deal.value, language, place) }
             }
-            // Their yes, in their own words.
-            now.agreed.items.flatMap { it.deal?.proof.orEmpty() }
-                .filter { it.kind == "this_call" && it.saidBy == "them" && it.quote != null }
-                .maxByOrNull { it.startMs ?: 0L }
-                ?.let { ProofRow(it, actions, quote = true) }
+            // Their yes, in their own words; or that our user heard it, while nobody else could.
+            val proofs = now.agreed.items.flatMap { it.deal?.proof.orEmpty() }.filter { it.saidBy == "them" }
+            val heard = proofs.filter { it.kind == "this_call" && it.quote != null }.maxByOrNull { it.startMs ?: 0L }
+            (heard ?: proofs.lastOrNull { it.kind == "user" })?.let { ProofRow(it, actions, quote = true) }
         }
         SendCard(actions)
         val name = sides?.them?.name

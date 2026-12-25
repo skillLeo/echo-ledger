@@ -139,7 +139,7 @@ class CallScreensTest {
     @Test
     fun `before a call it says what was agreed, what to say first and which voices are heard`() {
         show(SavedCall.at("ur", SavedCall.BEFORE))
-        assertTrue(has(words("phone.lastAgreed")) && has("ویب سائٹ") && has("ریال"))
+        assertTrue(has(words("before.lastAgreed")) && has("ویب سائٹ") && has("ریال"))
         assertTrue("the sentence in their language, and its meaning", has("أستخدم مساعدًا يسجل المكالمة") && has("میں ایک اسسٹنٹ"))
         assertTrue(has(words("phone.good")) && has(words("phone.notHeardYet")))
         assertFalse("no bar before the call", has(words("bar.9")))
@@ -233,7 +233,7 @@ class CallScreensTest {
         compose.waitForIdle()
         assertFalse(has(words("phone.onlyYou")))
         assertFalse("the number of the rule", has("4,500") || has("4,000"))
-        assertTrue(has(words("phone.checkRule")))
+        assertTrue(has(words("card.checkRule")))
         assertFalse("nor that it is broken", has(words("card.yourRule")))
         compose.onNode(hasContentDescription(words("L.vis"))).assertExists()
     }
@@ -277,10 +277,44 @@ class CallScreensTest {
         assertTrue(has(words("card.readBack")))
         compose.onNode(reads(words("bar.7")) and hasClickAction()).assertIsNotEnabled()
         tap(words("bar.13"))
-        assertEquals(listOf(CallCommand.I_SAID_IT), sent)
+        tap(words("agreed.stop"))
+        assertEquals(listOf(CallCommand.I_SAID_IT, CallCommand.STOP_READING), sent)
         now = now.copy(agreed = now.agreed.copy(state = "waiting_them"))
         compose.waitForIdle()
         assertFalse(has(words("bar.13")))
+    }
+
+    @Test
+    fun `their yes can be said by hand only while nobody else can hear it`() {
+        val waiting = CallNow(live, agreed = Agreed("waiting_them"))
+        show(waiting)
+        assertTrue(has(words("agreed.waiting", "name" to "احمد")))
+        assertFalse("the second listener hears it", has(words("agreed.iHeardYes")))
+        for (checks in listOf("paused", "off")) {
+            sent.clear()
+            now = waiting.copy(state = live.copy(checks = checks))
+            compose.waitForIdle()
+            tap(words("agreed.iHeardYes"))
+            assertEquals(checks, listOf(CallCommand.THEY_SAID_YES), sent)
+        }
+        for (state in listOf("draft", "reading_back", "agreed")) {
+            now = CallNow(live.copy(checks = "off"), agreed = Agreed(state))
+            compose.waitForIdle()
+            assertFalse(state, has(words("agreed.iHeardYes")))
+        }
+    }
+
+    @Test
+    fun `what was missed is told with who said it and when, and never from a line that is gone`() {
+        val lines =
+            listOf(StoredLine(line("them-1", "clear", start = 522_000)), StoredLine(line("them-2", "clear", start = 530_000), gone = true))
+        val points = listOf(Say.Point("them-1", "وہ پوچھ رہے ہیں کہ کام کب شروع ہوگا۔"), Say.Point("them-2", "یہ نہیں"))
+        show(CallNow(live, say = Say("say-1", "missed", "ur", points = points), lines = lines))
+        assertTrue(has(words("phone.missed")) && has("احمد · 8:42") && has(points[0].text))
+        assertFalse(has(points[1].text))
+        now = now.copy(say = now.say!!.copy(points = points.drop(1)))
+        compose.waitForIdle()
+        assertTrue("with nothing to tell, the usual help stands there", has(words("L.whatT")) && !has(words("phone.missed")))
     }
 
     @Test

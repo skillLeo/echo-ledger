@@ -41,6 +41,10 @@ class CardTextTest {
             said("4-day-off")
         )
         assertEquals(
+            listOf("That day may be a day off", "Eid al-Fitr | Wednesday 10 March", "good | Monday 8 March"),
+            said("4-day-off-expected")
+        )
+        assertEquals(
             listOf("A promise is still open", "The new photos | Sunday 20 December", "Now | Monday 28 December"),
             said("5-promise")
         )
@@ -68,6 +72,24 @@ class CardTextTest {
             listOf("دھیان دیں: بات بدل گئی ہے", "طے شدہ | الگ قیمت | موبائل ایپ", "ابھی | 4,000 ریال | ویب سائٹ اور موبائل ایپ"),
             said("1-deal-changed", "ur")
         )
+    }
+
+    /** Its own text is English and for older readers: it never stands on the screen as words of the other side. */
+    @Test
+    fun `a yes that was given by hand is told in the words of the screen`() {
+        val message = CallJson.decodeFromString<CallMessage>(File("../../docs/madad-samples/agreed.changed-yes-by-hand.json").readText())
+        val deal = CallJson.decodeFromJsonElement(Agreed.serializer(), message.data).items.single().deal!!
+        val byHand = deal.proof.filter { it.kind == "user" }
+        assertEquals(
+            listOf("You read it aloud · 11:11 AM", "You heard the yes · 11:11 AM"),
+            byHand.map { proofWords(it, SavedCall.words("en")) }
+        )
+        for (language in languages) {
+            for (proof in byHand) {
+                assertFalse(proof.text!! in proofWords(proof, SavedCall.words(language))!!)
+            }
+        }
+        assertEquals("You wrote this", proofWords(Proof("user", text = "14 days is too short"), SavedCall.words("en")))
     }
 
     @Test
@@ -136,7 +158,7 @@ class CardTextTest {
         for (language in languages) {
             val nameless = cardText(card("8-other-words"), SavedCall.words(language), null, null, true)!!
             assertFalse(nameless.title, nameless.title.contains("{"))
-            assertEquals(SavedCall.words(language).word("phone.madeClear"), nameless.title)
+            assertEquals(SavedCall.words(language).word("card.madeClearThem"), nameless.title)
         }
     }
 }

@@ -218,8 +218,13 @@ data class Say(
     val meaning: Words? = null,
     val note: Words? = null,
     val sources: List<Proof> = emptyList(),
-    @SerialName("card_id") val cardId: String? = null
-)
+    @SerialName("card_id") val cardId: String? = null,
+    /** What was missed: at most three, each with the line it stands on. */
+    val points: List<Point> = emptyList()
+) {
+    @Serializable
+    data class Point(@SerialName("line_id") val lineId: String, val text: String)
+}
 
 /** The deal of this call. Each message carries all its points. */
 @Serializable

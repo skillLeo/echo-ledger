@@ -265,9 +265,12 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
             .padding(horizontal = EchoTokens.Space.s12, vertical = EchoTokens.Space.s12),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
     ) {
+        val say = now.say?.takeIf { it.text != null || it.note != null || it.missed(now.lines).isNotEmpty() }
+        val waits = now.agreed.state == "waiting_them"
         if (card != null && text != null) CheckCard(card, text, actions)
-        now.say?.let { SayPart(it, now.agreed, actions) }
-        if (text == null && now.say == null) {
+        if (say != null) SayPart(say, now, actions)
+        if (waits) WaitingPart(now.state, around.assistant, actions)
+        if (text == null && say == null && !waits) {
             HelpHead(now, around)
             LevelSwitch(now.state?.level, actions)
             val ask = words.word("L.whatT")
@@ -293,9 +296,7 @@ private fun HelpHead(now: CallNow, around: CallAround) {
         ) { Sign(HelpSign, app.textOnAccent, Modifier.size(EchoTokens.Icon.lg)) }
         Word(words.word("L.madad", "assistant" to around.assistant), EchoTokens.Phone.callAction, app.textPrimary, Modifier.weight(1f))
         val state = now.state
-        if (now.agreed.state == "waiting_them") {
-            Word(words.word("W.wait"), EchoTokens.Phone.callNote, app.textSecondary)
-        } else if (state?.state == "live" && state.checks == "on" && state.level != "captions" && state.pack?.state == "ready") {
+        if (state?.state == "live" && state.checks == "on" && state.level != "captions" && state.pack?.state == "ready") {
             // Said only when the person's file is read and every check runs: silence alone is no promise.
             Sign(EchoIcons.Check, app.success)
             Word(words.word("L.okQuiet"), EchoTokens.Phone.callNote, app.success)

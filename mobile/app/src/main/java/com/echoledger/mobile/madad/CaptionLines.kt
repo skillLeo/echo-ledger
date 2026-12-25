@@ -82,7 +82,7 @@ internal fun CaptionLine(stored: StoredLine, call: CallState?, newest: Boolean, 
     Column(modifier.fillMaxWidth().padding(start = if (line.mine) EchoTokens.Phone.callOwnIndent else EchoTokens.Space.s0).then(seen)) {
         // One microphone for everybody does not say who speaks.
         if (stored.line.side != BOTH) {
-            val who = if (line.mine) words.word("L.you") else call?.sides?.them?.name ?: words.word("phone.they")
+            val who = if (line.mine) words.word("L.you") else call?.sides?.them?.name ?: words.word("before.they")
             Word(who, EchoTokens.Phone.callStatus, if (line.mine) colors.me else colors.them, maxLines = 1)
         }
         if (line.mine) {
