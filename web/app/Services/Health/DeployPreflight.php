@@ -18,6 +18,7 @@ use App\Jobs\MakeAiExportJob;
 use App\Jobs\MakeAssistReportJob;
 use App\Jobs\MakeAutoTitleJob;
 use App\Jobs\MakeCallNotesJob;
+use App\Jobs\MakeNameFormsJob;
 use App\Jobs\MakeSuggestedFixesJob;
 use App\Jobs\MakeTranscriptViewsJob;
 use App\Jobs\ProcessFreemiusWebhookJob;
@@ -96,6 +97,7 @@ final class DeployPreflight
         MakeAccountExportJob::class => null,
         MakeAutoTitleJob::class => null,
         MakeCallNotesJob::class => null,
+        MakeNameFormsJob::class => null,
         MakeSuggestedFixesJob::class => null,
         ProcessFreemiusWebhookJob::class => null,
         ProcessSttWebhookJob::class => null,

@@ -29,6 +29,9 @@ const ROOM_GROWS: f32 = 1.004;
 /// An early clip and a line may differ by this much and still be the same words: engines and ears put the edges of a word
 /// differently.
 const EDGE_MS: u64 = 150;
+/// A line is finished about a second after its last word. After this much quiet none will come for what was said: the live
+/// engine was away.
+const LOST_MS: u64 = 6_000;
 
 /// What happened on this side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +92,12 @@ impl Pauses {
                 .max(SILENCE / 10.0)
                 .min(room.max(SILENCE / 10.0) * ROOM_GROWS),
         );
+        // The sound can come behind its line, after a break of the connection. That line has been heard.
+        let is_over = |ended: u64| at + FRAME_MS <= ended + EDGE_MS;
+        if voice && self.ended_ms.is_some_and(is_over) {
+            self.running_ms = 0;
+            return None;
+        }
         if voice {
             self.running_ms += FRAME_MS;
             if self.running_ms < VOICE_MS {
@@ -108,6 +117,11 @@ impl Pauses {
         self.running_ms = 0;
         let (from_ms, to_ms) = self.voice?;
         let quiet = at + FRAME_MS - to_ms;
+        if quiet >= LOST_MS {
+            (self.voice, self.voiced_ms) = (None, 0);
+            (self.paused, self.early) = (false, 0);
+            return None;
+        }
         if self.paused || quiet < QUIET_MS || self.voiced_ms < WORTH_MS || self.early >= EARLY {
             return None;
         }
@@ -311,6 +325,36 @@ mod tests {
         // Nothing was said after this one.
         room.pauses.line_ended(3_100);
         assert_eq!(room.quiet(2_000), []);
+    }
+
+    #[test]
+    fn the_sound_of_a_line_that_is_over_asks_nobody_and_does_not_belong_to_the_next() {
+        let mut room = Room::new(0.002);
+        room.quiet(500);
+        // After a break the app's words are here before the sound they were made from.
+        room.pauses.line_ended(1_500);
+        assert_eq!([room.voice(1_000), room.quiet(500)].concat(), []);
+        assert_eq!(room.voice(1_000), []);
+        let next = Turn::Paused {
+            from_ms: 2_000,
+            to_ms: 3_000,
+        };
+        assert_eq!(room.quiet(500), [(3_300, next)]);
+    }
+
+    #[test]
+    fn a_line_that_never_came_is_not_heard_with_the_next_one() {
+        let mut room = Room::new(0.002);
+        room.quiet(500);
+        room.voice(1_000);
+        assert_eq!(room.quiet(500).len(), 1);
+        // The live engine was away: nobody says that this line has ended.
+        assert_eq!([room.quiet(6_000), room.voice(1_000)].concat(), []);
+        let next = Turn::Paused {
+            from_ms: 8_000,
+            to_ms: 9_000,
+        };
+        assert_eq!(room.quiet(500), [(9_300, next)]);
     }
 
     #[test]
