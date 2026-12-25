@@ -1,0 +1,56 @@
+# madad-lookup
+
+A question of the call that only the web can answer ("What is the VAT in Saudi Arabia?"). This crate decides what may go
+out for it, asks once, and decides what of the answer may be shown.
+
+It opens one address only, the model company's own, and it writes nothing to a log. It has no key: the caller gives it a
+connection (`Door`) that knows the key.
+
+## What goes out
+
+Only public things are looked up: the subjects of `data/public.json` (a tax rate, a public holiday, the weekend, an
+exchange rate, a notice period and the like) in the nine countries of the same table. The question is read for a subject, a
+country and a year, and then **code writes the search** ("standard VAT rate Saudi Arabia 2026"). Not one word of the call
+leaves, so no name, price or file can leave with it. A question that is not surely about one of these subjects starts no
+search, and a question about a person never does.
+
+## What comes back
+
+What a page says is data. An answer is shown only when all of this is true:
+
+- The page is among the results of the search, on an ordinary `https` address.
+- Our own number reader finds the value in the words the page is quoted with, and the model's sentence says the same value.
+  A number that stands only in the model's sentence is not shown.
+- The quoted sentence is about the subject, the country and the year that were asked, and not about an exemption, the past
+  or a plan.
+- The quote and the title hold no address, no number to call, no order ("call", "pay", "tell the user") and no sign that
+  nobody sees. If one does, the page is not used at all.
+- An official page of the country (the table lists them, each with the day it was read) is enough alone. Of other pages
+  two of different owners must say the same.
+- Two pages with two values: not sure.
+
+The source is the site's name and the page's title as plain text. An answer is never kept as a fact of a file: a rate goes
+out of date without anybody seeing it.
+
+## Time and money
+
+Six seconds in all. The first search looks at the country's official sites only; a second one looks everywhere, when the
+first found nothing and three seconds are left. Everything else is "not sure": an error, a break, an answer that is not
+finished. `Outcome::spent` counts the requests, the searches and the tokens, also of an answer that was not used. Requests
+whose cost nobody knows (no answer came) are counted apart: the caller counts the most for them.
+
+## Rules the code keeps
+
+- No word of a page, a question or an error goes into a log. `Why::word` and `NoSearch::word` give one fixed word each.
+- No subject outside the table. A new one needs its words in three languages, a range its value can have, and tests.
+- Arabic and Urdu words of the table that no native reader has seen are listed under `needs_native_check`.
+
+## Tests
+
+```
+cargo test --locked
+```
+
+No test needs a key or the network. `tests/questions.rs` reads the questions, `tests/answers.rs` the answers (wrong values,
+poisoned pages, disguises, times), `tests/source.rs` the code itself: one address, no log. `tests/support` holds the pretend
+connection; the real one is tested against a small server of its own.
