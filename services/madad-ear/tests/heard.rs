@@ -945,6 +945,78 @@ fn a_short_line_said_while_the_other_side_was_louder_is_marked() {
     assert!(!is_the_other_side(Channel::Mic, [None, Some(0.09)]) && !is_the_other_side(Channel::Mic, [Some(0.02), None]));
 }
 
+// ---- a stream that breaks, and its sound heard again -------------------------------------------------------------------
+
+/// One final word of a stream without a translation.
+fn final_word(text: &str, start_ms: u64) -> Value {
+    json!({"text": format!(" {text}"), "start_ms": start_ms, "end_ms": start_ms + 200, "confidence": 0.95, "is_final": true})
+}
+
+/// The stream of the other side broke; its sound is kept, and the next stream starts at `from` in the recording.
+fn broke(call: &mut Call, socket: &Socket, ms: u64, from: u64) -> (Vec<Input>, Socket) {
+    call.told.extend(call.ear.heard_again(socket.channel, socket.run, at(ms)));
+    call.ended(socket, ms, true);
+    let told = call.told();
+    call.told.extend(call.ear.start(at(ms)));
+    (told, call.socket(Channel::System, socket.run + 1, from))
+}
+
+#[test]
+fn a_line_its_stream_broke_in_stays_until_its_words_come_again() {
+    let mut call = Call::new();
+    let socket = call.socket(Channel::System, 0, 0);
+    call.hear(&socket, 1_000, &json!({"tokens": [final_word("Agreed.", 100), {"text": "<end>", "is_final": true}]}).to_string());
+    call.hear(&socket, 2_000, &json!({"tokens": [final_word("We", 1_100), final_word("can", 1_400), final_word("pay", 1_700)]}).to_string());
+    assert_eq!(call.ear.finished_to(Channel::System, 0), None, "nothing of this turn is finished");
+    // The next stream starts where the last finished line ended, and hears the line from its beginning.
+    let (told, next) = broke(&mut call, &socket, 2_100, 300);
+    assert!(matches!(told.last(), Some(Input::Break(_))) && Record::of(&told).gone.is_empty(), "what was heard stays on the screen");
+    let broken = so_far(&told).last().unwrap().ear_line;
+
+    call.hear(&next, 8_000, &json!({"tokens": [final_word("We", 800), final_word("can", 1_100)]}).to_string());
+    let told = call.told();
+    let [Input::Gone(gone), Input::Words(words)] = told.as_slice() else { panic!("{} messages", told.len()) };
+    assert_eq!((gone.ear_line, gone.reason, gone.side), (broken, GoneReason::Empty, Side::Them));
+    assert!(words.ear_line > broken && words.start_ms == 1_100, "a line of its own, at its time in the recording");
+    call.hear(&next, 9_000, &json!({"tokens": [final_word("pay", 1_400), final_word("ninety.", 1_700), {"text": "<end>", "is_final": true}]}).to_string());
+    let told = call.told();
+    assert_eq!(Record::of(&told).lines(), [("We can pay ninety.", "")]);
+    assert!(Record::of(&told).gone.is_empty(), "taken back once");
+}
+
+#[test]
+fn the_finished_lines_of_a_long_turn_stay_when_its_stream_breaks() {
+    let mut call = Call::new();
+    let socket = call.socket(Channel::System, 0, 10_000);
+    let sentence = "The first part of the work is ready and the second part needs another week because the drawings came late and the office was closed on Thursday and Friday so nobody could answer us.";
+    let words: Vec<&str> = sentence.split_whitespace().collect();
+    let starts = |n: usize| 100 + n as u64 * 250;
+    let tokens: Vec<Value> = words.iter().enumerate().map(|(n, text)| final_word(text, starts(n))).collect();
+    call.hear(&socket, 9_000, &json!({"tokens": tokens}).to_string());
+    call.hear(&socket, 10_000, &json!({"tokens": [final_word("And", starts(words.len())), final_word("then", starts(words.len() + 1)), final_word("we", starts(words.len() + 2))]}).to_string());
+    let to = call.ear.finished_to(Channel::System, 0).expect("a long turn is cut while it is being said");
+    assert_eq!(to, 10_000 + starts(words.len() - 1) + 200, "at the end of its sentence");
+    let (told, next) = broke(&mut call, &socket, 10_100, to);
+    assert_eq!(Record::of(&told).lines().iter().map(|(text, _)| *text).collect::<Vec<_>>().join(" "), sentence);
+
+    call.hear(&next, 20_000, &json!({"tokens": [final_word("And", 50), final_word("then", 300), final_word("we", 550), final_word("start.", 800), {"text": "<end>", "is_final": true}]}).to_string());
+    let after = Record::of(&call.told());
+    assert_eq!(after.lines(), [("And then we start.", "")], "the rest is another turn, whole");
+    assert_eq!(after.gone.len(), 1, "only the line it broke in is taken back");
+}
+
+#[test]
+fn a_stream_that_breaks_with_nothing_kept_takes_no_line_back() {
+    let mut call = Call::new();
+    let socket = call.socket(Channel::System, 0, 0);
+    call.hear(&socket, 1_000, &json!({"tokens": [final_word("We", 100), final_word("can", 400)]}).to_string());
+    call.ended(&socket, 1_100, true);
+    call.told.extend(call.ear.start(at(1_100)));
+    let next = call.socket(Channel::System, 1, 1_100);
+    call.hear(&next, 3_000, &json!({"tokens": [final_word("Good.", 800), {"text": "<end>", "is_final": true}]}).to_string());
+    assert!(Record::of(&call.told()).gone.is_empty(), "its words never come again, so they stay");
+}
+
 // ---- what stays in memory ---------------------------------------------------------------------------------------------
 
 #[test]

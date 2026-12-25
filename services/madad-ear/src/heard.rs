@@ -388,6 +388,13 @@ fn next(numbers: &mut u64) -> u64 {
     *numbers
 }
 
+/// The line `ear_line` of a stream that broke in the middle of it.
+struct Again {
+    start: u64,
+    recording: Arc<str>,
+    ear_line: u64,
+}
+
 /// The ears of an app: every recording's lines. Whoever feeds them reads [`Self::told`] after each step.
 #[derive(Default)]
 pub struct Ears {
@@ -401,6 +408,8 @@ pub struct Ears {
     names: Option<NameList>,
     open: HashMap<(u64, Channel), Turn>,
     ended: VecDeque<Turn>,
+    /// The line a side was in the middle of when its stream broke, until its words come again.
+    again: HashMap<Channel, Again>,
 }
 
 /// One start of a recording's streams.
@@ -565,6 +574,30 @@ impl Ear {
         }
     }
 
+    /// Where the last finished line of the turn being spoken ends on the recording's clock: a long turn is cut while it is
+    /// still being said. None: nothing of it is finished.
+    pub fn finished_to(&self, ears: &Ears) -> Option<u64> {
+        let turn = ears.open.get(&(self.of.start, self.channel))?;
+        let to = turn.lines.last()?.to;
+        Some(turn.times(turn.lines.len().checked_sub(2).map_or(turn.skip, |before| turn.lines[before].to), to).1)
+    }
+
+    /// The stream broke, and the sound of what it had not finished is heard again: the line it was in the middle of stays as
+    /// it is until its words come again, and is taken back then. Told before [`Self::ended`]. Returns the finished lines of
+    /// the turn it was in, as the turn they are now: the rest of it comes as another.
+    pub fn heard_again(&self, ears: &mut Ears) -> Option<seam::Words> {
+        let Ears { open, again, .. } = ears;
+        let turn = open.get_mut(&(self.of.start, self.channel))?;
+        if let Some(ear_line) = turn.ear_line {
+            again.insert(self.channel, Again { start: self.of.start, recording: self.of.name.clone(), ear_line });
+        }
+        let to = turn.lines.last()?.to;
+        let text = turn.words().skip(turn.skip).take(to - turn.skip).map(|word| word.text.as_str()).collect::<Vec<_>>().join(" ");
+        let (start_ms, end_ms) = turn.times(turn.skip, to);
+        turn.text.clone_from(&text);
+        Some(seam::Words { text, start_ms, end_ms, parts: vec![] })
+    }
+
     /// The stream ended. `lost`: its run was the one that hears, and nothing hears this side until the next start.
     pub fn ended(self, ears: &mut Ears, lost: bool) {
         let of = &self.of;
@@ -659,8 +692,20 @@ impl Ears {
         self.tell(&recording, told);
     }
 
+    /// The words of a line its stream broke in come again with the next stream: the old ones go.
+    fn comes_again(&mut self, of: &Recording, channel: Channel) {
+        if let Some(line) = self.again.remove(&channel).filter(|line| line.recording == of.name) {
+            if line.start == of.start {
+                self.again.insert(channel, line);
+                return;
+            }
+            self.tell(&of.name, [Input::Gone(Gone { side: of.side(channel), ear_line: line.ear_line, reason: GoneReason::Empty })]);
+        }
+    }
+
     /// The turn `part` is in now: the one it was in, the one the cut half before it began (`joins`), or a new one.
     fn hears(&mut self, of: &Recording, channel: Channel, part: Part, joins: bool, now: u64) {
+        self.comes_again(of, channel);
         let at = (of.start, channel);
         if !self.open.get(&at).is_some_and(|turn| turn.has(part.key) || (joins && !turn.closed.is_empty())) {
             let left = self.open.insert(at, Turn::new(of, channel, now));
@@ -734,6 +779,7 @@ impl Ears {
         if words.parts.is_empty() {
             return;
         }
+        self.comes_again(of, channel);
         // Few words, and the other side was the louder one.
         let few = words.parts.iter().map(|part| part.line.words.len()).sum::<usize>() < 3;
         let echo = few && !of.everybody && other_side(channel, words.end_ms.saturating_sub(words.start_ms));

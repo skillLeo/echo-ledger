@@ -217,6 +217,8 @@ fn holds(words: &[HeardWord], lang: Option<&str>, names: Option<&NameList>) -> V
     let word_at = |place: usize| begins.partition_point(|begin| *begin <= place).saturating_sub(1);
     let mut spans: Vec<(usize, usize, bool)> = Vec::new();
     let mut months: Vec<(usize, usize)> = Vec::new();
+    // A day said with its month: the reader takes both for one date, without the "the" before it.
+    let mut dates: Vec<usize> = Vec::new();
     let lang = lang.unwrap_or_else(|| key_facts::guess_lang(&text));
     for fact in key_facts::read(&text, Some(lang)) {
         if let (Ok(from), Ok(to)) = (usize::try_from(fact.start), usize::try_from(fact.end))
@@ -226,6 +228,8 @@ fn holds(words: &[HeardWord], lang: Option<&str>, names: Option<&NameList>) -> V
             spans.push((first, last, fact.kind == "not"));
             if fact.kind == "month" {
                 months.push((first, last));
+            } else if fact.kind == "date" && last > first {
+                dates.push(first);
             }
         }
     }
@@ -264,7 +268,8 @@ fn holds(words: &[HeardWord], lang: Option<&str>, names: Option<&NameList>) -> V
     // January", "الخامس عشر من يناير"), and an hour said in words after "الساعة" ("الساعة الثالثة إلا ربع").
     let hours = words.iter().enumerate().filter(|(_, word)| word.text.trim_start_matches('و') == "الساعة").map(|(at, _)| (at + 1, at + 3));
     let days = months.iter().map(|&(first, last)| (first.saturating_sub(2).max(1), last + 1));
-    for (from, to) in days.chain(hours).map(|(from, to)| (from, to.min(words.len()))) {
+    let dates = dates.iter().map(|&first| (first.max(1), first.max(1)));
+    for (from, to) in days.chain(dates).chain(hours).map(|(from, to)| (from, to.min(words.len()))) {
         let open = |place: &usize| !ends_a_sentence(&words[place - 1].text) && !ends_with_a_comma(&words[place - 1].text);
         (from..=to).filter(open).for_each(|place| hold(place, Hold::Never));
     }
@@ -313,5 +318,5 @@ fn units(text: &str) -> usize {
 }
 
 fn ends_with_a_comma(word: &str) -> bool {
-    shared::strip(word).ends_with([',', ';', ':', '\u{60c}', '\u{61b}'])
+    shared::strip(word).ends_with(|c: char| matches!(c, ',' | ';' | ':' | '\u{60c}' | '\u{61b}'))
 }
