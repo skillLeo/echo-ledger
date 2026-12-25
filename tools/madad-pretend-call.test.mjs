@@ -1,13 +1,16 @@
-// tools/madad-pretend-call/: the checker, the player, the reader and the made calls, against docs/MADAD_CONTRACT.md.
+// tools/madad-pretend-call/: the check, the player and the reader, against docs/MADAD_CONTRACT.md.
 //   node --test tools/madad-pretend-call.test.mjs
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { PassThrough } from 'node:stream';
 import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { checkCall, RULES } from './madad-pretend-call/check.mjs';
 import { checkRecord } from './madad-pretend-call/line.mjs';
 import { acceptKey, frame, inTime, serve, toStream } from './madad-pretend-call/play.mjs';
 import { checker } from './madad-pretend-call/schema.mjs';
@@ -88,6 +91,12 @@ describe('the contract and its schema', () => {
   const fields = ({ properties = {}, required = [] }) =>
     Object.keys(properties).filter((name) => properties[name] !== false).map((name) => (required.includes(name) ? name : `${name}?`));
   const sameNames = (names, said, what) => assert.deepEqual([...new Set(names)].sort(), [...new Set(said)].sort(), what);
+
+  test('the text and the schema have the same version', () => {
+    const [, version] = CONTRACT.match(/^# .* version ([\d.]+)$/m);
+    assert.equal(SCHEMA.title, `Madad contract ${version}`);
+    assert.equal(table('| Version | Date |')[0][0], version, 'the newest row of the list of changes');
+  });
 
   test('every example in the text passes the schema', () => {
     const seen = new Set();
@@ -180,6 +189,116 @@ describe('samples', () => {
     const used = new Set(samples.flatMap(fields));
     const ofFiles = [...Object.keys(SCHEMA.$defs.header.properties), ...Object.keys(SCHEMA.$defs.row.properties)];
     assert.deepEqual(all(names(SCHEMA)).filter((name) => !used.has(name) && !ofFiles.includes(name)), [], 'no sample shows these fields');
+  });
+});
+
+/** A saved call as bytes: its rows, one on each line. */
+const saved = (rows) => Buffer.from(rows.map((row) => `${typeof row === 'string' ? row : JSON.stringify(row)}\n`).join(''));
+/** The rules a call breaks, each once. */
+const broken = (rows, options) => [...new Set(checkCall(Buffer.isBuffer(rows) ? rows : saved(rows), options).errors.map(({ rule }) => rule))];
+
+/** The smallest calls: nobody speaks. Each state is [state, at_ms] and what is special about it. */
+const SIDES = { me: { lang: 'ar' }, them: { lang: 'en' } };
+function quietCall(states = [['before', 0], ['live', 2000], ['after', 9000], ['ended', 9000]]) {
+  const header = { madad_call: '1.2.0', name: 'quiet', title: 'Nobody speaks', duration_ms: 9000, sides: SIDES, invented: true };
+  const wall = (ms) => `${new Date(Date.UTC(2027, 0, 11, 9) + ms).toISOString().slice(0, 19)}+00:00`;
+  return [header, ...states.map(([state, at_ms, { data, ...more } = {}], i) => ({
+    v: 1, seq: i + 1, type: 'call.state', call: 'c_quiet', at_ms, ...more,
+    data: { contract: '1.2.0', state, captions: 'on', checks: 'on', wall: wall(at_ms), level: 'needed', sides: SIDES, ...data },
+  }))];
+}
+
+describe('check of a whole call', () => {
+  test('the smallest call is good', () => {
+    assert.deepEqual(checkCall(saved(quietCall())), { name: 'quiet', messages: 4, errors: [], notes: [] });
+  });
+
+  test('a row is one message, written as the contract says', () => {
+    const with2 = (change) => quietCall().map((row, i) => (i === 2 ? change(row) : row));
+    for (const [rule, rows] of [
+      ['json', with2(() => '{"v": 1, "seq": 2')],
+      ['json', with2(() => '')],
+      ['json', Buffer.concat([Buffer.from('\ufeff'), saved(quietCall())])],
+      ['json', Buffer.concat([saved(quietCall()), Buffer.from([0x22, 0xff, 0x22, 0x0a])])],
+      ['header', quietCall().slice(1).toSpliced(0, 0, { name: 'quiet' })],
+      ['header', quietCall().map((row, i) => (i === 0 ? { ...row, sides: { me: { lang: 'ur' }, them: { lang: 'en' } } } : row))],
+      ['writing', with2((row) => JSON.stringify({ ...row, data: { ...row.data, app: 'ش' } }).replace('ش', '\\u0634'))],
+      ['writing', with2((row) => JSON.stringify(row).replace('"at_ms":2000', '"at_ms":2000.0'))],
+      ['size', with2((row) => ({ ...row, data: { ...row.data, app: 'ش'.repeat(32 * 1024) } }))],
+      ['schema', with2((row) => ({ ...row, data: { ...row.data, captions: 'yes' } }))],
+      ['schema', with2((row) => ({ ...row, at_ms: undefined }))],
+      ['seq', quietCall().map((row, i) => (i > 2 ? { ...row, seq: row.seq + 1 } : row))],
+      ['seq', quietCall().map((row, i) => (i > 0 ? { ...row, seq: row.seq - 1 || 1 } : row))],
+      ['call-id', with2((row) => ({ ...row, call: 'c_other' }))],
+      ['snapshot', with2((row) => ({ ...row, type: 'call.snapshot', data: { part: 1, last: true, older: 0, call: row.data, agreed: { state: 'none', items: [] }, lines: [] } }))],
+    ]) assert.deepEqual(broken(rows), [rule], JSON.stringify(rows.slice(2, 4)).slice(0, 300));
+    assert.deepEqual(broken(with2((row) => JSON.stringify({ ...row, data: { ...row.data, app: '\\u0634 "1.0" \n' } }))), [], 'the same signs inside a text are fine');
+  });
+
+  test('the two clocks and the states of the call', () => {
+    const paused = (wait_ms, wall = 0) => [
+      ['live', 0], ['paused', 5000], ['live', 5000, { wait_ms, data: { wall: `2027-01-11T09:0${Math.floor((5000 + wait_ms + wall) / 60_000)}:05+00:00` } }],
+    ];
+    const end = [['after', 9000], ['ended', 9000]];
+    const late = (states, ms) => states.map(([state, at_ms, more]) => [state, at_ms, { ...more, data: { wall: new Date(Date.UTC(2027, 0, 11, 9) + at_ms + ms).toISOString() } }]);
+    for (const [rule, states] of [
+      [undefined, [...paused(120_000), ...late(end, 120_000)]],
+      ['wall', [...paused(120_000, 60_000), ...late(end, 180_000)]],
+      ['clock', [['live', 5000], ['live', 4500], ...end]],
+      ['clock', [['live', 0], ['paused', 5000], ['live', 5500], ...end]],
+      ['clock', [['live', 0], ['live', 2000, { wait_ms: 10 }], ...end]],
+      ['clock', [['live', 0], ['after', 9000], ['ended', 9500]]],
+      ['call-state', [['live', 0], ['before', 2000], ...end]],
+      ['call-state', [['live', 0], ['ended', 9000], ['ended', 9000]]],
+      ['call-state', [['live', 0], ['after', 9000]]],
+      ['call-state', []],
+    ]) assert.deepEqual(broken(quietCall(states)), rule ? [rule] : [], JSON.stringify(states));
+  });
+
+  test('a field the contract does not know is refused only when asked for', () => {
+    const rows = quietCall([['live', 0, { data: { mood: 'calm' } }], ['ended', 9000]]);
+    assert.deepEqual(checkCall(saved(rows)).notes.map(({ text }) => text), ['1 fields are not in the contract; --strict names them']);
+    assert.deepEqual(checkCall(saved(rows), { strict: true }).errors, [{ line: 2, rule: 'unknown-field', text: 'data.mood' }]);
+  });
+
+  test('a mistake says the row and the place, and never what somebody said', () => {
+    const rows = quietCall([['live', 0], ['live', 100, { data: { sides: { me: { lang: 'Khalid' }, them: { lang: 'en', name: ['James'] } } } }], ['ended', 9000]]);
+    const { errors } = checkCall(saved(rows));
+    assert.deepEqual(errors.map(({ line, rule }) => [line, rule]), [[3, 'schema'], [3, 'schema']]);
+    assert.match(errors[1].text, /^data\.sides\.them\.name is not string: a list of 1$/);
+    assert.ok(errors.every(({ rule }) => Object.hasOwn(RULES, rule)));
+  });
+});
+
+describe('command line', () => {
+  const run = (args, input) => spawnSync(process.execPath, [fileURLToPath(new URL('madad-pretend-call/cli.mjs', import.meta.url)), ...args], { input, encoding: 'utf8' });
+  const call = saved(quietCall());
+
+  test('check says good or what is wrong, play sends every message, state gives what a reader knows', () => {
+    const good = run(['check', '-'], call);
+    assert.deepEqual([good.status, good.stdout, good.stderr], [0, 'good: 4 messages\n', '']);
+    const bad = run(['check', '-'], saved(quietCall([['live', 0], ['before', 0], ['ended', 0]])));
+    assert.deepEqual([bad.status, bad.stderr], [1, 'line 3: call-state: the call goes from live to before\n']);
+    assert.match(bad.stdout, /^refused: 1 mistakes in 3 messages\n {2}call-state: a call starts with call\.state/);
+
+    const [, ...messages] = call.toString().split(/(?<=\n)/);
+    assert.equal(run(['play', '-', '--speed', 'max'], call).stdout, messages.join(''));
+    const { stdout } = run(['state', '-'], call);
+    assert.equal(JSON.parse(stdout).call.state, 'ended');
+    assert.equal(JSON.parse(stdout).seq, 4);
+  });
+
+  test('a wrong command is one line on standard error, and the exit code is 2', () => {
+    for (const [args, text] of [
+      [[], /^usage: /], [['sing', '-'], /^usage: /], [['check'], /^usage: /], [['check', 'nobody'], /^there is no file and no call named nobody\n$/],
+      [['play', '-', '--speed', '0'], /^--speed is a number above 0, or max, not 0\n$/], [['play', '-', '--from', 'x'], /^--from is a whole number from 1, not x\n$/],
+      [['play', '-', '--loud'], /--loud/], [['state', fileURLToPath(import.meta.url)], /^row 1 is not JSON: this is not a saved call\n$/],
+    ]) {
+      const { status, stdout, stderr } = run(args, call);
+      assert.deepEqual([status, stdout], [2, ''], args.join(' '));
+      assert.match(stderr, text);
+      assert.doesNotMatch(stderr, /^ +at /m, 'no stack');
+    }
   });
 });
 

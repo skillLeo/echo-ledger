@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Madad contract 1.1.0",
+  "title": "Madad contract 1.2.0",
   "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
   "$ref": "#/$defs/envelope",
   "allOf": [
@@ -248,7 +248,15 @@
           "items": {
             "type": "object",
             "required": ["text", "ears"],
-            "properties": {"value": true, "unit": true, "text": {"type": "string", "minLength": 1}, "ears": {"type": "integer", "minimum": 1}}
+            "properties": {
+              "kind": {"$ref": "#/$defs/kind", "$comment": "Only when it is another one than the kind of the fact."},
+              "value": true,
+              "unit": true,
+              "text": {"type": "string", "minLength": 1},
+              "ears": {"type": "integer", "minimum": 1}
+            },
+            "if": {"required": ["kind"]},
+            "then": {"$ref": "#/$defs/valueByKind"}
           }
         },
         "tries": {"type": "integer", "minimum": 0, "maximum": 3},
@@ -271,23 +279,23 @@
     },
     "perWhat": {"enum": ["hour", "day", "week", "month", "year", "piece"]},
     "valueByKind": {
-      "description": "The value and unit of each kind of fact, and of every reading of it. null: it was never said, or this ear did not hear it. A reading without a value was heard and cannot be read.",
+      "description": "The value and unit of each kind of fact, and of every reading of it that names no kind of its own. null: it was never said, or this ear did not hear it. A reading without a value was heard and cannot be read.",
       "allOf": [
-        {"if": {"properties": {"kind": {"const": "amount"}}}, "then": {"$ref": "#/$defs/amount", "properties": {"readings": {"items": {"$ref": "#/$defs/amount"}}}}},
-        {"if": {"properties": {"kind": {"const": "number"}}}, "then": {"$ref": "#/$defs/number", "properties": {"readings": {"items": {"$ref": "#/$defs/number"}}}}},
-        {"if": {"properties": {"kind": {"const": "percent"}}}, "then": {"$ref": "#/$defs/percent", "properties": {"readings": {"items": {"$ref": "#/$defs/percent"}}}}},
-        {"if": {"properties": {"kind": {"const": "duration"}}}, "then": {"$ref": "#/$defs/duration", "properties": {"readings": {"items": {"$ref": "#/$defs/duration"}}}}},
-        {"if": {"properties": {"kind": {"const": "time"}}}, "then": {"$ref": "#/$defs/time", "properties": {"readings": {"items": {"$ref": "#/$defs/time"}}}}},
-        {"if": {"properties": {"kind": {"const": "date"}}}, "then": {"$ref": "#/$defs/dayOfMonth", "properties": {"readings": {"items": {"$ref": "#/$defs/dayOfMonth"}}}}},
-        {"if": {"properties": {"kind": {"const": "weekday"}}}, "then": {"$ref": "#/$defs/weekday", "properties": {"readings": {"items": {"$ref": "#/$defs/weekday"}}}}},
-        {"if": {"properties": {"kind": {"const": "day"}}}, "then": {"$ref": "#/$defs/day", "properties": {"readings": {"items": {"$ref": "#/$defs/day"}}}}},
-        {"if": {"properties": {"kind": {"const": "month"}}}, "then": {"$ref": "#/$defs/month", "properties": {"readings": {"items": {"$ref": "#/$defs/month"}}}}},
-        {"if": {"properties": {"kind": {"const": "per"}}}, "then": {"$ref": "#/$defs/per", "properties": {"readings": {"items": {"$ref": "#/$defs/per"}}}}},
-        {"if": {"properties": {"kind": {"const": "prayer"}}}, "then": {"$ref": "#/$defs/prayer", "properties": {"readings": {"items": {"$ref": "#/$defs/prayer"}}}}},
-        {"if": {"properties": {"kind": {"const": "event"}}}, "then": {"$ref": "#/$defs/event", "properties": {"readings": {"items": {"$ref": "#/$defs/event"}}}}},
-        {"if": {"properties": {"kind": {"const": "not"}}}, "then": {"$ref": "#/$defs/not", "properties": {"readings": {"items": {"$ref": "#/$defs/not"}}}}},
-        {"if": {"properties": {"kind": {"const": "yesno"}}}, "then": {"$ref": "#/$defs/yesno", "properties": {"readings": {"items": {"$ref": "#/$defs/yesno"}}}}},
-        {"if": {"properties": {"kind": {"enum": ["code", "name", "word"]}}}, "then": {"$ref": "#/$defs/written", "properties": {"readings": {"items": {"$ref": "#/$defs/written"}}}}}
+        {"if": {"properties": {"kind": {"const": "amount"}}}, "then": {"$ref": "#/$defs/amount", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/amount"}}}}}},
+        {"if": {"properties": {"kind": {"const": "number"}}}, "then": {"$ref": "#/$defs/number", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/number"}}}}}},
+        {"if": {"properties": {"kind": {"const": "percent"}}}, "then": {"$ref": "#/$defs/percent", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/percent"}}}}}},
+        {"if": {"properties": {"kind": {"const": "duration"}}}, "then": {"$ref": "#/$defs/duration", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/duration"}}}}}},
+        {"if": {"properties": {"kind": {"const": "time"}}}, "then": {"$ref": "#/$defs/time", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/time"}}}}}},
+        {"if": {"properties": {"kind": {"const": "date"}}}, "then": {"$ref": "#/$defs/dayOfMonth", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/dayOfMonth"}}}}}},
+        {"if": {"properties": {"kind": {"const": "weekday"}}}, "then": {"$ref": "#/$defs/weekday", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/weekday"}}}}}},
+        {"if": {"properties": {"kind": {"const": "day"}}}, "then": {"$ref": "#/$defs/day", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/day"}}}}}},
+        {"if": {"properties": {"kind": {"const": "month"}}}, "then": {"$ref": "#/$defs/month", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/month"}}}}}},
+        {"if": {"properties": {"kind": {"const": "per"}}}, "then": {"$ref": "#/$defs/per", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/per"}}}}}},
+        {"if": {"properties": {"kind": {"const": "prayer"}}}, "then": {"$ref": "#/$defs/prayer", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/prayer"}}}}}},
+        {"if": {"properties": {"kind": {"const": "event"}}}, "then": {"$ref": "#/$defs/event", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/event"}}}}}},
+        {"if": {"properties": {"kind": {"const": "not"}}}, "then": {"$ref": "#/$defs/not", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/not"}}}}}},
+        {"if": {"properties": {"kind": {"const": "yesno"}}}, "then": {"$ref": "#/$defs/yesno", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/yesno"}}}}}},
+        {"if": {"properties": {"kind": {"enum": ["code", "name", "word"]}}}, "then": {"$ref": "#/$defs/written", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/written"}}}}}}
       ]
     },
     "amount": {"properties": {"value": {"type": ["number", "null"]}, "unit": {"type": "string", "pattern": "^([A-Z]{3}|riyal|dirham|dinar|dollar|rupee|pound)$"}}},

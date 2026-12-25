@@ -15,13 +15,16 @@ const ARABIC_START = /^[وفبلك]?(?:ال)?ـ?$/;
 const MOST_UNITS = 2000;
 const LONGEST_LINE_MS = 18_000;
 
-/** Whether two values are one reading: 9,000 and 9,000 riyals are, 9,000 riyals and 9,000 dollars are not. */
+/** Whether two values are one reading: 9,000 and 9,000 riyals are, 9,000 riyals and 9,000 dollars or 9 o'clock are not. */
 export function same(a, b) {
-  if (!sameUnit(a.unit, b.unit)) return false;
+  if (a.kind !== b.kind || !sameUnit(a.unit, b.unit)) return false;
   if (typeof (a.value ?? 0) !== 'object' || typeof (b.value ?? 0) !== 'object') return a.value === b.value;
   // The 15th and 15 January, 3:30 and 3:30 in the afternoon: only what both say has to be the same.
   return Object.keys(a.value).every((key) => !(key in b.value) || a.value[key] === b.value[key]);
 }
+
+/** The readings of a fact, each with its kind: its own, or the one of the fact. */
+const readingsOf = ({ kind, readings }) => readings.map((reading) => ({ kind, ...reading }));
 
 const overlap = (a, b) => a[0] < b[1] && b[0] < a[1];
 const at = (text, [from, to]) => text.slice(from, to);
@@ -45,15 +48,17 @@ function holds(text, place, wanted) {
 }
 
 /** The reading that stands at the place: in its own words, or in other words for the same number (fifteen percent for 15%). */
-function standing(text, place, { kind, range, readings }) {
-  return readings.find((reading) => holds(text, place, reading.text)) ?? readings.find((reading) => saysTheSame({ ...reading, kind, range }, at(text, place)));
+function standing(text, place, fact) {
+  const readings = readingsOf(fact);
+  return readings.find((reading) => holds(text, place, reading.text)) ?? readings.find((reading) => saysTheSame({ range: fact.range, ...reading }, at(text, place)));
 }
 
 /** Whether the words of an open question hold the reading whose words the line shows: the one of ear 1, or any of them. */
-function asks(words, { kind, readings }, from, spoken) {
+function asks(words, fact, from, spoken) {
+  const readings = readingsOf(fact);
   const mine = from === 'ear1' ? readings.slice(0, 1) : readings;
   const numbers = numbersIn(words);
-  return mine.some(({ value, text }) => (spoken && words.includes(text)) || (kind !== 'time' && numbers.includes(value)));
+  return mine.some(({ kind, value, text }) => (spoken && words.includes(text)) || (kind !== 'time' && numbers.includes(value)));
 }
 
 /** Everything that one record says wrongly by itself. */
@@ -112,7 +117,8 @@ export function checkRecord(line, refuse) {
 }
 
 function checkFact(fact, { start_ms, end_ms, heard, shown, facts }, refuse) {
-  const { id, kind, value, state, ears, readings, missing = [], range, per, sound } = fact;
+  const { id, kind, value, state, ears, missing = [], range, per, sound } = fact;
+  const readings = readingsOf(fact);
   if (sound[0] >= sound[1] || sound[0] < start_ms || sound[1] > end_ms) {
     refuse('times', `${id}: sound ${written(sound)} is not a part of the line's ${written([start_ms, end_ms])}`);
   }
@@ -124,8 +130,9 @@ function checkFact(fact, { start_ms, end_ms, heard, shown, facts }, refuse) {
   else if (mine.ears !== ears) refuse('ears', `${id} has ears ${ears}, the reading with its value has ${mine.ears}`);
   if (value === undefined && readings.some((reading) => reading.value !== undefined)) refuse('readings', `${id} has no value, and a reading has one`);
   readings.forEach((reading, i) => {
+    if (fact.readings[i].kind === kind) refuse('readings', `${id}: reading ${i} names the kind of its fact, which is only for another one`);
     if (readings.slice(0, i).some((other) => same(other, reading))) refuse('readings', `${id}: reading ${i} says the same as one before it`);
-    if (saysAnother({ kind, value: reading.value, range }, reading.text)) refuse('readings', `${id}: the text of reading ${i} says another number than its value`);
+    if (saysAnother({ range, ...reading }, reading.text)) refuse('readings', `${id}: the text of reading ${i} says another number than its value`);
   });
 
   const covered = at(shown.text, fact.in_shown);
@@ -263,7 +270,8 @@ function checkFinal({ id, heard, shown, facts }, refuse) {
 
 /** Every reading stays, in its place. */
 function checkReadings(old, now, refuse) {
-  const lost = old.readings.findIndex((reading, i) => !now.readings[i] || !same(reading, now.readings[i]) || now.readings[i].ears < reading.ears);
+  const readings = readingsOf(now);
+  const lost = readingsOf(old).findIndex((reading, i) => !readings[i] || !same(reading, readings[i]) || readings[i].ears < reading.ears);
   if (lost >= 0) refuse('readings', `${now.id}: reading ${lost} changed or is gone`);
 }
 
@@ -302,7 +310,7 @@ function checkLater({ type, data, before, final, fact }, refuse) {
       if (now !== fact || type !== 'fact.checking') refuse('fact-state', `${now.id} is new in a ${type}`);
       continue;
     }
-    const moved = now.state !== old.state || !isDeepStrictEqual(now.value, old.value);
+    const moved = now.state !== old.state || now.kind !== old.kind || !isDeepStrictEqual(now.value, old.value);
     if (moved && !partners.includes(now)) refuse('fact-state', `${now.id} changed from ${old.state} to ${now.state} in a ${type} about ${data.fact_id ?? 'no fact'}`);
     const more = now.tries - old.tries;
     const again = type === 'fact.checking' && now === fact;
@@ -313,7 +321,7 @@ function checkLater({ type, data, before, final, fact }, refuse) {
     const old = before.facts.find((one) => one.id === fact.id);
     if (old && !FROM[type].includes(old.state)) refuse('fact-state', `${fact.id} goes from ${old.state} to ${fact.state}`);
     if (type === 'fact.clear') {
-      if (changed === same(fact, fact.readings[0])) refuse('changed', `${fact.id}: changed is ${changed}, and its value is ${changed ? 'the one' : 'not the one'} ear 1 wrote`);
+      if (changed === same(fact, readingsOf(fact)[0])) refuse('changed', `${fact.id}: changed is ${changed}, and its value is ${changed ? 'the one' : 'not the one'} ear 1 wrote`);
       if (old?.state === 'ask' && !['answer', 'tap'].includes(by)) refuse('fact-state', `${fact.id} was an open question, and ${by} does not close it`);
       if (old && old.state !== 'ask' && by === 'answer') refuse('fact-state', `${fact.id} was ${old.state}, there was no question to answer`);
       if (changed && !shown.corrected) refuse('words', `${id}: shown.corrected is not true, and ${fact.id} is not what ear 1 wrote`);
