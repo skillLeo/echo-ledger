@@ -238,7 +238,9 @@ the time of the backup:
 - recordings' words, titles, labels and projects that people changed since;
 - who turned emails off, and which workspace someone had open;
 - in a project's memory, what people said about a fact since ("Right", a corrected number). An agreement sent since is not
-  in the copy: its client's link opens nothing, so its person sends it again.
+  in the copy: its client's link opens nothing, so its person sends it again;
+- a client's answer to an agreement, given since: the agreement stands as "sent" again and its link asks once more. A missing
+  yes is not a no.
 
 What was deleted in the last minute or two before the server was lost may not have reached the bucket. If people ask,
 delete it again.
