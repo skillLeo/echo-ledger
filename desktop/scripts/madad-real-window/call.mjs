@@ -6,8 +6,8 @@
 //
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
-// - server   test 6: nobody answers for two minutes
-// - long     test 10: nothing is done, for --minutes (180); the memory of the app and of its page every minute
+// - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
+// - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute
 //
 // Made-up sound only. It changes the machine's sound, sign-in and permissions, so it runs on a machine of GitHub's and nowhere
 // else. Plain Node, no packages.
@@ -18,6 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
 import { call as judge, heldStill } from "./verdict.mjs";
+import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -72,20 +73,33 @@ const tests = {
   server: {
     minutes: 5,
     words: "nobody answered for two minutes: the recording went on without a gap and was sent afterwards",
+    captions: true,
+    away: ["server away", "server back"],
     events: [
       [70, "server away", ({ server }) => still(server, true)],
       [190, "server back", ({ server }) => still(server, false)]
     ]
   },
-  long: { minutes: Number(options.minutes), words: `${options.minutes} minutes recorded: the app's memory and its page's stayed within their bounds`, events: [] }
+  long: { minutes: Number(options.minutes), words: `${options.minutes} minutes recorded: the app's memory and its page's stayed within their bounds`, captions: true, events: [] }
 };
+
+/** The sentences of the captions, counted (../madad-window/lines.mjs). Their file has the computer's clock, this script its own. */
+function captioned(file, words, { startedAt, endedAt, done, away }) {
+  const events = existsSync(file) ? read(readFileSync(file, "utf8")) : [];
+  const clock = Date.now() - now();
+  const when = (what) => done.find((one) => one.what === what).at + clock;
+  const wrong = wrongIn(events, { startedAt: startedAt + clock, endedAt: endedAt + clock, away: away ? { from: when(away[0]), to: when(away[1]) } : null });
+  if (wrong) return { result: "FAILED", words: wrong };
+  const { sentences, lines, streams } = counts(events);
+  return { words: `${words}; ${sentences} sentences on ${streams} streams stand once each in ${lines} lines` };
+}
 
 async function record(name) {
   const test = tests[name];
   const folder = join(out, name);
   const child = mac
-    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", resolve(options.app), "--minutes", String(test.minutes), "--out", folder, "--identifier", IDENTIFIER])
-    : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", resolve(options.app), "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", IDENTIFIER]);
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", resolve(options.app), "--minutes", String(test.minutes), "--out", folder, "--identifier", IDENTIFIER, ...(test.captions ? ["--captions", "yes"] : [])])
+    : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", resolve(options.app), "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", IDENTIFIER, ...(test.captions ? ["-Captions"] : [])]);
   const seen = [];
   const done = [];
   const notes = [];
@@ -136,6 +150,7 @@ async function record(name) {
   const summary = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")) : null;
   writeFileSync(join(out, `${name}.json`), JSON.stringify({ startedAt, endedAt, app, done, notes, seen, summary }));
   const result = judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what) });
+  if (test.captions && result.result === "passed") Object.assign(result, captioned(join(folder, "captions.jsonl"), result.words, { startedAt, endedAt, done, away: test.away }));
   const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";
   return { ...result, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
 }

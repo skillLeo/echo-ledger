@@ -64,6 +64,8 @@ const mb = (bytes) => Math.round((bytes / 1048576) * 10) / 10;
 const requestsLog = join(out, "requests.jsonl");
 const uploadsLog = join(out, "uploads.jsonl");
 const csv = join(out, "soak.csv");
+// --captions yes: with live captions, made up by the stand-in server (madad-window/captions.mjs).
+const captionsLog = options.captions === "yes" ? join(out, "captions.jsonl") : null;
 const appOut = join(out, "app-out.txt");
 const appErr = join(out, "app-err.txt");
 // --identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
@@ -207,11 +209,11 @@ try {
   // ---- The stand-in server and the signed-in device ---------------------------------------------------------------------
   const token = randomBytes(24).toString("hex");
   console.log(`::add-mask::${token}`);
-  for (const file of [requestsLog, uploadsLog, csv]) rmSync(file, { force: true });
+  for (const file of [requestsLog, uploadsLog, csv, captionsLog].filter(Boolean)) rmSync(file, { force: true });
   const ready = join(work, "ready.json");
   rmSync(ready, { force: true });
   server = spawn(process.execPath, [join(here, "soak-stand-in.mjs"), "--samples", resolve(here, "..", "..", "docs", "api-samples"),
-    "--log", requestsLog, "--ready", ready, "--files", join(work, "uploads"), "--summary", uploadsLog], { env: { ...process.env, SOAK_TOKEN: token }, stdio: "ignore" });
+    "--log", requestsLog, "--ready", ready, "--files", join(work, "uploads"), "--summary", uploadsLog, ...(captionsLog ? ["--captions", captionsLog] : [])], { env: { ...process.env, SOAK_TOKEN: token }, stdio: "ignore" });
   for (let waited = 0; !existsSync(ready); waited += 200) {
     if (server.exitCode !== null) throw new Error(`The stand-in server stopped: ${existsSync(requestsLog) ? readFileSync(requestsLog, "utf8") : ""}`);
     if (waited > 30000) throw new Error("The stand-in server did not start within 30 s.");
@@ -237,7 +239,7 @@ try {
     serverUrl, pins: [], deviceId: "01soakwindowsrunner00000", deviceName: "macOS runner", signInId: crypto.randomUUID(),
     onboardingDone: true, consentAcknowledged: true, closeTipShown: true, trayTipShown: true, shareNotice: false,
     privateCallsMigrated: true, privateCallsNotice: false, afterCall: "always_transcribe", afterCallNotice: false,
-    captionsOnRecord: false, skipCallsShorterThanS: 0, autoMode: false, askUnknownApps: false, autostart: false,
+    captionsOnRecord: Boolean(captionsLog), skipCallsShorterThanS: 0, autoMode: false, askUnknownApps: false, autostart: false,
     appLock: false, screenMoments: false, sendDiagnostics: false, activityNotifications: false,
   }, null, 2));
 
@@ -339,6 +341,8 @@ try {
     }
     if (alive()) {
       await sleep(60000);
+      // The lines of the call follow the recording and its captions.
+      for (let waited = 0; captionsLog && waited < 180000 && !/"lines":/.test(existsSync(captionsLog) ? readFileSync(captionsLog, "utf8") : ""); waited += 1000) await sleep(1000);
       sample(minutes + 1, "after", null);
     }
   }
