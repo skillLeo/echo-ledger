@@ -107,12 +107,9 @@ final class NumberWords
     public static function changedBy(string $from, string $to): bool
     {
         [$old, $new] = [self::read($from), self::read($to)];
-        // Only the spaces moved, in a name: "one drive" → "OneDrive". (With a digit it can be another number: "1 5" → "15".)
-        if ($new['words'] && preg_match('/\p{N}/u', $from.$to) !== 1 && self::closed($from) === self::closed($to)) {
-            return false;
-        }
         if (($old['sure'] || $new['sure']) && $old['numbers'] !== $new['numbers']) {
-            return true;
+            // Only the spaces moved, in a name: "one drive" → "OneDrive". (With a digit it can be another number: "1 5" → "15".)
+            return ! $new['words'] || preg_match('/\p{N}/u', $from.$to) === 1 || self::closed($from) !== self::closed($to);
         }
 
         return $old['numbers'] !== [] && ! $old['words'] && ! $new['words'];
