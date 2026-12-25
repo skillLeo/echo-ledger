@@ -27,6 +27,7 @@ import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
@@ -284,6 +285,40 @@ class ProjectsUx09Test : ScreenTest() {
         shown("Call notes")
         // The opened project is first in Recent (the account's, or this session's while it isn't known).
         assertEquals(listOf(WorkspaceFixtures.PROJECT), ProjectList.recent(vm.settings.value) ?: vm.recentProjectsNow.value)
+    }
+
+    @Test
+    fun aProjectsRecordingsCanBeSearchedAndSortedAsOnTheDesktop() {
+        WorkspaceFixtures.serve(server, vm, app)
+        fun item(id: String, title: String, day: Int) =
+            ServerFixtures.libraryItem(id, title = title, startedAt = "2026-11-${day}T06:42:00+00:00", client = "Qureshi Textiles")
+        val items = listOf(
+            item("s1", "Payment terms for the March shipment", 17),
+            item("s3", "Advance invoice", 10),
+            item("s4", "Shipping dates", 20)
+        )
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(items)))
+        vm.refresh()
+        pumpUntil("three recordings") { vm.library.value.count { it.client?.id == WorkspaceFixtures.PROJECT } == 3 }
+        page(WorkspaceFixtures.PROJECT)
+        pumpUntil("the page") { has("Advance invoice") }
+        // Newest first, as the Library; then the desktop's other orders.
+        inOrder("Shipping dates", "Payment terms for the March shipment", "Advance invoice")
+        press("Name A–Z")
+        inOrder("Advance invoice", "Payment terms for the March shipment", "Shipping dates")
+        press("Oldest")
+        inOrder("Advance invoice", "Payment terms for the March shipment", "Shipping dates")
+        press("Newest")
+        inOrder("Shipping dates", "Payment terms for the March shipment", "Advance invoice")
+        // The search box (the first field on the tab, before the filing rules) keeps only what matches; nothing says so.
+        shown("Search Qureshi Textiles")
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("shipping")
+        compose.waitForIdle()
+        shown("Shipping dates")
+        listOf("Advance invoice", "Payment terms for the March shipment").forEach { none(it) }
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("zzz")
+        compose.waitForIdle()
+        shown("No recordings match")
     }
 
     @Test
