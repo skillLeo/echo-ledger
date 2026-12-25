@@ -977,8 +977,13 @@ fn say(feed: &mut LiveFeed, words: &[u64], from: u64, to: u64) {
     }
 }
 
-/// One run of a side: its lines, each with its time in the recording.
-fn run_of_side(feed: &mut LiveFeed, port: u16, since: Option<u64>) -> (JoinHandle<Result<(), String>>, Arc<Mutex<Vec<(String, u64, u64)>>>, watch::Sender<bool>) {
+/// A run's lines, each with its time in the recording (ms, from and to).
+type TimedLines = Arc<Mutex<Vec<(String, u64, u64)>>>;
+/// What one run of a side is: its task, its lines, and what stops it.
+type SideRun = (JoinHandle<Result<(), String>>, TimedLines, watch::Sender<bool>);
+
+/// One run of a side.
+fn run_of_side(feed: &mut LiveFeed, port: u16, since: Option<u64>) -> SideRun {
     let (to, pcm) = unbounded_channel();
     let (stop, stopped) = watch::channel(false);
     let (lines, timeline) = (Arc::new(Mutex::new(Vec::new())), Timeline::new(0, std::time::Instant::now()));
