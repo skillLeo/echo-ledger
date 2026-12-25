@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 318900,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 6,
+      "level": "amber",
+      "title_key": "check.your_rule",
+      "private": true,
+      "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+      "vars": {
+        "op": "at_least",
+        "limit": {"kind": "amount", "value": 4500, "unit": "SAR"},
+        "now": {"kind": "amount", "value": 4000, "unit": "SAR"}
+      },
+      "proof": [{"kind": "rule", "rule_id": "rule-3", "text": "Never sell a website for less than 4,500 riyals."}],
+      "file_id": "p_james",
+      "why": {"line_id": "them-188", "fact_id": "them-188/f1"},
+      "since_ms": 318900
+    }
+  }
+}
