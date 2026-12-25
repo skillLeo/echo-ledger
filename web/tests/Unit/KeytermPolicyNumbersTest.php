@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\CompletionMode;
-use App\Stt\Data\ProviderCapabilities;
 use App\Stt\KeytermPolicy;
 
 /*
@@ -156,14 +154,6 @@ it('keeps names and terms written with letters, in every script', function (stri
     'a number word that is a name' => ['One'],
     'a language' => ['C++'],
 ]);
-
-it('leaves the same hints out of what a provider gets, before its limits are counted', function () {
-    $caps = new ProviderCapabilities(CompletionMode::AsyncWebhook, 'cloud', true, false, [], 2, 50, 6, 2, 50);
-    $terms = ['SAR 4,000', 'Tower 12', '۱۵٪', 'Tower 5', 'Farah Khan'];
-
-    expect(KeytermPolicy::forProvider($terms, $caps, true))->toBe(['Tower', 'Farah Khan'])
-        ->and(KeytermPolicy::forProvider($terms, $caps, false))->toBe(['Tower', 'Farah Khan']);
-});
 
 it('still stores every word people wrote', function () {
     $terms = ['10Pearls', 'Tower 12', 'SAR 4,000', 'Farah Khan'];

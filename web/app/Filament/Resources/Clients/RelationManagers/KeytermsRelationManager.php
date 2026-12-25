@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Clients\RelationManagers;
 use App\Filament\Support\HintLine;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Client;
+use App\Services\NumberChecks;
 use App\Stt\KeytermPolicy;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -47,7 +48,7 @@ class KeytermsRelationManager extends RelationManager
                     }
                 })
                 ->dehydrateStateUsing(fn (?string $state): string => KeytermPolicy::sanitize([$state])[0] ?? '')
-                ->live(onBlur: true)
+                ->live(onBlur: true, condition: fn (): bool => NumberChecks::on())
                 ->helperText(fn (?string $state): string => HintLine::for($state) ?? __('Names, products, places or jargon (≤ 50 chars, ≤ 5 words). Live captions use the first 50–100.')),
         ]);
     }

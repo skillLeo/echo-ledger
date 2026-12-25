@@ -119,7 +119,7 @@ final class FirstEar
                 channels: $sides,
                 sampleRate: (int) ($asked['sample_rate'] ?? 16000),
                 language: null, // each side has its own, in its first message
-                keyterms: self::fitting($this->stt->keytermsFor($file)),
+                keyterms: self::fitting($this->stt->keytermsFor($file, neverNumbers: true)),
                 maxSessionSeconds: $longest,
                 keyOnConnect: true,
             ));
