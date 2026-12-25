@@ -46,7 +46,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 | | |
 |---|---|
 | Live captions | Universal streaming v3 over WebSocket, one session per channel. Default model `universal-3-6-pro` (keyterms included); budget option `universal-streaming-english` (`assemblyai.streaming_model`). |
-| Final transcript | Async `multichannel: true`, `language_detection: true`, `speech_models: ["universal-3-5-pro", "universal-2"]` (`assemblyai.async_models`), `keyterms_prompt`. |
+| Final transcript | Async `multichannel: true`, `language_detection: true`, `speech_models: ["assemblyai-stt-3-7", "universal-2"]` (`assemblyai.async_models`; a saved `universal-3-5-pro`, which closes on 1 March 2027, is read as `assemblyai-stt-3-7`), `disfluencies: false`, `keyterms_prompt`. |
 | Completion | Webhook with a per-transcript HMAC token header; `stt:reconcile` polls if a webhook is missed. |
 | Keyterms | Final: up to 100 terms (≤ 50 characters, ≤ 6 words each). Live: up to 100 terms (≤ 50 characters), sent right after the session starts. |
 | Region | `assemblyai.region`: `us` or `eu`. The EU endpoint is excluded from model training by AssemblyAI's policy. |

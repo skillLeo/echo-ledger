@@ -47,6 +47,7 @@ use App\Services\Workspaces\PlanLimits;
 use App\Stt\DialectHint;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Drivers\GeminiDriver;
+use App\Stt\EngineNames;
 use App\Stt\GroqPacer;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
@@ -209,7 +210,7 @@ class Settings extends Page
             'assemblyai_fast_english' => (bool) ($all['assemblyai.fast_english'] ?? false),
             'assemblyai_streaming_mode' => $all['assemblyai.streaming_mode'],
             'assemblyai_fastest_min_silence_ms' => AssemblyAiDriver::fastestMinSilence($all['assemblyai.fastest_min_silence_ms'] ?? null),
-            'assemblyai_async_models' => $all['assemblyai.async_models'],
+            'assemblyai_async_models' => EngineNames::currentList($all['assemblyai.async_models']),
             'assemblyai_streaming_starts_per_minute' => StreamingStarts::limitFrom($all[StreamingStarts::SETTING] ?? null),
             'groq_plan' => isset(GroqPacer::PLANS[$all['groq.plan'] ?? '']) ? $all['groq.plan'] : GroqPacer::DEFAULT_PLAN,
             'gemini_model' => GeminiDriver::modelOr($all['gemini.model'] ?? null),
@@ -1240,7 +1241,7 @@ class Settings extends Page
             // (the stored one, or an imported file's), else the stored one, never the default.
             'assemblyai.fastest_min_silence_ms' => AssemblyAiDriver::fastestMinSilence($state['assemblyai_fastest_min_silence_ms']
                 ?? $this->form->getRawState()['assemblyai_fastest_min_silence_ms'] ?? $before['assemblyai.fastest_min_silence_ms'] ?? null),
-            'assemblyai.async_models' => array_values(array_filter((array) ($state['assemblyai_async_models'] ?? []))) ?: ['universal-3-5-pro', 'universal-2'],
+            'assemblyai.async_models' => EngineNames::currentList($state['assemblyai_async_models'] ?? []) ?: SettingsRepository::DEFAULTS['assemblyai.async_models'],
             StreamingStarts::SETTING => (int) ($state['assemblyai_streaming_starts_per_minute'] ?? StreamingStarts::ACCOUNT_DEFAULT),
             'groq.plan' => isset(GroqPacer::PLANS[$state['groq_plan'] ?? '']) ? $state['groq_plan'] : GroqPacer::DEFAULT_PLAN,
             'gemini.model' => GeminiDriver::modelOr($state['gemini_model'] ?? null),

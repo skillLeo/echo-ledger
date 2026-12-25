@@ -49,7 +49,7 @@ final class SettingsRepository
         // StreamingStarts::ACCOUNT_DEFAULT): starts past it stream from Soniox for apps that speak it, else wait their
         // turn on this server, instead of being refused by the provider (App\Services\Usage\StreamingStarts).
         'assemblyai.streaming_starts_per_minute' => 5,
-        'assemblyai.async_models' => ['universal-3-5-pro', 'universal-2'],
+        'assemblyai.async_models' => ['assemblyai-stt-3-7', 'universal-2'],   // docs, 2026-12-25
         'elevenlabs.base_url' => 'https://api.elevenlabs.io',
         'elevenlabs.model_id' => 'scribe_v2',
         'elevenlabs.realtime_model_id' => 'scribe_v2_realtime',

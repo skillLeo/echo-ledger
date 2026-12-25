@@ -20,6 +20,7 @@ use App\Stt\Data\StreamingRequest;
 use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
+use App\Stt\EngineNames;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderRefused;
@@ -219,6 +220,17 @@ final class AssemblyAiDriver implements SttProvider
     }
 
     /**
+     * The models that may hear a finished recording, the preferred one first (AssemblyAI-STT-3.7 goes first wherever it
+     * stands): Universal-2 behind it takes the languages it does not know.
+     *
+     * @return list<string>
+     */
+    private function fileModels(): array
+    {
+        return EngineNames::currentList($this->settings->get('assemblyai.async_models')) ?: SettingsRepository::DEFAULTS['assemblyai.async_models'];
+    }
+
+    /**
      * Whether [$response] may refuse a request for its field [$field]: `named` when a 400 names it, `general` when it
      * names none of the fields that were [$sent]; null for a 400 about another field, a missing credit, a key or an
      * account that is not allowed, and any other answer.
@@ -274,13 +286,12 @@ final class AssemblyAiDriver implements SttProvider
 
         $body = [
             'audio_url' => $uploadUrl,
-            'speech_models' => array_values((array) $this->settings->get('assemblyai.async_models', ['universal-3-5-pro', 'universal-2'])),
+            'speech_models' => $this->fileModels(),
             'multichannel' => $request->isStereo(),
             'punctuate' => true,
             'format_text' => true,
-            // "um" and "uh" stay out whichever model hears it: Universal-3.5 Pro and Universal-2 leave them out by default,
-            // AssemblyAI-STT-3.7, which answers for 3.5 Pro once that closes (2027-03-01), keeps them unless told (docs,
-            // 2026-12-25: pre-recorded-audio/include-filler-words).
+            // "um" and "uh" stay out whichever model hears it: Universal-2 leaves them out by default, AssemblyAI-STT-3.7
+            // keeps them unless told (docs, 2026-12-25: pre-recorded-audio/include-filler-words).
             'disfluencies' => false,
         ];
         // Since 2.1: speakers told apart on one channel, for a recording in one room (REC-02) or with Improve's Speakers
@@ -293,10 +304,10 @@ final class AssemblyAiDriver implements SttProvider
                 $body['speaker_options'] = ['min_speakers_expected' => 3];
             }
         }
-        // Urdu and Arabic come with English words: Universal-2 code switching (two codes, one English; Universal-3.5 Pro
-        // does not list Urdu). Another language: its code. Auto: detection limited to the languages Auto may pick
-        // (`expected_languages` is a hint, so the result is checked again when it arrives). These three options are
-        // mutually exclusive (docs/research/stt-assemblyai.md).
+        // Urdu and Arabic come with English words: Universal-2 code switching (two codes, one English; AssemblyAI-STT-3.7
+        // lists both too, but has not been compared on our calls). Another language: its code. Auto: detection limited to
+        // the languages Auto may pick (`expected_languages` is a hint, so the result is checked again when it arrives).
+        // These three options are mutually exclusive (docs/research/stt-assemblyai.md).
         $codes = LanguageChoice::codes($request->language);
         if (count($codes) === 2) {
             $body['language_codes'] = $codes;
