@@ -13,7 +13,9 @@ use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
+use App\Services\Views\SureWords;
 use App\Services\Views\TranscriptViews;
+use App\Stt\LanguageChoice;
 use App\Stt\ScriptCheck;
 use App\Support\WebAddresses;
 use Illuminate\Support\Facades\Log;
@@ -84,13 +86,12 @@ final class AutoTitles
             return;
         }
         $roman = self::opensInRoman($final);
-        $romanText = $roman ? self::romanText($final) : '';
-        $text = $romanText !== '' ? $romanText : self::plainText($final);
-        if ($text === '') {
+        $lines = self::sureLines($final);
+        if ($lines === []) {
             return;
         }
-        $title = $this->write($session, $text, TranscriptViews::sourceLanguage($final), $roman);
-        $title = $title !== null && $title !== '' ? $title : self::firstWords($text);
+        $title = $this->write($session, $lines, $final, $roman) ?? '';
+        $title = $title !== '' ? $title : self::fromFirstWords($final);
         if ($title === '') {
             return;
         }
@@ -127,15 +128,15 @@ final class AutoTitles
             if ($session === null || ! self::wantsRoman($session)) {
                 return;
             }
-            $text = self::romanText($transcript);
-            if ($text === '') {
+            $lines = SureWords::of($transcript, 'roman');
+            if ($lines === []) {
                 return;
             }
             // [$askWriter] false (echoledger:roman-titles --from-view-only): the view's first words, no model call.
-            $title = $askWriter ? $this->write($session, $text, TranscriptViews::sourceLanguage($transcript), true) : null;
+            $title = $askWriter ? $this->write($session, $lines, $transcript, true) : null;
             // The words from the view when the writer still answered in Urdu letters (or there is no key).
             if ($title === null || $title === '' || self::hasUrduLetters($title)) {
-                $title = self::firstWords($text);
+                $title = self::fromFirstWords($transcript);
             }
             if ($title === '' || self::hasUrduLetters($title)) {
                 return;
@@ -163,15 +164,42 @@ final class AutoTitles
         return TranscriptViews::defaultView(TranscriptViews::available($final), TranscriptViews::sourceLanguage($final)) === 'roman';
     }
 
-    /** The Roman Urdu view's words without speakers or markers (as plainText), or '' while it is not made. */
+    /**
+     * The Roman Urdu view's words without speakers or markers (as plainText), or '' while it is not made or none of its
+     * lines is sure.
+     */
     public static function romanText(Transcript $final): string
     {
-        $lines = app(TranscriptViews::class)->textsFor($final, 'roman');
-        if ($lines === null) {
-            return '';
+        return implode(' ', SureWords::of($final, 'roman'));
+    }
+
+    /**
+     * The lines a title is made from: the Roman Urdu view's where the recording opens in it and it is made, else the
+     * transcript's own. A title has no room for a mark, so a line with something to check is not among them.
+     *
+     * @return list<string>
+     */
+    private static function sureLines(Transcript $final): array
+    {
+        $roman = self::opensInRoman($final) ? SureWords::of($final, 'roman') : [];
+
+        return $roman !== [] ? $roman : SureWords::of($final);
+    }
+
+    /** The title without a writer: the first words of [$final], and never a part of a number. */
+    public static function fromFirstWords(Transcript $final): string
+    {
+        $lines = array_slice(self::sureLines($final), 0, 2 * self::FIRST_WORDS);
+        $words = array_slice(self::words(implode(' ', $lines)), 0, self::FIRST_WORDS);
+        // "... for fifteen" of "for fifteen thousand" is another number: then the title ends before it.
+        for (; $words !== []; array_pop($words)) {
+            $title = self::firstWords(implode(' ', $words));
+            if (SureWords::keepsNumbers($title, $lines, LanguageChoice::normalize($final->language))) {
+                return $title;
+            }
         }
 
-        return self::plainText(new Transcript(['segments' => array_map(fn (?string $l): array => ['text' => (string) $l], $lines)]));
+        return '';
     }
 
     public static function hasUrduLetters(string $text): bool
@@ -182,18 +210,21 @@ final class AutoTitles
     /**
      * The writer's title (billed), or null without a key or when it could not answer; since launch (2.3) also while the
      * month's AI spend is at its stop (AiPause), and since 2.0.0-bv while the admin turned titles off (AiOff): the title
-     * is then the first words, as without a key.
+     * is then the first words, as without a key. Null too for a title with a number that stands in none of [$lines].
+     *
+     * @param  non-empty-list<string>  $lines  what the title is made from
      */
-    private function write(CaptureSession $session, string $text, string $language, bool $roman): ?string
+    private function write(CaptureSession $session, array $lines, Transcript $final, bool $roman): ?string
     {
         if (! $this->configured() || AiOff::is(AiOff::TITLES) || AiPause::on()) {
             return null;
         }
         try {
-            $answer = $this->writer->title($text, $language, $roman);
+            $answer = $this->writer->title(implode(' ', $lines), TranscriptViews::sourceLanguage($final), $roman);
             $this->bill($session, $answer);
+            $title = self::clean($answer['title']);
 
-            return self::clean($answer['title']);
+            return SureWords::keepsNumbers($title, self::readByWriter($lines), LanguageChoice::normalize($final->language)) ? $title : null;
         } catch (Throwable $e) {
             Log::info('Automatic title fell back to the first words', ['session' => $session->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
 
@@ -201,15 +232,29 @@ final class AutoTitles
         }
     }
 
-    /** The transcript's words without speakers or markers. */
+    /**
+     * The lines the writer reads (ClaudeTitleWriter::MAX_INPUT), the last one whole.
+     *
+     * @param  list<string>  $lines
+     * @return list<string>
+     */
+    private static function readByWriter(array $lines): array
+    {
+        $length = 0;
+        foreach ($lines as $i => $line) {
+            $length += mb_strlen($line) + 1;
+            if ($length > ClaudeTitleWriter::MAX_INPUT) {
+                return array_slice($lines, 0, $i + 1);
+            }
+        }
+
+        return $lines;
+    }
+
+    /** The transcript's sure words without speakers or markers (SureWords). */
     public static function plainText(Transcript $transcript): string
     {
-        $lines = array_map(fn (array $s): string => (string) ($s['text'] ?? ''), $transcript->segments ?? []);
-        $text = implode(' ', $lines !== [] ? $lines : [(string) $transcript->text]);
-        $text = (string) preg_replace('/\[(?:unclear(?::[^\]]*)?)\]/u', ' ', $text);
-        $text = (string) preg_replace('/\[\?([^\]]+)\]/u', '$1', $text);
-
-        return trim((string) preg_replace('/\s+/u', ' ', $text));
+        return implode(' ', SureWords::of($transcript));
     }
 
     /**
@@ -234,10 +279,15 @@ final class AutoTitles
     /** The first words of the transcript, as the title without a key. */
     public static function firstWords(string $text): string
     {
-        $words = array_slice(self::withoutAddresses(preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: []), 0, self::FIRST_WORDS);
-        $title = rtrim(implode(' ', $words), ' ,،.۔;:!?؟');
+        $title = rtrim(implode(' ', array_slice(self::words($text), 0, self::FIRST_WORDS)), ' ,،.۔;:!?؟');
 
         return self::fit($title);
+    }
+
+    /** @return list<string> the words of [$text] that may stand in a title */
+    private static function words(string $text): array
+    {
+        return self::withoutAddresses(preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: []);
     }
 
     /**

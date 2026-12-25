@@ -49,11 +49,12 @@ interface ClientAi
     /**
      * A short answer from the passages only, with what it cites: the passage and its block (line or paragraph). The
      * scope (since 2.0.0-o) picks the prompt: a project's brief and memory, one recording's notes, or many recordings.
+     * `parts` says which characters of the answer rest on which blocks (passage -1: the brief, the memory or the notes).
      *
      * @param  array<string, mixed>  $brief
      * @param  list<string>  $memory  memory lines as text
      * @param  list<array{title: string, blocks: list<string>}>  $passages
-     * @return array{answer: string, citations: list<array{passage: int, block: int, quote: string}>, input_tokens: int, output_tokens: int, model: string}
+     * @return array{answer: string, citations: list<array{passage: int, block: int, quote: string}>, parts?: list<array{start: int, end: int, from: list<array{passage: int, first: int, last: int}>}>, input_tokens: int, output_tokens: int, model: string}
      */
     public function ask(string $clientName, array $brief, array $memory, array $passages, string $question, string $language, string $scope = self::ASK_PROJECT): array;
 
