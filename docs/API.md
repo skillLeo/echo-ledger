@@ -4154,7 +4154,8 @@ saved): see "Storage (since 2.0.0-al)"; it opens the app's storage settings. Sin
 (since 2.0.0-an)"); they open the app's storage settings. `storage_addon_ending` (3 days before an add-on ends) and
 `storage_addon_ended` (on the end day) open Get more storage with the same pack and period chosen (Renew). Since 2.0.0-aq,
 `plan_trial`: the free trial started or ended (see "Free trial and student offer (since 2.0.0-aq)"); it opens Plan &
-billing. Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
+billing. Since 2.0.0-cc, `request_received`: a message sent with one of the person's request links, with
+`request_submission_id` (`null` on every other kind; see "Request messages (since 2.0.0-cc)"). Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
 new ones as OS notifications that open `session_id`, outside the quiet hours the person chose on that device.
 
 ### `GET /api/activity?limit=` — `library:read` (since v1.1)

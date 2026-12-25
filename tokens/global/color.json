@@ -263,31 +263,31 @@
     "labelyellow": {
       "50": {
         "$type": "color",
-        "$value": "#FDF7E2"
+        "$value": "#FCF6D4"
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#E6BE14"
       },
       "300": {
         "$type": "color",
-        "$value": "#C9A00C"
+        "$value": "#E6C229"
       },
       "400": {
         "$type": "color",
-        "$value": "#866B08"
+        "$value": "#D4B01A"
       },
       "500": {
         "$type": "color",
         "$value": "#C9A00C"
       },
-      "600": {
-        "$type": "color",
-        "$value": "#A7850A"
-      },
       "700": {
         "$type": "color",
-        "$value": "#866A08"
+        "$value": "#766400"
       },
       "950": {
         "$type": "color",
-        "$value": "#403717"
+        "$value": "#3B3613"
       }
     },
     "labellime": {

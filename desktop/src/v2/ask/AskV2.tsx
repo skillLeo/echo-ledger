@@ -4,7 +4,7 @@
 // recordings" isn't offered or mentioned at all until the server can ask across them. Its words are the window's
 // language (D-261); the projects' names, the answer and its sources are as they are.
 import { PanelToggle } from "../shell/NavRail";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { notifyWhenAway } from "../../lib/notify";
 import { api, errorMessage, type AnswerCitation, type AnswerLanguage, type ClientAnswer } from "../../lib/ipc";
 import { timestamp } from "../../lib/format";
@@ -54,6 +54,8 @@ export type AskV2Props = {
   onLibrary: () => void;
   /** Inside a project's page: no page title and no project choice (it asks that project). */
   embedded?: boolean;
+  /** Ask `initialQuestion` at once (the project Overview's Ask box). */
+  askNow?: boolean;
 };
 
 /**
@@ -65,7 +67,7 @@ const LANGUAGES: { value: AnswerLanguage; label: string }[] = [
   { value: "roman_urdu", get label() { return t("Roman Urdu"); } },
 ];
 
-export function AskV2({ projects, initialProjectId = null, initialQuestion = "", onOpenAt, onOpenProject, onLibrary, embedded = false }: AskV2Props) {
+export function AskV2({ projects, initialProjectId = null, initialQuestion = "", onOpenAt, onOpenProject, onLibrary, embedded = false, askNow = false }: AskV2Props) {
   useLanguage();
   const [projectId, setProjectId] = useState<string | null>(initialProjectId);
   const [question, setQuestion] = useState(initialQuestion);
@@ -84,6 +86,11 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
       live = false;
     };
   }, [chosen?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Overview's question is asked once, as soon as the page is up (ask is made below, after the empty state).
+  const askRef = useRef<(() => Promise<void>) | null>(null);
+  useEffect(() => {
+    if (askNow && initialQuestion.trim()) void askRef.current?.();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Another project: the answer on screen was about the last one.
   const choose = (id: string) => {
     if (id !== chosen?.id) setState({ kind: "idle" });
@@ -115,6 +122,7 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
       setState({ kind: "failed", words: askFailureWords(e) });
     }
   };
+  askRef.current = ask;
 
   return (
     <div className={embedded ? "el-ask el-ask--embedded" : "el-page el-page--narrow"} data-v2="ask">

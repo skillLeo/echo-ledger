@@ -3,9 +3,14 @@
     made (the brief, a file being read, call notes being written), and follows the Library live (filament.v2.live-watch):
     its recordings, files, header and counts change as they change elsewhere.
 --}}
-<div class="el-workspace" @if ($pending) wire:poll.{{ $poll }}="refreshWorkspace" @endif>
+<div @class(['el-workspace', 'v2-pp-page' => \App\Filament\Support\ConsoleV2::projectsV2()]) @if ($pending) wire:poll.{{ $poll }}="refreshWorkspace" @endif>
     @include('filament.v2.live-watch')
-    <nav class="el-tabbar" role="tablist" aria-label="{{ $client->name }}">
+    {{-- On a phone the bar scrolls sideways: the open tab is brought into sight when the page opens on it (a link or the
+         bell to ?tab=…), and a tab cut at the edge comes fully into sight once pressed. Only the bar moves, never the page,
+         so the place a link opened the page at (#…) stays where it is. scrollLeft grows to the right in both directions. --}}
+    <nav class="el-tabbar" role="tablist" aria-label="{{ $client->name }}"
+        x-data="{ show(tab) { if (! tab || $el.scrollWidth <= $el.clientWidth) return; const bar = $el.getBoundingClientRect(), at = tab.getBoundingClientRect(), room = 16; if (at.left < bar.left) $el.scrollLeft -= bar.left - at.left + room; else if (at.right > bar.right) $el.scrollLeft += at.right - bar.right + room; } }"
+        x-init="$nextTick(() => show($el.querySelector('[aria-selected=true]')))" x-on:click="show($event.target.closest('[role=tab]'))">
         @foreach ($tabs as $key => $label)
             <button type="button" role="tab" id="tab-{{ $key }}" aria-controls="panel-{{ $key }}" aria-selected="{{ $tab === $key ? 'true' : 'false' }}"
                 wire:click="setTab('{{ $key }}')" wire:key="client-tab-{{ $key }}">{{ __($label) }}@if ($key === 'ask' && $aiLocked) {!! $aiBadge?->toHtml() !!}@elseif ($key === 'screens' && $screensLocked) {!! $screensBadge?->toHtml() !!}@endif@if (($tabCounts[$key] ?? 0) > 0)<span class="el-tab-count" aria-label=", {{ $tabCounts[$key] }}">{{ number_format($tabCounts[$key]) }}</span>@endif</button>
@@ -13,6 +18,6 @@
     </nav>
 
     <div role="tabpanel" id="panel-{{ $tab }}" aria-labelledby="tab-{{ $tab }}" wire:key="client-panel-{{ $tab }}">
-        @include('filament.clients.tab-'.$tab)
+        @include('filament.clients.tab-'.($tabView ?? $tab))
     </div>
 </div>

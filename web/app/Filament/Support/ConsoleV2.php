@@ -40,6 +40,16 @@ final class ConsoleV2
         return self::shell() && self::library();
     }
 
+    /**
+     * Since 2.0.0-cj (projects_v2, PROJECTS_REDESIGN): the redesigned Projects: the panel's projects with each one's
+     * newest items, All projects as cards, a project's page with Overview and Settings, and the simpler New project
+     * dialog. Only in the three-level frame; off, Projects is as before.
+     */
+    public static function projectsV2(): bool
+    {
+        return self::frame() && self::flag(InterfaceFlags::PROJECTS_V2);
+    }
+
     /** The admin panel on the design values (ui_v2.admin), for the member of staff signed in to it. */
     public static function admin(): bool
     {
