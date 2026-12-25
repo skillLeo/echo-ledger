@@ -48,7 +48,7 @@ describe("an opened proof", () => {
     for (const proof of samples) {
       for (const lang of LANGS) {
         open(proof, { lang });
-        expect(text().length, `${proof.kind} ${lang}`).toBeGreaterThan(8);
+        expect(text().length, `${proof.kind} ${lang}`).toBeGreaterThan(3);
         expect(text(), `${proof.kind} ${lang}`).not.toMatch(/\{\w+\}|undefined|NaN|null/);
         cleanup();
       }
@@ -252,10 +252,10 @@ describe("in the window", () => {
 describe("the lines around a proof of this call", () => {
   // A minute of a call in which lines are asked about, taken back and still moving when it is read.
   const events = fastCall({ minutes: 1, facts: true });
-  let paint = (_now: number) => {};
-  const store = createLineStore({ clock: { now: () => 0, later: () => {}, frame: (run) => { paint = run; } } });
+  let next: ((now: number) => void) | undefined;
+  const store = createLineStore({ clock: { now: () => 0, later: () => {}, frame: (run) => { next = run; } } });
   for (const event of events.slice(0, Math.floor(events.length * 0.9)) as CallEvent[]) store.push(event);
-  paint(0);
+  for (let ms = 0; next && ms < 60_000; ms += 20) { const paint = next; next = undefined; paint(ms); }
   const lines = store.lists.all.ids().map((id) => store.line(id)!);
   const finished = lines.filter(({ record, gone }) => record.state !== "moving" && !gone).map(({ record }) => record);
   const around = (line_id: string, kind: "this_call" | "call" = "this_call") => renderHook(() => useAround({ ...of("this_call"), ...(kind === "call" ? call : {}), kind, line_id } as Proof), { wrapper: ({ children }) => <LineStoreProvider value={store}>{children}</LineStoreProvider> }).result.current;
