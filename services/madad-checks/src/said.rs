@@ -43,8 +43,9 @@ pub(crate) struct Counted<'a> {
     pub covers: Vec<&'a Topic>,
 }
 
-/// A number for a topic that cannot be used: nobody knows what it is, or it is a range, "around" something or has two meanings. It
-/// stands in the line all the same, so what is left beside it is not the whole of what was said: "nine, ten thousand riyals".
+/// A number for a topic that cannot be used: nobody knows what it is, it may be misheard, or it is a range, "around" something or has
+/// two meanings. It stands in the line all the same, so what is left beside it is not the whole of what was said: "nine, ten thousand
+/// riyals".
 struct Open<'a> {
     fact: usize,
     topic: &'a Topic,
@@ -96,7 +97,9 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
         let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic));
         if let Some((rule, _)) = rules.find(|(rule, holds)| quiet_when(rule, *holds)) {
             kept_back.push(rule);
-            if UNCLEAR.contains(&rule) {
+            if rule == "in_doubt" {
+                open.push(Open { fact: pointed.fact, topic, value: None });
+            } else if UNCLEAR.contains(&rule) {
                 open.push(Open { fact: pointed.fact, topic, value: stands_for(known, at, pointed.fact, topic) });
             }
             continue;
