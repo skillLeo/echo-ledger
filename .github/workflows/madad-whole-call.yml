@@ -8,6 +8,10 @@ on:
   push:
     branches: ['ci/madad-whole-*', 'madad/ci-whole-*']
   workflow_dispatch:
+    inputs:
+      faults:
+        description: What goes wrong in the call (tools/madad-whole-call/faults.mjs), with commas between, or "all"
+        default: all
 
 permissions:
   contents: read
@@ -69,7 +73,9 @@ jobs:
       # `shell: bash` is what makes GitHub stop at a fault before the pipe (pipefail); left out, only `tee` would count.
       - name: Play the call
         shell: bash
-        run: node tools/madad-whole-call/cli.mjs run --built --folder "$RUNNER_TEMP/call" | tee "$RUNNER_TEMP/table.txt"
+        env:
+          FAULTS: ${{ inputs.faults || 'none' }}
+        run: node tools/madad-whole-call/cli.mjs run --built --fault "$FAULTS" --folder "$RUNNER_TEMP/call" 2>&1 | tee "$RUNNER_TEMP/table.txt"
 
       - name: The table
         if: ${{ !cancelled() }}
@@ -84,11 +90,11 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
           path: |
-            ${{ runner.temp }}/call/messages.jsonl
-            ${{ runner.temp }}/call/report.json
-            ${{ runner.temp }}/call/checks.json
-            ${{ runner.temp }}/call/logs
-            ${{ runner.temp }}/call/server/logs
+            ${{ runner.temp }}/call/*/messages.jsonl
+            ${{ runner.temp }}/call/*/report.json
+            ${{ runner.temp }}/call/*/checks.json
+            ${{ runner.temp }}/call/*/logs
+            ${{ runner.temp }}/call/*/server/logs
 
   # What the parts' own tests in the app look like together. Only by hand: it is a second whole build.
   parts:

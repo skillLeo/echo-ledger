@@ -1,0 +1,50 @@
+// One thing goes wrong in the call of ten lines. The captions go on in every one of them, and a number that only one ear has
+// heard never looks like a checked one.
+//
+//   happens   [ms of the call, what is done to the machine then]
+//   mutes     our user is muted from one moment to another
+//   ends_as   how the number of a line stands at the end, for the lines whose second ear is away; every other line has to
+//             come as in the whole call
+//   late      lines whose words may come later, because the live engine itself was away
+
+/** Before the first word is said. */
+const FROM_THE_START = 0;
+const SECOND_EAR = 'groq-whisper';
+
+export const FAULTS = {
+  none: { says: 'nothing goes wrong' },
+  'ear2-slow': {
+    says: 'the second ear answers after 3 s, all through the call',
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(SECOND_EAR, 'slow', { ms: 3_000 })]],
+    ends_as: { 5: ['not_checked', 'ask', 'clear'], 7: ['not_checked', 'clear'] },
+  },
+  'ear2-down': {
+    says: 'the second ear says 503, all through the call',
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(SECOND_EAR, 'down')]],
+    ends_as: { 5: ['not_checked'], 7: ['not_checked'] },
+  },
+  'soniox-away': {
+    says: 'the live engine is away for 5 s, while line 3 is said',
+    happens: [[8_300, ({ toSoniox }) => toSoniox.pull()], [13_300, ({ toSoniox }) => toSoniox.mend()]],
+    late: [3, 4],
+  },
+  'relay-away': {
+    says: 'the relay is away for 5 s, from the middle of line 5 to line 6',
+    happens: [[17_500, ({ toRelay }) => toRelay.pull()], [22_500, ({ toRelay }) => toRelay.mend()]],
+    ends_as: { 5: ['not_checked', 'ask', 'clear'] },
+  },
+  'server-stops': {
+    says: 'the server switches the calls off when this one begins, so its checks end within 20 s',
+    happens: [[FROM_THE_START, (machine) => machine.switchOff()]],
+    ends_as: { 5: ['not_checked', 'ask', 'clear'], 7: ['not_checked'] },
+  },
+  mute: {
+    says: 'our user is muted while line 4 is said',
+    mutes: [{ from_ms: 12_800, until_ms: 16_000 }],
+  },
+  sleep: {
+    says: 'the computer sleeps for 60 s between lines 3 and 4',
+    happens: [[12_400, (machine) => machine.sleep(60_000)]],
+    late: [4],
+  },
+};

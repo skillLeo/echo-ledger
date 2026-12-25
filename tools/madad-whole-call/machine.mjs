@@ -3,8 +3,8 @@
 
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -62,8 +62,48 @@ export async function build() {
   if (broken.length) throw new Error(`${broken.join(' and ')} did not build`);
 }
 
+/** A cable between two programs: everything goes through it as it is, until it is pulled. */
+class Cable {
+  #server = createServer((from) => this.#join(from));
+  #sockets = new Set();
+  #pulled = false;
+
+  static async to(port) {
+    const cable = new Cable();
+    cable.target = port;
+    await new Promise((ready, failed) => cable.#server.once('error', failed).listen(0, '127.0.0.1', ready));
+    cable.port = cable.#server.address().port;
+    return cable;
+  }
+
+  #join(from) {
+    if (this.#pulled) return from.destroy();
+    const on = connect(this.target, '127.0.0.1');
+    for (const [socket, other] of [[from, on], [on, from]]) {
+      this.#sockets.add(socket);
+      socket.setNoDelay(true).on('error', () => {}).on('close', () => { this.#sockets.delete(socket); other.destroy(); }).pipe(other);
+    }
+  }
+
+  /** Every connection breaks, and no new one comes through until `mend`. */
+  pull() {
+    this.#pulled = true;
+    for (const socket of this.#sockets) socket.destroy();
+  }
+
+  mend() {
+    this.#pulled = false;
+  }
+
+  close() {
+    this.pull();
+    return new Promise((closed) => this.#server.close(closed));
+  }
+}
+
 export class Machine {
   #programs = new Map();
+  #cables = [];
   #serverEnv;
 
   constructor(folder, call) {
@@ -99,11 +139,14 @@ export class Machine {
 
   async start() {
     const { call, folder } = this;
-    this.companies = await PretendEngines.start({ port: 0, answers: answersOf(call), idleMs: 60_000 });
+    this.companies = await PretendEngines.start({ port: 0, answers: answersOf(call) });
     this.ports = { server: await freePort(), relay: await freePort(), companies: this.companies.port };
     this.secrets = { relay: `pretend-${randomBytes(24).toString('hex')}` };
     await this.#startServer();
     await this.#startRelay();
+    this.toRelay = await Cable.to(this.ports.relay);
+    this.toSoniox = await Cable.to(this.ports.companies);
+    this.#cables = [this.toRelay, this.toSoniox];
     for (const side of ['me', 'them']) writeFileSync(join(folder, `${side}.pcm`), tapeOf(call, side));
   }
 
@@ -133,6 +176,11 @@ export class Machine {
     return JSON.parse((await running).stdout);
   }
 
+  /** The server's admin switches the captioned calls off. */
+  switchOff() {
+    return this.#php('off.php');
+  }
+
   /** What the server has written down. */
   look() {
     return this.#php('look.php');
@@ -156,23 +204,49 @@ export class Machine {
     await until('the engines of the relay', 30_000, () => /"ears_changed".*"engines":[1-9]/.test(readFileSync(this.log('relay'), 'utf8')));
   }
 
-  /** Plays the call through the app's core (desktop/src-tauri/tests/madad_whole_call.rs) and gives its report. */
-  async play() {
+  /**
+   * Plays the call through the app's core (desktop/src-tauri/tests/madad_whole_call.rs) and gives its report. `events` are
+   * `[ms of the call, what happens then]`, and `mutes` the times in which our user is muted.
+   */
+  async play({ events = [], mutes = [] } = {}) {
     const { folder, ports, call, paired } = this;
-    const files = { messages: join(folder, 'messages.jsonl'), report: join(folder, 'report.json') };
+    const files = { messages: join(folder, 'messages.jsonl'), began: join(folder, 'began.txt'), report: join(folder, 'report.json') };
     const plan = join(folder, 'plan.json');
     writeFileSync(plan, JSON.stringify({
-      server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${ports.relay}`, companies: `127.0.0.1:${ports.companies}`, token: paired.token, project: paired.project,
+      server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${this.toRelay.port}`, companies: `127.0.0.1:${this.toSoniox.port}`, token: paired.token, project: paired.project,
       name: call.name, title: call.title, sides: call.sides, names: call.names, tapes: { me: join(folder, 'me.pcm'), them: join(folder, 'them.pcm') },
-      recording: join(folder, 'recording'), ...files,
+      recording: join(folder, 'recording'), mutes, ...files,
     }));
     const out = openSync(this.log('app'), 'a');
-    const code = await new Promise((ended, failed) => {
-      spawn(CARGO, ['test', '--locked', '--test', APP_TEST, '--', '--nocapture'], { cwd: APP, stdio: ['ignore', out, out], env: { ...process.env, ...NOBODY_ELSE, CARGO_NET_OFFLINE: 'true', MADAD_WHOLE_CALL: plan } })
-        .once('error', failed).once('exit', ended);
-    });
+    // A group of its own, so that a computer that sleeps stops all of it.
+    this.app = spawn(CARGO, ['test', '--locked', '--test', APP_TEST, '--', '--nocapture'], { cwd: APP, stdio: ['ignore', out, out], detached: true, env: { ...process.env, ...NOBODY_ELSE, CARGO_NET_OFFLINE: 'true', MADAD_WHOLE_CALL: plan } });
+    const ended = new Promise((over, failed) => this.app.once('error', failed).once('exit', over));
+    const playing = this.#happen(events, files.began, ended);
+    const code = await ended;
+    await playing;
+    this.app = undefined;
     if (code !== 0) throw new Error(`the app's core stopped, its last words:\n${readFileSync(this.log('app'), 'utf8').slice(-3000)}`);
     return { report: JSON.parse(readFileSync(files.report, 'utf8')), messages: readFileSync(files.messages) };
+  }
+
+  /** Lets each event happen at its place in the call, counted from the first sample that was said. */
+  async #happen(events, file, ended) {
+    let over = false;
+    ended.then(() => { over = true; }, () => { over = true; });
+    if (!events.length) return;
+    const began = await until('the first sample', 300_000, () => over || (existsSync(file) && Number(readFileSync(file, 'utf8'))));
+    for (const [at_ms, happens] of events) {
+      while (!over && Date.now() < began + at_ms) await sleep(Math.min(200, began + at_ms - Date.now()));
+      if (over) return;
+      await happens(this);
+    }
+  }
+
+  /** The computer sleeps: the app does nothing at all, and its connections only seem to be there. */
+  async sleep(ms) {
+    process.kill(-this.app.pid, 'SIGSTOP');
+    await sleep(ms);
+    process.kill(-this.app.pid, 'SIGCONT');
   }
 
   stopRelay() {
@@ -180,7 +254,13 @@ export class Machine {
   }
 
   async stop() {
+    try {
+      if (this.app) process.kill(-this.app.pid, 'SIGKILL');
+    } catch {
+      // It is over already.
+    }
     await Promise.all([...this.#programs.keys()].map((name) => this.#stop(name)));
+    await Promise.all(this.#cables.map((cable) => cable.close()));
     await this.companies?.close();
   }
 }

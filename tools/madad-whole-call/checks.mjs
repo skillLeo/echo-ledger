@@ -14,7 +14,6 @@ const FIRST_WORDS_WITHIN_MS = 1500;
 
 /** What is known to be missing today, and where it belongs. Anything else that is not true is wrong. */
 export const MISSING = {
-  'a line the relay could not hear again': 'the record of a call takes no "not heard, and why" from the relay yet (services/madad-record)',
   'the money of the checks': 'the relay sends no cost of a call to the server yet (services/assist-relay)',
   'the numbers of the engines': 'the relay sends no counts of a call to the server yet (services/assist-relay)',
   'the ledger names the engine': 'the server writes stt-rt-v5 for a stream of stt-rt-v6 (web/app/Stt/SonioxFallback.php)',
@@ -61,10 +60,24 @@ export function table(rows) {
   return rows.map((row) => row.map((cell, i) => (i === row.length - 1 ? cell : cell.padEnd(widths[i]))).join('  ').trimEnd()).join('\n');
 }
 
+/** Every clear fact of these lines, in every message it stood in. */
+const whiteFacts = ({ messages }, lines) => messages.filter(({ data }) => lines.has(data.line?.id))
+  .flatMap(({ at_ms, data }) => data.line.facts.filter(({ state }) => state === 'clear').map((fact) => ({ at_ms, fact, line: lines.get(data.line.id) })));
+
 const filesIn = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: true }).map((name) => join(folder, name)).filter((path) => statSync(path).isFile()) : []);
 
-/** Every check of a finished run: `{ name, state, says }`. */
-export function checksOf({ call, bytes, report, server, requests, folder, secrets }) {
+/** What the app's way to the relay says in its log when it ends (desktop/src-tauri/src/madad/call.rs), in ms and in messages. */
+export function wayOf(log) {
+  const pair = (name) => String.raw`${name}: \[(\d+), (\d+)\]`;
+  const said = log.match(new RegExp(`${pair('sent')}, ${pair('thrown')}, ${pair('missed')} \\}.*?results: (\\d+), unheard: (\\d+)`));
+  if (!said) return undefined;
+  const [sent_me, sent_them, thrown_me, thrown_them, missed_me, missed_them, results, unheard] = said.slice(1).map(Number);
+  return { me: { sent: sent_me, thrown: thrown_me, missed: missed_me }, them: { sent: sent_them, thrown: thrown_them, missed: missed_them }, results, unheard };
+}
+
+/** Every check of a finished run with one of FAULTS: `{ name, state, says }`. */
+export function checksOf({ call, bytes, report, server, requests, folder, secrets, fault = {} }) {
+  const { ends_as = {}, late: may_be_late = [], mutes = [], happens = [] } = fault;
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
   const times = timesOf(call, bytes);
@@ -85,18 +98,22 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
   });
   add('every line is there once', [...faultsOfLines, ...(rows.length === said.length ? [] : [`${rows.length} lines for ${said.length} that were said`])], `${rows.length} lines, on their sides, in their order`);
 
-  const late = said.filter(({ row }) => row).flatMap(({ line, row }) => [
+  const late = said.filter(({ line, row }) => row && !may_be_late.includes(line.n)).flatMap(({ line, row }) => [
     !(row.words_at - line.start_ms <= FIRST_WORDS_WITHIN_MS) && `line ${line.n}: its first word came after ${seconds(row.words_at - line.start_ms)} s`,
     !(row.settled_at - row.final_at <= SETTLED_WITHIN_MS) && `line ${line.n}: settled ${seconds(row.settled_at - row.final_at)} s after its end`,
   ].filter(Boolean));
   add('every line comes in time', late, `first words within ${seconds(Math.max(...said.map(({ line, row }) => row?.words_at - line.start_ms)))} s, settled within ${seconds(Math.max(...said.map(({ row }) => row?.settled_at - row?.final_at)))} s`);
 
-  const theirs = said.filter(({ line }) => line.translated && !line.red);
+  const theirs = said.filter(({ line }) => line.translated && !line.red && !ends_as[line.n]);
   add('their lines are translated', theirs.filter(({ line, row }) => row?.line?.translation?.text !== line.translated || row.line.translation.state !== 'settled')
     .map(({ line, row }) => `line ${line.n}: ${JSON.stringify(row?.line?.translation)}`), `${theirs.length} lines`);
 
   const reds = said.flatMap(({ line, row }) => {
     const changes = row?.reds ?? [];
+    if (ends_as[line.n]) {
+      const states = (row?.line?.facts ?? []).map(({ state }) => state);
+      return states.length && states.every((state) => ends_as[line.n].includes(state)) ? [] : [`line ${line.n} ends as ${states.join() || 'a line without a number'}`];
+    }
     if (!line.red) return changes.length ? [`line ${line.n} was red: ${JSON.stringify(changes)}`] : [];
     const closes = said.find((one) => one.line.n === line.red.closed_by)?.row;
     if (changes.map(({ on }) => on).join() !== 'true,false') return [`line ${line.n} should be red once and then clear, and was: ${JSON.stringify(changes)}`];
@@ -106,7 +123,15 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
       value !== String(line.red.value) && `line ${line.n} says ${value} at the end`,
     ].filter(Boolean);
   });
-  add('a doubt is red until it is said again', reds, said.filter(({ line }) => line.red).map(({ line, row }) => `line ${line.n} from ${seconds(row?.reds[0]?.at)} to ${seconds(row?.reds[1]?.at)} s`).join());
+  add('a doubt is red until it is said again', reds, said.filter(({ line }) => line.red || ends_as[line.n]).map(({ line, row }) => (ends_as[line.n]
+    ? `line ${line.n} ends as ${row?.line?.facts.map(({ state }) => state).join()}` : `line ${line.n} from ${seconds(row?.reds[0]?.at)} to ${seconds(row?.reds[1]?.at)} s`)).join());
+
+  const pairs = new Map(said.filter(({ line, row }) => row && line.needs_two).map(({ line, row }) => [row.id, line]));
+  const white = whiteFacts(times, pairs).flatMap(({ line, fact, at_ms }) => [
+    fact.ears < 2 && `line ${line.n} says ${fact.value} in white at ${seconds(at_ms)} s, and only one ear heard it`,
+    line.red && fact.value !== line.red.value && `line ${line.n} says the wrong ${fact.value} in white at ${seconds(at_ms)} s`,
+  ].filter(Boolean));
+  add('no number is white by one ear alone', [...new Set(white)].slice(0, 5), `${pairs.size} lines that sound like another number`);
 
   const open = rows.flatMap(({ line }) => (line?.facts ?? []).filter(({ state }) => !['clear', 'ask', 'unsure', 'not_checked'].includes(state)).map(({ id, state }) => `${id} is ${state}`));
   add('no fact is left without its mark', open, `${rows.flatMap(({ line }) => line?.facts ?? []).length} facts`);
@@ -114,10 +139,13 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
   const clips = requests.filter(({ engine }) => engine === 'groq-whisper').map(({ clip }) => ({ ...clip, line: lineOf(call, clip.loudest) }));
   const strange = clips.filter(({ line, ms }) => !line || ms < line.ms || ms > line.ms + 700).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
   const unheard = ['me', 'them'].filter((side) => !clips.some(({ line }) => line?.side === side)).map((side) => `no clip of ${side} was heard again`);
-  const short = Object.entries(report.sound_sent_ms).filter(([, ms]) => ms < call.duration_ms - 200).map(([side, ms]) => `only ${ms} ms of ${side} went out`);
-  add('the sound of both sides is at the relay', [...strange, ...unheard, ...short], `lines ${clips.map(({ line }) => line.n).join(', ')} heard again`);
+  const muted = clips.filter(({ line }) => line?.side === 'me' && mutes.some(({ from_ms, until_ms }) => from_ms < line.end_ms && line.start_ms < until_ms)).map(({ line }) => `line ${line.n} was heard again while our user was muted`);
+  const way = wayOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8'));
+  const mute_ms = { me: mutes.reduce((sum, { from_ms, until_ms }) => sum + until_ms - from_ms, 0), them: 0 };
+  const short = happens.length || !way ? [] : ['me', 'them'].filter((side) => Math.abs(way[side].sent - (call.duration_ms - mute_ms[side])) > 200).map((side) => `${way[side].sent} ms of ${side} went out`);
+  add('the sound of both sides is at the relay', [...strange, ...unheard, ...short, ...muted, ...(way ? [] : ['the app never said how its way to the relay ended'])], `lines ${[...new Set(clips.map(({ line }) => line?.n))].join(', ')} heard again`);
 
-  add('a line the relay could not hear again', report.no_door.map(({ line_id, why }) => `${line_id}: ${why}`), 'none in this call');
+  if (!happens.length && !mutes.length) add('a line the relay could not hear again', way?.unheard ? [`${way.unheard} lines`] : [], 'none in this call');
   add('the recording is whole', Math.abs(report.recording_ms - call.duration_ms) > 100 ? [`${report.recording_ms} ms of ${call.duration_ms}`] : [], `${seconds(report.recording_ms)} s`);
 
   const ledger = (useCase) => server.usage_ledger.filter((row) => row.use_case === useCase && row.capture_session_id === report.session);

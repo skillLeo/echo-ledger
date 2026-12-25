@@ -3,24 +3,28 @@
 //! they are in the file `MADAD_WHOLE_CALL`, and checks what is written here. Without that file there is nothing to do.
 //!
 //! What is the app's own: the recorder, the speech streams, the captions' hand-over and echo filter, the ears, the desk with
-//! the record of the call, and the packing of the sound for the relay. What only stands in here, because the app has no
-//! code for it yet, is marked STAND-IN: the two questions to the server, and the way between the desk and the relay.
+//! the record of the call, and everything between a call and the relay: its ticket, its connection, its sound, its messages
+//! and jobs, and the way back. What only stands in here, because the app has no code for it without a window, is marked
+//! STAND-IN.
 
 mod common;
 
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc as blocking};
 use std::time::{Duration, Instant};
 
-use desktop_lib::audio::recorder::{Piece, Recorder};
+use desktop_lib::assist::client::RelayGrant;
+use desktop_lib::audio::recorder::{CheckSink, Recorder};
 use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use desktop_lib::audio::{RecorderLink, recorder_loop};
-use desktop_lib::hearing::line::Line;
+use desktop_lib::hearing::app::ticket;
+use desktop_lib::hearing::sender::NoTicket;
+use desktop_lib::madad::call::{Calls, Here};
 use desktop_lib::madad::desk::{self, Desk};
-use desktop_lib::madad::door::{Door, FromRelay, Order, Reader, Told};
+use desktop_lib::madad::door::{Order, Reader, Told};
 use desktop_lib::madad::recorded::{Recorded, Time};
-use desktop_lib::madad::relay::Link;
 use desktop_lib::net::api::ApiClient;
 use desktop_lib::net::models::{Grant, OpenSessionRequest, UsageReport};
 use desktop_lib::stt::caption_event;
@@ -30,20 +34,20 @@ use desktop_lib::stt::heard::{Became, Ears, Recording};
 use desktop_lib::stt::protocol::{SttEvent, keep_words};
 use desktop_lib::stt::seam::{Said, Seams, Words};
 use desktop_lib::stt::stream::{SessionOptions, SessionUsage, run_session_into};
-use futures_util::{SinkExt, StreamExt};
-use madad_record::input::{Name, Relay};
+use futures_util::future::BoxFuture;
+use madad_record::input::Name;
+use madad_record::output::Message;
 use madad_record::record::Captions as HowCaptionsAre;
-use madad_record::{Message as FromRecord, Now, Out};
-use madad_sound::{Format, Side};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
-use tokio::sync::{oneshot, watch};
-use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Message};
+use tokio::sync::{Notify, oneshot, watch};
 
 /// One packet of a sound device.
 const PACKET_MS: u64 = 20;
 const SAMPLES: usize = (TARGET_RATE as u64 * PACKET_MS / 1000) as usize;
+/// Later than this for a packet, and the whole program stood still.
+const ASLEEP: Duration = Duration::from_secs(5);
 const CHANNELS: [Channel; 2] = [Channel::Mic, Channel::System];
 
 /// Where everything is, written by tools/madad-whole-call/machine.mjs.
@@ -61,7 +65,18 @@ struct Plan {
     tapes: Both<PathBuf>,
     recording: PathBuf,
     messages: PathBuf,
+    /// Written when the first sample is said, so that a fault can come at its place in the call.
+    began: PathBuf,
     report: PathBuf,
+    /// What our user does in the middle of the call.
+    mutes: Vec<Mute>,
+}
+
+/// Our user is muted between two moments of the recording.
+#[derive(Deserialize)]
+struct Mute {
+    from_ms: u64,
+    until_ms: u64,
 }
 
 #[derive(Deserialize)]
@@ -107,25 +122,17 @@ async fn a_whole_call() {
                 "file_id": plan.project, "sample_rate": TARGET_RATE, "reports_all": true}),
         )
         .await;
-    let ticket = plan
-        .ask(&format!("calls/{session}/ticket"), json!({"file_id": plan.project, "langs": {"me": plan.sides.me.speaks, "them": plan.sides.them.speaks}}))
-        .await;
 
-    // ---- the record of the call and its window, and the way to the relay
-    let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), over: OnceLock::new() });
-    let (to_relay, mut from_relay) = connect(&plan.relay, ticket["token"].as_str().unwrap()).await;
-    let named = Arc::new(OnceLock::new());
-    let links = {
-        let (names, way, session, named) = (plan.names.clone(), to_relay.clone(), session.clone(), named.clone());
-        Arc::new(move |call: &Arc<str>| {
-            let _ = named.set(call.clone());
-            Box::new(ToRelay { call: call.clone(), session: session.clone(), names: names.clone(), way: way.clone() }) as Box<dyn Link>
-        })
-    };
+    // ---- the record of the call, and its way to the relay
+    let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), stood_ms: AtomicU64::new(0), over: OnceLock::new() });
+    let link = RecorderLink::default();
+    let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), link: link.clone(), linked: Notify::new() });
+    let calls = Calls::new(here.clone(), tokio::runtime::Handle::current());
     let looks = app.clone();
-    let desk = Desk::new(links, Box::new(move || Some(looks.recorded())), || chrono::Local::now().to_rfc3339());
+    let desk = Desk::new(calls.links(), Box::new(move || Some(looks.recorded())), || chrono::Local::now().to_rfc3339());
     let clock = app.clone();
     let door = desk::start(desk, move || clock.time()).unwrap();
+    calls.joined(door.clone());
     let (window, closed) = Window::new(&plan);
     door.put(Order::Follow { label: "window".into(), from: None, lines: None, reader: Box::new(window) });
 
@@ -142,7 +149,6 @@ async fn a_whole_call() {
     let captions = Arc::new(Captions::new(ears.start(&recording, false), app.clone()));
     let (stop, stopped) = watch::channel(false);
     let (started, mut starts) = mpsc::unbounded_channel();
-    let link = RecorderLink::default();
     let mut sockets = Vec::new();
     for grant in serde_json::from_value::<Vec<Grant>>(streams["grants"].clone()).unwrap() {
         let channel = CHANNELS.into_iter().find(|channel| channel.grant_name() == grant.channel).unwrap();
@@ -152,13 +158,6 @@ async fn a_whole_call() {
         sockets.push(tokio::spawn(listen(grant, sound, stopped.clone(), captions.clone(), channel, started.clone())));
     }
 
-    // ---- the same sound to the relay
-    let mut packers = Vec::new();
-    for (channel, side) in CHANNELS.into_iter().zip([Side::Me, Side::Them]) {
-        let (sink, pieces) = mpsc::channel(64);
-        link.checks.lock().unwrap()[channel.index()] = Some(sink);
-        packers.push(tokio::spawn(send_sound(pieces, Line::new(side, Format::Opus), to_relay.clone())));
-    }
     for _ in &sockets {
         tokio::time::timeout(Duration::from_secs(10), starts.recv()).await.expect("a speech stream that starts").unwrap();
     }
@@ -167,16 +166,29 @@ async fn a_whole_call() {
     let sound = Tapes { me: samples(&plan.tapes.me), them: samples(&plan.tapes.them) };
     let (dir, recorder_link) = (plan.recording.clone(), link.clone());
     app.began.get_or_init(Instant::now);
+    std::fs::write(&plan.began, chrono::Utc::now().timestamp_millis().to_string()).unwrap();
     door.put(Order::Recorded(app.recorded(), app.time()));
-    let relay_said = tokio::spawn({
-        let (door, app) = (door.clone(), app.clone());
-        async move { read_relay(&mut from_relay, &door, &named, &app).await }
+    tokio::spawn({
+        // STAND-IN: nobody in the app tells the names of a call yet.
+        let (names, calls) = (plan.names.clone(), calls.clone());
+        async move {
+            here.linked.notified().await;
+            calls.names(names);
+        }
     });
+    let (playing, muting, mutes) = (app.clone(), calls.clone(), plan.mutes);
     let recorded = tokio::task::spawn_blocking(move || {
         let (device, packets) = blocking::channel();
         let recorder = Recorder::create(&dir, false).unwrap();
         let writing = std::thread::spawn(move || recorder_loop(recorder, packets, &recorder_link).unwrap());
-        sound.play(&device);
+        sound.play(&device, |at_ms, stood_ms| {
+            playing.stood_ms.fetch_add(stood_ms, Ordering::SeqCst);
+            for mute in &mutes {
+                if at_ms == mute.from_ms || at_ms == mute.until_ms {
+                    muting.mute(Channel::Mic, at_ms == mute.from_ms);
+                }
+            }
+        });
         drop(device);
         writing.join().unwrap()
     })
@@ -185,24 +197,16 @@ async fn a_whole_call() {
 
     // ---- its end
     *link.live.lock().unwrap() = [None, None];
-    *link.checks.lock().unwrap() = [None, None];
     let _ = stop.send(true);
     let mut heard = Vec::new();
     for socket in sockets {
         heard.push(socket.await.unwrap());
     }
-    drop(link);
-    let mut sent_ms = Vec::new();
-    for packer in packers {
-        sent_ms.push(packer.await.unwrap());
-    }
     let _ = app.over.set(());
     door.put(Order::Recorded(None, app.time()));
     // The desk waits for the last results before it says that the call has ended.
     tokio::time::timeout(Duration::from_secs(20), closed).await.expect("the last message of the call").unwrap();
-    drop(to_relay);
     door.put(Order::Stop);
-    let mut report = relay_said.await.unwrap();
 
     // One run of streams is one report, sent again when no answer came: it must count once.
     let usage = UsageReport {
@@ -217,18 +221,19 @@ async fn a_whole_call() {
     };
     let receipts = [api.report_usage(&usage).await.unwrap().report, api.report_usage(&usage).await.unwrap().report];
 
-    let whole = report.as_object_mut().unwrap();
-    whole.insert("session".into(), json!(session));
-    whole.insert("rights".into(), ticket["rights"].clone());
-    whole.insert("streams".into(), heard.iter().map(|(usage, error)| json!({"open_ms": usage.streamed_ms(), "error": error})).collect());
-    whole.insert("sound_sent_ms".into(), json!({"me": sent_ms[0], "them": sent_ms[1]}));
-    whole.insert("usage".into(), json!({"streamed_ms": usage.streamed_ms, "duplicate": receipts.map(|receipt| receipt.duplicate)}));
-    whole.insert("recording_ms".into(), json!(recorded.duration_ms));
+    // The way to the relay ends by itself, within a second. It says in the app's log how much went out and came back.
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let report = json!({
+        "session": session,
+        "streams": heard.iter().map(|(usage, error)| json!({"open_ms": usage.streamed_ms(), "error": error})).collect::<Vec<_>>(),
+        "usage": {"streamed_ms": usage.streamed_ms, "duplicate": receipts.map(|receipt| receipt.duplicate)},
+        "recording_ms": recorded.duration_ms,
+    });
     std::fs::write(&plan.report, report.to_string()).unwrap();
 }
 
 impl Plan {
-    /// STAND-IN: the app does not ask these two addresses yet.
+    /// STAND-IN: the app asks for its two live streams inside `stt`, which needs its window.
     async fn ask(&self, path: &str, body: Value) -> Value {
         let request = reqwest::Client::new().post(format!("{}/api/madad/{path}", self.server)).bearer_auth(&self.token);
         let answer = request.header("Accept", "application/json").json(&body).send().await.unwrap();
@@ -253,34 +258,23 @@ struct Tapes {
 }
 
 impl Tapes {
-    /// Both sides as a device gives them: each packet when it has been said, not before.
-    fn play(&self, device: &blocking::Sender<AudioChunk>) {
-        let began = Instant::now();
+    /// Both sides as a device gives them: each packet when it has been said, not before. `before` hears of each packet
+    /// where it stands in the recording, and for how long the recording stood still. A computer that slept goes on where
+    /// it was: nobody hears what is said meanwhile.
+    fn play(&self, device: &blocking::Sender<AudioChunk>, before: impl Fn(u64, u64)) {
+        let mut began = Instant::now();
         for (n, (me, them)) in self.me.chunks(SAMPLES).zip(self.them.chunks(SAMPLES)).enumerate() {
             let at = Duration::from_millis(n as u64 * PACKET_MS);
-            std::thread::sleep((at + Duration::from_millis(PACKET_MS)).saturating_sub(began.elapsed()));
+            let said = at + Duration::from_millis(PACKET_MS);
+            std::thread::sleep(said.saturating_sub(began.elapsed()));
+            let late = began.elapsed().saturating_sub(said);
+            let stood = if late > ASLEEP { late } else { Duration::ZERO };
+            began += stood;
+            before(at.as_millis() as u64, stood.as_millis() as u64);
             for (channel, samples) in CHANNELS.into_iter().zip([me, them]) {
                 let ts_ns = Some(1_000_000_000 + at.as_nanos() as u64);
                 device.send(AudioChunk { channel, samples: samples.to_vec(), ts_ns, discontinuity: false }).unwrap();
             }
-        }
-    }
-}
-
-/// The pieces of one side, packed by the app's own packer. Gives how many ms went out.
-async fn send_sound(mut pieces: mpsc::Receiver<Piece>, mut line: Line, way: Way) -> u64 {
-    let mut sent = 0;
-    loop {
-        let piece = pieces.recv().await;
-        if let Some(piece) = &piece {
-            line.push(piece);
-        }
-        while let Some(ready) = line.take(piece.is_none()) {
-            sent += ready.end_ms - ready.start_ms;
-            let _ = way.send(Message::Binary(ready.bytes.as_ref().to_vec().into()));
-        }
-        if piece.is_none() {
-            return sent;
         }
     }
 }
@@ -384,20 +378,22 @@ struct TheApp {
     speaks: String,
     /// When the first sample was said. The recording and the streams count from there.
     began: OnceLock<Instant>,
+    /// For how long it stood still because the computer slept.
+    stood_ms: AtomicU64,
     over: OnceLock<()>,
 }
 
 impl TheApp {
     fn elapsed_ms(&self) -> u64 {
-        self.began.get().map_or(0, |began| began.elapsed().as_millis() as u64)
+        self.began.get().map_or(0, |began| began.elapsed().as_millis() as u64).saturating_sub(self.stood_ms.load(Ordering::SeqCst))
     }
 
     fn time(&self) -> Time {
-        Time { steady_ms: self.elapsed_ms(), at: Instant::now() }
+        Time { steady_ms: self.began.get().map_or(0, |began| began.elapsed().as_millis() as u64), at: Instant::now() }
     }
 
     fn recorded(&self) -> Option<Recorded> {
-        self.over.get().is_none().then(|| Recorded {
+        (self.began.get().is_some() && self.over.get().is_none()).then(|| Recorded {
             recording: self.recording.clone(),
             paused: false,
             elapsed_ms: self.elapsed_ms(),
@@ -407,6 +403,47 @@ impl TheApp {
             speaks: Some(self.speaks.clone()),
             with: None,
         })
+    }
+}
+
+/// What a call's way to the relay asks of the app (`madad::call::Here`), as `hearing::app::App` answers it.
+struct TheCall {
+    app: Arc<TheApp>,
+    api: ApiClient,
+    session: String,
+    relay: String,
+    link: RecorderLink,
+    /// The call has its link.
+    linked: Notify,
+}
+
+impl Here for TheCall {
+    fn recording(&self) -> Option<Arc<str>> {
+        self.app.recorded().map(|recorded| recorded.recording)
+    }
+
+    fn session(&self, _recording: &str) -> Option<String> {
+        Some(self.session.clone())
+    }
+
+    fn ticket(&self, session: String) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
+        let (api, relay) = (self.api.clone(), self.relay.clone());
+        Box::pin(async move {
+            let grant = ticket(&api, &session, vec![]).await?;
+            // The server knows its relay by a public name and a pinned key; this one is on 127.0.0.1.
+            Ok(RelayGrant { url: format!("ws://{relay}/v1/call"), ..grant })
+        })
+    }
+
+    fn listen(&self, _recording: &str, side: Channel, sink: Option<CheckSink>) {
+        self.link.checks.lock().unwrap()[side.index()] = sink;
+        self.link.live_version.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn translate(&self, recording: Option<&str>) {
+        if recording.is_some() {
+            self.linked.notify_one();
+        }
     }
 }
 
@@ -431,7 +468,7 @@ impl Reader for Window {
         true
     }
 
-    fn give(&self, message: &FromRecord) -> bool {
+    fn give(&self, message: &Message) -> bool {
         writeln!(&self.file, "{}", message.json).unwrap();
         if message.kind == "call.state"
             && serde_json::from_str::<Value>(&message.json).unwrap()["data"]["state"] == "ended"
@@ -441,103 +478,4 @@ impl Reader for Window {
         }
         true
     }
-}
-
-// ---- the relay ------------------------------------------------------------------------------------------------------
-
-type Way = UnboundedSender<Message>;
-type FromSocket = futures_util::stream::SplitStream<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>>;
-
-/// STAND-IN: one connection for the sound, the messages and the jobs of the call. It never comes back when it breaks.
-async fn connect(relay: &str, ticket: &str) -> (Way, FromSocket) {
-    let address = format!("ws://{relay}/v1/call").parse().unwrap();
-    let request = ClientRequestBuilder::new(address).with_header("Authorization", format!("Bearer {ticket}"));
-    let (socket, _) = tokio_tungstenite::connect_async(request).await.expect("the relay takes the ticket");
-    let (mut out, back) = socket.split();
-    let (way, mut going) = mpsc::unbounded_channel();
-    tokio::spawn(async move {
-        while let Some(message) = going.recv().await {
-            if out.send(message).await.is_err() {
-                return;
-            }
-        }
-        let _ = out.close().await;
-    });
-    (way, back)
-}
-
-/// STAND-IN: what the desk gives goes out as services/assist-relay/PROTOCOL.md has it ("App → relay, in a call").
-struct ToRelay {
-    call: Arc<str>,
-    /// The relay knows the call by the server's id of the recording, the desk by its own.
-    session: String,
-    names: Vec<Name>,
-    way: Way,
-}
-
-impl ToRelay {
-    fn send(&self, text: &str) -> bool {
-        self.way.send(Message::text(text.replace(&*self.call, &self.session))).is_ok()
-    }
-}
-
-impl Link for ToRelay {
-    fn give(&mut self, now: Now, out: &Out) -> bool {
-        match out {
-            Out::Send(message) => {
-                let sent = self.send(&message.json);
-                if !self.names.is_empty() {
-                    // Right behind the first `call.state`. The desk itself is told no names yet.
-                    let names = std::mem::take(&mut self.names);
-                    self.send(&json!({"type": "names", "call": &*self.call, "at_ms": now.rec_ms, "data": {"names": names}}).to_string());
-                }
-                sent
-            }
-            Out::Do(job) => {
-                let job = serde_json::to_value(job).unwrap();
-                let mut frame = json!({"type": "job", "call": &*self.call, "at_ms": now.rec_ms, "do": job["do"], "data": job["data"]});
-                if job["do"] == "second_ear" {
-                    frame["data"]["ear1"] = json!("soniox-rt-v6");
-                }
-                self.send(&frame.to_string())
-            }
-        }
-    }
-}
-
-/// STAND-IN: what the relay says ("Relay → app, in a call"), until its connection ends. A result goes to the desk's door. The
-/// desk has no door for `no_clip` and `not_here`, so such a line waits for its own time limit. Gives all of it, without words.
-async fn read_relay(relay: &mut FromSocket, door: &Door, call: &OnceLock<Arc<str>>, app: &TheApp) -> Value {
-    let (mut results, mut no_door, mut said) = (Vec::new(), Vec::new(), Vec::new());
-    let tell = |says: FromRelay| {
-        if let Some(call) = call.get() {
-            door.put(Order::Relay { call: call.clone(), says });
-        }
-    };
-    while let Some(Ok(message)) = relay.next().await {
-        let Message::Text(text) = message else { continue };
-        let message: Value = serde_json::from_str(&text).unwrap();
-        let at_ms = app.elapsed_ms();
-        match message["type"].as_str().unwrap_or_default() {
-            "result" if message["data"].get("no_clip").is_none() => {
-                let mut answer = message["data"].clone();
-                answer["line_id"] = message["line_id"].clone();
-                answer["made_from"] = message["text"].clone();
-                let input = if message["of"] == "ear2" { "settled" } else { "fact" };
-                results.push(json!({"of": message["of"], "line_id": message["line_id"], "at_ms": at_ms}));
-                tell(FromRelay::Result(json!({"in": input, "data": answer}).to_string()));
-            }
-            kind @ ("result" | "not_here") => {
-                let why = message["data"]["no_clip"].as_str().or(message["do"].as_str());
-                no_door.push(json!({"type": kind, "line_id": message["line_id"], "why": why, "at_ms": at_ms}));
-            }
-            "checks" => {
-                tell(FromRelay::Is(if message["state"] == "on" { Relay::On } else { Relay::Away }));
-                said.push(message);
-            }
-            _ => said.push(message),
-        }
-    }
-    tell(FromRelay::Is(Relay::Away));
-    json!({"results": results, "no_door": no_door, "relay_said": said})
 }
