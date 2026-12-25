@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\LimitRequestSends;
 use App\Jobs\FileRequestSubmissionJob;
 use App\Models\Plan;
 use App\Models\RequestLink;
@@ -9,6 +10,7 @@ use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestMessage;
@@ -20,7 +22,9 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -130,22 +134,24 @@ it('refuses nothing to send, a message past the link\'s limit and HTML too large
     submitPost($this, ['message_html' => '<p>'.str_repeat('a', 1000).'</p>'])->assertCreated();
 });
 
-it('keeps a message only as large as it is shown again whole: cleaned past 1 MB is message_too_long, and 1 MB is kept and shown as it was', function () {
-    RequestLink::acrossPeople()->update(['message_max_chars' => 50_000]);
-    // White space counts as one character and is kept as it was sent, and each "+" is kept as "&#43;": HTML a page may
-    // send cleans to more than it was, past what the sanitizer reads when the message is shown again.
-    $message = fn (int $cleanBytes): string => '<p>'.str_repeat(' ', $cleanBytes - 8 - 12 * 300).'x</p>'.str_repeat('<p>+', 300);
-    $over = $message(RequestMessage::MAX_HTML_BYTES + 1);
-    expect(strlen($over))->toBeLessThan(RequestMessage::MAX_HTML_BYTES)->and(app(RequestMessage::class)->fits($over))->toBeTrue();
+it('keeps a message only as large as its characters allow: markup past that is message_too_long, and at it is kept and shown as it was', function () {
+    // 1,000 characters may take 206,000 bytes. A span of a size and a colour with nothing in it is all markup: no character counts it.
+    $span = '<span data-size="small" data-color="purple"></span>';
+    $spans = intdiv(6 * 1000 + 200_000 - strlen('<p>x</p>'), strlen($span));
+    expect($spans)->toBeLessThan(RequestMessage::MAX_ELEMENTS - 1);
 
-    submitPost($this, ['message_html' => $over])->assertStatus(422)
-        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('limit', 50_000);
+    submitPost($this, ['message_html' => '<p>x'.str_repeat($span, $spans + 1).'</p>'])->assertStatus(422)
+        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('limit', 1000)->assertJsonPath('length', 1);
     expect(RequestSubmission::acrossPeople()->count())->toBe(0);
 
-    submitPost($this, ['message_html' => $message(RequestMessage::MAX_HTML_BYTES)])->assertCreated();
+    submitPost($this, ['message_html' => $kept = '<p>x'.str_repeat($span, $spans).'</p>'])->assertCreated();
     $stored = (string) RequestSubmission::acrossPeople()->sole()->message_html;
-    expect(strlen($stored))->toBe(RequestMessage::MAX_HTML_BYTES)->and(substr_count($stored, '<p>&#43;</p>'))->toBe(300)
-        ->and(app(RequestMessage::class)->shown($stored))->toBe($stored);
+    expect($stored)->toBe($kept)->and(app(RequestMessage::class)->shown($stored))->toBe($stored);
+});
+
+it('keeps white space as it is counted: a run of it is one space, whatever the page sent', function () {
+    submitPost($this, ['message_html' => '<p>a'.str_repeat(' ', 880_000)."b</p>\n\n<p>c\td</p>"])->assertCreated();
+    expect(RequestSubmission::acrossPeople()->sole())->message_html->toBe('<p>a b</p> <p>c d</p>')->message_chars->toBe(7);
 });
 
 it('keeps no more elements than a stored message may have once cleaned: past it is message_too_long, and at it is kept and shown as it was', function () {
@@ -253,14 +259,93 @@ it('needs the flag and the send token', function () {
     expect(RequestSubmission::acrossPeople()->count())->toBe(0);
 });
 
-it('takes 10 sends and submissions an hour from one address together', function () {
+it('takes 10 messages an hour on one link from one network, counted apart from the 10 sends it may start', function () {
     // The send of beforeEach was the first of the hour.
-    foreach (range(2, 10) as $i) {
+    $sends = [$this->sendToken, ...array_map(fn (): string => submitNewSend($this), range(2, LimitRequestSends::LINK))];
+    app('auth')->forgetGuards();
+    $this->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($this->path.'/sends')->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.1']);
+    $sends[] = submitNewSend($this);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1']);
+    foreach (array_slice($sends, 0, LimitRequestSends::LINK) as $n => $send) {
+        submitPost($this, ['message_html' => "<p>Message {$n}</p>"], $send)->assertCreated();
+    }
+    $refused = submitPost($this, ['message_html' => '<p>One more</p>'], $sends[10])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    expect((int) $refused->headers->get('Retry-After'))->toBeGreaterThan(0)->toBeLessThanOrEqual(LimitRequestSends::SECONDS);
+    // Another network still sends on the same link, and this one again an hour later.
+    $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.1']);
+    submitPost($this, ['message_html' => '<p>One more</p>'], $sends[10])->assertCreated();
+    $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1']);
+    $this->travel(LimitRequestSends::SECONDS + 1)->seconds();
+    submitPost($this, ['message_html' => '<p>Later</p>'], submitNewSend($this))->assertCreated();
+});
+
+it('takes 60 messages an hour from one network over all links, an IPv6 network by its /64', function () {
+    $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:1::5']);
+    $first = submitNewSend($this);
+    $second = submitNewSend($this);
+    RateLimiter::increment('request-send:2001:db8:7:1::/64', LimitRequestSends::SECONDS, LimitRequestSends::NETWORK - 1);
+
+    submitPost($this, ['message_html' => '<p>The sixtieth</p>'], $first)->assertCreated();
+    $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:1:ffff::6']);
+    submitPost($this, ['message_html' => '<p>One more</p>'], $second)->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:2::5']);
+    submitPost($this, ['message_html' => '<p>One more</p>'], $second)->assertCreated();
+});
+
+it('does not count a message refused for its form or its room, nor one sent again; a wrong send token counts', function () {
+    submitPost($this, ['message_html' => '<p>Once</p>'])->assertCreated();
+    foreach (range(1, 12) as $ignored) {
+        submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertStatus(422)->assertJsonPath('code', 'message_too_long');
+        submitPost($this, ['message_html' => '<p>Hi</p>', 'sender_email' => 'not an address'])->assertStatus(422)->assertJsonPath('code', 'validation_failed');
+        submitPost($this, ['message_html' => '<p>Once</p>'])->assertOk();
+    }
+    $kept = Plan::personal()->storage_bytes;
+    Plan::personal()->update(['storage_bytes' => 10]);
+    $this->sendToken = submitNewSend($this);
+    foreach (range(1, 12) as $ignored) {
+        submitPost($this, ['message_html' => '<p>No room</p>'])->assertStatus(507);
+    }
+    Plan::personal()->update(['storage_bytes' => $kept]);
+    submitPost($this, ['message_html' => '<p>The second</p>'])->assertCreated();
+
+    // Two messages so far, so eight wrong tokens use up the hour.
+    foreach (range(1, 8) as $ignored) {
         submitPost($this, ['message_html' => '<p>Hi</p>'], 'not-a-send-token')->assertForbidden();
     }
-    submitPost($this, ['message_html' => '<p>Hi</p>'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    submitPost($this, ['message_html' => '<p>The third</p>'], submitNewSend($this))->assertStatus(429);
+});
+
+it('counts a start whose anti-bot check did not pass', function () {
+    app(CredentialVault::class)->put('turnstile', 'site_key', '0x4AAAA-site');
+    app(CredentialVault::class)->put('turnstile', 'secret_key', '0x4AAAA-secret');
+    Http::fake(['challenges.cloudflare.com/*' => Http::response(['success' => false])]);
+    app('auth')->forgetGuards();
+    $page = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => '']);
+
+    foreach (range(2, LimitRequestSends::LINK) as $ignored) {
+        $page->postJson($this->path.'/sends', ['turnstile' => 'wrong'])->assertStatus(422)->assertJsonPath('code', 'turnstile_failed');
+    }
+    $page->postJson($this->path.'/sends', ['turnstile' => 'wrong'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+});
+
+it('reads at most 60 refused messages an hour from one network', function () {
+    RateLimiter::increment('request-uncounted:127.0.0.1', LimitRequestSends::SECONDS, LimitRequestSends::UNCOUNTED - 1);
+
+    submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertStatus(422);
+    submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
     $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.1']);
     submitPost($this, ['message_html' => '<p>Hi</p>'])->assertCreated();
+});
+
+it('reads the same message sent again at most 60 times an hour from one network', function () {
+    submitPost($this, ['message_html' => '<p>Once</p>'])->assertCreated();
+    foreach (range(1, LimitRequestSends::UNCOUNTED) as $ignored) {
+        submitPost($this, ['message_html' => '<p>Once</p>'])->assertOk();
+    }
+    submitPost($this, ['message_html' => '<p>Once</p>'])->assertStatus(429)->assertHeader('Retry-After');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(1);
 });
 
 it('takes 100 submissions a day on a link, counting only those it made', function () {
