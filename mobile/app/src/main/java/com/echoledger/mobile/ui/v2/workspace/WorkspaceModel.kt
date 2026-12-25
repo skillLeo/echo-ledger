@@ -8,9 +8,10 @@ import java.util.Locale
 /**
  * The tabs of a project's page, in UX-09's order (the desktop's WorkspaceV2): Recordings · Files · Memory & instructions
  * · Ask · Members. Files holds the screens kept in its meetings and Memory & instructions its call notes (each once a tab
- * of its own).
+ * of its own). The redesigned Projects (projects_v2) put Overview first, and open on it.
  */
 enum class WorkspaceTab(val label: Int) {
+    Overview(R.string.v2_po_tab),
     Recordings(R.string.v2_ws_tab_recordings),
     Files(R.string.v2_ws_tab_files),
     Memory(R.string.v2_ws_tab_memory),
@@ -18,8 +19,9 @@ enum class WorkspaceTab(val label: Int) {
     Members(R.string.v2_ws_tab_members);
 
     companion object {
-        /** Ask only when the plan has AI notes (as on the desktop). */
-        fun shown(aiNotesInPlan: Boolean): List<WorkspaceTab> = entries.filter { it != Ask || aiNotesInPlan }
+        /** Ask only when the plan has AI notes (as on the desktop); Overview only in the redesigned Projects. */
+        fun shown(aiNotesInPlan: Boolean, overview: Boolean = false): List<WorkspaceTab> =
+            entries.filter { (it != Ask || aiNotesInPlan) && (it != Overview || overview) }
 
         /** The call notes, under Memory & instructions: only while the plan has AI notes and the project's are on. */
         fun notesShown(aiNotesInPlan: Boolean, aiNotesOn: Boolean): Boolean = aiNotesInPlan && aiNotesOn

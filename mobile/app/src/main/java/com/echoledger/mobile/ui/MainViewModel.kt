@@ -330,14 +330,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 deviceId = response.device.id,
                 deviceName = response.device.name,
                 serverApiVersion = response.config.apiVersion,
-                // The last account's language, colour and private-calls switch go: this one's are read below (no flash of
-                // the old one), and a switch the last account didn't send yet is never sent for this one.
+                // The last account's language, colour, private-calls switch and bottom bar go: this one's are read below
+                // (no flash of the old one), and a switch or bar choice the last account didn't send yet is never sent for
+                // this one.
                 accountLanguage = null,
                 avatarColor = null,
                 accountPrivateCalls = null,
                 privateCallsPending = null,
                 privateCallsMigrated = false,
                 privateCallsNotice = false,
+                phoneTabs = null,
+                phoneTabsPending = null,
+                sidebarVersion = null,
                 markerTags = response.config.markers?.tags.orEmpty(),
                 unsureStyle = response.config.unsure?.style ?: "brackets",
                 unsureThreshold = response.config.unsure?.threshold ?: 0.5,
@@ -660,6 +664,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The account's language as the server last said it (put back when a change is refused). */
     @Volatile private var confirmedLanguage: String? = null
 
+    /** Settings › Bottom bar (2.0.0-cg): the bar shows [tabs] at once, and the account keeps them for every phone. */
+    fun choosePhoneTabs(tabs: List<String>): Job {
+        // Numbered here, in the order the person chose, so a later choice wins whichever reaches the store first.
+        val ticket = com.echoledger.mobile.ui.v2.shell.BottomBarSync.nextTicket()
+        return viewModelScope.launch(Dispatchers.IO) {
+            com.echoledger.mobile.ui.v2.shell.BottomBarSync.choose(graph.settings, graph.api(), tabs, ticket)
+        }
+    }
+
     /**
      * Settings › Appearance › App language while signed in: the account's language (`PATCH /api/account`), so it
      * changes on every device. Shown at once. Only the latest choice applies its answer; when the server refuses it,
@@ -853,6 +866,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         // V23-12: the account's "During calls, keep EchoLedger windows private" (ca_privacy_v2).
                         graph.api()?.let { api ->
                             runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config, readFor.second) }
+                            // 2.0.0-cg: the bottom bar's tabs, as the account keeps them (sidebar_custom). On its own: a
+                            // choice still on its way over a slow network never holds up the library.
+                            viewModelScope.launch(Dispatchers.IO) {
+                                runCatching {
+                                    com.echoledger.mobile.ui.v2.shell.BottomBarSync.follow(graph.settings, api, config, readFor.second)
+                                }
+                            }
                         }
                     }
                 } catch (e: ApiException) {
@@ -1104,6 +1124,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun shares(sessionId: String): List<ShareLinkDto> = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.shares(sessionId)?.data.orEmpty() }.getOrDefault(emptyList())
+    }
+
+    /** Shared › My links: every link the person made; null when it could not be read (the page offers Retry). */
+    suspend fun myLinks(): List<ShareLinkDto>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.allShares()?.data }.getOrNull()
     }
 
     suspend fun revokeShare(id: String): Boolean = withContext(Dispatchers.IO) {
@@ -1561,6 +1586,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Names several of a recording's speakers at once (the computer's Speakers dialog): "" takes a name away; with
+     * [rememberForProject] they are its project's names for the next recordings. Its names now, null when it failed.
+     */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>, rememberForProject: Boolean): Map<String, String>? =
+        withContext(Dispatchers.IO) {
+            runCatching { graph.api()?.renameSpeakers(sessionId, names, rememberForProject) }.getOrNull()
+        }
+
+    /**
      * Pins a project to the top of Projects, or unpins it (`PATCH /api/clients/{id}` with `pinned`, the desktop's and the
      * web's Pin; the list's menu and the project's page): the lists are read again so they are the server's. False, the
      * reason in the message (archived, a viewer's role, a project gone), when it was refused.
@@ -1603,6 +1637,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun filingRules(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto> =
         workspaceCall("The filing rules could not be loaded.") { it.filingRules(clientId) }.orEmpty()
+
+    /**
+     * The project's filing rules for a recording's Details ("Filed by"), with no message when they can't be read (a
+     * teammate's project, offline): null then, and Details says only that a rule filed it.
+     */
+    suspend fun filingRulesQuietly(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto>? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.filingRules(clientId) }.getOrNull() }
 
     suspend fun addFilingRule(clientId: String, kind: String, value: String): com.echoledger.mobile.data.FilingRuleDto? =
         workspaceCall("The rule could not be added.") { it.addFilingRule(clientId, kind, value.trim()) }
@@ -1658,13 +1699,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun requestLinks(): List<com.echoledger.mobile.data.RequestLinkDto>? =
         workspaceCall("The request links could not be loaded.") { it.requestLinks() }
 
-    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?): com.echoledger.mobile.data.RequestLinkDto? =
-        workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt) }
+    suspend fun createRequestLink(
+        title: String,
+        clientId: String?,
+        expiresAt: String?,
+        settings: com.echoledger.mobile.data.RequestSettings? = null
+    ): com.echoledger.mobile.data.RequestLinkDto? =
+        workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt, settings) }
+
+    suspend fun updateRequestLink(
+        id: String,
+        settings: com.echoledger.mobile.data.RequestSettings
+    ): com.echoledger.mobile.data.RequestLinkDto? = workspaceCall("The settings could not be saved.") { it.updateRequestLink(id, settings) }
 
     // ---- Request submissions (2.0.0-cc, flag request_messages) ----
 
     suspend fun submissions(clientId: String?, cursor: String? = null): com.echoledger.mobile.data.SubmissionsPage? =
         workspaceCall("The submissions could not be loaded.") { it.submissions(clientId, cursor) }
+
+    /** A project's newest submissions, read quietly for its page's Submissions button; null offline or on an error. */
+    suspend fun projectSubmissions(clientId: String): com.echoledger.mobile.data.SubmissionsPage? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.submissions(clientId, null) }.getOrNull()
+    }
 
     suspend fun submission(id: String): com.echoledger.mobile.data.SubmissionDto? =
         workspaceCall("The submission could not be loaded.") { it.submission(id) }
@@ -1768,7 +1824,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { _message.value = workspaceProblem(it, failed) }.getOrNull()
         }
 
+    /** Whether the server has AI set up, as a project's workspace says; null when that could not be read (said nowhere). */
+    suspend fun aiConfigured(clientId: String): Boolean? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.workspace(clientId)?.ai?.configured }.getOrNull()
+    }
+
     suspend fun workspace(clientId: String) = workspaceCall("The project's workspace could not be loaded.") { it.workspace(clientId) }
+
+    /**
+     * A project's Overview (projects_v2), or null when it cannot be read: the page then shows the newest items and the
+     * Ask box, as while its AI is off, and says nothing (a project sent by a teammate has no Overview: 404).
+     */
+    suspend fun projectOverview(clientId: String): com.echoledger.mobile.data.ProjectOverviewDto? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.projectOverview(clientId) }.getOrNull()
+    }
 
     suspend fun setAiNotes(clientId: String, on: Boolean) = workspaceCall("The setting could not be saved.") {
         it.setClientAiNotes(clientId, on)
@@ -1853,6 +1922,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun bundle(clientId: String) = workspaceCall("The text could not be made.") { it.bundle(clientId) }
+
+    /** A transcript line's new words; the transcript as it is afterwards (with its learn offers), null when it failed. */
+    suspend fun editLine(transcriptId: String, index: Int, text: String) =
+        workspaceCall("The line could not be saved.") { it.editLine(transcriptId, index, text) }
+
+    /** "Always write X as Y" for the project; false, the reason in the message, when it was refused. */
+    suspend fun addReplacement(from: String, to: String, clientId: String?): Boolean =
+        workspaceCall("The rule could not be added.") { it.addReplacement(from, to, clientId) } != null
+
+    /** A word for the vocabulary, the project's or the account's; false, the reason in the message, when it was refused. */
+    suspend fun addToVocabulary(term: String, clientId: String?): Boolean =
+        workspaceCall("The term could not be added.") { it.addKeyterm(term, clientId) } != null
 
     /** Accepts or dismisses a suggested fix; the transcript as it is afterwards. */
     suspend fun decideSuggestion(transcriptId: String, id: Int, accept: Boolean) =

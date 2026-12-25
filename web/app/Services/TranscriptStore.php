@@ -210,7 +210,7 @@ final class TranscriptStore
             'provider_deleted_at' => null,
             'attempts' => 0,
             'language' => $language,
-            'meta' => array_merge($meta, [
+            'meta' => array_merge($meta, $transcript->earlierRuns(), [
                 'rerouted_from' => $provider?->value,
                 'first_detected_language' => $result->language,
                 'first_run' => ['provider' => $provider?->value, 'channels' => $channels],
@@ -241,7 +241,7 @@ final class TranscriptStore
             'provider_deleted_at' => null,
             'attempts' => 0,
             'language' => $language,
-            'meta' => array_merge($meta, [
+            'meta' => array_merge($meta, $transcript->earlierRuns(), [
                 'forced_language' => $language,
                 'forced_reason' => $reason,
                 'first_detected_language' => $result->language,
