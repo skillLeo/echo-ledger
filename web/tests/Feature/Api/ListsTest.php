@@ -24,7 +24,8 @@ uses(ApiClient::class);
 /*
  * docs/API.md "Lists (since 2.0.0-m)": a person's lists are their labels with a name, a colour and a place in the row,
  * kept by the server so every device shows the same ones. Rename and delete change every recording of the person in
- * one transaction; another person's lists are never seen or changed.
+ * one transaction; another person's lists are never seen or changed. Since 2.0.0-ce a list has an icon (null here)
+ * and any #rrggbb colour, always; what labels_v2 adds is tested in LabelsV2Test.
  */
 
 const LIST_GREY = '#8e8a80';
@@ -81,9 +82,9 @@ describe('GET /api/lists', function () {
         labelled($this->me, ['Clients'])->delete();
 
         expect(listsOf($this, $this->token))->toBe([
-            ['key' => 'home', 'name' => 'Home', 'color' => LIST_RED, 'position' => 0, 'count' => 0],
-            ['key' => 'clients', 'name' => 'Clients', 'color' => null, 'position' => 1, 'count' => 2],
-            ['key' => 'older label', 'name' => 'Older label', 'color' => null, 'position' => 2, 'count' => 1],
+            ['key' => 'home', 'name' => 'Home', 'color' => LIST_RED, 'icon' => null, 'position' => 0, 'count' => 0],
+            ['key' => 'clients', 'name' => 'Clients', 'color' => null, 'icon' => null, 'position' => 1, 'count' => 2],
+            ['key' => 'older label', 'name' => 'Older label', 'color' => null, 'icon' => null, 'position' => 2, 'count' => 1],
         ]);
     });
 
@@ -101,10 +102,10 @@ describe('GET /api/lists', function () {
 describe('POST /api/lists', function () {
     it('makes an empty list at the end, with the colour fewest lists have when none is given', function () {
         $this->api($this->token)->postJson('/api/lists', ['name' => '  Clients  ', 'color' => '#E15F56'])->assertCreated()
-            ->assertExactJson(['data' => ['key' => 'clients', 'name' => 'Clients', 'color' => LIST_RED, 'position' => 0, 'count' => 0]]);
+            ->assertExactJson(['data' => ['key' => 'clients', 'name' => 'Clients', 'color' => LIST_RED, 'icon' => null, 'position' => 0, 'count' => 0]]);
         $home = $this->api($this->token)->postJson('/api/lists', ['name' => 'Home  Life'])->assertCreated()->json('data');
         // Grey first: it is the earliest colour no list has.
-        expect($home)->toBe(['key' => 'home life', 'name' => 'Home Life', 'color' => LIST_GREY, 'position' => 1, 'count' => 0]);
+        expect($home)->toBe(['key' => 'home life', 'name' => 'Home Life', 'color' => LIST_GREY, 'icon' => null, 'position' => 1, 'count' => 0]);
         // Red and grey taken: orange is next.
         expect($this->api($this->token)->postJson('/api/lists', ['name' => 'Family'])->json('data.color'))->toBe(LIST_ORANGE);
 
@@ -131,12 +132,12 @@ describe('POST /api/lists', function () {
         $this->api($mateToken)->postJson('/api/lists', ['name' => 'Clients'])->assertCreated();
     });
 
-    it('refuses an empty name, one over 40 characters and a colour outside the eight', function () {
+    it('refuses an empty name, one over 40 characters and a colour that is not #rrggbb', function () {
         $this->api($this->token)->postJson('/api/lists', ['name' => '   '])->assertStatus(422);
         $this->api($this->token)->postJson('/api/lists', [])->assertStatus(422);
         $this->api($this->token)->postJson('/api/lists', ['name' => str_repeat('x', 41)])->assertStatus(422)->assertJson(['code' => 'validation_failed']);
         $this->api($this->token)->postJson('/api/lists', ['name' => str_repeat('ب', 40)])->assertCreated();
-        foreach (['#000000', 'red', '#12345'] as $bad) {
+        foreach (['red', '#12345', 'e15f56', '#e15f5g'] as $bad) {
             $this->api($this->token)->postJson('/api/lists', ['name' => 'Coloured', 'color' => $bad])->assertStatus(422);
         }
         expect(LabelList::query()->count())->toBe(1);
@@ -178,7 +179,7 @@ describe('PATCH /api/lists/{key}', function () {
         $this->api($this->token)->patchJson('/api/lists/clients', ['name' => ' HOME '])->assertStatus(409)->assertJson(['code' => 'list_exists']);
         $this->api($this->token)->patchJson('/api/lists/clients', ['name' => 'Important'])->assertStatus(422)->assertJson(['code' => 'name_reserved']);
         $this->api($this->token)->patchJson('/api/lists/clients', ['name' => 'اہم'])->assertStatus(422)->assertJson(['code' => 'name_reserved']);
-        $this->api($this->token)->patchJson('/api/lists/clients', ['color' => '#000000'])->assertStatus(422);
+        $this->api($this->token)->patchJson('/api/lists/clients', ['color' => 'red'])->assertStatus(422);
 
         expect(labelsOf($session->id))->toBe(['Clients', 'Home']);
     });
@@ -240,8 +241,9 @@ describe('PATCH /api/lists/{key}, at scale and under contention', function () {
         $fewTwin = labelled($this->me, ['Few', 'FEW']);
         $manyTwin = labelled($this->me, ['many', 'MANY']);
         listsOf($this, $this->token);
-        // A first change, so what a request reads once (the person's role) is read before counting.
-        $this->api($this->token)->patchJson('/api/lists/few', ['color' => LIST_RED])->assertOk();
+        // A first change, so what a request reads once (the person's role; since 2.0.0-ce whether labels_v2 is on for them,
+        // read for a name) is read before counting. The name it already has changes nothing.
+        $this->api($this->token)->patchJson('/api/lists/few', ['name' => 'Few', 'color' => LIST_RED])->assertOk();
 
         $forFew = $queries('few', 'Few now');
         $forMany = $queries('many', 'Many now');
@@ -304,7 +306,7 @@ describe('the fixed chips\' words as labels', function () {
         $this->api($this->token)->patchJson("/api/sessions/{$new->id}", ['labels' => ['Unread', 'اہم']])->assertOk();
         $this->api($this->token)->postJson('/api/sessions/bulk', ['ids' => [$new->id], 'action' => 'label', 'label' => 'ALL'])->assertOk();
 
-        expect(listsOf($this, $this->token))->toBe([['key' => 'clients', 'name' => 'Clients', 'color' => null, 'position' => 0, 'count' => 1]])
+        expect(listsOf($this, $this->token))->toBe([['key' => 'clients', 'name' => 'Clients', 'color' => null, 'icon' => null, 'position' => 0, 'count' => 1]])
             ->and(labelsOf($old->id))->toBe(['Important', 'Clients', 'سب'])
             ->and(labelsOf($new->id))->toBe(['Unread', 'اہم', 'ALL']);
         $this->api($this->token)->patchJson('/api/lists/important', ['name' => 'Priority'])->assertNotFound()->assertJson(['code' => 'list_not_found']);
@@ -343,8 +345,8 @@ describe('DELETE /api/lists/{key}', function () {
             ->and(CaptureSession::query()->withoutGlobalScopes()->withTrashed()->whereKey([$a->id, $binned->id])->count())->toBe(2)
             ->and(labelsOf($theirs->id))->toBe(['Clients'])
             ->and(listsOf($this, $this->token))->toBe([
-                ['key' => 'home', 'name' => 'Home', 'color' => null, 'position' => 0, 'count' => 1],
-                ['key' => 'family', 'name' => 'Family', 'color' => null, 'position' => 1, 'count' => 1],
+                ['key' => 'home', 'name' => 'Home', 'color' => null, 'icon' => null, 'position' => 0, 'count' => 1],
+                ['key' => 'family', 'name' => 'Family', 'color' => null, 'icon' => null, 'position' => 1, 'count' => 1],
             ])
             ->and(AuditEvent::query()->where('event', 'list_deleted')->value('summary'))->toBe('List deleted: Clients');
         $this->api($this->token)->deleteJson('/api/lists/clients')->assertNotFound();
@@ -398,9 +400,9 @@ describe('labelling a recording', function () {
         $this->api($this->token)->postJson('/api/sessions/bulk', ['ids' => [$b->id], 'action' => 'label', 'label' => 'URGENT'])->assertOk();
 
         expect(listsOf($this, $this->token))->toBe([
-            ['key' => 'clients', 'name' => 'Clients', 'color' => LIST_RED, 'position' => 0, 'count' => 1],
-            ['key' => 'urgent', 'name' => 'Urgent', 'color' => null, 'position' => 1, 'count' => 2],
-            ['key' => 'follow up', 'name' => 'Follow up', 'color' => null, 'position' => 2, 'count' => 2],
+            ['key' => 'clients', 'name' => 'Clients', 'color' => LIST_RED, 'icon' => null, 'position' => 0, 'count' => 1],
+            ['key' => 'urgent', 'name' => 'Urgent', 'color' => null, 'icon' => null, 'position' => 1, 'count' => 2],
+            ['key' => 'follow up', 'name' => 'Follow up', 'color' => null, 'icon' => null, 'position' => 2, 'count' => 2],
         ]);
         // Taking the label off every recording keeps the list (empty).
         $this->api($this->token)->postJson('/api/sessions/bulk', ['ids' => [$a->id, $b->id], 'action' => 'unlabel', 'label' => 'follow up'])->assertOk();

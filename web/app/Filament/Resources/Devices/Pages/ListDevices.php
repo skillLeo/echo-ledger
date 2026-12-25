@@ -11,6 +11,7 @@ use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\NavFrame;
+use App\Filament\Support\Refusal;
 use App\Models\Device;
 use App\Models\User;
 use App\Services\PairingService;

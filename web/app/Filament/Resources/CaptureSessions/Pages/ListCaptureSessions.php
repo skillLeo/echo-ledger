@@ -47,6 +47,7 @@ use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
+use App\Support\Labels\LabelsV2;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Pages\ListRecords;
@@ -1165,7 +1166,8 @@ class ListCaptureSessions extends ListRecords
             'file.copyLink' => $one !== null && ! $one->hasNoAudio() ? $this->mountForRecord('menuShare', $one) : null,
             'file.shareWithPeople' => $one !== null ? $this->mountForRecord('menuSend', $one) : null,
             'file.sendToWhatsApp' => $one !== null && ! $one->hasNoAudio() ? $this->mountForRecord('menuWhatsapp', $one) : null,
-            'label.new' => $this->mountForMenu('labelInMenu', $keys, $keep),
+            // labels_v2: the label editor (App\Livewire\Labels\LabelWindows); the recordings go in the label it makes.
+            'label.new' => LabelsV2::on() ? $this->dispatch('el-label-new', for: $keys) : $this->mountForMenu('labelInMenu', $keys, $keep),
             'recording.exportAs' => $value !== null && array_key_exists($value, CaptureSessionsTable::V2_EXPORT_FORMATS) ? $this->mountForMenu('exportInMenu'.ucfirst($value), $keys, $keep) : null,
             'recording.transcribe' => $this->mountForMenu('transcribeInMenu', $keys, $keep),
             'recording.moveToTrash' => $this->mountForMenu('trashFromMenu', $keys, $keep),
