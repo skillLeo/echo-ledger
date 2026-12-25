@@ -27,6 +27,7 @@ use tokio::sync::{Semaphore, mpsc};
 use crate::config::{Catalog, RelayConfig, Secret, Shared};
 use crate::domain::{Mode, ProviderKind};
 use crate::hearing::keys::Given;
+use crate::hearing::room::Rows;
 use crate::hearing::ticket::PublicKey;
 use crate::protocol::{Latency, SuggestionKind, UsageReport};
 use crate::time::unix_now;
@@ -44,6 +45,7 @@ pub const SUMMARY_PATH: &str = "/api/internal/assist/summary";
 pub const UNCHARGED_PATH: &str = "/api/internal/assist/uncharged";
 pub const CALL_KEYS_PATH: &str = "/api/internal/madad/call-keys";
 pub const ENGINE_KEYS_PATH: &str = "/api/internal/madad/engine-keys";
+pub const ENGINE_ROWS_PATH: &str = "/api/internal/madad/engines";
 
 const REFRESH_EVERY: Duration = Duration::from_secs(600);
 const RETRY_FIRST_FETCH: Duration = Duration::from_secs(30);
@@ -241,6 +243,12 @@ impl InternalApi {
     /// The keys of the companies that may hear a call. One that may not, or has none, is not in it.
     pub async fn engine_keys(&self) -> Result<Given, InternalError> {
         let body = self.send(reqwest::Method::GET, ENGINE_KEYS_PATH, Vec::new()).await?;
+        serde_json::from_slice(&body).map_err(|_| InternalError::Body)
+    }
+
+    /// The engines that are open now, and their room at each company.
+    pub async fn engine_rows(&self) -> Result<Rows, InternalError> {
+        let body = self.send(reqwest::Method::GET, ENGINE_ROWS_PATH, Vec::new()).await?;
         serde_json::from_slice(&body).map_err(|_| InternalError::Body)
     }
 

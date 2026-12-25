@@ -1,0 +1,207 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad;
+
+use App\Services\Madad\Costs\CallCosts;
+use App\Services\SettingsRepository;
+use Illuminate\Support\Carbon;
+
+/**
+ * What a call may ask a model for: each kind of question of CallCosts::STEPS with its switch, its time limit, and how many
+ * questions and how much money one call may take of it. The kinds that listen are not here: they are rows of Engines.
+ *
+ * Everything is off until somebody switches it on in Admin › AI in calls. A row that is missing, broken or out of range is off
+ * too, and never "without a limit". A kind is asked only while one of its models is open in Engines.
+ *
+ * The relay gets its kinds with give(). What this server asks itself goes through ask(), before every single question.
+ */
+final class AiSteps
+{
+    /** They listen, or decide between what two of them heard. */
+    public const EARS = ['ear_1', 'ear_2', 'listen_again', 'judge'];
+
+    /** This server asks these itself; the others are asked by the relay, during the call. */
+    public const OURS = ['before_call', 'after_call'];
+
+    /** They are read while they are written: the time limit is that of the first words. */
+    public const FIRST_WORDS = ['sentence', 'short_reply'];
+
+    /** What can be missing in a row. `on` is the switch itself. */
+    public const PARTS = ['known', 'model', 'timeout_ms', 'most_asks', 'most_cents', 'on'];
+
+    public const MIN_MS = 500;
+
+    /** Somebody waits: no longer than this. */
+    public const MAX_MS = 10_000;
+
+    /** Nobody waits for these on the phone or at the desk. */
+    public const LONGER_MS = ['before_call' => 60_000, 'after_call' => 600_000];
+
+    public const MAX_ASKS = 5_000;
+
+    /** Ten dollars for one kind in one call. */
+    public const MAX_CENTS = 1_000;
+
+    private const SAVED = 'madad.ask.';
+
+    public function __construct(private readonly SettingsRepository $settings, private readonly Engines $engines) {}
+
+    /** @return list<string> a kind that is new in CallCosts::STEPS is here by itself, off */
+    public function ids(): array
+    {
+        return array_values(array_diff(array_keys(CallCosts::STEPS), self::EARS));
+    }
+
+    /**
+     * One row, or null for a kind nobody knows. `models` are asked one after the other: the second only when the first has no
+     * answer that can be used.
+     *
+     * @return array{id: string, name: string, models: list<string>, on: bool, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, by: int|null, at: string|null}|null
+     */
+    public function row(string $id): ?array
+    {
+        if (! in_array($id, $this->ids(), true)) {
+            return null;
+        }
+        $saved = $this->settings->get(self::SAVED.$id);
+        $saved = is_array($saved) ? $saved : [];
+
+        return [
+            'id' => $id,
+            'name' => CallCosts::STEPS[$id],
+            'models' => array_values(array_filter((array) ($this->start($id)['models'] ?? []), 'is_string')),
+            'on' => ($saved['on'] ?? false) === true,
+            ...self::limits($id, $saved),
+            'by' => is_int($saved['by'] ?? null) ? $saved['by'] : null,
+            'at' => is_string($saved['at'] ?? null) && strtotime($saved['at']) !== false ? Carbon::parse($saved['at'])->toIso8601String() : null,
+        ];
+    }
+
+    /**
+     * The numbers a row begins with on the page, before anybody saved it.
+     *
+     * @return array{timeout_ms: int|null, most_asks: int|null, most_cents: int|null}
+     */
+    public function usual(string $id): array
+    {
+        return self::limits($id, $this->start($id));
+    }
+
+    /**
+     * What is empty in the row of [$id], in the order of PARTS: nothing, and it may be asked.
+     *
+     * @return list<string>
+     */
+    public function missing(string $id): array
+    {
+        $row = $this->row($id);
+        if ($row === null) {
+            return self::PARTS;
+        }
+        $there = [
+            'known' => $row['models'] !== [],
+            'model' => $this->openModels($row['models']) !== [],
+            'timeout_ms' => $row['timeout_ms'] !== null,
+            'most_asks' => $row['most_asks'] !== null,
+            'most_cents' => $row['most_cents'] !== null,
+            'on' => $row['on'],
+        ];
+
+        return array_values(array_filter(self::PARTS, static fn (string $part): bool => ! $there[$part]));
+    }
+
+    public function set(string $id, bool $on, int $timeoutMs, int $asks, int $cents, int $by): void
+    {
+        $limits = self::limits($id, ['timeout_ms' => $timeoutMs, 'most_asks' => $asks, 'most_cents' => $cents]);
+        $this->settings->set(self::SAVED.$id, ['on' => $on, ...$limits, 'by' => $by, 'at' => now()->toIso8601String()]);
+    }
+
+    /**
+     * What the relay may ask now, by kind. What is not named is off.
+     *
+     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null}>
+     */
+    public function give(): array
+    {
+        $give = [];
+        foreach (array_diff($this->ids(), self::OURS) as $id) {
+            if ($this->missing($id) === []) {
+                $give[$id] = $this->asked((array) $this->row($id));
+            }
+        }
+
+        return $give;
+    }
+
+    /**
+     * For a question of this server itself, right before it is sent: the models and the time limit, or null, and then it is not
+     * sent. Reads the switch again each time, because a job can run for minutes.
+     *
+     * @param  int  $asks  how often this call was asked for this before
+     * @param  float  $cents  what that has cost
+     * @param  float  $next  the most this question can cost
+     * @return array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null}|null
+     */
+    public function ask(string $id, int $asks, float $cents, float $next): ?array
+    {
+        $this->settings->flush();
+        if (! in_array($id, self::OURS, true) || $this->missing($id) !== []) {
+            return null;
+        }
+        $row = (array) $this->row($id);
+        $counts = $asks >= 0 && $cents >= 0.0 && $next >= 0.0 && is_finite($cents + $next);
+
+        return $counts && $asks < $row['most_asks'] && $cents < $row['most_cents'] && $cents + $next <= $row['most_cents'] ? $this->asked($row) : null;
+    }
+
+    /**
+     * @param  list<string>  $models
+     * @return list<string> those that are open in Engines
+     */
+    public function openModels(array $models): array
+    {
+        return array_values(array_filter($models, fn (string $model): bool => ($this->engines->row($model)['kind'] ?? null) === 'model' && $this->engines->missing($model) === []));
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null}
+     */
+    private function asked(array $row): array
+    {
+        return ['models' => $this->openModels($row['models']), 'timeout_ms' => $row['timeout_ms'], 'most_asks' => $row['most_asks'], 'most_cents' => $row['most_cents']];
+    }
+
+    /** @return array<string, mixed> */
+    private function start(string $id): array
+    {
+        $all = config('madad.MM-14b.asks');
+
+        return is_array($all) && is_array($all[$id] ?? null) ? $all[$id] : [];
+    }
+
+    /**
+     * Each number when it is a whole one within its range, else null, and the row is off.
+     *
+     * @param  array<string, mixed>  $of
+     * @return array{timeout_ms: int|null, most_asks: int|null, most_cents: int|null}
+     */
+    private static function limits(string $id, array $of): array
+    {
+        $within = static fn (string $name, int $least, int $most): ?int => is_int($of[$name] ?? null) && $of[$name] >= $least && $of[$name] <= $most ? $of[$name] : null;
+
+        return [
+            'timeout_ms' => $within('timeout_ms', self::MIN_MS, self::longest($id)),
+            'most_asks' => $within('most_asks', 1, self::MAX_ASKS),
+            'most_cents' => $within('most_cents', 1, self::MAX_CENTS),
+        ];
+    }
+
+    /** The longest time limit a kind may have. */
+    public static function longest(string $id): int
+    {
+        return self::LONGER_MS[$id] ?? self::MAX_MS;
+    }
+}

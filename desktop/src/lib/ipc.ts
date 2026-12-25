@@ -1861,6 +1861,14 @@ export interface LearnOffer {
 export type TranscriptView = "roman" | "english" | "urdu";
 export type TranscriptViewsStatus = "unavailable" | "none" | "making" | "ready" | "failed";
 
+/**
+ * What to check in a translated line: a number, amount, percent, date or time that differs from what was said (GT-02).
+ * `kind` is amount, percent, number, duration, code, time or date. `heard` is the original's words, null when the
+ * translation added a number; `shown` the translation's and `at` its place in the line ([start, end) in UTF-16 units, as
+ * strings count here), null when it left the number out.
+ */
+export type ViewCheck = { kind: string; heard: string | null; shown: string | null; at: [number, number] | null };
+
 /** `GET /api/transcripts/{id}/views`: each view as a list aligned with the segments (null for an empty line). */
 export interface TranscriptViewsState {
   status: TranscriptViewsStatus;
@@ -1876,6 +1884,8 @@ export interface TranscriptViewsState {
   error: string | null;
   /** Lines shown with their original words in a view because the view failed the checks twice (since v1.3). */
   kept?: Partial<Record<TranscriptView, number[]>>;
+  /** What to check, by view and line index; {} when every line agrees, missing on an older server. Read with checksOf. */
+  check?: Partial<Record<TranscriptView, Record<string, ViewCheck[]>>>;
 }
 
 /** A transcript search (`GET /api/search`); empty filters are not sent. */
@@ -2562,8 +2572,37 @@ export interface PrivacyStatus {
   displays: number;
 }
 
+/** What the call window's page (`call`) and the small bar's (`call-bar`: ready, open) may ask the core for. */
+export type CallWindowDoes = "ready" | "alive" | "close" | "open" | "enlarge" | "side" | "full" | "on_top" | "not_on_top";
+/** How the call window stands, read back from the system (`call_facts`): never what was last clicked. */
+export interface CallFacts {
+  /** The narrow column beside the meeting. */
+  side: boolean;
+  onTop: boolean;
+  /** The person shows the window and its small bar in screen shares. */
+  shown: boolean;
+  /** The one line for both windows: of the one of which more must be said. */
+  line: ShareLineKind;
+  lineWords: string;
+  /** Private now, and nothing but a press in the window itself can change that. Missing is no. */
+  staysPrivate?: boolean;
+}
+
+/** The small bar's words: the recording goes on or is paused, and why the window is not there. */
+export interface CallBarNews {
+  paused: boolean;
+  why: "closed" | "failed";
+}
+
 /** Events the core emits to the webviews and the payload each one carries (none = `null`). */
 export interface EventPayloads {
+  /** The call window, the small bar: draw, or draw nothing (the window lets clicks through then). */
+  "call:show": boolean;
+  "call:bar": CallBarNews;
+  /** Asked four times a second while the call window shows; a page that does not answer for a second is loaded again. */
+  "call:ask": null;
+  /** Something in CallFacts may have changed: read them again. */
+  "call:changed": null;
   "app:status": AppStatus;
   /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
   "floating:size": FloatingSizeNews;
@@ -3456,6 +3495,14 @@ export const api = {
   markActivityRead: (ids: string[] | null = null) => invoke<{ unread_count: number }>("activity_read", { ids }),
   clearDictationHistory: () => invoke<void>("dictation_history_clear"),
   windowReady: () => invoke<void>("window_ready"),
+  /**
+   * The call window and its small bar: what their own buttons do. The core decides what shows; the recording goes on.
+   * `zoom` (percent, `zoomNow()`) goes with "side": larger text gets a wider column, up to half of the screen.
+   */
+  callWindow: (does: CallWindowDoes, zoom?: number) => invoke<void>("call_window", { does, zoom }),
+  callFacts: () => invoke<CallFacts>("call_facts"),
+  /** The call window and its small bar in screen shares, or left out; the facts after it. */
+  callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).

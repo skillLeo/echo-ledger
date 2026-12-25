@@ -46,8 +46,8 @@ pub struct Translating {
     live: Option<String>,
     /// A finished translation that waits for `line.settled`.
     ready: Option<(String, Translator)>,
-    /// The words a model was asked to translate, and how long its answer is waited for.
-    asked: Option<(String, u64)>,
+    /// What a model was asked for, and how long its answer is waited for.
+    asked: Option<(Translate, u64)>,
     /// The words that a first try left out or changed: the next request names them, and it is the last one.
     keep: Vec<String>,
     is_last: bool,
@@ -84,7 +84,7 @@ impl Translating {
     }
 
     fn was_asked_for(&self, text: &str) -> bool {
-        self.asked.as_ref().is_some_and(|(asked, _)| asked == text)
+        self.asked.as_ref().is_some_and(|(asked, _)| asked.text == text)
     }
 
     /// Another text has to be translated: what was tried for the old one says nothing about it.
@@ -154,9 +154,18 @@ impl Keeper {
         differs.then(|| target.clone())
     }
 
+    /// The translation of a line that is nothing but "yes", "thank you" or a greeting: nobody has to be asked for it.
+    fn ready(&self, line: &Line, to: &str) -> Option<&'static str> {
+        madad_translate::ready(&line.shown.text, &self.lang_of(line), to)
+    }
+
     fn compare(&self, line: &Line, text: &str, to: &str) -> Fit {
         let from = self.lang_of(line);
-        let found = facts::translated(&line.shown.text, &line.facts, &from, text, to, &self.names);
+        let mut found = facts::translated(&line.shown.text, &line.facts, &from, text, to, &self.names);
+        if self.ready(line, to) == Some(text) {
+            // It is the translation of the whole line, also of a "yes" that is no fact here ("jee haan").
+            (found.doubt, found.keep) = (Vec::new(), Vec::new());
+        }
         let places = (0..line.facts.len()).map(|k| found.places.get(k).copied().flatten().filter(|place| fits(text, *place))).collect();
         let whole = [0, units(text)];
         let doubts = found.doubt.into_iter().map(|(k, place)| TranslationDoubt {
@@ -226,7 +235,15 @@ impl Keeper {
         let mut translating = Translating { live: (!live.is_empty()).then(|| live.to_string()), until: Some(ended_at + limit::TRANSLATED), ..Translating::default() };
         // The readers were told that this much of it does not change any more.
         let stable = at(&before.text, [0, before.stable.unwrap_or(0)]).unwrap_or_default();
-        let text = match whole {
+        let ready = self.ready(line, &before.lang).map(|text| {
+            // Ear 1 may have written the same "yes" in another word. What was read of it stays then.
+            let is_right = || {
+                let is_certain = facts::certain(&line.shown.text, None, live, &self.lang_of(line), &before.lang, &self.names);
+                is_certain && self.compare(line, live, &before.lang).doubts.is_empty()
+            };
+            if !text.starts_with(stable) && is_right() { live } else { text }.to_string()
+        });
+        let text = match ready.or(whole) {
             Some(text) if text.starts_with(stable) => {
                 let fit = self.compare(line, &text, &before.lang);
                 let is_right = fit.doubts.is_empty();
@@ -273,17 +290,16 @@ impl Keeper {
         }
         let keep = std::mem::take(&mut translating.keep);
         translating.is_last = !keep.is_empty() || translating.first.is_some();
-        translating.asked = Some((text.clone(), until));
-        self.hand_out(Job::Translate(Translate { line_id, text, from, to, keep }));
+        let job = Translate { line_id, text, from, to, keep, again: translating.is_last };
+        translating.asked = Some((job.clone(), until));
+        self.hand_out(Job::Translate(job));
         true
     }
 
-    /// The relay is back: what it was asked for may be lost.
+    /// The relay is back: what it was asked for may be lost, so the same job goes out once more.
     pub(super) fn ask_model_again(&mut self, i: usize) {
-        let entry = &self.lines[i];
-        let (Some(work), Some(translation)) = (&entry.work, &entry.line.translation) else { return };
-        let Some((text, _)) = work.translating.asked.clone() else { return };
-        let job = Translate { line_id: entry.line.id.clone(), text, from: entry.line.lang.clone(), to: translation.lang.clone(), keep: Vec::new() };
+        let asked = self.lines[i].work.as_ref().and_then(|work| work.translating.asked.as_ref());
+        let Some((job, _)) = asked.cloned() else { return };
         self.hand_out(Job::Translate(job));
     }
 
@@ -296,6 +312,11 @@ impl Keeper {
             work.translating.start_again();
             work.translating.until = Some(work.ended_at + limit::TRANSLATED_AGAIN);
             if before.text.is_empty() && before.state == TranslationState::Settled {
+                return;
+            }
+            if let Some(text) = self.ready(line, &before.lang)
+                && self.offer(i, line, &[], text, Translator::Ear1)
+            {
                 return;
             }
             let fit = self.compare(line, &before.text, &before.lang);
@@ -395,6 +416,21 @@ impl Keeper {
         match self.by_id.get(&translated.line_id) {
             Some(&i) => self.finished_translation(i, &translated.text, &translated.made_from, Translator::Model),
             None => self.counts.late += 1,
+        }
+    }
+
+    /// Nobody translates this line: what waits for it ends now, and not at its limit.
+    pub(super) fn not_translated(&mut self, line_id: &str) {
+        let now = self.now.steady_ms;
+        let work = self.by_id.get(line_id).copied().and_then(|i| self.lines[i].work.as_mut());
+        let Some(translating) = work.map(|work| &mut work.translating).filter(|translating| translating.asked.is_some()) else {
+            self.counts.late += 1;
+            return;
+        };
+        translating.asked = None;
+        translating.until = translating.until.map(|until| until.min(now));
+        if let Some(pending) = &mut translating.pending {
+            pending.until = now;
         }
     }
 
@@ -531,15 +567,17 @@ impl Keeper {
         let ended_at = self.passed(line.end_ms.unwrap_or(self.at_ms));
         let old = self.lines[i].plain_translation().to_string();
         let can_ask = self.relay == Relay::On;
+        let ready = || self.ready(&Entry::plain_line(line, asked), &before.lang).map(|text| (text.to_string(), Translator::Ear1));
+        let text = text.or_else(ready);
         let translating = &mut self.lines[i].work_from(ended_at).translating;
         if text.is_none() {
             translating.start_again();
         }
         translating.until = Some(now + limit::TRANSLATED_AGAIN);
-        if let Some((text, by)) = text {
-            if self.offer(i, line, asked, &text, by) {
-                return;
-            }
+        if let Some((text, by)) = text
+            && self.offer(i, line, asked, &text, by)
+        {
+            return;
         }
         let fit = self.compare(&Entry::plain_line(line, asked), &old, &before.lang);
         let is_right = fit.doubts.is_empty() && before.state == TranslationState::Settled;
@@ -566,16 +604,20 @@ impl Keeper {
         }
     }
 
-    /// The words of a line when these changes are in it, and its translation when only a number changes in it.
+    /// The translation of a line when these changes are in it, if it is certain without anybody: only a number changes in it, or
+    /// nothing is left of it but a "yes".
     pub(super) fn swap(&self, i: usize, line: &Line, asked: &[Asked], fact_id: &str) -> Option<String> {
         let entry = &self.lines[i];
         let translation = entry.line.translation.as_ref()?;
+        let plain = Entry::plain_line(line, asked);
+        if let Some(text) = self.ready(&plain, &translation.lang) {
+            return Some(text.to_string());
+        }
         let old_line = Entry::plain_line(&entry.line, &entry.asked);
         let old = entry.plain_translation();
         let k = old_line.facts.iter().position(|fact| fact.id == fact_id)?;
         let place = self.compare(&old_line, old, &translation.lang).places.get(k).copied().flatten()?;
         let before = old_line.facts.get(k)?;
-        let plain = Entry::plain_line(line, asked);
         let now = plain.facts.iter().find(|fact| fact.id == fact_id)?;
         let text = tidy(&facts::swapped(old, place, before, now, &translation.lang)?);
         self.compare(&plain, &text, &translation.lang).doubts.is_empty().then_some(text)

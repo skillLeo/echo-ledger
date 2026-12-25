@@ -279,6 +279,16 @@ pub fn relay_without_keys() -> Relay {
 }
 
 pub fn relay_of(change: impl FnOnce(&mut RelayConfig)) -> Relay {
+    relay_made(change, |config, ears| {
+        Calls::new(config, "echoledger", ears)
+    })
+}
+
+/// The same with calls that know more than their ears: the checks, a server.
+pub fn relay_made(
+    change: impl FnOnce(&mut RelayConfig),
+    calls: impl FnOnce(Arc<Shared<RelayConfig>>, Arc<SecondEars>) -> Arc<Calls>,
+) -> Relay {
     let mut config = RelayConfig::built_in();
     config.calls.enabled = true;
     config.calls.keys = vec![signer().public()];
@@ -301,7 +311,7 @@ pub fn relay_of(change: impl FnOnce(&mut RelayConfig)) -> Relay {
             }))
         }),
     ));
-    let calls = Calls::new(Arc::new(Shared::new(config)), "echoledger", ears.clone());
+    let calls = calls(Arc::new(Shared::new(config)), ears.clone());
     Relay { calls, ears, stage }
 }
 
@@ -329,6 +339,8 @@ pub const AGAIN: &[&str] = &["ear2", "again"];
 pub const CALL: &str = "c-1";
 /// The name the app gives the record of that call: another thing than the call of the ticket.
 pub const RECORD: &str = "c_1";
+/// The person whose file our user chose for that call.
+pub const FILE: &str = "p_1";
 
 pub struct App {
     /// The record of this call, as the app names it.
@@ -349,22 +361,34 @@ pub struct App {
     wants_sound: bool,
 }
 
-/// The ticket number `n` of a call.
-pub fn ticket(rights: &[&str], call: &str, user: &str, n: u64) -> String {
+/// What the first ticket of a call says, with all the money a call can have.
+pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
     let now = unix_now();
-    let claims = CallClaims {
+    CallClaims {
         iss: "echoledger".into(),
         aud: CALL_AUDIENCE.into(),
         sub: user.into(),
         ws: "ws-1".into(),
         sid: call.into(),
         dev: "device-1".into(),
-        n,
+        n: 1,
         rights: Some(rights.iter().map(|right| (*right).to_owned()).collect()),
+        cents: Some(50),
         iat: now,
         exp: now + 600,
         jti: "t-1".into(),
         role: None,
+        // The file that the app names in the state of the call (App::with), as the first choice of our user.
+        file_id: Some(FILE.into()),
+        file_v: Some(1),
+    }
+}
+
+/// The ticket number `n` of a call.
+pub fn ticket(rights: &[&str], call: &str, user: &str, n: u64) -> String {
+    let claims = CallClaims {
+        n,
+        ..claims(rights, call, user)
     };
     signer().sign(&claims)
 }
@@ -379,11 +403,16 @@ impl App {
     }
 
     pub async fn of(relay: &Relay, rights: &[&str], call: &'static str, user: &str) -> App {
-        let claims = relay.calls.admit(&ticket(rights, call, user, 1)).unwrap();
+        App::with(relay, call, claims(rights, call, user)).await
+    }
+
+    /// The app with this ticket.
+    pub async fn with(relay: &Relay, call: &'static str, claims: CallClaims) -> App {
+        let claims = relay.calls.admit(&signer().sign(&claims)).unwrap();
         let (near, far) = tokio::io::duplex(1024 * 1024);
         relay.calls.connect(claims, Wire::new(Box::new(far)));
         let state = json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:00:00+03:00", "level": "needed",
-            "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": "p_1"});
+            "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": FILE});
         let first = Now {
             steady_ms: 1_000_000,
             rec_ms: 0,
@@ -459,6 +488,10 @@ impl App {
                     let job = json!({"line_id": line_id, "fact_id": fact_id, "round": round});
                     self.job("stop_listening", &job).await;
                 }
+                Out::Do(Job::Command(command)) => {
+                    let message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": "command", "data": command});
+                    self.send(&message).await;
+                }
                 Out::Do(_) => {}
             }
         }
@@ -468,6 +501,15 @@ impl App {
         self.jobs.push(name);
         let message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": name, "data": data});
         self.send(&message).await;
+    }
+
+    /// The app has a newer ticket of the server.
+    pub async fn renew(&mut self, claims: &CallClaims) {
+        let data = json!({"token": signer().sign(claims)});
+        self.send(
+            &json!({"type": "ticket", "call": self.record, "at_ms": self.at_ms(), "data": data}),
+        )
+        .await;
     }
 
     /// Our user does something in a window.
@@ -493,10 +535,13 @@ impl App {
             self.told.push((word("code"), word("message")));
             return;
         }
+        if result["type"] == "ticket" {
+            return;
+        }
         assert_eq!(result["type"], "result", "{result}");
         let (name, mut data) = match result["of"].as_str().unwrap() {
             "ear2" => ("settled", result["data"].clone()),
-            "fact" => ("fact", result["data"].clone()),
+            name @ ("fact" | "agreed" | "card" | "card_gone") => (name, result["data"].clone()),
             other => panic!("{other}"),
         };
         if let Some(why) = data.get("no_clip") {
@@ -555,11 +600,15 @@ impl App {
 
     /// The other side says `text` for two seconds, and the live engine ends the line. `unsure`: a word it is not sure of.
     pub async fn line(&mut self, text: &str, lang: &str, unsure: &str) {
+        self.line_of(Side::Them, text, lang, unsure).await;
+    }
+
+    pub async fn line_of(&mut self, side: Side, text: &str, lang: &str, unsure: &str) {
         // Nobody speaks in the first half second of a call.
         let before = if self.at_ms() == 0 { 5 } else { 0 };
         let from = self.at_ms().next_multiple_of(100);
         for n in 0..before + 25 {
-            self.piece(Side::Them, from + n * 100, voice()).await;
+            self.piece(side, from + n * 100, voice()).await;
             self.pass(100).await;
         }
         let start_ms = from + before * 100;
@@ -569,9 +618,10 @@ impl App {
             .map(|word| json!({"text": word, "conf": if word == unsure { 0.4 } else { 0.97 }}))
             .collect();
         self.line_ended = Instant::now();
+        let side = if side == Side::Me { "me" } else { "them" };
         self.put(
             "end",
-            json!({"side": "them", "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang}),
+            json!({"side": side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang}),
         )
         .await;
     }

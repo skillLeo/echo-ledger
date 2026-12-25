@@ -72,18 +72,20 @@ impl Keeper {
         let all = newest.len();
         let (card, say, deal) = (self.help.card(), self.help.sentence(), self.help.deal());
         let named = lines_of(card, say, deal);
-        let is_named = |i: &usize| named.contains(&self.lines[*i].line.id.as_str());
-        let sent: Vec<usize> = newest.iter().enumerate().filter(|(k, i)| *k < most || is_named(i)).map(|(_, i)| *i).collect();
+        // Each line by its place among the newest.
+        let line_at = |place: usize| &self.lines[newest[place]].line;
+        let is_named = |place: &usize| named.contains(&line_at(*place).id.as_str());
+        let sent: Vec<usize> = (0..all).filter(|place| *place < most || is_named(place)).collect();
         let older = all - sent.len();
         // What the card, the sentence and the deal stand on comes first, so a reader can paint them after part 1.
-        let (first, others): (Vec<usize>, Vec<usize>) = sent.iter().partition(|i| is_named(i));
+        let (first, others): (Vec<usize>, Vec<usize>) = sent.iter().partition(|place| is_named(place));
 
         let call = CallState { wall: self.wall(), ..self.state.clone() };
         let head = |part: usize| Part { part, last: false, older: Some(older), first: (part == 1).then_some(First { call: &call, agreed: deal, card, say }), lines: Vec::new() };
         let mut parts: Vec<(Part, Vec<(usize, String)>)> = Vec::new();
         let mut room = 0;
-        for i in first.into_iter().chain(others) {
-            let line = json::write(&self.lines[i].line);
+        for place in first.into_iter().chain(others) {
+            let line = json::write(line_at(place));
             if parts.is_empty() || line.len() + 1 > room {
                 let part = head(parts.len() + 1);
                 room = LARGEST.saturating_sub(self.in_message(&part).len());
@@ -91,14 +93,13 @@ impl Keeper {
             }
             room = room.saturating_sub(line.len() + 1);
             if let Some((_, lines)) = parts.last_mut() {
-                lines.push((i, line));
+                lines.push((place, line));
             }
         }
         if parts.is_empty() {
             parts.push((head(1), Vec::new()));
         }
         let count = parts.len();
-        let place = |i: usize| newest.iter().position(|one| *one == i);
         parts
             .iter_mut()
             .map(|(part, lines)| {
@@ -106,7 +107,7 @@ impl Keeper {
                 if !part.last {
                     part.older = None;
                 }
-                lines.sort_by_key(|(i, _)| place(*i));
+                lines.sort_by_key(|(place, _)| *place);
                 let part = Part { lines: lines.iter().filter_map(|(_, line)| serde_json::from_str(line).ok()).collect(), first: part.first.take(), ..*part };
                 Message { seq: self.seq, kind: "call.snapshot", json: self.in_message(&part).into() }
             })
@@ -129,5 +130,6 @@ fn lines_of<'a>(card: Option<&'a Card>, say: Option<&'a Say>, deal: &'a Agreed) 
         _ => None,
     });
     let reasons = card.and_then(|card| card.why.as_ref()).into_iter().chain(say.map(|say| &say.why));
-    reasons.map(|why| why.line_id.as_str()).chain(proofs).collect()
+    let points = say.into_iter().flat_map(|say| &say.points).map(|point| point.line_id.as_str());
+    reasons.map(|why| why.line_id.as_str()).chain(points).chain(proofs).collect()
 }

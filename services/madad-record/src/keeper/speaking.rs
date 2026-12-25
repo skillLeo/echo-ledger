@@ -30,6 +30,8 @@ pub struct Speaking {
     live: Row,
     /// All words ear 1 has said so far, also one that still waits for its other half.
     said: Vec<String>,
+    /// So many of them are final. That never changes.
+    firm: usize,
     lang: Option<String>,
     dialect: Option<String>,
     speaker: Option<String>,
@@ -84,6 +86,13 @@ impl Keeper {
         let side = place_of(words.side);
         let now = self.now.steady_ms;
         let count = clean(words.fixed.clone(), 0).len();
+        if count < speaking.firm {
+            // An older message than the last one.
+            self.counts.late += 1;
+            self.speaking[side] = Some(speaking);
+            return;
+        }
+        speaking.firm = count;
         let fixed = clean(words.fixed, speaking.skip.words);
         let moving = clean(words.moving, speaking.skip.words.saturating_sub(count));
         if fixed.is_empty() && moving.is_empty() {
@@ -145,6 +154,7 @@ impl Keeper {
             words: Row::default(),
             live: Row::default(),
             said: Vec::new(),
+            firm: 0,
             lang: None,
             dialect: None,
             speaker: None,
@@ -513,10 +523,10 @@ pub fn name_facts(facts: &mut [Fact], ids: &[String]) {
     let before: Vec<String> = facts.iter().map(|fact| fact.id.clone()).collect();
     for (fact, id) in facts.iter_mut().zip(ids) {
         fact.id.clone_from(id);
-        if let Some(range) = &mut fact.range {
-            if let Some(k) = before.iter().position(|name| *name == range.with) {
-                range.with.clone_from(&ids[k]);
-            }
+        if let Some(range) = &mut fact.range
+            && let Some(k) = before.iter().position(|name| *name == range.with)
+        {
+            range.with.clone_from(&ids[k]);
         }
     }
     close_ranges(facts);
@@ -645,6 +655,19 @@ mod tests {
     }
 
     #[test]
+    fn an_older_message_takes_no_final_word_back() {
+        let mut call = Call::new();
+        words(&mut call, 1_500, 1, 1_000, "The first");
+        words(&mut call, 1_800, 1, 1_000, "The first line");
+        words(&mut call, 1_900, 1, 1_000, "The first");
+        // Ear 1 never ends it.
+        call.put(2_000, "break", json!({"side": "them"}));
+        call.until(6_000);
+        assert_eq!(finished(&call), rows(&[("The first line", 1_000, 2_000)]));
+        assert_eq!(call.keeper.counts().late, 1);
+    }
+
+    #[test]
     fn a_start_that_moves_a_little_is_no_new_line() {
         let mut call = Call::new();
         words(&mut call, 1_500, 1, 1_000, "The");
@@ -696,11 +719,12 @@ mod tests {
 
     #[test]
     fn a_price_is_clear_by_one_ear_only_when_that_ear_was_sure() {
+        // 4,000 sounds like no other number that people say. 7,000 is not always one: seven and eleven.
         for (conf, wanted) in [(Some(0.99), "clear"), (Some(0.4), "not_checked"), (None, "not_checked")] {
             let mut call = Call::new();
             call.put(1_000, "relay", json!("away"));
-            let words: Vec<Value> = ["It", "is", "7,000", "riyals."].iter().map(|text| json!({"text": text, "conf": conf})).collect();
-            call.put(3_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 2_000, "end_ms": 2_900, "text": "It is 7,000 riyals.", "lang": "en", "words": words}));
+            let words: Vec<Value> = ["It", "is", "4,000", "riyals."].iter().map(|text| json!({"text": text, "conf": conf})).collect();
+            call.put(3_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 2_000, "end_ms": 2_900, "text": "It is 4,000 riyals.", "lang": "en", "words": words}));
             let facts = &call.newest("line.settled")["line"]["facts"];
             assert_eq!((&facts[0]["kind"], &facts[0]["state"]), (&json!("amount"), &json!(wanted)), "{conf:?}");
         }

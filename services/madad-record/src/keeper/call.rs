@@ -85,7 +85,7 @@ impl Keeper {
         self.forget_help(Reason::CallEnded, true);
     }
 
-    fn checks_now(&self) -> Checks {
+    pub(super) fn checks_now(&self) -> Checks {
         match (self.checks, self.relay) {
             (Checks::Off, _) => Checks::Off,
             (_, Relay::Away) => Checks::Paused,
@@ -104,10 +104,7 @@ impl Keeper {
             // It knows nothing of what was open, so nobody will answer it.
             self.relay = Relay::Away;
             self.end_open(false);
-            if let Some(id) = self.help.card().map(|card| card.id.clone()) {
-                self.close_card(&id, Reason::Expired);
-            }
-            self.help.forget_waiting();
+            self.drop_card();
         }
         self.relay = if relay == Relay::Away { Relay::Away } else { Relay::On };
         if relay == Relay::Away {
@@ -150,9 +147,9 @@ impl Keeper {
                 self.listen_again(&text("line_id"), place);
                 false
             }
-            "card.not_important" => self.close_card(&text("card_id"), Reason::NotImportant),
-            "card.wrong" => self.close_card(&text("card_id"), Reason::Wrong),
-            "card.close" => self.close_card(&text("card_id"), Reason::Closed),
+            "card.not_important" => self.answer_card(&text("card_id"), Reason::NotImportant),
+            "card.wrong" => self.answer_card(&text("card_id"), Reason::Wrong),
+            "card.close" => self.answer_card(&text("card_id"), Reason::Closed),
             "say.close" => self.close_say(&text("id"), Reason::Closed),
             "level.set" => match serde_json::from_value::<Level>(text("level").into()) {
                 Ok(level) if level != Level::Unknown => {
@@ -171,7 +168,14 @@ impl Keeper {
                 }
                 true
             }
-            "say.another" | "say.ask" | "agreed.read_back" | "agreed.i_said_it" | "agreed.send_card" | "agreed.remove" => true,
+            "card.day" => self.may_take_day(&text("card_id"), &text("date")),
+            "agreed.they_said_yes" => self.they_said_yes(),
+            "agreed.stop" => self.stop_reading_back(),
+            "agreed.read_back" => {
+                self.start_reading_back();
+                true
+            }
+            "say.another" | "say.ask" | "say.missed" | "agreed.i_said_it" | "agreed.send_card" | "agreed.remove" => true,
             _ => {
                 self.counts.unreadable += 1;
                 false

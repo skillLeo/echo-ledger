@@ -106,12 +106,12 @@ def said_facts(r: dict) -> list:
 def judge(r: dict):
     """The verdicts of one row. A grey "Not checked" is no warning: what is wrong under it stays unwarned."""
     lang = r["lang"]
-    return count(r["truth"], r["heard"], [f for f in said_facts(r) if not f.soft], mark_places(r["heard"], r.get("marked", []), lang)[0], lang)
+    return count(r["truth"], r["heard"], [f for f in said_facts(r) if not f.soft], mark_places(r["heard"], r.get("marked", []), lang)[0], lang, r.get("names", False))
 
 
-def alone(r: dict) -> dict:
-    """The same line as ear 1 wrote it, before anybody checked it."""
-    return {k: v for k, v in {**r, "heard": r["ear1"], "marked": []}.items() if k != "not checked"}
+def alone(r: dict, ear: str = "ear1") -> dict:
+    """The same line as one ear wrote it, before anybody checked it."""
+    return {k: v for k, v in {**r, "heard": r.get(ear) or "", "marked": []}.items() if k != "not checked"}
 
 
 def grey(r: dict, facts: list[Verdict]) -> int:
@@ -152,6 +152,25 @@ def numbers(rows: list[dict]) -> dict:
             "words right %": {"%": round(100 * (1 - p), 1), "from": round(100 * max(0, 1 - p - spread), 1), "to": round(100 * min(1, 1 - p + spread), 1), "good": words["all"] - words["wrong"], "of": words["all"]} if words["all"] else None,
             "right": n["right"], "right, still red": n["still red"], "with a red line": n["marked"], "wrong": n["wrong"], "never said": n["never said"], "lost": n["lost"], "part lost": n["part lost"],
             "wrong under Not checked": n["grey"], "right, but the rules do not understand it": n["not understood"], "English words in other letters": words["letters"]}
+
+
+KINDS = {"price": ("amount",), "per cent": ("percent",), "number or code": ("number", "code"), "date or day": ("date", "weekday", "month", "day"), "time": ("time", "duration"), "“not”": ("not",), "name on the list": ("name",), "name not on the list": ("new name",), "a month, an hour": ("per",), "coin": ("coin",)}
+
+
+def by_kind(rows: list[dict]) -> dict[str, dict]:
+    """The facts of a table, one kind at a time: how many were said, how many are right on the screen, and of those without a red line how many are
+    right. gone: neither on the screen nor a red line there."""
+    n, name = defaultdict(Counter), {k: group for group, kinds in KINDS.items() for k in kinds}
+    for r in rows:
+        for f in judge(r).facts:
+            k = n[name.get(f.kind, f.kind)]
+            k["said"] += f.said is not None
+            k["on the screen"] += f.verdict == "right"
+            k["right"] += f.verdict == "right" and not f.red
+            k["wrong"] += f.verdict in UNWARNED
+            k["gone"] += f.verdict in GONE
+            k["with a red line"] += f.verdict == "marked"
+    return {k: dict(n[k]) for k in (*KINDS, *sorted(set(n) - set(KINDS))) if k in n}
 
 
 def table(rows: list[dict], keys: tuple[str, ...]) -> list[dict]:
