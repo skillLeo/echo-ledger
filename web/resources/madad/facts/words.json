@@ -176,8 +176,8 @@
   "piece": {
    "en": ["per piece", "per unit", "per item", "per page", "a piece", "apiece", "per person", "per head", "a visit", "a post", "a photo", "a video", "a user", "a call", "a session", "a design", "a language", "a product", "a click", "an hour of work", "each one", "a head", "a page", "a seat", "a person", "a piece of", "a unit", "a copy", "a trip", "a box", "a table", "a room", "a branch", "a delivery", "a shirt", "an item", "an order", "an employee", "an account", "a metre", "a meter", "per metre", "per meter", "a square metre", "a square meter", "per square metre", "per square meter", "a kilo", "per kilo", "a foot", "per foot", "a square foot", "per square foot", "a bag", "per bag", "a sack", "per sack"],
    "ar": ["للحبة", "للقطعة", "القطعة", "الحبة", "للوحدة", "للصفحة", "للشخص", "لكل صفحة", "لكل قطعة", "لكل حبة", "لكل شخص", "لكل واحد", "على الشخص", "الواحد", "الواحدة", "الوحدة", "للواحد", "للمستخدم", "للزيارة", "للفرد", "الفرد", "للنفر", "على الفرد", "على النفر", "للموظف", "للمتر", "للموديل", "للصورة", "للفرع", "للطلب", "للرحلة", "للمشترك", "للنسخة", "للقطعة الواحدة", "القطعة الواحدة"],
-   "ur": ["فی پیس", "فی عدد", "فی صفحہ", "فی کس", "فی بندہ", "فی یونٹ", "ایک کا", "ہر ایک کا", "فی فرد", "فی یوزر", "فی آدمی", "فی آئٹم", "فی آرڈر", "فی تصویر", "فی کاپی", "فی سیٹ", "فی کمرہ", "ایک بندے کا", "ایک کے"],
-   "ur-Latn": ["per piece", "fi piece", "fi page", "per page", "fi adad", "fi banda", "per banda", "per unit", "har aik", "per user", "per head", "per person", "per item", "per order", "per photo", "fi user", "fi aadmi", "fi item", "ek bande ka", "ek ka", "ek ke"]
+   "ur": ["فی پیس", "فی عدد", "فی صفحہ", "فی کس", "فی بندہ", "فی یونٹ", "ایک کا", "ہر ایک کا", "فی فرد", "فی یوزر", "فی آدمی", "فی آئٹم", "فی آرڈر", "فی تصویر", "فی کاپی", "فی سیٹ", "فی کمرہ", "ایک بندے کا", "ایک کے", "بوری کا", "بوری کی", "بوری کے", "پیس کا", "پیس کے", "پیس کی"],
+   "ur-Latn": ["per piece", "fi piece", "fi page", "per page", "fi adad", "fi banda", "per banda", "per unit", "har aik", "per user", "per head", "per person", "per item", "per order", "per photo", "fi user", "fi aadmi", "fi item", "ek bande ka", "ek ka", "ek ke", "bori ka", "bori ki", "bori ke", "piece ka", "piece ke"]
   },
   "agreed": {
    "en": ["agreed", "we said", "you said", "i said", "told", "confirmed", "was", "were"],
@@ -1390,6 +1390,72 @@
    "ar": ["الواحد", "الواحدة"],
    "ur": [],
    "ur-Latn": []
+  },
+  "starts_new": {
+   "en": ["and", "but", "while", "whereas", "as for", "what about"],
+   "ar": ["لكن", "أما", "بينما", "بالنسبة"],
+   "ur": ["اور", "لیکن", "مگر", "جبکہ", "باقی", "رہی بات"],
+   "ur-Latn": ["aur", "lekin", "magar", "jabke", "jab ke", "baqi", "rahi baat"]
+  },
+  "or_words": {
+   "en": ["or"],
+   "ar": ["أو"],
+   "ur": ["یا"],
+   "ur-Latn": ["ya"]
+  },
+  "is_done": {
+   "en": ["done", "ready", "finished", "free"],
+   "ar": ["جاهز", "جاهزة", "خلص", "خلصت", "خلصنا", "خلصناه", "خلصناها", "انتهى", "انتهت", "انتهينا", "تم", "كمل", "كملت", "مجاني", "مجانا", "ببلاش", "موجود", "موجودة"],
+   "ur": ["تیار", "مکمل", "ہو گیا", "ہو گئی", "ہو چکا", "ہو چکی", "مفت"],
+   "ur-Latn": ["tayyar", "mukammal", "ho gaya", "ho gayi", "ho gai", "ho chuka", "ho chuki", "muft"]
+  },
+  "for_thing": {
+   "en": ["for", "of", "on", "to do", "to make", "to build"],
+   "ar": ["حق", "حقت", "على", "عن", "بتاع", "بتاعة", "بتاعت", "تبع", "مال", "مالت", "عشان", "علشان"],
+   "ur": ["برائے"],
+   "ur-Latn": ["baraye"]
+  },
+  "with_thing": {
+   "en": ["with", "together with", "along with", "including", "includes", "incl", "inclusive of", "in", "inside"],
+   "ar": ["مع", "شامل", "شاملة", "يشمل", "تشمل", "شاملين", "بما فيه", "بما فيها", "بما في ذلك", "في", "داخل"],
+   "ur": ["بمع", "بشمول"],
+   "ur-Latn": ["bama", "bashamool"]
+  },
+  "with_thing_behind": {
+   "en": ["included", "included in it"],
+   "ar": ["معاه", "معاها", "معه", "معها"],
+   "ur": ["سمیت", "کے ساتھ", "کو ملا کر", "کو ملا کے", "ملا کر", "ملا کے", "میں", "کے اندر", "پر", "پہ"],
+   "ur-Latn": ["samet", "sameit", "ke saath", "ke sath", "ko mila kar", "ko mila ke", "mila kar", "mila ke", "mein", "ke andar", "par", "pe", "pah"]
+  },
+  "not_thing": {
+   "en": ["not", "no", "without", "except", "except for", "apart from", "other than", "instead of", "rather than", "than", "like", "unlike", "compared to", "compared with", "versus", "vs", "forget", "forget about", "drop", "skip", "cancel", "remove", "leave out"],
+   "ar": ["مو", "مب", "مش", "مهو", "ماهو", "بدون", "بلا", "من غير", "من دون", "غير", "إلا", "ما عدا", "عدا", "باستثناء", "بدل", "بدال", "بدلا من", "مثل", "زي", "متل", "أقل من", "أكثر من", "أرخص من", "أغلى من", "مقارنة", "انس", "انسى", "نلغي", "نشيل", "شيل"],
+   "ur": ["سوائے", "ماسوائے"],
+   "ur-Latn": ["siwaye", "siwae"]
+  },
+  "not_thing_behind": {
+   "en": ["not included", "excluded", "aside", "is out", "is off"],
+   "ar": ["ما يدخل", "ما تدخل", "مو داخل", "مو داخلة", "مش داخل", "مش داخلة"],
+   "ur": ["کے بغیر", "بغیر", "کے علاوہ", "کے سوا", "کی بجائے", "کے بجائے", "کی جگہ", "جیسا", "جیسی", "جیسے", "کی طرح", "نہیں", "سے کم", "سے زیادہ", "سے سستا", "سے سستی", "سے مہنگا", "سے مہنگی", "چھوڑ کر", "چھوڑ کے", "چھوڑیں", "ہٹا دیں"],
+   "ur-Latn": ["ke baghair", "baghair", "ke bagair", "ke bina", "ke ilawa", "ke siwa", "ki bajaye", "ke bajaye", "ki jagah", "jaisa", "jaisi", "jaise", "ki tarah", "nahi", "nahin", "se kam", "se zyada", "se sasta", "se sasti", "se mehnga", "se mehngi", "chhor kar", "chhor ke", "chor kar", "chor ke", "chorein", "hata dein"]
+  },
+  "when_thing": {
+   "en": ["after", "before", "until", "till", "since", "once", "when", "as soon as", "by the time", "during", "if"],
+   "ar": ["بعد", "بعد ما", "قبل", "قبل ما", "لين", "لما", "عند", "عقب", "وقت", "أثناء", "إذا", "لو"],
+   "ur": ["جب", "اگر"],
+   "ur-Latn": ["jab", "agar"]
+  },
+  "when_thing_behind": {
+   "en": ["launch", "is live", "goes live"],
+   "ar": [],
+   "ur": ["کے بعد", "سے پہلے", "تک", "کے وقت", "کے دوران", "ہوتے ہی"],
+   "ur-Latn": ["ke baad", "se pehle", "tak", "ke waqt", "ke dauran", "hote hi"]
+  },
+  "which_one": {
+   "en": ["first", "second", "third", "next", "last", "new", "same", "other"],
+   "ar": ["أول", "ثاني", "ثالث", "آخر", "نفس"],
+   "ur": ["پہلے", "پہلی", "پہلا", "دوسرے", "دوسری", "دوسرا", "تیسرے", "تیسری", "اگلے", "اگلی", "آخری", "نئی", "نئے", "نیا"],
+   "ur-Latn": ["pehle", "pehli", "pehla", "doosre", "doosri", "doosra", "dusre", "dusri", "agle", "agli", "aakhri", "nayi", "naye", "naya"]
   }
  }
 }

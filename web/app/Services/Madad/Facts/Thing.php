@@ -14,12 +14,6 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class Thing
 {
-    /** Shorter words have no other form: "gas" is no many of "ga". */
-    private const STEM = 3;
-
-    /** Taking an ending off can leave another word by chance: "تمرين" is no two of "تمر". */
-    private const LONG_STEM = 4;
-
     /** So many words may stand between the words of one name: "the link to your cash register". */
     private const APART = 3;
 
@@ -317,34 +311,9 @@ final class Thing
         }));
     }
 
-    /**
-     * One and many of a name: "lantern" and "lanterns", "زيارة" and "زيارات", "پردہ" and "پردے", "کرسی" and "کرسیاں", "kursiyan".
-     *
-     * @return list<array{0: int, 1: int}>
-     */
+    /** @return list<array{0: int, 1: int}> where the line says "lanterns" for "lantern" */
     private static function otherForms(string $word, Line $line): array
     {
-        $lang = $line->lang();
-        $endings = match (true) {
-            preg_match('/^[a-z\']+$/', $word) === 1 => [['y', 'ies'], ['', 's'], ['', 'es'], ...($lang === 'ur-Latn' ? [['a', 'e'], ['i', 'iyan'], ['i', 'iyaan'], ['', 'ein'], ['', 'en']] : [])],
-            $lang === 'ar' => [['ه', 'ات'], ['', 'ات'], ['', 'ين']],
-            default => [['ه', 'ي'], ['ا', 'ي'], ['ي', 'يان'], ['', 'ين']],
-        };
-        $isLatin = preg_match('/^[a-z\']+$/', $word) === 1;
-        $forms = [];
-        foreach ($endings as [$one, $many]) {
-            $stem = mb_substr($word, 0, mb_strlen($word, 'UTF-8') - mb_strlen($one, 'UTF-8'), 'UTF-8');
-            if (str_ends_with($word, $one) && mb_strlen($stem, 'UTF-8') >= self::STEM) {
-                $forms[] = $stem.$many;
-            }
-            $stem = mb_substr($word, 0, max(0, mb_strlen($word, 'UTF-8') - mb_strlen($many, 'UTF-8')), 'UTF-8');
-            if (mb_strlen($many, 'UTF-8') > 1 || $isLatin) {
-                if (str_ends_with($word, $many) && mb_strlen($stem, 'UTF-8') >= ($isLatin ? self::STEM : self::LONG_STEM)) {
-                    $forms[] = $stem.$one;
-                }
-            }
-        }
-
-        return Words::places(array_values(array_diff(array_unique($forms), [$word])), $line->text, $lang);
+        return Words::places(Words::oneAndMany($word, $line->lang()), $line->text, $line->lang());
     }
 }

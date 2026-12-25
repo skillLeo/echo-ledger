@@ -8,6 +8,7 @@ use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Orders;
 use App\Services\Madad\Facts\Words;
+use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\ProjectFacts;
@@ -134,9 +135,10 @@ final readonly class NamedTopic
         return $readings;
     }
 
+    /** "The monthly care" has none: how often something comes is a part of its name. */
     private static function hasNoNumber(string $text): bool
     {
-        return KeyFacts::read($text, KeyFacts::guessLang($text)) === [];
+        return array_all(KeyFacts::read($text, KeyFacts::guessLang($text)), static fn (Fact $fact): bool => $fact->kind === 'per');
     }
 
     /**

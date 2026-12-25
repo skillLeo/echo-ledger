@@ -188,6 +188,31 @@ final class ValueGate
     }
 
     /**
+     * Where the values stand that a claim of this kind with this quote can mean, and where the others of their kind stand in
+     * its line. Both are empty for a kind that has no value of its own.
+     *
+     * @return array{0: list<array{0: int, 1: int}>, 1: list<array{0: int, 1: int}>} in characters
+     */
+    public static function places(Span $quote, string $kind): array
+    {
+        $line = isset(self::WANTED[$kind]) ? self::withMore($quote, $kind, [], null)->line : $quote->line;
+        foreach (self::WANTED[$kind] ?? [] as $kinds) {
+            $found = array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && $quote->holds($fact->start, $fact->end));
+            if ($found === []) {
+                continue;
+            }
+            // "Ten pages for 5,000": how many there are is no other price.
+            $isOther = static fn (Fact $fact): bool => ! $quote->holds($fact->start, $fact->end) && (in_array($fact->kind, $kinds, true) || (in_array($kind, self::MONEY, true) && $fact->kind === 'number'))
+                && ! ($fact->kind === 'number' && in_array($kind, self::MONEY, true) && self::isBare(new Span($line, $fact->start, $fact->end), $fact, $kind));
+            $places = static fn (array $facts): array => array_values(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $facts));
+
+            return [$places($found), $places(array_filter($line->facts(), $isOther))];
+        }
+
+        return [[], []];
+    }
+
+    /**
      * The sentence ends with a question mark, and the question is about this. "It is 5,000 riyals, shall I send you the
      * offer?" asks about the offer: the price stands.
      */
