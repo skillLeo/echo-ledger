@@ -241,9 +241,9 @@ final class TranscribeFinalJob implements ShouldQueue
     private function submitted(Transcript $transcript, SubmitResult $result): void
     {
         DB::transaction(function () use ($transcript, $result): void {
-            $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
-            if ($now?->status === TranscriptStatus::Processing && $now->provider === $transcript->provider) {
-                $now->update([
+            $run = $this->running($transcript);
+            if ($run !== null) {
+                $run->update([
                     'status' => TranscriptStatus::Submitted,
                     'provider_job_id' => $result->jobId,
                     'provider_transcript_id' => $result->transcriptId,
@@ -255,7 +255,7 @@ final class TranscribeFinalJob implements ShouldQueue
                 return;
             }
             $provider = $transcript->providerKey();
-            if ($provider !== null && ($result->jobId ?? '') !== '' && $now?->provider_job_id !== $result->jobId) {
+            if ($provider !== null && ($result->jobId ?? '') !== '' && Transcript::query()->whereKey($transcript->id)->value('provider_job_id') !== $result->jobId) {
                 app(ProviderCopyEraser::class)->schedule($provider, $result->jobId, $result->transcriptId);
             }
         });
@@ -288,6 +288,32 @@ final class TranscribeFinalJob implements ShouldQueue
     {
         try {
             return $this->sent($driver, $request, $transcript);
+        } catch (Throwable $e) {
+            // The company may have taken the job all the same, and its callback finished the transcript meanwhile (or made
+            // it run again): then what our start was told says nothing about it any more.
+            DB::transaction(function () use ($e, $transcript, $store): void {
+                if ($this->running($transcript) !== null) {
+                    $this->notSent($e, $transcript, $store);
+                }
+            });
+        }
+
+        return null;
+    }
+
+    /** This job's own run of [$transcript] as it is stored, locked; null once it is finished, or another run has it. */
+    private function running(Transcript $transcript): ?Transcript
+    {
+        $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
+
+        return $now?->status === TranscriptStatus::Processing && $now->provider === $transcript->provider && $now->runNumber() === $transcript->runNumber() ? $now : null;
+    }
+
+    /** The start did not work: the transcript waits for its engine, or fails and the next engine takes it. */
+    private function notSent(Throwable $error, Transcript $transcript, TranscriptStore $store): void
+    {
+        try {
+            throw $error;
         } catch (ProviderBusy $e) {
             // The engine's limits have no room now (since v1.5, Groq): not a failure, the same engine goes on later where
             // it stopped. An Urdu or Auto recording whose wait is over goes to the next engine, as after a rate limit.
@@ -304,7 +330,7 @@ final class TranscribeFinalJob implements ShouldQueue
             if ((bool) (($transcript->meta ?? [])['own_key'] ?? false) && in_array($e->response->status(), [401, 403], true)) {
                 $store->fail($transcript, TranscriptErrorCode::OwnKeyRejected->message().' '.TranscriptErrorCode::rejectedMessage(self::providerReason($e)), TranscriptErrorCode::OwnKeyRejected);
 
-                return null;
+                return;
             }
             $store->fail($transcript, TranscriptErrorCode::rejectedMessage(self::providerReason($e)), TranscriptErrorCode::ProviderRejected, $e->response);
         } catch (ConnectionException) {
@@ -313,8 +339,6 @@ final class TranscribeFinalJob implements ShouldQueue
             report($e);
             $store->failWith($transcript, TranscriptErrorCode::Interrupted);
         }
-
-        return null;
     }
 
     /** The provider call itself; what the engine answered before a failure is counted (BW-122), whatever the failure is. */
