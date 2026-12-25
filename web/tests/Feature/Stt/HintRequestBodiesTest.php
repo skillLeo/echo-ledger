@@ -80,12 +80,17 @@ it('gives Whisper the names without the numbers', function () {
             return false;
         }
     });
-    Http::fake(['api.groq.com/*' => Http::response(['task' => 'transcribe', 'language' => 'english', 'duration' => 3.0, 'text' => 'Hello there.', 'words' => [],
-        'segments' => [['id' => 0, 'start' => 0.0, 'end' => 3.0, 'text' => 'Hello there.', 'avg_logprob' => -0.2, 'compression_ratio' => 1.3, 'no_speech_prob' => 0.01]]])]);
+    $body = '';
+    Http::fake(['api.groq.com/*' => function (Request $r) use (&$body) {
+        // Read now: afterwards the driver closes the file that is part of it.
+        $body = $r->body();
+
+        return Http::response(['task' => 'transcribe', 'language' => 'english', 'duration' => 3.0, 'text' => 'Hello there.', 'words' => [],
+            'segments' => [['id' => 0, 'start' => 0.0, 'end' => 3.0, 'text' => 'Hello there.', 'avg_logprob' => -0.2, 'compression_ratio' => 1.3, 'no_speech_prob' => 0.01]]]);
+    }]);
 
     sendToEngine($this, 'groq', 'en');
 
-    $body = Http::recorded(fn (Request $r): bool => str_contains($r->url(), 'api.groq.com'))->first()[0]->body();
     preg_match('/name="prompt"\s+(.*?)\s+--/su', $body, $prompt);
     foreach ($this->names as $name) {
         expect($prompt[1] ?? '')->toContain($name);
