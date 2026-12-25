@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +22,7 @@ import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.net.UploadWorker
 import com.echoledger.mobile.notify.AppWords
+import com.echoledger.mobile.ui.DroppedTapNotice
 import com.echoledger.mobile.ui.applySecureScreen
 import com.echoledger.mobile.ui.refuseObscuredTouches
 import com.echoledger.mobile.ui.v2.shell.OverlayLook
@@ -58,6 +60,11 @@ class ShareImportActivity : ComponentActivity() {
 
     /** An import under way: the local ids it makes, Transcribe or Audio only, and what to do after a share. */
     internal class Import(val ids: Deferred<List<String>>, val transcribe: Boolean, val afterShare: String)
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        DroppedTapNotice.onTouch(this, ev)
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
