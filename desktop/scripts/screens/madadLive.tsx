@@ -79,6 +79,7 @@ const looks = () => {
   ];
   answers.forEach((answer, n) => setTimeout(() => { help = { ...help, busy: n === 0 }; void emit("assist:message", answer); }, 400 * (n + 1)));
   return help;
+};
 /** "Read only" as its core has it. */
 const READ: Record<string, Partial<ReadOnlyFacts>> = {
   offered: {}, over: { says: "over" }, before: { moment: "before" }, refused: { moment: "before", refused: true }, opening: { moment: "before", says: "opening" },
