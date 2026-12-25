@@ -8,6 +8,7 @@
 //!
 //! Sound stays in memory. No word, name or key is ever in a log, an error or a `Debug` text.
 
+mod answer;
 pub mod cli;
 pub mod clip;
 pub mod copies;
@@ -21,6 +22,8 @@ pub mod judges;
 pub mod key;
 pub mod language;
 pub mod price;
+pub mod privacy;
+pub mod quota;
 pub mod registry;
 pub mod terms;
 #[cfg(feature = "testing")]
@@ -32,3 +35,4 @@ pub use error::{EngineError, SetupError};
 pub use info::{Info, Settings};
 pub use judge::{Choice, Judge, JudgeAsk, Verdict};
 pub use key::Key;
+pub use privacy::Sound;

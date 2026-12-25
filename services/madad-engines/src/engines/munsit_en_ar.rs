@@ -15,12 +15,19 @@ use std::sync::Arc;
 
 use super::munsit::{AUTH, COMMAS, Munsit, PRICE, REGIONS};
 use crate::info::{Build, Info, Kind};
+use crate::privacy::Privacy;
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub static INFO: Info = Info {
     id: "munsit-en-ar",
     kind: Kind::Engine,
     vendor: "Munsit",
+    // It names no time, and no page shows the call that deletes a clip.
+    privacy: Privacy { trains: Some(false), ..Privacy::UNKNOWN },
+    trains_unless_opted_out: false,
+    quota: Quota::UNKNOWN,
+    previews: &[],
     family: "munsit",
     models: &["munsit-en-ar"],
     regions: REGIONS,

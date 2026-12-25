@@ -6,12 +6,19 @@
 use crate::http::Auth;
 use crate::info::{Build, Info, Kind, Region};
 use crate::price::{Price, Rate};
+use crate::privacy::{Deletes, Keeps, Privacy};
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub static INFO: Info = Info {
     id: "gemini-3.8-flash",
     kind: Kind::Judge,
     vendor: "Google",
+    // It trains on what it gets until billing is on. Our privacy page does not name the 55 days yet.
+    privacy: Privacy { keeps: Some(Keeps::Days(55)), trains: Some(false), deletes: Some(Deletes::Nothing), on_our_page: false },
+    trains_unless_opted_out: true,
+    quota: Quota::UNKNOWN,
+    previews: &[],
     family: "google",
     models: &["gemini-3.8-flash"],
     regions: &[

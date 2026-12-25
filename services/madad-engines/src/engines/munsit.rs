@@ -38,6 +38,8 @@ use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part, path_id};
 use crate::info::{Build, Info, Kind, Region, Setup};
 use crate::price::{Price, Rate};
+use crate::privacy::Privacy;
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub(super) const REGIONS: &[Region] = &[
@@ -60,6 +62,11 @@ pub static INFO: Info = Info {
     id: "munsit",
     kind: Kind::Engine,
     vendor: "Munsit",
+    // It names no time, and no page shows the call that deletes a clip.
+    privacy: Privacy { trains: Some(false), ..Privacy::UNKNOWN },
+    trains_unless_opted_out: false,
+    quota: Quota::UNKNOWN,
+    previews: &[],
     family: "munsit",
     models: &["munsit"],
     regions: REGIONS,

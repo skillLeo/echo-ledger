@@ -37,12 +37,24 @@ use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part, path_id};
 use crate::info::{Build, Info, Kind, Region, Setup};
 use crate::price::{Price, Rate};
+use crate::privacy::{Deletes, Keeps, Privacy};
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub static INFO: Info = Info {
     id: "sada",
     kind: Kind::Engine,
     vendor: "EchoNova",
+    // It trains on what it gets until that is switched off in the account.
+    privacy: Privacy {
+        keeps: Some(Keeps::UntilDeleted { then_days: 65 }),
+        trains: Some(false),
+        deletes: Some(Deletes::AfterUse),
+        on_our_page: false,
+    },
+    trains_unless_opted_out: true,
+    quota: Quota { a_minute: Some(100), ..Quota::UNKNOWN },
+    previews: &[],
     family: "echonova",
     models: &["sada-asr"],
     regions: &[

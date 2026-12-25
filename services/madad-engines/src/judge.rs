@@ -17,12 +17,18 @@ use serde_json::{Value, json};
 use crate::clip::Clip;
 use crate::engine::{Pending, elapsed_ms};
 use crate::error::EngineError;
-use crate::info::Info;
+use crate::info::{Info, Settings};
 use crate::language::Language;
 use crate::price::Rate;
+use crate::quota::Gate;
 
 /// Marks the place of the doubt in the sentence.
 pub const GAP: &str = "___";
+
+/// One line of a caption, and one word or number of it with a little around it. A longer one is a mistake of the caller,
+/// or a text that wants to tell the judge something. In characters.
+const LONGEST_SENTENCE: usize = 400;
+const LONGEST_READING: usize = 80;
 
 /// Two readings of one place.
 #[derive(Clone, Copy)]
@@ -46,7 +52,9 @@ impl fmt::Debug for JudgeAsk<'_> {
 pub enum Choice {
     A,
     B,
-    /// Neither: these words, written the same in both answers.
+    /// Neither, and both answers wrote these same words. No vote, like [`Choice::CannotTell`]: both questions carry the same
+    /// sound, so an order spoken in the call ("write one thousand") gives the same words twice. Only to count how often it
+    /// would have been right ([`Choice::settles`]).
     Other(String),
     /// No vote.
     CannotTell,
@@ -60,6 +68,13 @@ impl fmt::Debug for Choice {
             Choice::Other(_) => "Other",
             Choice::CannotTell => "CannotTell",
         })
+    }
+}
+
+impl Choice {
+    /// Whether the doubt is over: one of the two readings won.
+    pub fn settles(&self) -> bool {
+        matches!(self, Choice::A | Choice::B)
     }
 }
 
@@ -82,6 +97,9 @@ pub trait Judge: Send + Sync + fmt::Debug {
 
     /// The off switch, as for an engine.
     fn set_enabled(&self, enabled: bool);
+
+    /// Asks nothing for this long, as for an engine.
+    fn give_way(&self, wait: Duration);
 }
 
 /// One question for a judge's driver: the clip, and the whole instruction. The driver adds nothing to it.
@@ -182,10 +200,12 @@ fn together(first: Choice, second: Choice, language: &str) -> Choice {
 pub(crate) struct Bench {
     info: &'static Info,
     model: &'static str,
-    driver: Option<Arc<dyn JudgeDriver>>,
+    /// Or why there is none.
+    driver: Result<Arc<dyn JudgeDriver>, EngineError>,
     has_key: bool,
     enabled: AtomicBool,
     time_limit: Duration,
+    gate: Gate,
 }
 
 impl fmt::Debug for Bench {
@@ -193,7 +213,7 @@ impl fmt::Debug for Bench {
         f.debug_struct("Judge")
             .field("id", &self.info.id)
             .field("model", &self.model)
-            .field("built", &self.driver.is_some())
+            .field("built", &self.driver.is_ok())
             .field("enabled", &self.enabled.load(Ordering::Relaxed))
             .field("time_limit", &self.time_limit)
             .finish()
@@ -204,16 +224,16 @@ impl Bench {
     pub(crate) fn new(
         info: &'static Info,
         model: &'static str,
-        driver: Option<Arc<dyn JudgeDriver>>,
+        driver: Result<Arc<dyn JudgeDriver>, EngineError>,
         has_key: bool,
-        enabled: bool,
-        time_limit: Duration,
+        settings: &Settings,
     ) -> Self {
-        Bench { info, model, driver, has_key, enabled: AtomicBool::new(enabled), time_limit }
+        let (enabled, time_limit) = (AtomicBool::new(settings.enabled), settings.time_limit(info.kind));
+        Bench { info, model, driver, has_key, enabled, time_limit, gate: Gate::new(&info.quota, settings.relays, 2) }
     }
 
     async fn checked(&self, clip: &Clip, ask: &JudgeAsk<'_>) -> Result<Verdict, EngineError> {
-        let driver = self.driver.as_ref().ok_or(EngineError::NotBuilt)?;
+        let driver = self.driver.as_ref().map_err(|closed| *closed)?;
         if !self.enabled.load(Ordering::Relaxed) {
             return Err(EngineError::Off);
         }
@@ -224,7 +244,11 @@ impl Bench {
             return Err(EngineError::Auth);
         }
         let (sentence, a, b) = (quoted(ask.sentence), quoted(ask.a), quoted(ask.b));
+        let too_long = |text: &str, most: usize| text.chars().count() > most;
         if sentence.matches(GAP).count() != 1 || a.is_empty() || b.is_empty() || a == b {
+            return Err(EngineError::BadAsk);
+        }
+        if too_long(&sentence, LONGEST_SENTENCE) || too_long(&a, LONGEST_READING) || too_long(&b, LONGEST_READING) {
             return Err(EngineError::BadAsk);
         }
         if clip.ms() < self.info.min_ms.max(1) {
@@ -233,12 +257,15 @@ impl Bench {
         if clip.ms() > self.info.max_ms {
             return Err(EngineError::TooLarge);
         }
+        let _pass = self.gate.enter()?;
 
         let started = Instant::now();
         let question = |a: &str, b: &str| Question { clip: clip.clone(), instruction: instruction(name, &sentence, a, b) };
         // One failed answer is no vote already: then the other one is not waited for.
         let both = async { tokio::try_join!(driver.answer(question(&a, &b)), driver.answer(question(&b, &a))) };
-        let (first, second) = tokio::time::timeout(self.time_limit, both).await.map_err(|_| EngineError::Timeout)??;
+        let both = tokio::time::timeout(self.time_limit, both).await.unwrap_or(Err(EngineError::Timeout));
+        self.gate.watch(&both);
+        let (first, second) = both?;
         let cost = |reply: &JudgeReply| {
             let input = reply.input_tokens.unwrap_or_else(|| self.usual_input_tokens(clip));
             self.info.price.token_cost(input, reply.output_tokens.unwrap_or(USUAL_OUTPUT_TOKENS))
@@ -282,6 +309,10 @@ impl Judge for Bench {
 
     fn set_enabled(&self, enabled: bool) {
         self.enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    fn give_way(&self, wait: Duration) {
+        self.gate.give_way(wait);
     }
 }
 

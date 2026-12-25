@@ -6,12 +6,20 @@
 use crate::http::Auth;
 use crate::info::{Build, Info, Kind, Region};
 use crate::price::{Price, Rate};
+use crate::privacy::{Deletes, Keeps, Privacy};
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub static INFO: Info = Info {
     id: "groq-whisper",
     kind: Kind::Engine,
     vendor: "Groq",
+    // Normally it keeps nothing; the days are for faults and abuse.
+    privacy: Privacy { keeps: Some(Keeps::Days(30)), trains: Some(false), deletes: Some(Deletes::Nothing), on_our_page: true },
+    trains_unless_opted_out: false,
+    // The base plan's; the account's own page says what counts.
+    quota: Quota { a_minute: Some(10), a_day: Some(100), ..Quota::UNKNOWN },
+    previews: &[],
     family: "whisper",
     models: &["whisper-large-v3", "whisper-large-v3-turbo"],
     regions: &[

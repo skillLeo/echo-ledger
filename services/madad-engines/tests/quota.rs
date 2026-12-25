@@ -1,0 +1,132 @@
+//! The clips never use up what the company takes from one account: the transcripts of our customers may run in the same
+//! one. The engine here is made up; its company takes six requests at the same time.
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use madad_engines::engine::{Answer, Call, Driver, Pending};
+use madad_engines::http::{Auth, Http};
+use madad_engines::info::{Build, Info, Kind, Region};
+use madad_engines::price::{Price, Rate};
+use madad_engines::privacy::Privacy;
+use madad_engines::quota::Quota;
+use madad_engines::terms::TermRules;
+use madad_engines::testing::{KEY, PretendVendor, Reply, clip, patient};
+use madad_engines::{Ask, ClipEngine, EngineError, Settings};
+use tokio::task::JoinSet;
+
+const ROW: Info = Info {
+    id: "narrow",
+    kind: Kind::Engine,
+    vendor: "Narrow",
+    privacy: Privacy::UNKNOWN,
+    trains_unless_opted_out: false,
+    quota: Quota { at_once: Some(6), ..Quota::UNKNOWN },
+    previews: &[],
+    family: "narrow",
+    models: &["narrow-1"],
+    regions: &[Region { name: "global", base: "https://narrow.example" }],
+    languages: &["en"],
+    options: &[],
+    key_env: "NARROW_API_KEY",
+    auth: Auth { header: "authorization", prefix: "" },
+    terms: TermRules::NONE,
+    min_ms: 0,
+    max_ms: 60_000,
+    keeps_copy: false,
+    price: Price { rate: Rate::per_hour(100_000), note: "", page: "https://narrow.example", read_on: "2026-12-25" },
+    build: Build::Engine(|setup| Arc::new(Narrow(setup.http))),
+};
+/// Madad's clips.
+static NARROW: Info = ROW;
+/// The same company, and it keeps a copy: a call goes on after its time limit.
+static KEEPING: Info = Info { keeps_copy: true, ..ROW };
+/// The transcripts of our customers in the same account: the server's own calls, without the clips' limit.
+static CUSTOMERS: Info = Info { quota: Quota { at_once: Some(1_000), ..Quota::UNKNOWN }, ..ROW };
+
+struct Narrow(Http);
+
+impl Driver for Narrow {
+    fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>> {
+        Box::pin(async move {
+            self.0.send(self.0.post("/hear").body(call.clip.wav())).await?;
+            Ok(Answer { text: "hello".into(), words: vec![], confidence: None })
+        })
+    }
+}
+
+const ROUTE: &str = "POST /hear";
+const BUSY: EngineError = EngineError::RateLimited { retry_after: None };
+
+/// Asks about `clips` clips at the same time: how many were heard, and how many found the engine busy.
+async fn ask(engine: &Arc<dyn ClipEngine>, clips: usize) -> (usize, usize) {
+    let mut asked = JoinSet::new();
+    for _ in 0..clips {
+        let engine = Arc::clone(engine);
+        asked.spawn(async move { engine.hear(&clip(500), &Ask::new("en", &[])).await });
+    }
+    let answers = asked.join_all().await;
+    let heard = answers.iter().filter(|answer| answer.is_ok()).count();
+    (heard, answers.iter().filter(|answer| matches!(answer, Err(EngineError::RateLimited { .. }))).count())
+}
+
+/// A company that needs a moment for each clip.
+async fn slow_vendor() -> PretendVendor {
+    let vendor = PretendVendor::start().await;
+    vendor.always(ROUTE, Reply::status(200).after(Duration::from_millis(500)));
+    vendor
+}
+
+#[tokio::test]
+async fn at_its_limit_the_company_still_takes_the_customers_transcripts_and_the_clips_wait() {
+    let vendor = slow_vendor().await;
+    vendor.at_most(6);
+    let (clips, customers) = (vendor.engine_of(&NARROW, KEY, &patient()), vendor.engine_of(&CUSTOMERS, KEY, &patient()));
+    let (clips, customers) = tokio::join!(ask(&clips, 20), ask(&customers, 4));
+    assert_eq!(customers, (4, 0), "every transcript goes through");
+    assert_eq!(clips, (2, 18), "two of six is under half, whatever the clips would like");
+    assert_eq!(vendor.requests().len(), 6, "a clip that is not let in is not sent");
+}
+
+#[tokio::test]
+async fn a_place_is_free_again_after_an_answer_and_relays_share_the_places() {
+    let vendor = slow_vendor().await;
+    let engine = vendor.engine_of(&NARROW, KEY, &patient());
+    assert_eq!(ask(&engine, 3).await, (2, 1));
+    assert_eq!(ask(&engine, 3).await, (2, 1));
+    let one_of_two = vendor.engine_of(&NARROW, KEY, &Settings { relays: Some(2), ..patient() });
+    assert_eq!(ask(&one_of_two, 3).await, (1, 2));
+}
+
+#[tokio::test]
+async fn a_call_nobody_waits_for_any_more_still_has_its_place() {
+    let vendor = PretendVendor::start().await;
+    vendor.always(ROUTE, Reply::status(200).after(Duration::from_secs(3)));
+    let engine = vendor.engine_of(&KEEPING, KEY, &Settings { timeout_ms: Some(200), ..patient() });
+    let hear = async || engine.hear(&clip(500), &Ask::new("en", &[])).await.err();
+    assert_eq!((hear().await, hear().await), (Some(EngineError::Timeout), Some(EngineError::Timeout)));
+    assert_eq!(hear().await, Some(BUSY), "both calls hold their sound still");
+    assert_eq!(vendor.requests().len(), 2);
+    engine.copies_gone(Duration::from_secs(40)).await;
+    assert_eq!(hear().await, Some(EngineError::Timeout), "a place is free again");
+}
+
+#[tokio::test]
+async fn when_the_company_is_busy_the_clips_give_way() {
+    let vendor = PretendVendor::start().await;
+    vendor.on(ROUTE, Reply::status(429).with("retry-after", "2"));
+    vendor.always(ROUTE, Reply::status(200));
+    let engine = vendor.engine_of(&NARROW, KEY, &patient());
+    let hear = async || engine.hear(&clip(500), &Ask::new("en", &[])).await.err();
+    assert_eq!(hear().await, Some(EngineError::RateLimited { retry_after: Some(Duration::from_secs(2)) }));
+    assert!(matches!(hear().await, Some(EngineError::RateLimited { retry_after: Some(wait) }) if wait <= Duration::from_secs(2)));
+    assert_eq!(vendor.requests().len(), 1, "the second one is not sent");
+    tokio::time::sleep(Duration::from_millis(2_100)).await;
+    assert_eq!(hear().await, None);
+
+    // The server's own transcript met the limit, and the server says so.
+    engine.give_way(Duration::from_secs(60));
+    assert!(matches!(hear().await, Some(EngineError::RateLimited { retry_after: Some(_) })));
+    assert_eq!(vendor.requests().len(), 2);
+}
